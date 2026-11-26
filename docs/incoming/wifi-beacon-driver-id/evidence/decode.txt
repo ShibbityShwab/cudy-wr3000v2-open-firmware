@@ -1,0 +1,60 @@
+wifi-beacon-driver-id - derived decode (no firmware bytes)
+
+Boot SMAC init CA 0xD1B68 (band object = 0x174BF0 + 0xE28*band):
+  memset 0x174BE0 + 7272 B
+  chain A obj+0x2A0..0x2C4 (band0 base 0x40042000, band1 0x40062000):
+    [obj+0x2A0] = 0x40042000  <- ISR status window (R7 'object+672')
+    [obj+0x2A4] = 0x40044000
+    [obj+0x2A8] = 0x40046000
+    [obj+0x2AC] = 0x40048000
+    [obj+0x2B0] = 0x4004A000
+    [obj+0x2B4] = 0x40040000
+    [obj+0x2B8] = 0x4004C000
+    [obj+0x2BC] = 0x40052000  <- event window (timer ring/event word)
+    [obj+0x2C0] = 0x40050000  <- bank window
+    [obj+0x2C4] = 0x40054000
+    [obj+0x2A0] = 0x40062000  <- ISR status window (R7 'object+672')
+    [obj+0x2A4] = 0x40064000
+    [obj+0x2A8] = 0x40066000
+    [obj+0x2AC] = 0x40068000
+    [obj+0x2B0] = 0x4006A000
+    [obj+0x2B4] = 0x40060000
+    [obj+0x2B8] = 0x4006C000
+    [obj+0x2BC] = 0x40072000  <- event window (timer ring/event word)
+    [obj+0x2C0] = 0x40070000  <- bank window
+    [obj+0x2C4] = 0x40074000
+  chain B obj+0x2C8..0x304 (base 0x40080000/0x400B0000, +0x800 steps, +0xC800/+0xE800 jumps, +0x400 tail)
+  boot status word [chainA+0xE8] = 0xC6000002 (bench P4)
+  IRQ sets (band0 / band1):
+    IRQ 47/53 -> CA AEC94/AEC88
+    IRQ 49/55 -> CA B54C8/B54BC
+    IRQ 50/56 -> CA B0D50/B0D44
+    IRQ 51/57 -> CA AEC68/AEC5C  <- COMMON TIMER (the cadence)
+    IRQ 52/58 -> CA AEB74/AEB68
+    IRQ 82/84 -> CA AE48C/AE480
+    IRQ 83/85 -> CA B0D50/B0D44
+    IRQ 59/60 -> CA B0C44/B0C38
+
+Common timer ISR body CA 0xAEB80 (fired on band0 only: obj+0xCB9 = 9 vs 0):
+  gate    = [chainA+0xE8] bit7 clear
+  counter = obj+0xCB9++
+  ack     = [chainA+0xE4] = 0x80
+  ring    = u16[[obj+0x2BC]+0x2B8] = 0x400522B8 / 0x400722B8
+  slots   = obj+0x150..0x18C (16 x u32), id = u8[slot+5]
+  dispatch= [obj+0xC8C] = CA 0x4C6DC (boot-installed at 0x48F0C)
+  liveness= g2/id9 D2H (hdr[6]=9, hdr[3]=event id)
+
+Band state machine (struct at chip+0x14D0, chip = 0x15CA08 + 0x1B68*band):
+  state[1]==3 -> drive CA 0x4C388 (cancel timer node 0x41478) + next CA 0x4ADF8 + other CA 0x4AE7C
+  -> schedule next wake CA 0x4B120 -> 0x41594 (deadline list 0x117C00) -> 0x405C8 (arm hw channel 0x40106000/0x40119000, IRQ 64/66) -> ISR CA 0x46938
+  state[1]==3 in CA 0x4C3AC -> MAC start CA 0x4AF0C (the firmware's own arm)
+
+Emission = per-band MAC hardware TBTT over the staged per-link beacon:
+  VAP start CA 0x46394: template 0xB5290 / build 0xB7208 / desc 0xB3018 / aux 0xEE394; perlink+0x6B8/+0x6C0/+0x6C4=16/+0x6C6=1
+  tbtt ISRs = leaf stubs (table CA 0x10B058 idx14/15 -> 0xE69CA/0xE69A2)
+  firmware TBTT block 0x40101584..AC = alternate link-join timing (writer CA 0xF3B22 from CA 0x9C76C); all-zero on the WORKING band
+
+The per-band delta:
+  live: only obj+0xCB9 (9 vs 0) - band1's common timer never fires
+  gate: 0x40101220 (bit1 band0 / bit0 band1) + 0x40101208 (suspend) - writers are the firmware-internal resume/suspend procs CA 0xE6A26/0xE6A70/0xE6AB4/0xE6B00 only; no g0-id1 key reaches them
+  band1 MAC arm CA 0x4AF0C is state-machine-only (VAP start's G+0x370 hook is NULL with no installer)

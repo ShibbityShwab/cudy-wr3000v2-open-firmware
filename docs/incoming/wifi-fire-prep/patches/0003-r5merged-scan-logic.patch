@@ -1,0 +1,194 @@
+--- a/hi5622_scan_logic.c
++++ b/hi5622_scan_logic.c
+@@ -717,11 +717,19 @@
+ /* =====================================================================
+  * AP-start ordering plan (wifi-beacon-static lane, task-140;
+  * 0x00F7 step added by wifi-desc-table-send, task-188;
+- * 0x01F7 step added by wifi-dfs-mode-send, task-190)
++ * 0x01F7 step added by wifi-dfs-mode-send, task-190;
++ * 0x0242 step added by wifi-band1-start-send, task-206;
++ * 0x0065 step added by wifi-band1-start-send-3, task-209;
++ * R4b reorder by wifi-band1-start-send-4, task-211: the 0x0124 channel
++ * post now precedes the 0x0065 and 0x0242 steps;
++ * R5 reorder by wifi-band1-start-send-5, task-213: the AP config frames
++ * (ap_ssid/ap_cfg) now precede the 0x0065 and 0x0242 steps)
+  * ===================================================================*/
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
++				unsigned int vap_start_g0,
+ 				unsigned int desc_table, unsigned int dfs_mode,
+-				u8 *out, unsigned int max)
++				unsigned int band_start, u8 *out,
++				unsigned int max)
+ {
+ 	unsigned int n = 0;
+ 
+@@ -743,12 +751,44 @@
+ 	 * the step. */
+ 	if (dfs_mode == 1u && n < max)
+ 		out[n++] = HI5622_BEACON_STEP_DFS_MODE;
++	/* The 0x0124 channel post (R4b, wifi-band1-start-send-4) is not
++	 * optional: its worker stores the channel/band bytes mctx[0x10..0x13]
++	 * that key 0x0065's G8 gate and the 0x0242 pre-start
++	 * [mctx+0x190]+0x10 word read (R4 fire: G8 refused with mctx[0x11]=0
++	 * when the 0x0065 ran first).  It also runs the band-1 RF programme
++	 * record the 0x00F7/0x01F7 steps armed. */
+ 	if (n < max)
+ 		out[n++] = HI5622_BEACON_STEP_CHAN;
++	/* R5 (lane wifi-band1-start-send-5, task-213): the AP config frames -
++	 * the SSID frame and the 0x0127 AP-config frame that carries the
++	 * beacon interval, the DTIM period and the beacon template IE slots -
++	 * are posted BEFORE the 0x0065 VAP start and the 0x0242 band start.
++	 * The stock order is channel config -> AP config -> start_vap ->
++	 * green_ap enable; the R4b ladder posted the AP config last, so the
++	 * band was armed with no beacon template when the TBTT fired (the
++	 * 2026-11-26 fire: no 5200 MHz beacon). */
+ 	if (n < max)
+ 		out[n++] = HI5622_BEACON_STEP_SSID;
+ 	if (n < max)
+ 		out[n++] = HI5622_BEACON_STEP_AP_CFG;
++	/* The H2D 0x0065 VAP-start event must follow the 0x0124 channel post
++	 * (G8 reads mctx[0x11] = 1 only after it), the key-0x0064 VAP add
++	 * (the worker's AP branch sets mctx[0x0E] = 1 on the module context
++	 * the add created/bound) and the AP config frames (R5: the firmware
++	 * has the beacon template before the band is armed), and precede the
++	 * 0x0242 step: the band-start resolver CA 0x4AE7C requires
++	 * mctx[0x0E] in {1,2,3}.  Only the fail-closed value 1 enables it. */
++	if (vap_start_g0 == 1u && n < max)
++		out[n++] = HI5622_BEACON_STEP_VAP_START_G0;
++	/* The H2D 0x0242 band-start event (the stock WAL "set_green_ap") must
++	 * follow the 0x01F7 mode event, the 0x0124 channel post, the AP config
++	 * frames and the key-0x0065 VAP start (G12): its worker CA 0x4C524
++	 * calls the per-band MAC start CA 0x4AF0C directly and arms the band-1
++	 * 0x1029 bits in 0x4010C220, which the 0x0124 band-1 RF programme path
++	 * depends on.  Only the fail-closed value 1 enables the step; the
++	 * optional fallback rungs run inside the same step (band_start_fallback). */
++	if (band_start == 1u && n < max)
++		out[n++] = HI5622_BEACON_STEP_BAND_START;
+ 	if (vap_start && n < max)
+ 		out[n++] = HI5622_BEACON_STEP_VAP_START;
+ 	return n;
+@@ -758,12 +798,14 @@
+ {
+ 	switch (step) {
+ 	case HI5622_BEACON_STEP_VAP_ADD:	return "vap_add";
++	case HI5622_BEACON_STEP_VAP_START_G0:	return "vap_start_g0";
+ 	case HI5622_BEACON_STEP_DESC_TABLE:	return "desc_table";
+ 	case HI5622_BEACON_STEP_DFS_MODE:	return "dfs_mode";
++	case HI5622_BEACON_STEP_BAND_START:	return "band_start";
+ 	case HI5622_BEACON_STEP_CHAN:		return "ap_chan";
+ 	case HI5622_BEACON_STEP_SSID:		return "ap_ssid";
+ 	case HI5622_BEACON_STEP_AP_CFG:		return "ap_cfg";
+ 	case HI5622_BEACON_STEP_VAP_START:	return "ap_vap_start";
+ 	default:				return "none";
+ 	}
+-}
++}
+\ No newline at end of file
+--- a/hi5622_scan_logic.h
++++ b/hi5622_scan_logic.h
+@@ -289,33 +289,89 @@
+  * post: the 0x0124 worker's band-1 RF programme CA 0xA2FA2 returns
+  * silently unless the band object's mode byte P+0xF04 is 3, and the only
+  * writer of that byte is the 0x01F7 worker (CA 0xB5B9C).  It is present
+- * only when the fail-closed dfs_mode parameter is exactly 1. */
++ * only when the fail-closed dfs_mode parameter is exactly 1.
++ *
++ * wifi-band1-start-send (task-206) inserts the H2D g0-id1 key 0x0242
++ * band-start step (the WAL set_green_ap command): the 0x0242 worker
++ * CA 0x4C524 calls the per-band MAC start CA 0x4AF0C directly (subcmd 1 at
++ * 0x4C612, subcmd 2 at 0x4C652), which is the path that sets the band-1
++ * arm bits 0x1029 in 0x4010C220.  The step is present only when the
++ * fail-closed band_start parameter is exactly 1; the optional
++ * band_start_fallback runs inside that same step.
++ *
++ * wifi-band1-start-send-3 (task-209, R4) inserts the H2D g0-id1 key 0x0065
++ * VAP-start step directly AFTER the 0x0064 VAP add and BEFORE every later
++ * step: its worker CA 0x46394 sets mctx[0x0E] = 1 (AP branch CA
++ * 0x46418-0x4641A), which is the single missing gate of the 0x0242
++ * band-start resolver CA 0x4AE7C (it needs mctx[4]==2 and mctx[0x0E] in
++ * {1,2,3}).  The step is present only when the fail-closed vap_start_g0
++ * parameter is exactly 1; it is only posted for a band-1 AP start whose
++ * G1..G13 probe pack passes, and the 0x0242 step is then gated on the
++ * post-0x0065 G12 read (mctx[0x0E] == 1).
++ *
++ * wifi-band1-start-send-4 (task-211) applies the R4b reorder.  The R4 fire
++ * (2026-11-26) refused at the 0x0065 step's own G8 gate with '-22: mctx[0x11]
++ * is not 1 (5 GHz)': the 0x0065 step ran before the 0x0124 channel post,
++ * whose worker stores the channel/band bytes mctx[0x10..0x13] the later
++ * steps and the 0x4C3FC pre-start [mctx+0x190]+0x10 word read.  The plan
++ * order is therefore vap_add -> desc_table -> dfs_mode -> ap_chan ->
++ * vap_start_g0 -> band_start -> ap_ssid -> ap_cfg -> ap_vap_start (the stock
++ * order VAP add -> channel config -> VAP start -> green_ap enable).  All
++ * fail-closed gates are unchanged: G8 (mctx[0x11]==1) now passes after the
++ * 0x0124, G12 (mctx[0x0E]==1) still gates the 0x0242, G5
++ * (mctx[0x190]!=0) still gates the 0x0065.
++ *
++ * wifi-band1-start-send-5 (task-213) applies the R5 reorder: the AP config
++ * frames (ap_ssid + the 0x0127 ap_cfg frame that carries the beacon
++ * interval, the DTIM period and the beacon template IE slots) are posted
++ * BEFORE the 0x0065 VAP start and the 0x0242 band start, matching the stock
++ * order channel config -> AP config -> start_vap -> green_ap.  The R4b
++ * ladder posted them last, so the band was armed with no beacon template
++ * when the TBTT fired (the 2026-11-26 fire: the band start reported
++ * 'already started', the AP was ENABLED, but the 5200 MHz observer scan saw
++ * no beacon).  The order is therefore vap_add -> desc_table -> dfs_mode ->
++ * ap_chan -> ap_ssid -> ap_cfg -> vap_start_g0 -> band_start -> ap_vap_start;
++ * every gate (G8 after the ap_chan, G9'/G11' == 1, G12 after the 0x0065)
++ * and every frame byte is unchanged. */
++
+ enum hi5622_beacon_step {
+ 	HI5622_BEACON_STEP_NONE = 0,
+ 	HI5622_BEACON_STEP_VAP_ADD = 1,		/* mode-1 base: user_add only */
+ 	HI5622_BEACON_STEP_DESC_TABLE = 2,	/* H2D 0x00F7 table (C1 fix) */
+ 	HI5622_BEACON_STEP_DFS_MODE = 3,	/* H2D 0x01F7 RF mode (F1) */
+-	HI5622_BEACON_STEP_CHAN = 4,		/* channel config after 0xF7 */
+-	HI5622_BEACON_STEP_SSID = 5,		/* provider frame 0 */
+-	HI5622_BEACON_STEP_AP_CFG = 6,		/* provider frame 1 */
+-	HI5622_BEACON_STEP_VAP_START = 7,	/* AFTER the AP config */
+-	HI5622_BEACON_STEP_MAX = 8,
++	HI5622_BEACON_STEP_CHAN = 4,		/* 0x0124 channel ctx (R4b) */
++	HI5622_BEACON_STEP_SSID = 5,		/* provider frame 0 (R5) */
++	HI5622_BEACON_STEP_AP_CFG = 6,		/* provider frame 1 (R5) */
++	HI5622_BEACON_STEP_VAP_START_G0 = 7,	/* H2D 0x0065 VAP start (R4) */
++	HI5622_BEACON_STEP_BAND_START = 8,	/* H2D 0x0242 band-1 start (R3b) */
++	HI5622_BEACON_STEP_VAP_START = 9,	/* AFTER the band start */
++	HI5622_BEACON_STEP_MAX = 10,
+ };
+ 
+ /* Fill out[] with the ordered plan; returns the number of steps.  enabled=0
+  * returns 0 (the legacy bench-proven path is executed instead, unchanged).
+  * vap_start=0 drops only the final VAP-start step (ladder isolation rung).
+- * desc_table=0 (default) drops the 0x00F7 step; exactly 1 inserts it between
+- * vap_add and ap_chan; any other value is refused by the kernel layer before
+- * this plan is built.  dfs_mode=0 (default) drops the 0x01F7 step; exactly 1
+- * inserts it between desc_table and ap_chan (after it when both are 1); any
+- * other value is refused by the kernel layer before this plan is built. */
++ * vap_start_g0=0 (default) drops the 0x0065 VAP-start step; exactly 1 inserts
++ * it after ap_chan and after the AP config frames, before band_start (the R5
++ * order); any other value is refused by the kernel layer before this plan is
++ * built.  desc_table=0 (default) drops the 0x00F7 step; exactly 1 inserts it
++ * between vap_add and ap_chan; any other value is refused by the kernel layer
++ * before this plan is built.  dfs_mode=0 (default) drops the 0x01F7 step;
++ * exactly 1 inserts it between desc_table and ap_chan (after it when both are
++ * 1); any other value is refused by the kernel layer before this plan is
++ * built.  band_start=0 (default) drops the 0x0242 step; exactly 1 inserts it
++ * after the AP config frames (and after the 0x0065 step when requested) and
++ * before the trailing ap_vap_start step; any other value is refused by the
++ * kernel layer before this plan is built. */
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
++				unsigned int vap_start_g0,
+ 				unsigned int desc_table, unsigned int dfs_mode,
+-				u8 *out, unsigned int max);
++				unsigned int band_start, u8 *out,
++				unsigned int max);
+ 
+-/* Stable step name ("vap_add"/"desc_table"/"dfs_mode"/"ap_chan"/"ap_ssid"/
+- * "ap_cfg"/"ap_vap_start"; "none" for unknown). */
++/* Stable step name ("vap_add"/"vap_start_g0"/"desc_table"/"dfs_mode"/
++ * "band_start"/"ap_chan"/"ap_ssid"/"ap_cfg"/"ap_vap_start"; "none" for
++ * unknown). */
+ const char *hi5622_beacon_step_name(u8 step);
+ 
+-#endif /* HI5622_SCAN_LOGIC_H */
++#endif /* HI5622_SCAN_LOGIC_H */
+\ No newline at end of file

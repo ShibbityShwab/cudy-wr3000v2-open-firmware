@@ -1,0 +1,57 @@
+--- a/hi5622_vapscan_provider.c
++++ b/hi5622_vapscan_provider.c
+@@ -200,6 +200,20 @@
+ module_param_named(vap_start_module, hi5622_vap_start_module, uint, 0444);
+ MODULE_PARM_DESC(vap_start_module, "module/VAP index for the start sequence");
+ 
++/* wifi-band1-start-send-2 lane (task-207): the VAP/module index the
++ * structural key-0x0064 VAP add creates and binds.  The frame carries it in
++ * TWO places that the firmware resolves separately: the body data[4] (the
++ * module context the worker creates/binds, CA 0x449E4 -> 0x961AE) and the
++ * header field B hdr[3] (the dispatcher's ctx lookup, CA 0x43D58 ->
++ * 0xFE578).  They must name the same context, and the later 0x0242 band-start
++ * frame's field B resolves that same ctx+0x4B8 band object.  Read-only after
++ * load; 0 = the single AP.  > 0x12 or a mismatch with vap_start_module is
++ * refused by the cfg80211 layer before any frame. */
++unsigned int hi5622_vap_add_index;
++module_param_named(vap_add_index, hi5622_vap_add_index, uint, 0444);
++MODULE_PARM_DESC(vap_add_index,
++		 "VAP/module index the key-0x0064 VAP add creates+binds in data[4] and hdr[3] (0=the single AP, <= 0x12)");
++
+ static u8 vapscan_iftype(u8 nl80211_iftype)
+ {
+ 	return nl80211_iftype == NL80211_IFTYPE_AP ? VSF_IFTYPE_AP :
+@@ -215,6 +229,12 @@
+ 	if (!wire || !out_len || !p || p->module > VSF_MODULE_MAX ||
+ 	    p->band > 1u || p->dst > 0x0fu)
+ 		return -EINVAL;
++	/* wifi-band1-start-send-2 (task-207): fail closed on an out-of-range
++	 * index and on a requested module that differs from the explicit VAP
++	 * index - the body data[4] and the header field B must name one ctx. */
++	if (hi5622_vap_add_index > VSF_MODULE_MAX ||
++	    p->module != (u8)hi5622_vap_add_index)
++		return -EINVAL;
+ 	f = kmalloc(sizeof(*f), GFP_KERNEL);
+ 	if (!f)
+ 		return -ENOMEM;
+@@ -223,13 +243,18 @@
+ 
+ 		vsf_vap_add_defaults(&gp);
+ 		gp.iftype = vapscan_iftype(p->iftype);
+-		gp.module = p->module;
++		/* VAP/module index -> body data[4] (the created ctx). */
++		gp.module = (u8)hi5622_vap_add_index;
++		/* Field B (hdr[3]): the dispatcher resolves ctx(0, hdr[3])
++		 * before the worker; the same index makes the bind and the
++		 * 0x0242 start resolve the same ctx+0x4B8 band object. */
++		gp.field_b = (u8)hi5622_vap_add_index;
+ 		/* Parent module index: use the module being created (the same
+ 		 * pattern the bench-validated C2 ctx-create frame uses).  The
+ 		 * firmware worker's parent lookup requires parent_ctx[1]==0, which
+ 		 * holds for the target module's untouched static context; using the
+ 		 * boot-created module 18 would depend on its inherited byte. */
+-		gp.parent = (u8)p->module;
++		gp.parent = (u8)hi5622_vap_add_index;
+ 		gp.band = p->band;
+ 		gp.dst = p->dst;
+ 		rc = vsf_build_vap_add(f, &gp);

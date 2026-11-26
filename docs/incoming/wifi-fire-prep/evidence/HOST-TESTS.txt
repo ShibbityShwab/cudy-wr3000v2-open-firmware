@@ -1,0 +1,52 @@
+# HOST TESTS - wifi-fire-prep TASK 1 (EDCA payload fix, merged lineage)
+# Reproduce: opensource/docs/incoming/wifi-fire-prep/tools/run-host-tests.sh
+
+== L1. EDCA payload selftest (patched merged h2d_frames.c) ==
+ok   edca builder returns 0
+ok   edca builder err = H2D_OK
+ok   edca group 0 (chip) / id 0x1d
+ok   edca fa=0 fb=4 fc=0 dst=0
+ok   edca payload_len stays 0x3c (60)
+ok   edca policy = H2D_F_EXACT
+ok   edca payload[0..19] = 20 x 0x00
+ok   edca payload[20..59] = 40 x 0xff
+ok   edca encode returns 0
+ok   edca encode err = H2D_OK
+ok   edca frame total = 72 (0x48)
+ok   edca total = 12 + payload_len
+ok   edca 12-byte header byte-exact
+ok   edca wire payload[0..19] = 20 x 0x00
+ok   edca wire payload[20..59] = 40 x 0xff
+ok   edca pre-tail is the zeroed area (delta is tail-only)
+edca payload selftest: 16 checks, 0 failures
+
+== L2. merged EDCA logic selftest (parse/build/plan/gates) ==
+ok   parse 'edca'
+ok   parse 'edca': no user/addr fields
+ok   parse 'edca dst=7'
+ok   parse rejects 'edca junk'
+ok   edca builds
+ok   edca build err = H2D_OK
+ok   edca total = 0x48 (72)
+ok   edca 72-byte wire image
+ok   edca frame struct: group 0 id 0x1d fb 4
+ok   edca payload_len stays 0x3c
+ok   edca emit plan accepts frame_total 72
+ok   edca emit plan node_len == 72
+ok   edca emit plan pads with 0x00 (only txq_sync72 uses 0xff)
+ok   gate: READY_TXQ_SYNC + preconditions -> ok (edca)
+ok   gate: ACTIVE -> edca ok
+ok   gate: budget exhausted -> edca refused
+ok   gate: BOOT -> edca refused (phase)
+merged edca logic selftest: 17 checks, 0 failures
+
+== L3. wifi-h2d-send lane baseline suite (unchanged lane tree) ==
+h2d_send_logic selftest (host, device-free)
+h2d_send_logic selftest: 301/301 checks PASS
+wifi-driver-clean selftest: 251/251 checks PASS
+
+== L4. app-ie-image3 lane host KAT (task-234 portable suite) ==
+stock-rebuilt (23 B): 00 01 00 04 17 00 20 00 00 00 5a 5a 00 00 00 00 04 00 00 00 00 00 00
+app_ie selftest: 55 checks, 0 failures
+
+run-host-tests: ALL LAYERS PASS

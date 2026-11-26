@@ -1,0 +1,188 @@
+[1] 0001-arm-mach-hisilicon-luofu.patch : APPLIED
+[2] 0002-arm-kconfig-textofs.patch : APPLIED
+[3] 0003-arm-textofs-nonimmediate.patch : APPLIED
+[4] 0004-arm-clk-reset-luofu-crg.patch : APPLIED
+[5] 0005-arm-watchdog-luofu-wdt.patch : APPLIED
+[6] 0006-arm-mtd-nand-luofu-fmc.patch : APPLIED
+[7] 0007-net-mdio-luofu.patch : APPLIED
+[8] 0008-net-phy-luofu.patch : APPLIED
+[9] 0009-net-gmac-luofu.patch : FAIL
+    Hunk #1 FAILED at 86.
+    Hunk #2 FAILED at 144.
+    Hunk #3 FAILED at 248.
+    Hunk #4 FAILED at 263.
+    Hunk #5 FAILED at 438.
+    Hunk #6 FAILED at 489.
+    Hunk #1 FAILED at 117.
+    Hunk #3 FAILED at 314.
+    Hunk #4 FAILED at 389.
+    Hunk #1 FAILED at 164.
+    Hunk #3 FAILED at 895.
+[10] 0010-arm-luofu-restart.patch : APPLIED
+[11] 0011-pinctrl-luofu.patch : APPLIED
+[12] 0012-arm-thermal-luofu-tvsensor.patch : APPLIED
+[13] 0013-arm-pci-luofu-host.patch : APPLIED
+[14] 0014-arm-crg-reset-polarity.patch : APPLIED
+[15] 0015-net-pie-luofu.patch : APPLIED
+[16] 0016-net-lsw-luofu.patch : APPLIED
+[17] 0017-soc-luofu-boot-selector.patch : APPLIED
+[18] 0018-arm-mach-hisilicon-smp.patch : APPLIED
+[19] 0019-arm-clk-luofu-clock-tree.patch : APPLIED
+[20] 0020-net-pie-datapath-luofu.patch : FAIL
+    Hunk #1 FAILED at 26.
+    Hunk #1 FAILED at 417.
+[21] 0021-net-lsw-init-luofu.patch : FAIL
+    Hunk #1 FAILED at 203.
+    Hunk #2 FAILED at 329.
+    Hunk #4 FAILED at 1745.
+    Hunk #5 FAILED at 1808.
+    Hunk #1 FAILED at 1082.
+[22] 0022-net-lsw-qidmap-write-luofu.patch : FAIL
+    Hunk #1 FAILED at 188.
+    Hunk #1 FAILED at 1.
+    Hunk #2 FAILED at 52.
+    Hunk #3 FAILED at 70.
+    Hunk #4 FAILED at 108.
+    Hunk #5 FAILED at 176.
+    Hunk #6 FAILED at 197.
+    Hunk #7 FAILED at 208.
+    Hunk #8 FAILED at 472.
+    Hunk #10 FAILED at 561.
+    Hunk #11 FAILED at 813.
+    Hunk #12 FAILED at 821.
+    Hunk #13 FAILED at 874.
+    Hunk #14 FAILED at 921.
+    Hunk #15 FAILED at 928.
+    Hunk #1 FAILED at 33.
+    Hunk #1 FAILED at 19.
+    Hunk #2 FAILED at 33.
+    Hunk #3 FAILED at 150.
+    Hunk #4 FAILED at 1170.
+    Hunk #5 FAILED at 1737.
+    Hunk #6 FAILED at 2967.
+    Hunk #7 FAILED at 2984.
+    Hunk #8 FAILED at 3002.
+    Hunk #9 FAILED at 3013.
+    Hunk #10 FAILED at 3043.
+    Hunk #11 FAILED at 3057.
+    Hunk #12 FAILED at 3078.
+[23] 0023-net-gmac-netdev-connect-luofu.patch : FAIL
+    Hunk #1 FAILED at 29.
+    Hunk #2 FAILED at 36.
+[24] 0024-net-pie-completion-decode-luofu.patch : FAIL
+    Hunk #1 FAILED at 3.
+    Hunk #2 FAILED at 30.
+    Hunk #3 FAILED at 67.
+    Hunk #5 FAILED at 93.
+    Hunk #6 FAILED at 110.
+    Hunk #8 FAILED at 255.
+    Hunk #9 FAILED at 327.
+    Hunk #10 FAILED at 353.
+    Hunk #11 FAILED at 416.
+    Hunk #12 FAILED at 606.
+    Hunk #13 FAILED at 623.
+    Hunk #14 FAILED at 632.
+    Hunk #15 FAILED at 848.
+    Hunk #16 FAILED at 855.
+    Hunk #17 FAILED at 906.
+    Hunk #18 FAILED at 936.
+    Hunk #19 FAILED at 959.
+    Hunk #20 FAILED at 978.
+    Hunk #21 FAILED at 1290.
+    Hunk #1 FAILED at 32.
+    Hunk #1 FAILED at 519.
+    Hunk #2 FAILED at 713.
+    Hunk #3 FAILED at 1300.
+[25] 0025-net-lsw-egress-luofu.patch : FAIL
+    Hunk #1 FAILED at 201.
+    Hunk #1 FAILED at 5.
+    Hunk #2 FAILED at 23.
+    Hunk #3 FAILED at 96.
+    Hunk #4 FAILED at 118.
+    Hunk #5 FAILED at 146.
+    Hunk #6 FAILED at 155.
+    Hunk #7 FAILED at 218.
+    Hunk #8 FAILED at 233.
+    Hunk #9 FAILED at 274.
+    Hunk #10 FAILED at 289.
+    Hunk #11 FAILED at 425.
+    Hunk #12 FAILED at 1125.
+    Hunk #13 FAILED at 1296.
+    Hunk #14 FAILED at 1317.
+    Hunk #15 FAILED at 1407.
+    Hunk #16 FAILED at 1435.
+    Hunk #17 FAILED at 1469.
+    Hunk #18 FAILED at 1490.
+[26] 0026-net-gmac-bdinfo-mac-nvmem.patch : FAIL
+[27] 0027-net-lsw-eqm-qminit.patch : FAIL
+    Hunk #1 FAILED at 39.
+    Hunk #2 FAILED at 131.
+    Hunk #3 FAILED at 155.
+    Hunk #4 FAILED at 181.
+    Hunk #5 FAILED at 207.
+    Hunk #6 FAILED at 265.
+    Hunk #7 FAILED at 282.
+    Hunk #8 FAILED at 313.
+    Hunk #9 FAILED at 330.
+    Hunk #10 FAILED at 460.
+    Hunk #11 FAILED at 476.
+    Hunk #12 FAILED at 1600.
+    Hunk #13 FAILED at 1618.
+    Hunk #14 FAILED at 1658.
+    Hunk #15 FAILED at 1751.
+    Hunk #16 FAILED at 1827.
+    Hunk #17 FAILED at 1835.
+    Hunk #18 FAILED at 1859.
+    Hunk #19 FAILED at 1884.
+[28] 0028-net-lsw-pfe-init.patch : FAIL
+    Hunk #1 FAILED at 43.
+    Hunk #2 FAILED at 230.
+    Hunk #3 FAILED at 418.
+    Hunk #4 FAILED at 433.
+    Hunk #5 FAILED at 2396.
+    Hunk #6 FAILED at 2433.
+    Hunk #7 FAILED at 2466.
+    Hunk #8 FAILED at 2518.
+    Hunk #9 FAILED at 2611.
+    Hunk #10 FAILED at 2709.
+    Hunk #11 FAILED at 2742.
+    Hunk #12 FAILED at 2771.
+    Hunk #1 FAILED at 240.
+    Hunk #2 FAILED at 429.
+    Hunk #3 FAILED at 446.
+    Hunk #4 FAILED at 2469.
+    Hunk #5 FAILED at 2678.
+    Hunk #6 FAILED at 2772.
+    Hunk #7 FAILED at 2883.
+    Hunk #8 FAILED at 2920.
+    Hunk #9 FAILED at 2951.
+    Hunk #1 FAILED at 242.
+    Hunk #2 FAILED at 438.
+    Hunk #3 FAILED at 456.
+    Hunk #4 FAILED at 463.
+    Hunk #5 FAILED at 2755.
+    Hunk #6 FAILED at 2822.
+    Hunk #7 FAILED at 2845.
+    Hunk #8 FAILED at 2854.
+    Hunk #9 FAILED at 2904.
+    Hunk #10 FAILED at 2954.
+    Hunk #11 FAILED at 3048.
+    Hunk #12 FAILED at 3174.
+    Hunk #13 FAILED at 3218.
+    Hunk #14 FAILED at 3251.
+[29] 0029-net-lsw-napt-init.patch : FAIL
+    Hunk #1 FAILED at 242.
+    Hunk #2 FAILED at 305.
+    Hunk #3 FAILED at 324.
+    Hunk #4 FAILED at 474.
+    Hunk #5 FAILED at 635.
+    Hunk #6 FAILED at 2712.
+    Hunk #7 FAILED at 3730.
+    Hunk #8 FAILED at 3759.
+    Hunk #9 FAILED at 3780.
+    Hunk #10 FAILED at 3820.
+[30] 0030-net-pie-exception-delivery.patch : FAIL
+    Hunk #1 FAILED at 520.
+    Hunk #2 FAILED at 557.
+    Hunk #3 FAILED at 1470.
+patch(1): 18/30 applied

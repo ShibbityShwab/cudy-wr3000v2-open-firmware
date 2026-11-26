@@ -1,0 +1,63 @@
+Read-only probe pack - the beacon-driver differential
+(host phys: device IO = CA + 0x3B8000, RAM = 0x40000000 + CA + 0x6B8000)
+
+P1 the discriminator gate words
+  1074795040 beacon/MAC running (band0 bit1 / band1 bit0) @ 0x404B9220  want band0 2 / band1 0
+  1074795016 suspend gates (2.4G 0x2|0x8 / 5G 0x1|0x4)    @ 0x404B9208  want 0
+  1074823700 band0 MAC enable                             @ 0x404C0214  want 0xF
+  1074840096 band1 SMAC enable                            @ 0x404C4220  want 0x1039
+  1074857996 band0 MAC-start bit                          @ 0x404C880C  want bit0=1
+  1074874380 band1 MAC-start bit                          @ 0x404CC80C  want bit0=1
+
+P2 per-band timer liveness (sample twice, ~300 ms apart)
+  band0 obj+0xCB9 (byte)     @ 0x4082D8A9   (bench 9)
+  band0 timer ring (u16)     @ 0x4040A2B8
+  band0 status (u32)         @ 0x403FA0E8
+  band0 mask/ack (u32)       @ 0x403FA0E4
+  band0 event word (u32)     @ 0x4040A2C0
+  band1 obj+0xCB9 (byte)     @ 0x4082E6D1   (bench 0)
+  band1 timer ring (u16)     @ 0x4042A2B8
+  band1 status (u32)         @ 0x4041A0E8
+  band1 mask/ack (u32)       @ 0x4041A0E4
+  band1 event word (u32)     @ 0x4042A2C0
+
+P3 band state machine + dispatch state
+  band0 chip 0x15CA08 state[0..0xD] @ 0x40815ED8
+  band0 state timer node +0x10  @ 0x40815EE8
+  band0 [obj+0xC8C] callback   @ 0x4082D87C
+  band0 [obj+0xCA0]/[+0xCA4]/[+0xC90] @ 0x4082D890 / 0x4082D894 / 0x4082D880
+  band0 16-slot table         @ 0x4082CD40..
+  band0 obj+0xCB8/0xCC2      @ 0x4082D8A8 / 0x4082D8B2
+  band1 chip 0x15E570 state[0..0xD] @ 0x40817A40
+  band1 state timer node +0x10  @ 0x40817A50
+  band1 [obj+0xC8C] callback   @ 0x4082E6A4
+  band1 [obj+0xCA0]/[+0xCA4]/[+0xC90] @ 0x4082E6B8 / 0x4082E6BC / 0x4082E6A8
+  band1 16-slot table         @ 0x4082DB68..
+  band1 obj+0xCB8/0xCC2      @ 0x4082E6D0 / 0x4082E6DA
+  timer wheel head [0x117C00+0x3D8] @ 0x407CFFD8
+
+P4 the MAC blocks (per-band TBTT hardware)
+  1074857288 band0 MAC 0x548 (want 0x0101)      @ 0x404C8548
+  1074857292 band0 MAC 0x54C (want 0x0101)      @ 0x404C854C
+  1074873672 band1 MAC 0x548 (want 0x6101)      @ 0x404CC548
+  1074873676 band1 MAC 0x54C (want 0x6101)      @ 0x404CC54C
+  1074848080 band1 TRX enable (want 0x33)       @ 0x404C6150
+  1074848084 band1 TRX enable (want 0xFF)       @ 0x404C6154
+  1074848088 band1 TRX enable (want 0xFF)       @ 0x404C6158
+
+P5 the alternate TBTT/latch window (expect like band0)
+  @ 0x404B9584
+  @ 0x404B9588
+  @ 0x404B9594
+  @ 0x404B959C
+  @ 0x404B95A4
+  @ 0x404B95A8
+  @ 0x404B95AC
+  @ 0x404B95CC
+  @ 0x403BA4B0
+
+Interpretation (band0 = the working reference):
+  P1 0x40101220 bit1=1/bit0=0 + P2 CB9 band0 moves/band1 static -> the firmware-internal resume never ran for band1: the beacon cadence is gated at 0x40101220, not at the TBTT block
+  P2 band0 CB9 advances ~10/s and the ring u16 changes -> the SMAC common timer IS the band0 cadence pulse
+  P3 band0 state[1] cycles 0->3->0 and the wheel head == band0 state+0x10 -> the state machine is the firmware scheduler feeding the MAC hardware TBTT
+  P4 band1 0x548/0x54C = 0x6101 + P1 gate 0 -> the band1 hardware is initialised but never enabled: fixing 5G is a firmware-side resume, not a host frame

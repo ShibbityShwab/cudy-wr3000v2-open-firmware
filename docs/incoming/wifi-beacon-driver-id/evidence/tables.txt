@@ -1,0 +1,59 @@
+T1 per-band device windows (boot CA 0xD1B68)
+  field        band0      band1      role
+  obj+0x2A0    0x40042000 0x40062000  chain A base = ISR status window (R7 obj+672)
+    +0xE4      0x400420E4 0x400620E4  mask/ack word
+    +0xE8      0x400420E8 0x400620E8  status word (boot 0xC6000002)
+  obj+0x2BC    0x40052000 0x40072000  event window
+    +0x2B8     0x400522B8 0x400722B8  timer fire bitmap u16 (the cadence ring)
+    +0x2C0     0x400522C0 0x400722C0  event word (0xC0550)
+  obj+0x2C0    0x40050000 0x40070000  bank window
+  obj+0x2C8    0x40080000 0x400B0000  chain B base
+
+T2 host read paths (device IO phys = CA + 0x3B8000; firmware RAM phys = 0x40000000 + CA + 0x6B8000)
+  band0 obj = 0x00174BF0 -> phys 0x4082CBF0
+  band1 obj = 0x00175A18 -> phys 0x4082DA18
+
+T3 the per-band IRQ machinery (boot CA 0xD1B68)
+  band0     band1     role
+  IRQ 47    IRQ 53    SMAC event posted (deferred -> 0xC0550) (CA AEC94 / AEC88)
+  IRQ 49    IRQ 55    RX ring dequeue (RX-complete) (CA B54C8 / B54BC)
+  IRQ 50    IRQ 56    IRQ-disable dispatch (CA B0D50 / B0D44)
+  IRQ 51    IRQ 57    COMMON TIMER (the beacon cadence) (CA AEC68 / AEC5C)
+  IRQ 52    IRQ 58    bit8 status counter (CA AEB74 / AEB68)
+  IRQ 82    IRQ 84    mask-ack (CA AE48C / AE480)
+  IRQ 83    IRQ 85    IRQ-disable dispatch (CA B0D50 / B0D44)
+  IRQ 59    IRQ 60    error bits (CA B0C44 / B0C38)
+
+T4 per-band object fields
+  +0x150..0x18C    16-slot timer fire table (ISR 0xAEB80)
+  +0x2A0..0x2C4    chain A device windows (0x40042xxx family)
+  +0x2C8..0x304    chain B device windows (0x40080xxx family)
+  +0x640           attached RAM block 0x114F18 (R7: both bands)
+  +0xC8C           timer-fire callback (boot CA 0x4C6DC)
+  +0xC90           type-8 event callback (0xC0550)
+  +0xCA0           event callback (0xC0550)
+  +0xCB8           bit8 ISR counter
+  +0xCB9           common-timer ISR fire counter (bench 9 vs 0)
+  +0xCC2           event-proc run counter (bench F1 mover)
+
+T5 per-band enable words
+  band0 0x40108214 = 0xF      (check CA 0xD973C: 4/5/7/0xF; start ORs 0xF)
+  band1 0x4010C220 = 0x1039   (check CA 0xD9604: 0x10/0x18/0x38/0x1038/0x1039; start ORs 0x1029)
+  0x40101220 bit1 = band0 beacon/MAC running, bit0 = band1 (firmware-internal resume/suspend only)
+  0x40101208 = per-band suspend gates (2.4G: 0x2|0x8, 5G: 0x1|0x4)
+  0x401015CC/0x400024B0 = shared TSF/clock latch pair (identical on both bands)
+
+T6 the firmware deadline timer wheel
+  object 0x117C00 (+0x3D8 list head, +0x3F4 lock); device ctrl 0x117FD8
+  insert 0x41594 / remove 0x41478 / arm 0x405C8 / time 0x4055C
+  hardware channels (CA 0x10E6BC):
+    ch0 base 0x40106000 irq 64
+    ch1 base 0x40106014 irq 64
+    ch2 base 0x40106028 irq 64
+    ch3 base 0x4010603C irq 64
+    ch4 base 0x40119000 irq 66
+    ch5 base 0x40119014 irq 66
+    ch6 base 0x40119028 irq 66
+    ch7 base 0x4011903C irq 66
+    ch8 base 0x40107000 irq 64
+  ISR CA 0x46938 -> service [0x117C00+0xEEC]

@@ -1,0 +1,92 @@
+# BUILD EVIDENCE - wifi-fire-prep TASK 2 (R5-on-merged port)
+# Reproduce: opensource/docs/incoming/wifi-fire-prep/tools/build-r5merged.sh
+
+# build-r5merged.sh summary (2569-11-26T10:21:23Z)
+KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+CROSS=/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+base control : a717c86d (the shipped IMAGE #3 module reproduced)
+installed    : e0f3a2dfce96bd9974bf0f4f962eec9196adf8730dba435fba3b1e686c7a450a  376556 B  68 params
+  vermagic   : 6.18.60 SMP mod_unload ARMv7 p2v8 
+  .text      : 289a94b6c2681232d36ba2ca4fbaa240689c538a05ac1bc1e95cfd7ec364ff66  166048 B
+unstripped   : 6b5597c8fec421c439149f692cfdca1bf7112bde440031dc9f45d26947409e17  1484648 B
+warnings     : 0   errors: 0
+
+## ported-file identity (byte-identical to the R5 lineage /tmp/r5-build)
+86d6c57ecc98d80906af1eeee1e5d6641c21a7ed5c1b2b53c70b85236b5b9373  hi5622_scan.c
+15c50d34fa7ed0f9bd5262e5b317c13a97228207dcc599673b72788e2b9bcfea  hi5622_scan_logic.c
+6af774ef76b730c8f45d621bf338d12b041b96a3792be985df59ac5092a603e8  hi5622_scan_logic.h
+346b5441af3aef8b02f968733e54009039c542ee4175ce08a386f99a347bb52e  hi5622_vap_start_g0.c
+81533d9ce2e1c984486d6ad8e44a4a09dc33ba97830a94861651f805dee70330  hi5622_vap_start_g0.h
+71019718aec88ebc305b0eed6a4288db27e0b826c5ab8b9da11a064ef0baa57c  hi5622_band_start.c
+e2f059cfeab14478facd1cabd7f5642bfa060201c11da9e0407ad66e60266139  hi5622_band_start.h
+9dd539ecf212cb84f55daf5e9b1d6e5798e1f4be5c745cf92639da07a9267a29  Kbuild
+
+## modinfo -p (all 68 params)
+ba_enable: (uint)
+data_tx: (uint)
+data_tx_peer: (uint)
+data_tx_protect: (uint)
+data_tx_timeout_ms: (uint)
+mgmt_tx: (uint)
+mgmt_rx: (uint)
+sta_ops: (uint)
+eapol_rx: (uint)
+sta_user_del: (uint)
+sta_join: (uint)
+wpa_keys: (uint)
+wpa_key_module: (uint)
+scan_trust_rssi: (uint)
+vap_start_first: (uint)
+vap_start_mode: (uint)
+vap_start_module: (uint)
+vap_add_index: (uint)
+ap_start_mode: (uint)
+beacon_static: (uint)
+beacon_vap_start: (uint)
+vap5g: (uint)
+ap_chan_wait_ms: (uint)
+desc_table: (uint)
+dfs_mode: (uint)
+band_start: (uint)
+band_start_fallback: (uint)
+vap_start_g0: (uint)
+scan_timeout_ms: (uint)
+scan_dwell_ms: (uint)
+scan_chan_time_ms: (uint)
+scan_req_batch: (uint)
+scan_batch_gap_ms: (uint)
+scan_band_cfg: (uint)
+scan_band_cfg_chan: (uint)
+scan_band_cfg_slot: (uint)
+scan_band_cfg_start: (uint)
+scan_band_cfg_field10: (uint)
+scan_band_cfg_mode: (uint)
+scan_band_cfg_cmp: (uint)
+scan_band_cfg_use2: (uint)
+stop_ap_mode: (uint)
+allow_frames: (uint)
+frame_gap_ms: (uint)
+mgmt_diag: (uint)
+cfg80211_auto: (uint)
+band_force: (int)
+ht_mode: (uint)
+vht_cap: (uint)
+band_vendor: (uint)
+band5g: (uint)
+he_caps: (uint)
+txq_publish: (uint)
+tx_complete_ms: (uint)
+mac_tail_writes: (uint)
+rx_enable: (uint)
+rx_clear_status: (uint)
+rx_drain_max: (uint)
+rx_refill_wm: (uint)
+h2d_send_budget: (uint)
+hcc_poll_ms: (uint)
+hcc_cece_mode: (uint)
+hcc_trace: (uint)
+rd_ab_write: (uint)
+fw_path: (charp)
+wifi_block_path: (charp)
+plat_block_path: (charp)
+allow_unseeded_release: (uint)

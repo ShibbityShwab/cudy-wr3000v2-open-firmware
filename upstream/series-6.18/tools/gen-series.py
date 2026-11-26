@@ -2,15 +2,32 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Generate the commit-ready patch series for the luofu 6.18 submission series.
 
-This script does not modify the patches in the target skeleton: it reads each
-unified diff verbatim from
-opensource/target-skeleton/target/linux/hisilicon/patches-6.18/ and prepends a
-format-patch-style mail header built from the per-patch commit message under
-commit-messages/.  The diff body in every generated file is byte-identical to
-the source patch (the script verifies that and fails otherwise).
+Two forms are generated from one input set:
 
-Usage:  python3 tools/gen-series.py [--check]
-    --check   only regenerate in memory and verify; do not write files
+* the default (v1) form: one review entry per L0 source patch.  Each unified
+  diff is read verbatim from
+  opensource/target-skeleton/target/linux/hisilicon/patches-6.18/ and a
+  format-patch-style mail header built from the per-patch commit message
+  under commit-messages/ is prepended.  The diff body in every generated file
+  is byte-identical to the source patch (the script verifies that and fails
+  otherwise).  Output: series/ + 01-commit-messages.md.
+
+* the v2 composed form (--v2, alias --compose): the 30-patch review form in
+  which 11 entries are assembled from 16 L0 source patches by the fold
+  engine (tools/compose.py, driven by the descriptors in
+  opensource/upstream/compose/*.json).  Every composed diff is verified
+  against the descriptor's recorded expected_sha256 before the mail header
+  is prepended, so a composition that drifted from the recorded fold fails
+  closed.  The other 19 entries keep the v1 1:1 byte-identical mapping.
+  Output: series/v2/ + series/v2/01-commit-messages.md.
+
+Usage:  python3 tools/gen-series.py [--check] [--v1] [--v2|--compose]
+    --check   regenerate in memory and verify; do not write files.
+              With no form flag it verifies BOTH forms (v1 under series/
+              and the composed v2 form under series/v2/); --v1 and --v2
+              restrict it to one form.
+    --v1      restrict to the 26-patch v1 form (also the default for writing).
+    --v2, --compose   generate/check the 30-patch composed v2 form.
 """
 
 import hashlib
@@ -20,6 +37,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import compose
 
 SERIES_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = SERIES_DIR.parents[2]
@@ -34,6 +54,7 @@ ORIGINALS = (
 )
 MESSAGES = SERIES_DIR / "commit-messages"
 OUT = SERIES_DIR / "series"
+OUT_V2 = SERIES_DIR / "series" / "v2"
 
 IDENT = "ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>"
 DATE = "Thu, 19 Nov 2026 08:20:00 +0700"
@@ -76,6 +97,31 @@ SERIES = [
      "draft (do not merge; MAC nvmem source, readiness-gated)"),
 ]
 
+# The v2 composed form: the v1 order plus the four new RFC entries.  The 11
+# entries listed in V2_COMPOSED are assembled by the fold engine from the
+# descriptors in opensource/upstream/compose/; their status and message path
+# come from the descriptor, not from the table above.
+V2_NEW = [
+    ("0027-net-lsw-eqm-qminit", "RFC"),
+    ("0028-net-lsw-pfe-init", "RFC"),
+    ("0029-net-lsw-napt-init", "RFC"),
+    ("0030-net-pie-exception-delivery", "RFC"),
+]
+V2_COMPOSED = {
+    "0009-net-gmac-luofu",
+    "0012-arm-thermal-luofu-tvsensor",
+    "0019-arm-clk-luofu-clock-tree",
+    "0020-net-pie-datapath-luofu",
+    "0021-net-lsw-init-luofu",
+    "0022-net-lsw-qidmap-write-luofu",
+    "0024-net-pie-completion-decode-luofu",
+    "0027-net-lsw-eqm-qminit",
+    "0028-net-lsw-pfe-init",
+    "0029-net-lsw-napt-init",
+    "0030-net-pie-exception-delivery",
+}
+V2_SERIES = SERIES + V2_NEW
+
 
 GROUPS = [
     ("Group 1 - core platform (RFC)", [
@@ -113,6 +159,15 @@ GROUPS = [
     ]),
     ("Group 5 - SMP bring-up (RFC, attended; not in the UP-first set)", [
         "0018-arm-mach-hisilicon-smp",
+    ]),
+]
+
+V2_GROUPS = GROUPS + [
+    ("Group 6 - the four new RFC init entries (composed)", [
+        "0027-net-lsw-eqm-qminit",
+        "0028-net-lsw-pfe-init",
+        "0029-net-lsw-napt-init",
+        "0030-net-pie-exception-delivery",
     ]),
 ]
 
@@ -173,6 +228,122 @@ def diffstat(patch_text: str) -> str:
             text=True,
         )
         return out.stdout.rstrip("\n") + "\n"
+
+
+def check_hunks_carried(text: str, src_lines: list, drop_patterns: list,
+                        what: str):
+    """Every +/-/context line of the source diff must be carried over
+    verbatim, except the lines a drop pattern removes."""
+    for line in src_lines:
+        if line[:1] not in ("+", "-", " "):
+            continue
+        if any(p in line for p in drop_patterns):
+            continue
+        if line not in text:
+            sys.exit("generated file lost source hunk line in %s: %s" % (what, line))
+
+
+def load_v2_descriptors():
+    """The 11 v2 descriptors, keyed by entry, fail-closed against the table."""
+    descs = compose.load_descriptors()
+    if not descs:
+        sys.exit("v2 form requested but no composition descriptors exist")
+    by_entry = {}
+    for d in descs:
+        entry = d.get('entry')
+        if entry not in V2_COMPOSED:
+            sys.exit("descriptor entry not in the v2 series: %s" % entry)
+        by_entry[entry] = d
+    missing = sorted(V2_COMPOSED - set(by_entry))
+    if missing:
+        sys.exit("v2 composed entries missing descriptors: %s" % ", ".join(missing))
+    return by_entry
+
+
+def build_form(series, composed=None):
+    """Build one form.  Returns (files, entries) where files is
+    [(name, text), ...] and entries is [(stem, status, full_sha, body_sha,
+    body_label, sources)].  composed is None for the v1 1:1 form or a
+    {stem: descriptor} dict for the v2 form."""
+    files = []
+    entries = []
+    for index, (stem, _status) in enumerate(series, 1):
+        status = _status
+        drop_patterns = []
+        if composed is not None and stem in composed:
+            d = composed[stem]
+            msg_rel = d.get('message', '')
+            msg_path = SERIES_DIR / msg_rel
+            if not msg_path.is_file():
+                sys.exit("missing commit message for composed %s: %s" % (stem, msg_path))
+            if Path(msg_rel).name != stem + ".txt":
+                sys.exit("composed %s message must be commit-messages/%s.txt, got %s"
+                         % (stem, stem, msg_rel))
+            status = d.get('status', 'RFC')
+            body = compose.compose_entry(d)
+            body_sha = hashlib.sha256(body.encode()).hexdigest()
+            exp = d.get('expected_sha256', '')
+            if not exp:
+                sys.exit("composed entry has no recorded expected_sha256: %s" % stem)
+            if body_sha != exp:
+                sys.exit("composed entry hash mismatch: %s (expected %s, got %s)"
+                         % (stem, exp, body_sha))
+            drop_patterns = [p['pattern'] for p in d.get('drop', [])]
+            # Every hunk line of every source piece must survive the drops.
+            for piece in d['pieces']:
+                src = compose.ORIGINALS / piece['patch']
+                if not src.is_file():
+                    sys.exit("missing source patch: %s" % src)
+                check_hunks_carried(body, src.read_text().splitlines(),
+                                    drop_patterns, piece['patch'])
+            diff = gitify(body)
+            body_label = "composed diff (descriptor expected_sha256)"
+            sources = ("opensource/upstream/compose/%s.json - pieces: %s"
+                       % (stem, "+".join(p['patch'].replace(".patch", "")
+                                         for p in d['pieces'])))
+        else:
+            msg_path = MESSAGES / (stem + ".txt")
+            orig_path = ORIGINALS / original_name(stem)
+            if not msg_path.is_file():
+                sys.exit("missing commit message: %s" % msg_path)
+            if not orig_path.is_file():
+                sys.exit("missing source patch: %s" % orig_path)
+            orig = orig_path.read_text()
+            diff = orig if orig.endswith("\n") else orig + "\n"
+            diff = gitify(diff)
+            body_sha = hashlib.sha256(orig.encode()).hexdigest()
+            body_label = "source patch sha256"
+            sources = ("opensource/target-skeleton/target/linux/hisilicon/"
+                       "patches-6.18/%s" % original_name(stem))
+            check_hunks_carried(diff, orig.splitlines(), [], stem)
+
+        message = msg_path.read_text()
+        lines = message.splitlines()
+        subject = lines[0].strip()
+        body = "\n".join(lines[2:]).rstrip("\n") + "\n"
+        if not subject or len(subject) > 78:
+            sys.exit("bad subject line in %s" % msg_path)
+
+        fake_from = hashlib.sha1((stem + subject).encode()).hexdigest()
+        header = (
+            "From %s Mon Sep 17 00:00:00 2001\n"
+            "From: %s\n"
+            "Date: %s\n"
+            "Subject: [PATCH %02d/%02d] %s\n"
+            "\n"
+            "%s"
+            "\n"
+            "---\n"
+            "%s"
+            "\n"
+            % (fake_from, IDENT, DATE, index, len(series), subject, body,
+               diffstat(diff))
+        )
+        text = header + diff
+        files.append((stem + ".patch", text))
+        entries.append((stem, status, hashlib.sha256(text.encode()).hexdigest(),
+                        body_sha, body_label, sources))
+    return files, entries
 
 
 def mapping_doc(series: list, hashes: dict) -> str:
@@ -312,79 +483,181 @@ def mapping_doc(series: list, hashes: dict) -> str:
     return "\n".join(lines)
 
 
-def main(check_only: bool) -> int:
-    files = []
-    for index, (stem, status) in enumerate(SERIES, 1):
-        msg_path = MESSAGES / (stem + ".txt")
-        orig_path = ORIGINALS / original_name(stem)
-        if not msg_path.is_file():
-            sys.exit("missing commit message: %s" % msg_path)
-        if not orig_path.is_file():
-            sys.exit("missing source patch: %s" % orig_path)
+def mapping_doc_v2(series: list, entries: dict) -> str:
+    """The v2 form's commit-message document (series/v2/01-commit-messages.md)."""
+    lines = []
+    add = lines.append
+    add("# Commit-message drafts - HiSilicon luofu 6.18 series (v2 composed form)")
+    add("")
+    add("Generated by tools/gen-series.py --v2 from the composition descriptors")
+    add("(opensource/upstream/compose/*.json) and commit-messages/*.txt; edit")
+    add("those inputs and re-run the generator instead of editing this file.  The")
+    add("same messages are embedded verbatim in the commit-ready patches under")
+    add("series/v2/ (format-patch style).")
+    add("")
+    add("This is the 30-patch v2 review form.  11 entries are assembled from 16 L0")
+    add("source patches by the fold engine (tools/compose.py) and every composed")
+    add("diff is verified against the descriptor's recorded expected_sha256; the")
+    add("other 19 entries keep the 1:1 byte-identical mapping of the v1 form.  The")
+    add("v1 form itself is unchanged under series/ (generated by the default mode)")
+    add("and its document is 01-commit-messages.md at this directory's root.")
+    add("")
+    add("Signed-off-by: the repository git config identity")
+    add("ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com> is used as")
+    add("the placeholder.  The kernel DCO requires a real legal name and a sign-off")
+    add("the sender can give; replace it (and the YAML maintainers: entries) before")
+    add("sending.")
+    add("")
+    add("RFC patches are marked as such in the status column; a real submission")
+    add("prefixes those subjects with [RFC PATCH] and splits the series by")
+    add("subsystem as described in 00-cover-letter.md.")
+    add("")
+    add("Status of a composed entry comes from its descriptor (the fold rules), of")
+    add("a 1:1 entry from the v1 table.")
+    add("")
+    by_name = {stem: idx for idx, (stem, _status) in enumerate(series, 1)}
+    for title, stems in V2_GROUPS:
+        add("## " + title)
+        add("")
+        for stem in stems:
+            idx = by_name[stem]
+            _entry, estatus, _full, _body, _label, src = entries[stem]
+            msg = (MESSAGES / (stem + ".txt")).read_text().rstrip("\n")
+            add("### %04d/%d  %s" % (idx, len(series), msg.splitlines()[0]))
+            add("")
+            add("Status: " + estatus)
+            add("")
+            if stem in V2_COMPOSED:
+                add("Composed from: " + src)
+                add("")
+            add("~~~")
+            add(msg)
+            add("~~~")
+            add("")
+    add("## Mapping table")
+    add("")
+    add("| # | series file | source | subject | status |")
+    add("| --- | --- | --- | --- | --- |")
+    for idx, (stem, status) in enumerate(series, 1):
+        _e, estatus, _a, _b, _c, src = entries[stem]
+        msg = (MESSAGES / (stem + ".txt")).read_text()
+        subject = msg.splitlines()[0]
+        add("| %02d | series/v2/%s.patch | %s | %s | %s |"
+            % (idx, stem, src, subject, estatus))
+    add("")
+    add("## Status legend")
+    add("")
+    add("- ready-for-review: no known design blocker; the implemented subset is")
+    add("  backed by a citable artifact and probe does not write unverified")
+    add("  hardware.  Still has no hardware validation (read the cover letter).")
+    add("- RFC: a known unverified/provisional write path, an open design")
+    add("  question, or an interface that has to be reviewed first.")
+    add("- RFC (partial, refuses probe) / draft (do not merge): explicitly not")
+    add("  mergeable; posted for direction only.  In this v2 form the composed")
+    add("  entries 0020-0022/0024 keep their fold content behind the same")
+    add("  fail-closed gates their L0 sources carry; see the per-entry legend in")
+    add("  01-commit-messages.md (the v1 document) and the lane report.")
+    add("- Every patch also needs the mechanical binding split warned about by")
+    add("  checkpatch, and a MAINTAINERS entry; see 02-maintainers-proposal.md")
+    add("  and 04-validation.md.")
+    add("")
+    add("## Provenance")
+    add("")
+    add("| # | series sha256 | body sha256 (see the source column) |")
+    add("| --- | --- | --- |")
+    for idx, (stem, status) in enumerate(series, 1):
+        _e, _s, full_sha, body_sha, body_label, _src = entries[stem]
+        add("| %02d | %s | %s (%s) |" % (idx, full_sha, body_sha, body_label))
+    add("")
+    add("Verification contract: every 1:1 entry's diff body is byte-identical to")
+    add("its source patch (every hunk byte carried verbatim); every composed")
+    add("entry's diff body is assembled by the fold engine from the descriptor's")
+    add("pieces and drop list and must equal the descriptor's expected_sha256")
+    add("(tools/compose.py --check reports 11/11 MATCH; the generator fails")
+    add("closed on any drift).  Drop application is driven by each descriptor's")
+    add("drop list: entries whose descriptor lists no drops carry the source")
+    add("content verbatim.  See 04-validation.md, the lane report under")
+    add("../../../docs/incoming/upstream-v4/ and tools/gen-series.py.")
+    add("")
+    return "\n".join(lines)
 
-        message = msg_path.read_text()
-        lines = message.splitlines()
-        subject = lines[0].strip()
-        body = "\n".join(lines[2:]).rstrip("\n") + "\n"
-        if not subject or len(subject) > 78:
-            sys.exit("bad subject line in %s" % msg_path)
 
-        diff = orig_path.read_text()
-        if not diff.endswith("\n"):
-            diff += "\n"
-        diff = gitify(diff)
+def write_form(out_dir: Path, doc_path: Path, files, doc_text: str, label: str):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, text in files:
+        (out_dir / name).write_text(text)
+    doc_path.write_text(doc_text)
+    print("wrote %d patches to %s (%s)" % (len(files), out_dir, label))
+    print("wrote %s" % doc_path)
 
-        fake_from = hashlib.sha1((stem + subject).encode()).hexdigest()
-        header = (
-            "From %s Mon Sep 17 00:00:00 2001\n"
-            "From: %s\n"
-            "Date: %s\n"
-            "Subject: [PATCH %02d/%02d] %s\n"
-            "\n"
-            "%s"
-            "\n"
-            "---\n"
-            "%s"
-            "\n"
-            % (fake_from, IDENT, DATE, index, len(SERIES), subject, body,
-               diffstat(diff))
-        )
-        text = header + diff
-        # Every hunk of the source diff must be carried over verbatim.
-        for hunk in orig_path.read_text().splitlines():
-            if (hunk.startswith("+") or hunk.startswith("-") or hunk.startswith(" ")) and hunk not in text:
-                sys.exit("generated file lost source hunk line in %s: %s" % (stem, hunk))
-        if diff not in text:
-            sys.exit("generated file does not contain the source diff: %s" % stem)
-        files.append((stem + ".patch", text))
 
-    hashes = {}
-    for (stem, _status), (_name, text) in zip(SERIES, files):
-        orig = (ORIGINALS / original_name(stem)).read_text()
-        hashes[stem] = (
-            hashlib.sha256(text.encode()).hexdigest(),
-            hashlib.sha256(orig.encode()).hexdigest(),
-        )
-    doc = mapping_doc(SERIES, hashes)
+def check_form(out_dir: Path, doc_path: Path, files, doc_text: str, label: str):
+    ok = True
+    for name, text in files:
+        expected = out_dir / name
+        if not expected.is_file():
+            print("out of date (%s): missing %s" % (label, expected),
+                  file=sys.stderr)
+            ok = False
+        elif expected.read_text() != text:
+            print("out of date (%s): %s" % (label, expected), file=sys.stderr)
+            ok = False
+    if not doc_path.is_file():
+        print("out of date (%s): missing %s" % (label, doc_path),
+              file=sys.stderr)
+        ok = False
+    elif doc_path.read_text() != doc_text:
+        print("out of date (%s): %s" % (label, doc_path), file=sys.stderr)
+        ok = False
+    if ok:
+        print("%s up to date (%d patches)" % (label, len(files)))
+    return ok
 
-    if check_only:
-        for name, text in files:
-            expected = OUT / name
-            if not expected.is_file() or expected.read_text() != text:
-                sys.exit("out of date: %s" % expected)
-        if (SERIES_DIR / "01-commit-messages.md").read_text() != doc:
-            sys.exit("out of date: 01-commit-messages.md")
-        print("series up to date (%d patches)" % len(files))
+
+def main(argv):
+    args = set(argv)
+    check = "--check" in args
+    want_v1 = "--v1" in args
+    want_v2 = "--v2" in args or "--compose" in args
+    if want_v1 and want_v2:
+        sys.exit("--v1 and --v2 are mutually exclusive")
+
+    def do_v1():
+        files, entries = build_form(SERIES, composed=None)
+        hashes = {stem: (full, body) for stem, _s, full, body, _l, _src in entries}
+        doc = mapping_doc(SERIES, hashes)
+        return files, doc
+
+    def do_v2():
+        descs = load_v2_descriptors()
+        files, entries = build_form(V2_SERIES, composed=descs)
+        doc = mapping_doc_v2(V2_SERIES, {e[0]: e for e in entries})
+        return files, doc
+
+    if not check:
+        # Write mode.
+        if want_v2:
+            files, doc = do_v2()
+            write_form(OUT_V2, OUT_V2 / "01-commit-messages.md", files, doc,
+                       "v2 composed form")
+        else:
+            files, doc = do_v1()
+            write_form(OUT, SERIES_DIR / "01-commit-messages.md", files, doc,
+                       "v1 form")
         return 0
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    for name, text in files:
-        (OUT / name).write_text(text)
-    (SERIES_DIR / "01-commit-messages.md").write_text(doc)
-    print("wrote %d patches to %s" % (len(files), OUT))
-    print("wrote %s" % (SERIES_DIR / "01-commit-messages.md"))
-    return 0
+    # Check mode.
+    ok = True
+    if not want_v2:
+        files, doc = do_v1()
+        ok = check_form(OUT, SERIES_DIR / "01-commit-messages.md", files, doc,
+                        "v1 series") and ok
+    if not want_v1:
+        files, doc = do_v2()
+        ok = check_form(OUT_V2, OUT_V2 / "01-commit-messages.md", files, doc,
+                        "v2 composed series") and ok
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main("--check" in sys.argv[1:]))
+    raise SystemExit(main(sys.argv[1:]))

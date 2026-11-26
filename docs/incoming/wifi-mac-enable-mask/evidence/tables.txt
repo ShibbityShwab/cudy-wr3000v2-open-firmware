@@ -1,0 +1,96 @@
+=== T1. register map of the per-band MAC IRQ blocks ===
+  band0 MAC0 base 0x40108000  band1 SMAC base 0x4010C000
+  role       band0                        band1                       
+  enable     0x40108214 (bits 0..3)    0x4010C220 (bits 0,3,4,5,12)
+  config     0x4010820C                0x4010C200, 0x4010C204, 0x4010C208, 0x4010C20C, 0x4010C210
+  readback   0x40108228/0x4010822C (m<<8) 0x4010C238 (m) / 0x4010C23C (m&0x3F)
+  route      0x401082A0=0,0x401082E8.b0=0  0x4010C2AC=0,0x4010C2F4.b0=0
+  event      0x40108600=3,0x4010860C=1,0x40108610=1  0x4010C600=3,0x4010C60C=1,0x4010C610=1
+
+=== T2. writer inventory of the two enable words [V] ===
+  register   site     CA         effect
+  0x4010C220  @0x04AFB2  0x04AF0C   OR 1|8|0x20|0x1000 (start, band1)
+  0x4010C220  @0x0BE2B6  0x0BE294   clear 1|8|0x20|0x1000 (stop, band1)
+  0x4010C220  @0x0D9606  0x0D9604   self-test walk, leaves 0x1039
+  0x4010C220  @0x0E85CE  0x0E8520   = body[2] (TRX worker, band0 enable path)
+  0x40108214  @0x04B0C8  0x04AF0C   OR 1|2|4|8 (start, band0)
+  0x40108214  @0x06E2F6  0x0BE294   clear 1|2|4|8 (stop, band0)
+  0x40108214  @0x0D973C  0x0D973C   self-test walk, leaves 0xF
+  0x40108214  @0x0E856E  0x0E8520   = 0 (TRX worker, band0 disable path)
+  bit4 (0x10) of 0x4010C220: written ONLY by the SMAC self-test (first walk value 0x10 @0xD9606)
+
+=== T3. self-test walk sequences [V] ===
+  SMAC check 0xD9604: write, read back, delay(0x1C2), x5:
+    step 1: 0x10  <- bit set {4,3,5,12,0}
+    step 2: 0x18
+    step 3: 0x38
+    step 4: 0x1038
+    step 5: 0x1039
+    verify: 0x4010C238 u16 == 0x1039 (err line 0x2FE), 0x4010C23C u16 == 0x39 (err 0x305)
+  MAC0 check 0xD973C: write, read back, delay, x4:
+    step: 0x4
+    step: 0x5
+    step: 0x7
+    step: 0xF
+    verify: 0x40108228/0x4010822C bits[0:12] == 0xF00 (err 0x28F/0x296)
+
+=== T4. boot init 0xD1B68 IRQ-block programming [V] ===
+  @0x0D1BBC  0x4011080C   = 5
+  @0x0D1BC6  0x4011480C   = 5
+  @0x0D1BCC  0x40002218   = 1
+  @0x0D1BDA  0x40002260   u16 == 0x1F8 (INTC id)
+  @0x0D1C38  0x4000221C   u16 == 0x78 (INTC id)
+  @0x0D1C48  0x401082A0   = 0
+  @0x0D1C4E  0x4010C2AC   = 0
+  @0x0D1C5A  0x401082E8   bit0 == 0
+  @0x0D1C68  0x4010C2F4   bit0 == 0
+  @0x0D1C76  0x40108600   = 3
+  @0x0D1C7C  0x4010C600   = 3
+  @0x0D1C82  0x4010860C   = 1 (healthy path r4)
+  @0x0D1C88  0x40108610   = 1
+  @0x0D1C8E  0x4010C60C   = 1
+  @0x0D1C94  0x4010C610   = 1
+  @0x0D1C98  (call)       call 0xD97BC (band0 reset)
+  @0x0D1C9C  (call)       call 0xD973C (MAC0 check -> 0x40108214 = 0xF)
+  @0x0D1CA0  (call)       call 0xD968C (band1 reset)
+  @0x0D1CA4  (call)       call 0xD9604 (SMAC check -> 0x4010C220 = 0x1039)
+
+=== T5. IRQ config fn 0x9F2C4 field writes [V] ===
+  source bytes: RAM 0x0016EC48 +0xF73..+0xF9B (runtime; probe it)
+  @0x09F542  0x40110534  <- u8[0x16EC48+0xF73] field[6..9]
+  @0x09F54E  0x40110524  <- u8[0x16EC48+0xF76] field[6..9]
+  @0x09F55A  0x4011052C  <- u8[0x16EC48+0xF77] field[6..9]
+  @0x09F566  0x4011053C  <- u8[0x16EC48+0xF98] field[6..9]
+  @0x09F572  0x40110528  <- u8[0x16EC48+0xF78] field[6..9]
+  @0x09F57E  0x40110538  <- u8[0x16EC48+0xF78] field[6..9]
+  @0x09F58A  0x4011452C  <- u8[0x16EC48+0xF74] field[6..9]
+  @0x09F596  0x4011453C  <- u8[0x16EC48+0xF8B] field[6..9]
+  @0x09F5A2  0x40114528  <- u8[0x16EC48+0xF75] field[6..9]
+  @0x09F5AE  0x40114538  <- u8[0x16EC48+0xF8F] field[6..9]
+  @0x09F5C2  0x40110530  <- u8[0x16EC48+0xF8C] field[6..9]
+  @0x09F5CE  0x40110540  <- u8[0x16EC48+0xF8D] field[6..9]
+  @0x09F5DA  0x40114524  <- u8[0x16EC48+0xF8A] field[6..9]
+  @0x09F5E6  0x40114534  <- u8[0x16EC48+0xF99] field[6..9]
+  @0x09F5F2  0x40114530  <- u8[0x16EC48+0xF8E] field[6..9]
+  @0x09F5FE  0x40114540  <- u8[0x16EC48+0xF8F] field[6..9]
+  @0x09F612  0x40110538  <- u8[0x16EC48+0xF9A] field[6..9]
+  @0x09F61E  0x40114540  <- u8[0x16EC48+0xF9B] field[6..9]
+  @0x09F62A  0x4010820C  <- u8[0x16EC48+0xF7E] field[5..8]
+  @0x09F636  0x4010C210  <- u8[0x16EC48+0xF83] field[5..8]
+  @0x09F642  0x4010C208  <- u8[0x16EC48+0xF85] field[4..7]
+  @0x09F64E  0x4010C20C  <- u8[0x16EC48+0xF97] field[4..7]
+  @0x09F65A  0x4010C204  <- u8[0x16EC48+0xF86] field[0..4]
+  @0x09F666  0x40003274  <- u8[0x16EC48+0xF84] field[4..7]
+  @0x09F672  0x4000327C  <- u8[0x16EC48+0xF87] field[0..4]
+  @0x09F67E  0x40003418  <- u8[0x16EC48+0xF88] field[7..11]
+
+=== T6. INTC ids and the RX-complete producer [V] ===
+  band0: [47, 49, 50, 51, 52, 82, 83, 59]  band1: [53, 55, 56, 57, 58, 84, 85, 60]
+  enable: 0xC6FF4 W1S 1<<(irq&31) at 0x40161100 + (irq>>5)*4
+  dispatch: 0xC2EFC reads 0x4016010C, handler [0x17D398+0x98+4*id], ack 0x40160110
+  producer 0xB53A4: [[band_obj+0x2A0]]+0xE8 bit2 gate; ack 4 to +0xE4
+
+=== T7. predictions [I] ===
+  band0: 0x0F covers the whole band0 walk -> no missing mask bit -> MAC-mask hypothesis REFUTED for band0
+  band1: live 0x1039 = intended 0x1029 + bit4 (self-test residue) -> nothing missing; bit4 armed only if the self-test ran
+  P8 expected 0x0F; P9 expected 0x1039 (CORRECTED; the recorded 'expected 0x1029' was wrong)

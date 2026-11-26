@@ -1,0 +1,983 @@
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -42,7 +42,9 @@
+ #include "hi5622_vapmsg5g.h"
+ #include "hi5622_beacon5g.h"
+ #include "hi5622_desc_table.h"
++#include "hi5622_band_start.h"
+ #include "hi5622_dfs_mode.h"
++#include "hi5622_vap_start_g0.h"
+ 
+ /* =====================================================================
+  * helpers
+@@ -51,6 +53,9 @@
+  * this file owns only the cfg80211 ordering (VAP add -> VAP start -> scan). */
+ extern unsigned int hi5622_vap_start_first;
+ extern unsigned int hi5622_vap_start_module;
++/* wifi-band1-start-send-2 lane (task-207): provider-owned VAP/module index
++ * the structural key-0x0064 VAP add creates/binds (body data[4] + hdr[3]). */
++extern unsigned int hi5622_vap_add_index;
+ /* wifi-beacon-static lane (task-140): provider-owned carrier select for the
+  * channel-config frame (0 = g0 id1 key 0x0124, 1 = WAL g2 cmd 0x0124). */
+ extern unsigned int hi5622_ap_start_mode;
+@@ -169,6 +174,81 @@
+ static unsigned int hi5622_dfs_mode_posts;
+ static unsigned int hi5622_dfs_mode_refusals;
+ 
++/* lane wifi-band1-start-send (task-206), FAIL-CLOSED default 0.  The 5 GHz
++ * (band-1) MAC start is produced by CA 0x4AF0C, and the stock does not reach
++ * it through the VAP-start hook G+0x370 (that slot has no writer): it arms
++ * the band directly.  The host-reachable direct call sites are the H2D
++ * group-0/id-1 config-event workers of key 0x0242 (the WAL "set_green_ap"
++ * command; worker CA 0x4C524; body[0]=1 sync/conditional start -> 0x4AF0C
++ * at 0x4C612, body[0]=2 forced start -> 0x4AF0C at 0x4C652) and key 0x0243
++ * (worker CA 0x8419C -> helper 0x4BDCE -> 0x4AF0C at 0x4BEB0, arms only when
++ * the per-band state marker state[1] == 3).  CA 0x4AF0C's band-1 branch is
++ * the only path that ORs 1|8|0x20|0x1000 (= 0x1029) into 0x4010C220: our
++ * ladder never posts 0x0242/0x0243, which is exactly the R3b gap.
++ *   band_start=0 (default) = no frame at all - current behaviour, the same
++ *                  wire bytes as the F2 ladder;
++ *   band_start=1 = post the 33-byte 0x0242 sync-start frame on a BAND-1 AP
++ *                  start, AFTER the 0x01F7 DFS/RF-mode step, the 0x0124
++ *                  channel post, the AP config frames (R5) and the
++ *                  key-0x0065 VAP start, only with beacon_static order;
++ *   >1 = refused at use time BEFORE any frame (fail closed, never guessed).
++ * band_start_fallback (default 0) opts into the decoded fallback rungs after
++ * the primary frame: if the per-band start marker state[1] is not 2 (the
++ * value CA 0x4AF0C writes on success), post the forced-start 0x0242
++ * (body[0]=2) and, if it is still not 2, the 0x0243 nudge.  field B is the
++ * AP-start module/context index (0 = the default vap_start_module of this
++ * ladder; the F2 field-B lesson: it must match the AP's context). */
++static unsigned int hi5622_band_start;
++module_param_named(band_start, hi5622_band_start, uint, 0444);
++MODULE_PARM_DESC(band_start,
++		 "5GHz AP start: H2D key 0x0242 band-start send (0=off default = current behaviour, 1=post the 33-byte sync-start frame after the 0x01F7 mode, the 0x0124 channel post, the AP config frames and the 0x0065 VAP start on a band-1 beacon_static AP, >1 refused)");
++static unsigned int hi5622_band_start_fallback;
++module_param_named(band_start_fallback, hi5622_band_start_fallback, uint, 0444);
++MODULE_PARM_DESC(band_start_fallback,
++		 "5GHz AP start: H2D 0x0242/0x0243 fallback rungs after the primary band_start frame (0=off default, 1=forced start then the 0x0243 nudge if the start marker state[1] is not 2; requires band_start=1; >1 refused)");
++/* Read-only outcome for the sysfs status line (never a wire input). */
++static int hi5622_band_start_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_band_start_posts;
++static unsigned int hi5622_band_start_forced;
++static unsigned int hi5622_band_start_nudge;
++static unsigned int hi5622_band_start_refusals;
++
++/* lane wifi-band1-start-send-3 (task-209, R4), FAIL-CLOSED default 0.  The
++ * 0x0242 band-start pre-start CA 0x4C3FC writes state[4] only when the band
++ * VAP resolver CA 0x4AE7C returns the module context, and the resolver's
++ * per-VAP gate is mctx[4] == 2 (AP) AND mctx[0x0E] in {1,2,3}.  On a fresh
++ * 5 GHz AP mctx[0x0E] is 0, and EXACTLY ONE code path sets it 0->1: the H2D
++ * g0-id1 config-event key-0x0065 VAP-start worker CA 0x46394, AP branch
++ * (CA 0x46418-0x4641A).  The stock posts that event before the green_ap
++ * enable; our ladder never did, so the resolver returned 0, CA 0x4C3FC
++ * stored state[4] = 0xFF (CA 0x4C4EE) and CA 0x4AF0C refused at 0x4AF32.
++ *   vap_start_g0=0 (default) = no frame at all - the wire bytes stay exactly
++ *                  those of the band1-start-send-2 base;
++ *   vap_start_g0=1 = post the 40-byte 0x0065 g0-id1 frame ONCE on a BAND-1
++ *                  AP start, AFTER the 0x0124 channel post whose worker
++ *                  stores the channel/band bytes mctx[0x10..0x13] the G8
++ *                  gate reads (R4 fire: at the old pre-0x0124 position G8
++ *                  refused with mctx[0x11]=0) and AFTER the AP config
++ *                  frames (R5: the 0x0127 ap_cfg carries the beacon
++ *                  interval, the DTIM period and the beacon template),
++ *                  BEFORE the 0x0242 band start, only with
++ *                  beacon_static vendor order,
++ *                  and only when the read-only G1..G13 probe pack passes
++ *                  (G5 in particular: mctx[0x190] != 0 or the worker faults
++ *                  at CA 0x46470).  After the post the driver re-reads
++ *                  mctx[0x0E] (G12): only 1 allows the 0x0242 to be posted;
++ *                  otherwise the sequence aborts with the pack captured.
++ *   >1 = refused at use time BEFORE any frame (fail closed, never guessed).
++ * One meaning per module load; read-only. */
++static unsigned int hi5622_vap_start_g0;
++module_param_named(vap_start_g0, hi5622_vap_start_g0, uint, 0444);
++MODULE_PARM_DESC(vap_start_g0,
++		 "5GHz AP start: H2D key 0x0065 g0-id1 VAP-start send (0=off default = byte-identical to the 0x0242 base, 1=post the 40-byte frame after the 0x0124 channel post and the AP config frames and before the 0x0242 band start on a band-1 beacon_static AP whose G5/G12 probe pack passes, >1 refused)");
++/* Read-only outcome for the sysfs status line (never a wire input). */
++static int hi5622_vap_start_g0_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_vap_start_g0_posts;
++static unsigned int hi5622_vap_start_g0_refusals;
++
+ /* scan-complete lane (task-123): the bench measured the firmware returning 6
+  * of the 13 requested per-channel results within the wifi-scan-ap lane's 5 s
+  * bound (~830 ms/channel, ledger 2026-11-26 14:00), so a 13-channel request
+@@ -1521,6 +1601,186 @@
+ 	}
+ }
+ 
++/* lane wifi-band1-start-send (task-206): READ-ONLY snapshot of the per-band
++ * run-state the 0x0242 worker and CA 0x4AF0C test.  The worker takes the band
++ * object from ctx+0x4B8 (the object the key-0x0064 VAP-add worker binds) and
++ * CA 0x4AF0C reads the run-state at bandobj+0x14D0: state[1] == 2 means "a
++ * start already ran" (0x4AF2C), state[4] == 0xFF means "no bound VAP index"
++ * (0x4AF32); a successful start writes state[1] = 2 and increments the u32
++ * counter at state+0x64.  Log-only evidence; never a wire input. */
++static void hi5622_band_start_read_state(struct hi5622_pci *ctx,
++					 struct hi5622_band_start_state *st)
++{
++	u32 slot0, base, mctx, bandobj, state;
++
++	memset(st, 0, sizeof(*st));
++	if (!ctx)
++		return;
++	slot0 = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot0, base);
++	bandobj = mctx ? hi5622_fw_ram_read(ctx,
++			mctx + HI5622_BEACON5G_MCTX_BAND_OBJ_OFF) : 0u;
++	if (!bandobj)
++		return;
++	st->has_bandobj = true;
++	state = bandobj + HI5622_BAND_START_STATE_OFF;
++	st->started = (u8)hi5622_fw_ram_read(ctx, state + 1u);
++	st->vap_index = (u8)hi5622_fw_ram_read(ctx, state + 4u);
++	st->counter = hi5622_fw_ram_read(ctx,
++			state + HI5622_BAND_START_STATE_COUNTER_OFF);
++	/* lane wifi-band1-start-send-3 (task-209): the CA 0x4C3FC success
++	 * sub-branch (CA 0x4C498-0x4C4A0) reads u32[mctx+0x190] and then
++	 * u32[that+0x10]; the second word is the R4b observable. */
++	st->vap_object = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_BEACON5G_MCTX_VAP_OFF);
++	if (st->vap_object)
++		st->vap_object_p10 = hi5622_fw_ram_read(ctx,
++			st->vap_object + HI5622_VAP_START_G0_MCTX_VAP_P10_OFF);
++}
++
++/* lane wifi-band1-start-send-2 (task-207): READ-ONLY outcome snapshot of the
++ * structural key-0x0064 VAP add.  Worker CA 0x449E4 resolves ctx(0, data[4])
++ * (0x961AE), creates/binds it and appends the index to the band object's VAP
++ * list at bandobj+0x12 (entries at bandobj+0): that list is what the 0x0242
++ * worker's band helper CA 0x4C3FC -> CA 0x4AE7C scans, and it needs EXACTLY
++ * one entry - otherwise the 0x0242 post leaves state[4]=0xFF and CA 0x4AF0C
++ * refuses.  The 0x0124 channel worker gates on ctx+0x4B0 (per-link) and the
++ * 0x0242 worker takes the band object from ctx+0x4B8.  This line is the
++ * decisive next-fire evidence: bandobject=ZERO means the VAP-add frame did
++ * not bind; bandlist_count=1 means the state[4]=0xFF is NOT a VAP-add
++ * failure (look at the 0x4C3FC/0x4AE7C path).  Log-only; never a wire
++ * input. */
++static void hi5622_scan_vap_add_readback(struct hi5622_pci *ctx,
++					 struct device *dev, u8 index, u8 band)
++{
++	u32 slot, base, mctx, perlink, vap, bandobj, count, published;
++	const char *verdict;
++
++	if (!ctx || !dev || !ctx->windows_programmed)
++		return;
++	slot = hi5622_fw_ram_read(ctx,
++			HI5622_STAB_MODULE_TABLE_SLOT0_CPU + (u32)index * 4u);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot, base);
++	perlink = mctx ? hi5622_fw_ram_read(ctx,
++			mctx + HI5622_BEACON5G_MCTX_LINK_OFF) : 0u;
++	vap = mctx ? hi5622_fw_ram_read(ctx,
++			mctx + HI5622_BEACON5G_MCTX_VAP_OFF) : 0u;
++	bandobj = mctx ? hi5622_fw_ram_read(ctx,
++			mctx + HI5622_BEACON5G_MCTX_BAND_OBJ_OFF) : 0u;
++	count = bandobj ? (hi5622_fw_ram_read(ctx, bandobj + 0x12u) & 0xffu) : 0u;
++	published = bandobj ? hi5622_fw_ram_read(ctx, bandobj + 0x1a00u) : 0u;
++	if (!mctx)
++		verdict = "module ctx unresolved - the key-0x0064 bind cannot have run";
++	else if (!bandobj)
++		verdict = "ctx+0x4B8 is ZERO - the key-0x0064 bind did NOT run (check data[4]/hdr[3]/band/published)";
++	else if (count == 1u)
++		verdict = "bound, band VAP list count=1 - a later state[4]=0xFF is NOT a VAP-add failure";
++	else if (count == 0u)
++		verdict = "band VAP list EMPTY - the key-0x0064 worker stopped before the list add";
++	else
++		verdict = "band VAP list count>1 - CA 0x4AE7C needs exactly one entry";
++	dev_info(dev,
++		 "cfg80211: vap_add post: index=%u band=%u ctx=0x%08x perlink=0x%08x vap=0x%08x bandobject=0x%08x bandlist_count=%u published=0x%08x (%s)\n",
++		 index, band, mctx, perlink, vap, bandobj, count, published,
++		 verdict);
++}
++
++/* Human-readable guard verdict for the band_start dmesg evidence line. */
++static const char *hi5622_band_start_guard_name(
++		const struct hi5622_band_start_state *st)
++{
++	if (!st)
++		return "?";
++	if (!st->has_bandobj)
++		return "ctx+0x4B8 band object is ZERO - the 0x4C524 worker returns without a start";
++	if (st->vap_index == HI5622_BAND_START_STATE_NO_VAP)
++		return "no bound VAP index (state[4]=0xFF) - CA 0x4AF0C refuses at 0x4AF32";
++	if (st->started == HI5622_BAND_START_STATE_STARTED)
++		return "already started (state[1]=2) - CA 0x4AF0C returns at 0x4AF2C";
++	if (st->vap_index != HI5622_BAND_START_STATE_NO_VAP &&
++	    st->started == 0u)
++		return "R4b: the pre-start stored state[4] but state[1] stayed 0 - the CA 0x4C498 [mctx+0x190]+0x10 word is zero (see vap/WORD below); move the ap_chan post before the band_start";
++	return "the 0x4AF0C start guards are open";
++}
++
++/* lane wifi-band1-start-send-3 (task-209, R4): READ-ONLY probe pack for the
++ * key-0x0065 VAP-start preconditions (G1..G14 of the sibling decode
++ * ../wifi-band-start-prestart TABLES T10).  Every field is a live firmware
++ * RAM read through the existing readback chain (slot0/base -> mctx ->
++ * bandobj/perlink); no probe and no write.  The G5 wait is the asynchronous
++ * mctx+0x190 population: the 0x0065 worker dereferences it at CA 0x46470, so
++ * the driver waits the bounded HI5622_VAP_START_G0_WAIT_MS before deciding. */
++static void hi5622_scan_vap_start_g0_probe(struct hi5622_pci *ctx,
++					   struct hi5622_vap_start_g0_probe *p,
++					   u8 expected_index)
++{
++	u32 waited = 0u, slot, base, mctx, bandobj, state, perlink;
++
++	if (!p)
++		return;
++	memset(p, 0, sizeof(*p));
++	p->expected_index = expected_index;
++	if (!ctx || !ctx->windows_programmed)
++		return;
++	slot = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot, base);
++	if (!mctx)
++		return;
++	/* G5 bounded wait: the firmware publishes mctx+0x190 asynchronously. */
++	for (;;) {
++		if (hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_START_G0_MCTX_VAP_OFF) != 0u)
++			break;
++		if (waited >= HI5622_VAP_START_G0_WAIT_MS)
++			break;
++		msleep(5);
++		waited += 5u;
++	}
++	p->mctx = mctx;
++	p->type = (u8)hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_TYPE_OFF);
++	p->ch = (u8)hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_CHAN_OFF);
++	p->band = (u8)hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_BAND_OFF);
++	p->field = (u8)hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_FIELD_OFF);
++	p->b190 = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_VAP_OFF);
++	p->b440 = (u8)hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_B440_OFF);
++	p->b4ac = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_B4AC_OFF);
++	perlink = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_LINK_OFF);
++	if (perlink)
++		p->plink6c6 = (u8)hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_6C6_OFF);
++	bandobj = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_BAND_OBJ_OFF);
++	p->bandobject = bandobj;
++	if (!bandobj)
++		return;
++	state = bandobj + HI5622_VAP_START_G0_BANDOBJ_STATE_OFF;
++	p->state0 = (u8)hi5622_fw_ram_read(ctx, state);
++	p->state1 = (u8)hi5622_fw_ram_read(ctx,
++			state + HI5622_VAP_START_G0_STATE_STARTED_OFF);
++	p->state4 = (u8)hi5622_fw_ram_read(ctx,
++			state + HI5622_VAP_START_G0_STATE_VAP_OFF);
++	p->count = (u8)hi5622_fw_ram_read(ctx,
++			bandobj + HI5622_VAP_START_G0_BANDOBJ_COUNT_OFF);
++	p->entry0 = (u8)hi5622_fw_ram_read(ctx, bandobj);
++	p->published = hi5622_fw_ram_read(ctx,
++			bandobj + HI5622_VAP_START_G0_BANDOBJ_PUBLISHED_OFF);
++	p->d6e = (u8)hi5622_fw_ram_read(ctx,
++			bandobj + HI5622_VAP_START_G0_BANDOBJ_D6E_OFF);
++	p->ec8 = (u8)hi5622_fw_ram_read(ctx,
++			bandobj + HI5622_VAP_START_G0_BANDOBJ_EC8_OFF);
++}
++
+ /* lane wifi-5ghz-beacon (task-175): READ-ONLY 5 GHz activation gate pack.\n * The firmware AP-start workers gate on objects the host cannot create:\n *   - the VAP-add worker binds module+0x4B0 (per-link context) and
+  *     +0x4B8 (band object) from [A4FC8(0, band)+0x1A00] and requires that
+  *     per-band link/bank publish word to be non-zero;
+@@ -1614,6 +1874,83 @@
+ 	return hi5622_ap_start_params_validate(p);
+ }
+ 
++/* Post AP-start sequence frames [from, to) (wifi-ap-start lane, task-121).
++ * R5 (lane wifi-band1-start-send-5, task-213) needs the sequence split: the
++ * AP config frames (the SSID frame + the 0x0127 AP-config frame that carries
++ * the beacon interval, the DTIM period and the beacon template IE slots) are
++ * posted BEFORE the key-0x0065 VAP start and the 0x0242 band start - the
++ * stock order is channel config -> AP config -> start_vap -> green_ap enable,
++ * and arming the band with no beacon template leaves the TBTT with nothing to
++ * transmit (the 2026-11-26 fire) - while a carrier-owned trailing VAP start
++ * (the WAL g2 sequence index 3) is posted after the band start.
++ * The carrier contract is unchanged: -ENODATA from build_ap_start() ends the
++ * sequence quietly.  Returns 0 when the frames were posted (or the sequence
++ * ended), negative on a build/post failure. */
++static int hi5622_scan_post_ap_seq_frames(struct hi5622_cfg80211 *c,
++					  const struct hi5622_frame_ops *ops,
++					  struct hi5622_ap_start_params *p,
++					  u8 *wire, unsigned int from,
++					  unsigned int to, unsigned int plan_n,
++					  unsigned int *posted)
++{
++	static const char *const ap_seq_names[HI5622_AP_START_MAX_FRAMES] = {
++		"ap_ssid", "ap_auth", "ap_cfg", "ap_vap_start",
++	};
++	struct device *dev = wiphy_dev(c->wiphy);
++	unsigned int i;
++	size_t len;
++	int rc;
++
++	for (i = from; i < to && i < HI5622_AP_START_MAX_FRAMES; i++) {
++		const char *label = ap_seq_names[i];
++
++		p->frame_index = (u8)i;
++		/* Carrier-aware label: index 1 is ap_cfg on the g0 carrier and
++		 * ap_auth on the WAL carrier (v7 fixes the earlier mislabel that
++		 * made dmesg say ap_auth for the 184-B AP-config frame). */
++		if (ops->ap_frame_name) {
++			const char *n = ops->ap_frame_name((u8)i);
++
++			if (n)
++				label = n;
++		}
++		len = 0;
++		rc = ops->build_ap_start(wire, HI5622_FRAME_MAX_TOTAL, &len, p);
++		if (rc == -ENODATA) {
++			/* Past the end of this carrier's sequence. */
++			rc = 0;
++			break;
++		}
++		if (rc) {
++			dev_warn(dev,
++				 "cfg80211: start_ap builder '%s' refused sequence frame %u (rc=%d) - sequence aborted\n",
++				 ops->name, i, rc);
++			return rc < 0 ? rc : -EIO;
++		}
++		if (!len) {
++			dev_warn(dev,
++				 "cfg80211: start_ap builder '%s' emitted an empty sequence frame %u\n",
++				 ops->name, i);
++			return -EIO;
++		}
++		rc = hi5622_frame_post(c->ctx, wire, len, label, NULL);
++		if (rc) {
++			dev_warn(dev,
++				 "cfg80211: start_ap sequence frame %u ('%s') not posted (%d) - sequence aborted\n",
++				 i, label, rc);
++			return rc;
++		}
++		(*posted)++;
++		dev_info(dev,
++			 "cfg80211: start_ap sequence frame %u/%u '%s' posted (%zu B, ssid_len=%u freq=%u MHz width=%u beacon=%u dtim=%u head=%u tail=%u)\n",
++			 (unsigned int)(i + 1u), plan_n, label, len,
++			 p->ssid_len, p->center_freq, p->width,
++			 p->beacon_interval, p->dtim_period, p->head_len,
++			 p->tail_len);
++	}
++	return 0;
++}
++
+ int hi5622_scan_op_start_ap(struct wiphy *wiphy, struct net_device *dev,
+ 			    struct cfg80211_ap_settings *settings)
+ {
+@@ -1627,6 +1964,9 @@
+ 	unsigned int posted = 0;
+ 	bool base_was_posted;
+ 	bool restart_plain = false;
++	/* G12 latch: only a confirmed mctx[0x0E] == 1 after the 0x0065 post may
++	 * allow the 0x0242 band start (read-only). */
++	bool vap_start_g0_ok = false;
+ 	int rc;
+ 
+ 	if (!s || !s->initialized || !settings || !dev)
+@@ -1747,6 +2087,86 @@
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
++	/* lane wifi-band1-start-send (task-206): FAIL-CLOSED parameter gates for
++	 * the H2D g0-id1 key 0x0242 band-start send (and its optional fallback
++	 * rungs).  Runs BEFORE any frame (no partial ladder on a bad parameter):
++	 * band_start 0 is the current behaviour; exactly 1 requires the
++	 * beacon_static vendor order (the only ladder with a slot for the
++	 * frame); band_start_fallback 1 requires band_start 1; anything else is
++	 * refused. */
++	if (hi5622_band_start > HI5622_BAND_START_PARM_MAX) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - band_start=%u is not a valid band-start parameter (0=off, 1=post; no frame sent\n",
++			 hi5622_band_start);
++		hi5622_band_start_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_band_start == HI5622_BAND_START_PARM_MAX &&
++	    !hi5622_beacon_static) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - band_start=1 needs the beacon_static=1 vendor order (the 0x0242 step exists only in that AP-start ladder); no frame sent\n");
++		hi5622_band_start_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_band_start_fallback > HI5622_BAND_START_PARM_MAX) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - band_start_fallback=%u is not a valid fallback parameter (0=off, 1=forced+nudge rungs; no frame sent\n",
++			 hi5622_band_start_fallback);
++		hi5622_band_start_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_band_start_fallback == HI5622_BAND_START_PARM_MAX &&
++	    hi5622_band_start != HI5622_BAND_START_PARM_MAX) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - band_start_fallback=1 needs band_start=1 (the fallback rungs continue the primary 0x0242 rung); no frame sent\n");
++		hi5622_band_start_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	/* lane wifi-band1-start-send-2 (task-207): the structural key-0x0064
++	 * VAP add carries its module/VAP index in the body data[4] AND the header
++	 * field B (hdr[3]); the bind ctx and the 0x0242 start ctx must be the
++	 * same, and the index must be inside the module table.  Fail closed
++	 * before any frame on a drift: the 0x0242 start against an unbound ctx
++	 * is exactly the state[4]=0xFF early-out. */
++	if (hi5622_vap_add_index > HI5622_BAND_START_MODULE_MAX) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_add_index=%u is outside the module table (0..0x12); no frame sent\n",
++			 hi5622_vap_add_index);
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_vap_add_index != hi5622_vap_start_module) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_add_index=%u != vap_start_module=%u: the VAP-add bind ctx and the start ctx would differ; no frame sent\n",
++			 hi5622_vap_add_index, hi5622_vap_start_module);
++		rc = -EINVAL;
++		goto out;
++	}
++	/* lane wifi-band1-start-send-3 (task-209): FAIL-CLOSED parameter gate for
++	 * the H2D g0-id1 key 0x0065 VAP-start send (the R4 fix).  Runs BEFORE any
++	 * frame (no partial ladder on a bad parameter): vap_start_g0 0 is the
++	 * current behaviour; exactly 1 requires the beacon_static vendor order
++	 * (the only ladder with a slot for the frame); anything else is refused. */
++	if (hi5622_vap_start_g0 > HI5622_VAP_START_G0_PARM_MAX) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_start_g0=%u is not a valid VAP-start parameter (0=off, 1=post; no frame sent\n",
++			 hi5622_vap_start_g0);
++		hi5622_vap_start_g0_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_vap_start_g0 == HI5622_VAP_START_G0_PARM_MAX &&
++	    !hi5622_beacon_static) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_start_g0=1 needs the beacon_static=1 vendor order (the 0x0065 step exists only in that AP-start ladder); no frame sent\n");
++		hi5622_vap_start_g0_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
+ 	/* Capture the pre-call VAP-base state BEFORE any post.  The firmware
+ 	 * populates module_ctx+0x190 ASYNCHRONOUSLY after vap_add/vap_start, so a
+ 	 * readback immediately after a fresh post is expected to be zero (bench R2
+@@ -1777,8 +2197,10 @@
+ 		/* The plan is the pure ordering contract (host-tested) and is
+ 		 * logged so the bench reads the intended rung from dmesg. */
+ 		plan_n = hi5622_beacon_plan(1u, hi5622_beacon_vap_start,
++					    hi5622_vap_start_g0,
+ 					    hi5622_desc_table, hi5622_dfs_mode,
+-					    plan, HI5622_BEACON_STEP_MAX);
++					    hi5622_band_start, plan,
++					    HI5622_BEACON_STEP_MAX);
+ 		dev_info(wdev_dev,
+ 			 "cfg80211: start_ap beacon_static=1 plan (%u steps):", plan_n);
+ 		for (i = 0; i < plan_n; i++)
+@@ -1807,7 +2229,7 @@
+ 		if (!base_was_posted && !restart_plain) {
+ 			rc = hi5622_scan_post_vap_add_frame(
+ 				c->ctx, ops, (u8)dev->ieee80211_ptr->iftype,
+-				p->band, (u8)hi5622_vap_start_module,
++				p->band, (u8)hi5622_vap_add_index,
+ 				(u8)p->channel, 1u);
+ 			if (rc) {
+ 				dev_warn(wdev_dev,
+@@ -1818,6 +2240,10 @@
+ 			c->ctx->vap_base_posted = true;
+ 			c->ctx->vap_base_iftype =
+ 				(u8)dev->ieee80211_ptr->iftype;
++			/* Read-only: prove whether the 0x0064 bind/list add ran. */
++			hi5622_scan_vap_add_readback(c->ctx, wdev_dev,
++						     (u8)hi5622_vap_add_index,
++						     p->band);
+ 		} else {
+ 			dev_info(wdev_dev,
+ 				 "cfg80211: start_ap beacon_static: %s - no structural user_add (latch already set)\n",
+@@ -2151,6 +2577,369 @@
+ 			}
+ 			hi5622_scan_beacon5g_gates(c->ctx, wdev_dev);
+ 		}
++		/* R5 (lane wifi-band1-start-send-5, task-213): the AP config
++		 * sequence - the SSID frame and the AP-config frame (0x0127,
++		 * which carries the beacon interval, the DTIM period and the
++		 * beacon template IE slots) - is posted BEFORE the key-0x0065
++		 * VAP start and the 0x0242 band start.  The stock order is
++		 * channel config (0x0124) -> AP config (0x0127) -> start_vap
++		 * (0x0065) -> green_ap (0x0242); the R4b ladder posted the AP
++		 * config last, so the band was armed with no beacon template to
++		 * transmit when the TBTT fired (the 2026-11-26 fire: armed,
++		 * AP-ENABLED, no 5200 MHz beacon).  A trailing carrier-owned
++		 * VAP-start frame (WAL g2 sequence index 3) stays after the band
++		 * start - see the phase-B call after the 0x0242 block. */
++		rc = hi5622_scan_post_ap_seq_frames(c, ops, p, wire, 0u,
++				HI5622_AP_START_MAX_FRAMES - 1u, plan_n,
++				&posted);
++		if (rc)
++			goto out;
++		dev_info(wdev_dev,
++			 "cfg80211: start_ap beacon_static: AP config posted BEFORE the 0x0065 VAP start / 0x0242 band start (R5): beacon_interval=%u dtim=%u head=%u tail=%u - the firmware beacon template is in place for the TBTT\n",
++			 p->beacon_interval, p->dtim_period, p->head_len,
++			 p->tail_len);
++		/* lane wifi-band1-start-send-3 (task-209, R4) + send-4 (task-211,
++		 * the R4b reorder): the H2D g0-id1 key-0x0065 VAP-start event.
++		 * Placement contract (sibling ../wifi-band-start-prestart TABLES
++		 * T7/T11, corrected by the R4 fire 2026-11-26): AFTER the
++		 * key-0x0064 VAP add (the worker's AP branch sets mctx[0x0E]=1 on
++		 * the module context the add bound) and AFTER the 0x0124 channel
++		 * post, whose worker stores the channel/band bytes
++		 * mctx[0x10..0x13] that the G8 gate reads - at the old
++		 * pre-0x0124 position G8 refused with mctx[0x11]=0 (R4 fire) and
++		 * the 0x4C3FC branch's [mctx+0x190]+0x10 word is channel-context
++		 * data.  It must still precede every later step, in particular
++		 * the 0x0242 band start whose pre-start resolver CA 0x4AE7C
++		 * requires mctx[0x0E] in {1,2,3}.  A G1..G13 probe failure means
++		 * the frame must NOT be posted (G5: the worker would fault at CA
++		 * 0x46470); the sequence then aborts with the pack in dmesg.
++		 * After the post the G12 read (mctx[0x0E]==1) gates the 0x0242.
++		 * R5 (lane wifi-band1-start-send-5, task-213): the step now runs AFTER
++		 * the AP config frames (ap_ssid + the 0x0127 ap_cfg carrying the
++		 * beacon interval/DTIM/template) and still BEFORE the 0x0242 band
++		 * start: the stock order is channel config -> AP config -> start_vap
++		 * -> green_ap, and the R4b ladder armed the band with no beacon
++		 * template (2026-11-26 fire: no 5200 MHz beacon). */
++		{
++			struct hi5622_vap_start_g0_plan vgp;
++			struct hi5622_vap_start_g0_probe vgprobe;
++			struct hi5622_band_start_state vgst;
++			u32 vg_out0 = 0;
++			u32 vg_state_0e;
++			u8 vg_band;
++			int vg12, vgrc;
++
++			memset(&vgst, 0, sizeof(vgst));
++			vgrc = hi5622_vap_start_g0_plan(hi5622_vap_start_g0,
++							hi5622_beacon_static,
++							(unsigned int)p->band,
++							hi5622_vap_add_index,
++							&vgp);
++			if (vgrc) {
++				dev_warn(wdev_dev,
++					 "cfg80211: start_ap beacon_static REFUSED - vap_start_g0=%u is not a valid VAP-start parameter (%d); no AP frame sent\n",
++					 hi5622_vap_start_g0, vgrc);
++				hi5622_vap_start_g0_refusals++;
++				rc = vgrc;
++				goto out;
++			}
++			if (vgp.post) {
++				hi5622_scan_vap_start_g0_probe(c->ctx, &vgprobe,
++							       (u8)hi5622_vap_add_index);
++				dev_info(wdev_dev,
++					 "cfg80211: vap_start_g0 pre: mctx=0x%08x type=%u band=%u ch=%u field=%u state0=0x%02x state1=%u state4=0x%02x count=%u entry0=%u published=0x%08x d6e=%u ec8=%u b190=0x%08x b440=%u b4ac=0x%08x plink6c6=%u (%s)\n",
++					 vgprobe.mctx, (unsigned)vgprobe.type,
++					 (unsigned)vgprobe.band, (unsigned)vgprobe.ch,
++					 (unsigned)vgprobe.field,
++					 (unsigned)vgprobe.state0,
++					 (unsigned)vgprobe.state1,
++					 (unsigned)vgprobe.state4,
++					 (unsigned)vgprobe.count,
++					 (unsigned)vgprobe.entry0,
++					 vgprobe.published, (unsigned)vgprobe.d6e,
++					 (unsigned)vgprobe.ec8, vgprobe.b190,
++					 (unsigned)vgprobe.b440, vgprobe.b4ac,
++					 (unsigned)vgprobe.plink6c6,
++					 hi5622_vap_start_g0_verdict(&vgprobe));
++				vgrc = hi5622_vap_start_g0_precheck(&vgprobe);
++				if (vgrc) {
++					dev_warn(wdev_dev,
++						 "cfg80211: vap_start_g0 REFUSED (%d): %s\n",
++						 vgrc,
++						 hi5622_vap_start_g0_verdict(&vgprobe));
++					hi5622_vap_start_g0_refusals++;
++					rc = vgrc;
++					goto out;
++				}
++				if (!hi5622_vap_start_g0_helper_ok(&vgprobe))
++					dev_info(wdev_dev,
++						 "cfg80211: vap_start_g0 G6 warn: u32[mctx+0x4AC]=0 (the worker logs and returns; the AP path does not dereference it) - continuing\n");
++				vg_state_0e = vgprobe.mctx ?
++					(u8)hi5622_fw_ram_read(c->ctx,
++						vgprobe.mctx +
++						HI5622_VAP_START_G0_MCTX_STATE_OFF) : 0u;
++				vg_band = vgprobe.mctx ?
++					(u8)hi5622_fw_ram_read(c->ctx,
++						vgprobe.mctx +
++						HI5622_VAP_START_G0_MCTX_BAND_OFF) : 0u;
++				if (restart_plain) {
++					/* Never start a live VAP twice: a host-side
++					 * stop restart re-posts the AP config only.  The
++					 * G12 gate does not apply (no 0x0065 issued). */
++					dev_info(wdev_dev,
++						 "cfg80211: vap_start_g0: restart after host-side stop - the 0x0065 VAP start is NOT re-posted\n");
++					vap_start_g0_ok = true;
++				} else {
++					len = 0;
++					vgrc = hi5622_vap_start_g0_build(wire,
++						HI5622_FRAME_MAX_TOTAL, &len, &vgp);
++					if (vgrc) {
++						dev_warn(wdev_dev,
++							 "cfg80211: start_ap beacon_static: VAP-start builder refused (%d) - sequence aborted, no frame sent\n",
++							 vgrc);
++						hi5622_vap_start_g0_refusals++;
++						rc = vgrc;
++						goto out;
++					}
++					vgrc = hi5622_frame_post(c->ctx, wire, len,
++								 "vap_start_g0", &vg_out0);
++					hi5622_vap_start_g0_last_rc = vgrc;
++					if (vgrc) {
++						dev_warn(wdev_dev,
++							 "cfg80211: start_ap beacon_static: VAP-start frame (g0 id1 key 0x0065) not posted (%d) - sequence aborted\n",
++							 vgrc);
++						rc = vgrc;
++						goto out;
++					}
++					hi5622_vap_start_g0_posts++;
++					posted++;
++					dev_info(wdev_dev,
++						 "cfg80211: start_ap beacon_static frame %u/%u 'vap_start_g0' posted (%zu B, g0 id1 key 0x0065, field B=%u, body {00,01,01,00,00,00,00,00,00,00,00,00}) - after the 0x0124 channel post (mctx[0x10..0x13] stored) and the AP config frames (R5), before the 0x0242 band start\n",
++						 posted, plan_n, len,
++						 (unsigned)vgp.module);
++					/* G12: the worker path is asynchronous; wait the
++					 * bounded constant, then read mctx[0x0E]. */
++					msleep(HI5622_VAP_START_G0_WAIT_MS);
++					vg_state_0e = (u8)hi5622_fw_ram_read(c->ctx,
++						vgprobe.mctx +
++						HI5622_VAP_START_G0_MCTX_STATE_OFF);
++					vg_band = (u8)hi5622_fw_ram_read(c->ctx,
++						vgprobe.mctx +
++						HI5622_VAP_START_G0_MCTX_BAND_OFF);
++					hi5622_band_start_read_state(c->ctx, &vgst);
++					vg12 = hi5622_vap_start_g0_postcheck(
++						(unsigned int)vg_state_0e);
++					dev_info(wdev_dev,
++						 "cfg80211: vap_start_g0 post: mctx[0x0e]=%u mctx[0x11]=%u state1=%u state4=0x%02x vap=0x%08x vap+0x10=0x%08x (%s)\n",
++						 (unsigned)vg_state_0e,
++						 (unsigned)vg_band,
++						 (unsigned)vgst.started,
++						 (unsigned)vgst.vap_index,
++						 vgst.vap_object,
++						 vgst.vap_object_p10,
++						 vg12 ?
++						 "G12 FAIL - the 0x0065 event did not set mctx[0x0E]=1; the 0x0242 must NOT be posted" :
++						 "G12 pass - the 0x0242 band start may be posted");
++					vap_start_g0_ok = (vg12 == 0);
++					if (!vap_start_g0_ok &&
++					    hi5622_band_start ==
++					    HI5622_BAND_START_PARM_MAX) {
++						dev_warn(wdev_dev,
++							 "cfg80211: vap_start_g0: G12 failed and band_start=1 - REFUSED to post the 0x0242 (CA 0x4AE7C would return 0 and state[4] would become 0xFF); capture the pack and power-cycle\n");
++						hi5622_vap_start_g0_refusals++;
++						rc = -EIO;
++						goto out;
++					}
++				}
++			} else if (hi5622_vap_start_g0 ==
++				   HI5622_VAP_START_G0_PARM_MAX) {
++				dev_info(wdev_dev,
++					 "cfg80211: vap_start_g0: band %u is not band 1 - clean no-post (the 0x0065 step is a band-1 repair)\n",
++					 (unsigned)p->band);
++			}
++		}
++		/* lane wifi-band1-start-send (task-206): the H2D g0-id1 key
++		 * 0x0242 band-start event (the stock WAL "set_green_ap").
++		 * Placement contract (sibling wifi-band1-start T2/T5; the R4b
++		 * reorder of wifi-band1-start-send-4, task-211; the R5 reorder of
++		 * send-5, task-213): AFTER the 0x01F7 mode event, the 0x0124
++		 * channel post, the AP config frames (ap_ssid + the 0x0127 ap_cfg
++		 * with the beacon interval/DTIM/beacon template) and the
++		 * key-0x0065 VAP start.  The stock order is channel config ->
++		 * AP config -> start_vap -> green_ap enable: the 0x0124 worker
++		 * must have stored the channel/band bytes the VAP start's G8 gate
++		 * and the 0x4C3FC pre-start word read, and the AP config must
++		 * already be in the VAP context so the firmware has the beacon
++		 * template when the TBTT fires (the R4b ladder armed the band
++		 * BEFORE the AP config: 2026-11-26 fire, no 5200 MHz beacon).
++		 * The worker CA 0x4C524 calls the per-band MAC start
++		 * CA 0x4AF0C directly (subcmd 1 sync start at 0x4C612), whose
++		 * band-1 branch ORs 1|8|0x20|0x1000 (= 0x1029) into
++		 * 0x4010C220 - the arm bit packet the R3 differential never
++		 * showed because our ladder never posted this key.  The gate
++		 * is the fail-closed band_start parameter; the frame is
++		 * refused before the wire if the model says no.  The optional
++		 * band_start_fallback rung follows the decoded F3/F4 ladder:
++		 * if the per-band start marker state[1] is not 2 after the
++		 * primary frame, post the forced-start 0x0242 (body[0]=2)
++		 * and, if it is still not 2, the 0x0243 nudge. */
++		{
++			struct hi5622_band_start_plan bsp;
++			struct hi5622_band_start_state bss;
++			u32 bs_out0 = 0;
++			int brc;
++
++			brc = hi5622_band_start_plan(hi5622_band_start,
++						     hi5622_band_start_fallback,
++						     hi5622_beacon_static, p->band,
++						     hi5622_vap_start_module,
++						     &bsp);
++			if (brc) {
++				dev_warn(wdev_dev,
++					 "cfg80211: start_ap beacon_static REFUSED - band_start=%u/band_start_fallback=%u is not a valid band-start parameter set (%d); no AP frame sent\n",
++					 hi5622_band_start,
++					 hi5622_band_start_fallback, brc);
++				hi5622_band_start_refusals++;
++				rc = brc;
++				goto out;
++			}
++			if (bsp.post) {
++				/* lane wifi-band1-start-send-3 (task-209): G12.  Only
++				 * a confirmed mctx[0x0E] == 1 after the key-0x0065 VAP
++				 * start may allow the 0x0242 frame; the resolver
++				 * CA 0x4AE7C would otherwise return 0 again and CA
++				 * 0x4C3FC would store state[4] = 0xFF. */
++				if (hi5622_vap_start_g0 ==
++				    HI5622_VAP_START_G0_PARM_MAX &&
++				    !vap_start_g0_ok) {
++					dev_warn(wdev_dev,
++						 "cfg80211: band_start REFUSED - vap_start_g0=1 but the G12 read of mctx[0x0E] is not 1 (the 0x0065 VAP start did not take effect); no 0x0242 frame sent\n");
++					hi5622_band_start_refusals++;
++					rc = -EIO;
++					goto out;
++				}
++				len = 0;
++				brc = hi5622_band_start_build(
++					wire, HI5622_FRAME_MAX_TOTAL, &len, &bsp,
++					HI5622_BAND_START_FRAME_PRIMARY);
++				if (brc) {
++					dev_warn(wdev_dev,
++						 "cfg80211: start_ap beacon_static: band-start builder refused (%d) - sequence aborted, no frame sent\n",
++						 brc);
++					hi5622_band_start_refusals++;
++					rc = brc;
++					goto out;
++				}
++				brc = hi5622_frame_post(c->ctx, wire, len,
++							"band_start", &bs_out0);
++				hi5622_band_start_last_rc = brc;
++				if (brc) {
++					dev_warn(wdev_dev,
++						 "cfg80211: start_ap beacon_static: band-start frame (g0 id1 key 0x0242) not posted (%d) - sequence aborted\n",
++						 brc);
++					rc = brc;
++					goto out;
++				}
++				hi5622_band_start_posts++;
++				posted++;
++				dev_info(wdev_dev,
++					 "cfg80211: start_ap beacon_static frame %u/%u 'band_start' posted (%zu B, g0 id1 key 0x0242, subcmd=1 sync start, field B=%u) - after the 0x01F7 mode, the 0x0124 channel post, the AP config frames (R5) and the 0x0065 VAP start\n",
++					 posted, plan_n, len,
++					 (unsigned)bsp.module);
++				/* Read-only evidence for the Lead: the
++				 * 0x4AF0C guards and the fallback trigger. */
++				hi5622_band_start_read_state(c->ctx, &bss);
++				dev_info(wdev_dev,
++					 "cfg80211: band_start post: module=%u bandobject=%s state[1]=%u state[4]=0x%02x counter=%u vap=0x%08x vap+0x10=0x%08x (%s)\n",
++					 (unsigned)bsp.module,
++					 bss.has_bandobj ? "nonzero" : "ZERO",
++					 (unsigned)bss.started,
++					 (unsigned)bss.vap_index,
++					 (unsigned)bss.counter,
++					 bss.vap_object,
++					 bss.vap_object_p10,
++					 hi5622_band_start_guard_name(&bss));
++				if (bsp.fallback) {
++					int prc = hi5622_band_start_precheck(
++							&bss);
++					unsigned int fframe, tries;
++
++					if (prc == -EAGAIN) {
++						dev_info(wdev_dev,
++							 "cfg80211: band_start fallback: rungs skipped - the band-object/VAP guard refuses, a later start frame cannot arm band 1\n");
++					} else {
++						for (tries = 0u; tries < 2u; tries++) {
++							if (bss.started ==
++							    HI5622_BAND_START_STATE_STARTED)
++								break;
++							fframe = (tries == 0u) ?
++								HI5622_BAND_START_FRAME_FORCED :
++								HI5622_BAND_START_FRAME_NUDGE;
++							len = 0;
++							brc = hi5622_band_start_build(
++								wire,
++								HI5622_FRAME_MAX_TOTAL,
++								&len, &bsp,
++								fframe);
++							if (brc) {
++								dev_warn(wdev_dev,
++									 "cfg80211: start_ap beacon_static: band-start fallback builder refused (%d) - sequence aborted, no frame sent\n",
++									 brc);
++								hi5622_band_start_refusals++;
++								rc = brc;
++								goto out;
++							}
++							brc = hi5622_frame_post(
++								c->ctx, wire, len,
++								"band_start_fb",
++								&bs_out0);
++							if (brc) {
++								dev_warn(wdev_dev,
++									 "cfg80211: start_ap beacon_static: band-start fallback frame not posted (%d) - sequence aborted\n",
++									 brc);
++								rc = brc;
++								goto out;
++							}
++							if (fframe ==
++							    HI5622_BAND_START_FRAME_FORCED)
++								hi5622_band_start_forced++;
++							else
++								hi5622_band_start_nudge++;
++							posted++;
++							dev_info(wdev_dev,
++								 "cfg80211: start_ap beacon_static frame %u/%u 'band_start' fallback posted (%zu B, g0 id1 key 0x%04x, %s, state[1] was %u)\n",
++								 posted, plan_n, len,
++								 (unsigned)((fframe == HI5622_BAND_START_FRAME_FORCED) ?
++									     HI5622_BAND_START_KEY :
++									     HI5622_BAND_START_FALLBACK_KEY),
++								 (fframe == HI5622_BAND_START_FRAME_FORCED) ?
++								     "subcmd=2 forced start" :
++								     "band-ready nudge",
++								 (unsigned)bss.started);
++							hi5622_band_start_read_state(c->ctx,
++								     &bss);
++						}
++						dev_info(wdev_dev,
++							 "cfg80211: band_start fallback: start marker state[1]=%u for module=%u (%s)\n",
++							 (unsigned)bss.started,
++							 (unsigned)bsp.module,
++							 bss.started ==
++							 HI5622_BAND_START_STATE_STARTED ?
++							 "band-1 start armed (read 0x4010C220 for 0x1029)" :
++							 "NOT armed by CA 0x4AF0C - the 0x4010C220 probe decides");
++					}
++				}
++			}
++		}
++		/* R5 phase B: a carrier-owned trailing VAP-start frame (the WAL
++		 * g2 sequence index 3) follows the 0x0242 band start; on the g0
++		 * carrier the sequence already ended at index 2 and nothing is
++		 * posted here. */
++		rc = hi5622_scan_post_ap_seq_frames(c, ops, p, wire,
++				HI5622_AP_START_MAX_FRAMES - 1u,
++				HI5622_AP_START_MAX_FRAMES, plan_n, &posted);
++		if (rc)
++			goto out;
+ 	} else {
+ 		/* v7 base: post the vendor mode-1 VAP base once per module load
+ 		 * (skipped when a scan or a previous AP start already posted it). */
+@@ -2178,64 +2967,14 @@
+ 			rc = -EIO;
+ 			goto out;
+ 		}
+-	}
+-	/* wifi-ap-start lane (task-121): the vendor AP start is a sequence. */
+-	{
+-		static const char *const ap_seq_names[HI5622_AP_START_MAX_FRAMES] = {
+-			"ap_ssid", "ap_auth", "ap_cfg", "ap_vap_start",
+-		};
+-
+-		for (p->frame_index = 0;
+-		     p->frame_index < HI5622_AP_START_MAX_FRAMES;
+-		     p->frame_index++) {
+-			const char *label = ap_seq_names[p->frame_index];
+-
+-			/* Carrier-aware label: index 1 is ap_cfg on the g0 carrier
+-			 * and ap_auth on the WAL carrier (v7 fixes the earlier
+-			 * mislabel that made dmesg say ap_auth for the 184-B
+-			 * AP-config frame). */
+-			if (ops->ap_frame_name) {
+-				const char *n = ops->ap_frame_name(
+-					(u8)p->frame_index);
+-
+-				if (n)
+-					label = n;
+-			}
+-
+-			len = 0;
+-			rc = ops->build_ap_start(wire, HI5622_FRAME_MAX_TOTAL,
+-						 &len, p);
+-			if (rc == -ENODATA) {
+-				rc = 0;
+-				break;
+-			}
+-			if (rc) {
+-				dev_warn(wdev_dev,
+-					 "cfg80211: start_ap builder '%s' refused sequence frame %u (rc=%d) - sequence aborted\n",
+-					 ops->name, p->frame_index, rc);
+-				rc = rc < 0 ? rc : -EIO;
+-				goto out;
+-			}
+-			if (!len) {
+-				rc = -EIO;
+-				goto out;
+-			}
+-			rc = hi5622_frame_post(c->ctx, wire, len, label, NULL);
+-			if (rc) {
+-				dev_warn(wdev_dev,
+-					 "cfg80211: start_ap sequence frame %u ('%s') not posted (%d) - sequence aborted\n",
+-					 p->frame_index, label, rc);
+-				goto out;
+-			}
+-			posted++;
+-			dev_info(wdev_dev,
+-				 "cfg80211: start_ap sequence frame %u/%u '%s' posted (%zu B, ssid_len=%u freq=%u MHz width=%u beacon=%u dtim=%u head=%u tail=%u)\n",
+-				 p->frame_index + 1u,
+-				 (unsigned int)HI5622_AP_START_MAX_FRAMES, label,
+-				 len, p->ssid_len, p->center_freq, p->width,
+-				 p->beacon_interval, p->dtim_period, p->head_len,
+-				 p->tail_len);
+-		}
++		/* wifi-ap-start lane (task-121): the vendor AP start is a
++		 * sequence.  Legacy (non-beacon_static) path: the whole sequence
++		 * after the mode-1 VAP base, byte-identical to the v7 order. */
++		rc = hi5622_scan_post_ap_seq_frames(c, ops, p, wire, 0u,
++				(unsigned int)HI5622_AP_START_MAX_FRAMES,
++				(unsigned int)HI5622_AP_START_MAX_FRAMES, &posted);
++		if (rc)
++			goto out;
+ 		if (!posted) {
+ 			dev_warn(wdev_dev,
+ 				 "cfg80211: start_ap provider '%s' emitted no frame\n",
+@@ -2636,6 +3375,35 @@
+ 	if (ret > 0)
+ 		pos += (size_t)ret;
+ 	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-band1-start-send (task-206): the 0x0242 band-start
++	 * parameter/outcome (read-only; the frame itself is posted from
++	 * start_ap, never from here). */
++	ret = hi5622_band_start_status_line(hi5622_band_start,
++					    hi5622_band_start_fallback,
++					    hi5622_beacon_static,
++					    hi5622_band_start_last_rc,
++					    hi5622_band_start_posts,
++					    hi5622_band_start_forced,
++					    hi5622_band_start_nudge,
++					    hi5622_band_start_refusals,
++					    buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
++	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-band1-start-send-3 (task-209): the 0x0065 VAP-start
++	 * parameter/outcome (read-only; the frame itself is posted from
++	 * start_ap, never from here). */
++	ret = hi5622_vap_start_g0_status_line(hi5622_vap_start_g0,
++					      hi5622_beacon_static,
++					      hi5622_vap_start_g0_last_rc,
++					      hi5622_vap_start_g0_posts,
++					      hi5622_vap_start_g0_refusals,
++					      buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
++	if (pos >= len)
+ 		return (int)(len - 1);
+ 	mutex_lock(&s->lock);
+ 	ret = hi5622_scan_status_line(&s->model, buf + pos, len - pos);

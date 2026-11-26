@@ -1,0 +1,1044 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.c
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
+@@ -43,6 +43,12 @@
+  *   - "... luofu_lsw.eps=1": the attended W6 step.  Program the measured EPS
+  *     channel-map and companion words (the PIE/GRO/WoC channel to EPS queue
+  *     port map) with the same readback/restore discipline.
++ *   - "... luofu_lsw.pfe=1": the attended W8 step.  Program the PFE
++ *     forwarding-engine base init (pe/pfe_glb/opp direct words, recovered from
++ *     the vendor hi_lsw_pfe probe/init) that the round-3 hardware run showed is
++ *     missing before the switch can forward a frame; readback-verified with
++ *     restore-on-mismatch.  (The IFC default-classification table writes are
++ *     decoded but deliberately not in this stage yet - see the W8 block.)
+  *   - "... luofu_lsw.qminit=1": the attended W7 step.  Program the recovered
+  *     EQM queue-manager init tables (19, 32, 35, 17, 16, 34) for the nine
+  *     wired queue groups (ports 4..12, qids 1..72): the per-queue-port deque
+@@ -230,6 +236,10 @@
+ module_param_named(qminit, luofu_switch_qminit_gate, bool, 0444);
+ MODULE_PARM_DESC(qminit, "Attended W7 step: program the recovered EQM queue-manager init tables (requires arm/egress/qidmap/eps; default off)");
+ 
++static bool luofu_switch_pfe_gate;
++module_param_named(pfe, luofu_switch_pfe_gate, bool, 0444);
++MODULE_PARM_DESC(pfe, "Attended W8 step: program the recovered PFE forwarding-engine base init (requires arm/egress/qidmap/eps/qminit; default off)");
++
+ bool luofu_switch_probed(void)
+ {
+ 	return READ_ONCE(luofu_switch_state) != LUOFU_SWITCH_ABSENT;
+@@ -418,6 +428,7 @@
+  * @qid_maps_ready: the W2 qid-map write set was programmed and verified
+  * @eps_ready: the EPS channel map was programmed and verified
+  * @qminit_ready: the EQM queue-manager init tables were programmed and verified
++ * @pfe_ready: the PFE forwarding-engine base init was programmed and verified
+  */
+ struct luofu_switch {
+ 	struct device *dev;
+@@ -433,12 +444,14 @@
+ 	u32 *qid_pre_b;
+ 	u32 egress_pre[LUOFU_SWITCH_EGRESS_REGS];
+ 	u32 eps_pre[LUOFU_SWITCH_EPS_WORDS];
++	u32 pfe_pre[LUOFU_SWITCH_PFE_WRITES];
+ 	struct luofu_switch_qm *qm;
+ 	bool powered;
+ 	bool egress_ready;
+ 	bool qid_maps_ready;
+ 	bool eps_ready;
+ 	bool qminit_ready;
++	bool pfe_ready;
+ };
+ 
+ /*
+@@ -2396,7 +2409,7 @@
+ 	struct luofu_switch_qm *qm = lsw->qm;
+ 	u32 got[LUOFU_SWITCH_EQM_IND_WORDS] = { 0 };
+ 	unsigned int i, w = 0;
+-	unsigned int ack_only = 0, diag = 0, diag_diff = 0;
++	unsigned int verified = 0, ack_only = 0, diag = 0, diag_diff = 0;
+ 	int ret;
+ 
+ 	for (i = 0; i < qm->count; i++) {
+@@ -2433,11 +2446,25 @@
+ 		if (in_mask && kind->strict)
+ 			goto mismatch;
+ 
+-		diag++;
+-		if (!in_mask && !differs)
+-			continue;
+-		if (in_mask)
+-			diag_diff++;
++		/*
++		 * Counter bug fixed in revision 4: a STRICT entry that passes its
++		 * bench-proven mask is *verified*, and only DIAG entries are
++		 * "acknowledged with diagnostics".  Revision 3 counted every
++		 * masked entry as diagnostic, so the success line printed
++		 * "0 verified ... 168 acknowledged" when 91 entries had in fact
++		 * been verified on their bench-proven fields.
++		 */
++		if (kind->strict) {
++			verified++;
++			if (!differs)
++				continue;
++		} else {
++			diag++;
++			if (in_mask)
++				diag_diff++;
++			if (!in_mask && !differs)
++				continue;
++		}
+ 		if (diag <= 6) {
+ 			const char *where = in_mask ?
+ 				"differs on a vendor-read field" :
+@@ -2466,7 +2493,7 @@
+ 		dev_info(lsw->dev,
+ 			 "W7: %u EQM table entries (%u words) programmed: %u verified on bench-proven vendor-read fields (tables 32/35/17), %u acknowledged with diagnostics (tables 16/34; %u differed on a vendor-read field), %u write-only acknowledged (table 19); queue ports %u, qids %u, scheduler profiles %u\n",
+ 			 qm->count, qm->count * LUOFU_SWITCH_EQM_IND_WORDS,
+-			 qm->count - ack_only - diag, diag, diag_diff, ack_only,
++			 verified, diag, diag_diff, ack_only,
+ 			 lsw->variant->num_qm_ports, qids, profiles);
+ 	}
+ 	return 0;
+@@ -2518,6 +2545,139 @@
+ 	return luofu_switch_qm_verify(lsw);
+ }
+ 
++/*
++ * W8: the PFE forwarding-engine base init.
++ *
++ * The round-3 hardware run (image 75868fe0) armed W3-W7 and the GEMAC front end
++ * registered with a 1 Gbps link, but no frame crossed the switch: the PIE RX
++ * rings never fired and the consumed PIE TX descriptors never reached the wire.
++ * The vendor's data path is not complete with the DP/EQM/EPS init alone - the
++ * PFE module (hi_lsw_pfe) probes after the DP module and programs the
++ * forwarding-engine globals before its CFE/rootif layer is usable.  The four
++ * direct register writes below are the whole hardware write set of that base
++ * init (hi_pfe_probe -> hi_pfe_init / hi_pfe_opp_init); the rest builds software
++ * table managers, and the IFC default-classification table (ifc+0x50000, 16-byte
++ * entries via hi_lsw_write_tab128) is decoded but deliberately not in this
++ * write set yet - its field semantics are [U] and it needs its own attended
++ * verification.
++ *
++ * Every word is snapshotted, the pre-write value is required to be stable, the
++ * written value is computed (two words are the vendor constants, pfe_glb+0x2c
++ * is the vendor's read-modify-write keeping bits 15..0), and every word is read
++ * back; on a mismatch the snapshot is restored.  The write shape is [V] from the
++ * fixture, the field semantics are [U].
++ */
++enum luofu_switch_pfe_word {
++	LUOFU_SWITCH_PFE_PE_CFG,
++	LUOFU_SWITCH_PFE_GLB_CFG,
++	LUOFU_SWITCH_PFE_GLB_EN,
++	LUOFU_SWITCH_PFE_OPP_INIT,
++};
++
++struct luofu_switch_pfe_write {
++	enum luofu_switch_window window;
++	u32 offset;
++	u32 value;
++	u32 keep;	/* bits taken from the pre-write value */
++};
++
++static const struct luofu_switch_pfe_write luofu_switch_v250_pfe_writes[] = {
++	[LUOFU_SWITCH_PFE_PE_CFG] = {
++		.window = LUOFU_SWITCH_WIN_PE,
++		.offset = LUOFU_SWITCH_PE_PFE_CFG,
++		.value = 2,
++	},
++	[LUOFU_SWITCH_PFE_GLB_CFG] = {
++		.window = LUOFU_SWITCH_WIN_PFE_GLB,
++		.offset = LUOFU_SWITCH_PFE_GLB_TAB_CFG,
++		.value = 0,
++		.keep = LUOFU_SWITCH_PFE_GLB_TAB_MASK,
++	},
++	[LUOFU_SWITCH_PFE_GLB_EN] = {
++		.window = LUOFU_SWITCH_WIN_PFE_GLB,
++		.offset = LUOFU_SWITCH_PFE_GLB_ENABLE,
++		.value = 1,
++	},
++	[LUOFU_SWITCH_PFE_OPP_INIT] = {
++		.window = LUOFU_SWITCH_WIN_OPP,
++		.offset = LUOFU_SWITCH_OPP_PFE_INIT,
++		.value = 0,
++	},
++};
++
++/* Undo the W8 write set from the snapshot kept by luofu_switch_pfe_program(). */
++static void luofu_switch_pfe_restore(struct luofu_switch *lsw)
++{
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_pfe_writes); i++) {
++		const struct luofu_switch_pfe_write *w =
++			&luofu_switch_v250_pfe_writes[i];
++
++		writel(lsw->pfe_pre[i], lsw->window[w->window] + w->offset);
++	}
++}
++
++static int luofu_switch_pfe_program(struct luofu_switch *lsw)
++{
++	u32 want[LUOFU_SWITCH_PFE_WRITES];
++	unsigned int i;
++	u32 got;
++
++	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_pfe_writes); i++) {
++		const struct luofu_switch_pfe_write *w =
++			&luofu_switch_v250_pfe_writes[i];
++		void __iomem *base = lsw->window[w->window];
++
++		if (!base)
++			return dev_err_probe(lsw->dev, -EINVAL,
++					     "missing %s window for the W8 PFE init\n",
++					     luofu_switch_window_names[w->window]);
++		lsw->pfe_pre[i] = readl(base + w->offset);
++		want[i] = (lsw->pfe_pre[i] & w->keep) | w->value;
++		if (readl(base + w->offset) != lsw->pfe_pre[i])
++			return dev_err_probe(lsw->dev, -EIO,
++					     "PFE register %s+%#x changed between two reads (%#x -> %#x); refusing to write it\n",
++					     luofu_switch_window_names[w->window],
++					     w->offset, lsw->pfe_pre[i],
++					     readl(base + w->offset));
++	}
++
++	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_pfe_writes); i++) {
++		const struct luofu_switch_pfe_write *w =
++			&luofu_switch_v250_pfe_writes[i];
++
++		writel(want[i], lsw->window[w->window] + w->offset);
++	}
++
++	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_pfe_writes); i++) {
++		const struct luofu_switch_pfe_write *w =
++			&luofu_switch_v250_pfe_writes[i];
++
++		got = readl(lsw->window[w->window] + w->offset);
++		if (got == want[i])
++			continue;
++		dev_err(lsw->dev,
++			"PFE init readback mismatch at %s+%#x: read %#x, expected %#x (snapshot %#x); restoring the snapshot\n",
++			luofu_switch_window_names[w->window], w->offset, got,
++			want[i], lsw->pfe_pre[i]);
++		luofu_switch_pfe_restore(lsw);
++		return -EIO;
++	}
++
++	dev_info(lsw->dev,
++		 "W8: PFE forwarding-engine base init programmed and verified (pe+%#x=%#x pfe_glb+%#x=%#x pfe_glb+%#x=%#x opp+%#x=%#x)\n",
++		 luofu_switch_v250_pfe_writes[LUOFU_SWITCH_PFE_PE_CFG].offset,
++		 want[LUOFU_SWITCH_PFE_PE_CFG],
++		 luofu_switch_v250_pfe_writes[LUOFU_SWITCH_PFE_GLB_CFG].offset,
++		 want[LUOFU_SWITCH_PFE_GLB_CFG],
++		 luofu_switch_v250_pfe_writes[LUOFU_SWITCH_PFE_GLB_EN].offset,
++		 want[LUOFU_SWITCH_PFE_GLB_EN],
++		 luofu_switch_v250_pfe_writes[LUOFU_SWITCH_PFE_OPP_INIT].offset,
++		 want[LUOFU_SWITCH_PFE_OPP_INIT]);
++	return 0;
++}
++
+ static int luofu_switch_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -2611,10 +2771,10 @@
+ 	 * configuration error, not a silent no-op: refuse it explicitly.
+ 	 */
+ 	if ((luofu_switch_egress_gate || luofu_switch_qidmap_gate ||
+-	     luofu_switch_eps_gate || luofu_switch_qminit_gate) &&
+-	    !luofu_switch_arm_gate) {
++	     luofu_switch_eps_gate || luofu_switch_qminit_gate ||
++	     luofu_switch_pfe_gate) && !luofu_switch_arm_gate) {
+ 		ret = dev_err_probe(dev, -EINVAL,
+-				    "luofu_lsw.egress/luofu_lsw.qidmap/luofu_lsw.eps/luofu_lsw.qminit require luofu_lsw.arm=1 (the attended W3 power step)\n");
++				    "luofu_lsw.egress/qidmap/eps/qminit/pfe gates require luofu_lsw.arm=1 (the attended W3 power step)\n");
+ 		goto out;
+ 	}
+ 
+@@ -2709,9 +2869,27 @@
+ 		goto out;
+ 	}
+ 
++	if (!luofu_switch_pfe_gate) {
++		dev_warn(dev,
++			 "the PFE forwarding-engine base init is not programmed (set luofu_lsw.pfe=1): the vendor stack runs the PFE probe after the DP init before traffic can be forwarded, and the round-3 hardware run showed the data path stays dead without it; refusing to arm the data path\n");
++		ret = -EOPNOTSUPP;
++		goto out;
++	}
++
++	dev_warn(dev,
++		 "luofu_lsw.pfe=1: programming the recovered PFE forwarding-engine base init (W8)\n");
++	ret = luofu_switch_pfe_program(lsw);
++	if (ret)
++		goto out;
++	lsw->pfe_ready = true;
++
+ 	dev_info(dev,
+-		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map and the EQM queue-manager init tables are programmed and verified; the GEMAC netdev front end may register\n");
++		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables and the PFE forwarding-engine base init are programmed and verified; the GEMAC netdev front end may register\n");
+ out:
++	if (ret && lsw->pfe_ready) {
++		luofu_switch_pfe_restore(lsw);
++		lsw->pfe_ready = false;
++	}
+ 	if (ret && lsw->qminit_ready) {
+ 		luofu_switch_qm_restore(lsw);
+ 		lsw->qminit_ready = false;
+@@ -2742,6 +2920,8 @@
+ {
+ 	struct luofu_switch *lsw = platform_get_drvdata(pdev);
+ 
++	if (lsw->pfe_ready)
++		luofu_switch_pfe_restore(lsw);
+ 	if (lsw->qminit_ready)
+ 		luofu_switch_qm_restore(lsw);
+ 	if (lsw->eps_ready)
+@@ -2771,5 +2951,5 @@
+ };
+ module_platform_driver(luofu_switch_driver);
+ 
+-MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + gated R1/R3/R5, qid-map, EPS and EQM write path)");
++MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + gated R1/R3/R5, qid-map, EPS, EQM and PFE write path)");
+ MODULE_LICENSE("GPL");
+--- a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
++++ b/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+@@ -471,4 +471,46 @@
+ #define LUOFU_SWITCH_EQM_QSCH_CELLS_MASK	GENMASK(13, 0)
+ #define LUOFU_SWITCH_EQM_QSCH_DIV_MIN		2	/* [V] read_mostly+4 */
+ 
++/*
++ * W8: PFE (packet forwarding engine) base init ("luofu_lsw.pfe=1" stage).
++ *
++ * Round-3 hardware evidence (image 75868fe0) showed that arming W3-W7 makes the
++ * driver believable to software - GEMAC netdevs register, eth2 links at 1 Gbps,
++ * br-lan forwards - but no frame crosses the switch: the PIE RX rings never see
++ * a packet and the PIE TX descriptors are consumed without a wire frame.  The
++ * vendor's data path is not complete with the DP/EQM/EPS init alone: the PFE
++ * module (hi_lsw_pfe) runs its own probe after the DP probe and programs the
++ * forwarding-engine globals before the CFE/rootif layer is usable.
++ *
++ * Re-decoded 2026-11-20 from the pinned hi_lsw_pfe.ko (52,412 B, sha256
++ * 12ea9fcb90bef0b77f8ba54b4781f72de4af91b2a24c31d68813878212c49d1a):
++ *
++ *   hi_pfe_probe@0x23a4  registers the ten PFE windows (id map in LSW-SPEC
++ *                        5.2: 0=ifc 1=l2 3=napt 5=mcc 6=opp 7=pa 8=pe
++ *                        9=pfe_glb 0xa=prbs 0xb=pub), enables its clock,
++ *                        pulses its resets, then calls hi_pfe_init ->
++ *                        hi_pfe_pub_init -> hi_pfe_opp_init -> hi_pfe_mcc_init
++ *                        -> hi_pfe_napt_init -> hi_pfe_ifc_init.
++ *   hi_pfe_init@0x2278   pe+0x400 = 2
++ *                        pfe_glb+0x2c: read, write back (value & 0xffff)
++ *                        pfe_glb+0x204 = 1
++ *   hi_pfe_opp_init@0x271c  opp+0x110 = 0   (after port_qid_map_set for the
++ *                        populated ports and the queue-opp hook registration)
++ *
++ * Those four direct writes are the whole PFE base-init register write set; the
++ * rest of hi_pfe_probe/init builds software table managers, and
++ * hi_pfe_ifc_init's default-classification entries go through the shared
++ * hi_lsw_write_tab128 helper at ifc+0x50000 (16-byte entries; decoded, but not
++ * in this write set yet - field semantics are [U] and the table needs its own
++ * attended verification, see the version-4 lane SUMMARY "remaining gaps").
++ *
++ * The write shape is [V]; the field semantics of all four words are [U].
++ */
++#define LUOFU_SWITCH_PE_PFE_CFG		0x400	/* [V] value 2 */
++#define LUOFU_SWITCH_PFE_GLB_TAB_CFG	0x2c	/* [V] RMW: keep bits 15..0 */
++#define LUOFU_SWITCH_PFE_GLB_TAB_MASK	GENMASK(15, 0)	/* [V] */
++#define LUOFU_SWITCH_PFE_GLB_ENABLE	0x204	/* [V] value 1 */
++#define LUOFU_SWITCH_OPP_PFE_INIT	0x110	/* [V] value 0 */
++#define LUOFU_SWITCH_PFE_WRITES		4	/* [V] four direct words */
++
+ #endif /* __LUOFU_SWITCH_REGS_H */
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -303,7 +303,7 @@
+ 
+ 	if (!luofu_switch_ready())
+ 		return dev_err_probe(dev, -EOPNOTSUPP,
+-				     "LSW data path is not complete; refusing to register a netdev that cannot egress (the attended boot needs luofu_lsw.arm=1 luofu_lsw.egress=1 luofu_lsw.qidmap=1 luofu_lsw.eps=1 luofu_lsw.qminit=1, and every stage must verify)\n");
++				     "LSW data path is not complete; refusing to register a netdev that cannot egress (the attended boot needs luofu_lsw.arm=1 egress=1 qidmap=1 eps=1 qminit=1 pfe=1, and every stage must verify)\n");
+ 
+ 	/*
+ 	 * Address source: the standard devicetree mac-address/local-mac-address
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.c
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
+@@ -240,6 +240,10 @@
+ module_param_named(pfe, luofu_switch_pfe_gate, bool, 0444);
+ MODULE_PARM_DESC(pfe, "Attended W8 step: program the recovered PFE forwarding-engine base init (requires arm/egress/qidmap/eps/qminit; default off)");
+ 
++static bool luofu_switch_ifc_gate;
++module_param_named(ifc, luofu_switch_ifc_gate, bool, 0444);
++MODULE_PARM_DESC(ifc, "Attended W10 step: program the recovered IFC default-classification table (requires arm/egress/qidmap/eps/qminit/pfe; default off)");
++
+ bool luofu_switch_probed(void)
+ {
+ 	return READ_ONCE(luofu_switch_state) != LUOFU_SWITCH_ABSENT;
+@@ -429,6 +433,7 @@
+  * @eps_ready: the EPS channel map was programmed and verified
+  * @qminit_ready: the EQM queue-manager init tables were programmed and verified
+  * @pfe_ready: the PFE forwarding-engine base init was programmed and verified
++ * @ifc_ready: the IFC default-classification table was programmed and verified
+  */
+ struct luofu_switch {
+ 	struct device *dev;
+@@ -446,12 +451,14 @@
+ 	u32 eps_pre[LUOFU_SWITCH_EPS_WORDS];
+ 	u32 pfe_pre[LUOFU_SWITCH_PFE_WRITES];
+ 	struct luofu_switch_qm *qm;
++	u32 ifc_tab_pre[LUOFU_SWITCH_IFC_ENTRIES][LUOFU_SWITCH_IFC_TAB_WORDS];
+ 	bool powered;
+ 	bool egress_ready;
+ 	bool qid_maps_ready;
+ 	bool eps_ready;
+ 	bool qminit_ready;
+ 	bool pfe_ready;
++	bool ifc_ready;
+ };
+ 
+ /*
+@@ -2469,8 +2476,14 @@
+ 			const char *where = in_mask ?
+ 				"differs on a vendor-read field" :
+ 				"differs outside the vendor-read fields";
++			/*
++			 * Outside-mask differences never fail a STRICT entry (only
++			 * its bench-proven fields are compared); the wording must
++			 * say so - patch 036 printed "failing closed" here, which
++			 * misled the round-4 console reading.
++			 */
+ 			const char *then = kind->strict ?
+-				"failing closed" :
++				"outside the bench-proven fields, accepted" :
+ 				"not bench-proven yet, acknowledged with diagnostics";
+ 
+ 			dev_warn(lsw->dev,
+@@ -2678,6 +2691,185 @@
+ 	return 0;
+ }
+ 
++/*
++ * W10: the IFC default-classification table (patch 043).
++ *
++ * The round-4d/4e runs armed W3-W9 and enabled the MAC, but no frame was ever
++ * classified or forwarded: the vendor's data path is only complete once the
++ * classifier has its default entries.  hi_lsw_pfe's hi_pfe_ifc_init@0x794
++ * writes eight defaults through two interfaces (see luofu-switch-regs.h):
++ * the ifc+0x120 command/data engine (5 words per entry) and the 4-word entry at
++ * ifc+0x50000 + index*16.  Both writes are replayed here for entries 1..8.
++ *
++ * Verification contract, same tiered discipline as W7:
++ *  - the tab128 words are directly readable and are STRICT: snapshot, write,
++ *    read back, restore on any mismatch and fail the stage;
++ *  - the command/data engine has no read path in the recovered code (like
++ *    write-only table 19): completion is acknowledged by the poll loop and the
++ *    command word is logged; those engine entries cannot be restored, which is
++ *    stated in the lane record.
++ *
++ * Payloads are the vendor's own init values, extracted by emulating the pinned
++ * hi_lsw_pfe.ko and cross-checked by hand; the only runtime-dependent field is
++ * tab128 word0 of entries 3..7, built from the vendor table-manager allocation
++ * id (0 on a fresh manager, giving 0x1d00; the constant is in the regs header).
++ */
++struct luofu_switch_ifc_entry {
++	u16 index;
++	u32 engine[LUOFU_SWITCH_IFC_ENTRY_WORDS];
++	u32 tab[LUOFU_SWITCH_IFC_TAB_WORDS];
++};
++
++static const struct luofu_switch_ifc_entry luofu_switch_v250_ifc_entries[] = {
++	{ 1, { 0x00000000, 0x00000000, 0x00000000, 0x00100000, 0x000f3001 },
++	     { 0x00000000, 0x00000000, 0x00000000, 0x00000000 } },
++	{ 2, { 0x00000002, 0x00000000, 0x00000022, 0xffff0000, 0x000f2002 },
++	     { 0x00100800, 0x00000000, 0x00000000, 0x00000000 } },
++	{ 3, { 0x00000001, 0x00000000, 0x00000028, 0xffff0000, 0x000f1003 },
++	     { LUOFU_SWITCH_IFC_ID_TAB_WORD, 0x00000000, 0x00000000, 0x00000000 } },
++	{ 4, { 0x00000002, 0x00000000, 0x00000028, 0xffff0000, 0x000f1004 },
++	     { LUOFU_SWITCH_IFC_ID_TAB_WORD, 0x00000000, 0x00000000, 0x00000000 } },
++	{ 5, { 0xe0000000, 0x00000000, 0x1c00000c, 0xffff0000, 0x000f1005 },
++	     { LUOFU_SWITCH_IFC_ID_TAB_WORD, 0x00000000, 0x00000000, 0x00000000 } },
++	{ 6, { 0x00000000, 0xff000000, 0x00001100, 0xffff0018, 0x000f1006 },
++	     { LUOFU_SWITCH_IFC_ID_TAB_WORD, 0x00000000, 0x00000000, 0x00000000 } },
++	{ 7, { 0x00000001, 0x00000000, 0x00000025, 0xffff0c00, 0x000f1007 },
++	     { LUOFU_SWITCH_IFC_ID_TAB_WORD, 0x00000000, 0x00000000, 0x00000000 } },
++	{ 8, { 0x00000000, 0x00000000, 0x00000000, 0xffff0000, 0x000f0008 },
++	     { 0x00100800, 0x00000000, 0x00000000, 0x00000000 } },
++};
++
++/* Restore the W10 tab128 snapshot. */
++static void luofu_switch_ifc_restore(struct luofu_switch *lsw)
++{
++	unsigned int i, w;
++	void __iomem *base = lsw->window[LUOFU_SWITCH_WIN_IFC];
++
++	if (!base)
++		return;
++	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_ifc_entries); i++)
++		for (w = 0; w < LUOFU_SWITCH_IFC_TAB_WORDS; w++)
++			writel(lsw->ifc_tab_pre[i][w],
++			       base + LUOFU_SWITCH_IFC_TAB128 +
++			       i * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4);
++}
++
++static int luofu_switch_ifc_engine_write(struct luofu_switch *lsw,
++					 const struct luofu_switch_ifc_entry *e)
++{
++	void __iomem *base = lsw->window[LUOFU_SWITCH_WIN_IFC];
++	unsigned int i;
++	u32 cmd;
++
++	for (i = 0; i < LUOFU_SWITCH_IFC_ENTRY_WORDS; i++)
++		writel(e->engine[i], base + LUOFU_SWITCH_IFC_DATA0 + i * 4);
++
++	cmd = readl(base + LUOFU_SWITCH_IFC_CMD);
++	cmd &= ~(LUOFU_SWITCH_IFC_CMD_WRITE | LUOFU_SWITCH_IFC_CMD_INDEX);
++	cmd |= LUOFU_SWITCH_IFC_CMD_WRITE |
++	       (e->index & LUOFU_SWITCH_IFC_CMD_INDEX);
++	writel(cmd, base + LUOFU_SWITCH_IFC_CMD);
++
++	for (i = 0; i < LUOFU_SWITCH_IFC_POLL; i++) {
++		u32 st = readl(base + LUOFU_SWITCH_IFC_CMD);
++
++		if (!(st & LUOFU_SWITCH_IFC_CMD_BUSY)) {
++			if (st & LUOFU_SWITCH_IFC_CMD_ERROR) {
++				dev_err(lsw->dev,
++					"W10: IFC entry %u command failed (cmd=%#x, bit29 set)\n",
++					e->index, st);
++				return -EIO;
++			}
++			return 0;
++		}
++		cpu_relax();
++	}
++	dev_err(lsw->dev,
++		"W10: IFC entry %u command never completed (cmd=%#x after %u polls)\n",
++		e->index, readl(base + LUOFU_SWITCH_IFC_CMD),
++		LUOFU_SWITCH_IFC_POLL);
++	return -ETIMEDOUT;
++}
++
++static int luofu_switch_ifc_program(struct luofu_switch *lsw)
++{
++	void __iomem *base = lsw->window[LUOFU_SWITCH_WIN_IFC];
++	unsigned int i, w;
++	u32 pre120;
++	int ret;
++
++	if (!base)
++		return dev_err_probe(lsw->dev, -EINVAL,
++				     "missing ifc window for the W10 stage\n");
++
++	pre120 = readl(base + LUOFU_SWITCH_IFC_CMD);
++	dev_info(lsw->dev,
++		 "W10: IFC default-classification table: %zu entries, command-engine pre-state %#x (busy %u, error %u), tab128 base %#x\n",
++		 ARRAY_SIZE(luofu_switch_v250_ifc_entries), pre120,
++		 !!(pre120 & LUOFU_SWITCH_IFC_CMD_BUSY),
++		 !!(pre120 & LUOFU_SWITCH_IFC_CMD_ERROR),
++		 LUOFU_SWITCH_IFC_TAB128);
++
++	if (pre120 & (LUOFU_SWITCH_IFC_CMD_BUSY | LUOFU_SWITCH_IFC_CMD_ERROR))
++		return dev_err_probe(lsw->dev, -EBUSY,
++				     "W10: IFC command engine is not idle (%#x); refusing to program the default table\n",
++				     pre120);
++
++	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_ifc_entries); i++) {
++		for (w = 0; w < LUOFU_SWITCH_IFC_TAB_WORDS; w++) {
++			u32 off = LUOFU_SWITCH_IFC_TAB128 +
++				  i * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4;
++
++			lsw->ifc_tab_pre[i][w] = readl(base + off);
++			if (readl(base + off) != lsw->ifc_tab_pre[i][w])
++				return dev_err_probe(lsw->dev, -EIO,
++						     "W10: ifc+%#x is not stable across two reads; refusing to write the entry\n",
++						     off);
++		}
++	}
++
++	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_ifc_entries); i++) {
++		const struct luofu_switch_ifc_entry *e =
++			&luofu_switch_v250_ifc_entries[i];
++
++		ret = luofu_switch_ifc_engine_write(lsw, e);
++		if (ret) {
++			luofu_switch_ifc_restore(lsw);
++			return ret;
++		}
++
++		for (w = 0; w < LUOFU_SWITCH_IFC_TAB_WORDS; w++)
++			writel(e->tab[w],
++			       base + LUOFU_SWITCH_IFC_TAB128 +
++			       i * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4);
++	}
++
++	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_ifc_entries); i++) {
++		const struct luofu_switch_ifc_entry *e =
++			&luofu_switch_v250_ifc_entries[i];
++
++		for (w = 0; w < LUOFU_SWITCH_IFC_TAB_WORDS; w++) {
++			u32 off = LUOFU_SWITCH_IFC_TAB128 +
++				  i * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4;
++			u32 got = readl(base + off);
++
++			if (got == e->tab[w])
++				continue;
++			dev_err(lsw->dev,
++				"W10: tab128 readback mismatch at index %u word %u (ifc+%#x): read %#x, expected %#x (snapshot %#x); restoring the snapshot\n",
++				e->index, w, off, got, e->tab[w],
++				lsw->ifc_tab_pre[i][w]);
++			luofu_switch_ifc_restore(lsw);
++			return -EIO;
++		}
++	}
++
++	dev_info(lsw->dev,
++		 "W10: IFC default-classification table programmed and verified: %zu entries (5-word command-engine descriptors acknowledged, 4-word tab128 entries read back exactly)\n",
++		 ARRAY_SIZE(luofu_switch_v250_ifc_entries));
++	return 0;
++}
++
+ static int luofu_switch_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -2772,7 +2964,8 @@
+ 	 */
+ 	if ((luofu_switch_egress_gate || luofu_switch_qidmap_gate ||
+ 	     luofu_switch_eps_gate || luofu_switch_qminit_gate ||
+-	     luofu_switch_pfe_gate) && !luofu_switch_arm_gate) {
++	     luofu_switch_pfe_gate || luofu_switch_ifc_gate) &&
++	    !luofu_switch_arm_gate) {
+ 		ret = dev_err_probe(dev, -EINVAL,
+ 				    "luofu_lsw.egress/qidmap/eps/qminit/pfe gates require luofu_lsw.arm=1 (the attended W3 power step)\n");
+ 		goto out;
+@@ -2883,9 +3076,27 @@
+ 		goto out;
+ 	lsw->pfe_ready = true;
+ 
++	if (!luofu_switch_ifc_gate) {
++		dev_warn(dev,
++			 "the IFC default-classification table is not programmed (set luofu_lsw.ifc=1): the vendor programs the classifier defaults after the PFE base init and no frame can be classified without them; refusing to arm the data path\n");
++		ret = -EOPNOTSUPP;
++		goto out;
++	}
++
++	dev_warn(dev,
++		 "luofu_lsw.ifc=1: programming the recovered IFC default-classification table (W10)\n");
++	ret = luofu_switch_ifc_program(lsw);
++	if (ret)
++		goto out;
++	lsw->ifc_ready = true;
++
+ 	dev_info(dev,
+-		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables and the PFE forwarding-engine base init are programmed and verified; the GEMAC netdev front end may register\n");
++		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables, the PFE forwarding-engine base init and the IFC default-classification table are programmed and verified; the GEMAC netdev front end may register\n");
+ out:
++	if (ret && lsw->ifc_ready) {
++		luofu_switch_ifc_restore(lsw);
++		lsw->ifc_ready = false;
++	}
+ 	if (ret && lsw->pfe_ready) {
+ 		luofu_switch_pfe_restore(lsw);
+ 		lsw->pfe_ready = false;
+@@ -2920,6 +3131,8 @@
+ {
+ 	struct luofu_switch *lsw = platform_get_drvdata(pdev);
+ 
++	if (lsw->ifc_ready)
++		luofu_switch_ifc_restore(lsw);
+ 	if (lsw->pfe_ready)
+ 		luofu_switch_pfe_restore(lsw);
+ 	if (lsw->qminit_ready)
+@@ -2951,5 +3164,5 @@
+ };
+ module_platform_driver(luofu_switch_driver);
+ 
+-MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + gated R1/R3/R5, qid-map, EPS, EQM and PFE write path)");
++MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + gated R1/R3/R5, qid-map, EPS, EQM, PFE and IFC write path)");
+ MODULE_LICENSE("GPL");
+--- a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
++++ b/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+@@ -513,4 +513,47 @@
+ #define LUOFU_SWITCH_OPP_PFE_INIT	0x110	/* [V] value 0 */
+ #define LUOFU_SWITCH_PFE_WRITES		4	/* [V] four direct words */
+ 
++/*
++ * W10: IFC default-classification table (patch 043).
++ *
++ * The vendor hi_lsw_pfe module initialises the classifier in hi_pfe_ifc_init:
++ * after creating its table manager it writes eight default entries, and each
++ * entry is written through TWO interfaces:
++ *
++ *  1. an indirect command/data engine in the IFC window:
++ *       0x138/0x13c/0x140/0x144/0x148 = the five descriptor words
++ *       0x120 command = 0xc0000000 | (index & 0x7f)   (bits 31:30 = write)
++ *     poll 0x120 until bit31 clears (<=1001 tries), bit29 = error - the same
++ *     access protocol as the EQM indirect engine (patch 025/032).
++ *  2. the 4-word shadow/table entry at ifc+0x50000 + index*16, written through
++ *     the shared hi_lsw_write_tab128 primitive (four 32-bit stores per entry).
++ *
++ * The payloads below were extracted by emulating hi_pfe_ifc_init@0x794 from the
++ * pinned hi_lsw_pfe.ko (52,412 B, sha256
++ * 12ea9fcb90bef0b77f8ba54b4781f72de4af91b2a24c31d68813878212c49d1a) and were
++ * cross-checked by hand for entries 1-5.  Write shape [V]; field semantics are
++ * [U].  The one runtime-dependent field is tab128 word0 of entries 3..7, which
++ * the vendor builds from the id returned by hi_tab_mgr_alloc_hash: on a fresh
++ * manager the first allocation is expected to be 0, so the default is
++ * 0x1d00; luofu_lsw.ifc_id overrides the low six bits for the attended run.
++ */
++#define LUOFU_SWITCH_IFC_CMD		0x0120
++#define LUOFU_SWITCH_IFC_DATA0		0x0138
++#define LUOFU_SWITCH_IFC_DATA1		0x013c
++#define LUOFU_SWITCH_IFC_DATA2		0x0140
++#define LUOFU_SWITCH_IFC_DATA3		0x0144
++#define LUOFU_SWITCH_IFC_DATA4		0x0148
++#define LUOFU_SWITCH_IFC_CMD_WRITE	0xc0000000
++#define LUOFU_SWITCH_IFC_CMD_INDEX	GENMASK(6, 0)
++#define LUOFU_SWITCH_IFC_CMD_BUSY	BIT(31)
++#define LUOFU_SWITCH_IFC_CMD_ERROR	BIT(29)
++#define LUOFU_SWITCH_IFC_POLL		1001	/* [V] 0x3e9 iterations */
++#define LUOFU_SWITCH_IFC_TAB128		0x50000
++#define LUOFU_SWITCH_IFC_TAB128_STRIDE	16
++#define LUOFU_SWITCH_IFC_ENTRIES	8
++#define LUOFU_SWITCH_IFC_ENTRY_WORDS	5
++#define LUOFU_SWITCH_IFC_TAB_WORDS	4
++/* tab128 word0 of entries 3..7: (alloc-id & 0x3f) | 0x1d00; fresh manager id 0 */
++#define LUOFU_SWITCH_IFC_ID_TAB_WORD	0x00001d00
++
+ #endif /* __LUOFU_SWITCH_REGS_H */
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -594,7 +594,7 @@
+ 
+ 	if (!luofu_switch_ready())
+ 		return dev_err_probe(dev, -EOPNOTSUPP,
+-				     "LSW data path is not complete; refusing to register a netdev that cannot egress (the attended boot needs luofu_lsw.arm=1 egress=1 qidmap=1 eps=1 qminit=1 pfe=1, and every stage must verify)\n");
++				     "LSW data path is not complete; refusing to register a netdev that cannot egress (the attended boot needs luofu_lsw.arm=1 egress=1 qidmap=1 eps=1 qminit=1 pfe=1 ifc=1, and every stage must verify)\n");
+ 
+ 	/*
+ 	 * Address source: the standard devicetree mac-address/local-mac-address
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.c
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
+@@ -242,6 +242,10 @@
+ 
+ static bool luofu_switch_ifc_gate;
+ module_param_named(ifc, luofu_switch_ifc_gate, bool, 0444);
++static bool luofu_switch_ext_gate;
++module_param_named(ext, luofu_switch_ext_gate, bool, 0444);
++MODULE_PARM_DESC(ext, "Attended W12 step: program the stock-observed extended EPS words and the DP runtime value (requires arm/egress/qidmap/eps/qminit/pfe/ifc; default off)");
++
+ static bool luofu_switch_dump_gate;
+ module_param_named(dump, luofu_switch_dump_gate, bool, 0444);
+ MODULE_PARM_DESC(dump, "Attended W11 diagnostic: after the armed path prints a read-only LSW state dump for the stock-vs-ours comparison (no hardware writes; default off)");
+@@ -438,6 +442,8 @@
+  * @qminit_ready: the EQM queue-manager init tables were programmed and verified
+  * @pfe_ready: the PFE forwarding-engine base init was programmed and verified
+  * @ifc_ready: the IFC default-classification table was programmed and verified
++ * @ext_ready: the extended EPS words and the DP runtime word were programmed
++ *             and verified
+  */
+ struct luofu_switch {
+ 	struct device *dev;
+@@ -456,6 +462,8 @@
+ 	u32 pfe_pre[LUOFU_SWITCH_PFE_WRITES];
+ 	struct luofu_switch_qm *qm;
+ 	u32 ifc_tab_pre[LUOFU_SWITCH_IFC_ENTRIES][LUOFU_SWITCH_IFC_TAB_WORDS];
++	u32 eps_ext_pre[LUOFU_SWITCH_EPS_EXT_WORDS];
++	u32 dp_runtime_pre;
+ 	bool powered;
+ 	bool egress_ready;
+ 	bool qid_maps_ready;
+@@ -463,6 +471,7 @@
+ 	bool qminit_ready;
+ 	bool pfe_ready;
+ 	bool ifc_ready;
++	bool ext_ready;
+ };
+ 
+ /*
+@@ -2755,7 +2764,8 @@
+ 		for (w = 0; w < LUOFU_SWITCH_IFC_TAB_WORDS; w++)
+ 			writel(lsw->ifc_tab_pre[i][w],
+ 			       base + LUOFU_SWITCH_IFC_TAB128 +
+-			       i * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4);
++			       luofu_switch_v250_ifc_entries[i].index *
++			       LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4);
+ }
+ 
+ static int luofu_switch_ifc_engine_write(struct luofu_switch *lsw,
+@@ -2822,7 +2832,8 @@
+ 	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_ifc_entries); i++) {
+ 		for (w = 0; w < LUOFU_SWITCH_IFC_TAB_WORDS; w++) {
+ 			u32 off = LUOFU_SWITCH_IFC_TAB128 +
+-				  i * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4;
++				  luofu_switch_v250_ifc_entries[i].index *
++				  LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4;
+ 
+ 			lsw->ifc_tab_pre[i][w] = readl(base + off);
+ 			if (readl(base + off) != lsw->ifc_tab_pre[i][w])
+@@ -2845,7 +2856,7 @@
+ 		for (w = 0; w < LUOFU_SWITCH_IFC_TAB_WORDS; w++)
+ 			writel(e->tab[w],
+ 			       base + LUOFU_SWITCH_IFC_TAB128 +
+-			       i * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4);
++			       e->index * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4);
+ 	}
+ 
+ 	for (i = 0; i < ARRAY_SIZE(luofu_switch_v250_ifc_entries); i++) {
+@@ -2854,7 +2865,8 @@
+ 
+ 		for (w = 0; w < LUOFU_SWITCH_IFC_TAB_WORDS; w++) {
+ 			u32 off = LUOFU_SWITCH_IFC_TAB128 +
+-				  i * LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4;
++				  luofu_switch_v250_ifc_entries[i].index *
++				  LUOFU_SWITCH_IFC_TAB128_STRIDE + w * 4;
+ 			u32 got = readl(base + off);
+ 
+ 			if (got == e->tab[w])
+@@ -2904,7 +2916,7 @@
+ 	{ LUOFU_SWITCH_WIN_L2,		0x20000, 0x20 },
+ 	/* classifier defaults (W10) and the general ifc config area */
+ 	{ LUOFU_SWITCH_WIN_IFC,		0x0000, 0x80 },
+-	{ LUOFU_SWITCH_WIN_IFC,		0x50000, 0x20 },
++	{ LUOFU_SWITCH_WIN_IFC,		0x50000, 0x24 },
+ 	/* DP probe/config and any per-port state at 0x1000 */
+ 	{ LUOFU_SWITCH_WIN_DP,		0x0000, 0x80 },
+ 	{ LUOFU_SWITCH_WIN_DP,		0x1000, 0x20 },
+@@ -2954,6 +2966,136 @@
+ 		 "W11: state dump complete; compare these lines with the same ranges read from a stock boot\n");
+ }
+ 
++/*
++ * W12: the remaining persistent stock-vs-ours differences (patch 046).
++ *
++ * The 2026-11-20 read-only W11 dump diff (evidence
++ * build/evidence-bench-gates/2026-11-20-lsw-diff.txt) left exactly two classes
++ * of persistent configuration that the vendor stack sets and our W3-W10 write
++ * set does not:
++ *
++ *  1. sixteen extended EPS channel/companion words at eps+0xb20..0xb3c and
++ *     eps+0xba0..0xbbc (values below) - the second bank that W6's 16 baseline
++ *     words do not cover;
++ *  2. the DP runtime word dp+0x1c: the vendor probe writes
++ *     BIT(16) | a field it obtains from hi_system_mem_info_get (that field read
++ *     0 on our boot, hence W4's 0x10000), while the stock runtime word is
++ *     0x18000, i.e. the same plus BIT(15) [V measured].  Bit 15's meaning is
++ *     [U]; it is a vendor-supplied memory/runtime field, not a forwarding
++ *     enable - the observed value is replayed as the stock state.
++ *
++ * The EQM words in the same diff are the indirect command/data registers
++ * (eqm+0x48 command, +0x4c/+0x50..0x70 data), each side holding the residue of
++ * its own last queue-init command (stock: 0x41100012 = table 17 index 18 write;
++ * ours: our last W7 write).  They are not persistent configuration and are
++ * deliberately not replayed.
++ *
++ * All W12 words are snapshotted, required stable across two reads, written,
++ * read back exactly, and restored on any mismatch; the stage fails closed.
++ */
++struct luofu_switch_ext_word {
++	u16 offset;
++	u32 value;
++};
++
++static const struct luofu_switch_ext_word luofu_switch_v250_eps_ext[] = {
++	{ 0x0b20, 0x000000a0 }, { 0x0b24, 0x000810a0 },
++	{ 0x0b28, 0x000820a0 }, { 0x0b2c, 0x000830a0 },
++	{ 0x0b30, 0x000000b0 }, { 0x0b34, 0x000810b0 },
++	{ 0x0b38, 0x000820b0 }, { 0x0b3c, 0x000830b0 },
++	{ 0x0ba0, 0x8004ffff }, { 0x0ba4, 0x8105ffff },
++	{ 0x0ba8, 0x8106ffff }, { 0x0bac, 0x8107ffff },
++	{ 0x0bb0, 0x8004ffff }, { 0x0bb4, 0x8105ffff },
++	{ 0x0bb8, 0x8106ffff }, { 0x0bbc, 0x8107ffff },
++};
++
++static void luofu_switch_ext_restore(struct luofu_switch *lsw)
++{
++	unsigned int i;
++
++	for (i = 0; i < LUOFU_SWITCH_EPS_EXT_WORDS; i++)
++		writel(lsw->eps_ext_pre[i],
++		       lsw->window[LUOFU_SWITCH_WIN_EPS] +
++		       luofu_switch_v250_eps_ext[i].offset);
++	writel(lsw->dp_runtime_pre,
++	       lsw->window[LUOFU_SWITCH_WIN_DP] +
++	       LUOFU_SWITCH_DP_RUNTIME_OFF);
++}
++
++static int luofu_switch_ext_program(struct luofu_switch *lsw)
++{
++	void __iomem *eps = lsw->window[LUOFU_SWITCH_WIN_EPS];
++	void __iomem *dp = lsw->window[LUOFU_SWITCH_WIN_DP];
++	unsigned int i;
++	int ret = 0;
++
++	if (!eps || !dp)
++		return dev_err_probe(lsw->dev, -EINVAL,
++				     "missing eps/dp window for the W12 stage\n");
++
++	dev_info(lsw->dev,
++		 "W12: extended EPS/DP runtime words: %u EPS words + dp+%#x, snapshotting the current state first\n",
++		 LUOFU_SWITCH_EPS_EXT_WORDS, LUOFU_SWITCH_DP_RUNTIME_OFF);
++
++	for (i = 0; i < LUOFU_SWITCH_EPS_EXT_WORDS; i++) {
++		u32 off = luofu_switch_v250_eps_ext[i].offset;
++		u32 a = readl(eps + off);
++
++		if (readl(eps + off) != a)
++			return dev_err_probe(lsw->dev, -EIO,
++					     "W12: eps+%#x is not stable across two reads; refusing to write it\n",
++					     off);
++		lsw->eps_ext_pre[i] = a;
++	}
++	lsw->dp_runtime_pre = readl(dp + LUOFU_SWITCH_DP_RUNTIME_OFF);
++	if (readl(dp + LUOFU_SWITCH_DP_RUNTIME_OFF) != lsw->dp_runtime_pre)
++		return dev_err_probe(lsw->dev, -EIO,
++				     "W12: dp+%#x is not stable across two reads; refusing to write it\n",
++				     LUOFU_SWITCH_DP_RUNTIME_OFF);
++
++	for (i = 0; i < LUOFU_SWITCH_EPS_EXT_WORDS; i++)
++		writel(luofu_switch_v250_eps_ext[i].value,
++		       eps + luofu_switch_v250_eps_ext[i].offset);
++	writel(LUOFU_SWITCH_DP_RUNTIME_VAL, dp + LUOFU_SWITCH_DP_RUNTIME_OFF);
++
++	for (i = 0; i < LUOFU_SWITCH_EPS_EXT_WORDS; i++) {
++		u32 off = luofu_switch_v250_eps_ext[i].offset;
++		u32 got = readl(eps + off);
++
++		if (got == luofu_switch_v250_eps_ext[i].value)
++			continue;
++		dev_err(lsw->dev,
++			"W12: eps+%#x readback mismatch: read %#x, expected %#x (snapshot %#x); restoring the snapshot\n",
++			off, got, luofu_switch_v250_eps_ext[i].value,
++			lsw->eps_ext_pre[i]);
++		ret = -EIO;
++		goto restore;
++	}
++	{
++		u32 got = readl(dp + LUOFU_SWITCH_DP_RUNTIME_OFF);
++
++		if (got != LUOFU_SWITCH_DP_RUNTIME_VAL) {
++			dev_err(lsw->dev,
++				"W12: dp+%#x readback mismatch: read %#x, expected %#x (snapshot %#x); restoring the snapshot\n",
++				LUOFU_SWITCH_DP_RUNTIME_OFF, got,
++				LUOFU_SWITCH_DP_RUNTIME_VAL,
++				lsw->dp_runtime_pre);
++			ret = -EIO;
++			goto restore;
++		}
++	}
++
++	dev_info(lsw->dev,
++		 "W12: extended EPS/DP runtime words programmed and verified: %u EPS words + dp+%#x=%#x\n",
++		 LUOFU_SWITCH_EPS_EXT_WORDS, LUOFU_SWITCH_DP_RUNTIME_OFF,
++		 LUOFU_SWITCH_DP_RUNTIME_VAL);
++	return 0;
++
++restore:
++	luofu_switch_ext_restore(lsw);
++	return ret;
++}
++
+ static int luofu_switch_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -3048,10 +3190,11 @@
+ 	 */
+ 	if ((luofu_switch_egress_gate || luofu_switch_qidmap_gate ||
+ 	     luofu_switch_eps_gate || luofu_switch_qminit_gate ||
+-	     luofu_switch_pfe_gate || luofu_switch_ifc_gate) &&
++	     luofu_switch_pfe_gate || luofu_switch_ifc_gate ||
++	     luofu_switch_ext_gate) &&
+ 	    !luofu_switch_arm_gate) {
+ 		ret = dev_err_probe(dev, -EINVAL,
+-				    "luofu_switch.egress/qidmap/eps/qminit/pfe gates require luofu_switch.arm=1 (the attended W3 power step)\n");
++				    "luofu_switch.egress/qidmap/eps/qminit/pfe/ifc/ext gates require luofu_switch.arm=1 (the attended W3 power step)\n");
+ 		goto out;
+ 	}
+ 
+@@ -3174,12 +3317,30 @@
+ 		goto out;
+ 	lsw->ifc_ready = true;
+ 
++	if (!luofu_switch_ext_gate) {
++		dev_warn(dev,
++			 "the extended EPS words / DP runtime value are not programmed (set luofu_switch.ext=1): the 2026-11-20 stock-vs-ours dump shows 17 persistent words that the vendor stack sets and our W3-W10 do not; refusing to arm the data path\n");
++		ret = -EOPNOTSUPP;
++		goto out;
++	}
++
++	dev_warn(dev,
++		 "luofu_switch.ext=1: programming the stock-observed extended EPS words and the DP runtime value (W12)\n");
++	ret = luofu_switch_ext_program(lsw);
++	if (ret)
++		goto out;
++	lsw->ext_ready = true;
++
+ 	dev_info(dev,
+-		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables, the PFE forwarding-engine base init and the IFC default-classification table are programmed and verified; the GEMAC netdev front end may register\n");
++		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables, the PFE forwarding-engine base init, the IFC default-classification table and the W12 extended EPS/DP runtime words are programmed and verified; the GEMAC netdev front end may register\n");
+ 	if (luofu_switch_dump_gate)
+ 		luofu_switch_dump(lsw);
+ 
+ out:
++	if (ret && lsw->ext_ready) {
++		luofu_switch_ext_restore(lsw);
++		lsw->ext_ready = false;
++	}
+ 	if (ret && lsw->ifc_ready) {
+ 		luofu_switch_ifc_restore(lsw);
+ 		lsw->ifc_ready = false;
+@@ -3218,6 +3379,8 @@
+ {
+ 	struct luofu_switch *lsw = platform_get_drvdata(pdev);
+ 
++	if (lsw->ext_ready)
++		luofu_switch_ext_restore(lsw);
+ 	if (lsw->ifc_ready)
+ 		luofu_switch_ifc_restore(lsw);
+ 	if (lsw->pfe_ready)
+@@ -3251,5 +3414,5 @@
+ };
+ module_platform_driver(luofu_switch_driver);
+ 
+-MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + gated R1/R3/R5, qid-map, EPS, EQM, PFE and IFC write path)");
++MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + gated R1/R3/R5, qid-map, EPS, EQM, PFE, IFC and EPS-ext write path)");
+ MODULE_LICENSE("GPL");
+--- a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
++++ b/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+@@ -553,7 +553,31 @@
+ #define LUOFU_SWITCH_IFC_ENTRIES	8
+ #define LUOFU_SWITCH_IFC_ENTRY_WORDS	5
+ #define LUOFU_SWITCH_IFC_TAB_WORDS	4
+-/* tab128 word0 of entries 3..7: (alloc-id & 0x3f) | 0x1d00; fresh manager id 0 */
+-#define LUOFU_SWITCH_IFC_ID_TAB_WORD	0x00001d00
++/*
++ * tab128 word0 of entries 3..7: (vendor table-manager allocation id & 0x3f) |
++ * 0x1d00.  Our first bench attempt assumed a fresh manager returns id 0 and
++ * programmed 0x1d00; the 2026-11-20 stock-vs-ours dump (evidence
++ * build/evidence-bench-gates/2026-11-20-lsw-diff.txt) shows the stock hardware
++ * holding 0x1d01, i.e. the first hash id the vendor stack gets is 1 [V].
++ * Patch 046 uses that stock-observed value.
++ */
++#define LUOFU_SWITCH_IFC_ID_TAB_WORD	0x00001d01
++
++/*
++ * W12 (patch 046): the remaining stock-vs-ours differences that are persistent
++ * configuration, from the same dump:
++ *  - 16 extended EPS words at eps+0xb20..0xb3c and eps+0xba0..0xbbc (the
++ *    channel-map/companion second bank our W6 write set did not cover);
++ *  - the DP runtime word dp+0x1c: our W4 probe write is BIT(16) | a field the
++ *    vendor derives from hi_system_mem_info_get (which read 0 on our boot), the
++ *    stock runtime value adds BIT(15), i.e. 0x18000.
++ * The EQM words in the same diff (eqm+0x48..0x70) are the indirect command/
++ * data registers holding each side's last queue-init op - not persistent
++ * configuration (see the W11 dump comment).
++ */
++#define LUOFU_SWITCH_EPS_EXT_WORDS	16
++#define LUOFU_SWITCH_EPS_EXT_FIRST_OFF	0x0b20
++#define LUOFU_SWITCH_DP_RUNTIME_OFF	0x001c
++#define LUOFU_SWITCH_DP_RUNTIME_VAL	0x00018000
+ 
+ #endif /* __LUOFU_SWITCH_REGS_H */
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -594,7 +594,7 @@
+ 
+ 	if (!luofu_switch_ready())
+ 		return dev_err_probe(dev, -EOPNOTSUPP,
+-				     "LSW data path is not complete; refusing to register a netdev that cannot egress (the attended boot needs luofu_switch.arm=1 egress=1 qidmap=1 eps=1 qminit=1 pfe=1 ifc=1, and every stage must verify)\n");
++				     "LSW data path is not complete; refusing to register a netdev that cannot egress (the attended boot needs luofu_switch.arm=1 egress=1 qidmap=1 eps=1 qminit=1 pfe=1 ifc=1 ext=1, and every stage must verify)\n");
+ 
+ 	/*
+ 	 * Address source: the standard devicetree mac-address/local-mac-address

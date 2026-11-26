@@ -1,0 +1,22 @@
+ok   the .text extract is present
+ok   installed sha256 = fc674e57
+ok   installed size = 358568 B
+ok   parameter count = 64 (the IMAGE #3 base count, unchanged)
+ok   h2d_send_budget parameter present
+ok   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+ok   .text sha256 = b1bb89a0
+ok   witness string: H2D %s: frame %u B in a %u B node committed on S...
+ok   witness string: 'edca [dst=N]'...
+ok   witness string: real_msg=%s...
+ok   witness string: H2D send path (real post-ready messages, one fra...
+ok   no new parameter added by the delta
+ok   EDCA patch sha256 = 802b0604
+ok   patched h2d_frames.c = c23c043b
+ok   IMAGE #3 base-tree manifest (97 files)
+ok   host L1: EDCA payload 16 checks, 0 failures
+ok   host L2: merged EDCA logic 17 checks, 0 failures
+ok   host L3: h2d logic selftest 301/301
+ok   host L3: driver selftest 251/251
+ok   host L4: app-ie KAT 55 checks, 0 failures
+KAT: 20/20 PASS
+KAT: PASS

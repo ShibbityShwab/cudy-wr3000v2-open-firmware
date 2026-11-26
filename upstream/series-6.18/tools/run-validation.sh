@@ -10,8 +10,11 @@
 # modified; the work directory is disposable.
 #
 # Usage:
-#   tools/run-validation.sh <linux-6.18.60.tar.xz> <workdir>
-#   tools/run-validation.sh --use-tree <already-extracted-6.18.60> <workdir>
+#   tools/run-validation.sh [--series <dir>] <linux-6.18.60.tar.xz> <workdir>
+#   tools/run-validation.sh [--series <dir>] --use-tree <already-extracted-6.18.60> <workdir>
+#
+# --series selects which form to validate; it defaults to series/ (the 26-patch
+# v1 form).  series/v2 validates the 30-patch composed v2 form.
 #
 # Results go to <workdir>/logs/.  Exit status 0 means every step passed; any
 # patch failure, tree difference or checkpatch ERROR makes it non-zero.
@@ -27,6 +30,14 @@ die() { echo "FAIL: $*" >&2; exit 1; }
 SOURCE=""
 EXTRACTED=""
 WORKDIR=""
+if [ "$1" = "--series" ]; then
+    [ $# -ge 2 ] || die "usage: $0 --series <dir> ..."
+    case "$2" in
+        /*) SERIES="$2" ;;
+        *) SERIES="$SERIES_DIR/$2" ;;
+    esac
+    shift 2
+fi
 if [ $# -eq 3 ] && [ "$1" = "--use-tree" ]; then
     EXTRACTED="$2"
     WORKDIR="$3"
@@ -34,7 +45,7 @@ elif [ $# -eq 2 ]; then
     SOURCE="$1"
     WORKDIR="$2"
 else
-    die "usage: $0 <linux-6.18.60.tar.xz> <workdir> | $0 --use-tree <tree> <workdir>"
+    die "usage: $0 [--series <dir>] <linux-6.18.60.tar.xz> <workdir> | $0 [--series <dir>] --use-tree <tree> <workdir>"
 fi
 
 [ -d "$SERIES" ] || die "series directory not found: $SERIES"

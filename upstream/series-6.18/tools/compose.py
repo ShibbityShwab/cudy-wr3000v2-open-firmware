@@ -10,8 +10,13 @@ recorded sha256. The L0 bench stack is never modified.
 Descriptor format: upstream/compose/<entry>.json (see the README there).
 
 Usage:  python3 tools/compose.py --check        # verify every descriptor
-        python3 tools/compose.py --write        # write the composed entries
+        python3 tools/compose.py --write        # write the bare composed diffs
+                                                # (series/v2/source/<entry>.diff)
         python3 tools/compose.py --selftest     # the engine's own checks
+
+The same engine is imported by tools/gen-series.py --v2, which prepends the
+format-patch mail header to each composed diff and verifies the descriptor's
+expected_sha256 fail-closed before writing the review-form entry.
 """
 
 import hashlib
@@ -24,6 +29,9 @@ SERIES_DIR = TOOLS.parent
 REPO_ROOT = SERIES_DIR.parents[1]
 ORIGINALS = REPO_ROOT / 'target-skeleton' / 'target' / 'linux' / 'hisilicon' / 'patches-6.18'
 COMPOSE = SERIES_DIR.parent / 'compose'
+# The bare composed diffs (provenance artefacts; the generator reads the
+# descriptors, not these files).
+WRITE_DIR = SERIES_DIR / 'series' / 'v2' / 'source'
 
 
 def parse_unified(text):
@@ -122,6 +130,48 @@ def load_descriptors():
     return descs
 
 
+def compose_entry(d):
+    """Assemble one descriptor's composed diff (the bare unified body)."""
+    diff = compose_diff(d['pieces'])
+    return apply_drops(diff, d.get('drop', []))
+
+
+def check_descriptors():
+    """Verify every descriptor; returns (num, all_match)."""
+    descs = load_descriptors()
+    if not descs:
+        print('compose: no descriptors yet (the scaffold state)')
+        return 0, True
+    ok = True
+    for d in descs:
+        diff = compose_entry(d)
+        sha = hashlib.sha256(diff.encode()).hexdigest()
+        exp = d.get('expected_sha256', '')
+        state = 'MATCH' if exp and exp == sha else ('unverified' if not exp else 'MISMATCH')
+        print('%-40s %s' % (d['entry'], state))
+        if exp and exp != sha:
+            ok = False
+    return len(descs), ok
+
+
+def write_descriptors():
+    """Write the bare composed diffs to series/v2/source/ (provenance)."""
+    descs = load_descriptors()
+    if not descs:
+        print('compose: no descriptors to write')
+        return 0
+    WRITE_DIR.mkdir(parents=True, exist_ok=True)
+    for d in descs:
+        diff = compose_entry(d)
+        sha = hashlib.sha256(diff.encode()).hexdigest()
+        exp = d.get('expected_sha256', '')
+        if exp and exp != sha:
+            raise SystemExit('refusing to write a mismatching composed diff: %s' % d['entry'])
+        (WRITE_DIR / (d['entry'] + '.diff')).write_text(diff)
+        print('wrote %-40s %s' % (d['entry'] + '.diff', sha))
+    return 0
+
+
 def main(argv):
     if '--selftest' in argv:
         # the engine's own checks: a parse/select/merge roundtrip
@@ -132,24 +182,14 @@ def main(argv):
         assert len(sel) == 2 and len(sel[0]['hunks']) == 1
         merged = merge_files([sel])
         assert len(merged) == 2
-        comp = compose_diff([{'patch': '__none__'}]) if False else None
         assert apply_drops('keep\ndrop_me\nkeep\n', [{'pattern': 'drop_me', 'reason': 't'}]) == 'keep\nkeep\n'
         print('compose engine selftest: PASS (parse/select/merge/drops)')
         return 0
-    descs = load_descriptors()
-    if not descs:
-        print('compose: no descriptors yet (the scaffold state)')
-        return 0
-    for d in descs:
-        diff = compose_diff(d['pieces'])
-        diff = apply_drops(diff, d.get('drop', []))
-        sha = hashlib.sha256(diff.encode()).hexdigest()
-        exp = d.get('expected_sha256', '')
-        state = 'MATCH' if exp and exp == sha else ('unverified' if not exp else 'MISMATCH')
-        print('%-40s %s' % (d['entry'], state))
-        if exp and exp != sha:
-            return 1
-    return 0
+    if '--write' in argv:
+        return write_descriptors()
+    # --check is the default: verify every descriptor against its recorded hash
+    n, ok = check_descriptors()
+    return 0 if ok else 1
 
 
 if __name__ == '__main__':

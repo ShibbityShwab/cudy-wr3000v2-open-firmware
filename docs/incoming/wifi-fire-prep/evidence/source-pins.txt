@@ -1,0 +1,18 @@
+# SOURCE PINS - wifi-fire-prep lane
+# (TASK 1 EDCA + TASK 2 R5-on-merged port)
+
+802b0604ec180f72d18e43afb05fc20c2531b579cc1611f78e4569411ac99a84  opensource/docs/incoming/wifi-fire-prep/patches/0001-edca-payload-tail.patch
+f75619d4dd4c31f9f49791e8eacc77619c80633732f25d0ec2191e3d936b32a2  opensource/docs/incoming/wifi-fire-prep/patches/0001-r5merged-new-files.patch
+5b62b6c44989cfe7d0de2978f7ac75cb4839dd1f38a709e50a736073b3663ba3  opensource/docs/incoming/wifi-fire-prep/patches/0002-r5merged-scan.patch
+d86c3082057deee0e513ccfe50fb74c0d33a949a3159839615fd4bdb212059e7  opensource/docs/incoming/wifi-fire-prep/patches/0003-r5merged-scan-logic.patch
+c75416c64332dcee3f7423c1ef14d17f1aae82aedaaa867adcad25e73aa3ee02  opensource/docs/incoming/wifi-fire-prep/patches/0004-r5merged-kbuild.patch
+cbf74b5247f057edb294d85e233e84c18e10b428dc07885cd9eca2c73cfe8e43  opensource/docs/incoming/wifi-fire-prep/patches/0005-r5merged-vap-add-index.patch
+659b53d3dac4300d7567aa3b2fecb36b29112020a5b3c4353dba918c6f42039d  opensource/docs/incoming/wifi-fire-prep/tools/build-edca.sh
+2cbaa2ea92077b52b5b1f72fb2860022e4731134ad44c4453ecfdc89774161ed  opensource/docs/incoming/wifi-fire-prep/tools/build-r5merged.sh
+f3693ae6064faa17c742bd9f4a16afb5da2d48c3aa3a96ffc87e9bcae13ff130  opensource/docs/incoming/wifi-fire-prep/tools/edca-payload-selftest.c
+3f04ef961c98cd90cd59f77d0143137fdb13083354d77a9b11eb7d54e0b254ad  opensource/docs/incoming/wifi-fire-prep/tools/kat-edca.sh
+a4b6f9fbc28d867a7ace5dfd581d2008e68df23a47935a608973ae3c73434ed4  opensource/docs/incoming/wifi-fire-prep/tools/kat-r5merged.sh
+ae9293cead650bfffc3e1a45e4ac3830d0d5d7e983be6d489e91f8f6e31ad641  opensource/docs/incoming/wifi-fire-prep/tools/merged-edca-logic-selftest.c
+1f0741a72c1b799743095aee6329ad2129236a78b21f28151b5cbe004944a860  opensource/docs/incoming/wifi-fire-prep/tools/r5merged_extra_test.py
+ffd3ee846ba6dc549ae65d1b019f66d91eab34172d8a4fc37948b3bf87c94d7d  opensource/docs/incoming/wifi-fire-prep/tools/run-host-tests.sh
+448799d871260db0c76b71c5334da57f293617d4a66dc0bd636cd2286c4c074a  opensource/docs/incoming/wifi-fire-prep/tools/run-r5-host-tests.sh

@@ -1,0 +1,16 @@
+From: wifi-fire-prep lane (host-only, task: EDCA payload fix on the merged lineage)
+Subject: [PATCH] h2d_frames.c: emit the stock EDCA-opt payload tail (20 x 00 then 40 x ff)
+
+--- a/h2d_frames.c
++++ b/h2d_frames.c
+@@ -554,6 +554,10 @@
+ 	enum h2d_err e;
+ 
+ 	h2d_frame_zero(f);
++	/* stock hmac_edca_opt_timeout_fn payload: memset(payload,0,60);
++	 * memset(payload+20,0xff,40) - the captured frame is 20 x 00 then
++	 * 40 x ff.  The builder below emits exactly that tail. */
++	memset(f->payload + 20u, 0xff, 40u);	/* payload_len stays 0x3c, frame total 72 */
+ 	f->group = H2D_GROUP_CHIP;
+ 	f->id = 0x1du;
+ 	f->dst = dst;

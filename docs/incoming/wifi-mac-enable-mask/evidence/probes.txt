@@ -1,0 +1,42 @@
+=== read-only probe pack (R-pack) ===
+device IO: BAR0 = 0x3B8000 + (CA - 0x40000000); phys = 0x40000000 + BAR0
+firmware RAM: BAR0 = CA + 0x6B8000
+
+object                                 CA         BAR0       phys       len  expected (healthy boot)
+----------------------------------------------------------------------------------------------------------------------------------
+P8  band0 enable 0x40108214            0x40108214 0x004C0214 0x404C0214 4    0x0F (bits 0..3)
+P9  band1 enable 0x4010C220            0x4010C220 0x004C4220 0x404C4220 4    0x1039 (bits 0,3,4,5,12)
+P9a band1 readback 0x4010C238          0x4010C238 0x004C4238 0x404C4238 4    u16 == 0x1039
+P9b band1 readback 0x4010C23C          0x4010C23C 0x004C423C 0x404C423C 4    u16 == 0x39
+P8a band0 readback 0x40108228          0x40108228 0x004C0228 0x404C0228 4    bits[0:12] == 0xF00
+P8b band0 readback 0x4010822C          0x4010822C 0x004C022C 0x404C022C 4    bits[0:12] == 0xF00
+band0 config word 0x4010820C           0x4010820C 0x004C020C 0x404C020C 4    field[5..8] from RAM tbl
+band1 config word 0x4010C204           0x4010C204 0x004C4204 0x404C4204 4    field[0..4]
+band1 config word 0x4010C208           0x4010C208 0x004C4208 0x404C4208 4    field[4..7]
+band1 config word 0x4010C20C           0x4010C20C 0x004C420C 0x404C420C 4    field[4..7]
+band1 config word 0x4010C210           0x4010C210 0x004C4210 0x404C4210 4    field[5..8]
+band1 config word 0x4010C200           0x4010C200 0x004C4200 0x404C4200 4    TRX-worker target
+band0 route A 0x401082A0               0x401082A0 0x004C02A0 0x404C02A0 4    0
+band1 route A 0x4010C2AC               0x4010C2AC 0x004C42AC 0x404C42AC 4    0
+band0 route B 0x401082E8               0x401082E8 0x004C02E8 0x404C02E8 4    bit0 == 0
+band1 route B 0x4010C2F4               0x4010C2F4 0x004C42F4 0x404C42F4 4    bit0 == 0
+band0 event cfg 0x40108600             0x40108600 0x004C0600 0x404C0600 4    3
+band0 event cfg 0x4010860C             0x4010860C 0x004C060C 0x404C060C 4    1
+band0 event cfg 0x40108610             0x40108610 0x004C0610 0x404C0610 4    1
+band1 event cfg 0x4010C600             0x4010C600 0x004C4600 0x404C4600 4    3
+band1 event cfg 0x4010C60C             0x4010C60C 0x004C460C 0x404C460C 4    1
+band1 event cfg 0x4010C610             0x4010C610 0x004C4610 0x404C4610 4    1
+MAC start 0x4011080C (band0)           0x4011080C 0x004C880C 0x404C880C 4    5 (boot) | 1 (start)
+MAC start 0x4011480C (band1)           0x4011480C 0x004CC80C 0x404CC80C 4    5 (boot) | 1 (start)
+SoC INTC id 0x40002218                 0x40002218 0x003BA218 0x403BA218 4    1
+SoC INTC id 0x40002260                 0x40002260 0x003BA260 0x403BA260 4    u16 == 0x1F8
+SoC INTC id 0x4000221C                 0x4000221C 0x003BA21C 0x403BA21C 4    u16 == 0x78
+glue INTC 0x40003274                   0x40003274 0x003BB274 0x403BB274 4    field[4..7] from RAM tbl
+glue INTC 0x4000327C                   0x4000327C 0x003BB27C 0x403BB27C 4    field[0..4]
+glue INTC 0x40003418                   0x40003418 0x003BB418 0x403BB418 4    field[7..11]
+
+RAM object                             CA         BAR0       phys       len  expected
+----------------------------------------------------------------------------------------------------------------------------------
+per-board IRQ config table             0x0016FBBB 0x00827BBB 0x40827BBB 41   41 B; per-source line/config values
+
+all reads are side-effect free; never read 0x10160000..0x1016FFFF; never write CA 0x400392F0; no write is authorised by this lane

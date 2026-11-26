@@ -1,0 +1,321 @@
+PASS   1  A1 firmware length
+PASS   2  A2 firmware sha256
+PASS   3  B1 key 0x0064 -> CA 0x449E4 (thumb 0x449E5)
+PASS   4  B2 key 0x0065 -> CA 0x46394 (thumb 0x46395)
+PASS   5  B3 key 0x0127 -> CA 0x84DA4 (thumb 0x84DA5)
+PASS   6  B4 key 0x0124 -> CA 0x841B8 (thumb 0x841B9)
+PASS   7  B5 key 0x007C -> CA 0x8CEF8 (thumb 0x8CEF9)
+PASS   8  B6 table B rows
+PASS   9  B7 no g0-id1 key -> beacon engine
+PASS  10  B8 no key -> MAC start / beacon resume/suspend / TRX worker
+PASS  11  C1 memset base 0x174BE0
+PASS  12  C2 memset call
+PASS  13  C3 memset len 7272 B (movw r3,#0x1c68)
+PASS  14  C4 chain A base lit D2044
+PASS  15  C4 chain A base lit D2094
+PASS  16  C5 band1 joins chain A fill
+PASS  17  C6 chain A store [r4+0x260]
+PASS  18  C6 chain A store [r4+0x264]
+PASS  19  C6 chain A store [r4+0x268]
+PASS  20  C6 chain A store [r4+0x26C]
+PASS  21  C6 chain A store [r4+0x270]
+PASS  22  C6 chain A store [r4+0x274]
+PASS  23  C6 chain A store [r4+0x278]
+PASS  24  C6 chain A store [r4+0x27C]
+PASS  25  C6 chain A store [r4+0x280]
+PASS  26  C6 chain A store [r4+0x284]
+PASS  27  C7 [obj+0x2A0] band0 = 0x40042000 (R7 obj+672)
+PASS  28  C8 [obj+0x2A0] band1 = 0x40062000
+PASS  29  C9 [obj+0x2BC] band0 = 0x40052000 (event window)
+PASS  30  C10 [obj+0x2BC] band1 = 0x40072000
+PASS  31  C11 [obj+0x2C0] band0 = 0x40050000 (bank window)
+PASS  32  C12 ring word = event window + 0x2B8
+PASS  33  C13 event word = event window + 0x2C0
+PASS  34  C14 chain B base lit D20FC
+PASS  35  C14 chain B base lit D217C
+PASS  36  C15 band1 joins chain B fill
+PASS  37  C16 chain B store [r4+0x288]
+PASS  38  C16 chain B store [r4+0x28C]
+PASS  39  C16 chain B store [r4+0x290]
+PASS  40  C16 chain B store [r4+0x294]
+PASS  41  C16 chain B store [r4+0x298]
+PASS  42  C16 chain B store [r4+0x29C]
+PASS  43  C16 chain B store [r4+0x2A0]
+PASS  44  C16 chain B store [r4+0x2A4]
+PASS  45  C16 chain B store [r4+0x2A8]
+PASS  46  C16 chain B store [r4+0x2AC]
+PASS  47  C16 chain B store [r4+0x2B0]
+PASS  48  C16 chain B store [r4+0x2B4]
+PASS  49  C16 chain B store [r4+0x2B8]
+PASS  50  C16 chain B store [r4+0x2BC]
+PASS  51  C16 chain B store [r4+0x2C0]
+PASS  52  C16 chain B store [r4+0x2C4]
+PASS  53  C17 chain B jump +0xC800
+PASS  54  C18 chain B jump +0xE800
+PASS  55  C19 chain B tail +0x400
+PASS  56  C20 [obj+0x2C8] band0 = 0x40080000
+PASS  57  C21 [obj+0x2E4] band0 = 0x40083800
+PASS  58  C22 [obj+0x2F8] band0 = 0x400C0000
+PASS  59  C23 band1 chain B = band0 + 0x30000
+PASS  60  D1 boot status ldr ctx
+PASS  61  D2 boot status value
+PASS  62  D3 boot status store
+PASS  63  D4 band0 IRQ 47 handler AEC95
+PASS  64  D5 band0 IRQ 47 num
+PASS  65  D6 band0 IRQ 47 reg
+PASS  66  D7 band0 IRQ 47 en
+PASS  67  D4 band0 IRQ 49 handler B54C9
+PASS  68  D5 band0 IRQ 49 num
+PASS  69  D6 band0 IRQ 49 reg
+PASS  70  D7 band0 IRQ 49 en
+PASS  71  D4 band0 IRQ 50 handler B0D51
+PASS  72  D5 band0 IRQ 50 num
+PASS  73  D6 band0 IRQ 50 reg
+PASS  74  D7 band0 IRQ 50 en
+PASS  75  D4 band0 IRQ 51 handler AEC69
+PASS  76  D5 band0 IRQ 51 num
+PASS  77  D6 band0 IRQ 51 reg
+PASS  78  D7 band0 IRQ 51 en
+PASS  79  D4 band0 IRQ 52 handler AEB75
+PASS  80  D5 band0 IRQ 52 num
+PASS  81  D6 band0 IRQ 52 reg
+PASS  82  D7 band0 IRQ 52 en
+PASS  83  D4 band0 IRQ 82 handler AE48D
+PASS  84  D5 band0 IRQ 82 num
+PASS  85  D6 band0 IRQ 82 reg
+PASS  86  D7 band0 IRQ 82 en
+PASS  87  D4 band0 IRQ 83 handler B0D51
+PASS  88  D5 band0 IRQ 83 num
+PASS  89  D6 band0 IRQ 83 reg
+PASS  90  D7 band0 IRQ 83 en
+PASS  91  D4 band0 IRQ 59 handler B0C45
+PASS  92  D5 band0 IRQ 59 num
+PASS  93  D6 band0 IRQ 59 reg
+PASS  94  D7 band0 IRQ 59 en
+PASS  95  D8 band1 IRQ 53 handler AEC89
+PASS  96  D9 band1 IRQ 53 num
+PASS  97  D10 band1 IRQ 53 reg
+PASS  98  D11 band1 IRQ 53 en
+PASS  99  D8 band1 IRQ 55 handler B54BD
+PASS 100  D9 band1 IRQ 55 num
+PASS 101  D10 band1 IRQ 55 reg
+PASS 102  D11 band1 IRQ 55 en
+PASS 103  D8 band1 IRQ 56 handler B0D45
+PASS 104  D9 band1 IRQ 56 num
+PASS 105  D10 band1 IRQ 56 reg
+PASS 106  D11 band1 IRQ 56 en
+PASS 107  D8 band1 IRQ 57 handler AEC5D
+PASS 108  D9 band1 IRQ 57 num
+PASS 109  D10 band1 IRQ 57 reg
+PASS 110  D11 band1 IRQ 57 en
+PASS 111  D8 band1 IRQ 58 handler AEB69
+PASS 112  D9 band1 IRQ 58 num
+PASS 113  D10 band1 IRQ 58 reg
+PASS 114  D11 band1 IRQ 58 en
+PASS 115  D8 band1 IRQ 84 handler AE481
+PASS 116  D9 band1 IRQ 84 num
+PASS 117  D10 band1 IRQ 84 reg
+PASS 118  D11 band1 IRQ 84 en
+PASS 119  D8 band1 IRQ 85 handler B0D45
+PASS 120  D9 band1 IRQ 85 num
+PASS 121  D10 band1 IRQ 85 reg
+PASS 122  D11 band1 IRQ 85 en
+PASS 123  D8 band1 IRQ 60 handler B0C39
+PASS 124  D9 band1 IRQ 60 num
+PASS 125  D10 band1 IRQ 60 reg
+PASS 126  D11 band1 IRQ 60 en (shared)
+PASS 127  D12 band0 timer wrapper
+PASS 128  D13 band1 timer wrapper
+PASS 129  D13b shared IRQ-59/60 enable
+PASS 130  D14 slot-ctx cb lit D1F7A
+PASS 131  D14 slot-ctx cb lit D1F80
+PASS 132  D14 slot-ctx cb lit D1F86
+PASS 133  D14 slot-ctx cb lit D1F8C
+PASS 134  D15 slot-ctx base 0x1752E8 = band0 obj + 0x6F8
+PASS 135  E1 ct-isr ldr-ctx
+PASS 136  E1 ct-isr ldr-status
+PASS 137  E1 ct-isr bit7-gate
+PASS 138  E1 ct-isr cb9-read
+PASS 139  E1 ct-isr cb9-write
+PASS 140  E1 ct-isr ev-ctx
+PASS 141  E1 ct-isr ring-read
+PASS 142  E1 ct-isr ack-imm
+PASS 143  E1 ct-isr ack-write
+PASS 144  E1 ct-isr ring-uxth
+PASS 145  E1 ct-isr walk-limit
+PASS 146  E1 ct-isr slot-ptr
+PASS 147  E1 ct-isr slot-ldr
+PASS 148  E1 ct-isr ev-id
+PASS 149  E1 ct-isr cb-load
+PASS 150  E1 ct-isr cb-null-skip
+PASS 151  E1 ct-isr cb-arg0
+PASS 152  E1 ct-isr cb-arg1
+PASS 153  E1 ct-isr cb-call
+PASS 154  E1 ct-isr d2h-alloc
+PASS 155  E1 ct-isr d2h-grp2
+PASS 156  E1 ct-isr d2h-hdr6-imm
+PASS 157  E1 ct-isr d2h-hdr6
+PASS 158  E1 ct-isr d2h-id3
+PASS 159  E1 ct-isr d2h-post
+PASS 160  E2 deferred ldr-ctx
+PASS 161  E2 deferred ldr-status
+PASS 162  E2 deferred bit0-test
+PASS 163  E2 deferred goto-ev
+PASS 164  E3 ev-proc cc2-read
+PASS 165  E3 ev-proc cc2-write
+PASS 166  E3 ev-proc ev-ctx
+PASS 167  E3 ev-proc ev-word
+PASS 168  E3 ev-proc fifo-pop
+PASS 169  E3 ev-proc ack-1
+PASS 170  E3 ev-proc cb0-load
+PASS 171  E3 ev-proc cb0-call
+PASS 172  E3 ev-proc type-8-test
+PASS 173  E3 ev-proc cb1-load
+PASS 174  E3 ev-proc cb1-call
+PASS 175  E3 ev-proc d2h-hdr6-imm
+PASS 176  E3 ev-proc d2h-hdr6
+PASS 177  E3 ev-proc d2h-id3-12
+PASS 178  F1 [obj+0xC8C] value
+PASS 179  F2 [obj+0xC8C] store
+PASS 180  F3 cb chip-resolve
+PASS 181  F3 cb state-off
+PASS 182  F3 cb state-read
+PASS 183  F3 cb state1-cmp3
+PASS 184  F3 cb band-drive
+PASS 185  F3 cb band-next
+PASS 186  F3 cb band-other
+PASS 187  F3 cb count-inc
+PASS 188  F3 cb band-tx
+PASS 189  F4 sm-drive bit0-test
+PASS 190  F4 sm-drive drive-call
+PASS 191  F4 sm-drive state1-cmp3
+PASS 192  F4 sm-drive mac-start
+PASS 193  F4 sm-drive state1-clr
+PASS 194  F5 band-tx node-add
+PASS 195  F5 band-tx schedule
+PASS 196  F6 band-drive node-add
+PASS 197  F6 band-drive cancel
+PASS 198  G1 timer-insert obj-lock
+PASS 199  G1 timer-insert lock
+PASS 200  G1 timer-insert deadline
+PASS 201  G1 timer-insert arm
+PASS 202  G2 timer-remove head
+PASS 203  G2 timer-remove disarm
+PASS 204  G2 timer-remove rearm
+PASS 205  G3 timer-arm tbl-load
+PASS 206  G3 timer-arm chan-base
+PASS 207  G3 timer-arm cap
+PASS 208  G3 timer-arm scale
+PASS 209  G3 timer-arm countdown
+PASS 210  G3 timer-arm irq-en
+PASS 211  G4 timer-isr src-id
+PASS 212  G4 timer-isr irq-clr
+PASS 213  G4 timer-isr svc-load
+PASS 214  G4 timer-isr svc-call
+PASS 215  G5 timer channel 0 base/irq
+PASS 216  G5 timer channel 1 base/irq
+PASS 217  G5 timer channel 2 base/irq
+PASS 218  G5 timer channel 3 base/irq
+PASS 219  G5 timer channel 4 base/irq
+PASS 220  G5 timer channel 5 base/irq
+PASS 221  G5 timer channel 6 base/irq
+PASS 222  G5 timer channel 7 base/irq
+PASS 223  G5 timer channel 8 base/irq
+PASS 224  G6 timer cap literal 0x1A36E
+PASS 225  H1 beacon engine callers
+PASS 226  H2 0x4547E call site inside VAP-add worker
+PASS 227  H3 VAP-add worker prologue
+PASS 228  H4 0x98586 inside config refresh
+PASS 229  H5 engine template
+PASS 230  H5 engine aux
+PASS 231  H5 engine build
+PASS 232  H5 engine queue
+PASS 233  H5 engine tx-desc
+PASS 234  H6 vap-start state-guard
+PASS 235  H6 vap-start set-6c4-imm
+PASS 236  H6 vap-start set-6c4
+PASS 237  H6 vap-start store-6c0
+PASS 238  H6 vap-start store-6b8
+PASS 239  H6 vap-start store-6c6
+PASS 240  H6 vap-start template
+PASS 241  H6 vap-start build
+PASS 242  H6 vap-start queue
+PASS 243  H6 vap-start aux
+PASS 244  H6 vap-start band-start
+PASS 245  H7 VAP start = key 0x0065 worker
+PASS 246  H8 tbtt isr idx14 -> E69CA
+PASS 247  H8 tbtt isr idx15 -> E69A2
+PASS 248  I1 TBTT slot literals in 0xF3B22
+PASS 249  I2 0xF3B22 callers
+PASS 250  I3 0x9C76C callers
+PASS 251  I4 latch words only at known sites
+PASS 252  J1 mac-start b1 reset-base
+PASS 253  J1 mac-start b1 reset-55
+PASS 254  J1 mac-start b1 reset-ff
+PASS 255  J1 mac-start b1 orr1
+PASS 256  J1 mac-start b1 orr8
+PASS 257  J1 mac-start b1 orr20
+PASS 258  J1 mac-start b1 orr1000
+PASS 259  J1 mac-start b1 store-1
+PASS 260  J1 mac-start b1 store-8
+PASS 261  J1 mac-start b1 store-20
+PASS 262  J1 mac-start b1 store-1000
+PASS 263  J2 mac-start b0 orr1
+PASS 264  J2 mac-start b0 orr2
+PASS 265  J2 mac-start b0 orr4
+PASS 266  J2 mac-start b0 orr8
+PASS 267  J3 mac-start b1 word
+PASS 268  J4 mac-start b0 word
+PASS 269  J5 mac-start run word
+PASS 270  J6 mac-start run store
+PASS 271  J7 mac-start link-bit orr
+PASS 272  J8 check-b1 word
+PASS 273  J9 check-b0 word
+PASS 274  J10 check-b1 callers
+PASS 275  J11 check-b0 callers
+PASS 276  J12 check-b1 residue 0x1039
+PASS 277  J13 check-b0 residue 0xF
+PASS 278  J14 bench P9 = boot residue
+PASS 279  K1 beacon-gate resume-b1-gate
+PASS 280  K1 beacon-gate resume-b1-or
+PASS 281  K1 beacon-gate resume-b1-str
+PASS 282  K1 beacon-gate suspend-b1-bic
+PASS 283  K1 beacon-gate suspend-b1-str
+PASS 284  K1 beacon-gate resume-b0-gate
+PASS 285  K1 beacon-gate resume-b0-or
+PASS 286  K1 beacon-gate resume-b0-str
+PASS 287  K1 beacon-gate suspend-b0-bic
+PASS 288  K1 beacon-gate suspend-b0-str
+PASS 289  K1b resume-b1 gate word 0x40101220
+PASS 290  K1c suspend-b1 susp word 0x40101208
+PASS 291  K1d resume-b0 gate word 0x40101220
+PASS 292  K1e suspend-b0 susp word 0x40101208
+PASS 293  K2 resume/suspend workers unreachable by g0-id1
+PASS 294  L1 band0 MAC init 23 entries in known set
+PASS 295  L2 band1 MAC init 23 entries in known set
+PASS 296  L3 band0 last 0x548 write = 0x0101
+PASS 297  L4 band1 last 0x548 write = 0x6101
+PASS 298  L5 band0 0x588 = 0x33/0x22, band1 = 0x35/0x24
+PASS 299  M1 band objects are firmware RAM (not in image)
+PASS 300  M2 timer object 0x117C00 is a static image object
+PASS 301  M3 chip0 0x15CA08 / chip1 0x15E570 are firmware RAM
+PASS 302  M4 obj+0xCC2 has exactly one writer (the ev-proc +1)
+PASS 303  M5 +0x2B8-field writer inventory (none is the timer ring)
+PASS 304  N1 band0 obj phys = 0x4082CBF0
+PASS 305  N2 band1 obj phys = 0x4082DA18
+PASS 306  N3 band0 obj+0xCB9 phys = 0x4082D8A9
+PASS 307  N4 band0 obj+0xC8C phys = 0x4082D87C
+PASS 308  N5 band0 ring word phys = 0x4040A2B8
+PASS 309  N6 band1 ring word phys = 0x4042A2B8
+PASS 310  N7 band0 status phys = 0x403FA000
+PASS 311  N8 band0 status word phys = 0x403FA0E8
+PASS 312  N9 beacon gate phys = 0x404B9220
+PASS 313  N10 suspend gate phys = 0x404B9208
+PASS 314  O1 timer runs on band0 only
+PASS 315  O2 TBTT zero on the working band
+PASS 316  O3 latch identical
+PASS 317  O4 attach block on both bands
+PASS 318  O5 obj+672 = the boot status-window pointer BY DESIGN
+PASS 319  O6 bench P4 = the boot status constant
+
+selftest: 319/319 PASS

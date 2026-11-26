@@ -31,7 +31,7 @@ Nothing was posted or pushed; no device was touched.
 | **DTS-0001 (L4)** | regenerated v4: sha256 `6fa1c690...`, 716 lines / 703-line payload, applies + compiles (12,680 B `2a5eb334...`, 8-byte aligned), byte-identical to the filtered single source, no W23 leak | [REPORT.md](REPORT.md) section 3; validator summary |
 | **L2 review form** | regenerated 26-patch form (new 0013 body + message); 26/26 patch(1) and `git am`, identical trees, 3 offsets, 0 fuzz, checkpatch **0 errors / 73 warnings**; `gen-series.py --check` clean | [validation/series-v4/](validation/series-v4/) |
 | **compile** | folded `pcie-luofu.c` compiles **RC=0 at W=1** with OpenWrt GCC 14.4.0 (single object, reflink copy of the target build tree) | [validation/compile/pcie-luofu-compile.log](validation/compile/pcie-luofu-compile.log) |
-| **v2 review form (30 patches)** | **NOT generated**; needs the 16 remaining content folds, the fold-pipeline decision (L0 rewrite vs upstream composition tree), one attended boot, and the v2 generator/package rebuild | [V2-REVIEW-FORM-STATUS.md](V2-REVIEW-FORM-STATUS.md) |
+| **v2 review form (30 patches)** | **generator wiring DONE (2026-11-27), form NOT host-accepted**: `gen-series.py --v2` builds `series/v2/` from the 11 fold descriptors (compose 11/11 MATCH, `--check` covers both forms, v1 unchanged 26/26); but only 18/30 entries apply to pristine 6.18.60 - the 9 failing folds need re-contextualization and the drop lists are still empty (bench gates remain) | [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md); `upstream/series-6.18/validation/series-v2/` |
 | **hardware** | GP1 (2026-11-24) remains the hardware-validated line; the v4 DT-property form is an **active change and has NOT been boot-tested** - one attended boot is the gate | [REPORT.md](REPORT.md) section 6 |
 | **posted/pushed?** | **No.** Nothing sent to any list/maintainer/repo; no push | this page |
 
@@ -41,6 +41,7 @@ Nothing was posted or pushed; no device was touched.
 | --- | --- |
 | [REPORT.md](REPORT.md) | main report: the fold, regenerated artefacts, validation evidence, hardware status, limits, reproduction |
 | [V2-REVIEW-FORM-STATUS.md](V2-REVIEW-FORM-STATUS.md) | the 30-patch v2 question: what the fold did/did not unblock, the 16 remaining folds, the fold-pipeline decision, the attended-boot gate, acceptance-criteria status, ordered next steps |
+| [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md) | the 2026-11-27 wiring of the 11 fold descriptors into `gen-series.py --v2` (composed 30-patch form), the verification contracts, the 18/30 apply matrix and the exact remaining work |
 | [EVIDENCE.md](EVIDENCE.md) | claim -> artefact/log map |
 | [artifacts/](artifacts/) | delivery copies of the four regenerated artefacts (canonical files stay in the tree) |
 | [validation/](validation/) | host validation logs: L2 series, L1 release line, compile; plus compiled DTBs from our own DTS |

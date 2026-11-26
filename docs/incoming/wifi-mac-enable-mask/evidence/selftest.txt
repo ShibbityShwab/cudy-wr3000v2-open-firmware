@@ -1,0 +1,106 @@
+=== A. image identity ===
+PASS   1  firmware length == 928920
+PASS   2  firmware sha256 == 7fc87e20...311b
+
+=== B. start CA 0x4AF0C / stop CA 0xBE294 ===
+PASS   3  start reads band u8(perlink+0x11D) and branches on 1
+PASS   4  band1 enable literal CA 0x4B0FC = 0x4010C220
+PASS   5  start band1: 0x4010C220 |= 1 (site 0x4AFB2)
+PASS   6  start band1: |= 8 (site 0x4AFBC)
+PASS   7  start band1: |= 0x20 (site 0x4AFC6)
+PASS   8  start band1: |= 0x1000 (site 0x4AFD0)
+PASS   9  start band1 mask = 1|8|0x20|0x1000 = 0x1029
+PASS  10  start band1 never ORs bit4 (0x10) into the mask
+PASS  11  band0 enable literal CA 0x4B114 = 0x40108214
+PASS  12  start band0: |= 1 (site 0x4B0C8)
+PASS  13  start band0: |= 2 (site 0x4B0D2)
+PASS  14  start band0: |= 4 (site 0x4B0DC)
+PASS  15  start band0: |= 8 (site 0x4B0E6, store 0x4AFD4)
+PASS  16  start band0 mask = 1|2|4|8 = 0xF
+PASS  17  stop band1 clears 0x4010C220 bits 1|8|0x20|0x1000
+PASS  18  stop band0 clears 0x40108214 bits 1|2|4|8
+PASS  19  stop never clears bit4 (0x10) of 0x4010C220
+
+=== C. SMAC self-test CA 0xD9604 ===
+PASS  20  SMAC check literal CA 0xD967C = 0x4010C220
+PASS  21  walk step 1: 0x10 (bit4) written, read back, delay
+PASS  22  walk step 2: 0x18
+PASS  23  walk step 3: 0x38
+PASS  24  walk step 4: 0x1038
+PASS  25  walk step 5: 0x1039 (final, left in register)
+PASS  26  mirror literal CA 0xD9680 = 0x4010C238
+PASS  27  mirror literal CA 0xD9688 = 0x4010C23C
+PASS  28  verify 0x4010C238 u16 == 0x1039 (cmp @0xD9658, err 0x2FE)
+PASS  29  verify 0x4010C23C u16 == 0x39 (cmp @0xD9670, err 0x305)
+PASS  30  SMAC walk never sets bit2 (0x4)
+PASS  31  SMAC walk final = 0x1039 = 0x1029 | 0x10
+
+=== D. MAC0 self-test CA 0xD973C ===
+PASS  32  MAC0 check literal CA 0xD97AC = 0x40108214
+PASS  33  walk: 4, 5, 7, 0xF written with read-back
+PASS  34  mirror literal CA 0xD97B0 = 0x40108228
+PASS  35  mirror literal CA 0xD97B8 = 0x4010822C
+PASS  36  verify 0x40108228 bits[0:12] == 0xF00 (err 0x28F)
+PASS  37  verify 0x4010822C bits[0:12] == 0xF00 (err 0x296)
+PASS  38  MAC0 walk never sets bit4 (0x10)
+PASS  39  0xF << 8 == 0xF00 (the band0 mirror shift)
+
+=== E. boot init 0xD1B68 runs both self-tests every healthy boot ===
+PASS  40  boot writes 5 to 0x4011080C and 0x4011480C
+PASS  41  boot writes 1 to SoC INTC 0x40002218
+PASS  42  boot checks 0x40002260 u16 == 0x1F8
+PASS  43  boot checks 0x4000221C u16 == 0x78
+PASS  44  boot zeroes 0x401082A0 and 0x4010C2AC
+PASS  45  boot verifies 0x401082E8 / 0x4010C2F4 bit0 == 0
+PASS  46  boot writes 3 to 0x40108600 / 0x4010C600
+PASS  47  boot writes 1 to 0x4010860C/0x40108610/0x4010C60C/0x4010C610
+PASS  48  boot calls 0xD97BC (band0 reset) @0xD1C98
+PASS  49  boot calls 0xD973C (MAC0 check) @0xD1C9C
+PASS  50  boot calls 0xD968C (band1 reset) @0xD1CA0
+PASS  51  boot calls 0xD9604 (SMAC check) @0xD1CA4
+
+=== F. TRX worker CA 0xE8520 paths ===
+PASS  52  band1 enable path: 0xD968C + 0xD9604
+PASS  53  band1 disable path: 0xD97BC + 0xD973C
+PASS  54  band0 enable path writes body[2] to 0x4010C220 (lit 0xE865C)
+PASS  55  band0 enable path writes body[2] to 0x4010C200 (lit 0xE8658)
+PASS  56  band0 disable path zeroes 0x40108214 (lit 0xE863C)
+
+=== G. complete writer inventory (image-wide literal scan) ===
+PASS  57  0x4010C220 load sites = start/stop/check/TRX (4 sites)
+PASS  58  0x40108214 load sites = start/stop/check/TRX (4 sites)
+PASS  59  pool slots for the two enable words: exactly the 8 known
+
+=== H. IRQ config fn 0x9F2C4 and its RAM table ===
+PASS  60  RAM table base literal @0x9F484 (loaded @0x9F326) = 0x16EC48
+PASS  61  all 26 field-write register targets load as asserted
+PASS  62  each field write calls 0xD986C
+PASS  63  all 24 source-byte loads read u8[0x16EC48+off]
+PASS  64  each field write loads (pos,width) args
+PASS  65  0xD986C is a read-modify-write field writer
+
+=== I. INTC facts (task-221 re-derivation) ===
+PASS  66  band0 IRQ set == [47,49,50,51,52,82,83,59]
+PASS  67  band1 IRQ set == [53,55,56,57,58,84,85,60]
+PASS  68  RX-complete id = 49 (band0) / 55 (band1)
+PASS  69  IRQ enable fn 0xC6FF4 = W1S at 0x40161100 + bank*4
+PASS  70  dispatcher literal 0x4016010C present in 0xC2EFC range
+PASS  71  handler table literal 0x17D398 present (registrar 0xC74B0)
+PASS  72  producer 0xB53A4: ctx = [band_obj+0x2A0], status = [ctx+0xE8]
+PASS  73  producer gate: status bit2 set -> return (lsls #0x1d / bmi)
+
+=== J. the asymmetry arithmetic ===
+PASS  74  0x1039 == 0x1029 | 0x10 (bit4 is the ONLY delta)
+PASS  75  0x1039 & ~0x1029 == 0x10
+PASS  76  0x1029 bits = {0,3,5,12}; 0x1039 bits = {0,3,4,5,12}
+PASS  77  0xF bits = {0,1,2,3} (band0 start == whole band0 walk)
+PASS  78  band1 walk covers exactly {0,3,4,5,12}
+PASS  79  band0 walk covers exactly {0,1,2,3}
+
+=== K. probe pack sanity ===
+PASS  80  device IO phys = CA + 0x3B8000
+PASS  81  RAM table phys = 0x40000000 + 0x6B8000 + 0x16EC48
+PASS  82  no probe inside the RC misc window 0x10160000..0x1016FFFF
+PASS  83  RAM IRQ table span = 41 bytes
+
+RESULT: 83 checks, 0 failed

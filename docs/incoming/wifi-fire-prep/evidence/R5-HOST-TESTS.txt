@@ -1,0 +1,13 @@
+# HOST TESTS - wifi-fire-prep TASK 2 (R5 suite adapted to the merged lineage)
+# Reproduce: opensource/docs/incoming/wifi-fire-prep/tools/run-r5-host-tests.sh
+
+== L1. R5 C selftest (295 checks, adapted tree) ==
+vap_start_g0_selftest: 295 checks, 0 failures
+
+== L2. R5 Python order test (110 checks, adapted tree) ==
+r5_order_frame_test: 110 checks, 0 failures
+
+== L3. merged-lineage extras (he_caps/BA surface + 68 params) ==
+r5merged_extra_test: 37 checks, 0 failures
+
+run-r5-host-tests: ALL LAYERS PASS

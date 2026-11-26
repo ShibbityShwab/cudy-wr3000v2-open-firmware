@@ -7,6 +7,17 @@ boot".  Does the fold, now committed, unblock the generation?
 **Answer: no - the fold removes the last open content *decision*, but it does
 not unblock generation.  Four things remain before v2 can be generated:**
 
+**Update 2026-11-27 (see [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md)):**
+the four items below have narrowed.  The 16 folds are recorded as 11
+composition descriptors and the generator wiring is **done**
+(`gen-series.py --v2` builds the 30-patch form, compose 11/11 MATCH, `--check`
+covers v1+v2; v1 unchanged).  What remains is **content**: only 18/30 entries
+of the composed form apply to pristine 6.18.60 (9 folds still need
+re-contextualization to the v2 entry order), the descriptor drop lists are
+empty (the bench gates remain in the composed diffs), the 7 folded entries'
+messages are unrefreshed, and the full host acceptance + the one attended
+boot are still owed.
+
 1. **16 content folds are still unexecuted** (the 013a fold was 1 of 17).  They
    are real driver-content edits, not regeneration: see the table below.
 2. **The fold pipeline needs a design decision.**  `tools/gen-series.py` maps
@@ -165,7 +176,10 @@ Hardware ("do not send a claim you have not measured")
    for L0, then execute folds 1-16 in the L0 patches, **with the hardware
    evidence and the gate removals**, updating each commit message.
 2. Add commit-messages/0027..0030 from the drafts; extend
-   `gen-series.py` SERIES/GROUPS and the mapping document.
+   `gen-series.py` SERIES/GROUPS and the mapping document.  **DONE
+   2026-11-27** (the messages exist and are re-worded/wrapped;
+   `gen-series.py --v2` builds the 30-patch form from the descriptors -
+   see [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md)).
 3. `python3 tools/gen-series.py` then `tools/run-validation.sh` on pristine
    linux-6.18.60; expect 30/30 patch(1) and git am, identical trees, 0 errors.
 4. Regenerate DTS-0001 from the (possibly unchanged) single-source DTS; run
