@@ -1,0 +1,42 @@
+# PD13-ADMIT build + verify log (lane wifi-fw-admit; HOST-ONLY)
+# date: 2026-11-27T19:51:36+07:00  host: slowlaptop
+# python: 3.14.9 capstone 5.0.7
+# base artifact: /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+# pinned vendor image: /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin
+
+$ sha256sum FIRMWARE.bin FIRMWARE.PD4.bin
+7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b  recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  firmware-rescue/FIRMWARE.PD4.bin
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --build PD13 --recipe-file opensource/docs/incoming/wifi-fw-admit/PD13-ADMIT.recipe.json \
+      --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source \
+      --deploy-name FIRMWARE.PD13ADMIT.bin --out /home/shibbityshwab/admitpatch
+recipe PD13: 2 segment(s), 928920 B -> FIRMWARE.PD13ADMIT.bin sha256 d08d8c5e0db45c48...
+   file 0x004B7C cpu 0x00044B7C  1ee0  (b #0x44bbc)
+   file 0x004BBC cpu 0x00044BBC  c4f8b004  (str.w r0, [r4, #0x4b0])
+built + verified FIRMWARE.PD13ADMIT.bin -> /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin sha256 d08d8c5e0db45c48...
+manifest: /home/shibbityshwab/admitpatch/manifest.json (1 build(s))
+
+$ cp -p /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin /home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin   # the lane-label twin (same bytes)
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin --patch PD13 \
+      --recipe-file opensource/docs/incoming/wifi-fw-admit/PD13-ADMIT.recipe.json --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source
+VERIFY PASS: /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin
+  sha256 d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408 (928920 B)
+  file 0x004B7C cpu 0x00044B7C 1ee0 b #0x44bbc
+  file 0x004BBC cpu 0x00044BBC c4f8b004 str.w r0, [r4, #0x4b0]
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify-manifest /home/shibbityshwab/admitpatch/manifest.json --recipe-file opensource/docs/incoming/wifi-fw-admit/PD13-ADMIT.recipe.json \
+      --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source
+PASS PD13: file matches recipe chain; sha256 d08d8c5e0db45c48...
+verify-manifest: 1 build(s), 0 failure(s)
+
+$ sha256sum /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin /home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin
+d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408  /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin
+d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408  /home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin
+$ stat -c '%n %s' /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin /home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin
+/home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin 928920
+/home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin 928920
+
+# PD13 = the PD4 artifact + the 2 F3 windows; the artifact itself is verified against
+# recipe PD4 from the pinned vendor blob in evidence/kat.txt (provenance checks).

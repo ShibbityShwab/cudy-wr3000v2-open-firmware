@@ -63,6 +63,57 @@ delivery), and the filter programming. R1 = the client completes **AUTH**
 (auth frames delivered + auth response transmitted + hostapd
 `IEEE 802.11: authenticated`), R2 (with `sta_ops=1`) reaches **ASSOC**.
 
+**Turn-3 (bench): the filter lands but is not the unicast gate.** The 0x02EA
+filter posted with the auth bit (`0x1c15 -> 0x3c15`) and the client's auth still
+timed out (probes only, subtype 0x04). The follow-up decode (REPORT sec 3c,
+`evidence/AUTH-RX-DECODE.txt`) closes the obvious suspects: `mac_res_set_mac_bitmap`
+is a **host-side MAC-resource allocator bitmap with no device-message path**
+(negative); the AP MAC **is** in the firmware's address list (identity
+`[vap+0x190]` + SMAC chain-A entry `0x68693501`, live-verified; the key-0x0000
+message we send programs it); the host-delivery enqueue resolves only the VAP
+(no per-user lookup); and the `+0x188` block holds only the subtype filter. The
+door is therefore **upstream of the host enqueue**: the MAC hardware's RX
+classification/route (broadcast -> ordinary host route; unicast-to-VAP -> the
+vendor split-8 local-management route, or no hand-off at all). The next action is
+a **read-only decisive probe** (`tools/authrx-probe.sh`, FIRE-RECIPE H9): if the
+band0 RX counters move during the auth attempt the fix is **PD11** (already
+built, `FIRMWARE.PD11.bin` `7d04e789...`, KAT 181/181); if they do not, the door
+is a firmware RX-class patch (candidate sites named). No new driver artifact is
+needed for this step.
+
+**Turn-4 (bench): Case C - the admission record.** The H9 probe verdict was
+Case C: the client did send the auth, the box's band0 RX counters stayed
+`+0xCC0=15`/`+0xCC1=15`, the PD11 witnesses were 0 and the chain-A words were
+intact -> the MAC never handed the frame to the firmware. The follow-up decode
+(REPORT sec 3d, TABLES T10) localized the unicast admission gate: it is a
+**firmware-maintained 12-byte MAC address-table record** (CA `0x01067260` = host
+phys `0x4023F260`) that the `set_mac` worker (CA `0x840B4`) applies via CA
+`0xF4744` **only when `[vap+0x4B0] != 0`**; the record is supplied by the
+**create + set_mac host messages** (`[vap+0x4B0]` comes from the create worker
+CA `0x449E4`'s band-record lookup). Broadcast probes need no entry - the exact
+Case C asymmetry. So this is **not a hardware ceiling yet**: the next bench
+access runs the Case C probe block in `tools/authrx-probe.sh` (C1 the address
+table entry for our MAC, C2 `[vap+0x4B0]`, C3 the VAP record fields, C4 the chain
+controls `0x403FA0E8`/`0xFC`, C5 the class word `0x403B82CC`, C6 the fw log id
+`0x25E`); entry absent + `[vap+0x4B0]==0` means a host-message fix in the create
+body, and only a correct entry that still drops raises the ceiling statement.
+
+**Turn-5 (probe): the create-worker gate.** The Case-C probe confirmed
+`[vap+0x4B0] == 0` (the admission table all zero). The follow-up decode (REPORT
+sec 3e, TABLES T11) pinned the reason: the key-0x0064 create worker (CA
+`0x449E4`) stores `[vap+0x4B0]` only after four gates, the last being the band
+object's **published word** `u32[bandobj+0x1A00] != 0`; our C2 binds band 1
+(`ctx_create_band=1`) while the plan's AP `vap_add` (band 0) is the **first**
+2.4 GHz create, so the published word is still 0 and the store is skipped - the
+set_mac worker then skips the admission record (Case C). The vendor's boot
+brings both bands up first, which is the parity gap. `tools/authrx-probe.sh`
+now carries the CASE C-2 block (published words `0x40816408`/`0x40817F70`, list
+count `0x40814A1A`, the gate inputs, fw log `0x2CC`); FIRE-RECIPE **H10** holds
+the read-only probe and the **F2 re-order test** (restart hostapd re-runs
+`.start_ap`: the second `vap_add` sees the published band and the following
+`set_mac` writes the record) - testable with the current artifact, no byte edit
+before the probe.
+
 ## Deliverables
 
 | file | content |
@@ -79,6 +130,8 @@ delivery), and the filter programming. R1 = the client completes **AUTH**
 | [patches/0002-combined-vs-f1-closed.patch](patches/0002-combined-vs-f1-closed.patch) | the squashed record of the full delta F1-closed source -> combined tree (14 files; record only - the build applies the two original lane patches) |
 | [tools/mgmtcarrier_gates_selftest.c](tools/mgmtcarrier_gates_selftest.c) | the device-free gate test: **147 checks, 0 failures** against the real `hi5622_mgmt_logic.c` + `h2d_frames.c` of the built tree |
 | [tools/mgmtfire-check.sh](tools/mgmtfire-check.sh) | the box-side READ-ONLY `pre`/`post` PASS-marker verifier (dmesg + `cfg80211_status` + page/mask; no register writes) |
+| [tools/authrx-probe.sh](tools/authrx-probe.sh) | the turn-3 READ-ONLY unicast-auth probe: band0 RX arrival/drop counters + the SMAC chain-A address entry + the PD11 witnesses, before/after the client auth attempt |
+| [evidence/AUTH-RX-DECODE.txt](evidence/AUTH-RX-DECODE.txt) | the turn-3 decode: the host allocator negative, the address-entry proof, the enqueue path, and the verdict tree |
 | [evidence/](evidence/) | build identity (incl. the `e63ebb62` baseline reproduction), gates output, KAT output, provenance |
 
 ## Artifact pins

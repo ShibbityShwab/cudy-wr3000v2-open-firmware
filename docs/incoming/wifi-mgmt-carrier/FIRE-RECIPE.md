@@ -355,3 +355,114 @@ evidence.
   procedure - not part of this fire.
 * The box never needs a recovery cycle for this fire: the only writes are the
   module load and the RAM slot zero.
+
+## H9 - the turn-3 decisive probe: does the unicast auth reach the firmware? (READ-ONLY, no new artifact)
+
+The turn-2 auth-filter fire is closed as a datum: the 0x02EA filter lands with the
+auth bit (`bitmap 0x1c15 -> 0x3c15`) and the client's auth still times out with no
+`subtype 0x0b`. The address entry is already correct (REPORT sec 3c). This rung
+**separates the three remaining doors with one read-only boot** - no new module,
+no new image, no register write:
+
+    # deploy once per fresh boot (read-only busybox script; uses the box's bar0read tool)
+    tools/rscp.sh opensource/docs/incoming/wifi-mgmt-carrier/tools/authrx-probe.sh \
+        root@192.168.1.1:/root/authrx-probe.sh
+
+    # on the SAME boot as the R1/R2 line (any of the turn-2 rungs; mgmt_filter=1):
+    sh /root/authrx-probe.sh before > /tmp/authrx-before.txt
+    # client auth attempt (hostapd running on ch6; the client tries to authenticate)
+    sh /root/authrx-probe.sh after  > /tmp/authrx-after.txt
+    diff /tmp/authrx-before.txt /tmp/authrx-after.txt
+
+Read the band0 RX counters (`before` -> `after`):
+
+| counter (host phys) | meaning |
+| --- | --- |
+| `0x4082D8B0` +0xCC0 | producer entries (the PD9 "P24") |
+| `0x4082D8B1` +0xCC1 | **per-descriptor stage - the arrival datum** |
+| `0x4082D8B5` +0xCC5 | CRX length-cap drop |
+| `0x4082D8BC` +0xCCC | forward-prep fail |
+| `0x4082D8BD` +0xCCD | report alloc fail |
+| `0x4082D8BE` +0xCCE | msg-alloc / g2id3 post fail |
+
+### Verdict tree (one row is the answer)
+
+| observation | meaning | next |
+| --- | --- | --- |
+| **A**: +0xCC0/+0xCC1 move during the auth attempt (and, if the PD11 image is loaded, its witness `0x407C0380..` C0/C3 move) | the auth frame arrives on the **vendor local-management split route** (route 8) and is dropped there | **fire PD11** - already built: `/home/shibbityshwab/fwpatch11/FIRMWARE.PD11.bin` sha256 `7d04e789238be474e1cddf4c276c7ad0df675aea9ed203b809a78f65c75b694e`, KAT 181/181; its recipe (`../wifi-rx-frame-filter/FIRE-RECIPE.md`): witness stage first (unarmed, read-only), then arm `CA 0x108390 = 0x5A` and repeat the auth attempt; PASS = the auth subtype 0x0b arrives + hostapd answers |
+| **B**: counters move, no split witness, no `subtype 0x0b` | the frame takes the ordinary route and dies in the delivery chain (class/len/dest) | read +0xCC5/+0xCCC/+0xCCD and the log-ring ids (`0x497`, `0x6FC`, `0x8A5`, `0x822`, `0x49F`) - record the exact gate; do not re-fire the same rung |
+| **C**: counters do **not** move | the MAC never hands the frame to the firmware - **a firmware-maintained admission record is missing/wrong** (not a hw ceiling per se, see REPORT sec 3d / TABLES T10) | run the Case C block of `authrx-probe.sh` (already included): **C1** the 12-byte address table at `0x4023F260` (entry `+6..11 = 00 02 01 35 69 68` = `02:00:68:69:35:01`?); **C2** `[vap+0x4B0]` (0 = the set_mac worker's skip condition, fw log `0x25E`); **C3** `[vap+0x4AC/4B4/4B8/0x4/0x522/0x3E9]`; **C4** chain controls `0x403FA0E8/0xFC`; **C5** class `0x403B82CC`; **C6** fw log id `0x25E`. Tree: entry absent + `[vap+0x4B0]==0` -> **host-message fix in the create body** (the lookup `0xFE578(0,msg[1]) -> 0x9438C(vap[1]) -> 0xBC726(msg[4]) -> 0xA4FC8`); entry present but role wrong -> the role comes from `[[vap+0x4B0]+1]` (create body again); entry present and correct -> then the class/chain controls decide (possible ceiling, with C4/C5 as evidence) |
+
+Safety: the probe is read-only (no register write, no frame post, no module
+load); it runs on the same boot as the rung, after AP-ENABLED. The page/state/
+mask line is printed in every snapshot - abort the rung on any anomaly. Keep
+`mgmt_filter=1` in the line (harmless now, and required if case A/B is fixed
+and the frame reaches the host enqueue).
+
+### What the Lead captures
+
+* both probe snapshots verbatim (before/after) and the counter deltas;
+* the client's auth attempt trace (hostapd log + dmesg);
+* if case A: the PD11 witness stage output, then the armed run's result;
+* if case C: the class/chain-record reads and the page/state/mask lines.
+
+---
+
+
+## H10 - the Case-C-2 root cause: the create worker's published-word gate (READ-ONLY probes + the F2 test)
+
+The Case-C probe established the chain: **`[vap+0x4B0] == 0` -> the set_mac
+worker (CA `0x840B4`) skips the admission record -> the MAC has no unicast
+address entry -> the auth is dropped before any RX counter.** The follow-up
+decode (REPORT sec 3e, TABLES T11) pinned *why*: the key-0x0064 create worker
+(CA `0x449E4`, AP branch) writes `[vap+0x4B0]` only after four gates, the last
+being **G-d: `u32[bandobj+0x1A00] != 0` (the band object's "published word")**.
+The plan's AP `vap_add` binds band 0 (2.4 GHz) and is the **first** 2.4 GHz
+create in our boot (the C2 binds band 1, `ctx_create_band=1`), so the published
+word is still 0 and the store is skipped - the vendor's boot brings both bands
+up first, which is the parity gap.
+
+### H10.1 the read-only probe (same boot, after the AP rung; `authrx-probe.sh` CASE C-2 block)
+
+| read | host phys | verdict |
+| --- | --- | --- |
+| 2.4 GHz published word | `0x40816408` = `u32[0x0015CA08+0x1A00]` | **0 = G-d failed (confirmed hypothesis)**; nonzero = G-a/G-b/G-c failed instead |
+| 5 GHz published word | `0x40817F70` = `u32[0x00165B70+0x1A00]` | contrast (the C2's band object) |
+| 2.4 GHz band-VAP list count | `0x40814A1A` = `u8[0x0015CA08+0x12]` | must be 1 |
+| gate inputs | `[vap+4]`, `[vap+2]`, `[vap+4B4]`, `[vap+4FC/500]` | G-a, G-c arg, G-b bank record |
+| fw log | id `0x2CC` | the worker's band-object-resolve failure log |
+
+### H10.2 the F2 test - re-order the create (NO new artifact)
+
+If the 2.4 GHz published word is 0, the record can be made to land by posting a
+**second** key-0x0064 create for the AP VAP after the band has been published,
+then re-posting the set_mac:
+
+1. bring the AP up exactly as the turn-2 rung (AP-ENABLED, beacon on ch6);
+2. restart hostapd (`.start_ap` re-runs the plan: the second `vap_add` for
+   module 0 is the create whose G-d now passes - the first one already
+   published the band via its append - and the following `vap_set_mac` writes
+   the admission record);
+3. probe `0x4023F260` for the `00 02 01 35 69 68` entry + `[vap+0x4B0] != 0`;
+4. client auth attempt: PASS = subtype `0x0b` arrives + hostapd answers.
+
+Watch: the second create appends module 0 to the 2.4 GHz band-VAP list again
+(count 1 -> 2); the green_ap resolver gate (count == 1) is only consulted at the
+pre-start, so a post-start re-add should not disturb the running beacon - if the
+beacon dies after the re-add, that is the count gate and a clean negative.
+
+### H10.3 the F3 firmware patch (only if the probe confirms the published word is 0 and F2 is blocked)
+
+4-byte patch at the store site CA `0x44BBC`: make the store fall back to the
+band object (`r0`) when the published word (`r3`) is zero, so the first 2.4 GHz
+create still sets `[vap+0x4B0]` (the set_mac worker then uses
+`[bandobj+1]` as the role byte). Fail-closed: the patch touches only the
+AP-create path, and the PD12C twin is the durable carrier. Not needed if F2
+works.
+
+### H10.4 what the Lead captures
+
+* the CASE C-2 probe block verbatim (published words, count, gate inputs, log);
+* if F2: the second `.start_ap` dmesg (`vap_add post: ...`), the admission-table
+  entry, `[vap+0x4B0]`, and the client auth result;
+* the page/state/mask lines throughout (abort on any anomaly).

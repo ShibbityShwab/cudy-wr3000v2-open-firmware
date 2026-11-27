@@ -1,0 +1,208 @@
+== THE UNICAST-AUTH DROP: DECODE OF THE REMAINING DOOR (turn-3, host-only) ==
+(lane wifi-mgmt-carrier, 2026-11-29 repo-ledger clock; no vendor byte reproduced)
+
+0. THE BENCH RESULT (Lead, 2026-11-29, the auth-filter fire)
+   The 0x02EA management-frame filter LANDED: 'cfg80211: mgmt RX filter programmed
+   (g0 id1 key 0x02EA bitmap 0x1c15 -> 0x3c15 = assoc reassoc probe-req auth ...)' posted
+   2x (6/0 and 7/0).  The auth bit (0xb) IS set.  The client's auth still timed out and
+   the box saw no subtype 0x0b; the only delivered frames were the 48-byte probe requests
+   (subtype 0x04).  => the 0x02EA subtype filter is NOT the unicast-auth gate (consistent:
+   the firmware consumer of that filter is inside the host-delivery enqueue only).
+
+1. (a) mac_res_set_mac_bitmap @0x30070 - HOST-SIDE BOOKKEEPING, NO DEVICE MESSAGE
+   Function body (vendor 2.5.x, file-relative ARM): sets bit (r0 & 31) of a 64-bit table
+   at .LANCHOR0 (.LANCHOR0+0 for MAC idx 0..31, .LANCHOR0+4 for 32..63); the twin
+   mac_res_clear_mac_bitmap @0x300a8 clears it.  Neighbours: mac_res_alloc_hmac_dev
+   @0x30528 / mac_res_alloc_dmac_dev / mac_res_free_dev (MAC-resource slot alloc/free),
+   mac_res_set_hw_addr @0x30480 (copies 6 bytes into a global), mac_res_get_mac_addr
+   @0x3012c (reads the resource table).
+   Caller scan: NO direct BL/BLX caller in .text (the module's exec sections were swept);
+   the only references are THREE POINTERS in data tables at file offsets 0x25ae90,
+   0x26ae88, 0x2aca68 (a MAC-resource ops/callback table).  The function touches only the
+   two host globals - no hcc_msg_alloc / hmac_config_send_event / hcc_msg_tx anywhere.
+   => suspicion (a) is an EVIDENCE-BACKED NEGATIVE: it is a host allocator bitmap, not a
+   device-message path.
+
+2. (d) DOES THE AP MAC APPEAR IN THE FIRMWARE'S EXPECTED-ADDRESS LIST?  YES - already.
+   The g0 id1 key-0x0000 set_mac_addr firmware worker CA 0x840B4:
+     - writes the 6-byte MAC into [vap+0x190] (the VAP identity; live-verified P1: the
+       record CA's 6 bytes == the host wlan0 MAC);
+     - if [vap+0x3E9] == 2 (the SMAC chain-A branch enabled - live-verified A2/P: the byte
+       is 2), it builds the chain record on the stack and calls, among others,
+       CA 0xBD038 (the chain-A MAC encoder) -> the SMAC chain-A per-chain MAC words
+       (live-verified P3b: band0 0x403FA0F0 = rev16(MAC[2..3])<<16|MAC[4]<<8|MAC[5] =
+       0x68693501 for the bench AP MAC 02:00:68:69:35:01).
+   => the missing-message-chain hypothesis for the ADDRESS itself is CLOSED: the address
+   entry is programmed by the key-0x0000 message we already send.  The key-0x0065
+   VAP-start body carries no MAC (vendor hmac_config_start_vap_event @0x15afdc: 12-byte
+   body = {arg, vap[15], vap[17], vap[18], u32[vap+0x414], 0}) - so no second address
+   message exists to add.
+
+3. (b) THE PRE-ASSOCIATION PER-USER LOOKUP: NOT ON THE HOST-DELIVERY MGMT PATH
+   The RX delivery entry CA 0xBA07E resolves only the VAP object (CA 0xFE578(0, hdr[3])),
+   then calls the host-list enqueue routine CA 0x914CC (CA 0xBA092).  Inside it: VAP
+   resolution again (CA 0x961AE -> 0xFE578), rxinfo accessor (CA 0x40CBA), then for
+   management frames only the [vap+0x188] subtype filter is consulted (CA 0x918EC:
+   'filter >> subtype & 1' -> marks rxinfo[5] bit5).  There is NO station/user lookup on
+   that mgmt host-delivery path - the per-user table is not the door here.
+
+4. (c) THE +0x188 NEIGHBOURHOOD OF THE VAP OBJECT (firmware)
+   +0x188  u16  the management-subtype pass bitmap (the 0x02EA message; our new filter)
+   +0x190  ptr  the 6-byte VAP MAC identity (key 0x0000 worker; beacon builder CA 0xA3A9C
+                and the VAP-start worker CA 0xBD114 read it; -> mctx+0x494 stamp)
+   +0x3E9  u8   the SMAC chain-A branch enable (2 = enabled; the set_mac worker's
+                chain-programming precondition)
+   +0x414  u32  the VAP-start 'word' the key-0x0065 body carries
+   +0x4AC/+0x4B0/+0x4B8  the VAP-start worker / enqueue records
+   => there is NO address-filter bitmap in the +0x188 block: +0x188 is the subtype filter,
+   the address identity is the +0x190 pointer, and the address ENTRY is the SMAC chain-A
+   record (already programmed).
+
+5. WHERE THE DOOR THEREFORE IS: UPSTREAM OF THE HOST ENQUEUE
+   With the address entry correct and the enqueue's mgmt path filter-only, the unicast auth
+   must be diverging before the host enqueue: the MAC hardware's RX classification/route.
+   The raw MAC descriptor route word (slotbase+0x2A bits 2-3) is MAC-stamped: broadcast
+   probe requests take the ordinary host route (delivered), while unicast mgmt addressed to
+   the VAP follows either (i) the vendor local-management split route (route 8 - the PD9/
+   PD11 territory: split-8 -> vendor consumer / D2 0x6FC drop) or (ii) is not handed to the
+   firmware at all (MAC RX class/route programming, firmware-internal).  The earlier PD9
+   fire already observed client management frames ARRIVING in the firmware and taking the
+   split-8 route (P24 0x0b0b = 11 arrived; every PD9 delivery counter 0), which is why the
+   PD11 frame-discriminating redirect was built.
+
+6. THE DECISIVE DIAGNOSTIC (no new artifact; one read-only boot)
+   Read the band0 RX counters BEFORE and AFTER the client auth attempt (host phys):
+     0x4082D8B0 +0xCC0 producer entries        (PD9's P24)
+     0x4082D8B1 +0xCC1 per-descriptor stage    <-- the arrival datum
+     0x4082D8B5 +0xCC5 CRX cap drop
+     0x4082D8BC +0xCCC forward-prep fail
+     0x4082D8BD +0xCCD report alloc fail
+     0x4082D8BE +0xCCE msg-alloc / post fail
+     SMAC chain-A band0 0x403FA0EC/0xF0/0xF4 (address entry sanity)
+     PD11 witness 0x407C0380..0x407C0385 (only if the PD11 image is loaded)
+   VERDICT TREE:
+     (A) +0xCC0/+0xCC1 MOVE during the auth attempt (and PD11 C0/C3 move if PD11 is
+         loaded) -> the frame arrives on the split-8 route: fire PD11 (already built:
+         /home/shibbityshwab/fwpatch11/FIRMWARE.PD11.bin sha256 7d04e789238be474e1cddf4c
+         276c7ad0df675aea9ed203b809a78f65c75b694e, KAT 181/181, witness stage then arm;
+         recipe opensource/docs/incoming/wifi-rx-frame-filter/).  PASS = the auth subtype
+         0x0b arrives + hostapd answers.
+     (B) +0xCC0/+0xCC1 MOVE but no split witness and no g1 id13 -> the frame takes the
+         ordinary route and dies in the delivery chain (class/len/dest): read +0xCC5/
+         +0xCCC/+0xCCD and the log-ring ids (0x497/0x6FC/0x8A5/0x822/0x49F) for the gate.
+     (C) +0xCC0/+0xCC1 DO NOT MOVE -> the MAC hardware never hands the frame to the
+         firmware: the missing piece is the MAC RX class/route programming (firmware-
+         internal; the address entry is already correct).  The candidate firmware sites to
+         probe are the RC class config word (host phys 0x403B82CC, the classgate decode)
+         and the SMAC chain-record control words adjacent to 0x403FA0EC (0x403FA0E8 /
+         0x403FA0FC); a PD11-style filter cannot see MAC-dropped frames, so (C) needs a
+         firmware RX-class patch, not a host message.
+
+7. HONEST LIMITS
+   * This turn did NOT fully decode the MAC-hardware RX classifier: the route/class stamp
+     is produced by the MAC, and neither the vendor host module nor the firmware code
+     documents it.  The probe pack in section 6 is what separates (A)/(B)/(C).
+   * No host message exists for the address entry (section 2) or for a MAC RX filter
+     (sections 1/4): the fix is either the PD11 firmware redirect (A) or a firmware
+     RX-class patch (C).
+   * The 0x02EA filter stays valuable: it is the host registration translation, just not
+     the unicast gate; keep mgmt_filter=1 in the line (harmless, and required once the
+     frame reaches the host enqueue).
+
+==================================================================
+8. THE CASE C DECODE (turn-4): the unicast admission record
+==================================================================
+BENCH (Lead): auth sent (host dmesg 32856-32863 try 1..3/3); band0 RX counters
++0xCC0=15/+0xCC1=15 unchanged across it; PD11 witnesses 0; chainA words intact
+(0x68693501/0x00000200) => the MAC never handed the frame to the firmware.
+
+THE ADMISSION RECORD (fw CA; file-relative):
+  * set_mac worker CA 0x840B4, when [vap+0x3E9]==2 (live = 2): builds the 0x16-byte
+    record {MAC[6]@sp0, u16[vap+0x522]@sp6, 1@sp8, [[vap+0x4B0]+1]@sp9} and calls
+    CA 0xF4744.
+  * SKIP CONDITION (CA 0x8414A-0x84158): ldr r0,[r5,#0x4B0]; cbnz r0, apply;
+    if [vap+0x4B0]==0 -> fw error log id 0x25E and RETURN WITHOUT APPLYING.
+  * CA 0xF4744 allocates a slot (CA 0xB073A, 16-byte bitmap -> 128 slots) in the
+    12-byte table at CA 0x01067260 = host phys 0x4023F260, and writes:
+      +0..3  = 0
+      +4..5  = u16 {bits1-2 = role ([[vap+0x4B0]+1]); bit3 = 1 (VAP marker);
+                      bits4-15 = u16[vap+0x522] & 0xFFF}
+      +6..7  = MAC[0..1] big-endian
+      +8..11 = MAC[2..5] rev16-pair (02:00:68:69:35:01 -> 0x68693501)
+    (the same function's [record+8]==0 branch writes a 50-byte USER record into a
+     different table; our record sets byte8=1 -> VAP-address branch only)
+  * the record suppliers: key-0x0064 create worker CA 0x449E4 sets
+    [vap+0x4B0] = u32[[0xA4FC8(...)+0x1A00]], [vap+0x4B4], [vap+0x4B8]=band object
+    (CA 0x44BBC-0x44BC6) from the create body chain
+    0xFE578(0,msg[1]) -> 0x9438C(vap[1]) -> 0xBC726(msg[4]) -> 0xA4FC8(...).
+
+WHY THIS IS CASE C: broadcast probe requests need no admission entry (they are
+flooded); unicast to the VAP MAC is admitted only through this record.  The record
+is written from the create+set_mac host messages -> Case C is the signature of an
+ABSENT (skip) or wrong-role record, NOT (yet) a hardware ceiling.  Vendor parity:
+the stock stack sends the same two messages; a body-field difference in our create
+message is the prime suspect.
+
+PROBES (next bench access; tools/authrx-probe.sh has the block):
+  C1  address table 0x4023F260 + 12*n (n=0..15, 192 B): entry with +6..11 =
+      00 02 01 35 69 68 ?
+  C2  [vap+0x4B0] (fwram phys = 0x40000000+0x6B8000+VAP_CA): 0 = the skip condition
+  C3  [vap+0x4AC], [vap+0x4B4], [vap+0x4B8], [vap+0x4], [vap+0x522], [vap+0x3E9]
+  C4  chain controls 0x403FA0E8 / 0x403FA0FC
+  C5  RC class word 0x403B82CC (known live 0x4F2E)
+  C6  fw log ring id 0x25E around the set_mac time
+
+FIX TREE:
+  entry absent + [vap+0x4B0]==0      -> host-message fix in the create body (the
+                                        0xA4FC8 band-record lookup path); next
+                                        host-only step = trace CA 0x449E4's body
+                                        offsets vs the vendor's create body.
+  entry absent + [vap+0x4B0]!=0      -> the lookup 0xA4FC8/0x9438C failed or the
+                                        record was overwritten (C3/C6 decide).
+  entry present, role bits wrong     -> role = [[vap+0x4B0]+1] (create body again).
+  entry present, MAC+role correct    -> THEN the MAC RX class/route config decides;
+                                        the ceiling statement needs C4/C5 evidence.
+
+==================================================================
+9. THE CREATE-WORKER GATE (turn-5): why [vap+0x4B0] == 0
+==================================================================
+Lead's live Case-C probe: the admission table 0x4023F260 is all zero;
+[vap+0x4B0]=0 (vap=0x01010F18); chain controls 0x403FA0E8=0xC6000002,
+0x403FA0FC=0; class 0x403B82CC=0x00004F2E; the band object exists.
+
+THE GATE (key-0x0064 create worker CA 0x449E4, AP branch [vap+4]==2):
+  G-a 0x44B10-0x44B3C  [vap+4] == 2 (the create type; our AP body[0]=2)
+  G-b 0x44B54-0x44B56  [sp+0x10] != 0 (the create helper's ctx/bank record;
+                       stored to [vap+0x4B4]; beacon-variance A6 live 0x00119C0C)
+  G-c 0x44B6C-0x44B74  A4FC8([vap+2], body[0x12]) != 0  ([vap+2] must be 0;
+                       body[0x12] = band selector 0 = 2.4 GHz / 1 = 5 GHz;
+                       returns bandobj = table + 0x1B68*band;
+                       2.4 GHz bandobj = 0x0015CA08)
+  G-d 0x44B7A-0x44B7C  u32[bandobj+0x1A00] != 0 (the band object's PUBLISHED word)
+  on success (0x44BBC-0x44BC6): [vap+0x4B0] = u32[bandobj+0x1A00],
+  [vap+0x4B8] = bandobj, [vap+0x4B4] = [sp+0x10].
+  The set_mac worker CA 0x840B4 then needs [vap+0x4B0]!=0 -> CA 0xF4744 writes
+  the 12-byte admission record.
+
+HYPOTHESIS (vendor parity): the published word is set by the worker's own
+band-list append (0x44BF8-0x44C32, AFTER the store) or by the boot band
+init; i.e. a band becomes published only after a create/boot step binds it.
+Our C2 binds band 1 (ctx_create_band=1, the beacon-variance fix); the plan's
+AP vap_add binds band 0 and is the FIRST 2.4 GHz create -> G-d fails.
+The vendor stock boot brings both bands up before hostapd's AP VAP, so its
+G-d passes - the parity gap.
+
+DECIDING PROBES (host phys): 0x40816408 (2.4 GHz published word),
+0x40817F70 (5 GHz published word), 0x40814A1A (2.4 GHz list count),
+[vap+4], [vap+2], [vap+4B4], [vap+4FC/500], fw log id 0x2CC.
+tools/authrx-probe.sh now includes the CASE C-2 block.
+
+FIX OPTIONS: F1 driver sequence (publish 2.4 before the AP VAP create) is
+blocked by the band-list count==1 gate; F2 re-order (re-post vap_add +
+set_mac after the AP start / after the publish) is testable with the
+current artifact (restart hostapd re-runs .start_ap); F3 a 4-byte firmware
+patch at CA 0x44B7C (fall back to the band object when the published word
+is 0); F4 the ceiling statement only if the probe shows a nonzero published
+word and [vap+0x4B0] still 0.  NO driver byte edit is justified before the
+published-word read: the two byte candidates (body[0x12] band, create type)
+either bind the AP VAP to the wrong band (beacon) or do not change G-d.

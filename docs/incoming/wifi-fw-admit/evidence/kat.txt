@@ -1,0 +1,54 @@
+PASS pin: pinned vendor FIRMWARE.bin is 928920 B sha256 7fc87e2051e80b5e
+PASS pin: PD4 base artifact is 928920 B sha256 cfe24bfb194899f3
+PASS pin: PD13 artifact is 928920 B sha256 d08d8c5e0db45c48
+PASS pin: FIRMWARE.PD13-ADMIT.bin twin is byte-identical to FIRMWARE.PD13ADMIT.bin
+PASS recipe: PD13 loaded and schema-valid
+PASS recipe: source pin is the PD4 artifact pin
+PASS recipe: exactly two segments, windows match the F3 spec
+PASS provenance: PD4 artifact == recipe PD4 (3 windows) applied to the pinned vendor blob
+PASS provenance: PD4 recipe windows are the PD4 file offsets 0x916A/0xC8240
+PASS provenance: PD13 artifact == PD4 base + recipe PD13 (2 windows)
+PASS diff census: exactly 3 bytes differ between PD4 and PD13 (6 window B, 3 changed)
+PASS diff census: the 3 changed offsets are 0x4B7C,0x4B7D,0x4BBF
+PASS diff census: image length unchanged (928,920 B)
+PASS window file 0x4B7C: source_sha16 8d9589d6812da51a matches the PD4 base
+PASS window file 0x4B7C: patched bytes are 1ee0
+PASS window file 0x4BBC: source_sha16 6a26c042468fc69b matches the PD4 base
+PASS window file 0x4BBC: patched bytes are c4f8b004
+PASS untouched: file 0x00..0x07 (live entry A/B words) == pinned vendor
+PASS untouched: file 0x08..0x4F (reserved exception-record area, RAZ) == pinned vendor (all zero)
+PASS untouched: the PD4 windows 0x7610/0x916A/0xC8240 are identical in PD4 and PD13
+PASS decode: source CA 0x44B7C = cbnz r3, #0x44bbc
+PASS decode: patched CA 0x44B7C = b #0x44bbc
+PASS decode: the G-d branch target 0x44BBC IS the bind store (not the fall-through)
+PASS decode: the 0x44B7C fall-through 0x44B7E is the 0x2CC error/log path
+PASS decode: source CA 0x44BBC = str.w r3, [r4, #0x4b0]
+PASS decode: patched CA 0x44BBC = str.w r0, [r4, #0x4b0]
+PASS decode: only the Rt field changed (r3 -> r0; r4/0x4B0 opcode unchanged)
+PASS decode: CA 0x44BC2 still stores r0 to [vap+0x4B8] (r0 = the band object)
+PASS decode: G-c lookup+gate CA 0x44B70..0x44B74 is byte-identical to PD4
+PASS decode: the post-store published-word re-check CA 0x44C34 is untouched in PD13
+PASS set_mac worker: CA 0x84116 loads [vap+0x4B0] into r0
+PASS set_mac worker: CA 0x8414A `cbnz r0` applies / the skip path logs 0x25E
+PASS set_mac worker: CA 0x8415C writes the role byte [[vap+0x4B0]+1] to record +9
+PASS set_mac chain bytes are unchanged from PD4 (the F3 only changes what r0 holds)
+PASS builder verify: PD13 == recipe PD13 full image (sha256 d08d8c5e0db45c48)
+PASS manifest: one PD13 build entry
+PASS manifest: source is the PD4 base pin
+PASS manifest: out_sha256/out_len pin the built artifact
+PASS manifest: the two segments carry the F3 windows and OUR patched bytes
+PASS manifest: validate_patched_fw classifies PD13 as patched-verified
+PASS refuse one flipped byte at 0x80000 (verify-mismatch)
+PASS refuse G-d gate window reverted (verify-mismatch)
+PASS refuse store window reverted (verify-mismatch)
+PASS refuse image short by 1 B (verify-length)
+PASS refuse wrong recipe source pin (recipe-source-mismatch)
+PASS refuse stale window source_sha16 (recipe-window-mismatch)
+PASS refuse a recipe window at the image entry words (recipe-entry-protected)
+PASS refuse a window crossing the reserved exception-record area (recipe-excp-record-cross)
+PASS refuse the store-only variant against the PD13 artifact (verify-mismatch)
+PASS refuse the gate-only variant against the PD13 artifact (verify-mismatch)
+PASS refuse a tampered copy at the manifest gate (fw-not-in-manifest)
+PASS refuse a tampered manifest sha (builder verify-manifest rc != 0)
+PASS refuse a build output inside the repo (out-inside-repo)
+KAT pd13-admit: 53/53 PASS

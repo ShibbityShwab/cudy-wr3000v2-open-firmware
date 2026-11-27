@@ -1,0 +1,31 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD13",
+  "about": "F3 = the unicast-admission bind (Case C): on the key-0x0064 VAP-create worker (H2D dispatch entry CA 0x449E4; bind block CA 0x44BBC; enclosing family CA 0x437B0 per wifi-hcc-link) force the per-link bind store to execute and store the BAND OBJECT instead of the band object's PUBLISHED word. Two windows: (1) file 0x4B7C = CA 0x44B7C, the G-d gate `cbnz r3, #0x44BBC` (r3 = u32[bandobj+0x1A00], the published word; taken target IS the bind block at 0x44BBC, the fall-through is the 0x2CC error/log path at 0x44B7E) -> unconditional `b #0x44BBC`; (2) file 0x4BBC = CA 0x44BBC, `str.w r3, [r4, #0x4b0]` -> `str.w r0, [r4, #0x4b0]` (r0 = the 0xA4FC8 band-object return, still live at the store; the very next store at 0x44BC2 already writes r0 to [vap+0x4B8] as the band object). Net: whenever the band-object lookup G-c succeeds, [vap+0x4B0] = bandobj != 0 (fail-closed on G-c; the 0x44C34 post-store re-check still errors the create if the published word is zero). The set_mac worker CA 0x840B4 then passes its 0x8414A `cbnz r0` gate and CA 0xF4744 writes the 12-byte unicast-admission record with role byte [[vap+0x4B0]+1] = [bandobj+1] instead of the per-link-context byte [published+1]. Pinned to the deployed PD4 artifact (the PD4 image itself is verified against recipe PD4 from the pinned vendor blob).",
+  "expected": "Boot the PD4+PD13 image, start the AP on ch6, let one client try to authenticate. PASS-A (the bind): the G-d gate no longer skips the bind (no 0x2CC log for that create), and the set_mac worker no longer logs 0x25E; PASS-B (the record): a 12-byte entry appears in the admission table @0x4023F260 with MAC bytes 00 02 01 35 69 68 at +6..+11 and bit3 of +4..+5 set (role bits = u8[bandobj+1]); PASS-C (the door): the client's unicast auth (subtype 0x0b) is delivered (`rx_parse ... subtype 0x0b` / g1 id13) and hostapd answers it (`mgmt TX posted subtype 0x0b`, hostapd `IEEE 802.11: authenticated`). If the record lands but the auth still drops, the MAC RX class/route config is the next gate (Case C tree); if the record does not land, the fw log ring names the create gate (0x2C5 / 0x2CC / 0x1F9).",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 19324,
+      "len": 2,
+      "source_sha16": "8d9589d6812da51a",
+      "patched_hex": "1ee0",
+      "isa": "thumb",
+      "expect": "b #0x44bbc",
+      "about": "CA 0x44B7C (file 0x4B7C = 0x44B7C-0x40000). Source `f3 b9` = `cbnz r3, #0x44BBC` (G-d: r3 = u32[bandobj+0x1A00], skip the bind when the band object's published word is zero). Patched to `1e e0` = `b #0x44BBC`: the bind block at 0x44BBC now executes whenever G-c (0x44B74 `cbz r0`) passed. NOTE: a NOP here would NOT reach the store - the fall-through 0x44B7E is the 0x2CC error/log path; the store is only on the taken branch."
+    },
+    {
+      "file": 19388,
+      "len": 4,
+      "source_sha16": "6a26c042468fc69b",
+      "patched_hex": "c4f8b004",
+      "isa": "thumb",
+      "expect": "str.w r0, [r4, #0x4b0]",
+      "about": "CA 0x44BBC (file 0x4BBC = 0x44BBC-0x40000). Source `c4 f8 b0 34` = `str.w r3, [r4, #0x4b0]` (store the published word, which can be 0). Patched to `c4 f8 b0 04` = `str.w r0, [r4, #0x4b0]`: store the band object, r0 = the 0xA4FC8 return from 0x44B70 (register unchanged between 0x44B74 and the store; 0x44BC2 already stores the same r0 to [vap+0x4B8]). [vap+0x4B0] is therefore non-zero and the set_mac worker's 0x8414A gate passes."
+    }
+  ]
+}

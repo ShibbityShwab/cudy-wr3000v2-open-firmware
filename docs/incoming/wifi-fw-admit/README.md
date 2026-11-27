@@ -1,0 +1,139 @@
+# wifi-fw-admit - the F3 unicast-admission bind firmware patch (PD13-ADMIT)
+
+**Lane:** wifi-fw-admit, 2026-11-29 (repo-ledger clock). **HOST-ONLY**: this
+lane never contacted the router, never wrote a register and never flashed
+anything. The Lead fires with [FIRE-RECIPE.md](FIRE-RECIPE.md); a human is at
+the bench and owns every step. No vendor blob/object is tracked: this lane
+carries only the recipe (offsets + source-window sha16 + OUR patch bytes), the
+docs and the verify logs. The only image bytes in tracked text are the two
+patch-site source windows (2 B + 4 B) and the 3 changed bytes in the decode
+log - the minimum needed to describe the patch; the image itself is never
+copied.
+
+## The one paragraph
+
+The Case-C door is the **12-byte unicast-admission record** that the
+`g0 id1 key 0x0000` set_mac worker (CA `0x840B4`) writes through CA `0xF4744`
+into the MAC address table at host phys `0x4023F260` - only when the create
+worker has stored a nonzero `[vap+0x4B0]`. The create worker (H2D `g0 id1 key
+0x0064`, dispatch entry CA `0x449E4`) stores `[vap+0x4B0] =
+u32[bandobj+0x1A00]` (the band object's *published* per-link word) at CA
+`0x44BBC`, behind the G-d test `cbnz r3, 0x44BBC` at CA `0x44B7C`. This lane
+built **F3**: the firmware patch **PD13** = the deployed PD4 image + two
+windows that (1) turn the G-d gate into an unconditional `b #0x44BBC` and
+(2) store the **band object** (`r0`) instead of the published word (`r3`).
+Net: whenever the G-c band-object lookup succeeds, `[vap+0x4B0] = bandobj`
+(CA `0x15CA08`, nonzero) - so the set_mac worker passes its `0x8414A` gate,
+writes the admission record (role byte = `[[vap+0x4B0]+1]` = `[bandobj+1]`),
+and the MAC can admit the client's unicast auth frames instead of dropping
+them before the RX counters. **Artifact: 928,920 B, sha256
+`d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408`,
+3 changed bytes, image length unchanged, entry words + reserved
+exception-record area untouched, builder full-image verify PASS, manifest
+PASS, KAT 53/53.** The decode also **corrects the F3 assumption**: the taken
+target of the G-d `cbnz` *is* the bind block, its fall-through is the `0x2CC`
+error/log path - a NOP there would never reach the store; the patch is an
+unconditional branch instead.
+
+**Status: BUILT + VERIFIED, NOT FIRED.** The fire (PD13 image + the F1-closed
+R1 line + the W-PD12C slot zero + the guard AP + the client auth) is the
+Lead's; PASS = the admission-table entry `00 02 01 35 69 68` at +6..11 and
+the client's auth (subtype `0x0b`) delivered + hostapd answering.
+
+## Decode result (what the patch changes)
+
+The create-worker gate block (all VAP-create types that reach it - the AP-only
+part is the prelude CA `0x44B3E-0x44B43`; the block is shared):
+
+| CA | base (PD4) | PD13 | meaning |
+| ---: | --- | --- | --- |
+| `0x44B70` | `bl 0xA4FC8` | unchanged | G-c: `r0 = bandobj = A4FC8([vap+2], body[0x12])` |
+| `0x44B74` | `cbz r0, 0x44B7E` | unchanged | G-c fail -> `0x2CC` error/return (kept: fail-closed) |
+| `0x44B7A` | `ldr r3,[r1]` (`r1 = bandobj+0x1A00`) | unchanged | G-d input: the published word |
+| `0x44B7C` | `cbnz r3, 0x44BBC` | **`b 0x44BBC`** | the gate; the taken target IS the bind block |
+| `0x44B7E` | `mov.w r1,#0x2CC` | unchanged | the G-d fall-through: the error/log path (not the store) |
+| `0x44BBC` | `str.w r3,[r4,#0x4b0]` | **`str.w r0,[r4,#0x4b0]`** | the bind: store the band object |
+| `0x44BC0-0x44BC6` | `ldr r3,[sp,#0x10]`; `str.w r0,[r4,#0x4b8]`; `str.w r3,[r4,#0x4b4]` | unchanged | `[vap+0x4B8] = bandobj`, `[vap+0x4B4] = [sp+0x10]` |
+| `0x44C34` | `ldr.w sb,[r1]`; `cmp sb,#0`; `bne 0x44C60` | unchanged | post-store re-check of the published word (kept) |
+
+`[vap+0x4B0]` was the published per-link context (base: CA `0x174BF0`); with
+PD13 it is the band object (CA `0x15CA08`). The set_mac worker's role byte is
+therefore read from `u8[bandobj+1]` = host phys `0x40814A09` (base path would
+read `u8[0x174BF1]` = phys `0x4082CBF1`) - **the fire reads both**.
+
+## Pins
+
+| artifact | pin |
+| --- | --- |
+| pinned vendor image (build input provenance) | `/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin` 928,920 B sha256 `7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b` |
+| **base artifact (recipe source)** | `/home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin` 928,920 B sha256 **`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`** |
+| **PD13 artifact** | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin` 928,920 B sha256 **`d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408`** |
+| PD13 lane-label twin (identical bytes) | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin` |
+| manifest | `/home/shibbityshwab/admitpatch/manifest.json` (`hi5622-fw-patch-manifest/1`, tool `wifi-bench-tooling/1`) |
+| recipe | [PD13-ADMIT.recipe.json](PD13-ADMIT.recipe.json) (`hi5622-fw-patch-recipe/1`, name **`PD13`**) |
+| module for the fire (the F1-closed line) | `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko` 415,996 B sha256 `2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3` (77 params) |
+| slot zero (RAM, no flash) | host BAR0 write u32 `0` to phys `0x407D0AEC` (W-PD12C; PD13 does **not** include the durable PD12-C) |
+| rollback | the PD4 image `cfe24bfb...` (see FIRE-RECIPE H8) |
+
+## Contents
+
+| file | what |
+| --- | --- |
+| [REPORT.md](REPORT.md) | the decode of CA `0x44B70-0x44BD0`, the patch decision, the effect chain, the honest limits, verification |
+| [TABLES.md](TABLES.md) | T1 pins, T2 the create-worker gate block, T3 the F3 windows/changed bytes, T4 the effect chain, T5 the fire reads, T6 the fire decision matrix, T7 corrections/limits |
+| [FIRE-RECIPE.md](FIRE-RECIPE.md) | the fire: the F1-closed R1 line + the PD13 image + the slot zero + the guard AP + the client auth; decisive reads; rollback (PD4) |
+| [PD13-ADMIT.recipe.json](PD13-ADMIT.recipe.json) | the patch recipe (PD4-base source pin, 2 windows, sha16 + OUR patch bytes + capstone expect) |
+| [evidence/site-decode.txt](evidence/site-decode.txt) | the capstone decode of the base and the patched block, the 3-byte diff census, untouched areas |
+| [evidence/build-verify.txt](evidence/build-verify.txt) | the build + full-image verify + manifest commands and output |
+| [evidence/kat.txt](evidence/kat.txt) | the host-only KAT (**53/53**) incl. provenance and all tamper/refusal negatives |
+
+## Regenerate (host-only; `.provision-venv/bin/python`, capstone 5.0.7)
+
+```
+PY=.provision-venv/bin/python
+B=opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py
+L=opensource/docs/incoming/wifi-fw-admit
+ADMIT=/home/shibbityshwab/admitpatch
+
+# 1. build (the base is the PD4 artifact; the recipe pins its sha256)
+$PY $B --build PD13 --recipe-file $L/PD13-ADMIT.recipe.json \
+    --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin \
+    --allow-other-source --deploy-name FIRMWARE.PD13ADMIT.bin --out $ADMIT
+cp -p $ADMIT/FIRMWARE.PD13ADMIT.bin $ADMIT/FIRMWARE.PD13-ADMIT.bin   # the lane-label twin
+
+# 2. full-image verify + manifest
+$PY $B --verify $ADMIT/FIRMWARE.PD13ADMIT.bin --patch PD13 \
+    --recipe-file $L/PD13-ADMIT.recipe.json \
+    --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source
+$PY $B --verify-manifest $ADMIT/manifest.json --recipe-file $L/PD13-ADMIT.recipe.json \
+    --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source
+
+# 3. the KAT (pins, provenance, decode, diff census, tamper negatives) - the tool is
+#    local-only (outside the repo, same policy as the patched artifact):
+$PY /home/shibbityshwab/admitpatch/tools/kat_pd13_admit.py
+
+# 4. the site decode log (the human-readable dump; tool outside the repo):
+$PY /home/shibbityshwab/admitpatch/tools/decode_pd13_site.py \
+    > $L/evidence/site-decode.txt
+```
+
+The KAT re-derives the PD4 artifact from the **pinned vendor blob** with recipe
+`PD4` (byte-identical, sha `cfe24bfb...`), then re-derives PD13 from the PD4
+artifact with this recipe (byte-identical, sha `d08d8c5e...`), so the chain
+pinned-vendor -> PD4 -> PD13 is closed without copying any vendor bytes.
+
+## Provenance / policy
+
+* Host-only static analysis + local builds; **no device contact** in this lane.
+* The recipe carries **offsets, source-window sha16 and OUR patch bytes only**;
+  the patched firmware and the derived KAT live outside the repository under
+  `/home/shibbityshwab/admitpatch/`. `/tmp` is not used for artifacts.
+* The base is the deployed PD4 research image (`cfe24bfb...`), which the KAT
+  re-derives from the pinned vendor image with the sibling lane's recipe `PD4`
+  (`../wifi-irq-unmask/PD4.recipe.json`); the builder is
+  `../wifi-bench-tooling/tools/fw_patch_builder.py`.
+* The Case-C decode this patch acts on is the Lead's bench datum plus the
+  `wifi-mgmt-carrier` lane decode (`../wifi-mgmt-carrier/REPORT.md` sec 3e,
+  TABLES T10/T11, `evidence/AUTH-RX-DECODE.txt` sec 9) and the two newest
+  ledger entries (`mem-entries.md` 2026-11-29 07:50 and 08:10). The newest
+  dated ledger entry wins over older claims; the fire is the Lead's.

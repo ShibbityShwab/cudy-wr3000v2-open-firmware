@@ -1,0 +1,400 @@
+== PINS ==
+PD4  base     sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  len 928920
+PD13 artifact sha256 d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408  len 928920
+
+== THE TWO F3 WINDOWS (base -> patched) ==
+file 0x004B7C (CA 0x44B7C) len 2
+  base    f3b9     sha16 8d9589d6812da51a  decode 'cbnz r3, #0x44bbc'
+  patched 1ee0     sha16 40fea5ac68678fa2  decode 'b #0x44bbc' (expected 'b #0x44bbc')
+file 0x004BBC (CA 0x44BBC) len 4
+  base    c4f8b034 sha16 6a26c042468fc69b  decode 'str.w r3, [r4, #0x4b0]'
+  patched c4f8b004 sha16 6f047e19b51485a3  decode 'str.w r0, [r4, #0x4b0]' (expected 'str.w r0, [r4, #0x4b0]')
+
+== create-worker gate block [base PD4] (CA 0x44AF2..0x44C40, thumb) ==
+  CA 00044AF2  file 004AF2  ldrb.w   r3, [r4, #0x533]
+  CA 00044AF6  file 004AF6  ldrb.w   r2, [r4, #0x4fb]
+  CA 00044AFA  file 004AFA  bfi      r3, r0, #1, #1
+  CA 00044AFE  file 004AFE  bfi      r3, r0, #0, #1
+  CA 00044B02  file 004B02  bfi      r3, r0, #2, #1
+  CA 00044B06  file 004B06  strb.w   r3, [r4, #0x533]
+  CA 00044B0A  file 004B0A  movs     r3, #1
+  CA 00044B0C  file 004B0C  strb.w   r3, [r4, #0x831]
+  CA 00044B10  file 004B10  ldrb     r3, [r4, #4]
+  CA 00044B12  file 004B12  bfi      r2, r0, #1, #7
+  CA 00044B16  file 004B16  cmp      r3, #2
+  CA 00044B18  file 004B18  strb.w   r0, [r4, #0x494]
+  CA 00044B1C  file 004B1C  strb.w   r0, [r4, #0x495]
+  CA 00044B20  file 004B20  strb.w   r0, [r4, #0x496]
+  CA 00044B24  file 004B24  strb.w   r0, [r4, #0x497]
+  CA 00044B28  file 004B28  strb.w   r0, [r4, #0x498]
+  CA 00044B2C  file 004B2C  strb.w   r0, [r4, #0x499]
+  CA 00044B30  file 004B30  strb.w   r2, [r4, #0x4fb]
+  CA 00044B34  file 004B34  str.w    r0, [r4, #0x4fc]
+  CA 00044B38  file 004B38  str.w    r0, [r4, #0x500]
+  CA 00044B3C  file 004B3C  bne      #0x44bb0
+  CA 00044B3E  file 004B3E  movs     r3, #4
+  CA 00044B40  file 004B40  strb.w   r3, [r4, #0xab8]
+  CA 00044B44  file 004B44  movs     r3, #0
+  CA 00044B46  file 004B46  add      r1, sp, #0xb8
+  CA 00044B48  file 004B48  str      r3, [r1, #-0xa8]!
+  CA 00044B4C  file 004B4C  ldrb     r0, [r4, #2]
+  CA 00044B4E  file 004B4E  bl       #0xb1d90
+  CA 00044B52  file 004B52  cbnz     r0, #0x44b58
+  CA 00044B54  file 004B54  ldr      r3, [sp, #0x10]
+  CA 00044B56  file 004B56  cbnz     r3, #0x44b6c
+  CA 00044B58  file 004B58  ldrb     r3, [r4]
+  CA 00044B5A  file 004B5A  ldr      r0, [pc, #0x19c]
+  CA 00044B5C  file 004B5C  lsls     r3, r3, #0x18
+  CA 00044B5E  file 004B5E  and      r3, r3, #0xf000000
+  CA 00044B62  file 004B62  movw     r1, #0x2c5
+  CA 00044B66  file 004B66  orrs     r0, r3
+  CA 00044B68  file 004B68  bl       #0x42c28
+  CA 00044B6C  file 004B6C  ldrb     r1, [r7, #0x12]
+  CA 00044B6E  file 004B6E  ldrb     r0, [r4, #2]
+  CA 00044B70  file 004B70  bl       #0xa4fc8
+  CA 00044B74  file 004B74  cbz      r0, #0x44b7e
+  CA 00044B76  file 004B76  add.w    r1, r0, #0x1a00
+  CA 00044B7A  file 004B7A  ldr      r3, [r1]
+  CA 00044B7C  file 004B7C  cbnz     r3, #0x44bbc   <== F3 SITE: other image = b #0x44bbc
+  CA 00044B7E  file 004B7E  mov.w    r1, #0x2cc
+  CA 00044B82  file 004B82  ldrb     r3, [r4]
+  CA 00044B84  file 004B84  lsls     r3, r3, #0x18
+  CA 00044B86  file 004B86  and      r3, r3, #0xf000000
+  CA 00044B8A  file 004B8A  ldr      r0, [pc, #0x16c]
+  CA 00044B8C  file 004B8C  orrs     r0, r3
+  CA 00044B8E  file 004B8E  bl       #0x42c28
+  CA 00044B92  file 004B92  ldr      r3, [sp, #8]
+  CA 00044B94  file 004B94  ldr      r0, [pc, #0x160]
+  CA 00044B96  file 004B96  lsls     r5, r3, #0x18
+  CA 00044B98  file 004B98  and      r5, r5, #0xf000000
+  CA 00044B9C  file 004B9C  orrs     r0, r5
+  CA 00044B9E  file 004B9E  ldrb     r3, [r4, #1]
+  CA 00044BA0  file 004BA0  ldrb     r2, [r4]
+  CA 00044BA2  file 004BA2  movw     r1, #0x203
+  CA 00044BA6  file 004BA6  bl       #0x41df4
+  CA 00044BAA  file 004BAA  movw     r5, #0x8b2d
+  CA 00044BAE  file 004BAE  b        #0x44aca
+  CA 00044BB0  file 004BB0  cmp      r3, #1
+  CA 00044BB2  file 004BB2  bne      #0x44b44
+  CA 00044BB4  file 004BB4  mov      r0, r4
+  CA 00044BB6  file 004BB6  bl       #0x94518
+  CA 00044BBA  file 004BBA  b        #0x44b44
+  CA 00044BBC  file 004BBC  str.w    r3, [r4, #0x4b0]   <== F3 SITE: other image = str.w r0, [r4, #0x4b0]
+  CA 00044BC0  file 004BC0  ldr      r3, [sp, #0x10]
+  CA 00044BC2  file 004BC2  str.w    r0, [r4, #0x4b8]
+  CA 00044BC6  file 004BC6  str.w    r3, [r4, #0x4b4]
+  CA 00044BCA  file 004BCA  ldr.w    r3, [r4, #0x190]
+  CA 00044BCE  file 004BCE  cbz      r3, #0x44bf8
+  CA 00044BD0  file 004BD0  ldrb     r2, [r0, #0x1e]
+  CA 00044BD2  file 004BD2  strb     r2, [r3]
+  CA 00044BD4  file 004BD4  ldrb     r2, [r0, #0x1f]
+  CA 00044BD6  file 004BD6  strb     r2, [r3, #1]
+  CA 00044BD8  file 004BD8  ldrb.w   r2, [r0, #0x20]
+  CA 00044BDC  file 004BDC  strb     r2, [r3, #2]
+  CA 00044BDE  file 004BDE  ldrb.w   r2, [r0, #0x21]
+  CA 00044BE2  file 004BE2  strb     r2, [r3, #3]
+  CA 00044BE4  file 004BE4  ldrb.w   r2, [r0, #0x22]
+  CA 00044BE8  file 004BE8  strb     r2, [r3, #4]
+  CA 00044BEA  file 004BEA  ldrb.w   r2, [r0, #0x23]
+  CA 00044BEE  file 004BEE  strb     r2, [r3, #5]
+  CA 00044BF0  file 004BF0  ldrb.w   ip, [r4]
+  CA 00044BF4  file 004BF4  add      r2, ip
+  CA 00044BF6  file 004BF6  strb     r2, [r3, #5]
+  CA 00044BF8  file 004BF8  ldrb     r3, [r0, #0x12]
+  CA 00044BFA  file 004BFA  cmp      r3, #0x11
+  CA 00044BFC  file 004BFC  bls      #0x44c18
+  CA 00044BFE  file 004BFE  movw     r1, #0x2a3
+  CA 00044C02  file 004C02  movs     r2, #0
+  CA 00044C04  file 004C04  ldr      r0, [pc, #0x100]
+  CA 00044C06  file 004C06  bl       #0x41f90
+  CA 00044C0A  file 004C0A  ldrb     r3, [r4]
+  CA 00044C0C  file 004C0C  mov.w    r1, #0x2dc
+  CA 00044C10  file 004C10  lsls     r3, r3, #0x18
+  CA 00044C12  file 004C12  and      r3, r3, #0xf000000
+  CA 00044C16  file 004C16  b        #0x44b8a
+  CA 00044C18  file 004C18  ldrb     r2, [r7]
+  CA 00044C1A  file 004C1A  ldrb.w   ip, [r7, #4]
+  CA 00044C1E  file 004C1E  add.w    lr, r3, #1
+  CA 00044C22  file 004C22  cmp      r2, #1
+  CA 00044C24  file 004C24  strb.w   lr, [r0, #0x12]
+  CA 00044C28  file 004C28  strb.w   ip, [r0, r3]
+  CA 00044C2C  file 004C2C  ittt     eq
+  CA 00044C2E  file 004C2E  ldrbeq   r3, [r0, #0x13]
+  CA 00044C30  file 004C30  addeq    r3, #1
+  CA 00044C32  file 004C32  strbeq   r3, [r0, #0x13]
+  CA 00044C34  file 004C34  ldr.w    sb, [r1]
+  CA 00044C38  file 004C38  cmp.w    sb, #0
+  CA 00044C3C  file 004C3C  bne      #0x44c60
+
+== create-worker gate block [patched PD13] (CA 0x44AF2..0x44C40, thumb) ==
+  CA 00044AF2  file 004AF2  ldrb.w   r3, [r4, #0x533]
+  CA 00044AF6  file 004AF6  ldrb.w   r2, [r4, #0x4fb]
+  CA 00044AFA  file 004AFA  bfi      r3, r0, #1, #1
+  CA 00044AFE  file 004AFE  bfi      r3, r0, #0, #1
+  CA 00044B02  file 004B02  bfi      r3, r0, #2, #1
+  CA 00044B06  file 004B06  strb.w   r3, [r4, #0x533]
+  CA 00044B0A  file 004B0A  movs     r3, #1
+  CA 00044B0C  file 004B0C  strb.w   r3, [r4, #0x831]
+  CA 00044B10  file 004B10  ldrb     r3, [r4, #4]
+  CA 00044B12  file 004B12  bfi      r2, r0, #1, #7
+  CA 00044B16  file 004B16  cmp      r3, #2
+  CA 00044B18  file 004B18  strb.w   r0, [r4, #0x494]
+  CA 00044B1C  file 004B1C  strb.w   r0, [r4, #0x495]
+  CA 00044B20  file 004B20  strb.w   r0, [r4, #0x496]
+  CA 00044B24  file 004B24  strb.w   r0, [r4, #0x497]
+  CA 00044B28  file 004B28  strb.w   r0, [r4, #0x498]
+  CA 00044B2C  file 004B2C  strb.w   r0, [r4, #0x499]
+  CA 00044B30  file 004B30  strb.w   r2, [r4, #0x4fb]
+  CA 00044B34  file 004B34  str.w    r0, [r4, #0x4fc]
+  CA 00044B38  file 004B38  str.w    r0, [r4, #0x500]
+  CA 00044B3C  file 004B3C  bne      #0x44bb0
+  CA 00044B3E  file 004B3E  movs     r3, #4
+  CA 00044B40  file 004B40  strb.w   r3, [r4, #0xab8]
+  CA 00044B44  file 004B44  movs     r3, #0
+  CA 00044B46  file 004B46  add      r1, sp, #0xb8
+  CA 00044B48  file 004B48  str      r3, [r1, #-0xa8]!
+  CA 00044B4C  file 004B4C  ldrb     r0, [r4, #2]
+  CA 00044B4E  file 004B4E  bl       #0xb1d90
+  CA 00044B52  file 004B52  cbnz     r0, #0x44b58
+  CA 00044B54  file 004B54  ldr      r3, [sp, #0x10]
+  CA 00044B56  file 004B56  cbnz     r3, #0x44b6c
+  CA 00044B58  file 004B58  ldrb     r3, [r4]
+  CA 00044B5A  file 004B5A  ldr      r0, [pc, #0x19c]
+  CA 00044B5C  file 004B5C  lsls     r3, r3, #0x18
+  CA 00044B5E  file 004B5E  and      r3, r3, #0xf000000
+  CA 00044B62  file 004B62  movw     r1, #0x2c5
+  CA 00044B66  file 004B66  orrs     r0, r3
+  CA 00044B68  file 004B68  bl       #0x42c28
+  CA 00044B6C  file 004B6C  ldrb     r1, [r7, #0x12]
+  CA 00044B6E  file 004B6E  ldrb     r0, [r4, #2]
+  CA 00044B70  file 004B70  bl       #0xa4fc8
+  CA 00044B74  file 004B74  cbz      r0, #0x44b7e
+  CA 00044B76  file 004B76  add.w    r1, r0, #0x1a00
+  CA 00044B7A  file 004B7A  ldr      r3, [r1]
+  CA 00044B7C  file 004B7C  b        #0x44bbc   <== F3 SITE: other image = cbnz r3, #0x44bbc
+  CA 00044B7E  file 004B7E  mov.w    r1, #0x2cc
+  CA 00044B82  file 004B82  ldrb     r3, [r4]
+  CA 00044B84  file 004B84  lsls     r3, r3, #0x18
+  CA 00044B86  file 004B86  and      r3, r3, #0xf000000
+  CA 00044B8A  file 004B8A  ldr      r0, [pc, #0x16c]
+  CA 00044B8C  file 004B8C  orrs     r0, r3
+  CA 00044B8E  file 004B8E  bl       #0x42c28
+  CA 00044B92  file 004B92  ldr      r3, [sp, #8]
+  CA 00044B94  file 004B94  ldr      r0, [pc, #0x160]
+  CA 00044B96  file 004B96  lsls     r5, r3, #0x18
+  CA 00044B98  file 004B98  and      r5, r5, #0xf000000
+  CA 00044B9C  file 004B9C  orrs     r0, r5
+  CA 00044B9E  file 004B9E  ldrb     r3, [r4, #1]
+  CA 00044BA0  file 004BA0  ldrb     r2, [r4]
+  CA 00044BA2  file 004BA2  movw     r1, #0x203
+  CA 00044BA6  file 004BA6  bl       #0x41df4
+  CA 00044BAA  file 004BAA  movw     r5, #0x8b2d
+  CA 00044BAE  file 004BAE  b        #0x44aca
+  CA 00044BB0  file 004BB0  cmp      r3, #1
+  CA 00044BB2  file 004BB2  bne      #0x44b44
+  CA 00044BB4  file 004BB4  mov      r0, r4
+  CA 00044BB6  file 004BB6  bl       #0x94518
+  CA 00044BBA  file 004BBA  b        #0x44b44
+  CA 00044BBC  file 004BBC  str.w    r0, [r4, #0x4b0]   <== F3 SITE: other image = str.w r3, [r4, #0x4b0]
+  CA 00044BC0  file 004BC0  ldr      r3, [sp, #0x10]
+  CA 00044BC2  file 004BC2  str.w    r0, [r4, #0x4b8]
+  CA 00044BC6  file 004BC6  str.w    r3, [r4, #0x4b4]
+  CA 00044BCA  file 004BCA  ldr.w    r3, [r4, #0x190]
+  CA 00044BCE  file 004BCE  cbz      r3, #0x44bf8
+  CA 00044BD0  file 004BD0  ldrb     r2, [r0, #0x1e]
+  CA 00044BD2  file 004BD2  strb     r2, [r3]
+  CA 00044BD4  file 004BD4  ldrb     r2, [r0, #0x1f]
+  CA 00044BD6  file 004BD6  strb     r2, [r3, #1]
+  CA 00044BD8  file 004BD8  ldrb.w   r2, [r0, #0x20]
+  CA 00044BDC  file 004BDC  strb     r2, [r3, #2]
+  CA 00044BDE  file 004BDE  ldrb.w   r2, [r0, #0x21]
+  CA 00044BE2  file 004BE2  strb     r2, [r3, #3]
+  CA 00044BE4  file 004BE4  ldrb.w   r2, [r0, #0x22]
+  CA 00044BE8  file 004BE8  strb     r2, [r3, #4]
+  CA 00044BEA  file 004BEA  ldrb.w   r2, [r0, #0x23]
+  CA 00044BEE  file 004BEE  strb     r2, [r3, #5]
+  CA 00044BF0  file 004BF0  ldrb.w   ip, [r4]
+  CA 00044BF4  file 004BF4  add      r2, ip
+  CA 00044BF6  file 004BF6  strb     r2, [r3, #5]
+  CA 00044BF8  file 004BF8  ldrb     r3, [r0, #0x12]
+  CA 00044BFA  file 004BFA  cmp      r3, #0x11
+  CA 00044BFC  file 004BFC  bls      #0x44c18
+  CA 00044BFE  file 004BFE  movw     r1, #0x2a3
+  CA 00044C02  file 004C02  movs     r2, #0
+  CA 00044C04  file 004C04  ldr      r0, [pc, #0x100]
+  CA 00044C06  file 004C06  bl       #0x41f90
+  CA 00044C0A  file 004C0A  ldrb     r3, [r4]
+  CA 00044C0C  file 004C0C  mov.w    r1, #0x2dc
+  CA 00044C10  file 004C10  lsls     r3, r3, #0x18
+  CA 00044C12  file 004C12  and      r3, r3, #0xf000000
+  CA 00044C16  file 004C16  b        #0x44b8a
+  CA 00044C18  file 004C18  ldrb     r2, [r7]
+  CA 00044C1A  file 004C1A  ldrb.w   ip, [r7, #4]
+  CA 00044C1E  file 004C1E  add.w    lr, r3, #1
+  CA 00044C22  file 004C22  cmp      r2, #1
+  CA 00044C24  file 004C24  strb.w   lr, [r0, #0x12]
+  CA 00044C28  file 004C28  strb.w   ip, [r0, r3]
+  CA 00044C2C  file 004C2C  ittt     eq
+  CA 00044C2E  file 004C2E  ldrbeq   r3, [r0, #0x13]
+  CA 00044C30  file 004C30  addeq    r3, #1
+  CA 00044C32  file 004C32  strbeq   r3, [r0, #0x13]
+  CA 00044C34  file 004C34  ldr.w    sb, [r1]
+  CA 00044C38  file 004C38  cmp.w    sb, #0
+  CA 00044C3C  file 004C3C  bne      #0x44c60
+
+== create worker entry + the 0xA4FC8 band lookup [base] (CA 0x449E4..0x44B00, thumb) ==
+  CA 000449E4  file 0049E4  push.w   {r4, r5, r6, r7, r8, sb, sl, fp, lr}
+  CA 000449E8  file 0049E8  mov      r6, r0
+  CA 000449EA  file 0049EA  sub      sp, #0xbc
+  CA 000449EC  file 0049EC  ldrb     r1, [r2, #1]
+  CA 000449EE  file 0049EE  movs     r0, #0
+  CA 000449F0  file 0049F0  mov      r7, r2
+  CA 000449F2  file 0049F2  bl       #0xfe578
+  CA 000449F6  file 0049F6  mov      r4, r0
+  CA 000449F8  file 0049F8  cbnz     r0, #0x44a08
+  CA 000449FA  file 0049FA  movw     r1, #0x414
+  CA 000449FE  file 0049FE  ldr      r0, [pc, #0x2f4]
+  CA 00044A00  file 004A00  bl       #0x42c28
+  CA 00044A04  file 004A04  movs     r5, #0x64
+  CA 00044A06  file 004A06  b        #0x44aea
+  CA 00044A08  file 004A08  ldrb     r0, [r0, #1]
+  CA 00044A0A  file 004A0A  bl       #0x9438c
+  CA 00044A0E  file 004A0E  mov      r8, r0
+  CA 00044A10  file 004A10  cbnz     r0, #0x44a24
+  CA 00044A12  file 004A12  movw     r1, #0x41b
+  CA 00044A16  file 004A16  ldrb     r3, [r4]
+  CA 00044A18  file 004A18  lsls     r3, r3, #0x18
+  CA 00044A1A  file 004A1A  and      r3, r3, #0xf000000
+  CA 00044A1E  file 004A1E  ldr      r0, [pc, #0x2d4]
+  CA 00044A20  file 004A20  orrs     r0, r3
+  CA 00044A22  file 004A22  b        #0x44a00
+  CA 00044A24  file 004A24  ldrb     r5, [r7, #4]
+  CA 00044A26  file 004A26  mov      r0, r5
+  CA 00044A28  file 004A28  bl       #0xbc726
+  CA 00044A2C  file 004A2C  cbz      r0, #0x44a4c
+  CA 00044A2E  file 004A2E  movs     r1, #0xcd
+  CA 00044A30  file 004A30  lsls     r5, r5, #0x18
+  CA 00044A32  file 004A32  and      r5, r5, #0xf000000
+  CA 00044A36  file 004A36  ldr      r0, [pc, #0x2c0]
+  CA 00044A38  file 004A38  orrs     r0, r5
+  CA 00044A3A  file 004A3A  bl       #0x42c28
+  CA 00044A3E  file 004A3E  ldrb     r3, [r7, #4]
+  CA 00044A40  file 004A40  movw     r1, #0x423
+  CA 00044A44  file 004A44  lsls     r3, r3, #0x18
+  CA 00044A46  file 004A46  and      r3, r3, #0xf000000
+  CA 00044A4A  file 004A4A  b        #0x44a1e
+  CA 00044A4C  file 004A4C  mov      r0, r5
+  CA 00044A4E  file 004A4E  bl       #0x961ae
+  CA 00044A52  file 004A52  mov      r4, r0
+  CA 00044A54  file 004A54  cbnz     r0, #0x44a60
+  CA 00044A56  file 004A56  lsls     r5, r5, #0x18
+  CA 00044A58  file 004A58  and      r5, r5, #0xf000000
+  CA 00044A5C  file 004A5C  movs     r1, #0xd3
+  CA 00044A5E  file 004A5E  b        #0x44a36
+  CA 00044A60  file 004A60  ldrb     r3, [r7, #4]
+  CA 00044A62  file 004A62  str      r3, [sp, #8]
+  CA 00044A64  file 004A64  ldrb.w   r3, [r0, #0x187]
+  CA 00044A68  file 004A68  cmp      r3, #0x2b
+  CA 00044A6A  file 004A6A  bne      #0x44a80
+  CA 00044A6C  file 004A6C  ldr      r3, [sp, #8]
+  CA 00044A6E  file 004A6E  ldr      r0, [pc, #0x28c]
+  CA 00044A70  file 004A70  lsls     r3, r3, #0x18
+  CA 00044A72  file 004A72  and      r3, r3, #0xf000000
+  CA 00044A76  file 004A76  mov.w    r1, #0x380
+  CA 00044A7A  file 004A7A  orrs     r0, r3
+  CA 00044A7C  file 004A7C  bl       #0x42c28
+  CA 00044A80  file 004A80  ldrb     r3, [r7]
+  CA 00044A82  file 004A82  add.w    r0, r4, #0x490
+  CA 00044A86  file 004A86  cmp      r3, #2
+  CA 00044A88  file 004A88  itttt    eq
+  CA 00044A8A  file 004A8A  ldrbeq   r3, [r7, #8]
+  CA 00044A8C  file 004A8C  ldreq    r2, [pc, #0x270]
+  CA 00044A8E  file 004A8E  ubfxeq   r3, r3, #0, #1
+  CA 00044A92  file 004A92  strbeq   r3, [r2]
+  CA 00044A94  file 004A94  mov.w    r3, #0x6b0
+  CA 00044A98  file 004A98  ldr.w    r5, [r8]
+  CA 00044A9C  file 004A9C  mov      r1, r3
+  CA 00044A9E  file 004A9E  movs     r2, #0
+  CA 00044AA0  file 004AA0  bl       #0xc1e0c
+  CA 00044AA4  file 004AA4  mov      r1, r5
+  CA 00044AA6  file 004AA6  mov      r3, r7
+  CA 00044AA8  file 004AA8  ldr      r2, [sp, #8]
+  CA 00044AAA  file 004AAA  mov      r0, r4
+  CA 00044AAC  file 004AAC  bl       #0xfe6bc
+  CA 00044AB0  file 004AB0  mov      r5, r0
+  CA 00044AB2  file 004AB2  cbz      r0, #0x44af2
+  CA 00044AB4  file 004AB4  ldr      r3, [sp, #8]
+  CA 00044AB6  file 004AB6  mov      r2, r0
+  CA 00044AB8  file 004AB8  lsls     r3, r3, #0x18
+  CA 00044ABA  file 004ABA  ldr      r0, [pc, #0x248]
+  CA 00044ABC  file 004ABC  and      r3, r3, #0xf000000
+  CA 00044AC0  file 004AC0  movw     r1, #0x1f9
+  CA 00044AC4  file 004AC4  orrs     r0, r3
+  CA 00044AC6  file 004AC6  bl       #0x41f90
+  CA 00044ACA  file 004ACA  ldr.w    r2, [r4, #0x190]
+  CA 00044ACE  file 004ACE  cbz      r2, #0x44ae2
+  CA 00044AD0  file 004AD0  movw     r1, #0x38a
+  CA 00044AD4  file 004AD4  movw     r0, #0xd22
+  CA 00044AD8  file 004AD8  bl       #0xbf24c
+  CA 00044ADC  file 004ADC  movs     r3, #0
+  CA 00044ADE  file 004ADE  str.w    r3, [r4, #0x190]
+  CA 00044AE2  file 004AE2  ldr      r1, [sp, #8]
+  CA 00044AE4  file 004AE4  ldrb     r0, [r4, #2]
+  CA 00044AE6  file 004AE6  bl       #0x943cc
+  CA 00044AEA  file 004AEA  mov      r0, r5
+  CA 00044AEC  file 004AEC  add      sp, #0xbc
+  CA 00044AEE  file 004AEE  pop.w    {r4, r5, r6, r7, r8, sb, sl, fp, pc}
+  CA 00044AF2  file 004AF2  ldrb.w   r3, [r4, #0x533]
+  CA 00044AF6  file 004AF6  ldrb.w   r2, [r4, #0x4fb]
+  CA 00044AFA  file 004AFA  bfi      r3, r0, #1, #1
+
+== set_mac admission-record chain [unchanged by PD13] (CA 0x84100..0x8416A, thumb) ==
+  CA 00084100  file 044100  ldrb     r2, [r4, #5]
+  CA 00084102  file 044102  strb     r2, [r3, #5]
+  CA 00084104  file 044104  movs     r3, #0x16
+  CA 00084106  file 044106  ldr.w    r4, [r5, #0x190]
+  CA 0008410A  file 04410A  mov      r1, r3
+  CA 0008410C  file 04410C  movs     r2, #0
+  CA 0008410E  file 04410E  mov      r0, sp
+  CA 00084110  file 044110  bl       #0xc1e0c
+  CA 00084114  file 044114  ldrb     r3, [r4]
+  CA 00084116  file 044116  ldr.w    r0, [r5, #0x4b0]
+  CA 0008411A  file 04411A  strb.w   r3, [sp]
+  CA 0008411E  file 04411E  ldrb     r3, [r4, #1]
+  CA 00084120  file 044120  strb.w   r3, [sp, #1]
+  CA 00084124  file 044124  ldrb     r3, [r4, #2]
+  CA 00084126  file 044126  strb.w   r3, [sp, #2]
+  CA 0008412A  file 04412A  ldrb     r3, [r4, #3]
+  CA 0008412C  file 04412C  strb.w   r3, [sp, #3]
+  CA 00084130  file 044130  ldrb     r3, [r4, #4]
+  CA 00084132  file 044132  strb.w   r3, [sp, #4]
+  CA 00084136  file 044136  ldrb     r3, [r4, #5]
+  CA 00084138  file 044138  strb.w   r3, [sp, #5]
+  CA 0008413C  file 04413C  ldrh.w   r3, [r5, #0x522]
+  CA 00084140  file 044140  strh.w   r3, [sp, #6]
+  CA 00084144  file 044144  movs     r3, #1
+  CA 00084146  file 044146  strb.w   r3, [sp, #8]
+  CA 0008414A  file 04414A  cbnz     r0, #0x8415c
+  CA 0008414C  file 04414C  movw     r1, #0x25e
+  CA 00084150  file 044150  ldr      r0, [pc, #0x44]
+  CA 00084152  file 044152  bl       #0x42c28
+  CA 00084156  file 044156  movs     r0, #0
+  CA 00084158  file 044158  add      sp, #0x18
+  CA 0008415A  file 04415A  pop      {r4, r5, r6, pc}
+  CA 0008415C  file 04415C  ldrb     r3, [r0, #1]
+  CA 0008415E  file 04415E  mov      r1, sp
+  CA 00084160  file 044160  strb.w   r3, [sp, #9]
+  CA 00084164  file 044164  bl       #0xf4744
+  CA 00084168  file 044168  b        #0x84156
+
+== DIFF CENSUS (PD4 vs PD13) ==
+changed byte count: 3
+  file 0x004B7C (CA 0x44B7C): f3 -> 1e
+  file 0x004B7D (CA 0x44B7D): b9 -> e0
+  file 0x004BBF (CA 0x44BBF): 34 -> 04
+image length: base 928920, patched 928920 (unchanged: True)
+
+== UNTOUCHED PROTECTED AREAS ==
+entry words file 0x00..0x07      : PD13 == vendor  True
+exception-record file 0x08..0x4F : PD13 == vendor == all-zero  True
+PD4 windows 0x7610/0x916A/0xC8240: PD13 == PD4  True

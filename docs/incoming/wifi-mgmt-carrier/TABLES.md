@@ -196,6 +196,95 @@ provider frame (g0 id1 has a firmware handler).
 
 ---
 
+## T9 - the turn-3 unicast-auth door: suspects answered + the decisive probe map
+
+| # | suspect | verdict |
+| ---: | --- | --- |
+| (a) | `mac_res_set_mac_bitmap` @`0x30070` as a device-message path | **NEGATIVE** - host-side 64-bit MAC-resource allocator bitmap (`.LANCHOR0`); indirect-only references (ops-table pointers at file offsets `0x25AE90`, `0x26AE88`, `0x2ACA68`); no `hcc_msg_alloc`/`hmac_config_send_event`/`hcc_msg_tx` |
+| (b) | pre-association per-user lookup | **not on this path** - the RX delivery entry `0xBA07E` resolves only the VAP (`0xFE578(0, hdr[3])`), then the enqueue `0x914CC`; mgmt branch consults only `[vap+0x188]` |
+| (c) | address-filter bitmap near `+0x188` | **absent** - `+0x188` = subtype filter (u16), `+0x190` = the 6-byte MAC identity pointer, `+0x3E9` = SMAC chain-A enable, `+0x414/+0x494/+0x4AC/+0x4B0/+0x4B8` = VAP-start/enqueue records |
+| (d) | AP MAC in the firmware's expected-address list | **YES, already** - key-0x0000 worker `0x840B4` writes `[vap+0x190]` (live P1) and, with `[vap+0x3E9]==2`, calls the chain-A encoder `0xBD038` -> SMAC chain-A words (live P3b `0x403FA0F0` = `0x68693501`); no second address message exists (key-0x0065 body has no MAC, sender @`0x15AFDC`) |
+
+Conclusion: the door is **upstream of the host enqueue** - the MAC hardware's
+RX classification/route (raw descriptor `+0x2A` bits 2-3: broadcast -> the
+ordinary host route; unicast-to-VAP -> the vendor split-8 local-management
+route, or no hand-off).
+
+| probe (host phys) | meaning |
+| --- | --- |
+| `0x4082D8B0` dword | +0xCC0 entries (LE byte0), +0xCC1 descriptor stage (byte1 = the arrival datum) |
+| `0x4082D8B4` dword | +0xCC5 cap drop (byte1) |
+| `0x4082D8BC` dword | +0xCCC fwd-prep fail (byte0), +0xCCD rpt alloc (byte1), +0xCCE msg alloc/post (byte2) |
+| `0x403FA0EC` / `0x403FA0F0` / `0x403FA0F4` | the SMAC chain-A address entry (sanity: `0x68693501` for the bench AP MAC) |
+| `0x407C0380` / `0x407C0384` dwords | the PD11 witness counters (C0 split-8, C1 D2==0x40, C2 D2!=0x40, C3 client-mgmt-req, C4 forced, C5 arm) - only with the PD11 image |
+
+Fix selection: counters move -> **PD11** (firmware redirect, built: `FIRMWARE.PD11.bin` sha `7d04e789...`, KAT 181/181); counters do not move -> a firmware RX-class patch (candidate probe sites `0x403B82CC` class word, `0x403FA0E8`/`0x403FA0FC` chain-record controls). No host message exists for this door.
+
+---
+
+## T10 - the Case C admission record: the firmware MAC address table [V]
+
+| item | value |
+| --- | --- |
+| table | fw **CA `0x01067260`** = host phys **`0x4023F260`**, 12-byte entries, up to 128 slots (allocated by CA `0xB073A` over a 16-byte bitmap) |
+| writer | `g0 id1 key 0x0000` (set_mac) worker **CA `0x840B4`** -> **CA `0xF4744`** (apply) |
+| skip condition | `[vap+0x4B0] == 0` -> the worker logs fw error id **`0x25E`** and returns **without** writing the record (CA `0x8414A-0x84158`) |
+| record builder | `{MAC[6] @ sp0; u16[vap+0x522] @ sp6; 1 @ sp8; [[vap+0x4B0]+1] @ sp9}` (0x16-byte stack record) |
+| entry layout | `+0..3` = 0; `+4..5` u16 = `{bits1-2 role = [[vap+0x4B0]+1]; bit3 = 1 (VAP marker); bits4-15 = u16[vap+0x522] & 0xFFF}`; `+6..7` = MAC[0..1] BE; `+8..11` = MAC[2..5] rev16-pair (for `02:00:68:69:35:01`: bytes `00 02 01 35 69 68` at +6..+11) |
+| record suppliers | key-0x0064 create worker **CA `0x449E4`**: `[vap+0x4B0] = u32[[0xA4FC8(...) + 0x1A00]]`, `[vap+0x4B4]`, `[vap+0x4B8] = band object` (CA `0x44BBC-0x44BC6`); lookup chain `0xFE578(0,msg[1]) -> 0x9438C(vap[1]) -> 0xBC726(msg[4]) -> 0xA4FC8(...)` |
+| meaning | broadcast probes need no entry (they pass); **unicast to the VAP MAC is admitted only via this entry** - the Case C asymmetry; the record is host-message-supplied, so Case C is **not** a hardware ceiling unless the probe shows a correct entry and a drop |
+
+| Case C probe (host phys) | expectation |
+| --- | --- |
+| `0x4023F260 + 12*n`, n=0..15 | an entry with `+6..11 = 00 02 01 35 69 68` |
+| `[vap+0x4B0]` (fwram = `0x40000000+0x6B8000+VAP_CA`) | non-zero = lookup OK; **0 = skip condition** |
+| `[vap+0x3E9]` | 2 (the branch precondition - live-verified) |
+| `0x403FA0E8` / `0x403FA0FC` | chain-record control words |
+| `0x403B82CC` | RC class word (live `0x4F2E`) |
+
+---
+
+## T11 - the create worker's admission-record gate (the Case-C root cause) [V]
+
+The key-0x0064 create worker **CA `0x449E4`**, AP branch ([vap+4]==2), stores
+`[vap+0x4B0]/[vap+0x4B4]/[vap+0x4B8]` (CA `0x44BBC-0x44BC6`) only after four gates:
+
+| gate | CA | condition |
+| ---: | ---: | --- |
+| G-a | 0x44B10-0x44B3C | `[vap+4] == 2` (the create type; our AP body[0]=2) |
+| G-b | 0x44B54-0x44B56 | the create helper's ctx/bank record `[sp+0x10] != 0` (stored to `[vap+0x4B4]`; beacon-variance A6 live `0x00119C0C`) |
+| G-c | 0x44B6C-0x44B74 | `A4FC8([vap+2], body[0x12]) != 0` - `[vap+2]` must be 0; `body[0x12]` = band (`0 = 2.4 GHz`, `1 = 5 GHz`); returns `bandobj = table + 0x1B68*band` (2.4 GHz = `0x0015CA08`) |
+| G-d | 0x44B7A-0x44B7C | `u32[bandobj+0x1A00] != 0` - **the band object's published word** |
+
+On success: `[vap+0x4B0] = u32[bandobj+0x1A00]`, `[vap+0x4B8] = bandobj`,
+`[vap+0x4B4] = [sp+0x10]`. The set_mac worker (CA `0x840B4`) then needs
+`[vap+0x4B0] != 0` to write the admission record (CA `0xF4744`).
+
+**Hypothesis (vendor parity):** the published word is set by the worker's own
+band-list append (CA `0x44BF8-0x44C32`, after the store) or by the boot band
+init - i.e. a band object is "published" only after a create/boot step binds it.
+Our C2 binds **band 1** (`ctx_create_band=1`, the beacon-variance fix), the
+plan's AP `vap_add` binds **band 0** and is the first 2.4 GHz create -> G-d
+fails -> `[vap+0x4B0]=0` -> no admission record -> Case C.
+
+| probe (host phys) | meaning |
+| --- | --- |
+| `0x40816408` = `u32[0x0015CA08+0x1A00]` | 2.4 GHz published word; 0 = G-d failed |
+| `0x40817F70` = `u32[0x00165B70+0x1A00]` | 5 GHz published word (contrast) |
+| `0x40814A1A` = `u8[0x0015CA08+0x12]` | 2.4 GHz band-VAP list count (must be 1) |
+| `[vap+4]`, `[vap+2]`, `[vap+4B4]`, `[vap+4FC/500]` | G-a, G-c arg, G-b bank record |
+| fw log `0x2CC` | the worker's band-object-resolve failure log |
+
+Fix options: F1 driver sequence (publish 2.4 before the AP VAP create - blocked
+by the band-list count==1 gate), F2 re-order (re-post vap_add + set_mac after
+the AP start / after the publish; testable with the current artifact by
+restarting hostapd, which re-runs .start_ap), F3 a 4-byte firmware patch at
+CA `0x44B7C` (make the store fall back to the band object when the published
+word is 0), F4 the ceiling statement only if the probe shows the published word
+nonzero and `[vap+0x4B0]` still 0.
+
+---
+
 ## T7 - artifact pins and provenance
 
 | item | value |
