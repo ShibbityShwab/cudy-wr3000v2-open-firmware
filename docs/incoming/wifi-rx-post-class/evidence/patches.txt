@@ -1,0 +1,17 @@
+A-PD5C (recommended consumption-side class stamp) - firmware patch
+  site   CA 0xB99CC (file 0x799CC), window 10 bytes == the class->rxinfo[8] pass-through
+  text   replace: ldrb r2,[r0,#-0x1d] ; lsrs r2,r2,#4 ; bfi r1,r2,#4,#4
+         with:    movs r2,#1 ; nop ; bfi r1,r2,#4,#4 ; nop
+  effect rxinfo[8] high nibble := 1 (the vendor management class), both Gmgmt checks pass
+
+A-PD5B (already built by wifi-fw-class-patch; the diagnostic) - firmware patch
+  site   CA 0xB9D04 and CA 0xB9D42, 2 bytes each: cmp #0x10 -> cmp #0x70
+  effect class 7 passes both Gmgmt compares (diagnostic only; rejects true class 1)
+
+A-Gclass (ONLY if the live class proves 0/3 - Lead safety decision)
+  site   CA 0xB9864-0xB9868: cmp r4,#3 / beq / cbz  -> accept the live nibble
+  effect opens unclassified ({0}) / invalid ({3}) descriptors to the whole post path
+
+NO host-window write exists for the class byte: it is a MAC-stamped received-
+descriptor field; the RC class config (0x400002CC bits 9-12) is host-unwritable
+(the W3 line is closed: the driver iATU write left the read view 0x4F2E).

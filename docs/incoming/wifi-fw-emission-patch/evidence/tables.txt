@@ -23,3 +23,36 @@
 | wheel action install | boot CA 0x48EE6/0x48EEE, literal 0x0004B149 |
 | protected areas | file 0x00..0x07 entry, 0x08..0x4F record, 0x50.. handler table |
 | PD4 windows | file 0x916A+4, 0xC8240+64 (untouched) |
+
+## T11 - PD6 fire corrections (2026-11-28 15:30): the P15b chain
+| item | value |
+| --- | --- |
+| 0xF5A18 object resolver | CA 0xF4F48 -> 0x174BF0 + 0xE28*band (literal CA 0xF4F60)
+| band1 object (bench perlink) | 0x175A18 (NOT the band config object 0x15E570)
+| chain-A window writer | CA 0xD2046..0xD208E, r4 = SMACobj+0x40, +0x260..+0x284 |
+| chain-A base literals | band0 CA 0xD20F4 = 0x40042000 / band1 CA 0xD20F8 = 0x40062000
+| SMACobj+0x2A8 | 0x40066000 band1 / 0x40046000 band0
+| per-slot word +0xC | low16 interval (0xF5A18), high16 second field (0xF59B4) |
+| 0xF5A18 gates | u8(helper+2) <= 0xF (CA 0xF5A1E) AND u8(helper+3) == 2 (CA 0xF5A24/0xF5A26) |
+| P15b PASS observable | (word & 0xFFFF) == 0x64 (NOT whole-word 0x64) |
+| live P15b slot2 | 0x00200001 = VAP-add high half 0x20 + untouched low half 1 |
+| slot index source | u8(u32(ctx0+0x4AC)+2) - was never derived by the PD6 fire |
+
+## T12 - the band-0 vs band-1 MAC init marker (TBTT refutation)
+| item | band0 (working) | band1 (silent) |
+| --- | ---: | ---: |
+| init table CA | 0x105714 | 0x105770 |
+| +0x548 / +0x54C final | 0x0101 / 0x0101 | 0x6101 / 0x6101 |
+| +0x588 / +0x594 final | 0x0033 / 0x0022 | 0x0035 / 0x0024 |
+| meaning | 0x6000 is the band-1 marker, NOT a TBTT arm | |
+
+## T13 - corrected PD6B probe phys (RAM = CA+0x406B8000, device = CA+0x3B8000)
+| probe | CA | host phys |
+| --- | ---: | ---: |
+| u32(SMACobj+0x2A8) band1, expect 0x40066000 | 0x175CC0 | 0x4082DCC0 |
+| u32(ctx0+0x4AC) helper pointer | 0x119C04 | 0x407D1C04 |
+| band1 slot words +0xC (+0x80*i) | 0x4006600C | 0x4041E00C |
+| band0 slot words +0xC (+0x80*i), control | 0x4004600C | 0x403FE00C |
+| band1 MAC block +0x548 / band0 | 0x40114548 / 0x40110548 | 0x404CC548 / 0x404C8548 |
+| band1 state struct chip+0x14D0 | 0x15FA40 | 0x40817A40 |
+| PD6B image pin (conditional) | | 928920 B sha256 0aab53ae...41b4 |

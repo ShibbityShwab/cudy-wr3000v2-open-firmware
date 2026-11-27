@@ -1,0 +1,18 @@
+== PD6B build/verify transcript (host-only; local artifact, never committed) ==
+
+recipe: opensource/docs/incoming/wifi-fw-emission-patch/PD6B.recipe.json
+source: /home/shibbityshwab/fwpatch5g/FIRMWARE.PD4.bin (sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1, 928920 B)
+
+recipe PD6B: 3 segment(s), 928920 B -> FIRMWARE.PD6B.bin sha256 0aab53ae9b970c87...
+   file 0x01F556 cpu 0x0005F556  6421  (movs r1, #0x64)
+   file 0x00C750 cpu 0x0004C750  00bf  (nop)
+   file 0x0B5A26 cpu 0x000F5A26  09e0  (b #0xf5a3c)
+built + verified FIRMWARE.PD6B.bin -> /tmp/pd6b-build/FIRMWARE.PD6B.bin sha256 0aab53ae9b970c87...
+manifest: /tmp/pd6b-build/manifest.json (1 build(s))
+
+artifact (local, /tmp scratch; sha256 pinned in the lane KAT):
+0aab53ae9b970c87609fc3f625c1e8f7b7efa38e2b8b0061c5dde374a1da41b4  /tmp/pd6b-build/FIRMWARE.PD6B.bin
+928920 bytes
+
+KAT:
+fw_emission_patch_re selftest: 186/186 PASS

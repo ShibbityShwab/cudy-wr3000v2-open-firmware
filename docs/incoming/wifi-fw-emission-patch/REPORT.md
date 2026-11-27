@@ -267,3 +267,196 @@ The pinned firmware is local and uncommitted (`--fw` overrides the path). The
 tool never writes a patched image into a git repository and never emits vendor
 firmware bytes; the recipe carries only offsets, window hashes and OUR patch
 bytes.
+
+---
+
+# PART II - CORRECTIONS AND RE-RANK after the PD6_5G fire (2026-11-28 15:30)
+
+**Lane:** wifi-fw-emission-patch (host-only, additive re-rank). The PD6_5G image
+was fired and the firmware applied cleanly (golden:1/mask 0, the R5 5G ladder,
+AP-ENABLED, 11 frames consumed) - but **P13: no 5200 MHz beacon**, and the two
+own-instrument probes came back off-model:
+
+| probe | fire value | PD6_5G expectation |
+| --- | --- | --- |
+| P15a state[0xb] | 0 | boot value 1 (CA 0x48E84) per the decode |
+| P15b slot 2 (0x4041E10C) | `0x00200001` | whole word `0x00000064` |
+
+Grades: **[V]** re-derived here from the pinned bytes by the committed tool
+(now **186/186 `--selftest` PASS**); **[V\*]** bench-measured (the PD6 fire or an
+earlier committed fire); **[I]** inference; **[U]** still needs a device read.
+CA = file offset + 0x40000; RAM host phys = CA + 0x406B8000; device host phys =
+CA + 0x3B8000.
+
+## 9. Question 1 - the P15b address chain, re-derived [V]
+
+The chain in the Part-I TABLES (T8) started from the **wrong object**. The
+0xF5A18 interval writer resolves its object with CA `0xF4F48(u8(helper+0),
+u8(helper+1))`, and that resolver is:
+
+```
+F4F4E  movw r0, #0xe28          ; stride
+F4F52  ldr  r3, [pc, #0xc]      ; literal CA 0xF4F60 = 0x00174BF0
+F4F54  mla  r0, r0, r1, r3      ; r0 = 0x174BF0 + 0xE28*r1   (r1 in {0,1})
+```
+
+so the base object is **CA `0x174BF0 + 0xE28*band`** - band 1 = **`0x175A18`**,
+which is exactly the value the driver prints as `perlink` in its G16 line. It is
+**not** the band config object `0x15CA08 + 0x1B68*band = 0x15E570` (the object
+`0xA4FC8` returns and that `ctx+0x4B8` binds). The Part-I label
+"`u32(bandobj+0x2A8)`" with `bandobj = 0x15E570` is therefore a mislabel: the
+`+0x2A8` word lives in `0x175A18`.
+
+`u32(0x175A18+0x2A8)` is boot-written by the **chain-A window writer** at CA
+`0xD2046..0xD208E` (`r4 = SMACobj+0x40`, ten stores at `+0x260..+0x284`, moving
+`+0x2000` with the documented `-0xA000/+0xC000/+0x6000/-0x2000/+0x4000`
+jumps), selecting the base from two literals:
+
+| item | CA | value |
+| --- | ---: | ---: |
+| band-0 base literal | 0xD20F4 | `0x40042000` |
+| band-1 base literal | 0xD20F8 | `0x40062000` |
+| chain[2] = `SMACobj+0x2A8`, band 0 | - | `0x40046000` |
+| chain[2] = `SMACobj+0x2A8`, band 1 | - | `0x40066000` |
+
+The writer walks the ten words from the two base literals; the band-1 run is the
+one that fills the band-1 object's `+0x2A0..+0x2C4` (the init function loops the
+bands with `r8 = 0xE28*band`, CA 0xD1D70/0xD1D86). This is the **static boot
+expectation [V]**; the *live* value is what the corrected fire's A1 probe reads
+(host phys `0x4082DCC0`), and the decision table uses that live word.
+
+**Consequence for P15b.** The fire read host phys `0x4041E00C + 0x80*i` =
+device `0x40066000 + 0x80*i + 0xC`. That is *exactly*
+`u32(SMACobj+0x2A8) + 0x80*i + 0xC` **given** `u32(SMACobj+0x2A8) =
+0x40066000`. So:
+
+* **the address formula was not wrong** - the P15b phys matches the writer's
+  target for the boot-initialised base word;
+* **what was never derived is the slot index**. The writer's target is
+  `+0x80*u8(helper+2)`; the fire read "slot 2" on the lane's assumption, not
+  from the live helper. `helper = u32(ctx+0x4AC)`, ctx0 = CA `0x119758`
+  (host phys `0x407D1C04`), and the R5 fire printed `b4ac = 0x010067A8`
+  (host phys `0x41667A8`, addressable through the same BAR0 window), so the
+  helper and its byte 2 are **live-readable** - the next fire must read them
+  instead of assuming a slot;
+* the base word itself must also be re-read live: host phys **`0x4082DCC0`**
+  (= CA `0x175CC0`) must read `0x40066000`; if it does not, the corrected base
+  is that live word (+0x3B8000 for the device view).
+
+The corrected P15b is therefore *not* "a corrected phys" in the sense of a
+different formula; it is the same formula with the **live slot index and the
+live base word**, which the PD6 fire omitted. What the `0x00200001` datum shows
+is that slot 2 was not where the interval path wrote (or wrote at all) - see §10.
+
+## 10. Question 2 - the S1 "last write" re-check and the live word [V + I]
+
+**The call census is confirmed [V].** The whole-image BL census of CA `0xF5A18`
+is exactly three callers, and the 0x0242 band-start has none:
+
+| # | caller | CA | fed |
+| --- | --- | ---: | --- |
+| 1 | 0x0127 ap_cfg, `band != 0` tail | `0x8534E` | `u16(VAP+0x10)` |
+| 2 | 0x0006 interval re-stage | `0x855E0` | `uxtb(body[0])` = 100 |
+| 3 | **0x0065 template-publish chain** | `0x5F55C` | S1 -> constant 100 |
+
+The ladder order is 0x0127 -> 0x0006 -> 0x0065 -> 0x0242, so **CA 0x5F55C is
+the last interval writer on the live path [V]** - Part I's S1 placement stands.
+
+**But "last write" was never the same claim as "the write executed".** The
+0xF5A18 body has two invariant gates plus one data gate:
+
+| CA | instruction | gate |
+| ---: | --- | --- |
+| `0xF5A1E` | `cmp r4, #0xf` | `u8(helper+2)` (slot) <= 0xF |
+| `0xF5A24/0xF5A26` | `cmp r2, #2; beq 0xF5A3C` | **`u8(helper+3)` (mode) == 2** |
+| `0xF5A48` | `cbz r5, ...` | interval != 0 |
+
+The PD6 fire never read the helper, so "S1 wrote 100 into the live slot" was an
+assumption. The word itself is a **two-field read-modify-write word [V]**:
+
+```
+F5A52  ldr  r2, [r3, #0xc]      ; read the whole word
+F5A54  bfi  r2, r5, #0, #0x10   ; low16  = interval
+F5A58  str  r2, [r3, #0xc]
+```
+
+and the **high half has a different writer**, CA `0xF59B4`
+(`F59FE bfi r2, r5, #0x10, #0x10`), which the **0x0064 VAP-add** calls for the
+same word at CA `0x45238` (`ldrh.w r1, [r4, #0x742]` -> `u16(ctx+0x742)`;
+`ldr.w r0, [r4, #0x4ac]`). Its gate checks **only** `u8(helper+2) <= 0xF`
+(CA `0xF59CA/0xF59CC/0xF59CE`) - **no helper[3] check**.
+
+**Which writer produced the live `0x00200001`?** [V none of the ladder writers]
++ [I]:
+* high 16 bits `0x0020` = a value of the **VAP-add half** (u16(ctx+0x742) = 32
+  on that boot) - so the VAP-add's helper[2]-gated write landed;
+* low 16 bits `0x0001` = neither `0xFFFF` (unpatched 0x0065 chain / 0x0127
+  tail) nor `0x64` (0x0006, or S1-patched 0x0065) - **no interval writer
+  touched that slot**;
+* the most consistent reading: the live helper's `u8(helper+3) != 2`, so all
+  three interval writers skipped (their common mode gate), while the VAP-add's
+  high-half write landed. The alternative - the active slot is not slot 2 -
+  is equally covered by the corrected probe.
+
+**Correction to the PD6_5G PASS rule.** The Part-I recipe demanded the whole
+word `0x00000064`. That is wrong: the S1 write is a read-modify-write that
+**preserves the high half**, so a correct S1 landing would read
+`0x00200064`-shaped (high16 whatever the VAP-add wrote, low16 100). **The PASS
+observable is `(word & 0xFFFF) == 0x64`.** The fire's `== 0x64` rule could never
+pass on an active slot even if S1 did land - an own-goal criterion.
+
+## 11. Question 3 - the re-rank beyond the two patched gates
+
+| rank | candidate | verdict | why |
+| ---: | --- | --- | --- |
+| **1** | **the interval-store precondition (helper mode/slot) - i.e. S1 may never have executed** | **most likely** | the live `+0xC` word's low half is untouched by all three interval writers; a MAC TBTT with no interval word cannot emit; the probe never read the helper or the live base word |
+| 2 | the 0x0065 template-publish / per-link state on the PD6 boot (G16/G17) | **needs capture** | fire 3 (same module) had `b6c4=16 b6c6=1` and the G17 trio published; the PD6 fire evidence records neither. 0x5F450's failure returns are 100/0x8B2D, and a failed rebuild leaves no template to transmit |
+| 3 | the `state[0xb]=0` anomaly (wheel re-arm gate) | **probe** | decode says boot writes 1 (CA 0x48E84); live reads 0. With S2 the callback tail's insert is no longer blocked, so S2's disclosed second-order effect (b) is live on that boot. It cannot itself emit (the drive block only posts event 0x1F; the sub-2 handler early-returns at `state[1]==2` via CA 0x4AF2C) - it is a cadence/health datum, not the emission gate |
+| 4 | MAC hardware TBTT "0x6101 initialised but never enabled" | **REFUTED** | the band-1 MAC init table (CA 0x105770) final `+0x548/+0x54C = 0x6101`; the **working band-0** table (CA 0x105714) final `0x0101`. The `0x6000` bit is the fixed band-1 marker (10 pairwise table diffs), not an arm. The real per-band enables are live-set: 0x4010C220 = 0x1029 arm + bit4 residue (P1 = 0x1039), 0x40101220 bit0 set (P16 = 0x0b) |
+| 5 | the band-1 TBTT window 0x40101584..AC (live 0x40) | **REFUTED / deprioritised** | the block is the alternate link-join timing path (writer CA 0xF3B22 out of CA 0x9C76C) and is **all-zero on the working band-0**; live 0x40 is *more* programmed than the band that beacons |
+| 6 | the wheel expiry | **low** | the wheel action CA 0x4B148 only re-posts event 0x1F and re-arms; the emission is the MAC hardware TBTT over the staged per-link beacon, which the drive/wheel path never touches |
+
+**Most likely next move:** a **corrected read-only probe** on the *unchanged
+PD6_5G image* (no new patch yet), then - only if the probe shows
+`u8(helper+2) <= 0xF` and `u8(helper+3) != 2` - the **conditional PD6B image**
+(S1 + S2 + S3, §12).
+
+## 12. Question 4 - the corrected fire and the conditional PD6B patch
+
+**S3 (PD6B, conditional).** CA `0xF5A26` in the 0xF5A18 mode gate:
+`beq 0xF5A3C` (bytes `09 d0`) -> `b 0xF5A3C` (bytes `09 e0`). It makes the
+interval store run for **any** helper mode byte; the `u8(helper+2) <= 0xF` gate
+(CA 0xF5A1E) and the `interval != 0` gate (CA 0xF5A48) stay intact, and the RMW
+preserves the word's high half. Site and bytes are asserted by the KAT; PD6B is
+built **only** if the corrected probe fails on the mode byte.
+
+| item | value |
+| --- | --- |
+| PD6B recipe | [PD6B.recipe.json](PD6B.recipe.json) (PD4 base + S1 + S2 + S3) |
+| PD6B image (built locally, held outside the repo) | 928,920 B sha256 `0aab53ae9b970c87609fc3f625c1e8f7b7efa38e2b8b0061c5dde374a1da41b4` |
+| PD6B vs PD4 | exactly 5 bytes (S1 2 + S2 2 + S3 1 - the two halfwords share the low byte `0x09`) |
+| PD6B vs PD6_5G | exactly 1 byte (file `0xB5A27`) |
+| builder | `fw_patch_builder.py --fw <PD4> --allow-other-source --recipe-file PD6B.recipe.json --build PD6B` |
+
+**The corrected probe fire (FIRE-RECIPE-PD6B.md) is one attended boot on the
+PD6_5G image** and reads, in this order:
+
+1. the live base word `u32(SMACobj+0x2A8)` @ `0x4082DCC0` (expect `0x40066000`);
+2. the live helper pointer `u32(ctx0+0x4AC)` @ `0x407D1C04`, then the helper
+   word @ `0x406B8000+helper` (bytes `{helper[0], helper[1], helper[2],
+   helper[3]}`); `helper[1]` must be 1 (band), `helper[2]` the slot,
+   `helper[3]` the mode;
+3. all 16 band-1 slot words `0x4041E00C + 0x80*i` - **PASS observable
+   `(word & 0xFFFF) == 0x64` at `i == helper[2]`**;
+4. all 16 band-0 control slot words `0x403FE00C + 0x80*i` (the working band,
+   whose VAP+0x10 is 100): the read-path/object-model control;
+5. the state words `0x40817A40/48/4C` (state[0..3], state[8..0xb],
+   state[0xc..0xf]) and the CB9 double sample `0x4082E6D0`;
+6. the MAC marker words `0x404CC548/54C` (band1) and `0x404C8548/54C` (band0);
+7. the driver G15c/G16/G17 dmesg lines verbatim (host side of the same boot);
+
+then the 5200 MHz observer scan (P13). The decision table is in the recipe:
+band0 control 0x64 + band1 helper-slot 0x64 -> S1 is fine, the residual is
+firmware-internal (candidate row 3/6)/the next lane; band1 helper slot not
+0x64 with `helper[3] != 2` -> fire PD6B; helper[2] > 0xF or helper[1] != 1 ->
+the helper object is wrong, no firmware patch helps (host-side helper path).

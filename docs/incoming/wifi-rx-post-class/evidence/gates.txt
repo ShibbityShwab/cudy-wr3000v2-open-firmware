@@ -1,0 +1,18 @@
+the post-class-check gate map (CA addresses; branch B)
+  #   CA        condition                                  on failure
+  Gclass   0xb9864  class nibble (raw slotbase+0x1F>>4) in {0,3} log 0xA6A, free descriptor, 0x8B2D, no counter
+  Gmgmt#1  0xb9cfe  rxinfo[8]&0xF0 == 0x10                       log 0x984 -> 0xA2E, 0x8B2D, no counter
+  SPLIT    0xb9d1e  rxinfo[0x15]&0xC != 8 -> host route          ==8: local mgmt path (no host msg)
+  Gmgmt#2  0xb9d3c  rxinfo[8]&0xF0 == 0x10 (local path)          log 0x6ED -> 0xA2E, no counter
+  D2       0xb9d4e  rxinfo[0x15]&0x70 == 0x40 (local path)       log 0x6FC, no counter
+  L-mod    0xb9d72  0x961AE(rxinfo[6]) != 0                      log 0x68E, no counter
+  L-chip   0xb9d8e  0xD6A1E(rxinfo[0x13]) / 0xBD6B8 / 0x1028F4   log 0x686/0x6E5/0x629/0x63A/0x62F
+  H-mod    0xba07e  0xFE578(0, rxinfo[6]) != 0                   log 0x8A5, no counter
+  H-enq    0xba092  0x914CC(frame, ctx, sp+0x60) == 0            log 0x822, no counter
+  P-null   0xba0ce  rxinfo != 0                                  log 0x48C, no counter
+  G8       0xba110  frame_len+0x3C+0xC <= 0x680                  log 0x497 + band+0xCC5++
+  G7       0xba134  dest = 0xBC524(rxinfo[6]) != 0               log 0x49F, no counter
+  POST     0xba17a  0x102760 == 0                                log 0x4B3 + free
+  S8       0x1027fe  q0+0xC0 notifier != NULL                     returns 0 SILENTLY (msg parked)
+
+  delivery after the post: q0 -> customer0 'HCC TX Thread' -> ETE -> d2h notify 6

@@ -1,0 +1,17 @@
+T1 - the descriptor byte map (received-frame prefix, raw)
+  slotbase+0x1C    u16 bits0-11 -> rxinfo[0x19]
+  slotbase+0x1D    u8: bit6 = forward flag, bit7 -> rxinfo[9].1
+  slotbase+0x1E    u8 -> rxinfo[0xA]
+  slotbase+0x1F    u8: HIGH nibble = the CLASS (Gclass + rxinfo[8]); bit4 -> rxinfo[8].0
+  slotbase+0x2A    u16: bits2-3 = the destination split (0xB9D1E: ==8 local, else host)
+  slotbase+0x2C    u16 bits0-11 -> rxinfo[0x13] (the class byte's post-normalization home)
+  slotbase+0x2E    u8 -> rxinfo[4] (the S4 window family selector)
+
+T2 - the normalization field map (0xB98F8-0xB9A56): raw -> rxinfo[i] (stack sp+0x30+i)
+  sp+0x38 = rxinfo[0x08]: class<<4 | fwd-bit4
+  sp+0x39 = rxinfo[0x09]: fwd bits + u8[slot+0x37]
+  sp+0x3A = rxinfo[0x0a]: u8[slot+0x36]
+  sp+0x43 = rxinfo[0x13]: u16[slot+0x2C]&0xFFF
+  sp+0x45 = rxinfo[0x15]: u16[slot+0x2A] (the destination split)
+  sp+0x49 = rxinfo[0x19]: u16[slot+0x1C]&0xFFF
+  sp+0x41 = rxinfo[0x11]: u16[slot+0x32]

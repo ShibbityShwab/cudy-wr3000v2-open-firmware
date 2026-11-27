@@ -137,3 +137,75 @@ excludes them by resolving the store destination; they are pinned as
 | PD6_5G preferred name | `FIRMWARE.PD6_5G.bin` sha256 `6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1` |
 | PD6_5G deploy name | `FIRMWARE.PD6-5G.bin` (byte-identical; builder deploy-name grammar allows only `[A-Z0-9_]`, so the dash name is the verified deploy alias) |
 | manifest | `/home/shibbityshwab/fwpatch5g/manifest.json` (`PD6_5G`, `verified: true`, 2 segments) |
+
+---
+
+# PART II - PD6 fire corrections (2026-11-28 15:30; asserted by `--selftest`, now 186/186)
+
+## T11 - the P15b chain re-derived (the 0xF5A18 object is the SMAC/band object)
+
+| item | value |
+| --- | --- |
+| 0xF5A18 object resolver | CA `0xF4F48` -> **`0x174BF0 + 0xE28*band`** (`F4F4E movw r0,#0xe28`, `F4F52 ldr r3,[pc,#0xc]`, `F4F54 mla r0,r0,r1,r3`; literal CA `0xF4F60` = `0x00174BF0`) |
+| band-1 object (bench `perlink`) | **`0x175A18`** - *not* the band config object `0x15CA08+0x1B68*band = 0x15E570` (Part I's "bandobj" label was wrong) |
+| chain-A window writer | CA `0xD2046..0xD208E`: `r4 = SMACobj+0x40`, ten `str.w` at `+0x260..+0x284`, `+0x2000` steps with `-0xA000/+0xC000/+0x6000/-0x2000/+0x4000` |
+| chain-A base literals | band 0 CA `0xD20F4` = `0x40042000`; band 1 CA `0xD20F8` = `0x40062000` |
+| chain[2] = `SMACobj+0x2A8` | band 0 = `0x40046000`; band 1 = `0x40066000` (static boot expectation; the live value is probe A1) |
+| per-slot stride / offset | `+0x80 * u8(helper+2)`, word at `+0xC` |
+| fire P15b phys | `0x4041E00C + 0x80*i` = device `0x40066000 + 0x80*i + 0xC` = the writer target **given** `u32(SMACobj+0x2A8) = 0x40066000` (address formula right; object label wrong) |
+| slot index source | `u8(u32(ctx+0x4AC)+2)` - the fire assumed slot 2 and never read the helper |
+
+## T12 - the +0xC word is a two-u16 read-modify-write word
+
+| CA | instruction | role |
+| ---: | --- | --- |
+| `0xF5A52` | `ldr r2, [r3, #0xc]` | read the whole word |
+| `0xF5A54` | `bfi r2, r5, #0, #0x10` | **low16 = beacon interval** |
+| `0xF5A58` | `str r2, [r3, #0xc]` | write back (high half preserved) |
+| `0xF59FE` | `bfi r2, r5, #0x10, #0x10` | **high16 = a second per-slot field (writer CA 0xF59B4)** |
+| `0x45230/0x45234/0x45238` | `ldrh.w r1,[r4,#0x742]` / `ldr.w r0,[r4,#0x4ac]` / `bl 0xF59B4` | the **0x0064 VAP-add** writes the high half for the same word |
+| `0xF59CA/0xF59CC/0xF59CE` | helper+2 gate | the high-half writer gates **only** on slot <= 0xF (no helper[3] check) |
+| `0xF5A1E/0xF5A24/0xF5A26` | helper+2 / helper+3 gates | the interval writer also requires `u8(helper+3) == 2` |
+| PASS observable | - | **`(word & 0xFFFF) == 0x64`** (NOT whole-word `0x64`) |
+| live P15b `0x00200001` | - | high16 `0x20` = the VAP-add half; low16 `1` = neither `0xFFFF` nor `0x64` -> no interval writer touched that slot |
+
+## T13 - the band-0 vs band-1 MAC init marker (the 0x6101 refutation)
+
+| item | band 0 (working) | band 1 (silent) |
+| --- | ---: | ---: |
+| init table CA | `0x105714` | `0x105770` |
+| entries | 23 x {u16 offset, u16 value} | same |
+| final `+0x548` / `+0x54C` | **`0x0101` / `0x0101`** | **`0x6101` / `0x6101`** |
+| final `+0x588` / `+0x594` | `0x0033` / `0x0022` | `0x0035` / `0x0024` |
+| meaning | - | `0x6000` is the fixed **band-1 marker**, NOT a TBTT/enable arm |
+
+The real per-band enable words are live-set and healthy (P1 `0x4010C220` =
+`0x1039`; P16 `0x40101220` = `0x0b`), and the band-1 TBTT block
+`0x40101584..AC` (live `0x40`) is *more* programmed than the working band-0's
+(all-zero by design), so neither is the discriminator.
+
+## T14 - corrected PD6B probe pack (host phys)
+
+| probe | CA | host phys |
+| --- | ---: | ---: |
+| `u32(SMACobj+0x2A8)` band 1, expect `0x40066000` | `0x175CC0` | **`0x4082DCC0`** |
+| `u32(ctx0+0x4AC)` helper pointer | `0x119C04` | **`0x407D1C04`** |
+| helper word (bytes `helper[0..3]`) | `helper` | `0x406B8000 + helper` |
+| band-1 slot words `+0xC` (`+0x80*i`, i=0..15) | `0x4006600C` | `0x4041E00C + 0x80*i` |
+| band-0 slot words `+0xC` (`+0x80*i`), control | `0x4004600C` | `0x403FE00C + 0x80*i` |
+| band-1 MAC block `+0x548/+0x54C` | `0x40114548/4C` | `0x404CC548/4C` |
+| band-0 MAC block `+0x548/+0x54C` | `0x40110548/4C` | `0x404C8548/4C` |
+| band-1 state struct `chip+0x14D0` (state[0..3]) | `0x15FA40` | `0x40817A40` |
+| state[8..0xb] / state[0xc..0xf] | `0x15FA48/4C` | `0x40817A48/4C` |
+| CB9 band-1 common-timer counter | `0x175A18+0xCB9` | `0x4082E6D0` (dword) |
+
+## T15 - the conditional PD6B segment (S3)
+
+| item | value |
+| --- | --- |
+| site | file `0xB5A26` / CA `0xF5A26` |
+| source | bytes `09 d0` = `beq #0xf5a3c` (the `u8(helper+3) == 2` gate taken path) |
+| patched | bytes `09 e0` = `b #0xf5a3c` (unconditional) |
+| recipe | [PD6B.recipe.json](PD6B.recipe.json) = PD4 base + S1 + S2 + S3 |
+| PD6B image | 928,920 B sha256 `0aab53ae9b970c87609fc3f625c1e8f7b7efa38e2b8b0061c5dde374a1da41b4` |
+| diff vs PD4 / vs PD6_5G | 5 bytes / 1 byte (`0xB5A27`) |

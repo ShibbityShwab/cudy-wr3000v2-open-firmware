@@ -36,7 +36,7 @@ closes the two residual gates decoded after the 2026-11-28 beacon fire 3:
 | deploy alias | `/home/shibbityshwab/fwpatch5g/FIRMWARE.PD6-5G.bin` (byte-identical; sha256 above) - the bench `fw_path` name |
 | builder manifest | `/home/shibbityshwab/fwpatch5g/manifest.json` (`PD6_5G`, `verified: true`) |
 | recipe | [PD6-5G.recipe.json](PD6-5G.recipe.json) (`hi5622-fw-patch-recipe/1`, source pin = the PD4 image) |
-| KAT | **116/116 PASS** ([evidence/kat.txt](evidence/kat.txt)) |
+| KAT | **116/116 PASS** at PD6_5G time; **186/186 PASS** after PART II ([evidence/kat.txt](evidence/kat.txt)) |
 
 **Deliverables**
 
@@ -53,7 +53,7 @@ closes the two residual gates decoded after the 2026-11-28 beacon fire 3:
 
     PY=.provision-venv/bin/python
     T=opensource/docs/incoming/wifi-fw-emission-patch/tools/fw_emission_patch_re.py
-    $PY $T --selftest        # 116/116 PASS, exit 0
+    $PY $T --selftest        # 186/186 PASS, exit 0 (116 before PART II)
     $PY $T --decode          # = evidence/decode.txt
     $PY $T --tables          # = evidence/tables.txt
     $PY $T --verify-artifact /home/shibbityshwab/fwpatch5g/FIRMWARE.PD6-5G.bin
@@ -83,3 +83,28 @@ recovery armed first, UART read-only (never write to the tty), never write CA
 `0x400392F0`, never read the RC misc window `0x10161000..0x1016ffff`, never touch
 endpoint `0001:00:00.0`, page/state/mask anomaly -> power-cycle, no blind flash,
 no `rmmod` after the CPU release, one coherent boot per tuple.
+
+---
+
+## UPDATE 2026-11-28 (after the PD6_5G fire): PART II + the PD6B probe fire
+
+The PD6_5G image was fired: it applied cleanly (golden:1/mask 0, AP-ENABLED,
+11 frames) but **no 5200 MHz beacon** and the two P15 probes came back off-model
+(`P15a state[0xb] = 0`, `P15b slot 2 = 0x00200001`). **PART II** of
+[REPORT.md](REPORT.md) re-derives the P15b chain, re-checks the S1 "last write",
+re-ranks the emission candidates and corrects the PASS criterion. **Header
+numbers above (KAT 116/116) are preserved as the PD6_5G-era record - the
+current tool is `--selftest` 186/186.**
+
+What changed (additive; [PART II](REPORT.md#part-ii---corrections-and-re-rank-after-the-pd6_5g-fire-2026-11-28-1530)):
+
+| item | value |
+| --- | --- |
+| P15b chain [V] | the 0xF5A18 writer's `u32(obj+0x2A8)` object is **`0x174BF0+0xE28*band` = `0x175A18`** (the SMAC/band-1 object), not the band config object `0x15E570`; `u32(0x175A18+0x2A8)` is boot-written to **`0x40066000`** by the chain-A writer CA `0xD2046..0xD208E` |
+| P15b phys | `0x4041E00C+0x80*i` is the *right* address family for `u32(SMACobj+0x2A8)=0x40066000`; the **slot index** (`u8(helper+2)`) was assumed, never read |
+| interval word [V] | `+0xC` is a two-u16 read-modify-write word: low16 interval (0xF5A18), high16 a second per-slot field (CA 0xF59B4, written by the 0x0064 VAP-add). **PASS = `(word & 0xFFFF) == 0x64`**, not whole-word `0x64` |
+| S1 re-check [V] | CA `0x5F55C` *is* the last of the three 0xF5A18 callers, but the writer also gates on `u8(helper+3) == 2`; a live helper mode != 2 makes **all three** interval writes skip while the VAP-add's high-half write still lands - the shape of the live `0x00200001` |
+| re-rank | #1 the interval-store precondition (helper mode/slot); #2 the G16/G17 host-side capture; #3 the `state[0xb]=0` anomaly; **refuted**: the MAC `0x6101` TBTT reading (band0 working = `0x0101`, `0x6000` = band marker) and the TBTT window `0x40101584..AC` (all-zero on the working band) |
+| conditional PD6B | [PD6B.recipe.json](PD6B.recipe.json) = PD4 + S1 + S2 + **S3** CA `0xF5A26` `beq -> b` (helper-mode gate); image sha256 `0aab53ae9b970c87609fc3f625c1e8f7b7efa38e2b8b0061c5dde374a1da41b4`; build/fire **only if the corrected probe shows `helper[3] != 2`** |
+| next fire | [FIRE-RECIPE-PD6B.md](FIRE-RECIPE-PD6B.md) - one attended boot on the **PD6_5G image**, corrected read-only probe pack first (no new patch), then PD6B only on the decision-table row |
+| tables / evidence | [TABLES.md](TABLES.md) PART II T11-T15; `evidence/decode.txt`, `evidence/tables.txt`, `evidence/kat.txt` regenerated; `evidence/pd6b-build.txt` = the PD6B build transcript |

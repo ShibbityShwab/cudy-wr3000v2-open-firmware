@@ -1,0 +1,14 @@
+probe pack (phys = CA + 0x406B8000; device-IO = CA + 0x3B8000)
+  P0          ready pair + heartbeat (D2H catalogue); no g1 id13 pre     -
+  P24         band0+0xCC0/0xCC1/0xCCC/0xCCD/0xCC5/0xCCE                  0x4082D8B0..BE
+  P-g1        g1 item[13].stats                                          0x40831290
+  P-class-A2  u32 RC config class word (v>>9)&0xF                        0x403B82CC
+  P-class-A   u32 RC config pool word (expect 0x7298)                    0x403B82C4
+  P-tmpl      u8 template record class byte                              0x40827BD7
+  L-off       u16 log-ring write offset                                  0x407D081E
+  L-cnt       u8 log-ring record count                                   0x407D0820
+  L-ring      the log ring itself (0x650 B)                              0x407D01CE..0x407D081E
+  P-dest0     dest0 record 6 words                                       0x40829FB4
+  P-q0        q0+0xC0 notifier                                           0x40829C30
+  P-chip      u8 chip0+0x5E (S4 window family)                           0x40814A66
+  P-list      band0 RX list heads +0x348/+0x3E8                          0x4082CF38/0x4082CFD8

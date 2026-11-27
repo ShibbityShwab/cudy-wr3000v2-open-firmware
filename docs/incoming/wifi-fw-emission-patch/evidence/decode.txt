@@ -76,3 +76,33 @@ PD6_5G decode evidence (host-only; CA = file + 0x40000)
    PD6_5G   sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1
    S1 interval file 0x01F556: 198a -> 6421 (ldrh r1, [r3, #0x10] -> movs r1, #0x64)
    S2 drive gate file 0x00C750: 12d1 -> 00bf (bne #0x4c778 -> nop)
+
+7. THE PD6 FIRE CORRECTIONS (2026-11-28 15:30; P15b re-derivation)
+   the 0xF5A18 object resolver CA 0xF4F48: 0x174BF0 + 0xE28*band
+   CA 0x0F4F4E  movw r0, #0xe28
+   CA 0x0F4F52  ldr r3, [pc, #0xc]
+   CA 0x0F4F54  mla r0, r0, r1, r3
+   literal CA 0xF4F60 = 0x00174BF0 -> band1 object 0x175A18 (= the bench perlink);
+   the OLD TABLES label said bandobj 0x15E570 (+0x2A8) - that is the band
+   config object (resolved by 0xA4FC8), NOT the object 0xF5A18 reads.
+   the boot chain-A window writer (r4 = SMACobj+0x40, +0x260..+0x284):
+   CA 0x0D2046  str.w r3, [r4, #0x260]
+   CA 0x0D204E  str.w r3, [r4, #0x264]
+   CA 0x0D2056  str.w r3, [r4, #0x268]
+   base literals band0 CA 0xD20F4 = 0x40042000 / band1 CA 0xD20F8 = 0x40062000
+   => SMACobj+0x2A8 (chain[2]) = 0x40066000 band1 / 0x40046000 band0
+   the +0xC word is a TWO-u16 read-modify-write word:
+   CA 0x0F5A52  ldr r2, [r3, #0xc]
+   CA 0x0F5A54  bfi r2, r5, #0, #0x10
+   CA 0x0F5A58  str r2, [r3, #0xc]
+   CA 0x0F59FE  bfi r2, r5, #0x10, #0x10   <-- the HIGH half writer (0xF59B4)
+   CA 0x045238  bl #0xf59b4   <-- the 0x0064 VAP-add calls it for the same word
+   the interval writers additionally gate on u8(helper+3) == 2:
+   CA 0x0F5A1E  cmp r4, #0xf
+   CA 0x0F5A20  ldrb r2, [r0, #3]
+   CA 0x0F5A22  bhi #0xf5a28
+   CA 0x0F5A24  cmp r2, #2
+   live P15b word 0x00200001: high16 = 0x20 (the VAP-add half),
+   low16 = 1 (neither 0xFFFF nor 0x64) => no interval writer touched
+   that slot => PASS observable = (word & 0xFFFF) == 0x64, not the word.
+   conditional PD6B S3 at CA 0xF5A26: beq #0xf5a3c -> b #0xf5a3c

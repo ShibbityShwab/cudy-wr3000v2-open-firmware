@@ -1,0 +1,40 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD6B",
+  "about": "CONDITIONAL PD6_5G follow-up: S1 (CA 0x5F556 interval constant 100) + S2 (CA 0x4C750 drive-gate nop) from PD6_5G, PLUS S3 (CA 0xF5A26, the 0xF5A18 helper-mode gate `beq 0xF5A3C` -> unconditional `b 0xF5A3C`). Build/fire PD6B ONLY if the corrected PD6B probe reads a live helper with u8(helper+2) <= 0xF but u8(helper+3) != 2 - the condition under which ALL THREE interval writers (0x0127 tail, 0x0006, 0x0065) skip the per-slot interval store while the 0x0064 VAP-add still writes the same word's high half (0xF59B4 has no mode gate). S3 makes 0xF5A18 accept any helper+3; the helper+2 <= 0xF and interval != 0 gates stay intact",
+  "expected": "with the live helper slot <= 0xF, the 0xF5A18 interval store executes and the per-slot word [u32(SMACobj+0x2A8)+0x80*slot+0xC] low16 becomes 100 (0x64); the word's high16 is preserved by the read-modify-write. The PD6_5G S1/S2 semantics are unchanged",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 128342,
+      "len": 2,
+      "source_sha16": "21e37e09a6134865",
+      "patched_hex": "6421",
+      "isa": "thumb",
+      "expect": "movs r1, #0x64",
+      "about": "S1 (same as PD6_5G): CA 0x5F556 in the 0x0065 worker's 0x5F450 template-publish chain - replace 'ldrh r1,[r3,#0x10]' (u16(VAP+0x10)) with the bench beacon interval 100 TU"
+    },
+    {
+      "file": 51024,
+      "len": 2,
+      "source_sha16": "9bdf4d7fd293e379",
+      "patched_hex": "00bf",
+      "isa": "thumb",
+      "expect": "nop",
+      "about": "S2 (same as PD6_5G): CA 0x4C750 in the per-band common-timer callback CA 0x4C6DC - neutralise the state[1]!=3 branch so the band-drive block runs in the live state[1]=2"
+    },
+    {
+      "file": 743974,
+      "len": 2,
+      "source_sha16": "85878acecf113213",
+      "patched_hex": "09e0",
+      "isa": "thumb",
+      "expect": "b #0xf5a3c",
+      "about": "S3 (PD6B only, conditional): CA 0xF5A26 in the beacon-interval writer CA 0xF5A18 - the helper-mode gate 'beq 0xF5A3C' (taken when u8(helper+3) == 2) becomes an unconditional 'b 0xF5A3C', so the interval store also runs when the live helper's mode byte is not 2. The preceding gates are untouched: u8(helper+2) <= 0xF (CA 0xF5A1E) and interval != 0 (CA 0xF5A48). Read-modify-write at CA 0xF5A52/0xF5A54/0xF5A58 preserves the word's high half"
+    }
+  ]
+}

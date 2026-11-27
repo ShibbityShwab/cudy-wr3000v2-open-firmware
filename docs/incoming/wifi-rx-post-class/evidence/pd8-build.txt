@@ -1,0 +1,31 @@
+# PD8 build/verify evidence (host-only; offsets, hashes, decodes - no vendor bytes)
+
+## builder --build
+recipe PD8: 3 segment(s), 928920 B -> FIRMWARE.PD8.bin sha256 bcfc8a270d82af27...
+   file 0x079D04 cpu 0x000B9D04  702b  (cmp r3, #0x70)
+   file 0x079D42 cpu 0x000B9D42  7029  (cmp r1, #0x70)
+   file 0x079D1E cpu 0x000B9D1E  0f2b  (cmp r3, #0xf)
+built + verified FIRMWARE.PD8.bin -> /home/shibbityshwab/fwpatch8/FIRMWARE.PD8.bin sha256 bcfc8a270d82af27...
+manifest: /home/shibbityshwab/fwpatch8/manifest.json (1 build(s))
+
+## builder --verify
+VERIFY PASS: /home/shibbityshwab/fwpatch8/FIRMWARE.PD8.bin
+  sha256 bcfc8a270d82af27d22f61f004e3c969cf70c1a9d5fce5f0b5e2aac4a9e12bdd (928920 B)
+  file 0x079D04 cpu 0x000B9D04 702b cmp r3, #0x70
+  file 0x079D42 cpu 0x000B9D42 7029 cmp r1, #0x70
+  file 0x079D1E cpu 0x000B9D1E 0f2b cmp r3, #0xf
+
+## builder --verify-manifest (PD4 base)
+PASS PD8: file matches recipe chain; sha256 bcfc8a270d82af27...
+verify-manifest: 1 build(s), 0 failure(s)
+
+## artifact pins
+bcfc8a270d82af27d22f61f004e3c969cf70c1a9d5fce5f0b5e2aac4a9e12bdd  /home/shibbityshwab/fwpatch8/FIRMWARE.PD8.bin
+928920 bytes
+
+## diff census (file offsets only)
+PD8 vs PD4 len 928920 -> 928920 | differing file offsets: ['0x79d04', '0x79d1e', '0x79d42']
+PD8 vs PD5B fired len 928920 -> 928920 | differing file offsets: ['0x79d1e']
+PD4 sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1
+PD5B sha256 8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34
+PD8 sha256 bcfc8a270d82af27d22f61f004e3c969cf70c1a9d5fce5f0b5e2aac4a9e12bdd

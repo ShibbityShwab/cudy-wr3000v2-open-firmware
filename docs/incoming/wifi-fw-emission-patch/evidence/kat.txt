@@ -1,1 +1,1 @@
-fw_emission_patch_re selftest: 116/116 PASS
+fw_emission_patch_re selftest: 186/186 PASS
