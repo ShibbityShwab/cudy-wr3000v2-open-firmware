@@ -310,3 +310,22 @@ AP start).
 | source delta | 2 files, additions only: `hi5622_scan.c` (169 lines), `vapstart_frames.c` (33 + the two includes) |
 | gates | baseline rebuild == `2d7287df`; patched build 0 warnings/0 errors; params = 77 + 2; vermagic unchanged; exported symbols unchanged; KAT **38/38** |
 | fire | FIRE-RECIPE H11: the F1-closed R1 line + `vap_add_body6=2 vap_wait_valid=1` on the PD13R/PD4 image |
+
+### T8.7 the role byte and PD14 (post-D1 fire)
+
+The D1 fire wrote the record (MAC `00 02 01 35 69 68`, +4..5 = `0x0009` ->
+role bits1-2 = 0) and the auth still dropped. The role is read at CA `0x8415C`
+(`ldrb r3,[r0,#1]`, `r0=[mctx+0x4B0]`) = `u8[per-link+1]`; the per-link is the
+bank ctx CA `0x174BE0+0x10` (accessor `0xB1EE4`; bank1 +`0xE28`), and the boot
+publisher CA `0x48A70-0x48A7E` reads that byte, clamps it to 2 and stores it
+at **`bandobj+0xD70`** - the attach flag the `0x01F7` DFS worker requires
+== 1. Our boot leaves it 0; no create-body byte feeds it (the create only
+stores the published pointer), so the fix is firmware-side.
+
+**PD14** = PD4 + 2 two-byte windows: `0x8415C` `ldrb r3,[r0,#1]` ->
+`movs r3,#1` (role 1/AP) and `0x84168` `b #0x84156` -> `b #0x8416A`
+(after the record apply, run the SMAC chain-A encoder branch that the
+body6=2 record branch bypassed). Pin: **928,920 B sha256
+`47809ab7565ae4240be6cb62a6f9aadd228bc2b25346162e59be82d99a69d264`**
+(changed bytes `0x4415C 43->01`, `0x4415D 78->23`, `0x44168 f5->ff`); fire =
+D1 module + PD14 + `vap_add_body6=2 vap_wait_valid=1` (FIRE-RECIPE H12).

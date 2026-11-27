@@ -614,3 +614,53 @@ no flash, no recovery cycle.
 value other than 0 or 2 (the builder refuses any other value before a frame);
 do not combine the D1 knobs with a different plan order; one fresh boot per
 rung.
+
+---
+
+## H12 - THE ROLE FIRE: PD14 (role=1 + chain-A continuation) + the D1 module
+
+**What is under test:** the D1 fire wrote the admission record but its role
+bits were 0 (`+4..5 = 0x0009`) and the auth dropped. [ROLE-FIX.md](ROLE-FIX.md)
+traces the role to `u8[[mctx+0x4B0]+1]` (the per-link/bank role byte; the boot
+publisher CA `0x48A70-0x48A7E` clamps it to 2 and stores it at
+`bandobj+0xD70`, the attach flag the 0x01F7 worker needs == 1) - our boot
+leaves it 0. **PD14** patches the set_mac role read to 1 and continues into
+the SMAC chain-A encoder after the record apply (restoring what body6=2
+bypassed).
+
+**H12.0 pins:** firmware `/home/shibbityshwab/admitpatch/FIRMWARE.PD14.bin`
+**928,920 B sha256 `47809ab7565ae4240be6cb62a6f9aadd228bc2b25346162e59be82d99a69d264`**
+(recipe [PD14-ROLE.recipe.json](PD14-ROLE.recipe.json), manifest
+`manifest-PD14.json`; changed bytes `0x4415C` `43->01`, `0x4415D` `78->23`,
+`0x44168` `f5->ff`); module = the D1 `
+hi5622_wifi.vapwait.ko` **418,488 B sha256 `0cbc9e57...ad52d3`**, 79 params.
+
+**H12.1 deploy:** power-cycle; push the D1 module + `FIRMWARE.PD14.bin` to
+`/lib/firmware/hi_wifi/` and verify both shas; load the F1-closed R1 line with
+`fw_path=hi_wifi/FIRMWARE.PD14.bin` and `vap_add_body6=2 vap_wait_valid=1`;
+knob readback; the ladder; the slot zero (`bar0write4 0x407D0AEC 0`); the
+guard AP; the client auth - exactly H11.1-H11.3.
+
+**H12.2 PASS readout:** (1) the D1 wait line READY with `gate3e9=2`;
+(2) `admission post-set_mac:` row `d1` = **`0x0200000A`** (or `0x0200000B` with
+the allocator's bit0) - the role bits (bits1-2) nonzero; (3) the
+`vap_set_mac post:` `smac band0/1` words programmed (chain-A ran; compare with
+the pre-D1 fires' `0x68693501/0x00000200`-class values); (4) `rx_parse g1 id13
+... subtype 0x0b` delivered and `mgmt TX posted (subtype 0x0b)`; hostapd
+`IEEE 802.11: authenticated`; (5) page/state/mask golden, no
+`vector_capture`.
+
+**H12.3 decision:** role nonzero + chain-A programmed + auth delivered -> the
+admission door is closed; record and move to R2 (`+sta_ops=1`). Role nonzero
+but no auth -> the MAC RX class/route is the next gate (`0x403B82CC`,
+`0x403FA0E8`/`0xFC`) - a clean negative. Role still 0 (the patch did not
+land) -> verify the firmware sha and the load line. If role 2 is wanted
+instead, rebuild PD14 with `02 23` in window 1 (the builder re-verifies).
+
+**H12.4 rollback:** re-push `FIRMWARE.PD13R.bin` (= PD4 `cfe24bfb...`) and
+reload with the same module line (the D1 knobs can stay; the PD4 firmware
+without the role patch restores the D1 fire behavior). No flash, no recovery
+cycle.
+
+**H12.5 abort rules:** as H9/H11; one fresh boot per rung; do not mix PD14
+with a different module build; never rmmod.

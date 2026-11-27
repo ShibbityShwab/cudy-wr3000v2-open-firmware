@@ -63,6 +63,18 @@ device-free KAT **38/38**. See [D1-VAPWAIT.md](D1-VAPWAIT.md) and
 [FIRE-RECIPE.md](FIRE-RECIPE.md) H11; the fire line adds
 `vap_add_body6=2 vap_wait_valid=1` to the F1-closed R1 line.
 
+**The D1 fire wrote the admission record** (`row=00000000/02000009/68693501`,
+MAC `00 02 01 35 69 68` at +6..11) but the role bits were 0 and the auth still
+dropped. [ROLE-FIX.md](ROLE-FIX.md) traces the role to `u8[[mctx+0x4B0]+1]`
+(the boot publisher clamps it into `bandobj+0xD70`; our boot leaves 0) and
+ships **PD14** = the PD13R/PD4 image + 2 two-byte windows (role = 1; continue
+into the chain-A encoder after the record apply):
+`FIRMWARE.PD14.bin` **928,920 B sha256
+`47809ab7565ae4240be6cb62a6f9aadd228bc2b25346162e59be82d99a69d264`** (3 changed
+bytes). The next fire (H12) = the D1 module + PD14 + the same knobs; PASS =
+role bits nonzero + chain-A words + auth subtype `0x0b` + hostapd
+`authenticated`.
+
 ## Decode result (what the patch changes)
 
 The create-worker gate block (all VAP-create types that reach it - the AP-only
@@ -94,6 +106,7 @@ read `u8[0x174BF1]` = phys `0x4082CBF1`) - **the fire reads both**.
 | **PD13R revert artifact (fire this / or PD4)** | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin` 928,920 B sha256 **`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`** (= the PD4 baseline, byte-identical) |
 | PD13 lane-label twin (identical bytes) | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin` (rejected) |
 | manifests (one per source) | `/home/shibbityshwab/admitpatch/manifest.json` (PD13) and `.../manifest-PD13R.json` (PD13R), schema `hi5622-fw-patch-manifest/1` |
+| **PD14 role firmware (fire with D1)** | `/home/shibbityshwab/admitpatch/FIRMWARE.PD14.bin` **928,920 B sha256 `47809ab7...69d264`** (PD4 + 3 changed bytes) |
 | **D1 module (fire this, module side)** | `/home/shibbityshwab/admitpatch/artifacts/hi5622_wifi.vapwait.ko` **418,488 B sha256 `0cbc9e57...ad52d3`**, 79 params |
 | baseline / rollback module | `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko` 415,996 B `2d7287df...a2fd3` (77 params, unchanged) |
 | recipe | [PD13-ADMIT.recipe.json](PD13-ADMIT.recipe.json) (`hi5622-fw-patch-recipe/1`, name **`PD13`**) |

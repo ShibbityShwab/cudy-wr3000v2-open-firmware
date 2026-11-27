@@ -1,0 +1,31 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD14",
+  "about": "D1 role/chain fix (the D1 fire wrote the admission record but the auth was still dropped). Two 2-byte windows on the PD4 base, both in the key-0x0000 set_mac worker CA 0x840B4's VAP-address admission branch: (1) file 0x4415C = CA 0x8415C, `ldrb r3, [r0, #1]` (the role byte = u8[[mctx+0x4B0]+1], live 0 because the per-link context's role/attach byte is 0 in our boot) -> `movs r3, #1` (the AP role: the boot publisher CA 0x48A70-0x48A7E clamps that same byte to 2 and stores it at bandobj+0xD70, the band attach flag the 0x01F7 DFS worker requires == 1); (2) file 0x44168 = CA 0x84168, `b #0x84156` (return right after the record apply) -> `b #0x8416A` (continue into the SMAC chain-A encoder branch CA 0xBD038/0xBC830 that the body6=2 change bypasses). Result: the admission record's +4..5 role bits become nonzero (role = 1) AND the chain-A MAC words are programmed in the same set_mac call. PD14 = PD4 + these 2 windows; it composes with the D1 module (vap_add_body6=2 vap_wait_valid=1).",
+  "expected": "Fire PD14 with the D1 module (vap_add_body6=2 vap_wait_valid=1). PASS-A: the admission row's +4..5 role bits nonzero (role = 1: expected +4..5 = 0x000A class, i.e. row d1 = 0x0200000A or with the allocator's bit0 0x0200000B) at row0. PASS-B: the `vap_set_mac post:` line's smac band0/1 words are programmed (the chain-A encoder ran in the same call). PASS-C: the client's auth (subtype 0x0b) is delivered and hostapd answers `IEEE 802.11: authenticated`. If the record role is nonzero but the auth still drops, the remaining gate is the MAC RX class/route (class word 0x403B82CC, chain controls 0x403FA0E8/0xFC).",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 278876,
+      "len": 2,
+      "source_sha16": "6f67d899399ed4fc",
+      "patched_hex": "0123",
+      "isa": "thumb",
+      "expect": "movs r3, #1",
+      "about": "CA 0x8415C (file 0x4415C): the record role byte. Source `43 78` = `ldrb r3, [r0, #1]` with r0 = [mctx+0x4B0] (the per-link context); patched `01 23` = `movs r3, #1` -> role = 1 (AP) instead of 0."
+    },
+    {
+      "file": 278888,
+      "len": 2,
+      "source_sha16": "5e979987889bc2a4",
+      "patched_hex": "ffe7",
+      "isa": "thumb",
+      "expect": "b #0x8416a",
+      "about": "CA 0x84168 (file 0x44168): after the record apply (`bl 0xF4744`) the worker returns (`f5 e7` = b #0x84156); patched `ff e7` = b #0x8416A -> fall into the SMAC chain-A branch (CA 0xBD038/0xBC830) that the body6=2 record branch bypassed. r4 (the VAP identity buffer) and r6 ([mctx+0x4AC]) are still live at that point; the chain-A branch ends with its own `b #0x84156` returns."
+    }
+  ]
+}
