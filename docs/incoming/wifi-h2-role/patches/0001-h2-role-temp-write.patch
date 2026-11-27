@@ -1,0 +1,244 @@
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -2103,6 +2103,83 @@
+ MODULE_PARM_DESC(set_mac_twice,
+ 		 "AP start: host-message BOTH-branch route for the key-0x0000 set_mac (0=off default = the D1 module's single frame and no device write; 1=first frame (chain-A), host-write u8[mctx+0x3E9]=2 through the firmware-RAM window, second frame (admission record), bounded record wait, then restore the mode byte to 0; >1 refused)");
+ 
++/* =====================================================================
++ * lane wifi-h2-role (2026-11-30), DEFAULT-INERT (0 = byte-identical to the
++ * wifi-double-setmac module on the wire and in every device access).
++ *
++ * THE FINAL ADMISSION FIX (the ledger's 2026-11-29 15:40 H1 entry): the H1
++ * fire proved that with the per-link role byte u8[per-link+1] = 0 for the
++ * whole boot the admission record (role 0x09 + the MAC) and the 2.4 GHz
++ * beacon coexist (the scan = 1), while the client's unicast auth still
++ * timed out - so the record's role bits must be the full 0x000B (role 1)
++ * and the role byte 1 is the beacon suppressor the beacon build itself
++ * reads (CA 0xA3B8C -> per-VAP table CA 0x00416480 + 0x118*byte).  The
++ * byte must be 1 EXACTLY when the second set_mac's record is built and 0
++ * before the AP start reaches the beacon build.  This delta makes that
++ * window the driver's:
++ *   role_temp_write=0 (default) = the wifi-double-setmac behavior exactly
++ *                    (no new device access, no new dmesg line);
++ *   role_temp_write=1 = inside the set_mac_twice step, after the first
++ *                    (chain-A) frame was consumed and BEFORE the second
++ *                    post: read per-link = u32[mctx+0x4B0], save
++ *                    u8[per-link+1] (must be 0 - fail closed otherwise),
++ *                    RMW the u32 at the per-link with byte 1 = 1 and read
++ *                    it back; then the existing mode-byte poke and the
++ *                    second post (the worker builds record[9] =
++ *                    u8[perlink+1] = 1 -> row +4..5 = 0x000B), the
++ *                    existing record readback; then RESTORE
++ *                    u8[per-link+1] from the saved value and read it back
++ *                    BEFORE returning to the plan.  The AP start/beacon
++ *                    build (CA 0xA3B8C; also the later 0x0073
++ *                    vap_state_syn worker) then sees 0, the value every
++ *                    beaconing boot had.  The write is a RAM-only u32 RMW
++ *                    through the existing gated hi5622_fw_ram_write()
++ *                    (host phys = 0x40000000 + 0x6B8000 + per-link; the
++ *                    role byte is +1); a power-cycle undoes it.
++ *   >1 = refused before any frame; role_temp_write=1 requires
++ *        set_mac_twice=1 (there is no second post to carry the record).
++ * ===================================================================== */
++#define HI5622_ROLE_TEMP_WRITE_PERLINK_OFF	HI5622_BEACON5G_MCTX_LINK_OFF
++#define HI5622_ROLE_TEMP_WRITE_SHIFT		8u	/* u8[perlink+1] = bits 8-15 */
++#define HI5622_ROLE_TEMP_WRITE_ROLE		1u	/* record role 1 -> row 0x000B */
++#define HI5622_ROLE_TEMP_WRITE_BAND_PUBLISH_OFF	0x1a00u	/* bandobj+0x1A00 = the published per-link */
++
++static unsigned int hi5622_role_temp_write;
++module_param_named(role_temp_write, hi5622_role_temp_write, uint, 0444);
++MODULE_PARM_DESC(role_temp_write,
++		 "AP start (requires set_mac_twice=1): temporarily set the per-link role byte u8[per-link+1]=1 for the second key-0x0000 set_mac (the admission record's role bits become the full 0x000B), then restore the saved byte (must be 0) and read it back before the AP start/beacon build (0=off default = the wifi-double-setmac behavior exactly; 1=temporary write+restore; >1 refused)");
++
++/* The role byte exactly as the firmware's record builder (worker CA 0x8415C)
++ * and the beacon build (CA 0xA3B8C) read it: byte 1 of the u32 at the
++ * per-link. */
++static unsigned int hi5622_scan_role_temp_byte(u32 word)
++{
++	return (unsigned int)((word >> HI5622_ROLE_TEMP_WRITE_SHIFT) & 0xffu);
++}
++
++/* Gated read-modify-write of the per-link role byte.  The only device write
++ * is the existing hi5622_fw_ram_write() u32 write; the caller checks the
++ * readback byte (this returns the write helper's rc, not a verification). */
++static int hi5622_scan_role_temp_rmw(struct hi5622_pci *ctx, u32 perlink,
++				     unsigned int role, u32 *word_out,
++				     u32 *readback_out)
++{
++	u32 word;
++
++	if (!ctx || !perlink)
++		return -EINVAL;
++	word = hi5622_fw_ram_read(ctx, perlink);
++	word = (word & ~(0xffu << HI5622_ROLE_TEMP_WRITE_SHIFT)) |
++	       ((u32)role << HI5622_ROLE_TEMP_WRITE_SHIFT);
++	if (word_out)
++		*word_out = word;
++	if (hi5622_fw_ram_write(ctx, perlink, word))
++		return -EIO;
++	if (readback_out)
++		*readback_out = hi5622_fw_ram_read(ctx, perlink);
++	return 0;
++}
++
+ /* The SMAC chain-A encoding of a posted MAC (wifi-beacon-chain TABLES T3 and
+  * the CA 0xBD038 store decode): +0xEC = rev16(u16 mac[0..1]),
+  * +0xF0 = rev16(u16 mac[2..3]) << 16 | mac[4] << 8 | mac[5].  Pure. */
+@@ -2154,6 +2231,11 @@
+ 	unsigned int gate;
+ 	bool chain_a_ok = false, record = false;
+ 	int rc;
++	/* lane wifi-h2-role: the per-link role-byte window (see 2b/5b) */
++	u32 perlink = 0, role_word = 0, role_readback = 0, bandobj = 0;
++	u32 published = 0;
++	unsigned int role_saved = 0, role_now = 0;
++	bool role_written = false;
+ 
+ 	if (!ctx || !dev || !mac || !wire || !posted)
+ 		return -EINVAL;
+@@ -2200,6 +2282,59 @@
+ 		 chain_a_ok ? "OBSERVED" : "NOT OBSERVED", waited, band, ec, f0,
+ 		 ec_exp, f0_exp, mctx, word,
+ 		 (unsigned)((word >> HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu));
++	/* 2b. lane wifi-h2-role: OPEN the role window.  The second post's worker
++	 * builds record[9] = u8[per-link+1] (CA 0x8415C) and CA 0xF4744 copies
++	 * it into the row's role bits - the full 0x000B needs the byte 1 here.
++	 * The byte is restored right after the record readback (5b) and in every
++	 * failure path below; the beacon build later in the same boot (CA
++	 * 0xA3B8C) must read the saved 0. */
++	if (hi5622_role_temp_write == 1u) {
++		perlink = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_ROLE_TEMP_WRITE_PERLINK_OFF);
++		if (!perlink) {
++			dev_warn(dev,
++				 "cfg80211: role_temp_write REFUSED - u32[mctx+0x4b0] (the per-link) is ZERO (mctx=0x%08x): the record's role byte has no address - no second frame\n",
++				 mctx);
++			return -EFAULT;
++		}
++		role_word = hi5622_fw_ram_read(ctx, perlink);
++		role_saved = hi5622_scan_role_temp_byte(role_word);
++		if (role_saved != 0u) {
++			dev_warn(dev,
++				 "cfg80211: role_temp_write REFUSED - the pre-route u8[per-link+1] is %u (per-link=0x%08x word=0x%08x), not 0: a previous role write/leftover is in the boot and the restore would leave the beacon suppressor set - power-cycle; no second frame\n",
++				 role_saved, perlink, role_word);
++			return -EIO;
++		}
++		bandobj = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_BEACON5G_MCTX_BAND_OBJ_OFF);
++		published = bandobj ? hi5622_fw_ram_read(ctx,
++				bandobj + HI5622_ROLE_TEMP_WRITE_BAND_PUBLISH_OFF) :
++				      0u;
++		rc = hi5622_scan_role_temp_rmw(ctx, perlink,
++				HI5622_ROLE_TEMP_WRITE_ROLE, &role_word,
++				&role_readback);
++		if (rc) {
++			dev_warn(dev,
++				 "cfg80211: role_temp_write REFUSED - the firmware-RAM write of u8[per-link+1]=1 failed (%d, per-link=0x%08x); no second frame\n",
++				 rc, perlink);
++			return rc;
++		}
++		role_now = hi5622_scan_role_temp_byte(role_readback);
++		if (role_now != HI5622_ROLE_TEMP_WRITE_ROLE) {
++			dev_warn(dev,
++				 "cfg80211: role_temp_write REFUSED - the write readback byte is %u (wrote word 0x%08x, read 0x%08x, per-link=0x%08x host phys 0x%08x); no second frame\n",
++				 role_now, role_word, role_readback, perlink,
++				 HI5622_FW_RAM_HOST_PHYS(perlink));
++			(void)hi5622_scan_role_temp_rmw(ctx, perlink,
++							role_saved, NULL, NULL);
++			return -EIO;
++		}
++		role_written = true;
++		dev_info(dev,
++			 "cfg80211: role_temp_write: saved u8[per-link+1]=%u and set it to 1 for the second set_mac (per-link=0x%08x word 0x%08x -> readback 0x%08x byte=%u; role byte host phys 0x%08x; published per-link=0x%08x) - the record's role bits will be the full 0x000B; the byte is restored in 5b before the AP start/beacon build\n",
++			 role_saved, perlink, role_word, role_readback, role_now,
++			 HI5622_FW_RAM_HOST_PHYS(perlink + 1u), published);
++	}
+ 	/* 3. The host write: RMW the u32 gate word and set byte 1 = 2.  This is
+ 	 * the only write of the route; it is RAM-only and read back. */
+ 	word = hi5622_fw_ram_read(ctx,
+@@ -2213,6 +2348,10 @@
+ 		dev_warn(dev,
+ 			 "cfg80211: set_mac_twice REFUSED - the firmware-RAM write of u32[mctx+0x3e8] failed (%d); no second frame\n",
+ 			 rc);
++		/* lane wifi-h2-role: never leave the role byte at 1 */
++		if (role_written)
++			(void)hi5622_scan_role_temp_rmw(ctx, perlink,
++							role_saved, NULL, NULL);
+ 		return rc;
+ 	}
+ 	readback = hi5622_fw_ram_read(ctx,
+@@ -2226,6 +2365,10 @@
+ 			 mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
+ 			 HI5622_FW_RAM_HOST_PHYS(mctx +
+ 				HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF));
++		/* lane wifi-h2-role: never leave the role byte at 1 */
++		if (role_written)
++			(void)hi5622_scan_role_temp_rmw(ctx, perlink,
++							role_saved, NULL, NULL);
+ 		return -EIO;
+ 	}
+ 	dev_info(dev,
+@@ -2243,6 +2386,12 @@
+ 		dev_warn(dev,
+ 			 "cfg80211: start_ap beacon_static: vap_set_mac_2 frame (g0 id1 key 0x0000, second post) not posted (%d) - sequence aborted; best-effort restore of the mode byte follows\n",
+ 			 rc);
++		/* lane wifi-h2-role: the record post failed - close the role
++		 * window before anything else (best effort; the AP start aborts
++		 * here and the power-cycle is the real reset). */
++		if (role_written)
++			(void)hi5622_scan_role_temp_rmw(ctx, perlink,
++							role_saved, NULL, NULL);
+ 		/* Best effort: do not leave the firmware in the body6=2 mode for
+ 		 * the rest of this boot.  The AP start aborts here, so no later
+ 		 * plan step runs; the restore is hygiene, the power-cycle is the
+@@ -2280,6 +2429,30 @@
+ 		dev_warn(dev,
+ 			 "cfg80211: set_mac_twice: the second frame was posted but the admission table is still EMPTY after %u ms - the record branch did not apply (record it; do NOT re-post in this boot)\n",
+ 			 HI5622_SET_MAC_TWICE_MS);
++	/* 5b. lane wifi-h2-role: CLOSE the role window.  The record is observed
++	 * (or the bounded wait expired); the worker CA 0x8415C has read the byte
++	 * for the record, and every later step - above all the AP start's beacon
++	 * build CA 0xA3B8C - must see the saved value (0), the value every
++	 * beaconing body6=0 boot had.  A restore that does not confirm aborts the
++	 * AP start: with the byte at 1 the boot would build a suppressed beacon
++	 * and could not be read as a beacon datum. */
++	if (role_written) {
++		role_written = false;
++		rc = hi5622_scan_role_temp_rmw(ctx, perlink, role_saved, NULL,
++					       &role_readback);
++		role_now = hi5622_scan_role_temp_byte(role_readback);
++		dev_info(dev,
++			 "cfg80211: role_temp_write: RESTORED u8[per-link+1]=%u (saved %u, write rc=%d, readback word 0x%08x byte=%u; role byte host phys 0x%08x; per-link=0x%08x) BEFORE the AP start/beacon build - the beacon build CA 0xA3B8C reads the restored byte; record=%s\n",
++			 role_now, role_saved, rc, role_readback, role_now,
++			 HI5622_FW_RAM_HOST_PHYS(perlink + 1u), perlink,
++			 record ? "PRESENT" : "ABSENT");
++		if (rc || role_now != role_saved) {
++			dev_warn(dev,
++				 "cfg80211: role_temp_write: the role-byte restore did NOT confirm (byte=%u saved=%u rc=%d) - the beacon build would read the suppressor; AP start aborted, power-cycle and record the line\n",
++				 role_now, role_saved, rc);
++			return -EIO;
++		}
++	}
+ 	/* 6. The second worker's readback: the identity and the create-mode byte
+ 	 * it read (still 2 at this point), plus the chain-A words the first
+ 	 * call wrote. */
+@@ -2360,6 +2533,19 @@
+ 			 "cfg80211: start_ap beacon_static REFUSED - set_mac_twice=1 requires vap_set_mac=1 (there is no key-0x0000 frame to post twice); no AP frame sent\n");
+ 		return -EINVAL;
+ 	}
++	/* lane wifi-h2-role: fail closed before any frame - an invalid value, or
++	 * the role window without the second post that carries the record. */
++	if (hi5622_role_temp_write > 1u) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - role_temp_write=%u is not a valid parameter (0|1); no AP frame sent\n",
++			 hi5622_role_temp_write);
++		return -EINVAL;
++	}
++	if (hi5622_role_temp_write == 1u && hi5622_set_mac_twice != 1u) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - role_temp_write=1 requires set_mac_twice=1 (the admission record is built by the second set_mac post; there is no post to carry role 1); no AP frame sent\n");
++		return -EINVAL;
++	}
+ 	if (!vmp.post)
+ 		return 0;
+ 	if (hi5622_vap_wait_valid > 1u) {

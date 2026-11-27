@@ -63,24 +63,34 @@ static void rx_parse_line(struct device *dev, const struct himg2_rx_frame *f)
 {
 	/* THE dmesg evidence line the fire recipe greps for. */
 	dev_info_ratelimited(dev,
-			     "hi5622: rx_parse g1 id13 frame total=%u frame_len=%u hdr_len=%u payload_len=%u ch=%u freq=%u rssi=%d route=0x%04x class=%u fc=0x%04x type=%u subtype=0x%02x seq=0x%04x addr1=%pM addr2=%pM addr3=%pM\n",
+			     "hi5622: rx_parse g1 id13 frame total=%u frame_len=%u hdr_len=%u payload_len=%u ch=%u chan_known=%u freq=%u rssi=%d route=0x%04x class=%u fc=0x%04x type=%u subtype=0x%02x seq=0x%04x addr1=%pM addr2=%pM addr3=%pM\n",
 			     f->total, f->frame_len, f->header_len,
-			     f->payload_len, f->channel, f->freq, (int)f->rssi,
-			     f->route, f->class_nibble, f->fc, f->type,
-			     f->subtype, f->seq, f->addr1, f->addr2, f->addr3);
+			     f->payload_len, f->channel, f->channel_known,
+			     f->freq, (int)f->rssi, f->route, f->class_nibble,
+			     f->fc, f->type, f->subtype, f->seq, f->addr1,
+			     f->addr2, f->addr3);
 }
 
 static void rx_parse_refused(struct device *dev, int verdict,
 			     const u8 *hdr, const u8 *payload, u32 avail,
 			     u32 wire_len)
 {
+	unsigned int fpre = 0;
+
 	rx_parse_stats.refused++;
 	/* One line per refusal names the gate AND the raw bytes it saw, so the
 	 * next fire's log is decisive without a new instrument. */
+
+	/* the frame control lives at payload + 48; print its first bytes when the
+	 * staging area is long enough (a refused envelope may be short) */
+	if (avail > HIMG2_RX_INFO_LEN)
+		fpre = (avail - HIMG2_RX_INFO_LEN) < 8u ?
+			(unsigned int)(avail - HIMG2_RX_INFO_LEN) : 8u;
 	dev_info_ratelimited(dev,
-			     "hi5622: rx_parse g1 id13 refused reason=%s hdr=%*ph info=%*ph avail=%u wire_len=%u\n",
+			     "hi5622: rx_parse g1 id13 refused reason=%s hdr=%*ph info=%*ph frame=%*ph avail=%u wire_len=%u\n",
 			     himg2_rx_reason(verdict), (int)HI5622_HCC_HDR_LEN,
-			     hdr, (int)HIMG2_RX_INFO_LEN, payload, avail,
+			     hdr, (int)HIMG2_RX_INFO_LEN, payload,
+			     (int)fpre, payload + HIMG2_RX_INFO_LEN, avail,
 			     wire_len);
 }
 
@@ -117,7 +127,11 @@ static void rx_parse_deliver_mgmt(struct hi5622_pci *ctx,
 		return;
 	}
 	/* The AP wdev is alive while c->lock is held (teardown unregisters the
-	 * VAP netdevs under the same lock), so the notification is safe here. */
+	 * VAP netdevs under the same lock), so the notification is safe here.
+	 * freq 0 is legal here: the vendor's own RX path produces freq 0 when the
+	 * RX-info channel byte is 0 (hmac_rx_mgmt_send_to_host 0x4277C), and
+	 * cfg80211_rx_mgmt_ext checks only the mgmt_stypes rx bitmap and the
+	 * nl80211 frame registrations - the frequency is trace metadata. */
 	ret = cfg80211_rx_mgmt(wdev, (int)f->freq, sig,
 			       f->mpdu, (size_t)f->mpdu_len, 0);
 	mutex_unlock(&c->lock);

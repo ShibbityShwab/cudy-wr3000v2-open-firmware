@@ -1,0 +1,2 @@
+4fa45dab7005a8ad4775322be8eb8e23fbb6ca072c4bee7cf854397de4baccb9  /home/shibbityshwab/recordapply/artifacts/FIRMWARE.PD17.bin
+96548620d0b3a07d9549f9d7439ddf1974baef0e83210134a517aa8b5de103e1  /home/shibbityshwab/recordapply/artifacts/manifest-PD17.json

@@ -1,0 +1,7 @@
+VERIFY PASS: /home/shibbityshwab/recordapply/artifacts/FIRMWARE.PD17.bin
+  sha256 4fa45dab7005a8ad4775322be8eb8e23fbb6ca072c4bee7cf854397de4baccb9 (928920 B)
+  file 0x044164 cpu 0x00084164 84f01cf9 bl #0x1083a0
+  file 0x0C83A0 cpu 0x001083A0 10b52c46ecf7cef9044a12785a2a04d1d4f8b00402490978417010bde0831000e4831000 push {r4, lr} ; mov r4, r5 ; bl #0xf4744 ; ldr r2, [pc, #0x10] ; ldrb r2, [r2] ; cmp r2, #0x5a ; bne #0x1083ba ; ldr.w r0, [r4, #0x4b0] ; ldr r1, [pc, #8] ; ldrb r1, [r1] ; strb r1, [r0, #1] ; pop {r4, pc} ; strh r0, [r4, #0x1e] ; movs r0, r2 ; strh r4, [r4, #0x1e] ; movs r0, r2
+
+PASS PD17: file matches recipe chain; sha256 4fa45dab7005a8ad...
+verify-manifest: 1 build(s), 0 failure(s)

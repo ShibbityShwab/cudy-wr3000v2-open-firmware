@@ -1,0 +1,435 @@
+--- a/hi5622_rx_parse.c
++++ b/hi5622_rx_parse.c
+@@ -3,17 +3,20 @@
+  * hi5622_rx_parse.c - kernel glue for the D2H HCC group-1 id-13 delivered
+  * received-frame decode (Hi5622V100 clean-room driver, Cudy WR3000 v2.0).
+  *
+- * ORIGINAL clean-room code (lane wifi-rx-payload2).  The wire layout and every
+- * derived offset live in hi5622_rx_parse_logic.c / ../PAYLOAD-MAP.md.
++ * ORIGINAL clean-room code (lane wifi-rx-chan-fix, from wifi-rx-payload2).
++ * The wire layout and every derived offset live in hi5622_rx_parse_logic.c /
++ * ../LAYOUT.md.
+  *
+  * WHY THIS FILE EXISTS: the F1-closed fire (2026-11-29) delivered four
+- * 375-byte group-1 id-13 messages ("total=0x177 tag=0x5a5a tag=OK len=OK
+- * payload[363]") but the driver only logged the HCC envelope - the 48-byte RX
+- * info and the 802.11 MPDU inside were never decoded, so the frame could not
+- * reach cfg80211.  This file decodes exactly that payload, emits a one-line
+- * dmesg evidence record (frame control / length / channel / RSSI / addr1-3)
+- * and - behind rx_parse=2 - delivers the frame to cfg80211 or to the existing
+- * sta-ops netif_rx path.
++ * 375-byte group-1 id-13 messages but the driver only logged the HCC
++ * envelope; the payload lane decoded the 48-byte RX info + MPDU and added the
++ * rx_parse knob.  THE 2026-11-29 17:00 REFUSAL ("reason=bad-channel", info+7 =
++ * 0x00 on a frame received on ch 6) then proved the channel gate was wrong:
++ * the firmware leaves its channel cache unset (0) on our host-driven boot and
++ * the strict gate dropped the arrived frame.  This file now passes the
++ * rx_chan_check mode to the decoder (0 = off = accept any channel byte, 1 =
++ * strict = only a NONZERO out-of-band byte is refused) so a fire can bypass
++ * the check immediately if the channel layout is ever uncertain.
+  *
+  * SAFETY / FAIL-CLOSED: the hook is read-only with respect to the device (the
+  * payload is a host buffer already staged by the D2H reader), it never writes
+@@ -45,10 +48,23 @@
+ MODULE_PARM_DESC(rx_parse,
+ 		 "D2H g1 id13 delivered-frame parse: 0=off (default, F1-closed behaviour), 1=decode+log only, 2=decode+log+deliver (mgmt->cfg80211_rx_mgmt, data->sta-ops netif_rx)");
+ 
++/* 1 = strict channel sanity check (compiled default): a NONZERO RX-info
++ * channel byte (+0x07) must be a band-plan channel, else the frame is refused
++ * "bad-channel"; an unset 0 byte is the firmware's host-driven state and is
++ * accepted as unknown (freq 0) - refusing it was the 2026-11-29 delivery bug.
++ * 0 = off: accept any channel byte (freq 0 when it is not band-plan).  This
++ * knob is the immediate bypass if the channel offset/layout is ever uncertain;
++ * the 2026-11-30 fire passes 0. */
++static unsigned int hi5622_rx_chan_check = 1u;
++module_param_named(rx_chan_check, hi5622_rx_chan_check, uint, 0644);
++MODULE_PARM_DESC(rx_chan_check,
++		 "RX-info channel byte check: 1=strict (default; a NONZERO byte must be a band-plan channel, an unset 0 is accepted as unknown), 0=off (accept any channel byte; fire bypass when the channel layout is uncertain)");
++
+ struct hi5622_rx_parse_stats {
+ 	u32 frames;		/* g1 id13 messages seen */
+ 	u32 parsed;		/* decoded cleanly */
+ 	u32 refused;		/* envelope/RX-info gate failed (reason logged) */
++	u32 chan_unknown;	/* decoded with the channel byte 0/unset */
+ 	u32 delivered_mgmt;	/* cfg80211_rx_mgmt() calls returned true */
+ 	u32 delivered_mgmt_false;/* cfg80211_rx_mgmt() returned false (no listener) */
+ 	u32 delivered_data;	/* handed to the sta-ops netif_rx path */
+@@ -59,29 +75,40 @@
+ 
+ static struct hi5622_rx_parse_stats rx_parse_stats;
+ 
+-static void rx_parse_line(struct device *dev, const struct himg2_rx_frame *f)
++static void rx_parse_line(struct device *dev, const struct himg2_rx_frame *f,
++			  unsigned int chan_check)
+ {
+ 	/* THE dmesg evidence line the fire recipe greps for. */
+ 	dev_info_ratelimited(dev,
+-			     "hi5622: rx_parse g1 id13 frame total=%u frame_len=%u hdr_len=%u payload_len=%u ch=%u freq=%u rssi=%d route=0x%04x class=%u fc=0x%04x type=%u subtype=0x%02x seq=0x%04x addr1=%pM addr2=%pM addr3=%pM\n",
++			     "hi5622: rx_parse g1 id13 frame total=%u frame_len=%u hdr_len=%u payload_len=%u ch=%u chan_known=%u chan_check=%u freq=%u rssi=%d route=0x%04x class=%u fc=0x%04x type=%u subtype=0x%02x seq=0x%04x addr1=%pM addr2=%pM addr3=%pM\n",
+ 			     f->total, f->frame_len, f->header_len,
+-			     f->payload_len, f->channel, f->freq, (int)f->rssi,
+-			     f->route, f->class_nibble, f->fc, f->type,
+-			     f->subtype, f->seq, f->addr1, f->addr2, f->addr3);
++			     f->payload_len, f->channel, f->channel_known,
++			     chan_check, f->freq, (int)f->rssi, f->route,
++			     f->class_nibble, f->fc, f->type, f->subtype,
++			     f->seq, f->addr1, f->addr2, f->addr3);
+ }
+ 
+ static void rx_parse_refused(struct device *dev, int verdict,
+ 			     const u8 *hdr, const u8 *payload, u32 avail,
+-			     u32 wire_len)
++			     u32 wire_len, unsigned int chan_check)
+ {
++	unsigned int fpre = 0;
++
+ 	rx_parse_stats.refused++;
+ 	/* One line per refusal names the gate AND the raw bytes it saw, so the
+ 	 * next fire's log is decisive without a new instrument. */
++
++	/* the frame control lives at payload + 48; print its first bytes when the
++	 * staging area is long enough (a refused envelope may be short) */
++	if (avail > HIMG2_RX_INFO_LEN)
++		fpre = (avail - HIMG2_RX_INFO_LEN) < 8u ?
++			(unsigned int)(avail - HIMG2_RX_INFO_LEN) : 8u;
+ 	dev_info_ratelimited(dev,
+-			     "hi5622: rx_parse g1 id13 refused reason=%s hdr=%*ph info=%*ph avail=%u wire_len=%u\n",
++			     "hi5622: rx_parse g1 id13 refused reason=%s hdr=%*ph info=%*ph frame=%*ph avail=%u wire_len=%u chan_check=%u\n",
+ 			     himg2_rx_reason(verdict), (int)HI5622_HCC_HDR_LEN,
+-			     hdr, (int)HIMG2_RX_INFO_LEN, payload, avail,
+-			     wire_len);
++			     hdr, (int)HIMG2_RX_INFO_LEN, payload,
++			     (int)fpre, payload + HIMG2_RX_INFO_LEN, avail,
++			     wire_len, chan_check);
+ }
+ 
+ static void rx_parse_deliver_mgmt(struct hi5622_pci *ctx,
+@@ -117,7 +144,11 @@
+ 		return;
+ 	}
+ 	/* The AP wdev is alive while c->lock is held (teardown unregisters the
+-	 * VAP netdevs under the same lock), so the notification is safe here. */
++	 * VAP netdevs under the same lock), so the notification is safe here.
++	 * freq 0 is legal here: the vendor's own RX path produces freq 0 when the
++	 * RX-info channel byte is 0 (hmac_rx_mgmt_send_to_host 0x4277C), and
++	 * cfg80211_rx_mgmt_ext checks only the mgmt_stypes rx bitmap and the
++	 * nl80211 frame registrations - the frequency is trace metadata. */
+ 	ret = cfg80211_rx_mgmt(wdev, (int)f->freq, sig,
+ 			       f->mpdu, (size_t)f->mpdu_len, 0);
+ 	mutex_unlock(&c->lock);
+@@ -141,6 +172,7 @@
+ 			     const u8 *payload, u32 avail, u32 wire_len)
+ {
+ 	struct himg2_rx_frame f;
++	unsigned int chan_check;
+ 	int rc;
+ 
+ 	/* Compiled default: the F1-closed module's behaviour, byte for byte.
+@@ -149,18 +181,23 @@
+ 		return;
+ 	if (!ctx || !ctx->pdev || !hdr || !payload)
+ 		return;
++	chan_check = hi5622_rx_chan_check ?
++		(unsigned int)HIMG2_CHAN_CHECK_STRICT :
++		(unsigned int)HIMG2_CHAN_CHECK_OFF;
+ 	rc = himg2_rx_parse(hdr, HI5622_HCC_HDR_LEN, payload, avail, wire_len,
+-			    &f);
++			    (int)chan_check, &f);
+ 	if (rc == HIMG2_RX_SKIP)
+ 		return;				/* not the g1 id13 family */
+ 	if (rc != HIMG2_RX_OK) {
+ 		rx_parse_refused(&ctx->pdev->dev, rc, hdr, payload, avail,
+-				 wire_len);
++				 wire_len, chan_check);
+ 		return;			/* fail closed: no partial delivery */
+ 	}
+ 	rx_parse_stats.frames++;
+ 	rx_parse_stats.parsed++;
+-	rx_parse_line(&ctx->pdev->dev, &f);
++	if (!f.channel_known)
++		rx_parse_stats.chan_unknown++;
++	rx_parse_line(&ctx->pdev->dev, &f, chan_check);
+ 	if (hi5622_rx_parse < 2u)
+ 		return;				/* decode-only rung */
+ 	if (f.type == 0u) {			/* 802.11 management */
+--- a/hi5622_rx_parse.h
++++ b/hi5622_rx_parse.h
+@@ -1,7 +1,7 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
+ /*
+  * hi5622_rx_parse.h - kernel glue for the D2H HCC group-1 id-13 delivered
+- * received-frame decoder (lane wifi-rx-payload2).
++ * received-frame decoder (lane wifi-rx-chan-fix, from wifi-rx-payload2).
+  *
+  * The portable decode lives in hi5622_rx_parse_logic.c (host-tested); this
+  * header only declares the delivery hook that hi5622_hcc_deliver() calls for
+@@ -20,6 +20,18 @@
+  *                                  to cfg80211_rx_mgmt() for the AP wdev,
+  *                                  802.11 data frames go to the existing
+  *                                  sta-ops netif_rx path (eapol_rx gate).
++ *
++ * Channel contract (the 2026-11-29 bad-channel fix):
++ *   rx_chan_check=1 (compiled default)
++ *                                  strict: a NONZERO RX-info channel byte
++ *                                  (info+0x07) must be a band-plan channel;
++ *                                  an unset 0 byte is accepted as unknown
++ *                                  (freq 0) - the firmware leaves its channel
++ *                                  cache at 0 on our host-driven boot, and
++ *                                  refusing it was the delivery bug;
++ *   rx_chan_check=0                off: accept any channel byte (freq 0 when
++ *                                  it is not band-plan).  The immediate fire
++ *                                  bypass if the channel layout is uncertain.
+  */
+ #ifndef _HI5622_RX_PARSE_H
+ #define _HI5622_RX_PARSE_H
+--- a/hi5622_rx_parse_logic.c
++++ b/hi5622_rx_parse_logic.c
+@@ -1,20 +1,25 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+  * hi5622_rx_parse_logic.c - portable decoder for the D2H HCC group-1 id-13
+- * delivered-frame message (lane wifi-rx-payload2).
++ * delivered-frame message (lane wifi-rx-chan-fix, from wifi-rx-payload2).
+  *
+  * ORIGINAL clean-room code.  Pure C99, no kernel headers: the host selftest
+- * (tools/rx_parse_selftest.c) executes THIS file.  Every offset is a derived
+- * constant with the evidence cited in ../PAYLOAD-MAP.md; the two decisive
++ * (tools/rx_chan_fix_selftest.c) executes THIS file.  Every offset is a
++ * derived constant with the evidence cited in ../LAYOUT.md; the decisive
+  * derivations are:
+  *   - the firmware builder at CA 0xBA0A0-0xBA17A (wifi-rx-crx-gating T1,
+- *     re-read in this lane): total = frame_len + 0x3C, hdr[0] group 1,
++ *     re-read by wifi-rx-payload2): total = frame_len + 0x3C, hdr[0] group 1,
+  *     hdr[6] id 13, hdr[4:5] total, and the payload IS the node's in-place
+  *     48-byte RX info at node+0xC followed by the MPDU at node+0x3C;
+  *   - the vendor host decoder (wifi-ap-mgmt T5): strip 60 bytes, 48-byte RX
+  *     info from data+12, u16 frame_len at data+29 (= info+0x11), channel at
+  *     info+7, s8 RSSI at info+39, and the frame handed to cfg80211_rx_mgmt is
+- *     exactly frame_len = total - 60 bytes.
++ *     exactly frame_len = total - 60 bytes;
++ *   - the 2026-11-29 176-byte live block (the ledger's bad-channel refusal):
++ *     info+7 = 0x00 on a frame received on ch 6, with no 0x06 / 0x2437
++ *     anywhere in the block.  The strict gate on this byte was the delivery
++ *     bug; the channel is optional metadata (a 0 byte is the firmware's
++ *     unset cache), never a hard gate at 0.
+  */
+ #include "hi5622_rx_parse_logic.h"
+ 
+@@ -45,7 +50,7 @@
+ 	himg2_u32 f;
+ 
+ 	if (!freq)
+-		return HIMG2_RX_E_ARG;
++		return -1;
+ 	if (channel >= 1u && channel <= 13u)
+ 		f = 2407u + 5u * (himg2_u32)channel;
+ 	else if (channel == 14u)
+@@ -54,19 +59,28 @@
+ 		f = 4000u + 5u * (himg2_u32)channel;
+ 	else if (channel >= 32u && channel <= 177u)
+ 		f = 5000u + 5u * (himg2_u32)channel;
+-	else
+-		return HIMG2_RX_E_CHANNEL;	/* untrusted byte: refuse */
++	else {
++		/* 0 = the firmware's unset channel on a host-driven boot
++		 * (u8[chip+0xD72] = 0; the vendor host maps it to freq 0), and
++		 * out-of-band bytes are not trusted here - both are "unknown".
++		 * Whether an out-of-band NONZERO byte is a refusal is the
++		 * caller's rx_chan_check decision, never a parse-constant. */
++		*freq = 0;
++		return 1;
++	}
+ 	*freq = (himg2_u16)f;
+-	return HIMG2_RX_OK;
++	return 0;
+ }
+ 
+ int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
+ 		   const himg2_u8 *payload, himg2_u32 avail,
+-		   himg2_u32 wire_len, struct himg2_rx_frame *out)
++		   himg2_u32 wire_len, int chan_check,
++		   struct himg2_rx_frame *out)
+ {
+ 	const himg2_u8 *mpdu;
+ 	himg2_u32 frame_len;
+ 	himg2_u16 total, id, tag, info_len, freq;
++	himg2_u8 ch;
+ 
+ 	if (!hdr || !payload || !out || hdr_len < HIMG2_HCC_HDR_LEN)
+ 		return HIMG2_RX_E_ARG;
+@@ -99,8 +113,21 @@
+ 		return HIMG2_RX_E_INFO_LEN;
+ 	if (frame_len < HIMG2_MIN_FRAME_LEN || frame_len > HIMG2_MAX_FRAME_LEN)
+ 		return HIMG2_RX_E_FRAME_LEN;
+-	if (himg2_chan_to_freq(payload[HIMG2_RX_INFO_CHANNEL], &freq))
+-		return HIMG2_RX_E_CHANNEL;
++	/* The channel is optional metadata, never a hard gate at 0: the live
++	 * 2026-11-29 delivered block carried info+0x07 = 0 (the firmware's
++	 * per-chip channel cache is unset under our host-driven channel setup)
++	 * and the old unconditional refusal here dropped the client's frame.
++	 * Vendor parity: a 0 channel means freq 0
++	 * (hmac_rx_mgmt_send_to_host skips the frequency computation on ch==0),
++	 * and cfg80211 never validates the RX frequency.  The strict mode
++	 * (rx_chan_check=1) only refuses a NONZERO byte outside the band plan -
++	 * a real ch-6 frame (whether the byte is 6 or the unset 0) is accepted. */
++	ch = payload[HIMG2_RX_INFO_CHANNEL];
++	if (himg2_chan_to_freq(ch, &freq) != 0) {
++		if (chan_check == HIMG2_CHAN_CHECK_STRICT && ch != 0u)
++			return HIMG2_RX_E_CHANNEL;
++		freq = 0;
++	}
+ 
+ 	/* ---- decode (nothing is published before every gate passed) ------- */
+ 	out->group = (himg2_u8)(hdr[0] & 0x0Fu);
+@@ -117,7 +144,8 @@
+ 
+ 	out->payload_len = hg2_get16(payload + HIMG2_RX_INFO_PAYLOAD);
+ 	out->header_len = payload[HIMG2_RX_INFO_HDRLEN];
+-	out->channel = payload[HIMG2_RX_INFO_CHANNEL];
++	out->channel = ch;
++	out->channel_known = (himg2_u8)(freq != 0u);
+ 	out->class_nibble = (himg2_u8)(payload[HIMG2_RX_INFO_CLASS] >> 4);
+ 	out->frame_len = (himg2_u16)frame_len;
+ 	out->route = hg2_get16(payload + HIMG2_RX_INFO_ROUTE);
+--- a/hi5622_rx_parse_logic.h
++++ b/hi5622_rx_parse_logic.h
+@@ -2,26 +2,54 @@
+ /*
+  * hi5622_rx_parse_logic.h - portable decode of the D2H HCC group-1 id-13
+  * "received management frame" message (Hi5622V100 clean-room driver,
+- * Cudy WR3000 v2.0; lane wifi-rx-payload2).
++ * Cudy WR3000 v2.0; lane wifi-rx-chan-fix, from wifi-rx-payload2).
+  *
+  * ORIGINAL clean-room code.  No vendor byte is reproduced here: only the
+  * derived field offsets / masks that the firmware builder asserts, with the
+- * evidence cited per constant in ../PAYLOAD-MAP.md.
++ * evidence cited per constant in ../LAYOUT.md.
+  *
+- * THE WIRE LAYOUT (the delivered 375-byte transport = the F1-closed fire):
++ * THE WIRE LAYOUT (the delivered transport = the F1-closed 375-byte instance
++ * and the 2026-11-29 176-byte instance):
+  *
+  *   +0x00  12  HCC header      hdr[0] group (low nibble) | src/alloc nibble
+  *                              hdr[1] dst nibble (high) | alloc (low)
+  *                              hdr[2] dst module record +1, hdr[3] +0
+- *                              hdr[4:5] total = frame_len + 60
+- *                              hdr[6:7] id = 13, hdr[8] [U], hdr[9] = dst nibble
++ *                              hdr[4:5] total = frame_len + 60 (u16 LE)
++ *                              hdr[6:7] id = 13 (u16 LE), hdr[8] [U], hdr[9] dst nibble
+  *                              hdr[10:11] tag 0x5a5a
+- *   +0x0C  48  RX info        +0x07 channel, +0x11 u16 frame_len,
+- *                              +0x15 route word, +0x27 s8 RSSI
++ *   +0x0C  48  RX info        +0x00 u16 payload_len (= frame_len - hdr_len)
++ *                              +0x02 u8  802.11 header length
++ *                              +0x07 u8  channel byte (0 = the firmware's unset
++ *                                        channel on our host-driven boot, NOT a
++ *                                        refusal; see the live block below)
++ *                              +0x11 u16 frame_len (== total - 60)
++ *                              +0x15 u16 route word (bits 2:3 select the route)
++ *                              +0x27 s8  RSSI
+  *   +0x3C  N   the 802.11 MPDU (N = total - 60)
+  *
++ * THE LIVE BLOCK that motivated this lane (2026-11-29 17:00 ledger; the
++ * refusal line of the h2role module):
++ *
++ *   hdr = 01 00 00 00 b0 00 0d 00 00 00 5a 5a  -> group 1, dst nibble 0,
++ *         total 0x00b0 = 176 = wire_len, id 0x000d = 13, tag 0x5a5a.
++ *         The "len 0x0d"/"hdr[4] = the AUTH frame" readings in the ledger are
++ *         wrong: hdr[4:5] is the transport total (176) and hdr[6:7] is the
++ *         message id (13).  The MPDU starts at payload+48; only its bytes can
++ *         carry the frame control (the refusal line did not print them).
++ *   info +0x00 = 0x005c = 92 = 116 - 24; +0x02 = 0x18 = 24;
++ *         +0x07 = 0x00 (channel byte, UNSET); +0x11 = 0x0074 = 116 =
++ *         total - 60; +0x15 = 0x0040 (route bits 2:3 = 0 = host);
++ *         +0x27 = 0xaa = -86 dBm.
++ *         There is NO 0x06 and NO 0x2437 (and no u16 == 6 or 2437) anywhere
++ *         in the 48-byte block: the ch-6 value is NOT transported on this
++ *         boot.  The +7 byte is the firmware's per-chip channel cache
++ *         (u8[chip+0xD72]) which the firmware's own channel-config path
++ *         programs; a host-driven AP start leaves it 0.  Vendor parity: 0
++ *         maps to freq 0 and cfg80211 never validates the RX frequency.  The
++ *         old strict gate on this byte dropped the client's frame.
++ *
+  * The host decoder is a portable unit: it never touches a kernel header, so
+- * tools/rx_parse_selftest.c exercises exactly this code on the host.
++ * tools/rx_chan_fix_selftest.c exercises exactly this code on the host.
+  */
+ #ifndef _HI5622_RX_PARSE_LOGIC_H
+ #define _HI5622_RX_PARSE_LOGIC_H
+@@ -33,7 +61,7 @@
+ typedef signed char		himg2_s8;
+ typedef unsigned int		himg2_u32;
+ 
+-/* ---- derived wire constants (evidence: ../PAYLOAD-MAP.md T1) ---------- */
++/* ---- derived wire constants (evidence: ../LAYOUT.md) ------------------- */
+ #define HIMG2_RX_GROUP		1u	/* hdr[0]&0xF  (builder bfi #1 @0xBA14A) */
+ #define HIMG2_RX_ID		13u	/* hdr[6] (builder movs #0xD @0xBA150) */
+ #define HIMG2_HCC_TAG		0x5a5au	/* hdr[10:11] (F1-closed live line) */
+@@ -53,6 +81,12 @@
+ #define HIMG2_ROUTE_ALT		4u
+ #define HIMG2_ROUTE_LOCAL	8u
+ 
++/* ---- the channel check mode (module param rx_chan_check) --------------- */
++#define HIMG2_CHAN_CHECK_OFF	0	/* accept any channel byte (fire bypass) */
++#define HIMG2_CHAN_CHECK_STRICT	1	/* a NONZERO byte must be band-plan;
++					 * 0 stays "unknown/unset" and is
++					 * accepted (the live firmware state) */
++
+ /* ---- verdicts ---------------------------------------------------------- */
+ enum himg2_rx_verdict {
+ 	HIMG2_RX_OK = 0,
+@@ -64,7 +98,9 @@
+ 	HIMG2_RX_E_AVAIL = 6,	/* staged payload shorter than total - 12 */
+ 	HIMG2_RX_E_INFO_LEN = 7,/* RX-info +0x11 != total - 60 */
+ 	HIMG2_RX_E_FRAME_LEN = 8,/* frame length outside 24..1612 */
+-	HIMG2_RX_E_CHANNEL = 9,	/* channel outside the vendor band plan */
++	HIMG2_RX_E_CHANNEL = 9,	/* strict mode only: a NONZERO channel byte is
++				 * outside the vendor band plan (an unset 0 byte is
++				 * never refused - see the live block above) */
+ 	HIMG2_RX_E_COUNT = 10
+ };
+ 
+@@ -85,7 +121,11 @@
+ 	/* RX info */
+ 	himg2_u16	payload_len;	/* info+0x00 = frame_len - header_len */
+ 	himg2_u8	header_len;	/* info+0x02 = 802.11 header length */
+-	himg2_u8	channel;	/* info+0x07 */
++	himg2_u8	channel;	/* info+0x07 (0 = unknown; see channel_known) */
++	himg2_u8	channel_known;	/* 1 = freq came from the info channel byte,
++				 * 0 = the byte carries no channel (0/unset or an
++				 * out-of-band byte under the lenient mode) and the
++				 * freq is 0 (vendor parity; never a gate at +0) */
+ 	himg2_u8	class_nibble;	/* info+0x08 bits 7:4 */
+ 	himg2_u16	frame_len;	/* info+0x11 (== total - 60) */
+ 	himg2_u16	route;		/* info+0x15: bits 2:3 = route code */
+@@ -113,20 +153,27 @@
+  *   payload      the staged payload (everything after the header)
+  *   avail        staged payload bytes available
+  *   wire_len     the transport length reported by the ring (node length)
++ *   chan_check   HIMG2_CHAN_CHECK_OFF (0) or HIMG2_CHAN_CHECK_STRICT (1)
+  * Returns HIMG2_RX_OK on success, HIMG2_RX_SKIP when the message is not the
+  * target family (caller ignores it silently), any other verdict on refusal
+  * (fail closed - no partial decode is published).
+  */
+ int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
+ 		   const himg2_u8 *payload, himg2_u32 avail,
+-		   himg2_u32 wire_len, struct himg2_rx_frame *out);
++		   himg2_u32 wire_len, int chan_check,
++		   struct himg2_rx_frame *out);
+ 
+ /* Verdict -> short stable token for the dmesg evidence line. */
+ const char *himg2_rx_reason(int verdict);
+ 
+ /* Channel -> centre frequency in MHz, the vendor hmac_rx_mgmt_send_to_host
+- * formula; refuses channels outside the bound band plan (the RX-info byte is
+- * untrusted device input). */
++ * formula (0x4277C: 0 -> no frequency computed, i.e. freq 0; 1..13 ->
++ * 2407+5ch; 14 -> 2484; 182..196 -> 4000+5ch; 32..177 -> 5000+5ch).
++ * Returns 0 when the byte carries a band-plan channel, 1 when it does not
++ * (0/unset or out of band - freq is then 0).  The caller decides whether an
++ * out-of-band NONZERO byte is a refusal (rx_chan_check=1) or accepted
++ * metadata (rx_chan_check=0); a 0 byte is always "unknown", never a gate.
++ */
+ int himg2_chan_to_freq(himg2_u8 channel, himg2_u16 *freq);
+ 
+ #endif /* _HI5622_RX_PARSE_LOGIC_H */

@@ -80,6 +80,45 @@ static void fixture(unsigned char *buf, unsigned frame_len, unsigned channel,
 	put16(mpdu + 22, 0x1234);		/* sequence control */
 }
 
+/* The exact 48-byte RX info block of the frame the 2026-11-29 delivery-gate
+ * fire delivered (reason=bad-channel log).  This is LIVE DEVICE OUTPUT, not
+ * vendor binary: the map now has a regression fixture from it. */
+static const unsigned char live_info[48] = {
+	0x5c, 0x00, 0x18, 0x00, 0xff, 0xa0, 0x00, 0x00,
+	0x11, 0x0e, 0x00, 0x00, 0x00, 0xff, 0x04, 0x03,
+	0x00, 0x74, 0x00, 0xff, 0x0f, 0x40, 0x00, 0xea,
+	0x08, 0x00, 0x00, 0xff, 0x0f, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xaa,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+/* 176-byte transport = 12 B header + 48 B live RX info + a 116-byte frame.
+ * The frame bytes are SYNTHETIC (probe-request shape); the envelope is the
+ * live one (total 0xb0, id 13, tag 0x5a5a). */
+static void live_fixture(unsigned char *buf)
+{
+	unsigned char *hdr = buf;
+	unsigned char *info = buf + HIMG2_HCC_HDR_LEN;
+	unsigned char *mpdu = buf + HIMG2_RX_FRAME_OFF;
+	static const unsigned char bssid[6] = { 0x02, 0x00, 0x68, 0x69, 0x35, 0x01 };
+	static const unsigned char client[6] = { 0x02, 0x11, 0x22, 0x33, 0x44, 0x55 };
+
+	memset(buf, 0, 176u);
+	hdr[0] = 0x01;
+	put16(hdr + 4, 176u);			/* total = 0xb0 (the live value) */
+	put16(hdr + 6, HIMG2_RX_ID);
+	hdr[8] = 0x00;
+	hdr[9] = 0x00;
+	put16(hdr + 10, HIMG2_HCC_TAG);
+	memcpy(info, live_info, sizeof(live_info));
+	mpdu[0] = 0x40;				/* probe request */
+	mpdu[1] = 0x00;
+	memcpy(mpdu + 4, bssid, 6);
+	memcpy(mpdu + 10, client, 6);
+	memcpy(mpdu + 16, bssid, 6);
+	put16(mpdu + 22, 0x0042);
+}
+
 static int eq_addr(const unsigned char *a, const unsigned char *b)
 {
 	return memcmp(a, b, 6) == 0;
@@ -116,11 +155,13 @@ int main(void)
 	CK(himg2_chan_to_freq(36, &freq) == 0 && freq == 5180u, "freq ch36 5180");
 	CK(himg2_chan_to_freq(165, &freq) == 0 && freq == 5825u, "freq ch165 5825");
 	CK(himg2_chan_to_freq(184, &freq) == 0 && freq == 4920u, "freq ch184 4920");
-	CK(himg2_chan_to_freq(0, &freq) != 0, "refuse channel 0");
-	CK(himg2_chan_to_freq(15, &freq) != 0, "refuse channel 15");
-	CK(himg2_chan_to_freq(31, &freq) != 0, "refuse channel 31");
-	CK(himg2_chan_to_freq(178, &freq) != 0, "refuse channel 178");
-	CK(himg2_chan_to_freq(197, &freq) != 0, "refuse channel 197");
+	CK(himg2_chan_to_freq(0, &freq) == 1 && freq == 0u,
+	   "channel 0 = unknown (freq 0), never a gate");
+	CK(himg2_chan_to_freq(15, &freq) == 1 && freq == 0u,
+	   "channel 15 unknown, never a gate");
+	CK(himg2_chan_to_freq(31, &freq) == 1 && freq == 0u, "channel 31 unknown");
+	CK(himg2_chan_to_freq(178, &freq) == 1 && freq == 0u, "channel 178 unknown");
+	CK(himg2_chan_to_freq(197, &freq) == 1 && freq == 0u, "channel 197 unknown");
 
 	/* ---- 3. the 375-byte delivered shape (F1-closed live line) ---- */
 	fixture(buf, 315u, 6u, 0xb0u, 0x00u);		/* auth request */
@@ -135,7 +176,8 @@ int main(void)
 	CK(f.frame_len == 315u, "frame_len 315 = 375 - 60");
 	CK(f.mpdu_len == 315u, "MPDU length 315");
 	CK(f.mpdu == mpdu, "MPDU pointer = payload + 48");
-	CK(f.channel == 6u && f.freq == 2437u, "channel 6 -> 2437 MHz");
+	CK(f.channel == 6u && f.freq == 2437u && f.channel_known == 1u,
+	   "channel 6 -> 2437 MHz (known)");
 	CK(f.rssi == -42, "RSSI -42 dBm");
 	CK(f.class_nibble == 1u, "class nibble 1");
 	CK(f.route == 0u, "route word 0 = host route");
@@ -172,6 +214,27 @@ int main(void)
 	CK(himg2_rx_parse(hdr, 12, hdr + 12, FIX_LEN - 12, FIX_LEN, &f) ==
 	   HIMG2_RX_E_INFO_LEN, "info+0x11 mismatch refused");
 	put16(info + 0x11, 315u);
+
+	/* ---- 4b. THE LIVE 176-byte shape: the 2026-11-29 delivered frame ---- */
+	memset(buf, 0, sizeof(buf));
+	live_fixture(buf);
+	CK(himg2_rx_parse(hdr, 12, hdr + 12, 176u - 12u, 176u, &f) ==
+	   HIMG2_RX_OK, "live 176 B shape decodes OK (was: refused bad-channel)");
+	CK(f.total == 176u && f.frame_len == 116u,
+	   "live shape: total 176, frame_len 116 (= total-60)");
+	CK(f.payload_len == 92u && f.header_len == 24u,
+	   "live shape: payload_len 92 = 116-24, header_len 24");
+	CK(f.channel == 0u && f.freq == 0u && f.channel_known == 0u,
+	   "live shape: channel byte 0 -> freq 0 (unknown, not a refusal)");
+	CK(f.rssi == -86, "live shape: RSSI -86 dBm (info+0x27 = 0xaa)");
+	CK(f.route == 0x0040u && (f.route & 0x000cu) == 0u,
+	   "live shape: route word 0x0040 -> host route");
+	CK(f.class_nibble == 1u, "live shape: class nibble 1 (info+0x08 = 0x11)");
+	CK(f.fc == 0x0040u && f.type == 0u && f.subtype == 4u,
+	   "live shape: synthetic frame fc 0x0040 (probe request)");
+	CK(f.mpdu_len == 116u && f.mpdu == mpdu, "live shape: MPDU at +60");
+	CK(eq_addr(f.addr2, (const unsigned char *)"\x02\x11\x22\x33\x44\x55"),
+	   "live shape: addr2 = the client");
 
 	/* ---- 5. fail-closed gates (order + verdicts) ---- */
 	fixture(buf, 315u, 6u, 0xb0u, 0x00u);
@@ -226,11 +289,12 @@ int main(void)
 	fixture(buf, 315u, 6u, 0xb0u, 0x00u);
 	info[0x07] = 0u;
 	CK(himg2_rx_parse(hdr, 12, hdr + 12, FIX_LEN - 12, FIX_LEN, &f) ==
-	   HIMG2_RX_E_CHANNEL, "channel 0 refused");
+	   HIMG2_RX_OK && f.channel == 0u && f.freq == 0u &&
+	   f.channel_known == 0u, "channel 0 decodes with freq 0 (the live case)");
 	fixture(buf, 315u, 6u, 0xb0u, 0x00u);
 	info[0x07] = 200u;
 	CK(himg2_rx_parse(hdr, 12, hdr + 12, FIX_LEN - 12, FIX_LEN, &f) ==
-	   HIMG2_RX_E_CHANNEL, "channel 200 refused");
+	   HIMG2_RX_OK && f.freq == 0u, "out-of-band channel decodes with freq 0");
 
 	/* ---- 6. a data frame decodes too (delivery decision is the glue's) */
 	fixture(buf, 315u, 6u, 0x08u, 0x02u);	/* data, FromDS */
@@ -244,8 +308,6 @@ int main(void)
 	CK(strcmp(himg2_rx_reason(HIMG2_RX_OK), "ok") == 0, "reason ok");
 	CK(strcmp(himg2_rx_reason(HIMG2_RX_E_TAG), "tag-mismatch") == 0,
 	   "reason tag-mismatch");
-	CK(strcmp(himg2_rx_reason(HIMG2_RX_E_CHANNEL), "bad-channel") == 0,
-	   "reason bad-channel");
 
 	printf("\n%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

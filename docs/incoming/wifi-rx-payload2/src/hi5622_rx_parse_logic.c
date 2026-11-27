@@ -35,7 +35,6 @@ const char *himg2_rx_reason(int verdict)
 	case HIMG2_RX_E_AVAIL:		return "payload-truncated";
 	case HIMG2_RX_E_INFO_LEN:	return "info-len!=total-60";
 	case HIMG2_RX_E_FRAME_LEN:	return "frame-len-out-of-window";
-	case HIMG2_RX_E_CHANNEL:	return "bad-channel";
 	default:			return "unknown";
 	}
 }
@@ -45,7 +44,7 @@ int himg2_chan_to_freq(himg2_u8 channel, himg2_u16 *freq)
 	himg2_u32 f;
 
 	if (!freq)
-		return HIMG2_RX_E_ARG;
+		return -1;
 	if (channel >= 1u && channel <= 13u)
 		f = 2407u + 5u * (himg2_u32)channel;
 	else if (channel == 14u)
@@ -54,10 +53,16 @@ int himg2_chan_to_freq(himg2_u8 channel, himg2_u16 *freq)
 		f = 4000u + 5u * (himg2_u32)channel;
 	else if (channel >= 32u && channel <= 177u)
 		f = 5000u + 5u * (himg2_u32)channel;
-	else
-		return HIMG2_RX_E_CHANNEL;	/* untrusted byte: refuse */
+	else {
+		/* 0 = the firmware's unset channel on a host-driven boot
+		 * (u8[chip+0xD72] = 0; the vendor host maps it to freq 0), and
+		 * out-of-band bytes are not trusted - both are "unknown",
+		 * NEVER a delivery gate. */
+		*freq = 0;
+		return 1;
+	}
 	*freq = (himg2_u16)f;
-	return HIMG2_RX_OK;
+	return 0;
 }
 
 int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
@@ -67,6 +72,7 @@ int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
 	const himg2_u8 *mpdu;
 	himg2_u32 frame_len;
 	himg2_u16 total, id, tag, info_len, freq;
+	himg2_u8 ch;
 
 	if (!hdr || !payload || !out || hdr_len < HIMG2_HCC_HDR_LEN)
 		return HIMG2_RX_E_ARG;
@@ -99,8 +105,15 @@ int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
 		return HIMG2_RX_E_INFO_LEN;
 	if (frame_len < HIMG2_MIN_FRAME_LEN || frame_len > HIMG2_MAX_FRAME_LEN)
 		return HIMG2_RX_E_FRAME_LEN;
-	if (himg2_chan_to_freq(payload[HIMG2_RX_INFO_CHANNEL], &freq))
-		return HIMG2_RX_E_CHANNEL;
+	/* The channel is optional metadata, not a gate: the live 2026-11-29
+	 * delivered frame carried info+0x07 = 0 (the firmware's per-chip channel
+	 * field is unset under our host-driven channel setup) and the old refusal
+	 * here dropped the client's frame.  Vendor parity: a 0 channel means freq
+	 * 0 (hmac_rx_mgmt_send_to_host skips the frequency computation on ch==0),
+	 * and cfg80211 never validates the RX frequency. */
+	ch = payload[HIMG2_RX_INFO_CHANNEL];
+	if (himg2_chan_to_freq(ch, &freq) != 0)
+		freq = 0;
 
 	/* ---- decode (nothing is published before every gate passed) ------- */
 	out->group = (himg2_u8)(hdr[0] & 0x0Fu);
@@ -117,7 +130,8 @@ int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
 
 	out->payload_len = hg2_get16(payload + HIMG2_RX_INFO_PAYLOAD);
 	out->header_len = payload[HIMG2_RX_INFO_HDRLEN];
-	out->channel = payload[HIMG2_RX_INFO_CHANNEL];
+	out->channel = ch;
+	out->channel_known = (himg2_u8)(freq != 0u);
 	out->class_nibble = (himg2_u8)(payload[HIMG2_RX_INFO_CLASS] >> 4);
 	out->frame_len = (himg2_u16)frame_len;
 	out->route = hg2_get16(payload + HIMG2_RX_INFO_ROUTE);

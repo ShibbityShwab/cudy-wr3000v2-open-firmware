@@ -1,0 +1,27 @@
+# wifi-h2-role artifact pins (host-only build; no device contact; repo-ledger clock 2026-11-30)
+
+## base tree (the wifi-double-setmac build tree; pin-checked by tools/build-h2role.sh)
+BASE=/home/shibbityshwab/doublemac/build/tree-doublemac
+hi5622_scan.c          d299371bf4c343bde37d5aa0b28f7f860244ff9137966cd0e45d59cfb9492915
+transport.c            d578137c2e30482c9b5bd8c5fcdf146e057176d9604e9069dfc5eab72f8abf70
+hi5622_driver.h        f9fde7ee488f29bdf645d98359fef665cff2749d179041d6ba788e7728773ac2
+hi5622_beacon5g.h      e150e0250270198e4d010fb90b8770fa6e9ba6cf280cd6e37a00f11e0d0fee47
+vapstart_frames.c      11aa3950ee49aa9b893faaea76932719b47247cf31fe21d3cfcd7469e6cd2664
+Kbuild                 6f3c36b4952941ed69c363a2959c41f42d8c486f47275bde66362588e1a8f1e6
+
+## baseline re-derivation (BEFORE the H2 delta; must equal the wifi-double-setmac pin)
+hi5622_wifi.doublemac.repro.ko            f2d277e93537830fbe8e2e4e502f9e73b1b12ad6f3bc9c3d9fa7b071e120326b  423896 B  80 params
+hi5622_wifi.doublemac.repro.unstripped.ko 667e7348a61b7923c5220e9724a9aeb2d287ce6a31b38d7359268ec76f9f733e  1616792 B
+
+## lane delta
+0001-h2-role-temp-write.patch           e8dd32b66de699f184371ea7f59ecc8f7eaab2d89751a6f78234b17df365ee84  12865 B  8 hunks
+patched hi5622_scan.c                   ae689da1028cb3c709ac5ca0edc126b796d5ef13be70196b098ebbc5fd2da356
+
+## THE H2 ARTIFACT (fire this)
+hi5622_wifi.h2role.ko                    d27174c7619745682d2de9738008f155781b1ca016f5d27c03648a79e639f35c  427528 B  81 params
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+  params:   81 = the wifi-double-setmac 80 + role_temp_write (the one new knob)
+hi5622_wifi.h2role.unstripped.ko         8d0dd35fa187d6b43d17a1b5bb4bfcddbe2ce587348c034d0c5a99abcc53e38b  1622356 B
+
+## firmware (unchanged; PD4)
+FIRMWARE.PD13R.bin = PD4                 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  928920 B

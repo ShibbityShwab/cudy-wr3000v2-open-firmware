@@ -1,0 +1,109 @@
+KAT PD17 (host-only, device-free)
+PASS   1  vendor sha256
+PASS   2  vendor len
+PASS   3  PD4 sha256
+PASS   4  PD4 len
+PASS   5  artifact sha256
+PASS   6  artifact len
+PASS   7  manifest schema
+PASS   8  manifest has the PD17 build
+PASS   9  manifest verified flag
+PASS  10  manifest sha256
+PASS  11  recipe schema
+PASS  12  recipe name
+PASS  13  recipe source pin
+PASS  14  recipe segments
+PASS  15  builder re-derive exit 0
+PASS  16  builder re-derive exists
+PASS  17  builder re-derive byte-identical
+PASS  18  diff count vs PD4
+PASS  19  site diff bytes
+PASS  20  cave diff bytes
+PASS  21  no diff outside the two windows
+PASS  22  image length unchanged
+PASS  23  site source bytes
+PASS  24  site source sha16
+PASS  25  site patched bytes
+PASS  26  site patched decodes bl 0x1083a0
+PASS  27  site source decodes bl 0xf4744
+PASS  28  worker decode: 840de ldrb.w r3, [r5, #0x3e9]
+PASS  29  worker decode: 840e2 cmp r3, #2
+PASS  30  worker decode: 840e4 bne #0x8416a
+PASS  31  worker decode: 84116 ldr.w r0, [r5, #0x4b0]
+PASS  32  worker decode: 84144 movs r3, #1
+PASS  33  worker decode: 84146 strb.w r3, [sp, #8]
+PASS  34  worker decode: 8415c ldrb r3, [r0, #1]
+PASS  35  worker decode: 8415e mov r1, sp
+PASS  36  worker decode: 84160 strb.w r3, [sp, #9]
+PASS  37  worker decode: 84164 bl #0xf4744
+PASS  38  worker decode: 84168 b #0x84156
+PASS  39  apply args: r0 = per-link, r1 = record
+PASS  40  worker perlink[1] reads
+PASS  41  cave source is RAZ
+PASS  42  cave instruction schedule
+PASS  43  cave literals
+PASS  44  cave inside the PD4 zero gap
+PASS  45  arm/saved cells inside the gap
+PASS  46  arm cell zero in PD4
+PASS  47  saved cell zero in PD4
+PASS  48  arm cell zero in PD17
+PASS  49  saved cell zero in PD17
+PASS  50  cave does not overlap PD4 stub cave
+PASS  51  cave does not overlap PD11 filter cave/counters/arm
+PASS  52  cave does not overlap PD9 funnel counters
+PASS  53  no literal/branch ref into the cave window (vendor)
+PASS  54  no literal/branch ref into the cave window (PD4)
+PASS  55  no literal/branch ref into the arm/saved cells (PD4)
+PASS  56  unarmed path = vendor call (mnemonic sequence)
+PASS  57  unarmed path has no store at all
+PASS  58  the armed restore is after the gate
+PASS  59  unarmed stack push/pop pair
+PASS  60  0xF4744 store census
+PASS  61  0xF4744 literal set
+PASS  62  0xF4744 literals touch no beacon structure
+PASS  63  0xF4744 calls the per-link lock pair
+PASS  64  per-user block behind record[8]==0
+PASS  65  apply store operands carry no device address
+PASS  66  beacon build decode: a3ab8 add.w r3, sb, #0x1a00
+PASS  67  beacon build decode: a3abc ldr r2, [r3]
+PASS  68  beacon build decode: a3ac2 cmp r2, #0
+PASS  69  beacon build decode: a3ac4 bne #0xa3b8c
+PASS  70  beacon build decode: a3b8c ldrb r2, [r2, #1]
+PASS  71  beacon build decode: a3b8e cmp r2, #1
+PASS  72  beacon build decode: a3b9e mov.w r0, #0x118
+PASS  73  beacon build decode: a3ba2 ldr r1, [pc, #0xa0]
+PASS  74  beacon build decode: a3ba4 mla r2, r0, r2, r1
+PASS  75  beacon build decode: a3ba8 strb.w r3, [r2, #0x116]
+PASS  76  beacon build per-VAP table literal
+PASS  77  beacon build table stride 0x118
+PASS  78  event callback 0x745e0: 74600 mov.w r3, #0x7e0
+PASS  79  event callback 0x745e0: 74604 ldrb r2, [r4, #1]
+PASS  80  event callback 0x745e0: 74606 ldrb r6, [r4]
+PASS  81  event callback 0x745e0: 74608 muls r3, r2, r3
+PASS  82  event callback 0x745e0: 7460a mov.w r2, #0xfc0
+PASS  83  event callback 0x745e0: 7460e mla r6, r2, r6, r3
+PASS  84  event callback 0x745e0: 74612 ldr r3, [pc, #0x84]
+PASS  85  event callback 0x745e0 base literal
+PASS  86  event callback 0x7469c: 746bc mov.w r3, #0xfc0
+PASS  87  event callback 0x7469c: 746c0 ldrb r2, [r4]
+PASS  88  event callback 0x7469c: 746c2 ldrb r6, [r4, #1]
+PASS  89  event callback 0x7469c base literal
+PASS  90  band publisher decode: 48a68 add.w r3, r4, #0x1a00
+PASS  91  band publisher decode: 48a6c str.w sl, [r3]
+PASS  92  band publisher decode: 48a70 ldrb.w r3, [sl, #1]
+PASS  93  band publisher decode: 48a78 cmp r3, #2
+PASS  94  band publisher decode: 48a7e strb.w r3, [r4, #0xd70]
+PASS  95  per-link host phys
+PASS  96  role byte host phys
+PASS  97  arm cell host phys
+PASS  98  saved cell host phys
+PASS  99  table host phys (PKTRAM window)
+PASS 100  bitmap host phys
+PASS 101  bank resolver 0xE28 stride
+PASS 102  bank resolver literal = the per-link
+PASS 103  tampered artifact refused
+PASS 104  wrong base blob refused (vendor != PD4)
+PASS 105  wrong window sha16 refused
+PASS 106  overlapping segments refused
+
+RESULT: 106 PASS / 0 FAIL

@@ -16,7 +16,8 @@
  *                              hdr[4:5] total = frame_len + 60
  *                              hdr[6:7] id = 13, hdr[8] [U], hdr[9] = dst nibble
  *                              hdr[10:11] tag 0x5a5a
- *   +0x0C  48  RX info        +0x07 channel, +0x11 u16 frame_len,
+ *   +0x0C  48  RX info        +0x07 channel (OPTIONAL: 0 = unknown on
+ *                              host-driven boots), +0x11 u16 frame_len,
  *                              +0x15 route word, +0x27 s8 RSSI
  *   +0x3C  N   the 802.11 MPDU (N = total - 60)
  *
@@ -64,8 +65,7 @@ enum himg2_rx_verdict {
 	HIMG2_RX_E_AVAIL = 6,	/* staged payload shorter than total - 12 */
 	HIMG2_RX_E_INFO_LEN = 7,/* RX-info +0x11 != total - 60 */
 	HIMG2_RX_E_FRAME_LEN = 8,/* frame length outside 24..1612 */
-	HIMG2_RX_E_CHANNEL = 9,	/* channel outside the vendor band plan */
-	HIMG2_RX_E_COUNT = 10
+	HIMG2_RX_E_COUNT = 9
 };
 
 /* ---- the decoded message ---------------------------------------------- */
@@ -85,7 +85,10 @@ struct himg2_rx_frame {
 	/* RX info */
 	himg2_u16	payload_len;	/* info+0x00 = frame_len - header_len */
 	himg2_u8	header_len;	/* info+0x02 = 802.11 header length */
-	himg2_u8	channel;	/* info+0x07 */
+	himg2_u8	channel;	/* info+0x07 (0 = unknown; see channel_known) */
+	himg2_u8	channel_known;	/* 1 = freq came from the info channel byte,
+				 * 0 = the byte carries no channel (0/unset) and
+				 * freq is 0 (vendor parity: never a gate) */
 	himg2_u8	class_nibble;	/* info+0x08 bits 7:4 */
 	himg2_u16	frame_len;	/* info+0x11 (== total - 60) */
 	himg2_u16	route;		/* info+0x15: bits 2:3 = route code */
@@ -125,8 +128,13 @@ int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
 const char *himg2_rx_reason(int verdict);
 
 /* Channel -> centre frequency in MHz, the vendor hmac_rx_mgmt_send_to_host
- * formula; refuses channels outside the bound band plan (the RX-info byte is
- * untrusted device input). */
+ * formula (0x4277C: 0 -> no frequency computed, i.e. freq 0; 1..13 ->
+ * 2407+5ch; 14 -> 2484; 182..196 -> 4000+5ch; >14 -> 5000+5ch).
+ * Returns 0 when the byte carries a band-plan channel, 1 when it does not
+ * (0/unset or out of band - freq is then 0).  The channel is OPTIONAL
+ * metadata: himg2_rx_parse never refuses a frame for it (the firmware leaves
+ * u8[chip+0xD72] = 0 under a host-driven channel setup, and cfg80211 does not
+ * validate the RX frequency). */
 int himg2_chan_to_freq(himg2_u8 channel, himg2_u16 *freq);
 
 #endif /* _HI5622_RX_PARSE_LOGIC_H */
