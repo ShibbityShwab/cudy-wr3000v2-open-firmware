@@ -1,0 +1,26 @@
+# PD15 (role-only; PD14 window 2 reverted) build + verify - lane wifi-fw-admit, HOST-ONLY
+# date: 2026-11-27T20:37:50+07:00
+# base: the PD4 artifact (deployed working firmware), source pin below.
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --build PD15 --recipe-file opensource/docs/incoming/wifi-fw-admit/PD15-ROLEONLY.recipe.json --fw /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin --allow-other-source --deploy-name FIRMWARE.PD15.bin --out /home/shibbityshwab/admitpatch --manifest-out /home/shibbityshwab/admitpatch/manifest-PD15.json
+recipe PD15: 1 segment(s), 928920 B -> FIRMWARE.PD15.bin sha256 eb4692b819259db7...
+   file 0x04415C cpu 0x0008415C  0123  (movs r3, #1)
+built + verified FIRMWARE.PD15.bin -> /home/shibbityshwab/admitpatch/FIRMWARE.PD15.bin sha256 eb4692b819259db7...
+manifest: /home/shibbityshwab/admitpatch/manifest-PD15.json (1 build(s))
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify /home/shibbityshwab/admitpatch/FIRMWARE.PD15.bin --patch PD15 --recipe-file opensource/docs/incoming/wifi-fw-admit/PD15-ROLEONLY.recipe.json --fw /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin --allow-other-source
+VERIFY PASS: /home/shibbityshwab/admitpatch/FIRMWARE.PD15.bin
+  sha256 eb4692b819259db7dd60529c9b4fbabdd6f8d0d8f999a202574a1ada170166de (928920 B)
+  file 0x04415C cpu 0x0008415C 0123 movs r3, #1
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify-manifest /home/shibbityshwab/admitpatch/manifest-PD15.json --recipe-file opensource/docs/incoming/wifi-fw-admit/PD15-ROLEONLY.recipe.json --fw /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin --allow-other-source
+PASS PD15: file matches recipe chain; sha256 eb4692b819259db7...
+verify-manifest: 1 build(s), 0 failure(s)
+
+PD15 sha256: eb4692b819259db7dd60529c9b4fbabdd6f8d0d8f999a202574a1ada170166de len 928920
+PD15 vs PD4 changed bytes: 2 ['0x4415c', '0x4415d']
+PD15 vs PD14 changed bytes: 1 ['0x44168'] (window 2 reverted to f5 e7)
+window 0/1: 0x4415C PD4 4378 -> PD15 0123
+window 2 (must be ORIGINAL): 0x44168 PD15 f5e7 (PD14 was ffe7)
+entry/exception area == vendor: True
+PD15[:] differs from PD13R/PD4 only at the role window: True

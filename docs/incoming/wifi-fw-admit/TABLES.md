@@ -329,3 +329,14 @@ body6=2 record branch bypassed). Pin: **928,920 B sha256
 `47809ab7565ae4240be6cb62a6f9aadd228bc2b25346162e59be82d99a69d264`**
 (changed bytes `0x4415C 43->01`, `0x4415D 78->23`, `0x44168 f5->ff`); fire =
 D1 module + PD14 + `vap_add_body6=2 vap_wait_valid=1` (FIRE-RECIPE H12).
+
+### T8.8 PD15 (role-only split)
+
+PD14's fire: admission rows complete (role 1, MAC `00 02 01 35 69 68`) but the
+beacon absent on two boots (PD13R/PD4 had it) -> window 2 (the chain-A
+fall-through) is the suspect. **PD15** = PD4 + only the role window
+(file `0x4415C` `43 78` -> `01 23`; window 2 left at the original
+`f5 e7` = `b #0x84156`). Pin: **928,920 B sha256
+`eb4692b819259db7dd60529c9b4fbabdd6f8d0d8f999a202574a1ada170166de`** (2 changed
+bytes `0x4415C 43->01`, `0x4415D 78->23`; vs PD14 exactly one byte
+`0x44168 ff->f5`). Fire: FIRE-RECIPE H13 (beacon first, then rows, then auth).

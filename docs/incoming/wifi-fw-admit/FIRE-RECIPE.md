@@ -664,3 +664,86 @@ cycle.
 
 **H12.5 abort rules:** as H9/H11; one fresh boot per rung; do not mix PD14
 with a different module build; never rmmod.
+
+---
+
+## H13 - THE PD15 FIRE (role-only; the beacon-absence discriminator)
+
+**Pins:** firmware `/home/shibbityshwab/admitpatch/FIRMWARE.PD15.bin`
+**928,920 B sha256 `eb4692b819259db7dd60529c9b4fbabdd6f8d0d8f999a202574a1ada170166de`**
+(recipe [PD15-ROLEONLY.recipe.json](PD15-ROLEONLY.recipe.json), manifest
+`manifest-PD15.json`; role window kept, PD14 window 2 reverted); module = the
+D1 `hi5622_wifi.vapwait.ko` `0cbc9e57...` 79 params.
+
+**Fire:** as H12 but `fw_path=hi_wifi/FIRMWARE.PD15.bin`, same knobs
+`vap_add_body6=2 vap_wait_valid=1`, same ladder/slot-zero/guard AP.
+
+**Readout order (the beacon first):**
+1. **host observer scan** `iw dev <OBS> scan freq 2437` must see
+   `cudy-ap-test-he` / BSSID `02:00:68:69:35:01` (the PD14 boots: 0). Hostapd
+   `AP-ENABLED`; beacon-int 100.
+2. the D1 wait line READY (`gate3e9=2`); `admission post-set_mac` /
+   `post-ap` rows `+4..5 = 0x000B`, MAC `00 02 01 35 69 68`.
+3. `smac band0/1` in the `vap_set_mac post:` line (record path's expected
+   chain-A state), then the client auth: subtype `0x0b` + hostapd
+   `IEEE 802.11: authenticated`.
+4. safety: page/mask golden, slot 0, no `vector_capture`.
+
+**Verdict:** beacon + role rows + auth -> **PD15 is the winner**. Beacon
+absent with the role rows present -> the role/0x3E9 path affects the beacon;
+next split = `vap_add_body6=0` + the role firmware, or the body6/0x0065 plan
+ordering. **Rollback:** re-push `FIRMWARE.PD13R.bin` (= PD4).
+
+---
+
+## H14 - THE HOST-ROLE-WRITE FIRE (the clean PD4 path: beacon + admission without a firmware role patch)
+
+**Why:** PD14 = admission complete but beacon absent (2/2); PD15 = role-only
+firmware -> H2D lane closes early (2/2, a regression). PD13R/PD4 = beacon on
+air, admission rows empty (role 0). The role is a **per-link context byte**
+read by the set_mac worker at CA `0x8415C` (`ldrb r3,[r0,#1]`,
+`r0=[mctx+0x4B0]`) - and it is in the host-readable/writable firmware-RAM
+window. Write it after the golden gate and before the AP start: the record
+then gets role 1 **without any firmware change**, keeping the PD4 beacon.
+
+**H14.0 the CORRECT address (critical - the Lead's 0x40816409 is wrong).**
+The per-link pointer `[mctx+0x4B0] = 0x174BF0`; the role byte is
+`u8[0x174BF0+1]` = FW-RAM host phys **`0x406B8000 + 0x174BF1 = 0x4082CBF1`**
+(byte 1 of the u32 at **`0x4082CBF0`**). **Do NOT write `0x40816409`** - that
+is CA `0x15E409` = the second byte of the *published-word slot*
+`bandobj+0x1A00` (where the boot publisher stores the per-link pointer
+`0x174BF0`), i.e. writing it corrupts the bind value, not the role.
+
+**H14.1 pins:** firmware = `FIRMWARE.PD13R.bin` = PD4
+`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1` (**no
+PD14/PD15**); module = the D1 `hi5622_wifi.vapwait.ko`
+`0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3` (79
+params), line with `vap_add_body6=2 vap_wait_valid=1` (needed for the record
+branch; the role now comes from the host byte).
+
+**H14.2 the fire:** H3 ladder + golden page, then the slot zero
+(`bar0write4 0x407D0AEC 0`) **and the role byte**:
+
+```
+bar0read4 0x4082CBF0                 # the per-link word; byte1 is the role
+bar0write4 0x4082CBF0 <v & ~0xFF00 | 0x0100>   # RMW: byte1 = 1 (AP role)
+bar0read4 0x4082CBF0                 # verify byte1 == 1 (0x....01..)
+bar0read4 0x40816408                 # confirm the published pointer is UNCHANGED (0x00174BF0)
+```
+
+then the guard AP + client auth exactly as H11/H12.
+
+**H14.3 PASS:** (1) the beacon - host scan sees `cudy-ap-test-he` / BSSID
+`02:00:68:69:35:01` (restored: PD4 firmware); (2) the D1 wait line READY
+(`gate3e9=2`); (3) `admission post-set_mac`/`post-ap` rows with `+4..5 =
+0x000B` (role 1) and MAC `00 02 01 35 69 68`; (4) the client's auth subtype
+`0x0b` delivered + hostapd `IEEE 802.11: authenticated`; (5) golden
+page/mask, slot 0, no `vector_capture`. If the role byte reads back 1 but the
+record still shows role 0, the set_mac worker read the byte before our write
+(timing) or another path rewrote it - record the readbacks and stop.
+**Rollback:** power-cycle (the write is RAM; nothing else changed).
+
+**H14.4 safety:** a single RMW u32 write to a live firmware-RAM field - the
+same class as the W-PD12C slot write (RAM-only, reversible by power-cycle),
+NOT a flash. One write, verified by read-back, before the AP plan; never
+write `0x40816408`/`0x40816409`.

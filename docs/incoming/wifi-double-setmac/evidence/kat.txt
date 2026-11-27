@@ -1,0 +1,54 @@
+PASS pin: the D1 base tree (5 files) is the pinned source of truth
+PASS pin: the lane patch sha256 e33067ba74c0bb62
+PASS pin: the D1 rollback/baseline artifact 0cbc9e57, 418,488 B, 79 params
+PASS pin: built doublemac module 423896 B sha256 f2d277e93537830f
+PASS pin: built doublemac module (unstripped) sha256 2e157a892e49190b
+PASS pin: the reproducible-build transcript names the final pins
+PASS delta: the three patched files are the pinned patched bytes
+PASS delta: the patch touches exactly the three source files
+PASS delta: additions only (335 added, 0 removed)
+PASS delta: the patch applies cleanly to fresh D1 copies (patch -p1)
+PASS delta: the applied results are byte-identical to the work tree
+PASS delta: every other base-tree source file byte-identical (only the 3 changed)
+PASS delta: no extra source file in the work tree
+PASS inert: the param is declared without initializer (=0) and 0444
+PASS inert: every new runtime path is gated == 1 (2 sites: validation + step)
+PASS inert: an invalid value is refused before any frame (>1, 1 site)
+PASS inert: set_mac_twice=1 without vap_set_mac=1 is refused before any frame
+PASS inert: no new wire builder call (the frame bytes are reused verbatim)
+PASS inert: exactly one added hi5622_frame_post (the second post, label vap_set_mac_2)
+PASS inert: the patch adds no frame-body/wire byte store
+PASS write: the helper is the gated firmware-RAM u32 write (windows_programmed + range)
+PASS write: declared once, called only by the twice step (3 calls: poke, post-fail, restore)
+PASS write: the write is the RMW of u32[mctx+0x3E8], byte 1 = 2, read back
+PASS write: the mode byte is restored to 0 after the record (beacon-mode protection)
+PASS write: the first branch completion is gated on the AP band's chain-A +0xEC/+0xF0 encoding
+PASS write: the pre-post gate3e9 must be 0 (refuses the body6=2 combination)
+PASS write: bounded waits (200 ms) and the record wait are evidence-grade
+PASS write: the record probe reuses the D1 admission table/bitmap read-only probe
+PASS write: the second worker readback line carries gate3e9 and the smac words
+PASS write: no added line writes the forbidden CA 0x400392F0
+PASS write: the gated helper keeps the base NEVER-WRITE gate
+PASS addr: the runtime phys formula is in the source (0x40000000+0x6b8000+mctx)
+PASS addr: the gate word offset is 0x3E8 and the byte shift 8 (u8 = +0x3E9)
+PASS addr: historical mctx 0x00119758 -> word 0x407D1B40, byte 0x407D1B41
+PASS chain-A: the bench MAC 02:00:68:69:35:01 encodes to +0xEC=0x00000200 +0xF0=0x68693501
+PASS chain-A: the source computes both words the same way
+PASS build: the 0-warning / 0-error delta build log is present
+PASS build: 80 params == the D1 79 + set_mac_twice
+PASS build: the parameter set is exactly the D1 set + set_mac_twice
+PASS build: vermagic unchanged
+PASS build: the new evidence strings are in the artifact
+PASS build: the param description is declared in the source
+PASS build: exactly one new global defined symbol (hi5622_fw_ram_write)
+PASS build: symbol present in the unstripped artifact: __param_set_mac_twice
+PASS build: symbol present in the unstripped artifact: __param_str_set_mac_twice
+PASS build: symbol present in the unstripped artifact: hi5622_set_mac_twice
+PASS build: symbol present in the unstripped artifact: hi5622_fw_ram_write
+PASS docs: FIRE-RECIPE pins the artifact f2d277e9 / 423,896 B / 80 params
+PASS docs: FIRE-RECIPE carries the exact load-line delta (PD13R + the three knobs)
+PASS docs: FIRE-RECIPE carries the slot zero and the role write before the AP start
+PASS docs: FIRE-RECIPE PASS names gate3e9=2, the record +4..5=0x000B, chain-A, auth 0x0b
+PASS docs: REPORT documents the runtime mctx formula and the two writes
+PASS docs: TABLES lists the readback addresses (word/byte/chain-A/record)
+KAT doublemac (set_mac_twice): 53/53 PASS

@@ -103,3 +103,61 @@ no recovery cycle.
   (`[mctx+4]==2`, `[mctx+0x52E]==0`) are unchanged.
 * No device contact; the firmware must be deployed like the other PD images
   (push the file, load with `fw_path=hi_wifi/FIRMWARE.PD14.bin`, fresh boot).
+
+## 6. PD15 - the role-only split (the beacon-absence discriminator)
+
+The Lead's second PD14 boot: the admission is **reproducible and complete**
+(`admission post-set_mac: rows_nonzero=1 row=00000000/0200000b/68693501`;
+`post-ap: rows_nonzero=2 first_slot=0 row=0106726c/0200000b/68693501` - role 1
+bit1 + the VAP marker bit3; MAC `00 02 01 35 69 68`) - **but the beacon was
+absent** (host scan 0), two consecutive PD14 boots, while the PD13R(=PD4) boot
+had it. PD14's **window 2** (the post-record fall-through into the chain-A
+encoder) is the prime suspect.
+
+**PD15 = role-only** (`/home/shibbityshwab/admitpatch/FIRMWARE.PD15.bin`):
+window 1 kept (file `0x4415C` `43 78` -> **`01 23`** = `movs r3,#1`), window 2
+**not applied** (the source is PD4, where CA `0x84168` is already the original
+`f5 e7` = `b #0x84156` return). Recipe
+[PD15-ROLEONLY.recipe.json](PD15-ROLEONLY.recipe.json), source = the PD4 pin,
+one 2-byte window, manifest `manifest-PD15.json`.
+
+**Pin:** `FIRMWARE.PD15.bin` **928,920 B sha256
+`eb4692b819259db7dd60529c9b4fbabdd6f8d0d8f999a202574a1ada170166de`**; changed
+bytes vs PD4: **2** (`0x4415C 43->01`, `0x4415D 78->23`); vs PD14: exactly one
+byte (`0x44168 ff->f5`, the window-2 revert); entry/exception area == vendor;
+builder `--verify` + `--verify-manifest` PASS
+([evidence/pd15-build-verify.txt](evidence/pd15-build-verify.txt)).
+
+**Fire (FIRE-RECIPE H13):** the D1 module (`0cbc9e57...`, 79 params) + the
+F1-closed R1 line with `fw_path=hi_wifi/FIRMWARE.PD15.bin vap_add_body6=2
+vap_wait_valid=1` + slot zero + guard AP. **FIRST check the beacon** (host scan
+sees `cudy-ap-test-he`, BSSID `02:00:68:69:35:01`); then the rows (`+4..5 =
+0x000B`, MAC `00 02 01 35 69 68`, post-set_mac + post-ap); then the client
+auth (subtype `0x0b`, hostapd `authenticated`). If the beacon returns with the
+role retained, **PD15 is the winner**; if it stays absent, the role/0x3E9 path
+itself affects the beacon and the next split is the body6/0x0065 ordering
+(e.g. `vap_add_body6=0` + the role firmware, or a plan-order change).
+
+## 7. Post-PD15 analysis and the host-role-write path (H14)
+
+* **PD15** (role firmware only, chain-A return kept) = 2/2 boots with the H2D
+  lane closed by a previous-post timeout at the mgmt-filter/vap_add posts (the
+  AP plan never runs). **PD14** (role + chain-A fall-through) = admission
+  complete 2/2 but **no beacon** 2/2. **PD13R/PD4** = beacon, empty rows.
+  Best firmware = **PD14** (admission), best beacon = **PD4**.
+* **The chain-A fall-through suppresses the beacon** (PD14 window 2). The
+  PD15 failure is *earlier* than the record path (the posts before the
+  set_mac), so it is not the same mechanism - likely the lane-timeout
+  flakiness plus the missing chain-A leaving the SMAC state stale, but it is
+  not yet discriminated; do not spend another boot on it.
+* **The clean path = the host write of the role byte (H14):** the role is
+  `u8[per-link+1]` = **FW-RAM host phys `0x4082CBF1`** (u32 `0x4082CBF0`,
+  byte 1), readable/writable through the same window the driver and the
+  bar0 tools already use. Write it (RMW) after the golden gate and before the
+  AP start, on the **PD4 firmware** with the D1 module: the record's role
+  becomes 1, the beacon stays on air, and no firmware role patch is needed.
+  **The Lead's address `0x40816409` is wrong** - that is byte 1 of the
+  published-word slot (the per-link pointer); writing it corrupts the bind
+  pointer. The correct target is `0x4082CBF1`.
+* If H14 works, PD14/PD15 are superseded: the deliverable line becomes PD4 +
+  the D1 module + two RAM writes (slot zero + role byte).

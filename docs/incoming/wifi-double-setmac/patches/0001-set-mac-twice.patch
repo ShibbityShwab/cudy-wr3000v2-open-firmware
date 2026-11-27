@@ -1,0 +1,376 @@
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -2045,6 +2045,278 @@
+ 		 hi5622_vap_set_mac_post_verdict(p.have_object, matched));
+ }
+ 
++/* =====================================================================
++ * lane wifi-double-setmac (2026-11-30), DEFAULT-INERT (0 = byte-identical
++ * to the D1 module on the wire and in every device access).
++ *
++ * THE HOST-MESSAGE ROUTE: both set_mac branches from ONE key-0x0000 message
++ * series, with no firmware patch.  The beacon-chain lane's census proved
++ * that u8[mctx+0x3E9] is the create-mode byte (one writer: the key-0x0064
++ * create continuation CA 0x44C6C, source = create-body byte 6; 23 byte
++ * readers) and that the set_mac worker CA 0x840B4 branches on it at
++ * 0x840E4: !=2 = the SMAC chain-A encoder (CA 0xBD038/0xBC830; the beacon-
++ * boot configuration, body6=0), ==2 = the admission-record branch (CA
++ * 0xF4744 -> 12-byte unicast record at CA 0x01067260).  The D1 lane proved
++ * that body6=2 (the create continuation's route to ==2) flips the mode for
++ * every reader and that the PD4 beacon dies with it.  So:
++ *   set_mac_twice=0 (default) = the existing D1 behavior, one frame, no
++ *                    new write, no new dmesg line;
++ *   set_mac_twice=1 = after the first (chain-A) set_mac frame was consumed
++ *                    and its chain-A encoding observed, HOST-WRITE
++ *                    u8[mctx+0x3E9] = 2 (RMW of u32[mctx+0x3E8] through the
++ *                    firmware-RAM window: host phys 0x40000000 + 0x6b8000
++ *                    + mctx, the runtime mctx read from the driver's own
++ *                    module-table derivation), post the SAME frame AGAIN
++ *                    (the admission-record branch), bounded-wait for the
++ *                    record, then restore the byte to 0 so every later plan
++ *                    step (the 0x0073 vap_state_syn=1 worker CA 0x5FC80
++ *                    tests u8[mctx+0x3E9] at 0x5FD0C) sees the body6=0
++ *                    mode the beaconing boots had.  The whole route is a
++ *                    RAM-only bench action (power-cycle undoes it); the
++ *                    firmware stays PD4/PD13R.
++ *   >1 = refused before any frame (fail closed); set_mac_twice=1 requires
++ *        vap_set_mac=1 and a pre-post gate3e9 == 0 (never combine it with
++ *        vap_add_body6=2: the first frame would already take the record
++ *        branch - refuse instead of double-recording).
++ *
++ * The restore is the delta over the raw "two posts + poke" sketch of
++ * ../wifi-beacon-chain/REPORT.md sec 5.2(d): several firmware readers test
++ * 0x3E9 later in the SAME boot (the plan posts 0x0073 after set_mac), and
++ * the beacon-chain census names exactly that extra-block run as the
++ * plausible body6=2 beacon suppressor.  Leaving 2 behind would recreate
++ * that confound; restoring 0 keeps the later boot identical to the proven
++ * body6=0 control.  Every step is logged; a timeout is evidence-grade (the
++ * plan continues) except a refused write/precondition, which aborts the AP
++ * start before any AP frame.
++ * ===================================================================== */
++#define HI5622_SET_MAC_TWICE_MS		200u	/* per bounded wait, 5/10 ms steps */
++#define HI5622_FW_RAM_HOST_PHYS_BASE	0x40000000u	/* BAR0 host physical base */
++/* The runtime firmware-RAM host phys of a CPU offset (the recipe's formula):
++ * 0x40000000 (BAR0) + 0x6b8000 (region-5 inbound window) + mctx. */
++#define HI5622_FW_RAM_HOST_PHYS(cpu) \
++	(HI5622_FW_RAM_HOST_PHYS_BASE + HI5622_FW_RAM_BAR_BASE + (cpu))
++#define HI5622_SET_MAC_TWICE_SMAC_F0_OFF	0x04u	/* chain-A idx0: +0xEC/+0xF0 pair */
++#define HI5622_SET_MAC_TWICE_MODE		2u	/* the admission-record branch */
++
++static unsigned int hi5622_set_mac_twice;
++module_param_named(set_mac_twice, hi5622_set_mac_twice, uint, 0444);
++MODULE_PARM_DESC(set_mac_twice,
++		 "AP start: host-message BOTH-branch route for the key-0x0000 set_mac (0=off default = the D1 module's single frame and no device write; 1=first frame (chain-A), host-write u8[mctx+0x3E9]=2 through the firmware-RAM window, second frame (admission record), bounded record wait, then restore the mode byte to 0; >1 refused)");
++
++/* The SMAC chain-A encoding of a posted MAC (wifi-beacon-chain TABLES T3 and
++ * the CA 0xBD038 store decode): +0xEC = rev16(u16 mac[0..1]),
++ * +0xF0 = rev16(u16 mac[2..3]) << 16 | mac[4] << 8 | mac[5].  Pure. */
++static void hi5622_scan_set_mac_twice_chain_a(const u8 *mac, u32 *ec, u32 *f0)
++{
++	if (!mac || !ec || !f0)
++		return;
++	*ec = ((u32)mac[0] << 8) | (u32)mac[1];
++	*f0 = ((((u32)mac[2] << 8) | (u32)mac[3]) << 16) |
++	      (((u32)mac[4] << 8) | (u32)mac[5]);
++}
++
++/* Read-only snapshot of the create-mode word/byte and the AP band's chain-A
++ * idx0 words, for the twice step's bounded waits and evidence lines.  CA
++ * 0xBD038 writes the chain of the band its helper selects: band0 CA
++ * 0x400420EC/0x400420F0, band1 CA 0x400620EC/0x400620F0. */
++static void hi5622_scan_set_mac_twice_obs(struct hi5622_pci *ctx, u32 mctx,
++					  unsigned int band, u32 *gate_word,
++					  u32 *chain_ec, u32 *chain_f0)
++{
++	u32 base = (band == 1u) ? HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 :
++				  HI5622_VAP_SET_MAC_SMAC_CHAIN_B0;
++
++	if (gate_word)
++		*gate_word = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++	if (chain_ec)
++		*chain_ec = hi5622_reg_read_ca(ctx, base);
++	if (chain_f0)
++		*chain_f0 = hi5622_reg_read_ca(ctx,
++				base + HI5622_SET_MAC_TWICE_SMAC_F0_OFF);
++}
++
++/* The set_mac_twice=1 extension of the key-0x0000 step.  Runs after the
++ * existing post + readback of the first frame; returns 0 when the second
++ * frame was posted and the mode byte was restored, a negative errno when a
++ * precondition/refusal means the AP start must abort before any AP frame. */
++static int hi5622_scan_post_vap_set_mac_twice(struct hi5622_pci *ctx,
++					      struct device *dev,
++					      const u8 *mac,
++					      unsigned int band,
++					      const u8 *wire, size_t len,
++					      unsigned int *posted)
++{
++	struct hi5622_vap_set_mac_probe pr;
++	struct hi5622_admission_probe ap;
++	u32 mctx, word, readback, ec_exp, f0_exp, ec = 0, f0 = 0;
++	u32 out0 = 0, waited;
++	unsigned int gate;
++	bool chain_a_ok = false, record = false;
++	int rc;
++
++	if (!ctx || !dev || !mac || !wire || !posted)
++		return -EINVAL;
++	/* 1. The runtime mctx: the driver's own derivation (module-table slot0 +
++	 * table base low16).  The host phys formula is the recipe's adapt point:
++	 * 0x40000000 + 0x6b8000 + mctx.  A zero VAP object is the same fault
++	 * the first frame's precheck refuses anew (never post the second frame
++	 * against it). */
++	memset(&pr, 0, sizeof(pr));
++	hi5622_scan_vap_set_mac_probe(ctx, &pr);
++	mctx = pr.mctx;
++	if (!mctx || !pr.vap_object) {
++		dev_warn(dev,
++			 "cfg80211: set_mac_twice REFUSED - the firmware mctx/VAP object is not resolvable (mctx=0x%08x vap=0x%08x); the second key-0x0000 frame is not safe\n",
++			 mctx, pr.vap_object);
++		return -EFAULT;
++	}
++	word = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++	gate = (unsigned int)
++		((word >> HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu);
++	if (gate != 0u) {
++		dev_warn(dev,
++			 "cfg80211: set_mac_twice REFUSED - u8[mctx+0x3e9]=%u BEFORE the first frame's branch (expected 0 = the chain-A/beacon configuration); do not combine set_mac_twice=1 with vap_add_body6=2 - the first frame already took the record branch and a second record would be built - no second frame\n",
++			 gate);
++		return -EIO;
++	}
++	/* 2. The first call must have finished the chain-A branch before the
++	 * mode byte flips, or the first call could take the record branch
++	 * instead.  Bounded read-only wait for the CA 0xBD038 encoding of our
++	 * MAC; on timeout the plan continues (the identity copy is common to
++	 * both branches and the record is this route's own goal) but the
++	 * evidence line says so. */
++	hi5622_scan_set_mac_twice_chain_a(mac, &ec_exp, &f0_exp);
++	for (waited = 0;; waited += 5) {
++		hi5622_scan_set_mac_twice_obs(ctx, mctx, band, NULL, &ec, &f0);
++		chain_a_ok = (ec == ec_exp && f0 == f0_exp);
++		if (chain_a_ok || waited >= HI5622_SET_MAC_TWICE_MS)
++			break;
++		msleep(5);
++	}
++	dev_info(dev,
++		 "cfg80211: set_mac_twice: first set_mac chain-A %s after %u ms (band%u +0xEC=0x%08x +0xF0=0x%08x, expected 0x%08x/0x%08x) - mctx=0x%08x mode word=0x%08x gate3e9=%u\n",
++		 chain_a_ok ? "OBSERVED" : "NOT OBSERVED", waited, band, ec, f0,
++		 ec_exp, f0_exp, mctx, word,
++		 (unsigned)((word >> HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu));
++	/* 3. The host write: RMW the u32 gate word and set byte 1 = 2.  This is
++	 * the only write of the route; it is RAM-only and read back. */
++	word = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++	word = (word & ~(0xffu << HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT)) |
++	       ((u32)HI5622_SET_MAC_TWICE_MODE <<
++		HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT);
++	rc = hi5622_fw_ram_write(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF, word);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: set_mac_twice REFUSED - the firmware-RAM write of u32[mctx+0x3e8] failed (%d); no second frame\n",
++			 rc);
++		return rc;
++	}
++	readback = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++	gate = (unsigned int)
++		((readback >> HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu);
++	if (gate != HI5622_SET_MAC_TWICE_MODE) {
++		dev_warn(dev,
++			 "cfg80211: set_mac_twice REFUSED - the write readback is gate3e9=%u (wrote 0x%08x, read 0x%08x) through CA 0x%08x -> host phys 0x%08x; no second frame\n",
++			 gate, word, readback,
++			 mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++			 HI5622_FW_RAM_HOST_PHYS(mctx +
++				HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF));
++		return -EIO;
++	}
++	dev_info(dev,
++		 "cfg80211: set_mac_twice: mode byte write u8[mctx+0x3e9]=2 (u32 word 0x%08x -> readback 0x%08x gate3e9=%u; the byte u8[mctx+0x3e9] is host phys 0x%08x = 0x40000000+0x6b8000+mctx+0x3e9; CA 0x%08x) - posting the key-0x0000 set_mac AGAIN: the worker must take the admission-record branch\n",
++		 word, readback, gate,
++		 HI5622_FW_RAM_HOST_PHYS(mctx +
++			HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF + 1u),
++		 mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++	/* 4. The second post: the SAME 36-byte frame (same MAC, same field B),
++	 * through the same single wire path.  The frame post waits for the
++	 * announce consumption, the admission wait below covers the worker. */
++	rc = hi5622_frame_post(ctx, wire, len, "vap_set_mac_2", &out0);
++	hi5622_vap_set_mac_last_rc = rc;
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_set_mac_2 frame (g0 id1 key 0x0000, second post) not posted (%d) - sequence aborted; best-effort restore of the mode byte follows\n",
++			 rc);
++		/* Best effort: do not leave the firmware in the body6=2 mode for
++		 * the rest of this boot.  The AP start aborts here, so no later
++		 * plan step runs; the restore is hygiene, the power-cycle is the
++		 * real reset. */
++		word = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++		word &= ~(0xffu << HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT);
++		(void)hi5622_fw_ram_write(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++				word);
++		return rc;
++	}
++	hi5622_vap_set_mac_posts++;
++	/* NOTE: deliberately no (*posted)++ - the plan-step counter keeps the
++	 * dmesg "frame N/plan_n" labels aligned (the second post is its own
++	 * line and the sysfs vap_set_mac "posted=" counter counts it). */
++	dev_info(dev,
++		 "cfg80211: set_mac_twice: posted g0 id1 key 0x0000 a SECOND time (%zu B, field B=%u) with gate3e9=2 - the 0x840E4 branch is now the admission-record path; out[0]=0x%08x\n",
++		 len, (unsigned)wire[3], out0);
++	/* 5. Bounded wait for the record branch's apply (the allocator bitmap is
++	 * the cheap marker; the full 128-slot table scan runs once for the
++	 * evidence line). */
++	for (waited = 0;; waited += 10) {
++		u32 bitmap = hi5622_fw_ram_read(ctx, HI5622_ADMISSION_BITMAP_CA);
++
++		if (bitmap || waited >= HI5622_SET_MAC_TWICE_MS)
++			break;
++		msleep(10);
++	}
++	memset(&ap, 0, sizeof(ap));
++	hi5622_scan_admission_probe(ctx, &ap);
++	record = ap.rows_nonzero != 0;
++	hi5622_scan_admission_log(dev, "set_mac_twice-post2", &ap);
++	if (!record)
++		dev_warn(dev,
++			 "cfg80211: set_mac_twice: the second frame was posted but the admission table is still EMPTY after %u ms - the record branch did not apply (record it; do NOT re-post in this boot)\n",
++			 HI5622_SET_MAC_TWICE_MS);
++	/* 6. The second worker's readback: the identity and the create-mode byte
++	 * it read (still 2 at this point), plus the chain-A words the first
++	 * call wrote. */
++	memset(&pr, 0, sizeof(pr));
++	hi5622_scan_vap_set_mac_probe(ctx, &pr);
++	dev_info(dev,
++		 "cfg80211: set_mac_twice post2: vap=0x%08x fw_mac=%pM ctx494=0x%08x gate3e9=%u smac band%u idx0=0x%08x/0x%08x band1=0x%08x/0x%08x (the second worker ran with gate3e9=2; admission-record branch)\n",
++		 pr.vap_object, pr.fw_mac, pr.copy494, (unsigned)pr.gate3e9,
++		 band, pr.smac_b0_ec, pr.smac_b0_f4, pr.smac_b1_ec,
++		 pr.smac_b1_f4);
++	/* 7. Restore the create-mode byte to 0 BEFORE the later plan steps: the
++	 * 0x0073 vap_state_syn=1 worker CA 0x5FC80 re-tests u8[mctx+0x3E9] at
++	 * 0x5FD0C and must see the body6=0 mode (the beaconing configuration).
++	 * With the record PRESENT the second worker already read the byte (the
++	 * record's apply is the proof), so the restore cannot undo it.  With the
++	 * record ABSENT the worker may not have branched yet; the restore then
++	 * lets it take the chain-A branch again - a duplicate encode of the same
++	 * MAC (harmless) and no record, i.e. a clean negative datum. */
++	word = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++	word &= ~(0xffu << HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT);
++	rc = hi5622_fw_ram_write(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF, word);
++	readback = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++	gate = (unsigned int)
++		((readback >> HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu);
++	dev_info(dev,
++		 "cfg80211: set_mac_twice: create-mode byte restored to gate3e9=%u (write rc=%d, readback 0x%08x) - every later plan step (the 0x0073 vap_state_syn=1 worker CA 0x5FC80) sees the body6=0 mode; record=%s\n",
++		 gate, rc, readback, record ? "PRESENT" : "ABSENT");
++	if (rc || gate != 0u)
++		dev_warn(dev,
++			 "cfg80211: set_mac_twice: the mode-byte restore did not land (rc=%d gate3e9=%u); the record is already applied, but the later plan steps may run the body6=2 per-link block (record it before judging the beacon)\n",
++			 rc, gate);
++	return 0;
++}
++
+ /* The key-0x0000 set_mac_addr step (lane wifi-vapmac-fire): build and post the
+  * vendored 36-byte g0-id1 frame with the AP netdev MAC right after the
+  * key-0x0064 VAP create, then read the firmware identity back (evidence only).
+@@ -2075,6 +2347,19 @@
+ 		hi5622_vap_set_mac_refusals++;
+ 		return rc;
+ 	}
++	/* lane wifi-double-setmac: fail closed before any frame - an invalid
++	 * value, or a second-post request without the first post's step. */
++	if (hi5622_set_mac_twice > 1u) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - set_mac_twice=%u is not a valid parameter (0|1); no AP frame sent\n",
++			 hi5622_set_mac_twice);
++		return -EINVAL;
++	}
++	if (hi5622_set_mac_twice == 1u && !vmp.post) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - set_mac_twice=1 requires vap_set_mac=1 (there is no key-0x0000 frame to post twice); no AP frame sent\n");
++		return -EINVAL;
++	}
+ 	if (!vmp.post)
+ 		return 0;
+ 	if (hi5622_vap_wait_valid > 1u) {
+@@ -2143,6 +2428,21 @@
+ 		 mac, len, (unsigned)vmp.module);
+ 	hi5622_scan_vap_set_mac_post_read(ctx, dev, mac, band,
+ 					  HI5622_VAP_SET_MAC_READBACK_MS);
++	/* lane wifi-double-setmac (2026-11-30): the host-message BOTH-branch
++	 * route - the second post with the create-mode byte poked between the
++	 * two, then the byte restored so the later plan steps see the body6=0
++	 * mode.  Default 0 = no code path, no write, no new dmesg line. */
++	if (hi5622_set_mac_twice == 1u) {
++		rc = hi5622_scan_post_vap_set_mac_twice(ctx, dev, mac, band,
++							wire, len, posted);
++		if (rc) {
++			dev_warn(dev,
++				 "cfg80211: start_ap beacon_static: set_mac_twice step refused (%d) - sequence aborted, no AP frame sent\n",
++				 rc);
++			hi5622_vap_set_mac_refusals++;
++			return rc;
++		}
++	}
+ 	return 0;
+ }
+ 
+--- a/transport.c
++++ b/transport.c
+@@ -172,6 +172,36 @@
+ 	return readl(ctx->bar0 + off);
+ }
+ 
++/* lane wifi-double-setmac (2026-11-30): the gated firmware-RAM write helper.
++ *
++ * This is a RESEARCH-BENCH action, not a wire path: the lane's route to the
++ * admission record writes one create-mode byte (u8[mctx+0x3E9]) between the
++ * two key-0x0000 set_mac posts, because that field has exactly one writer in
++ * the firmware (the key-0x0064 create continuation CA 0x44C6C, from the
++ * create-body byte 6).  The write is a plain 32-bit BAR0 write through the
++ * region-5 inbound window (the same window the upload/seed/read paths use),
++ * read back by the caller; it is NOT a flash write and is undone by a
++ * power-cycle.
++ *
++ * Fail-closed: no write without the programmed iATU windows, and the CPU
++ * offset must translate inside the firmware-RAM window (hi5622_fw_ram_bar0
++ * is range-checked); the shared hi5622_write32 helper keeps the CA
++ * 0x400392F0 NEVER-WRITE gate.  No other caller exists in this tree.
++ */
++int hi5622_fw_ram_write(struct hi5622_pci *ctx, u32 cpu, u32 val)
++{
++	u32 off;
++
++	if (!ctx || !ctx->bar0 || !ctx->windows_programmed)
++		return -ENODEV;
++	off = hi5622_fw_ram_bar0(cpu);
++	if (!off)
++		return -ERANGE;
++	hi5622_write32(ctx, off, val);
++	wmb();
++	return 0;
++}
++
+ /* Stability hardening (wifi-stability lane): a stale module reload.  When the
+  * handshake page already reads +8==2 at probe the firmware is running with the
+  * PREVIOUS load's host rings; re-running upload/seed/release would overwrite
+--- a/hi5622_driver.h
++++ b/hi5622_driver.h
+@@ -217,6 +217,11 @@
+ u32  hi5622_transport_page(struct hi5622_pci *ctx, u32 off);
+ u32  hi5622_reg_read_ca(struct hi5622_pci *ctx, u32 ca);
+ u32  hi5622_fw_ram_read(struct hi5622_pci *ctx, u32 cpu);
++/* lane wifi-double-setmac (2026-11-30): the one gated firmware-RAM u32 write
++ * helper (the NEVER-WRITE gate of transport.c's hi5622_write32 applies).  The
++ * only caller is the host-mode-byte route of the set_mac step; range-checked
++ * to the region-5 firmware-RAM window, returns -ENODEV/-ERANGE on refusal. */
++int  hi5622_fw_ram_write(struct hi5622_pci *ctx, u32 cpu, u32 val);
+ void hi5622_hcc_note_release(struct hi5622_pci *ctx);	/* hcc.c: arm the core boot latch */
+ bool hi5622_boot_complete(struct hi5622_pci *ctx);
+ bool hi5622_golden_boot(struct hi5622_pci *ctx);

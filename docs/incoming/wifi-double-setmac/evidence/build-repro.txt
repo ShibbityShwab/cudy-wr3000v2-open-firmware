@@ -1,0 +1,8 @@
+env: KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+baseline: 0cbc9e57 (418488 B) reproduced from the copied D1 tree
+build: 0 warnings, 0 errors
+artifact: /home/shibbityshwab/doublemac/artifacts/hi5622_wifi.doublemac.ko
+  size    : 423896
+  sha256  : f2d277e93537830fbe8e2e4e502f9e73b1b12ad6f3bc9c3d9fa7b071e120326b
+  params  : 80
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 

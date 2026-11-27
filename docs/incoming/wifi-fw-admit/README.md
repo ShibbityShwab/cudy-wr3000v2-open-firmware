@@ -75,6 +75,15 @@ bytes). The next fire (H12) = the D1 module + PD14 + the same knobs; PASS =
 role bits nonzero + chain-A words + auth subtype `0x0b` + hostapd
 `authenticated`.
 
+**PD14 fire result:** the admission is reproducible and complete (rows
+`+4..5 = 0x000B`, role 1, MAC `00 02 01 35 69 68`) **but the beacon was
+absent** on two boots (PD13R/PD4 had it) -> PD14 window 2 (the chain-A
+fall-through) is the suspect. **PD15** = the role-only split (window 2
+reverted to the original `b #0x84156`):
+`FIRMWARE.PD15.bin` **928,920 B sha256
+`eb4692b819259db7dd60529c9b4fbabdd6f8d0d8f999a202574a1ada170166de`** (2 changed
+bytes vs PD4). Fire H13: check the beacon first, then the rows, then the auth.
+
 ## Decode result (what the patch changes)
 
 The create-worker gate block (all VAP-create types that reach it - the AP-only

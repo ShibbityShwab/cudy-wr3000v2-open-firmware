@@ -1,0 +1,121 @@
+field = u8[mctx+0x3E9] (CA = file + 0x40000); sites found by the resync sweep in wifi-beacon-chain/tools/kat_pd16_both.py --readers
+
+-- writers (strb.w #0x3e9) --
+00044C6C  strb.w    r3, [r4, #0x3e9]
+
+-- readers (ldrb.w #0x3e9) --
+   00044812  ldrb.w    r3, [r2, #0x5e]
+   00044816  cmp       r3, #0
+   00044818  beq       #0x44720
+0004481A >> ldrb.w    r3, [r4, #0x3e9]
+
+   00044C72  add.w     r0, r4, #0x510
+   00044C76  mov       r1, r3
+   00044C78  bl        #0xc1e0c
+00044C7C >> ldrb.w    r3, [r4, #0x3e9]
+
+   00044DC0  movw      r1, #0x255
+   00044DC4  orr.w     r0, ip, r0
+   00044DC8  bl        #0x41df4
+00044DCC >> ldrb.w    r3, [r4, #0x3e9]
+
+   00045230  ldrh.w    r1, [r4, #0x742]
+   00045234  ldr.w     r0, [r4, #0x4ac]
+   00045238  bl        #0xf59b4
+0004523C >> ldrb.w    r3, [r4, #0x3e9]
+
+   00045D42  b         #0x45d26
+   00045D44  ldrb.w    r3, [r3, #0x5e]
+   00045D48  cbz       r3, #0x45d80
+00045D4A >> ldrb.w    r3, [r4, #0x3e9]
+
+   00045FDE  bne       #0x460ba
+   00045FE0  mov       r0, r7
+   00045FE2  bl        #0x102820
+00045FE6 >> ldrb.w    r3, [r4, #0x3e9]
+
+   0005FD02  ldr.w     r3, [r8, #0x4b8]
+   0005FD06  ldrb.w    r3, [r3, #0x5e]
+   0005FD0A  cbz       r3, #0x5fd50
+0005FD0C >> ldrb.w    r3, [r8, #0x3e9]
+
+   00060576  ldr       r3, [sp, #8]
+   00060578  ldrb.w    r3, [r3, #0x5e]
+   0006057C  cbz       r3, #0x6058a
+0006057E >> ldrb.w    r3, [r6, #0x3e9]
+
+   00063D0E  ldr       r2, [sp, #8]
+   00063D10  ldrb.w    r1, [r5, #0xfd]
+   00063D14  ldrb.w    r3, [r5, #0xfc]
+00063D18 >> ldrb.w    r2, [r2, #0x3e9]
+
+   0006474C  ldr.w     r0, [r5, #0x4b8]
+   00064750  ldrb.w    r3, [r0, #0x5e]
+   00064754  cbz       r3, #0x64770
+00064756 >> ldrb.w    r3, [r5, #0x3e9]
+
+   000648DA  ldr.w     r3, [r0, #0x4b8]
+   000648DE  ldrb.w    r3, [r3, #0x5e]
+   000648E2  cbz       r3, #0x648fe
+000648E4 >> ldrb.w    r3, [r0, #0x3e9]
+
+   000840D8  strb      r2, [r3, #4]
+   000840DA  ldrb      r2, [r4, #5]
+   000840DC  strb      r2, [r3, #5]
+000840DE >> ldrb.w    r3, [r5, #0x3e9]
+
+   000915AC  ldr.w     r3, [r5, #0x4b8]
+   000915B0  ldrb.w    r3, [r3, #0x5e]
+   000915B4  cbz       r3, #0x915d2
+000915B6 >> ldrb.w    r3, [r5, #0x3e9]
+
+   0009619C  ldrb      r3, [r0, #4]
+   0009619E  cmp       r3, #1
+   000961A0  bne       #0x961aa
+000961A2 >> ldrb.w    r3, [r0, #0x3e9]
+
+   00096458  lsls      r3, r3, #0x18
+   0009645A  and       r3, r3, #0xf000000
+   0009645E  b         #0x96440
+00096460 >> ldrb.w    r3, [r4, #0x3e9]
+
+   00097820  ldr       r3, [sp, #0xc]
+   00097822  ldrb.w    r3, [r3, #0x5e]
+   00097826  cbz       r3, #0x97830
+00097828 >> ldrb.w    r3, [r4, #0x3e9]
+
+   000979EE  movs      r0, #0x7a
+   000979F0  ldrb.w    r3, [r0, #0x5e]
+   000979F4  cbz       r3, #0x97a36
+000979F6 >> ldrb.w    r3, [r7, #0x3e9]
+
+   00098742  ldrb.w    r3, [r3, #0x5e]
+   00098746  cmp       r3, #0
+   00098748  beq.w     #0x9893c
+0009874C >> ldrb.w    r3, [r7, #0x3e9]
+
+   000A426C  lsrs      r6, r2, #0x14
+   000A426E  asrs      r1, r2, #0x20
+   000A4270  push.w    {r0, r1, r2, r4, r5, r6, r7, r8, sb, lr}
+000A4274 >> ldrb.w    r3, [r0, #0x3e9]
+
+   000A5B6A  mov       sb, r0
+   000A5B6C  cmp       r0, #0
+   000A5B6E  beq.w     #0xa59d8
+000A5B72 >> ldrb.w    r3, [r5, #0x3e9]
+
+   000A5DEC  it        ne
+   000A5DEE  movs      r1, #1
+   000A5DF0  strb.w    r1, [sp, #6]
+000A5DF4 >> ldrb.w    r1, [r4, #0x3e9]
+
+   000B71B2  bl        #0xf4a84
+   000B71B6  ldr       r3, [sp, #4]
+   000B71B8  str       r3, [r4, #0xc]
+000B71BA >> ldrb.w    r3, [r5, #0x3e9]
+
+   000C9E9C  and       r3, r3, #0xf000000
+   000C9EA0  mov.w     r1, #0x530
+   000C9EA4  b         #0xc9e3c
+000C9EA6 >> ldrb.w    r3, [r8, #0x3e9]
+

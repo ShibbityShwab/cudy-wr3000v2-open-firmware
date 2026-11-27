@@ -1,0 +1,22 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD15",
+  "about": "ROLE-ONLY split of PD14 (the beacon-absence discriminator). PD14's window 2 (the post-record fall-through into the chain-A encoder, file 0x44168 `f5 e7` -> `ff e7`) is the prime beacon-absence suspect: two consecutive PD14 boots wrote the admission record (role 1, MAC correct) but emitted no beacon, while the PD13R(=PD4) boot had one. PD15 keeps ONLY the proven-good role window: file 0x4415C = CA 0x8415C `ldrb r3,[r0,#1]` -> `movs r3,#1` (the admission record's role byte = 1/AP; the D1 fire's rows prove this lands: row +4..5 = 0x000B = role bit1 + VAP marker bit3). The chain-A return at CA 0x84168 stays the ORIGINAL `b #0x84156`, so the set_mac call behaves exactly like PD4 everywhere except the record's role byte. Source = the PD4 base pin; one 2-byte window.",
+  "expected": "Fire PD15 with the D1 module (vap_add_body6=2 vap_wait_valid=1). FIRST check the beacon: the host observer scan must see cudy-ap-test-he (BSSID 02:00:68:69:35:01) - if it does, window 2 was the beacon-absence cause and PD15 is the winner. THEN the admission rows: row0 +4..5 = 0x000B (role 1 + marker), MAC 00 02 01 35 69 68 at +6..11, reproducible at post-set_mac and post-ap. THEN the client's auth: subtype 0x0b delivered and hostapd `IEEE 802.11: authenticated`. If the beacon stays absent with the role retained, the role value itself (or the body6/0x3E9 path) affects the beacon and the next split is the body6/0x0065 ordering.",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 278876,
+      "len": 2,
+      "source_sha16": "6f67d899399ed4fc",
+      "patched_hex": "0123",
+      "isa": "thumb",
+      "expect": "movs r3, #1",
+      "about": "CA 0x8415C (file 0x4415C = 0x8415C - 0x40000): the admission-record role byte. Source `43 78` = `ldrb r3, [r0, #1]` with r0 = [mctx+0x4B0] (the per-link context role byte, live 0); patched `01 23` = `movs r3, #1` -> role = 1 (AP). PD14's second window (file 0x44168) is NOT applied: the source is the PD4 image, where CA 0x84168 is already the original `b #0x84156` return."
+    }
+  ]
+}

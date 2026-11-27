@@ -1,0 +1,40 @@
+# wifi-beacon-chain PD16 build/verify transcript (host-only; generated 2569-11-27T14:00:34Z)
+
+## provenance: pinned vendor -> PD4 (recipe PD4 from ../wifi-irq-unmask)
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --build PD4 --fw /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin --deploy-name FIRMWARE.PD4.bin --out /home/shibbityshwab/beaconchain/artifacts/provenance
+recipe PD4: 2 segment(s), 928920 B -> FIRMWARE.PD4.bin sha256 cfe24bfb194899f3...
+   file 0x00916A cpu 0x0004916A  bff069b8  (b.w #0x108240)
+   file 0x0C8240 cpu 0x00108240  0b4f81b03b68002bfcd00a4a1368002bf8d07b69084ca34202d038f71bf8f1e7064c7c6138f716f87b61ebe700bf00bf9cc1100010900340688d110000200000  (ldr r7, [pc, #0x2c] ; sub sp, #4 ; ldr r3, [r7] ; cmp r3, #0 ; beq #0x108244 ; ldr r2, [pc, #0x28] ; ldr r3, [r2] ; cmp r3, #0 ; beq #0x108244 ; ldr r3, [r7, #0x14] ; ldr r4, [pc, #0x20] ; cmp r3, r4 ; beq #0x108260 ; bl #0x40294 ; b #0x108244 ; ldr r4, [pc, #0x18] ; str r4, [r7, #0x14] ; bl #0x40294 ; str r3, [r7, #0x14] ; b #0x108244 ; nop ; nop ; stm r1!, {r2, r3, r4, r7} ; movs r0, r2 ; str r0, [sp, #0x40] ; ands r3, r0 ; ldrh r0, [r5, #0x2a] ; movs r1, r2 ; movs r0, #0 ; movs r0, r0)
+built + verified FIRMWARE.PD4.bin -> /home/shibbityshwab/beaconchain/artifacts/provenance/FIRMWARE.PD4.bin sha256 cfe24bfb194899f3...
+manifest: /home/shibbityshwab/beaconchain/artifacts/provenance/manifest.json (1 build(s))
+
+$ sha256sum /home/shibbityshwab/beaconchain/artifacts/provenance/FIRMWARE.PD4.bin /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  /home/shibbityshwab/beaconchain/artifacts/provenance/FIRMWARE.PD4.bin
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+
+## PD16 build (base = the PD4 artifact pin)
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --build PD16 --recipe-file opensource/docs/incoming/wifi-beacon-chain/PD16-BOTH.recipe.json --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source --deploy-name FIRMWARE.PD16.bin --out /home/shibbityshwab/beaconchain/artifacts --manifest-out /home/shibbityshwab/beaconchain/artifacts/manifest-PD16.json
+recipe PD16: 3 segment(s), 928920 B -> FIRMWARE.PD16.bin sha256 41c754845375cf19...
+   file 0x0440E4 cpu 0x000840E4  00bf  (nop)
+   file 0x04415C cpu 0x0008415C  0123  (movs r3, #1)
+   file 0x044168 cpu 0x00084168  ffe7  (b #0x8416a)
+built + verified FIRMWARE.PD16.bin -> /home/shibbityshwab/beaconchain/artifacts/FIRMWARE.PD16.bin sha256 41c754845375cf19...
+manifest: /home/shibbityshwab/beaconchain/artifacts/manifest-PD16.json (1 build(s))
+
+## full-image verify
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify /home/shibbityshwab/beaconchain/artifacts/FIRMWARE.PD16.bin --patch PD16 --recipe-file opensource/docs/incoming/wifi-beacon-chain/PD16-BOTH.recipe.json --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source
+VERIFY PASS: /home/shibbityshwab/beaconchain/artifacts/FIRMWARE.PD16.bin
+  sha256 41c754845375cf199ae49e75398bb4ddb401dc6d8fbeb62ac2a648acc9368ec2 (928920 B)
+  file 0x0440E4 cpu 0x000840E4 00bf nop
+  file 0x04415C cpu 0x0008415C 0123 movs r3, #1
+  file 0x044168 cpu 0x00084168 ffe7 b #0x8416a
+
+## manifest verify
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify-manifest /home/shibbityshwab/beaconchain/artifacts/manifest-PD16.json --recipe-file opensource/docs/incoming/wifi-beacon-chain/PD16-BOTH.recipe.json --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source
+PASS PD16: file matches recipe chain; sha256 41c754845375cf19...
+verify-manifest: 1 build(s), 0 failure(s)
+
+## artifact pin
+$ sha256sum /home/shibbityshwab/beaconchain/artifacts/FIRMWARE.PD16.bin ; stat -c %s ...
+41c754845375cf199ae49e75398bb4ddb401dc6d8fbeb62ac2a648acc9368ec2  /home/shibbityshwab/beaconchain/artifacts/FIRMWARE.PD16.bin
+928920

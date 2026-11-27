@@ -1,0 +1,40 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD16",
+  "about": "BEACON+ADMISSION: force the key-0x0000 set_mac worker (CA 0x840B4) onto the admission-record branch WITHOUT the [mctx+0x3E9]=2 mode flip, keep the SMAC chain-A encoder run (post-record), role=1. Three 2-byte windows in the worker body; no other image bytes change.",
+  "expected": "the key-0x0000 worker writes the VAP identity ([mctx+0x190]+0..5) as before, always builds the 22-B admission record and calls CA 0xF4744 (record row: MAC 00 02 01 35 69 68, role bits 1 at +4..5), then falls through into the original SMAC chain-A encoder branch: CA 0xBD038 (band0 chain-A +0xEC/+0xF0 = 0x00000200/0x68693501 for the bench MAC) and, for u8[mctx+4]==2, CA 0xBC830 (+0xF4/+0xF8). u8[mctx+0x3E9] itself is NOT written by this patch: the create body byte 6 stays 0 (host vap_add_body6=0), so every other [mctx+0x3E9] reader keeps the body6=0 behaviour.",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": "0x440E4",
+      "len": 2,
+      "source_sha16": "26a5745249a6d0c7",
+      "patched_hex": "00bf",
+      "isa": "thumb",
+      "expect": "nop",
+      "about": "CA 0x840E4: 'bne #0x8416A' -> nop: the 0x3E9==2 test no longer skips the admission-record branch (the test instructions stay, the byte is not written anywhere)"
+    },
+    {
+      "file": "0x4415C",
+      "len": 2,
+      "source_sha16": "6f67d899399ed4fc",
+      "patched_hex": "0123",
+      "isa": "thumb",
+      "expect": "movs r3, #1",
+      "about": "CA 0x8415C: record role byte = u8[per-link+1] -> constant 1 (AP role); same window the rejected PD14 used"
+    },
+    {
+      "file": "0x44168",
+      "len": 2,
+      "source_sha16": "5e979987889bc2a4",
+      "patched_hex": "ffe7",
+      "isa": "thumb",
+      "expect": "b #0x8416a",
+      "about": "CA 0x84168: after the record apply (bl 0xF4744) continue into the SMAC chain-A encoder branch at 0x8416A instead of returning; r4=[mctx+0x190] (VAP object, bytes 0..5 = the identity MAC) and r6=[mctx+0x4AC] (helper) are live, exactly as PD14 window 2"
+    }
+  ]
+}
