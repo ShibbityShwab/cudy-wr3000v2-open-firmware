@@ -1,0 +1,8 @@
+== next-fire probe pack (read-only; firmware RAM phys = 0x40000000 + CA + 0x6b8000) ==
+G15   u32[VAP+0x10] after ap_cfg (VAP = u32[mctx+0x190], mctx = slot0 + u16(base), slot0 @0x171458 / base @0x172504)
+G18   D2H mailbox after ap_cfg (evidence: the 0x0127's response event, table-A next = 0x0152)
+G19   u32[VAP+0x10] after the key-0x0006 re-stage (expect 0x64 = 100 at EVERY AP ctx; band+0xdb8 = 100)
+G16   u32(mctx+0x4b0) == u32(0x15ff70); u8(perlink+0x6c6)
+P14b  perlink+0x6b8/+0x6c0/+0x6c4/+0x6c6 (ctx+0x4b0 record)
+P1    0x4010c220 contains 0x1029 ; P16 0x40101220 bit0 = 1
+P13   'iw dev OBS scan freq 5200' shows cudy-ap-test-5g40

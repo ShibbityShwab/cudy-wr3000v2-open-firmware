@@ -1,0 +1,35 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -158,6 +158,27 @@
+ 	writel(LUOFU_GMAC_PORT_MODE_1000, g->base + LUOFU_GMAC_PORT_MODE);
+ 	writel(0, g->base + LUOFU_GMAC_MODE_CHANGE_EN);
+ 	writel(LUOFU_GMAC_MAC_EN, g->base + LUOFU_GMAC_CTRL);
++
++	/*
++	 * The vendor MAC config sequence (hi_kmac.ko hi_mac_hw_config@0x258,
++	 * called from the link-up path via the ops table): soft-reset latch
++	 * (0x18), speed/duplex code (0x14), release, the config word 2 (0x1c)
++	 * and the port-mode read-modify-write clearing bits 8..15 and bit 24,
++	 * then setting bit 24.  The vendor path has no write to reg 0x0.  Write
++	 * shape [V]; the field semantics beyond the speed/duplex code are [U].
++	 */
++	{
++		u32 code = (speed == SPEED_1000) ? 2 :
++			   (speed == SPEED_100) ? 1 : 0;
++		u32 cfg, pre40;
++
++		if (duplex == DUPLEX_FULL)
++			code |= LUOFU_GMAC_MAC_CFG_FULL_DUPLEX;
++
++		pre40 = readl(g->base + LUOFU_GMAC_PORT_MODE);
++		writel(1, g->base + LUOFU_GMAC_MAC_SOFT_RESET);
++		writel(code, g->base + LUOFU_GMAC_MAC_CFG);
++		writel(0, g->base + LUOFU_GMAC_MAC_SOFT_RESET);
++		writel(LUOFU_GMAC_MAC_CFG2_VAL, g->base + LUOFU_GMAC_MAC_CFG2);
++		cfg = (pre40 & ~LUOFU_GMAC_PORT_MODE_RMW_CLR) |
++		      LUOFU_GMAC_PORT_MODE_RMW_SET;
++		writel(cfg, g->base + LUOFU_GMAC_PORT_MODE);
++	}
+ }
+ 
+ static const struct phylink_mac_ops luofu_gmac_phylink_ops = {

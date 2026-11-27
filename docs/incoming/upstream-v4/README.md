@@ -16,11 +16,24 @@ release line is **55 include / 11 exclude**.  DTS-0001 was regenerated from the
 new 715-line single source, the review form was regenerated from the new 0013
 and both host validators re-ran **PASS** (L2 26/26 patch(1)+git am, identical
 trees, checkpatch 0 errors / 73 warnings; L1 55/55, 0 fuzz, DTS + DTS-0001
-contracts OK) plus a W=1 single-object compile RC=0.  The **30-patch v2 review
-form is still not generated**: the fold removed its last content *decision*,
-but 16 further content folds, a fold-pipeline design decision, one attended
-boot of the active-DTS change and the v2 generator/package rebuild remain.
-Nothing was posted or pushed; no device was touched.
+contracts OK) plus a W=1 single-object compile RC=0.  **Update 2026-11-29: the
+v2 form is now generated and host-accepted** - the 16 folds are executed in
+the composition layer (see [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md)):
+the composed set is 10 entries carrying all 16 folds, the descriptor drop
+lists record the bench-gate drops, the folded messages are refreshed, and the
+30-patch form applies **30/30** with patch(1) and git am on pristine
+linux-6.18.60 (identical trees, checkpatch 0 errors / 73 warnings) while the
+v1 form stays byte-identical.  **Update 2026-11-29 (compile acceptance, lane
+`genverify`): the compile gate is FAIL on the generated form** - the v2 0012
+insert anchored into `luofu_tvsensor_remove()` instead of the probe tail, so
+`drivers/thermal/luofu_tvsensor.c` no longer compiles (3 undeclared locals);
+every other series file compiles W=1-clean, the board DTS is 0-warning and
+byte-identical to the v4 record, and `dt_binding_check` surfaces 14 masked
+schema errors in 7 example files (shared with the v1 form).  Full record and
+the regeneration fix: [VERIFY-COMPILE.md](VERIFY-COMPILE.md).  What remains:
+regenerate 0012 and re-run the compile gate, fix the 14 binding-example errors,
+the v2-form target image chain and the one attended boot of the active-DTS
+change.  Nothing was posted or pushed; no device was touched.
 
 ## One-screen state (2026-11-29)
 
@@ -31,7 +44,8 @@ Nothing was posted or pushed; no device was touched.
 | **DTS-0001 (L4)** | regenerated v4: sha256 `6fa1c690...`, 716 lines / 703-line payload, applies + compiles (12,680 B `2a5eb334...`, 8-byte aligned), byte-identical to the filtered single source, no W23 leak | [REPORT.md](REPORT.md) section 3; validator summary |
 | **L2 review form** | regenerated 26-patch form (new 0013 body + message); 26/26 patch(1) and `git am`, identical trees, 3 offsets, 0 fuzz, checkpatch **0 errors / 73 warnings**; `gen-series.py --check` clean | [validation/series-v4/](validation/series-v4/) |
 | **compile** | folded `pcie-luofu.c` compiles **RC=0 at W=1** with OpenWrt GCC 14.4.0 (single object, reflink copy of the target build tree) | [validation/compile/pcie-luofu-compile.log](validation/compile/pcie-luofu-compile.log) |
-| **v2 review form (30 patches)** | **generator wiring DONE (2026-11-27), form NOT host-accepted**: `gen-series.py --v2` builds `series/v2/` from the 11 fold descriptors (compose 11/11 MATCH, `--check` covers both forms, v1 unchanged 26/26); but only 18/30 entries apply to pristine 6.18.60 - the 9 failing folds need re-contextualization and the drop lists are still empty (bench gates remain) | [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md); `upstream/series-6.18/validation/series-v2/` |
+| **v2 full compile acceptance (2026-11-29)** | **FAIL on the generated form**: apply re-verified 30/30; `make -j16 W=1 zImage` RC=2 - sole series blocker `drivers/thermal/luofu_tvsensor.c` (v2-0012 insert mis-anchored into remove(); 3 undeclared locals), all other series files W=1-clean; 6 switch.c kernel-doc warnings; 14 masked binding-example schema errors (7 files, shared with v1); board DTS 0 warnings, DTB `2a5eb334...` byte-identical; image chain RC=0 for the target stack only | [VERIFY-COMPILE.md](VERIFY-COMPILE.md); [validation/compile-v2/](validation/compile-v2/) |
+| **v2 review form (30 patches)** | **generated and host-accepted (2026-11-29)**: `gen-series.py --v2` builds `series/v2/` from the 10 fold descriptors (compose **10/10 MATCH**, `--check` covers both forms, v1 unchanged 26/26); the 16 folds are executed in the composition layer (recorded tree-diff sections, drop lists filled, messages refreshed); **30/30 patch(1) 0 fuzz + 30/30 git am, identical trees, checkpatch 0 errors / 73 warnings** | [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md); `upstream/series-6.18/validation/series-v2/` |
 | **hardware** | GP1 (2026-11-24) remains the hardware-validated line; the v4 DT-property form is an **active change and has NOT been boot-tested** - one attended boot is the gate | [REPORT.md](REPORT.md) section 6 |
 | **posted/pushed?** | **No.** Nothing sent to any list/maintainer/repo; no push | this page |
 
@@ -41,10 +55,11 @@ Nothing was posted or pushed; no device was touched.
 | --- | --- |
 | [REPORT.md](REPORT.md) | main report: the fold, regenerated artefacts, validation evidence, hardware status, limits, reproduction |
 | [V2-REVIEW-FORM-STATUS.md](V2-REVIEW-FORM-STATUS.md) | the 30-patch v2 question: what the fold did/did not unblock, the 16 remaining folds, the fold-pipeline decision, the attended-boot gate, acceptance-criteria status, ordered next steps |
-| [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md) | the 2026-11-27 wiring of the 11 fold descriptors into `gen-series.py --v2` (composed 30-patch form), the verification contracts, the 18/30 apply matrix and the exact remaining work |
+| [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md) | the 2026-11-29 execution of the 16 folds in the composition layer: the 10 composed descriptors, the recorded drop lists, the tree-diff section emission, the 30/30 apply contract and the remaining acceptance items |
+| [VERIFY-COMPILE.md](VERIFY-COMPILE.md) | the full v2 compile acceptance (2026-11-29, lane `genverify`): commands, RC/warning records, the tvsensor mis-anchoring root cause, the 14 binding-example errors, DTS and image-chain results, the honest remaining list |
 | [EVIDENCE.md](EVIDENCE.md) | claim -> artefact/log map |
 | [artifacts/](artifacts/) | delivery copies of the four regenerated artefacts (canonical files stay in the tree) |
-| [validation/](validation/) | host validation logs: L2 series, L1 release line, compile; plus compiled DTBs from our own DTS |
+| [validation/](validation/) | host validation logs: L2 series, L1 release line, compile, compile-v2; plus compiled DTBs from our own DTS |
 | [../../upstream/series-6.18/](../../upstream/series-6.18/) | the relocated artefacts are tested there; the v4 notes are in its `README.md`, `05`/`06`/`07` and `04-validation.md` section 33 |
 
 ## Hard boundaries kept
@@ -64,8 +79,11 @@ Nothing was posted or pushed; no device was touched.
 cd opensource
 # L2 review form apply/checkpatch (pristine linux-6.18.60 tree)
 upstream/series-6.18/tools/run-validation.sh --use-tree <pristine-6.18.60> /tmp/v4-l2
+# v2 composed review form (30 patches, 30/30)
+upstream/series-6.18/tools/run-validation.sh --series series/v2 --use-tree <pristine-6.18.60> /tmp/v4-v2
 # L1 release line + DTS/DTS-0001 contract (55 patches)
 upstream/series-6.18/tools/check-release-line.sh --use-tree <pristine-6.18.60> /tmp/v4-l1
-# drift check of the generated form
-(cd upstream/series-6.18 && python3 tools/gen-series.py --check)   # -> 26 patches
+# drift check of the generated forms
+(cd upstream/series-6.18 && python3 tools/gen-series.py --check)   # -> 26 + 30 patches
+upstream/series-6.18/tools/compose.py --check                      # -> 10/10 MATCH
 ```

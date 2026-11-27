@@ -631,25 +631,29 @@ delivered with the lane report in
 exact remaining work in
 `../../docs/incoming/upstream-v4/V2-REVIEW-FORM-STATUS.md`.
 
-## 15. The composed v2 form is wired into the generator (2026-11-27)
+## 15. The composed v2 form is wired into the generator (2026-11-27) and host-accepted (2026-11-29)
 
 The fold pipeline is Option B (upstream-only composition descriptors; the L0
 bench line is untouched): `opensource/upstream/compose/<entry>.json` states
 each fold's pieces, drops and expected sha256.  `tools/gen-series.py --v2`
 (alias `--compose`) now builds the 30-patch form into `series/v2/` from those
 descriptors, and `tools/compose.py --check` verifies every composed diff
-against its recorded sha256 (**11/11 MATCH**; the 11 composed entries
-0009/0012/0019/0020/0021/0022/0024/0027-0030 carry all 16 folded L0
-patches).  `gen-series.py --check` covers both forms: the v1 26-patch form
-stays byte-identical in `series/`, the v2 form is verified in `series/v2/`.
-The v1 form and the release line are unaffected.
+against its recorded sha256.  `gen-series.py --check` covers both forms: the
+v1 26-patch form stays byte-identical in `series/`, the v2 form is verified
+in `series/v2/`.  The v1 form and the release line are unaffected.
 
-Host status of the composed form (2026-11-27): checkpatch **0 errors / 81
-warnings**; the per-patch apply matrix on pristine 6.18.60 is **18/30**
-(patch(1) and git apply agree; the first failure is composed 0009).  The 9
-first-order failures are the folds whose L0 hunks still need
-re-contextualization to the v2 entry order (and whose descriptor drop lists
-are still empty, so the bench gates remain in the composed diffs); 0012 and
-0019 compose cleanly.  Logs: `validation/series-v2/`; full analysis:
-`../../docs/incoming/upstream-v4/V2-COMPOSED-GENERATION.md`.  Until a 30/30
-apply passes, the composed form must not replace the v1 form.
+Host status of the composed form (2026-11-29): the 16 folds are executed in
+the composition layer.  The composed set is 10 entries (0012, 0019, 0020,
+0024, 0025, 0026, 0027, 0028, 0029, 0030) - the GEMAC folds moved from 0009
+to 0026, the EPS fold from 0021 to 0025, the token rename into 0028, and
+0009/0021/0022 are 1:1 again.  Every descriptor's drop list records the
+bench-gate drops; the composed diffs are emitted as recorded tree-diff
+sections (`opensource/upstream/compose/fragments/<entry>/NN.diff`); the
+folded entries' messages were refreshed under
+`commit-messages/v2/`.  `compose.py --check` reports **10/10 MATCH** and
+`run-validation.sh --series series/v2` passes **30/30 patch(1) (0 fuzz) +
+30/30 git am, identical trees, checkpatch 0 errors / 73 warnings** (the same
+73 as the v1 form).  Logs: `validation/series-v2/`; full analysis:
+`../../docs/incoming/upstream-v4/V2-COMPOSED-GENERATION.md`.  Remaining for
+the acceptance: the full kernel compile (W=1), `dt_binding_check`, the
+target image chain and the one attended boot.

@@ -1,62 +1,54 @@
-# v2 composed review form - host validation record (2026-11-27, host-only)
+# v2 composed review form - host validation record (2026-11-29, host-only)
 
-These logs are from the lane that wired the 11 composed v2-fold entries into
-tools/gen-series.py (the series generator's --v2 mode).  No device, no network,
-no build.  The pristine tree was the 2026-11-22 re-validation extraction
+These logs are from the lane that executed the 16 folds in the composition
+layer (the re-contextualized 30-patch v2 form).  No device, no network, no
+build.  The pristine tree was the 2026-11-22 re-validation extraction
 (linux-6.18.60, untouched; used read-only via reflink copies).
 
 ## What was run
 
-1. `tools/compose.py --check` - 11/11 MATCH (every composed diff equals its
+1. `tools/compose.py --check` - 10/10 MATCH (the composed diffs equal their
    descriptor expected_sha256).  `--selftest` PASS.
 2. `tools/gen-series.py --check` - BOTH forms: v1 series 26/26 byte-identical,
-   v2 composed series 30/30 (11 composed entries sha-verified).
-3. `tools/run-validation.sh --series series/v2 --use-tree <pristine> /tmp/v2-val`
-   - strict sequential patch(1): **FAIL at patch 0009** (the first composed
-   entry); the harness dies there by contract.  Log: harness-patch-apply.log.
-4. Per-patch apply matrix (patch(1), snapshot rollback per failure):
-   **18/30 apply**.  patch-summary.txt / patch-matrix.txt.
-5. Per-patch `git apply --check` matrix: **18/30 apply**, same entries.
-   gitapply-summary.txt / gitapply-matrix.txt.
-6. checkpatch.pl --no-tree on all 30 v2 patches: **0 errors / 81 warnings**
-   (default and strict); the 12 warnings over the v1 form are the known
-   binding-split and MAINTAINERS review items of the folded content (the four
-   new RFC entries are 0/0).  checkpatch-default.log / checkpatch-strict.log.
+   v2 composed series 30/30.
+3. `tools/run-validation.sh --series series/v2 --use-tree <pristine> /tmp/v2val`
+   - strict sequential patch(1): **30/30 RC=0**, 0 fuzz, 3 offset hunks (the
+   same three hunks the v1 control carries).  Log: harness-patch-apply.log.
+4. git am: **30/30 RC=0**, clean work tree.  git-am.log / git-am-summary.txt.
+5. Tree equivalence: patch(1) tree and git am tree are identical.
+   tree-equivalence.txt / tree-diff.log.
+6. checkpatch.pl --no-tree on all 30 v2 patches: **0 errors / 73 warnings**
+   (default AND strict) - the same 73 as the v1 form (the composed entries
+   add no new warnings; the previous +8 folded-content warnings are gone
+   because the composed diffs are the de-gated tree diffs).
+   checkpatch-default.log / checkpatch-strict.log.
+7. `sha256sum -c validation/sha256sums.txt` - 133/133 OK.
 
-## The apply failures (first-order)
+## The fold execution (what changed since the 18/30 state)
 
-The composed entries 0009/0020/0021/0022/0024/0027/0028/0029/0030 fail at
-their v2 positions because their folded L0 hunks were authored against L0
-contexts that the v2 entry order does not provide (the same attribution as
-the fold-probe in ../../docs/incoming/upstream-v2-finish/validation/):
+The 9 non-applying composed entries were re-placed and re-contextualized:
 
-- 0009: the 038/041/051 GEMAC hunks need the post-0020/0023 GEMAC front end;
-- 0020: 048 needs the post-041/047 PIE state;
-- 0021: 031 needs the post-025 switch state;
-- 0022: 044 needs the post-043 state;
-- 0024: 053 needs the post-047/052 diagnostic-free state;
-- 0027: 032 needs the post-031 EPS channel map (which only lands if 0021
-  applies) plus its own L0 context;
-- 0028: 036+043+046 need the post-032/034/035 and post-043 states;
-- 0029: 059 needs 046/036 plus the absent DROP-045/054/056 surroundings;
-- 0030: 060 needs 053 plus the absent DROP-055/057 surroundings.
+- 0009/0021/0022 are 1:1 again (the GEMAC/EPS/token folds moved to the
+  entries whose tree state their content needs);
+- 0023 stays 1:1; the GEMAC folds (038/041/051) folded into 0026;
+- the EPS fold (031) folded into 0025; the token rename (044) folded into
+  0028; 0020/0024/0027/0028/0029/0030 keep their folds de-gated;
+- every descriptor's drop list now records the bench-gate drops (the
+  acceptance rule: no luofu_* module parameters / bench gates for the
+  folded content); the de-gated hunks are recorded as authored fragments
+  or inserts with reasons;
+- the composed entries are emitted as recorded tree-diff sections
+  (compose/fragments/<entry>/NN.diff) captured from the chain's tree
+  states, so every hunk carries its true line numbers and trailing
+  context; the descriptor expected_sha256 pins each emission;
+- the folded entries' commit messages were refreshed (commit-messages/v2/
+  for the entries shared with the v1 form, which stays byte-identical).
 
-The 1:1 entries 0023/0025/0026 also fail in the matrix, but only because the
-composed predecessors they extend (0009/0022/0024) did not land - they are
-cascade failures, not defects of the 1:1 path (the v1 control run with the
-same harness passes 26/26; see the 2026-11-29 v4 record).
+## Remaining for the full host acceptance
 
-The two composed entries that DO apply cleanly are 0012 (012+066+067) and
-0019 (019+027) - matching the fold-probe's "composes at the target state"
-rows.
+- full kernel compile RC=0 (W=1) of this series on the target toolchain;
+- dt_binding_check RC=0 for every binding; dtc W=1 for the board DTS;
+- the target image chain from exactly this series;
+- the one attended boot of the v4 active-DTS change (recovery armed).
 
-## What this means
-
-The generator wiring is complete and every recorded verification contract
-holds (11/11 compose MATCH, descriptor sha256 fail-closed, combined
---check).  The composed entries as recorded at submodule HEAD 45765e7 are
-hash-stable but NOT applicable: the fold content must still be
-re-contextualized to the v2 entry order (or the entry placement re-decided)
-and the descriptor drop lists filled with the gate-strip patterns, before a
-30/30 apply is possible.  See the lane report
-../../docs/incoming/upstream-v4/V2-COMPOSED-GENERATION.md.
+See the lane report ../../docs/incoming/upstream-v4/V2-COMPOSED-GENERATION.md.

@@ -1,81 +1,217 @@
-From 5601dc2005137000d7dcd081dd4149595091497c Mon Sep 17 00:00:00 2001
+From 2b0998a7976dcb08effe6e1876fffce94cff6abf Mon Sep 17 00:00:00 2001
 From: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 08:20:00 +0700
-Subject: [PATCH 24/30] net: ethernet: hisilicon: decode Luofu PIE RX completions and TX descriptors
+Subject: [PATCH 24/30] net: ethernet: luofu-pie: decode RX completions vendor-exactly
 
-Complete the HiSilicon Hi5671Y "luofu" PIE data path from the vendor
-v250 descriptor model: the RX completion descriptor is decoded and
-delivered to the network stack, the normal non-TSO TX descriptor is
-built in full, and the GEMAC front end registers its internal switch
-port with the engine.  The decode is a direct transcription of the
-vendor hi_kpie.ko code paths (hi_pie_rx_get_desc, hi_pie_drv_rx_recv,
-hi_pie_rx_set_owner/set_addr, hi_pie_tx_set_desc and hi_pie_tx_send),
-as recorded in PIE-DATAPATH.md sections 5.2 and 6.
+The recovered v250 RX completion descriptor is decoded exactly like the
+vendor's hi_pie_rx_get_desc for all three paths (error class, normal
+class, no-status class): port, vport and the tag/flag classes.  The
+error-class completions (status != 0) are the vendor's exception path;
+they are handed through the accepterr experiment gate for now (the
+follow-up patch delivers them natively and retires that option).
 
-RX: luofu_pie_rx_poll() now decodes each completed descriptor - frame
-length at +0, the status/error code at +8 bits 6:0 (zero = no error),
-the port/vport pair at +16 on the normal path and the alternate
-port/vport bytes at +23/+24 on the no-status path - drops error,
-implausible and unknown-port frames with counters, unmaps the buffer,
-and delivers a good frame with napi_gro_receive() (CHECKSUM_NONE, the
-in-frame 802.1Q tag preserved) to the net_device that registered the
-completed port.  The slot is then re-armed with a freshly allocated
-coherent buffer and the recovered RX write/"sf" pointer values are
-written.  A port with no registered receiver, or whose receiver is
-down, drops the frame (fail closed).  The vendor g_api_priv[] context
-lookup is replaced by a port table under a spinlock and a new
-luofu_pie_rx_register()/unregister() API.
-
-TX: the producer builds the recovered v250 normal non-TSO descriptor
-for one linear frame - length at +0, the 0x74 valid/normal/class word
-at +3, the DMA address at +4, the port tag at +8, the type-0 control
-words at +11/+12/+14/+19 - and rings the doorbell with the masked
-ring index of the next free descriptor.  TX reclaim masks the read
-pointer to the ring index and reclaims everything before it; the RX
-read/write pointers are handled the same way.  The request TSO and
-type 1/2/3 control variants are decoded only at branch level and are
-not written.
-
-The GEMAC front end reads the required "hisilicon,port" property
-(the vendor switch port: 8 for the unpopulated RGMII instance, 9..12
-for the four GMII ports), refuses probe without it, and
-registers/unregisters its port around ndo_open/stop so the engine can
-deliver to its net_device.  The GEMAC and PIE bindings describe the
-implemented decode and the new required property.  No Kconfig symbol
-is added, no devicetree node is added, and every PIE register write
-stays inside the existing luofu_pie.arm=1 arm path with its
-fail-closed probe, read-back verification and halt.
-
-This is still a draft and not mergeable.  The decode has never been
-observed on hardware: no PIE register has been written by this code,
-the arm gate has never been passed, and no completion or TX
-descriptor has been accepted by the engine.  The field positions are
-[V] from the vendor disassembly but the values on a live frame are
-unobserved, the two RX flag classes are semantically [U], the
-ring-index reading of the pointer words is [I], and the LSW-side
-egress queue selection is still [U], so no packet can be claimed to
-reach a wire.  The attended RX/TX decode checks are listed in
-port-notes/pie-decode/SUMMARY.md section 6.
-
-An earlier form of this patch compared napi_gro_receive() against
-GRO_DROP, which does not exist in 6.18; the call is now made without
-a comparison (the return value is not needed here).  Host-compiled in
-the pie-decode lane against linux-6.18.60: the 001-024 series applies
-with 0 rejected hunks and compiles RC=0 with 0 errors and 0 compiler
-warnings under CONFIG_WERROR=y; the extended bindings pass
-dt_binding_check and the full 001-026 series compiles clean.
+The field positions are [V] from the vendor disassembly; live values
+were observed only in the mirror-era captures, so the decode of a
+normal-boot completion is still [U], and the two flag classes do not
+decide error/normal.
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 ---
- drivers/net/ethernet/hisilicon/luofu-pie.c         |  532 ++++++++++++++++----
- drivers/net/ethernet/hisilicon/luofu-pie.h         |   15 +
- drivers/net/ethernet/hisilicon/luofu-gmac.c        |   60 ++
  .../bindings/net/hisilicon,luofu-gmac.yaml         |   22 +
  .../bindings/net/hisilicon,luofu-pie.yaml          |   10 
- drivers/net/ethernet/hisilicon/luofu-pie.c         |   88 +++
- 6 files changed, 583 insertions(+), 144 deletions(-)
+ drivers/net/ethernet/hisilicon/luofu-gmac.c        |   60 ++
+ drivers/net/ethernet/hisilicon/luofu-pie.c         |  590 ++++++++++++++++----
+ drivers/net/ethernet/hisilicon/luofu-pie.h         |   15 -
+ 5 files changed, 561 insertions(+), 136 deletions(-)
 
+diff --git a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+@@ -18,10 +18,11 @@ description: |
+ 
+   The register window is the MAC control/status block.  The transmit and
+   receive rings are owned by the PIE packet engine node, not by this one: the
+-  MAC is a phylink front end, allocates the net_device and forwards its
+-  transmit path to the PIE backend.  Frames cannot reach a wire until the
+-  internal switch's egress port/qid map exists, and received frames are not
+-  delivered until the PIE RX completion decode is recovered.
++  MAC is a phylink front end, allocates the net_device, forwards its transmit
++  path to the PIE backend tagged with its internal switch port, and registers
++  that port with the engine so received frames are delivered to its
++  net_device.  Frames cannot reach a wire until the internal switch's egress
++  port/qid map exists.
+ 
+   The Linux driver is a draft: it only registers a network device when the
+   PIE packet engine has armed its data path and the internal switch driver has
+@@ -61,6 +62,17 @@ properties:
+       - gmii
+       - rgmii
+ 
++  hisilicon,port:
++    $ref: /schemas/types.yaml#/definitions/uint32
++    minimum: 0
++    maximum: 15
++    description: |
++      Internal switch port this MAC is wired to.  This is the vendor
++      devicetree "port" value: 8 for the RGMII instance that is not
++      populated, 9..12 for the four GMII ports.  The PIE TX descriptor is
++      tagged with it for egress and RX completions for this port are
++      delivered to the net_device.
++
+ required:
+   - compatible
+   - reg
+@@ -69,6 +81,7 @@ required:
+   - reset-names
+   - phy-mode
+   - phy-handle
++  - hisilicon,port
+ 
+ unevaluatedProperties: false
+ 
+@@ -99,6 +112,7 @@ examples:
+         reg = <0x14480000 0x10000>;
+         phy-mode = "gmii";
+         phy-handle = <&phy4>;
++        hisilicon,port = <0xb>;
+         clocks = <&crg LUOFU_CLK_GMAC3>;
+         resets = <&crg 0x30 0x13>, <&crg 0x30 0x14>;
+         reset-names = "mac-logic", "mac";
+diff --git a/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml b/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
+@@ -32,10 +32,12 @@ description: |
+   channels <0xc 0x2>.
+ 
+   The Linux driver is a draft: it implements the coherent rings, the
+-  recovered channel initialization, the interrupt/NAPI receive path and a TX
+-  producer, but the RX completion decode is still unknown and the internal
+-  switch egress map does not exist, so the engine is only started by an
+-  explicit attended opt-in and the node must stay disabled.
++  recovered channel initialization, the interrupt/NAPI receive path, the
++  recovered v250 RX completion descriptor decode and the normal non-TSO TX
++  descriptor.  Received frames are delivered to the MAC net_device that
++  registered their internal switch port; a frame whose port has no registered
++  receiver is dropped.  The engine is only started by an explicit attended
++  opt-in and no register write the driver makes has ever run on hardware.
+ 
+ properties:
+   compatible:
+diff --git a/drivers/net/ethernet/hisilicon/luofu-gmac.c b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -40,15 +40,17 @@
+  *     proved that touching the block from phylink's config path can hang the
+  *     AHB bus before the first timer tick);
+  *   - it programs no RX/TX descriptor: that is the PIE engine;
+- *   - it does not deliver received frames: the PIE RX completion decode is
+- *     [U], so the PIE poll recycles RX buffers and this netdev has no RX path
+- *     yet (PIE-DATAPATH section 5.2);
++ *   - it has no RX ring of its own: while the interface is open it registers
++ *     its internal switch port with the PIE engine, which decodes the v250 RX
++ *     completion and delivers each frame to this net_device (patch 024).  The
++ *     port comes from the vendor devicetree "port" value, "hisilicon,port";
+  *   - no switch egress mapping of its own: the internal switch driver owns
+  *     the qid map (patch 022, behind the attended luofu_lsw gates) and this
+- *     driver only checks that it is ready.  How a TX descriptor selects the
+- *     egress queue/port is still [U] (PIE-DATAPATH section 7), so even with
+- *     the map programmed the link can only be validated, not used as a proven
+- *     traffic path.
++ *     driver only checks that it is ready.  The PIE TX descriptor is tagged
++ *     with the port (patch 024), but the switch-side queue handle the vendor
++ *     derives from its per-port context is still [U] (PIE-DATAPATH section 7),
++ *     so even with the map programmed the link can only be validated, not
++ *     used as a proven traffic path.
+  *
+  * The netdev address is taken from the devicetree (standard mac-address /
+  * local-mac-address / nvmem cells through of_get_mac_address()); when the
+@@ -98,6 +100,7 @@ struct luofu_gmac {
+ 	struct reset_control *resets;
+ 	struct phylink *phylink;
+ 	struct phylink_config pl_config;
++	unsigned int port;	/* internal switch port ("hisilicon,port") */
+ 	bool clk_enabled;
+ };
+ 
+@@ -193,6 +196,18 @@ static int luofu_gmac_open(struct net_device *ndev)
+ 		return ret;
+ 
+ 	phylink_start(g->phylink);
++
++	/*
++	 * Register the switch port only while the interface is up: the PIE
++	 * engine delivers received frames to this net_device for that port.
++	 */
++	ret = luofu_pie_rx_register(g->port, ndev);
++	if (ret) {
++		phylink_stop(g->phylink);
++		phylink_disconnect_phy(g->phylink);
++		return ret;
++	}
++
+ 	netif_start_queue(ndev);
+ 
+ 	return 0;
+@@ -203,6 +218,7 @@ static int luofu_gmac_stop(struct net_device *ndev)
+ 	struct luofu_gmac *g = netdev_priv(ndev);
+ 
+ 	netif_stop_queue(ndev);
++	luofu_pie_rx_unregister(g->port, ndev);
+ 	phylink_stop(g->phylink);
+ 	phylink_disconnect_phy(g->phylink);
+ 
+@@ -211,7 +227,9 @@ static int luofu_gmac_stop(struct net_device *ndev)
+ 
+ static netdev_tx_t luofu_gmac_xmit(struct sk_buff *skb, struct net_device *ndev)
+ {
+-	return luofu_pie_xmit(skb, ndev);
++	struct luofu_gmac *g = netdev_priv(ndev);
++
++	return luofu_pie_xmit(skb, ndev, g->port);
+ }
+ 
+ static void luofu_gmac_get_stats64(struct net_device *ndev,
+@@ -293,6 +311,28 @@ static int luofu_gmac_probe(struct platform_device *pdev)
+ 	g->ndev = ndev;
+ 	platform_set_drvdata(pdev, g);
+ 
++	/*
++	 * The MAC is wired to one internal switch port.  The board devicetree
++	 * carries the vendor's "port" value (8 for the unused RGMII instance,
++	 * 9..12 for the GMII ports); the PIE TX descriptor is tagged with it
++	 * and RX completions are delivered to this net_device for it.  A
++	 * missing or out-of-range port is a hard probe error: without it a
++	 * registered interface could neither egress nor receive correctly.
++	 */
++	ret = of_property_read_u32(dev->of_node, "hisilicon,port", &g->port);
++	if (ret) {
++		dev_err_probe(dev, ret,
++			      "missing hisilicon,port switch-port property\n");
++		goto err_free;
++	}
++	if (g->port > 15) {
++		dev_err_probe(dev, -EINVAL,
++			      "hisilicon,port %u out of range 0..15\n",
++			      g->port);
++		ret = -EINVAL;
++		goto err_free;
++	}
++
+ 	g->base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(g->base)) {
+ 		ret = PTR_ERR(g->base);
+@@ -373,8 +413,8 @@ static int luofu_gmac_probe(struct platform_device *pdev)
+ 		goto err_phylink;
+ 
+ 	dev_info(dev,
+-		 "luofu-gmac: %s registered (PIE TX armed, LSW egress map ready; RX delivery and TX egress mapping are draft TODOs)\n",
+-		 ndev->name);
++		 "luofu-gmac: %s registered (PIE TX armed, LSW egress map ready; port %u)\n",
++		 ndev->name, g->port);
+ 
+ 	return 0;
+ 
 diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/hisilicon/luofu-pie.c
 --- a/drivers/net/ethernet/hisilicon/luofu-pie.c
 +++ b/drivers/net/ethernet/hisilicon/luofu-pie.c
@@ -251,7 +387,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  
  /**
   * struct luofu_pie_variant - match data of one supported SoC generation
-@@ -226,8 +275,11 @@
+@@ -226,8 +275,11 @@ struct luofu_pie_desc {
   * @desc_bytes: allocation size of the descriptor array
   * @entries: number of descriptors (power of two)
   * @shift: log2 of @entries
@@ -265,7 +401,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
   */
  struct luofu_pie_ring {
  	void *desc;
-@@ -298,10 +350,14 @@
+@@ -298,10 +350,14 @@ struct luofu_pie_irq {
   * @napi_enabled: number of NAPI instances enabled
   * @rx_ring: per-RX-channel descriptor rings
   * @rx_buf: per-RX-channel buffer bookkeeping
@@ -281,7 +417,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
   * @tx_ring: per-TX-channel descriptor rings
   * @tx_buf: per-TX-channel skb bookkeeping
   * @tx_chans: number of active TX channels
-@@ -324,10 +380,14 @@
+@@ -324,10 +380,14 @@ struct luofu_pie {
  	unsigned int napi_enabled;
  	struct luofu_pie_ring rx_ring[LUOFU_PIE_MAX_RX_CHANS];
  	struct luofu_pie_rx_buf *rx_buf[LUOFU_PIE_MAX_RX_CHANS];
@@ -296,7 +432,26 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  	struct luofu_pie_ring tx_ring[LUOFU_PIE_MAX_TX_CHANS];
  	struct luofu_pie_tx_buf *tx_buf[LUOFU_PIE_MAX_TX_CHANS];
  	unsigned int tx_chans;
-@@ -387,28 +447,152 @@
+@@ -356,6 +416,18 @@ static bool luofu_pie_arm_gate;
+ module_param_named(arm, luofu_pie_arm_gate, bool, 0444);
+ MODULE_PARM_DESC(arm, "Arm the PIE packet engine data path (default off; attended bench bring-up only)");
+ 
++/*
++ * Patch 053 diagnostics: accepterr is the experimental step that delivers
++ * vendor-exception completions (status != 0) to the net_device registered
++ * for the decoded error-path port (observed: port 11 = eth2) - the vendor
++ * stack drops them, but on this bench they are the host's ingress frames,
++ * so accepting them tests whether the software path can complete the
++ * wire->CPU->wire loop without the missing CFE flow tables.
++ */
++static bool luofu_pie_accepterr_gate;
++module_param_named(accepterr, luofu_pie_accepterr_gate, bool, 0444);
++MODULE_PARM_DESC(accepterr, "Attended W17 experiment: deliver vendor-exception completions (status != 0) to the netdev registered for the decoded error-path port instead of dropping them (default off)");
++
+ /*
+  * Patch 048 (W13_RXCFG): the PIE per-channel RX-config word.
+  *
+@@ -444,28 +516,181 @@ static inline struct luofu_pie_desc *luofu_pie_desc_at(void *ring, u32 index)
  					 index * LUOFU_PIE_DESC_SIZE);
  }
  
@@ -430,28 +585,57 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
 +	u16 len;
 +	u8 status;
 +	unsigned int port;
++	unsigned int vport;
 +	bool vlan;
++	bool err;		/* status != 0: vendor exception path */
 +};
++
++/*
++ * Patch 053 (RXDECODE_VENDOR_EXACT): the completion decode now matches the
++ * vendor hi_pie_rx_get_desc@0xf14 exactly for all three paths:
++ *
++ *  - error path (status != 0): port = byte[+9] bits 7:4, vport = byte[+24]
++ *    bits 4:0, and the "no error" summary bit is clear -> hi_net_rx_proc drops
++ *    the frame.  The observed 0x25/37 completions decode to port 11 (eth2),
++ *    i.e. they are the host's ingress frames punted as exceptions.
++ *  - normal path (+16 != 0): port = byte[+16], vport = byte[+17].
++ *  - no-status path (+16 == 0): port = byte[+23] bits 7:4, vport = byte[+24]
++ *    bits 4:0.
++ *  - tag class = byte[+10] bits 5:4; second flag class = byte[+13] bits 6:5
++ *    (the two [U] classes; they do not decide error/normal).
++ */
 +
 +static int luofu_pie_rx_decode(const struct luofu_pie_desc *desc, u32 buf_size,
 +			       struct luofu_pie_rx_compl *compl)
 +{
-+	u32 port_vport;
++	u32 tag, port_vport;
 +
 +	compl->len = get_unaligned_le16(&desc->bytes[LUOFU_PIE_RX_DESC_LEN]);
 +	compl->status = desc->bytes[LUOFU_PIE_RX_DESC_STATUS] &
 +			LUOFU_PIE_RX_DESC_STATUS_MASK;
 +	compl->vlan = !!(desc->bytes[LUOFU_PIE_RX_DESC_VLAN] & GENMASK(5, 4));
++	compl->err = compl->status != 0;
 +
-+	if (compl->status || compl->len < ETH_HLEN || compl->len > buf_size)
++	if (compl->len < ETH_HLEN || compl->len > buf_size)
 +		return -EIO;
 +
-+	port_vport = get_unaligned_le32(&desc->bytes[LUOFU_PIE_RX_DESC_PORT]);
-+	if (port_vport)
-+		compl->port = port_vport & 0xff;
-+	else
-+		compl->port = (desc->bytes[LUOFU_PIE_RX_DESC_PS_PORT] >> 4) &
-+			      0xf;
++	if (compl->err) {
++		/* vendor error path: hi_pie_rx_get_desc@0xfc4 */
++		compl->port = (desc->bytes[9] >> 4) & 0xf;
++		compl->vport = desc->bytes[24] & 0x1f;
++	} else {
++		port_vport = get_unaligned_le32(&desc->bytes[LUOFU_PIE_RX_DESC_PORT]);
++		if (port_vport) {
++			compl->port = port_vport & 0xff;
++			compl->vport = (port_vport >> 8) & 0xff;
++		} else {
++			compl->port = (desc->bytes[LUOFU_PIE_RX_DESC_PS_PORT] >> 4) & 0xf;
++			compl->vport = desc->bytes[LUOFU_PIE_RX_DESC_PS_VPORT] & 0x1f;
++		}
++	}
++
++	tag = desc->bytes[LUOFU_PIE_RX_DESC_VLAN];
++	tag = (tag >> 4) & 3;
 +
 +	if (compl->port > LUOFU_PIE_RX_PORT_MAX)
 +		return -EIO;
@@ -460,7 +644,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  }
  
  /* Ring allocation: coherent, 32-byte descriptors, 32 << shift bytes. */
-@@ -577,13 +761,23 @@
+@@ -634,13 +859,23 @@ static void luofu_pie_tx_chan_init(struct luofu_pie *pie, unsigned int ch)
  	writel(0, pie->base + LUOFU_PIE_TX_WPTR_OFF(ch));
  }
  
@@ -486,7 +670,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  	writel(val, reg);
  }
  
-@@ -594,6 +788,37 @@
+@@ -651,6 +886,37 @@ static void luofu_pie_rx_enable(struct luofu_pie *pie)
  	writel(val | LUOFU_PIE_RX_EN_BIT, pie->base + LUOFU_PIE_RX_EN_OFF);
  }
  
@@ -524,7 +708,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  /* Fill one RX ring with freshly allocated buffers and arm all descriptors. */
  static int luofu_pie_rx_ring_fill(struct luofu_pie *pie, unsigned int ch)
  {
-@@ -603,47 +828,30 @@
+@@ -660,47 +926,30 @@ static int luofu_pie_rx_ring_fill(struct luofu_pie *pie, unsigned int ch)
  
  	for (i = 0; i < ring->entries; i++) {
  		struct luofu_pie_rx_buf *b = &pie->rx_buf[ch][i];
@@ -586,7 +770,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  }
  
  /* Allocate one TX ring and its skb bookkeeping (no buffers are armed yet). */
-@@ -819,6 +1027,40 @@
+@@ -876,6 +1125,40 @@ static irqreturn_t luofu_pie_rx_interrupt(int irq, void *data)
  	return ret;
  }
  
@@ -627,7 +811,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  static int luofu_pie_rx_poll(struct napi_struct *napi, int budget)
  {
  	struct luofu_pie_napi *np = container_of(napi, struct luofu_pie_napi,
-@@ -826,46 +1068,74 @@
+@@ -883,46 +1166,91 @@ static int luofu_pie_rx_poll(struct napi_struct *napi, int budget)
  	struct luofu_pie *pie = np->pie;
  	unsigned int ch = np->ch;
  	struct luofu_pie_ring *ring = &pie->rx_ring[ch];
@@ -706,6 +890,23 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
 +			continue;
 +		}
 +
++		{
++			static atomic_t trace_comp = ATOMIC_INIT(0);
++			u32 n = atomic_inc_return(&trace_comp);
++
++			if (compl.err) {
++				if (!luofu_pie_accepterr_gate) {
++					dev_kfree_skb_any(skb);
++					pie->rx_errors++;
++					continue;
++				}
++				if (n <= 8)
++					pr_info("pie-trace RXERR ACCEPTED (accepterr=1, vendor would drop) status=%u port=%u vport=%u len=%u ch=%u\n",
++						compl.status, compl.port,
++						compl.vport, compl.len, ch);
++			}
++		}
++
 +		luofu_pie_rx_deliver(pie, np, skb, &compl);
  	}
  
@@ -720,7 +921,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  	}
  
  	/* Re-open the channel only when this poll consumed its budget. */
-@@ -877,19 +1147,23 @@
+@@ -934,19 +1262,23 @@ static int luofu_pie_rx_poll(struct napi_struct *napi, int budget)
  	return done;
  }
  
@@ -749,7 +950,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  		struct luofu_pie_tx_buf *b = &pie->tx_buf[ch][index];
  
  		if (b->skb) {
-@@ -907,19 +1181,24 @@
+@@ -964,19 +1296,24 @@ static void luofu_pie_tx_reclaim(struct luofu_pie *pie, unsigned int ch)
   * luofu_pie_xmit - queue one skb into the PIE TX ring
   * @skb: the frame to transmit (consumed on NETDEV_TX_OK)
   * @ndev: the MAC net_device, for the software statistics
@@ -779,7 +980,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  	dma_addr_t dma;
  	u32 used;
  	u16 len;
-@@ -930,15 +1209,21 @@
+@@ -987,15 +1324,21 @@ netdev_tx_t luofu_pie_xmit(struct sk_buff *skb, struct net_device *ndev)
  		return NETDEV_TX_OK;
  	}
  
@@ -803,7 +1004,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  	luofu_pie_tx_reclaim(pie, ch);
  
  	used = ring->wptr - ring->rptr;
-@@ -949,26 +1234,31 @@
+@@ -1006,26 +1349,31 @@ netdev_tx_t luofu_pie_xmit(struct sk_buff *skb, struct net_device *ndev)
  	if (dma_mapping_error(pie->dev, dma))
  		goto drop;
  
@@ -841,7 +1042,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  
  	return NETDEV_TX_OK;
  
-@@ -1261,9 +1551,16 @@
+@@ -1322,9 +1670,16 @@ static int luofu_pie_arm(struct luofu_pie *pie)
  static void luofu_pie_disarm(void *data)
  {
  	struct luofu_pie *pie = data;
@@ -858,7 +1059,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/h
  	luofu_pie_halt(pie);
  }
  
-@@ -1277,6 +1574,7 @@
+@@ -1338,6 +1693,7 @@ static int luofu_pie_probe(struct platform_device *pdev)
  	if (!pie)
  		return -ENOMEM;
  	pie->dev = dev;
@@ -890,316 +1091,3 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.h b/drivers/net/ethernet/h
 +void luofu_pie_rx_unregister(unsigned int port, struct net_device *ndev);
  
  #endif /* _LUOFU_PIE_H */
-diff --git a/drivers/net/ethernet/hisilicon/luofu-gmac.c b/drivers/net/ethernet/hisilicon/luofu-gmac.c
---- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
-+++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
-@@ -40,15 +40,17 @@
-  *     proved that touching the block from phylink's config path can hang the
-  *     AHB bus before the first timer tick);
-  *   - it programs no RX/TX descriptor: that is the PIE engine;
-- *   - it does not deliver received frames: the PIE RX completion decode is
-- *     [U], so the PIE poll recycles RX buffers and this netdev has no RX path
-- *     yet (PIE-DATAPATH section 5.2);
-+ *   - it has no RX ring of its own: while the interface is open it registers
-+ *     its internal switch port with the PIE engine, which decodes the v250 RX
-+ *     completion and delivers each frame to this net_device (patch 024).  The
-+ *     port comes from the vendor devicetree "port" value, "hisilicon,port";
-  *   - no switch egress mapping of its own: the internal switch driver owns
-  *     the qid map (patch 022, behind the attended luofu_lsw gates) and this
-- *     driver only checks that it is ready.  How a TX descriptor selects the
-- *     egress queue/port is still [U] (PIE-DATAPATH section 7), so even with
-- *     the map programmed the link can only be validated, not used as a proven
-- *     traffic path.
-+ *     driver only checks that it is ready.  The PIE TX descriptor is tagged
-+ *     with the port (patch 024), but the switch-side queue handle the vendor
-+ *     derives from its per-port context is still [U] (PIE-DATAPATH section 7),
-+ *     so even with the map programmed the link can only be validated, not
-+ *     used as a proven traffic path.
-  *
-  * The netdev address is taken from the devicetree (standard mac-address /
-  * local-mac-address / nvmem cells through of_get_mac_address()); when the
-@@ -98,6 +100,7 @@
- 	struct reset_control *resets;
- 	struct phylink *phylink;
- 	struct phylink_config pl_config;
-+	unsigned int port;	/* internal switch port ("hisilicon,port") */
- 	bool clk_enabled;
- };
- 
-@@ -193,6 +196,18 @@
- 		return ret;
- 
- 	phylink_start(g->phylink);
-+
-+	/*
-+	 * Register the switch port only while the interface is up: the PIE
-+	 * engine delivers received frames to this net_device for that port.
-+	 */
-+	ret = luofu_pie_rx_register(g->port, ndev);
-+	if (ret) {
-+		phylink_stop(g->phylink);
-+		phylink_disconnect_phy(g->phylink);
-+		return ret;
-+	}
-+
- 	netif_start_queue(ndev);
- 
- 	return 0;
-@@ -203,6 +218,7 @@
- 	struct luofu_gmac *g = netdev_priv(ndev);
- 
- 	netif_stop_queue(ndev);
-+	luofu_pie_rx_unregister(g->port, ndev);
- 	phylink_stop(g->phylink);
- 	phylink_disconnect_phy(g->phylink);
- 
-@@ -211,7 +227,9 @@
- 
- static netdev_tx_t luofu_gmac_xmit(struct sk_buff *skb, struct net_device *ndev)
- {
--	return luofu_pie_xmit(skb, ndev);
-+	struct luofu_gmac *g = netdev_priv(ndev);
-+
-+	return luofu_pie_xmit(skb, ndev, g->port);
- }
- 
- static void luofu_gmac_get_stats64(struct net_device *ndev,
-@@ -293,6 +311,28 @@
- 	g->ndev = ndev;
- 	platform_set_drvdata(pdev, g);
- 
-+	/*
-+	 * The MAC is wired to one internal switch port.  The board devicetree
-+	 * carries the vendor's "port" value (8 for the unused RGMII instance,
-+	 * 9..12 for the GMII ports); the PIE TX descriptor is tagged with it
-+	 * and RX completions are delivered to this net_device for it.  A
-+	 * missing or out-of-range port is a hard probe error: without it a
-+	 * registered interface could neither egress nor receive correctly.
-+	 */
-+	ret = of_property_read_u32(dev->of_node, "hisilicon,port", &g->port);
-+	if (ret) {
-+		dev_err_probe(dev, ret,
-+			      "missing hisilicon,port switch-port property\n");
-+		goto err_free;
-+	}
-+	if (g->port > 15) {
-+		dev_err_probe(dev, -EINVAL,
-+			      "hisilicon,port %u out of range 0..15\n",
-+			      g->port);
-+		ret = -EINVAL;
-+		goto err_free;
-+	}
-+
- 	g->base = devm_platform_ioremap_resource(pdev, 0);
- 	if (IS_ERR(g->base)) {
- 		ret = PTR_ERR(g->base);
-@@ -373,8 +413,8 @@
- 		goto err_phylink;
- 
- 	dev_info(dev,
--		 "luofu-gmac: %s registered (PIE TX armed, LSW egress map ready; RX delivery and TX egress mapping are draft TODOs)\n",
--		 ndev->name);
-+		 "luofu-gmac: %s registered (PIE TX armed, LSW egress map ready; port %u)\n",
-+		 ndev->name, g->port);
- 
- 	return 0;
- 
-diff --git a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
---- a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
-+++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
-@@ -18,10 +18,11 @@
- 
-   The register window is the MAC control/status block.  The transmit and
-   receive rings are owned by the PIE packet engine node, not by this one: the
--  MAC is a phylink front end, allocates the net_device and forwards its
--  transmit path to the PIE backend.  Frames cannot reach a wire until the
--  internal switch's egress port/qid map exists, and received frames are not
--  delivered until the PIE RX completion decode is recovered.
-+  MAC is a phylink front end, allocates the net_device, forwards its transmit
-+  path to the PIE backend tagged with its internal switch port, and registers
-+  that port with the engine so received frames are delivered to its
-+  net_device.  Frames cannot reach a wire until the internal switch's egress
-+  port/qid map exists.
- 
-   The Linux driver is a draft: it only registers a network device when the
-   PIE packet engine has armed its data path and the internal switch driver has
-@@ -61,6 +62,17 @@
-       - gmii
-       - rgmii
- 
-+  hisilicon,port:
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    minimum: 0
-+    maximum: 15
-+    description: |
-+      Internal switch port this MAC is wired to.  This is the vendor
-+      devicetree "port" value: 8 for the RGMII instance that is not
-+      populated, 9..12 for the four GMII ports.  The PIE TX descriptor is
-+      tagged with it for egress and RX completions for this port are
-+      delivered to the net_device.
-+
- required:
-   - compatible
-   - reg
-@@ -69,6 +81,7 @@
-   - reset-names
-   - phy-mode
-   - phy-handle
-+  - hisilicon,port
- 
- unevaluatedProperties: false
- 
-@@ -99,6 +112,7 @@
-         reg = <0x14480000 0x10000>;
-         phy-mode = "gmii";
-         phy-handle = <&phy4>;
-+        hisilicon,port = <0xb>;
-         clocks = <&crg LUOFU_CLK_GMAC3>;
-         resets = <&crg 0x30 0x13>, <&crg 0x30 0x14>;
-         reset-names = "mac-logic", "mac";
-diff --git a/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml b/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
---- a/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
-+++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
-@@ -32,10 +32,12 @@
-   channels <0xc 0x2>.
- 
-   The Linux driver is a draft: it implements the coherent rings, the
--  recovered channel initialization, the interrupt/NAPI receive path and a TX
--  producer, but the RX completion decode is still unknown and the internal
--  switch egress map does not exist, so the engine is only started by an
--  explicit attended opt-in and the node must stay disabled.
-+  recovered channel initialization, the interrupt/NAPI receive path, the
-+  recovered v250 RX completion descriptor decode and the normal non-TSO TX
-+  descriptor.  Received frames are delivered to the MAC net_device that
-+  registered their internal switch port; a frame whose port has no registered
-+  receiver is dropped.  The engine is only started by an explicit attended
-+  opt-in and no register write the driver makes has ever run on hardware.
- 
- properties:
-   compatible:
-diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/hisilicon/luofu-pie.c
---- a/drivers/net/ethernet/hisilicon/luofu-pie.c
-+++ b/drivers/net/ethernet/hisilicon/luofu-pie.c
-@@ -519,6 +519,23 @@
- MODULE_PARM_DESC(rxtrace, "Attended RX-path diagnosis: log the first 32 RX completions with raw descriptor words and decode/drop result");
- 
- /*
-+ * Patch 053 diagnostics: rxdiag prints the whole completion descriptor for the
-+ * first completions of both classes; accepterr is the experimental step that
-+ * delivers vendor-exception completions (status != 0) to the net_device
-+ * registered for the decoded error-path port (observed: port 11 = eth2) - the
-+ * vendor stack drops them, but on this bench they are the host's ingress
-+ * frames, so accepting them tests whether the software path can complete the
-+ * wire->CPU->wire loop without the missing CFE flow tables.
-+ */
-+static bool luofu_pie_rxdiag_gate;
-+module_param_named(rxdiag, luofu_pie_rxdiag_gate, bool, 0444);
-+MODULE_PARM_DESC(rxdiag, "Attended W17_RXDIAG diagnostic: print the full 32-byte RX completion descriptor and the vendor-exact decode for the first completions (default off)");
-+
-+static bool luofu_pie_accepterr_gate;
-+module_param_named(accepterr, luofu_pie_accepterr_gate, bool, 0444);
-+MODULE_PARM_DESC(accepterr, "Attended W17 experiment: deliver vendor-exception completions (status != 0) to the netdev registered for the decoded error-path port instead of dropping them (default off)");
-+
-+/*
-  * Patch 047 (diagnostic): read-only PIE RX/TX state dump for the stock-vs-ours
-  * RX comparison.  The stock boot inventory (PIE-DATAPATH 4.5) measured the
-  * vendor state of the same registers; two stand out as candidates for the
-@@ -713,28 +730,57 @@
- 	u16 len;
- 	u8 status;
- 	unsigned int port;
-+	unsigned int vport;
- 	bool vlan;
-+	bool err;		/* status != 0: vendor exception path */
- };
- 
-+/*
-+ * Patch 053 (RXDECODE_VENDOR_EXACT): the completion decode now matches the
-+ * vendor hi_pie_rx_get_desc@0xf14 exactly for all three paths:
-+ *
-+ *  - error path (status != 0): port = byte[+9] bits 7:4, vport = byte[+24]
-+ *    bits 4:0, and the "no error" summary bit is clear -> hi_net_rx_proc drops
-+ *    the frame.  The observed 0x25/37 completions decode to port 11 (eth2),
-+ *    i.e. they are the host's ingress frames punted as exceptions.
-+ *  - normal path (+16 != 0): port = byte[+16], vport = byte[+17].
-+ *  - no-status path (+16 == 0): port = byte[+23] bits 7:4, vport = byte[+24]
-+ *    bits 4:0.
-+ *  - tag class = byte[+10] bits 5:4; second flag class = byte[+13] bits 6:5
-+ *    (the two [U] classes; they do not decide error/normal).
-+ */
-+
- static int luofu_pie_rx_decode(const struct luofu_pie_desc *desc, u32 buf_size,
- 			       struct luofu_pie_rx_compl *compl)
- {
--	u32 port_vport;
-+	u32 tag, port_vport;
- 
- 	compl->len = get_unaligned_le16(&desc->bytes[LUOFU_PIE_RX_DESC_LEN]);
- 	compl->status = desc->bytes[LUOFU_PIE_RX_DESC_STATUS] &
- 			LUOFU_PIE_RX_DESC_STATUS_MASK;
- 	compl->vlan = !!(desc->bytes[LUOFU_PIE_RX_DESC_VLAN] & GENMASK(5, 4));
-+	compl->err = compl->status != 0;
- 
--	if (compl->status || compl->len < ETH_HLEN || compl->len > buf_size)
-+	if (compl->len < ETH_HLEN || compl->len > buf_size)
- 		return -EIO;
- 
--	port_vport = get_unaligned_le32(&desc->bytes[LUOFU_PIE_RX_DESC_PORT]);
--	if (port_vport)
--		compl->port = port_vport & 0xff;
--	else
--		compl->port = (desc->bytes[LUOFU_PIE_RX_DESC_PS_PORT] >> 4) &
--			      0xf;
-+	if (compl->err) {
-+		/* vendor error path: hi_pie_rx_get_desc@0xfc4 */
-+		compl->port = (desc->bytes[9] >> 4) & 0xf;
-+		compl->vport = desc->bytes[24] & 0x1f;
-+	} else {
-+		port_vport = get_unaligned_le32(&desc->bytes[LUOFU_PIE_RX_DESC_PORT]);
-+		if (port_vport) {
-+			compl->port = port_vport & 0xff;
-+			compl->vport = (port_vport >> 8) & 0xff;
-+		} else {
-+			compl->port = (desc->bytes[LUOFU_PIE_RX_DESC_PS_PORT] >> 4) & 0xf;
-+			compl->vport = desc->bytes[LUOFU_PIE_RX_DESC_PS_VPORT] & 0x1f;
-+		}
-+	}
-+
-+	tag = desc->bytes[LUOFU_PIE_RX_DESC_VLAN];
-+	tag = (tag >> 4) & 3;
- 
- 	if (compl->port > LUOFU_PIE_RX_PORT_MAX)
- 		return -EIO;
-@@ -1300,6 +1346,32 @@
- 			continue;
- 		}
- 
-+		{
-+			static atomic_t trace_comp = ATOMIC_INIT(0);
-+			u32 n = atomic_inc_return(&trace_comp);
-+
-+			if (luofu_pie_rxdiag_gate && n <= 24) {
-+				const u32 *w = (const u32 *)desc;
-+
-+				pr_info("pie-trace RXDIAG ch=%u idx=%u len=%u status=%u err=%u port=%u vport=%u vlan=%u desc=%08x %08x %08x %08x %08x %08x %08x %08x\n",
-+					ch, index, compl.len, compl.status,
-+					compl.err, compl.port, compl.vport,
-+					compl.vlan, w[0], w[1], w[2], w[3],
-+					w[4], w[5], w[6], w[7]);
-+			}
-+			if (compl.err) {
-+				if (!luofu_pie_accepterr_gate) {
-+					dev_kfree_skb_any(skb);
-+					pie->rx_errors++;
-+					continue;
-+				}
-+				if (n <= 8)
-+					pr_info("pie-trace RXERR ACCEPTED (accepterr=1, vendor would drop) status=%u port=%u vport=%u len=%u ch=%u\n",
-+						compl.status, compl.port,
-+						compl.vport, compl.len, ch);
-+			}
-+		}
-+
- 		luofu_pie_rx_deliver(pie, np, skb, &compl);
- 	}
- 

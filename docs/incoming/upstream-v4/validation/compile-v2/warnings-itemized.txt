@@ -1,0 +1,40 @@
+# v2 compile acceptance - warning itemization (run C: make W=1 KCFLAGS='-Wno-error=format-overflow -Wno-error=format-truncation -Wno-error=suggest-attribute=format')
+
+## SERIES files - kernel-doc warnings: NONE
+The 6 previous luofu-switch.c kernel-doc warnings are fixed: struct
+luofu_switch members pfe_pre, ifc_tab_pre, eps_ext_pre, dp_runtime_pre
+(0028) and napt_ready, napt_pre (0029) now carry @-descriptions at the
+struct comment tail.  scripts/kernel-doc -none on luofu-switch.c and
+luofu_tvsensor.c prints zero warnings, and the build-time kernel-doc pass
+emits none for any luofu/hisilicon file.
+
+## SERIES files - GCC warnings: NONE (grep over luofu_*/hisilicon files found no 'warning:' lines)
+
+## Non-series (pristine 6.18.60 core files) - GCC warnings from the W=1 format family (CONFIG_WERROR=y demoted for these three families only; 9 warnings, the same set the lane recorded)
+security/keys/proc.c:217:45: warning: 'sprintf' may write a terminating nul past the end of the destination [-Wformat-overflow=]
+security/keys/proc.c:215:45: warning: 'sprintf' may write a terminating nul past the end of the destination [-Wformat-overflow=]
+security/keys/proc.c:213:44: warning: 'h' directive writing 1 byte into a region of size between 0 and 15 [-Wformat-overflow=]
+security/keys/proc.c:211:40: warning: '%llu' directive writing between 1 and 18 bytes into a region of size 16 [-Wformat-overflow=]
+arch/arm/kernel/bios32.c:414:39: warning: '%d' directive writing between 1 and 11 bytes into a region of size 9 [-Wformat-overflow=]
+net/8021q/vlan.c:249:46: warning: '%i' directive output may be truncated writing between 1 and 5 bytes into a region of size between 0 and 15 [-Wformat-truncation=]
+net/8021q/vlan.c:237:46: warning: '%.4i' directive output may be truncated writing between 4 and 5 bytes into a region of size between 0 and 15 [-Wformat-truncation=]
+kernel/bpf/helpers.c:1083:9: warning: function '____bpf_snprintf' might be a candidate for 'gnu_printf' format attribute [-Wsuggest-attribute=format]
+kernel/bpf/stream.c:384:9: warning: function 'bpf_stream_vprintk_impl' might be a candidate for 'gnu_printf' format attribute [-Wsuggest-attribute=format]
+
+## Non-series - kernel-doc warnings (pre-existing, 13, the same set the lane recorded)
+Warning: arch/arm/mm/dma-mapping.c:1241 function parameter 'attrs' not described in 'arm_iommu_map_sg'
+Warning: arch/arm/mm/dma-mapping.c:1300 function parameter 'attrs' not described in 'arm_iommu_unmap_sg'
+Warning: arch/arm/mm/dma-mapping.c:1370 function parameter 'attrs' not described in 'arm_iommu_map_page'
+Warning: arch/arm/mm/dma-mapping.c:1406 function parameter 'attrs' not described in 'arm_iommu_unmap_page'
+Warning: arch/arm/mm/dma-mapping.c:1435 function parameter 'attrs' not described in 'arm_iommu_map_resource'
+Warning: arch/arm/mm/dma-mapping.c:1469 function parameter 'attrs' not described in 'arm_iommu_unmap_resource'
+Warning: fs/backing-file.c:35 function parameter 'user_file' not described in 'backing_file_open'
+Warning: kernel/time/tick-oneshot.c:23 function parameter 'expires' not described in 'tick_program_event'
+Warning: kernel/time/tick-oneshot.c:23 function parameter 'force' not described in 'tick_program_event'
+Warning: kernel/time/tick-oneshot.c:63 function parameter 'newdev' not described in 'tick_setup_oneshot'
+Warning: kernel/time/tick-oneshot.c:63 function parameter 'handler' not described in 'tick_setup_oneshot'
+Warning: kernel/time/tick-oneshot.c:63 function parameter 'next_event' not described in 'tick_setup_oneshot'
+Warning: kernel/time/tick-oneshot.c:73 function parameter 'handler' not described in 'tick_switch_to_oneshot'
+
+## Toolchain-env noise (filtered from the itemization)
+1438 lines of the OpenWrt gcc-wrapper 'environment variable STAGING_DIR not defined' noise (env-only, same as the lane).

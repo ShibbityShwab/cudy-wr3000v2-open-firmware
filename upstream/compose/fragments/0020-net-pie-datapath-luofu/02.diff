@@ -1,0 +1,69 @@
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
+@@ -23,10 +23,19 @@ description: |
+   board only channels 0-3 carry wired traffic; the other half of each pair is
+   the Wi-Fi offload path.
+ 
+-  The Linux driver is a draft: it validates these resources, builds the ring
+-  bookkeeping and refuses to start the engine until the register and channel
+-  model has been verified against a read-only inventory of the running
+-  hardware.  The node must stay disabled until then.
++  The ring tables describe the engine's RX/TX configuration.  Each RX word
++  pair is the log2 of the number of 32-byte descriptors in that channel's
++  coherent ring and the per-frame RX buffer size in bytes; the TX pair is
++  the log2 descriptor count of every TX ring and the number of TX channels.
++  The measured configuration of the stock board (live post-bootloader
++  devicetree, 2026-11-18) is two RX channels <0x8 0x600> each and two TX
++  channels <0xc 0x2>.
++
++  The Linux driver is a draft: it implements the coherent rings, the
++  recovered channel initialization, the interrupt/NAPI receive path and a TX
++  producer, but the RX completion decode is still unknown and the internal
++  switch egress map does not exist, so the engine is only started by an
++  explicit attended opt-in and the node must stay disabled.
+ 
+ properties:
+   compatible:
+@@ -62,6 +71,25 @@ properties:
+ 
+   dma-coherent: true
+ 
++  hisilicon,rx-ring:
++    $ref: /schemas/types.yaml#/definitions/uint32-array
++    description: |
++      RX channel table, two words per RX channel: log2 of the number of
++      32-byte descriptors in the channel's coherent ring, and the per-frame
++      RX buffer size in bytes.  The measured board configuration is two
++      pairs <0x8 0x600>.
++    minItems: 2
++    maxItems: 8
++
++  hisilicon,tx-ring:
++    $ref: /schemas/types.yaml#/definitions/uint32-array
++    description: |
++      TX ring table: log2 of the number of 32-byte descriptors in every TX
++      ring, and the number of TX channels.  The measured board configuration
++      is <0xc 0x2>.
++    minItems: 2
++    maxItems: 2
++
+ required:
+   - compatible
+   - reg
+@@ -70,6 +98,8 @@ required:
+   - clocks
+   - resets
+   - dma-coherent
++  - hisilicon,rx-ring
++  - hisilicon,tx-ring
+ 
+ additionalProperties: false
+ 
+@@ -92,5 +122,7 @@ examples:
+         clocks = <&crg LUOFU_CLK_PIE>;
+         resets = <&crg 0x30 0x19>;
+         dma-coherent;
++        hisilicon,rx-ring = <0x8 0x600 0x8 0x600>;
++        hisilicon,tx-ring = <0xc 0x2>;
+         status = "disabled";
+     };

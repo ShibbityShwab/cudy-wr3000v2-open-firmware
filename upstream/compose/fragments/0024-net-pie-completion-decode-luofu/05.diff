@@ -1,0 +1,23 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-pie.h
++++ b/drivers/net/ethernet/hisilicon/luofu-pie.h
+@@ -17,6 +17,19 @@
+ 
+ bool luofu_pie_armed(void);
+ bool luofu_pie_probed(void);
+-netdev_tx_t luofu_pie_xmit(struct sk_buff *skb, struct net_device *ndev);
++netdev_tx_t luofu_pie_xmit(struct sk_buff *skb, struct net_device *ndev,
++			   unsigned int port);
++
++/*
++ * RX port registration: the MAC calls luofu_pie_rx_register() with the
++ * internal switch port its net_device is wired to while the interface is
++ * open, and luofu_pie_rx_unregister() when it closes.  The engine delivers a
++ * received frame to the net_device registered for the port reported in the RX
++ * completion descriptor; an unregistered port drops the frame.  The port
++ * number is the vendor devicetree "port" value (8 for the RGMII instance that
++ * is not populated, 9..12 for the four GMII ports) and must be 0..15.
++ */
++int luofu_pie_rx_register(unsigned int port, struct net_device *ndev);
++void luofu_pie_rx_unregister(unsigned int port, struct net_device *ndev);
+ 
+ #endif /* _LUOFU_PIE_H */

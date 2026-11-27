@@ -1,0 +1,8 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.c
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
+@@ -2723,2 +2723,2 @@
+ module_platform_driver(luofu_switch_driver);
+ 
+-MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + write path: R1/R3/R5 probe configuration, qid maps, EPS channel map and EQM init)");
++MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + write path: R1/R3/R5 probe configuration, qid maps, EPS channel map, EQM, PFE and IFC init, extended EPS/DP words)");
+ MODULE_LICENSE("GPL");

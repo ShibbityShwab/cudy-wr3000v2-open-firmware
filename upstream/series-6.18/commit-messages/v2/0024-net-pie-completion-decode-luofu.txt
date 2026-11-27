@@ -1,0 +1,15 @@
+net: ethernet: luofu-pie: decode RX completions vendor-exactly
+
+The recovered v250 RX completion descriptor is decoded exactly like the
+vendor's hi_pie_rx_get_desc for all three paths (error class, normal
+class, no-status class): port, vport and the tag/flag classes.  The
+error-class completions (status != 0) are the vendor's exception path;
+they are handed through the accepterr experiment gate for now (the
+follow-up patch delivers them natively and retires that option).
+
+The field positions are [V] from the vendor disassembly; live values
+were observed only in the mirror-era captures, so the decode of a
+normal-boot completion is still [U], and the two flag classes do not
+decide error/normal.
+
+Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

@@ -1,0 +1,13 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-pie.c
++++ b/drivers/net/ethernet/hisilicon/luofu-pie.c
+@@ -1232,6 +1232,10 @@
+ 	/*
+ 	 * Unmask only the active wired channels; the other half of each
+ 	 * vector (ch4-7) stays masked.  The measured vendor boot leaves the
+ 	 * inactive ch2/3 masked too, which this matches.
+ 	 */
++	ret = luofu_pie_rxcfg_program(pie);
++	if (ret)
++		goto err_halt;
++
+ 	WRITE_ONCE(pie->armed, true);

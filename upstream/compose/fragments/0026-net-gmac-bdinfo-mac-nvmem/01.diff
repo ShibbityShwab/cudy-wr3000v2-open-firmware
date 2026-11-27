@@ -1,0 +1,17 @@
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+@@ -31,8 +31,12 @@ description: |
+   attended bring-up; the MAC nodes are enabled on the board so that boot can
+   reach them and a normal boot logs the refusal.  The only MAC register writes
+   it performs are the measured 1 Gbps link-up/link-down words, and the netdev
+-  address comes from the standard MAC-address properties (or a random
+-  locally-administered address when the board declares none).
++  address comes from the standard MAC-address properties or the nvmem cell
++  named "mac-address".  The board wires that cell to the plaintext factory-MAC
++  copy at bdinfo+0xde00 through a fixed-layout/mac-base nvmem layout, with the
++  per-port offset as the cell argument (LAN = base, WAN = base+1, the vendor
++  userspace rule); when the board declares none, a random locally-administered
++  address is used and logged.
+ 
+ allOf:
+   - $ref: ethernet-controller.yaml#

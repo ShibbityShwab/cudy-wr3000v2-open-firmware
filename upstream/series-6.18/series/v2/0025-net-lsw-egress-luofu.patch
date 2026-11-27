@@ -1,71 +1,33 @@
-From 38b805c412f9f675a21d3cb0dbb493cb446c91d7 Mon Sep 17 00:00:00 2001
+From 32913db7ae93f00fe465902f22afd54706174938 Mon Sep 17 00:00:00 2001
 From: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 08:20:00 +0700
-Subject: [PATCH 25/30] net: ethernet: hisilicon: add the gated Luofu LSW egress write stage
+Subject: [PATCH 25/30] net: ethernet: luofu-switch: add the R1/R3/R5 egress config and EPS map
 
-Add the missing initialization stage between the W3 clock/reset power
-step of patch 0022 and its W5 qid-map write: the R1/R3/R5
-probe-configuration words that the vendor hi_dp_probe and
-hi_queue_init program after the reset pulse (LSW-SPEC.md section 7.7,
-port-notes/lsw-egress/SUMMARY.md section 2).  The new module
-parameter luofu_lsw.egress=1 requires luofu_lsw.arm=1, so the default
-boot is still the patch 0021/0022 read-only path and every write
-stays behind an attended, recovery-armed gate.
+The internal switch needs its R1/R3/R5 probe configuration and the EPS
+channel map programmed before the GEMAC front end may register.  This
+patch adds the egress write stage (the recovered R1/R3/R5 words with
+pre-write conformance and readback) and the EPS channel-map stage (the
+stock-baseline values with snapshot/readback/restore).  Both stages run
+as part of the arm path once the W3 power step and the qid maps verify;
+the EPS stage is the W6 fold and runs unconditionally in this composed
+form (its bench gate is dropped).
 
-The stage writes only the nine recovered probe-configuration words,
-in the vendor's order: dp+0x68 = 0, the two-write dp+0x64 cell
-selector, dp+0x1c (u16 queue DDR base | BIT(16)), the ips+0x10
-BIT(16) and ips+0x08 = 42 words and the four derived eqm words at
-+0xa4, +0x18, +0x38 and +0x40.  Every readback expectation is
-computed from the pre-write snapshot with the vendor formulas, so the
-check tests the write path rather than an invented value.  R4,
-fam+0x504, is a read-only conformance input, not a write: the stage
-refuses before the first write unless the found low-14 cell count
-equals the computed (queue_size / cell_size) & ~7, because the R3
-derivations assume that measured state.  A pre-write conformance gate
-also requires the EQM indirect interface idle and the target words
-stable; on any mismatch all found values are restored and the probe
-fails closed.  The field semantics of every word remain [U].
-
-Readiness is tightened: luofu_switch_ready() now requires the
-verified probe configuration as well as the verified W2 qid map.  A
-boot with luofu_lsw.arm=1 luofu_lsw.qidmap=1 therefore programs and
-verifies the qid maps and then refuses, because the probe
-configuration is missing; only arm=1 egress=1 qidmap=1 makes the
-switch ready for the GEMAC front end.  luofu_lsw.egress/qidmap
-without luofu_lsw.arm=1 are an explicit -EINVAL configuration error
-instead of a silent no-op, and the error path and remove() restore
-the R1/R3/R5 words before powering the block down.  The EQM indirect
-queue tables, the classifier/L2/VLAN formats and the queue/flow DDR
-regions are deliberately not modelled or written; the per-frame
-egress selection is not software-visible and is still [U].  The
-LUOFU_SWITCH Kconfig help text and the switch register header
-document the new stage and per-word evidence grades.
-
-This is still a draft and not mergeable.  No clock, reset or switch
-register has been written by this code, the egress gate has never
-been set, no readback or restore path has run, and the W4 effect of
-the probe configuration and the EQM/classifier/VLAN formats are [U].
-A refusal because the found block state is not the measured vendor
-state is the designed fail-closed outcome, not a bug.  The attended
-sequence is in port-notes/lsw-egress/SUMMARY.md section 7.
-Host-compiled in the lsw-egress lane: the 001-025 series applies
-with 0 rejected hunks, the kernel compiles RC=0 (W=1 clean for the
-changed driver), and the final 001-026 series compiles with 0 errors
-and 0 compiler warnings under CONFIG_WERROR=y.
+The write shapes are [V] from the recovered vendor sequences; the
+stages have never run on hardware (the W2-W6 attended campaign is
+still owed).
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 ---
  drivers/net/ethernet/hisilicon/Kconfig             |   21 +
- drivers/net/ethernet/hisilicon/luofu-switch-regs.h |   72 ++++
- drivers/net/ethernet/hisilicon/luofu-switch.c      |  374 ++++++++++++++++++--
- 3 files changed, 425 insertions(+), 42 deletions(-)
+ drivers/net/ethernet/hisilicon/luofu-switch-regs.h |   72 +++
+ drivers/net/ethernet/hisilicon/luofu-switch.c      |  445 +++++++++++++++++++-
+ 3 files changed, 496 insertions(+), 42 deletions(-)
 
 diff --git a/drivers/net/ethernet/hisilicon/Kconfig b/drivers/net/ethernet/hisilicon/Kconfig
 --- a/drivers/net/ethernet/hisilicon/Kconfig
 +++ b/drivers/net/ethernet/hisilicon/Kconfig
-@@ -201,14 +201,17 @@
+@@ -201,14 +201,17 @@ config LUOFU_SWITCH
  	  of the wired data path.  This is a draft port.  By default it
  	  validates the register windows, the clocks, the resets, the
  	  devicetree switch port model and the measured register/qid-map
@@ -121,7 +83,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h b/drivers/net/et
   */
  
  #ifndef __LUOFU_SWITCH_REGS_H
-@@ -218,4 +232,60 @@
+@@ -218,4 +232,60 @@ enum luofu_switch_window {
  #define LUOFU_SWITCH_QID_FIRST		1
  #define LUOFU_SWITCH_QID_LAST		104
  
@@ -278,19 +240,19 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
   */
  
  #include <linux/bitops.h>
-@@ -146,6 +166,12 @@
+@@ -145,6 +165,12 @@
+ #define LUOFU_SWITCH_NUM_CLOCKS		2
  #define LUOFU_SWITCH_NUM_RESETS		4
  
- /*
++/*
 + * The R1/R3/R5 write-stage register list: the nine words the producer writes
 + * plus the read-only fam cell-count conformance input, all in luofu_switch_egress_regs[].
 + */
 +#define LUOFU_SWITCH_EGRESS_REGS	10
 +
-+/*
+ /*
   * Driver state published to the rest of the wired data path.  The GEMAC netdev
   * front end may only register a net_device once this driver has programmed and
-  * verified the egress qid map (the readiness contract in luofu-switch.h), so a
 @@ -155,23 +181,27 @@
  enum luofu_switch_state {
  	LUOFU_SWITCH_ABSENT,	/* probe has not run yet */
@@ -324,7 +286,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  
  bool luofu_switch_probed(void)
  {
-@@ -218,6 +248,8 @@
+@@ -218,6 +248,8 @@ struct luofu_switch_baseline_entry {
   * struct luofu_switch_variant - match data of one supported SoC generation
   * @name: printable variant name
   * @hwver: devicetree hwver the vendor tree carries on the switch nodes
@@ -333,7 +295,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
   * @queue_base: measured live DDR queue base after the loader fixup
   * @queue_size: measured live DDR queue size
   * @flow_base: measured live DDR flow base after the loader fixup
-@@ -233,6 +265,8 @@
+@@ -233,6 +265,8 @@ struct luofu_switch_baseline_entry {
  struct luofu_switch_variant {
  	const char *name;
  	u32 hwver;
@@ -342,7 +304,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	phys_addr_t queue_base;
  	resource_size_t queue_size;
  	phys_addr_t flow_base;
-@@ -274,7 +308,9 @@
+@@ -274,7 +308,9 @@ struct luofu_switch_port {
   * @port_bitmap: port bitmap cells read from the devicetree
   * @qid_pre_a: pre-write table-A words, saved for the readback rollback
   * @qid_pre_b: pre-write table-B words, saved for the readback rollback
@@ -352,7 +314,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
   * @qid_maps_ready: the W2 qid-map write set was programmed and verified
   */
  struct luofu_switch {
-@@ -289,7 +325,9 @@
+@@ -289,8 +325,11 @@ struct luofu_switch {
  	u32 port_bitmap[2];
  	u32 *qid_pre_a;
  	u32 *qid_pre_b;
@@ -360,9 +322,11 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	bool powered;
 +	bool egress_ready;
  	bool qid_maps_ready;
++	bool eps_ready;
  };
  
-@@ -425,6 +463,8 @@
+ /*
+@@ -425,6 +464,8 @@ static const struct luofu_switch_variant luofu_switch_v250 = {
  	.flow_base = LUOFU_SWITCH_FLOW_BASE,
  	.flow_size = LUOFU_SWITCH_FLOW_SIZE,
  	.port_bitmap = { 0x00000f01, 0x00001ff0 },
@@ -371,7 +335,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	.qid_first = LUOFU_SWITCH_QID_FIRST,
  	.qid_last = LUOFU_SWITCH_QID_LAST,
  	.baseline = luofu_switch_v250_baseline,
-@@ -1125,7 +1165,7 @@
+@@ -1125,7 +1166,7 @@ static void luofu_switch_qid_maps_restore(struct luofu_switch *lsw)
  }
  
  /*
@@ -380,10 +344,11 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
   * 7.7, rows Q1/Q2) and verify every programmed word.  The found state of all
   * table words is saved first, both for the rollback and for the pre-write
   * conformance gate: every word outside the derived allocation model must read
-@@ -1296,6 +1336,234 @@
+@@ -1295,6 +1336,234 @@ static int luofu_switch_qid_maps_program(struct luofu_switch *lsw)
+ 	return 0;
  }
  
- /*
++/*
 + * The R1/R3/R5 write-stage register list.  The array order is the snapshot
 + * order; the write order is the explicit sequence in
 + * luofu_switch_egress_program().  Index LUOFU_SWITCH_EGRESS_FAM is the
@@ -611,23 +576,88 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
 +	return 0;
 +}
 +
-+/*
+ /*
   * The default path: the read-only baseline probe of patch 021.  It only
   * reaches the block when it is already clocked and out of reset (the stock
-  * vendor boot); otherwise it refuses before the first switch register access.
-@@ -1317,7 +1585,7 @@
+@@ -1317,7 +1586,72 @@ static int luofu_switch_readonly_probe(struct luofu_switch *lsw)
  		return ret;
  
  	return dev_err_probe(lsw->dev, -EOPNOTSUPP,
 -			     "read-only baseline validated; the W3/W4 write set has never been executed on this block (set luofu_lsw.arm=1 for the attended power step, add luofu_lsw.qidmap=1 for the qid-map write step)\n");
 +			     "read-only baseline validated; the W3/W4/W5 write set has never been executed on this block (set luofu_lsw.arm=1 for the attended power step, add luofu_lsw.egress=1 for the probe configuration and luofu_lsw.qidmap=1 for the qid-map write step)\n");
++}
++
++/*
++ * W6: program the EPS channel-map and companion words with the values measured
++ * on the stock boot.  Without them the switch has no channel mapping between
++ * the MAC/PIE channels and the switch ports: the PIE engine consumes TX
++ * descriptors but nothing appears on the wire, and ingress frames never reach
++ * the PIE RX rings.  Every word is written, read back and restored on mismatch.
++ */
++static int luofu_switch_eps_program(struct luofu_switch *lsw)
++{
++	const struct luofu_switch_variant *variant = lsw->variant;
++	u32 pre[32];
++	void __iomem *base;
++	unsigned int i, n = 0;
++
++	base = lsw->window[LUOFU_SWITCH_WIN_EPS];
++	if (!base)
++		return -EINVAL;
++
++	for (i = 0; i < variant->num_baseline; i++) {
++		const struct luofu_switch_baseline_entry *entry =
++			&variant->baseline[i];
++
++		if (entry->window != LUOFU_SWITCH_WIN_EPS ||
++		    strncmp(entry->name, "eps channel", 11))
++			continue;
++		if (n >= ARRAY_SIZE(pre))
++			return -E2BIG;
++		pre[n++] = readl(base + entry->offset);
++	}
++
++	for (i = 0; i < variant->num_baseline; i++) {
++		const struct luofu_switch_baseline_entry *entry =
++			&variant->baseline[i];
++
++		if (entry->window != LUOFU_SWITCH_WIN_EPS ||
++		    strncmp(entry->name, "eps channel", 11))
++			continue;
++
++		writel(entry->value, base + entry->offset);
++		if (readl(base + entry->offset) != entry->value) {
++			unsigned int m = 0, r = 0;
++
++			for (m = 0; m < variant->num_baseline; m++) {
++				const struct luofu_switch_baseline_entry *e2 =
++					&variant->baseline[m];
++
++				if (e2->window != LUOFU_SWITCH_WIN_EPS ||
++				    strncmp(e2->name, "eps channel", 11))
++					continue;
++				if (r < n)
++					writel(pre[r], base + e2->offset);
++				r++;
++			}
++			return dev_err_probe(lsw->dev, -EIO,
++					     "EPS channel map readback mismatch at %s\n",
++					     entry->name);
++		}
++	}
++
++	dev_info(lsw->dev,
++		 "W6: %u EPS channel-map/companion words programmed and verified (stock baselines)\n",
++		 n);
++	return 0;
  }
  
  static int luofu_switch_probe(struct platform_device *pdev)
-@@ -1407,6 +1675,19 @@
+@@ -1406,6 +1740,19 @@ static int luofu_switch_probe(struct platform_device *pdev)
+ 	 */
  	dev_info(dev, "port netdevs: owned by the GEMAC front end; switchdev registration deferred\n");
  
- 	/*
++	/*
 +	 * The explicit write gates are one attended sequence: the power step
 +	 * (arm), the R1/R3/R5 probe configuration (egress) and the qid-map
 +	 * write (qidmap).  A write gate without the power step is a
@@ -640,11 +670,10 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
 +		goto out;
 +	}
 +
-+	/*
+ 	/*
  	 * The default path: read-only.  The state gate inside the helper comes
  	 * first, so a block that is unclocked or held in reset is never
- 	 * accessed.
-@@ -1435,24 +1716,51 @@
+@@ -1435,24 +1782,56 @@ static int luofu_switch_probe(struct platform_device *pdev)
  
  	luofu_switch_snapshot_block(lsw);
  
@@ -677,6 +706,11 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  
  	lsw->qid_maps_ready = true;
 +
++	ret = luofu_switch_eps_program(lsw);
++	if (ret)
++		goto out;
++	lsw->eps_ready = true;
++
 +	if (!lsw->egress_ready) {
 +		dev_warn(dev,
 +			 "qid map programmed and verified, but the R1/R3/R5 probe configuration is missing (set luofu_lsw.egress=1); refusing to arm the data path\n");
@@ -699,7 +733,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	if (ret && lsw->powered)
  		luofu_switch_power_down(lsw);
  	if (ret == -EPROBE_DEFER)
-@@ -1469,6 +1777,8 @@
+@@ -1469,6 +1848,8 @@ static void luofu_switch_remove(struct platform_device *pdev)
  
  	if (lsw->qid_maps_ready)
  		luofu_switch_qid_maps_restore(lsw);
@@ -708,7 +742,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	luofu_switch_state = LUOFU_SWITCH_REFUSED;
  	if (lsw->powered)
  		luofu_switch_power_down(lsw);
-@@ -1490,5 +1800,5 @@
+@@ -1490,5 +1871,5 @@ static struct platform_driver luofu_switch_driver = {
  };
  module_platform_driver(luofu_switch_driver);
  

@@ -1,0 +1,80 @@
+T1  firmware pin: 928920 B sha256 7fc87e2051e80b5e  (CA = file + 0x40000)
+T2  g0-id1 key->worker (re-derived from tables A/B):
+    0x0005  CA 0x82878
+    0x0064  CA 0x449E4
+    0x0065  CA 0x46394
+    0x0069  CA 0x839B4
+    0x0073  CA 0x84920
+    0x0127  CA 0x84DA4
+    0x0242  CA 0x4C524
+
+T3  per-link beacon-state fields (created by the 0x0065, band1):
+    perlink        = u32(ctx+0x4B0)  (fire pre-pack: 0x175A18 after
+                     ap_chan; NEVER printed in the pre-pack itself)
+    +0x6B8         = 280-B beacon buffer pointer (0x46596)
+    +0x6BC         = aux object from 0xEE394(buffer+0x20) (0x46714)
+    +0x6C0         = 92-B beacon descriptor pointer (0x46590)
+    +0x6C4         = 16 (strh, 0x46588)
+    +0x6C6         = 1 (0x4659A) - the 'beacon state exists' flag
+    +0x11D         = the band byte read by 0x4AF0C (band select)
+
+T4  the R5 fire's P14 probe base arithmetic:
+    probe phys 0x4082ECD0/0x4082ECD8/0x4082ECDC = CA 0x176CD0/0x176CD8/
+    0x176CDC = 0x175A18 + 0x12B8/+0x12C0/+0x12C4 = base 0x176618 +
+    0x6B8/0x6C0/0x6C4 with base = 0x175A18 + 0xC00
+    -> the P14 base is the published per-link PLUS 0xC00: either the
+    publish word u32(0x15FF70) was repointed after the 0x0065, or the
+    probe used the second record; the ctx+0x4B0 per-link the 0x0065
+    writes is 0x175A18 (fire readback after ap_chan).  [U] - the
+    next fire reads u32(0x15FF70) and u32(mctx+0x4B0) side by side.
+
+T5  band1 run-state (bandobj+0x14D0) field map:
+    +0  state[0]  run-state bits; bit0 = the 0x4C3FC gate
+       (set by the 0x0242 body[2]==1 before the pre-start)
+    +1  state[1]  start marker: 1 = pre-start ok, 2 = 0x4AF0C done
+    +4  state[4]  bound VAP index: 0xFF = none (0x4C4F0 failure /
+       pre-start never ran); written ONLY by 0x4C3FC (0x4C448)
+    +5/+6  state[5]/state[6]  TBTT divisor inputs
+    +7  state[7]  2*(interval/(state[5]+state[6])) (0x4C4C0)
+    +0x64  u32 start counter (0x4AF0C increments, 0x4B062)
+
+T6  VAP object fields staged/read in this chain:
+    +0x10  beacon interval (u32) - ONLY writer: 0x0127's conditional
+           store 0x84F4A (body[0] != 0); readers: 0x5F450 tail
+           (0x5F556, u16 -> 0xF5A18) and 0x4C3FC (0x4C49C, u32 ->
+           the state[7] divisor)
+    +0x14  DTIM (u32) - ONLY writer: 0x0127's conditional store
+           0x84F3C (body[4] != 0); reader: 0x5F450 (0x5F48A)
+    +0x24  SSID slot (0x0005 worker 0x82878, 0x8289C)
+    +0x58  band flags (0x0065 tail writes bit2 = band, 0x4647E)
+    +0x64/+0x138/+0x13A/+0x34C/+0x360  staged by the 0x0127
+    fire value: +0x10 = 0xFFFFFFFF -> the interval was NOT staged in
+    the VAP the 0x0065/0x0242 read (the staging did not survive)
+
+T7  ctx helper slots consumed by this chain:
+    +0x4AC  u32 pointer to the start-helper object (fire: 0x010067A8);
+            readers: 0x0065 (0x46438, 0x465AE, 0x46624, via 0x5F450),
+            0x0127 tail (0x85348).  The beacon build consumes only
+            u8(*helper+2) -> frame+0x2D; 0xF5A18 gates on
+            u8(*helper+2)<=0xF and u8(*helper+3)==2.
+    +0x4A0  u32 template buffer (0x5F450 publishes / 0x5E95C clears)
+            - the 0x0065 tail's band-start gate (0x4648E), NOT
+            +0x4AC (the driver's G6 reads +0x4AC, warn-only)
+    +0x49C  u32 template aux pointer (0x5F552 / 0x5E97C)
+    +0x4A6  u16 template length (0x5F54A)
+    +0x4F7  u8 DTIM-1 (0x5F540)
+
+T8  R5 fire observables vs this decode:
+    state[1]=0 after the 0x0065   -> the 0x0065 tail's 0x971D8/0x4AF0C
+       path did not run (u32(ctx+0x4A0)==0 or 0x5F450 failed)
+    state[4]=0xFF after the 0x0065 -> 0x5F450 returned nonzero OR
+       state[0] bit0 was 0 when the 0x0065's own 0x4C3FC ran
+    state[4]=0x00, state[1]=2, counter=1 after the 0x0242 -> the
+       sync path ran to 0x4AF0C with u32(VAP+0x10) != 0 (0xFFFFFFFF
+       passes the cbz!) - the TBTT divisor state[7] is garbage
+    P1 0x404C4220 = 0x1039  -> 0x4010C220 = 0x1029 arm + bit4
+       self-test residue (arm ran)
+    VAP+0x10 = 0xFFFFFFFF      -> the 0x0127's conditional interval
+       store did not survive to the VAP the workers read
+    P14 (base 0x176618) = 0    -> the probed record has no beacon
+       state; the 0x0065 writes ctx+0x4B0 = 0x175A18 (base+0x000)

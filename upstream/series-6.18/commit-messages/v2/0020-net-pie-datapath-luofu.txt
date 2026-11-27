@@ -1,0 +1,14 @@
+net: ethernet: luofu-pie: add the PIE ring engine and RX-config replay
+
+The PIE packet engine needs its TX/RX rings, the interrupt layout and
+the per-channel RX-config word programmed before any frame can cross
+it.  This patch adds the ring engine (allocation, fill, doorbell,
+interrupt wiring behind the existing luofu_pie.arm opt-in) and the
+stock-observed RX-config replay (0x3404 = 0x1b04) that the W13 bench
+fold carries, executed as part of the armed path.
+
+The RX-config word is the stock boot's value [V measured]; the field
+semantics beyond the decoded rx_init_chan 2-bit-per-channel layout are
+[U].  The arm path has never run on hardware.
+
+Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

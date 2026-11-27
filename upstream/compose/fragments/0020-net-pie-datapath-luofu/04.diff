@@ -1,0 +1,448 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -1,121 +1,355 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * HiSilicon Hi5671Y "luofu" GEMAC - resource/binding half only, no data path.
++ * HiSilicon Hi5671Y "luofu" GEMAC - netdev/phylink front end over PIE.
+  *
+- * STATUS: PARTIAL PORT.  This driver claims the documented devicetree binding
+- * and validates the platform resources, but it deliberately does not register
+- * a network device and its probe fails: without the missing data path a
+- * net_device could only drop frames, which would look functional to
+- * userspace.  The devicetree nodes stay disabled until the missing half
+- * exists.
++ * STATUS: DRAFT.  The MAC is a phylink front end; it owns the net_device and
++ * hands frames to the PIE ring engine (luofu-pie.c), which owns the DMA rings.
++ * The driver registers a net_device only when the PIE backend has armed its
++ * data path; otherwise it refuses, so a node that is enabled early can never
++ * produce an interface that silently drops every frame.  The board devicetree
++ * keeps the MAC nodes disabled.
+  *
+  * What is established (and cited):
+- *   - the vendor driver (hi_kmac.ko) is a phylink MAC driver over
+- *     clk_bulk_* and a reset array, with plain readl/writel register access;
+- *   - the five instances are ports 8..12 of the internal switch: instance 0
+- *     is RGMII (unused by the vendor) and instances 1..4 are GMII into the
++ *   - the vendor driver (hi_kmac.ko) is a phylink MAC driver: it allocates the
++ *     netdev (alloc_etherdev_mqs), registers it, and its ndo_start_xmit
++ *     tail-calls the packet engine (PIE-DATAPATH section 2.1).  This driver
++ *     reproduces that split: netdev + phylink here, rings in luofu-pie.c;
++ *   - the five instances are ports 8..12 of the internal switch: instance 0 is
++ *     RGMII (unused by the vendor) and instances 1..4 are GMII into the
+  *     switch; the wired jack measured on the vendor system is instance 3
+- *     (0x14480000,
+- *     port 11);
++ *     (0x14480000, port 11);
++ *   - the MAC port registers were measured on the live vendor system and
++ *     exercised by the out-of-tree lab driver on this same board
++ *     (lab/luofu-gmac/luofu-gmac.c, ETHERNET-BRINGUP-FRAMING.md): a live
++ *     1 Gbps link reads PORT_MODE 0x0040 = 0x010c0008, a link-down port reads
++ *     0x000c0408, and the port-mode update is bracketed by MODE_CHANGE_EN
++ *     0x01b4 bit 0 before/after the write.  The MAC enable bit is bit 0 of
++ *     CTRL 0x00 as exercised by the lab driver;
+  *   - PHY attachment uses the standard phy-mode/phy-handle properties and the
+- *     MDIO bus driver in mdio-luofu.c;
+- *   - a few register words were observed read-only on the vendor's running
+- *     kernel (PORT_MODE 0x0040, MODE_CHANGE_EN 0x01b4).
++ *     MDIO bus driver in mdio-luofu.c.
+  *
+- * What does not exist, and is why this file stops at resource validation:
+- *   - the TX/RX ring and DMA programming model.  It has never been decoded.
+- *     The previous out-of-tree 5.10 driver had no ring code at all (its
+- *     transmit path dropped every frame) and the vendor's transmit helper
+- *     (hi_net_dev_xmit) is exported by another vendor module, not by the MAC
+- *     module.  Writing a model from guesses is not acceptable: an access to
+- *     this block before it is ready has hung the board's AHB bus.
++ * What this driver does NOT do:
++ *   - it programs no MAC filter/address register and no static MAC
++ *     configuration: the only MAC writes are the measured link-up/link-down
++ *     words above, and mac_config() is deliberately a no-op (the lab driver
++ *     proved that touching the block from phylink's config path can hang the
++ *     AHB bus before the first timer tick);
++ *   - it programs no RX/TX descriptor: that is the PIE engine;
++ *   - it does not deliver received frames: the PIE RX completion decode is
++ *     [U], so the PIE poll recycles RX buffers and this netdev has no RX path
++ *     yet (PIE-DATAPATH section 5.2);
++ *   - no switch egress: with the internal switch unprogrammed a transmitted
++ *     descriptor is not guaranteed to reach a MAC port (PIE-DATAPATH section
++ *     7), so the link can only be validated, not used to carry traffic.
+  *
+- * TODO(data-path): decode the ring/DMA registers from a citable source,
+- * implement NAPI TX/RX with DMA mapping, program the port mode from the
+- * phylink link-up callback, and enable the devicetree nodes.  Until then the
+- * driver refuses to probe.
++ * Every write in mac_link_up() is therefore [V] (measured values on this
++ * board, executed by the lab driver); everything else is a draft.
+  */
+ 
+ #include <linux/clk.h>
++#include <linux/etherdevice.h>
++#include <linux/ethtool.h>
+ #include <linux/io.h>
+ #include <linux/module.h>
++#include <linux/netdevice.h>
+ #include <linux/of.h>
+-#include <linux/of_mdio.h>
+ #include <linux/of_net.h>
+ #include <linux/phy.h>
++#include <linux/phylink.h>
+ #include <linux/platform_device.h>
+ #include <linux/reset.h>
++#include <linux/rtnetlink.h>
++
++#include "luofu-pie.h"
++
++/* MAC port registers (dword-aligned window; see the file header). */
++#define LUOFU_GMAC_CTRL		0x0000
++#define LUOFU_GMAC_PORT_MODE	0x0040
++#define LUOFU_GMAC_MODE_CHANGE_EN	0x01b4
++
++#define LUOFU_GMAC_MAC_EN		BIT(0)
++#define LUOFU_GMAC_MODE_CHANGE_BIT	BIT(0)
++
++/* Measured on the vendor's live 1 Gbps link (see the file header). */
++#define LUOFU_GMAC_PORT_MODE_1000	0x010c0008
++
++struct luofu_gmac {
++	struct device *dev;
++	struct net_device *ndev;
++	void __iomem *base;
++	struct clk_bulk_data *clks;
++	int nclks;
++	struct reset_control *resets;
++	struct phylink *phylink;
++	struct phylink_config pl_config;
++	bool clk_enabled;
++};
++
++static struct luofu_gmac *pl_to_gmac(struct phylink_config *config)
++{
++	return container_of(config, struct luofu_gmac, pl_config);
++}
+ 
+ /*
+- * Check that the node carries what the binding requires.  This is the only
+- * work the driver can do correctly today: acquiring the resources proves that
+- * the described hardware matches the binding, without touching a register.
++ * phylink's config-time callback.  Deliberately does not touch the MAC: the
++ * lab driver measured that a register access from this path (which runs from
++ * phylink_create at probe time, long before a link exists) hangs the AHB bus
++ * on this board and the box never reaches its first timer tick.  The link
++ * mode change belongs in mac_link_up() (the vendor's own driver does the
++ * same).
+  */
+-static int luofu_gmac_check_dt(struct platform_device *pdev)
++static void luofu_gmac_mac_config(struct phylink_config *config,
++				  unsigned int mode,
++				  const struct phylink_link_state *state)
++{
++	(void)config;
++	(void)mode;
++	(void)state;
++}
++
++static void luofu_gmac_mac_link_down(struct phylink_config *config,
++				     unsigned int mode,
++				     phy_interface_t interface)
++{
++	struct luofu_gmac *g = pl_to_gmac(config);
++
++	(void)mode;
++	(void)interface;
++
++	/* Clear the MAC enable - the measured link-down sequence. [V] */
++	writel(0, g->base + LUOFU_GMAC_CTRL);
++}
++
++static void luofu_gmac_mac_link_up(struct phylink_config *config,
++				   struct phy_device *phy, unsigned int mode,
++				   phy_interface_t interface, int speed,
++				   int duplex, bool tx_pause, bool rx_pause)
++{
++	struct luofu_gmac *g = pl_to_gmac(config);
++
++	(void)phy;
++	(void)mode;
++	(void)interface;
++	(void)duplex;
++	(void)tx_pause;
++	(void)rx_pause;
++
++	/*
++	 * The only PORT_MODE value measured on this board is the 1 Gbps
++	 * link-up word.  For any other speed there is no measured encoding,
++	 * so the driver leaves the port untouched instead of guessing
++	 * (mainline's different IP revision uses a different encoding).
++	 */
++	if (speed != SPEED_1000) {
++		netdev_warn(g->ndev,
++			    "no measured PORT_MODE value for %d Mbps; leaving the MAC port unconfigured\n",
++			    speed);
++		return;
++	}
++
++	/*
++	 * Order follows the measured sequence: enable the mode change, write
++	 * the port mode, close the mode change, then enable the MAC. [V]
++	 */
++	writel(LUOFU_GMAC_MODE_CHANGE_BIT,
++	       g->base + LUOFU_GMAC_MODE_CHANGE_EN);
++	writel(LUOFU_GMAC_PORT_MODE_1000, g->base + LUOFU_GMAC_PORT_MODE);
++	writel(0, g->base + LUOFU_GMAC_MODE_CHANGE_EN);
++	writel(LUOFU_GMAC_MAC_EN, g->base + LUOFU_GMAC_CTRL);
++}
++
++static const struct phylink_mac_ops luofu_gmac_phylink_ops = {
++	.mac_config	= luofu_gmac_mac_config,
++	.mac_link_down	= luofu_gmac_mac_link_down,
++	.mac_link_up	= luofu_gmac_mac_link_up,
++};
++
++static int luofu_gmac_open(struct net_device *ndev)
++{
++	struct luofu_gmac *g = netdev_priv(ndev);
++	int ret;
++
++	ret = phylink_of_phy_connect(g->phylink, g->dev->of_node, 0);
++	if (ret)
++		return ret;
++
++	phylink_start(g->phylink);
++	netif_start_queue(ndev);
++
++	return 0;
++}
++
++static int luofu_gmac_stop(struct net_device *ndev)
++{
++	struct luofu_gmac *g = netdev_priv(ndev);
++
++	netif_stop_queue(ndev);
++	phylink_stop(g->phylink);
++	phylink_disconnect_phy(g->phylink);
++
++	return 0;
++}
++
++static netdev_tx_t luofu_gmac_xmit(struct sk_buff *skb, struct net_device *ndev)
++{
++	return luofu_pie_xmit(skb, ndev);
++}
++
++static void luofu_gmac_get_stats64(struct net_device *ndev,
++				   struct rtnl_link_stats64 *stats)
++{
++	netdev_stats_to_stats64(stats, &ndev->stats);
++}
++
++static const struct net_device_ops luofu_gmac_netdev_ops = {
++	.ndo_open		= luofu_gmac_open,
++	.ndo_stop		= luofu_gmac_stop,
++	.ndo_start_xmit		= luofu_gmac_xmit,
++	.ndo_get_stats64	= luofu_gmac_get_stats64,
++};
++
++static void luofu_gmac_get_drvinfo(struct net_device *ndev,
++				   struct ethtool_drvinfo *info)
++{
++	strscpy(info->driver, "luofu-gmac", sizeof(info->driver));
++}
++
++static const struct ethtool_ops luofu_gmac_ethtool_ops = {
++	.get_drvinfo		= luofu_gmac_get_drvinfo,
++	.get_link		= ethtool_op_get_link,
++};
++
++static int luofu_gmac_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+-	struct clk_bulk_data *clks;
+-	struct reset_control *resets;
+-	struct device_node *phy;
++	struct net_device *ndev;
++	struct luofu_gmac *g;
+ 	phy_interface_t iface;
+-	int nclks, ret;
++	int ret;
++
++	/*
++	 * Fail closed: a netdev may only exist when the packet engine backend
++	 * has armed its rings.  If the PIE driver has probed and refused the
++	 * arm gate, registering a netdev would hide that; return loudly.  If
++	 * it has not probed yet, defer and retry after it does.
++	 */
++	if (!luofu_pie_armed()) {
++		if (luofu_pie_probed())
++			return dev_err_probe(dev, -EOPNOTSUPP,
++					     "PIE backend refused to arm; refusing to register a netdev with no data path\n");
++		return -EPROBE_DEFER;
++	}
++
++	ndev = alloc_etherdev(sizeof(*g));
++	if (!ndev)
++		return -ENOMEM;
++
++	SET_NETDEV_DEV(ndev, dev);
++	g = netdev_priv(ndev);
++	g->dev = dev;
++	g->ndev = ndev;
++	platform_set_drvdata(pdev, g);
++
++	g->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(g->base)) {
++		ret = PTR_ERR(g->base);
++		goto err_free;
++	}
++
++	g->nclks = devm_clk_bulk_get_all(dev, &g->clks);
++	if (g->nclks < 0) {
++		ret = g->nclks;
++		goto err_free;
++	}
++	if (g->nclks != 1) {
++		ret = dev_err_probe(dev, -EINVAL, "expected 1 clock, got %d\n",
++				    g->nclks);
++		goto err_free;
++	}
++
++	g->resets = devm_reset_control_array_get_exclusive(dev);
++	if (IS_ERR(g->resets)) {
++		ret = PTR_ERR(g->resets);
++		goto err_free;
++	}
+ 
+ 	ret = of_get_phy_mode(dev->of_node, &iface);
+ 	if (ret)
+-		return dev_err_probe(dev, ret, "missing or invalid phy-mode\n");
+-
++		goto err_free;
+ 	switch (iface) {
+ 	case PHY_INTERFACE_MODE_GMII:
+ 	case PHY_INTERFACE_MODE_RGMII:
+ 		break;
+ 	default:
+-		return dev_err_probe(dev, -EINVAL, "unsupported phy-mode %s\n",
+-				     phy_modes(iface));
++		ret = dev_err_probe(dev, -EINVAL, "unsupported phy-mode %s\n",
++				    phy_modes(iface));
++		goto err_free;
+ 	}
+ 
+-	phy = of_parse_phandle(dev->of_node, "phy-handle", 0);
+-	if (phy)
+-		of_node_put(phy);
+-	else if (!of_phy_is_fixed_link(dev->of_node))
+-		return dev_err_probe(dev, -EINVAL, "missing phy-handle\n");
++	/*
++	 * Bring the port out of reset: clock first, then release the resets,
++	 * the same order the lab driver measured as required (a clock before
++	 * the block leaves reset). [V]
++	 */
++	ret = clk_bulk_prepare_enable(g->nclks, g->clks);
++	if (ret)
++		goto err_free;
++	g->clk_enabled = true;
++	ret = reset_control_deassert(g->resets);
++	if (ret) {
++		dev_err_probe(dev, ret, "cannot release MAC reset\n");
++		goto err_clk;
++	}
+ 
+-	nclks = devm_clk_bulk_get_all(dev, &clks);
+-	if (nclks < 0)
+-		return dev_err_probe(dev, nclks, "failed to get clocks\n");
+-	if (nclks != 1)
+-		return dev_err_probe(dev, -EINVAL, "expected 1 clock, got %d\n",
+-				     nclks);
++	g->pl_config.dev = dev;
++	g->pl_config.type = PHYLINK_DEV;
++	g->pl_config.mac_capabilities = MAC_SYM_PAUSE | MAC_ASYM_PAUSE |
++					MAC_10 | MAC_100 | MAC_1000FD;
++	__set_bit(iface, g->pl_config.supported_interfaces);
+ 
+-	resets = devm_reset_control_array_get_exclusive(dev);
+-	if (IS_ERR(resets))
+-		return dev_err_probe(dev, PTR_ERR(resets),
+-				     "failed to get resets\n");
++	g->phylink = phylink_create(&g->pl_config, dev->fwnode, iface,
++				    &luofu_gmac_phylink_ops);
++	if (IS_ERR(g->phylink)) {
++		ret = PTR_ERR(g->phylink);
++		goto err_reset;
++	}
++
++	ndev->netdev_ops = &luofu_gmac_netdev_ops;
++	ndev->ethtool_ops = &luofu_gmac_ethtool_ops;
++
++	ret = register_netdev(ndev);
++	if (ret)
++		goto err_phylink;
++
++	dev_info(dev,
++		 "luofu-gmac: %s registered (PIE TX backend armed; RX delivery is a draft TODO)\n",
++		 ndev->name);
+ 
+ 	return 0;
++
++err_phylink:
++	phylink_destroy(g->phylink);
++err_reset:
++	reset_control_assert(g->resets);
++err_clk:
++	clk_bulk_disable_unprepare(g->nclks, g->clks);
++err_free:
++	free_netdev(ndev);
++	return ret;
+ }
+ 
+-static int luofu_gmac_probe(struct platform_device *pdev)
++static void luofu_gmac_remove(struct platform_device *pdev)
+ {
+-	struct device *dev = &pdev->dev;
+-	void __iomem *base;
+-	int ret;
++	struct luofu_gmac *g = platform_get_drvdata(pdev);
+ 
+-	base = devm_platform_ioremap_resource(pdev, 0);
+-	if (IS_ERR(base))
+-		return PTR_ERR(base);
+-
+-	ret = luofu_gmac_check_dt(pdev);
+-	if (ret)
+-		return ret;
+-
+-	/*
+-	 * Refuse the probe: registering a net_device here would create an
+-	 * interface that can never carry a packet.  The devicetree nodes are
+-	 * disabled, so a normal boot never reaches this point; the error is
+-	 * loud exactly for the person who enables a node early.
+-	 */
+-	return dev_err_probe(dev, -EOPNOTSUPP,
+-			     "TX/RX ring DMA is not implemented; refusing to register a non-functional netdev\n");
++	unregister_netdev(g->ndev);
++	rtnl_lock();
++	phylink_disconnect_phy(g->phylink);
++	rtnl_unlock();
++	phylink_destroy(g->phylink);
++	reset_control_assert(g->resets);
++	clk_bulk_disable_unprepare(g->nclks, g->clks);
++	free_netdev(g->ndev);
+ }
+ 
+ static const struct of_device_id luofu_gmac_of_match[] = {
+@@ -126,6 +360,7 @@ MODULE_DEVICE_TABLE(of, luofu_gmac_of_match);
+ 
+ static struct platform_driver luofu_gmac_driver = {
+ 	.probe = luofu_gmac_probe,
++	.remove = luofu_gmac_remove,
+ 	.driver = {
+ 		.name = "luofu-gmac",
+ 		.of_match_table = luofu_gmac_of_match,
+@@ -133,5 +368,5 @@ static struct platform_driver luofu_gmac_driver = {
+ };
+ module_platform_driver(luofu_gmac_driver);
+ 
+-MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu GEMAC (partial: no data path)");
++MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu GEMAC (draft phylink front end over PIE)");
+ MODULE_LICENSE("GPL");

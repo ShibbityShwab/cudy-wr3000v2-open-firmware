@@ -1,0 +1,24 @@
+--- a/drivers/thermal/Kconfig
++++ b/drivers/thermal/Kconfig
+@@ -263,6 +263,21 @@ config HISI_THERMAL
+ 	  thermal framework. cpufreq is used as the cooling device to throttle
+ 	  CPUs when the passive trip is crossed.
+ 
++config LUOFU_TVSENSOR
++	tristate "HiSilicon Luofu thermal sensor"
++	depends on ARCH_LUOFU || COMPILE_TEST
++	depends on HAS_IOMEM
++	depends on OF
++	help
++	  The Hi5671Y "luofu" SoC has a temperature sensor whose die
++	  temperature is read from a single register. Enable this to register
++	  it with the thermal framework; the board devicetree describes the
++	  thermal zone and its trip points. The driver is polled and performs
++	  no register writes.
++
++	  To compile this driver as a module, choose M here: the module will
++	  be called luofu_tvsensor.
++
+ config IMX_THERMAL
+ 	tristate "Temperature sensor driver for Freescale i.MX SoCs"
+ 	depends on ARCH_MXC || COMPILE_TEST

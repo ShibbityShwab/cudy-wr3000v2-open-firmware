@@ -1,0 +1,309 @@
+{
+  "entry": "0026-net-gmac-bdinfo-mac-nvmem",
+  "message": "commit-messages/v2/0026-net-gmac-bdinfo-mac-nvmem.txt",
+  "status": "RFC",
+  "pieces": [
+    {
+      "patch": "026-net-gmac-bdinfo-mac-nvmem.patch",
+      "hunks": "all"
+    },
+    {
+      "patch": "038-net-gmac-maxframe-init.patch",
+      "hunks": "all"
+    },
+    {
+      "patch": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunks": "all"
+    },
+    {
+      "patch": "051-net-gmac-macregs-w16.patch",
+      "hunks": "all"
+    }
+  ],
+  "drop": [
+    {
+      "pattern": "luofu_gmac_hwinit_gate",
+      "piece": "038-net-gmac-maxframe-init.patch",
+      "hunk": 2,
+      "reason": "lab gate drop: the W9 max-frame init runs unconditionally in the composed form (module_param hwinit and its flag are bench tooling)"
+    },
+    {
+      "pattern": "MODULE_PARM_DESC(hwinit,",
+      "piece": "038-net-gmac-maxframe-init.patch",
+      "hunk": 2,
+      "reason": "lab gate drop: the hwinit module-parameter description line"
+    },
+    {
+      "pattern": "!luofu_gmac_hwinit_gate",
+      "piece": "038-net-gmac-maxframe-init.patch",
+      "hunk": 3,
+      "reason": "lab gate drop: the change-mtu gate line; the max-frame reprogramming now runs on every MTU change"
+    },
+    {
+      "pattern": "Patch 041 gates",
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 1,
+      "reason": "lab gate drop: stale gate narrative in the MAC-config comment (the sequence is unconditional in the composed form)"
+    },
+    {
+      "pattern": "the sequence behind luofu_gmac.macconf=1 so it can be tested on one run.",
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 1,
+      "reason": "lab gate drop: stale gate narrative in the MAC-config comment"
+    },
+    {
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 2,
+      "entire": true,
+      "reason": "lab gate drop: the macconf/txhalt module parameters are bench gates; their L0 context (the excluded DROP-030 trace gate) does not exist in the v2 form"
+    },
+    {
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 4,
+      "entire": true,
+      "reason": "lab gate drop: the txhalt hang-containment gate in the xmit path is bench tooling"
+    },
+    {
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 5,
+      "entire": true,
+      "reason": "lab gate drop: the nodoorbell hang-bisection module parameter in luofu-pie.c is bench tooling"
+    },
+    {
+      "pattern": "luofu_pie_trace_node",
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 6,
+      "reason": "lab gate drop: the suppressed-doorbell trace counter is bench tooling"
+    },
+    {
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 7,
+      "entire": true,
+      "reason": "lab gate drop: the nodoorbell doorbell suppression is a hang-bisection gate; the composed form keeps the plain doorbell write"
+    },
+    {
+      "pattern": "luofu_gmac_macregs_gate",
+      "piece": "051-net-gmac-macregs-w16.patch",
+      "hunk": 2,
+      "reason": "lab gate drop: the W16 static-config init runs unconditionally in the composed form (module_param macregs and its flag are bench tooling)"
+    },
+    {
+      "pattern": "MODULE_PARM_DESC(macregs,",
+      "piece": "051-net-gmac-macregs-w16.patch",
+      "hunk": 2,
+      "reason": "lab gate drop: the macregs module-parameter description line"
+    },
+    {
+      "pattern": "The stage runs when luofu_gmac.macregs=1",
+      "piece": "051-net-gmac-macregs-w16.patch",
+      "hunk": 2,
+      "reason": "lab gate drop: stale gate narrative in the W16 comment"
+    },
+    {
+      "pattern": "snapshot / stable-two-reads / exact-readback / restore-on-mismatch contract.",
+      "piece": "051-net-gmac-macregs-w16.patch",
+      "hunk": 2,
+      "reason": "lab gate drop: stale gate narrative in the W16 comment"
+    }
+  ],
+  "recontext": [
+    {
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 1,
+      "find": " #define LUOFU_GMAC_FRAME_OVERHEAD\t14\t/* [I] Ethernet header without FCS */",
+      "replace": " #define LUOFU_GMAC_MAX_FRAME_MASK\tGENMASK(13, 0)",
+      "reason": "v2 order: the L0 anchor defines come from the excluded DROP-040 W9 diagnostic; the composed form anchors the MAC-config defines on the 038 max-frame defines instead"
+    },
+    {
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 1,
+      "find": " #define LUOFU_GMAC_MAX_FRAME_SLACK\t18\t/* [V] header + hi_mac_hw_mtu +4 */",
+      "replace": " #define LUOFU_GMAC_MAX_FRAME_SLACK\t4\t/* [V] hi_mac_hw_mtu: mtu + 4 */",
+      "reason": "v2 order: same re-anchor on the 038 max-frame defines"
+    }
+  ],
+  "fragments": [
+    {
+      "piece": "038-net-gmac-maxframe-init.patch",
+      "hunk": 5,
+      "file": "0026-net-gmac-bdinfo-mac-nvmem/038-hunk5-probe-hwinit.diff",
+      "reason": "de-gated probe hook: the L0 hunk gated the max-frame init behind a refusal (bench gate); the composed form calls luofu_gmac_hw_init() unconditionally before register_netdev with the fail-closed comment reworded"
+    },
+    {
+      "piece": "038-net-gmac-maxframe-init.patch",
+      "hunk": 6,
+      "file": "0026-net-gmac-bdinfo-mac-nvmem/038-hunk6-description.diff",
+      "reason": "de-gated MODULE_DESCRIPTION: the L0 text advertised the gated W9 stage; the composed text names the unconditional init"
+    },
+    {
+      "piece": "041-net-gmac-macconf-nodoorbell.patch",
+      "hunk": 3,
+      "file": "0026-net-gmac-bdinfo-mac-nvmem/041-hunk3-macconf-replay.diff",
+      "reason": "de-gated MAC-config replay: the L0 hunk gated the vendor sequence behind macconf and logged pre/post dumps; the composed form runs the sequence unconditionally at link-up and drops the diagnostic reads/logs (the functional writes are all carried)"
+    },
+    {
+      "piece": "051-net-gmac-macregs-w16.patch",
+      "hunk": 3,
+      "file": "0026-net-gmac-bdinfo-mac-nvmem/051-hunk3-probe-macregs.diff",
+      "reason": "de-gated probe hook: the L0 hunk gated the static-config programming behind a refusal; the composed form calls luofu_gmac_macreg_program() unconditionally after the max-frame init and before register_netdev"
+    }
+  ],
+  "expected_sha256": "b4d9aaaeb3ee3f74b5dcdffcca3cd116532c2cb0698003a0668460f27d3542dc",
+  "renumber": [
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 1,
+      "start": 52,
+      "trailing": [
+        " */",
+        "",
+        "#include <linux/clk.h>"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 2,
+      "start": 86,
+      "trailing": [
+        "",
+        "#define LUOFU_GMAC_MAC_EN\t\tBIT(0)",
+        "#define LUOFU_GMAC_MODE_CHANGE_BIT\tBIT(0)"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 3,
+      "start": 105,
+      "trailing": [
+        "",
+        "#define LUOFU_GMAC_MAC_EN\t\tBIT(0)",
+        "#define LUOFU_GMAC_MODE_CHANGE_BIT\tBIT(0)"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 4,
+      "start": 187,
+      "trailing": [
+        "\t\t\t\t   int duplex, bool tx_pause, bool rx_pause)",
+        "{",
+        "\tstruct luofu_gmac *g = pl_to_gmac(config);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 5,
+      "start": 150,
+      "trailing": [
+        "{",
+        "\treturn container_of(config, struct luofu_gmac, pl_config);",
+        "}"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 6,
+      "start": 334,
+      "trailing": [
+        "\t\t\t\t   struct ethtool_drvinfo *info)",
+        "{",
+        "\tstrscpy(info->driver, \"luofu-gmac\", sizeof(info->driver));"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 7,
+      "start": 329,
+      "trailing": [
+        "\t.ndo_start_xmit\t\t= luofu_gmac_xmit,",
+        "\t.ndo_get_stats64\t= luofu_gmac_get_stats64,",
+        "\t/*"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 8,
+      "start": 359,
+      "trailing": [
+        "\t\t\t\t   struct ethtool_drvinfo *info)",
+        "{",
+        "\tstrscpy(info->driver, \"luofu-gmac\", sizeof(info->driver));"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 9,
+      "start": 402,
+      "trailing": [
+        "\t\t\t \"no usable MAC address in the devicetree (%pe); using a random locally-administered address\\n\",",
+        "\t\t\t ERR_PTR(ret));",
+        "\t} else {"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 10,
+      "start": 269,
+      "trailing": [
+        "\t.mac_config\t= luofu_gmac_mac_config,",
+        "\t.mac_link_down\t= luofu_gmac_mac_link_down,",
+        "\t.mac_link_up\t= luofu_gmac_mac_link_up,"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 11,
+      "start": 561,
+      "trailing": [
+        "",
+        "\tdev_info(dev,",
+        "\t\t \"luofu-gmac: %s registered (PIE TX armed, LSW egress map ready; port %u)\\n\","
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 12,
+      "start": 624,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 13,
+      "start": 399,
+      "trailing": [
+        "\tstruct net_device *ndev;",
+        "\tstruct luofu_gmac *g;",
+        "\tphy_interface_t iface;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 14,
+      "start": 667,
+      "trailing": [
+        "\tif (ret)",
+        "\t\tgoto err_phylink;",
+        ""
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml",
+      "hunk": 1,
+      "start": 31,
+      "trailing": [
+        "",
+        "properties:",
+        "  compatible:"
+      ]
+    }
+  ],
+  "_creation_absorbed": [],
+  "sections": [
+    {
+      "file": "0026-net-gmac-bdinfo-mac-nvmem/01.diff"
+    },
+    {
+      "file": "0026-net-gmac-bdinfo-mac-nvmem/02.diff"
+    }
+  ]
+}

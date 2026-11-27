@@ -1,0 +1,3 @@
+patching file arch/arm/boot/dts/hisilicon/luofu-r116.dts
+patching file arch/arm/boot/dts/hisilicon/Makefile
+DTS_APPLY_RC=0

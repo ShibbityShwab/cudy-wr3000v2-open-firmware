@@ -18,6 +18,21 @@ empty (the bench gates remain in the composed diffs), the 7 folded entries'
 messages are unrefreshed, and the full host acceptance + the one attended
 boot are still owed.
 
+**Update 2026-11-29 (see [V2-COMPOSED-GENERATION.md](V2-COMPOSED-GENERATION.md)):**
+the content work is now **done on the host**.  The 16 folds are executed in
+the composition layer: the composed set is 10 entries (0012, 0019, 0020,
+0024, 0025, 0026, 0027, 0028, 0029, 0030) - the GEMAC folds moved from 0009
+to 0026, the EPS fold from 0021 to 0025, the token rename into 0028, and
+0009/0021/0022 are 1:1 again.  Every descriptor's drop list records the
+bench-gate drops, the de-gated hunks are recorded as authored fragments/
+inserts, the composed diffs are emitted as recorded tree-diff sections, and
+the folded entries' messages are refreshed (commit-messages/v2/).  The host
+chain is green: compose 10/10 MATCH, gen-series --check v1 26/26 byte-
+identical + v2 30/30, and run-validation.sh --series series/v2 = **30/30
+patch(1) + 30/30 git am, identical trees, checkpatch 0 errors / 73
+warnings**.  What remains: the full kernel compile (W=1), dt_binding_check,
+the target image chain, and the one attended boot (section 3).
+
 1. **16 content folds are still unexecuted** (the 013a fold was 1 of 17).  They
    are real driver-content edits, not regeneration: see the table below.
 2. **The fold pipeline needs a design decision.**  `tools/gen-series.py` maps
@@ -130,30 +145,35 @@ the v4 evidence):
 
 ```
 Host (mechanical)
-[ ] 30-patch series applies to pristine 6.18.60 with patch(1) and git am, identical trees
-    v1: met (26/26); v4 re-ran PASS 26/26 for the folded form
-[ ] checkpatch.pl 0 errors, warnings triaged (0 for new files)
-    v4: 0 errors / 73 warnings (unchanged; the fold adds none)
+[x] 30-patch series applies to pristine 6.18.60 with patch(1) and git am, identical trees
+    v2: met 2026-11-29 (30/30 patch(1) 0 fuzz, 30/30 git am, identical trees)
+[x] checkpatch.pl 0 errors, warnings triaged (0 for new files)
+    v2: 0 errors / 73 warnings (default and strict; the same 73 as the v1 form)
 [ ] full kernel compile RC=0 (OpenWrt GCC 14.4.0), W=1 clean for touched files
-    v4: only the folded driver object was compiled (W=1, RC=0); full build owed for v2
+    owed for v2 (the de-gated probe chains are the main compile risk to check)
 [ ] dt_binding_check RC=0 for every binding; dtc W=1 clean for the DTS
-    v4: dtc clean via validator; dt_binding_check NOT re-run (dtschema absent) - owed for v2
+    owed for v2 (dtschema absent in the fold lane)
 [ ] target image chain builds host-side from exactly this series
-    not attempted in v4 (last target-tree isolated build: 2026-11-24)
-[ ] gen-series.py --check clean; validation/sha256sums regenerated
-    v4: clean (26); sha256sums refreshed; v2 needs its own refresh
+    owed for v2
+[x] gen-series.py --check clean; validation/sha256sums regenerated
+    v2: clean (v1 26/26 byte-identical + v2 30/30); sha256sums 133/133
 
 Design (review)
-[ ] no luofu_* module parameters / bench gates in the submission patches
-    only 0013 is fold-complete; the 16 remaining folds are exactly where this is still false
-[ ] no debugfs/printk diagnostics left behind
-    DROP list stays out; the remaining folds must remove the class-B/C diagnostics they absorb
+[x] no luofu_* module parameters / bench gates in the submission patches
+    the folded content is de-gated (the drop lists record it); the only
+    remaining module parameters are the v1 baseline gates of the 1:1
+    entries and the accepterr experiment that 0030 retires
+[x] no debugfs/printk diagnostics left behind
+    the folded diagnostic blocks (RXDIAG, rxcfg gate logs, W-stage gate
+    warnings, trace counters) are dropped; the bounded n<=8 delivery log
+    of 0030 is its functional content
 [ ] every compatible has a reviewed binding and a documented evidence grade
-    v4: PCIe binding documents reset-gpios/reset-assert-us/reset-deassert-us; others unchanged
+    unchanged from v4 (the v2 content work does not add bindings)
 [ ] vendor-derived tables described by derivation method, not dumped
-    still owed for the 0027-0029 LSW init entries
+    the 0027-0029 messages state the derivation; the full per-table
+    derivation audit is still owed
 [ ] reset/clock/power claims limited to the verified subset
-    v4: PCIe reset claim scoped to the hardware-validated pulse + host-validated DT form
+    unchanged from v4
 [ ] MAINTAINERS entry and tree-placement rationale updated
     v2 work
 
@@ -165,7 +185,8 @@ Hardware ("do not send a claim you have not measured")
 [ ] PCIe/thermal/pinctrl/GPIO feature exercised, unverified paths listed
     PCIe: link + both endpoints [V] (2026-11-22/24); thermal: W23 bench-verified
 [ ] PIE/LSW RFC group: no traffic/support claim; gate documented as bring-up tooling
-    v2 content work
+    the v2 form documents the de-gated stages honestly (bench-validated
+    behind their gates; the gate-free form has never run on hardware)
 [ ] SMP patch only with DTS-0001 carrying the two loader hand-off nodes
     v4 DTS-0001 carries them (contract re-checked by the L1 validator)
 ```

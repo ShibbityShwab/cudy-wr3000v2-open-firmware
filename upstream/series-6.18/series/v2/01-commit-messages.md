@@ -541,9 +541,7 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 ### 0009/30  net: ethernet: hisilicon: add partial Luofu GEMAC driver
 
-Status: RFC
-
-Composed from: opensource/upstream/compose/0009-net-gmac-luofu.json - pieces: 009-net-gmac-luofu+038-net-gmac-maxframe-init+041-net-gmac-macconf-nodoorbell+051-net-gmac-macregs-w16
+Status: RFC (partial, refuses probe)
 
 ~~~
 net: ethernet: hisilicon: add partial Luofu GEMAC driver
@@ -734,9 +732,7 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 ### 0021/30  net: ethernet: hisilicon: add the Luofu LSW read-only baseline probe
 
-Status: RFC
-
-Composed from: opensource/upstream/compose/0021-net-lsw-init-luofu.json - pieces: 021-net-lsw-init-luofu+031-net-lsw-eps-channel-map
+Status: draft (do not merge; read-only baseline probe)
 
 ~~~
 net: ethernet: hisilicon: add the Luofu LSW read-only baseline probe
@@ -793,9 +789,7 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 ### 0022/30  net: ethernet: hisilicon: add the gated Luofu LSW write path
 
-Status: RFC
-
-Composed from: opensource/upstream/compose/0022-net-lsw-qidmap-write-luofu.json - pieces: 022-net-lsw-qidmap-write-luofu+044-net-lsw-ifc-gate-token-fix
+Status: draft (do not merge; gated W3/W4/W5 write path)
 
 ~~~
 net: ethernet: hisilicon: add the gated Luofu LSW write path
@@ -981,7 +975,9 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 ### 0025/30  net: ethernet: hisilicon: add the gated Luofu LSW egress write stage
 
-Status: draft (do not merge; gated W4 egress write stage)
+Status: RFC
+
+Composed from: opensource/upstream/compose/0025-net-lsw-egress-luofu.json - pieces: 025-net-lsw-egress-luofu+031-net-lsw-eps-channel-map
 
 ~~~
 net: ethernet: hisilicon: add the gated Luofu LSW egress write stage
@@ -1042,7 +1038,9 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 ### 0026/30  net: ethernet: hisilicon: use the bdinfo MAC in the Luofu GEMAC netdev
 
-Status: draft (do not merge; MAC nvmem source, readiness-gated)
+Status: RFC
+
+Composed from: opensource/upstream/compose/0026-net-gmac-bdinfo-mac-nvmem.json - pieces: 026-net-gmac-bdinfo-mac-nvmem+038-net-gmac-maxframe-init+041-net-gmac-macconf-nodoorbell+051-net-gmac-macregs-w16
 
 ~~~
 net: ethernet: hisilicon: use the bdinfo MAC in the Luofu GEMAC netdev
@@ -1185,23 +1183,19 @@ net: ethernet: luofu-switch: add EQM queue-manager init (RFC)
 
 The Hi5671Y switch's EQM (queue manager) block needs its
 queue/credit/shaping tables programmed before the LSW datapath can
-enqueue. The vendor loader does this as part of the attended W7
-bring-up step; this patch carries the same recovered table set as a
-W7-stage init behind the existing luofu_switch.qminit bench option, so
-a normal boot keeps the block read-only.
+enqueue.  The vendor loader does this as the attended W7 bring-up
+step; this patch carries the same recovered table set (19, 32, 35,
+17, 16, 34) for the nine wired queue groups, with per-entry snapshot,
+write, readback and restore-on-mismatch.  In this composed form the
+init runs unconditionally as part of the arm path after the EPS map
+verifies (the W7 bench gate is dropped per the acceptance rule).
 
 The tables and the init order are decoded from the stock firmware's
-W6/W7 sequences (the EPS channel map and the EQM init); the register
-layout is the one the vendor's own registers use on this silicon
-revision. [U] The exact queue/credit split was not observed under
-concurrent traffic - the bring-up was exercised with the gate set and
-mirror off, not with a live forwarding matrix.
-
-The fold rules require the `luofu_switch.qminit` bench option and the
-attended-gate comments to be dropped (the acceptance rule: no lab
-gates or module parameters in the review form); that gate-strip is
-recorded as the remaining fold step and is not yet executed in this
-composition, which keeps the gated form.
+W6/W7 sequences; the register layout is the one the vendor's own
+registers use on this silicon revision. [U] The exact queue/credit
+split was not observed under concurrent traffic - the bring-up was
+exercised with the gate set and mirror off, not with a live
+forwarding matrix, and the de-gated form has never run on hardware.
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 ~~~
@@ -1210,30 +1204,26 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 Status: RFC
 
-Composed from: opensource/upstream/compose/0028-net-lsw-pfe-init.json - pieces: 036-net-lsw-pfe-init+043-net-lsw-ifc-default-table+046-net-lsw-ifc-fix-eps-ext
+Composed from: opensource/upstream/compose/0028-net-lsw-pfe-init.json - pieces: 036-net-lsw-pfe-init+043-net-lsw-ifc-default-table+044-net-lsw-ifc-gate-token-fix+046-net-lsw-ifc-fix-eps-ext
 
 ~~~
 net: ethernet: luofu-switch: add PFE/IFC init and default tables (RFC)
 
 The Hi5671Y switch's PFE (packet forwarding engine) needs its IFC
 (interface) forwarding tables and the default-table set programmed
-before the exception delivery path can classify frames. The vendor
+before the exception delivery path can classify frames.  The vendor
 loader does this as three attended W-bench stages; this patch merges
-the three stages into one entry, keeping their gated form behind the
-existing luofu_switch.pfe/ifc/ext bench options.
+the three stages (the PFE base init, the IFC default table, the IFC
+EPS/EXT fix-up) into one entry.  In this composed form all three run
+unconditionally as part of the arm path after the EQM tables verify
+(the pfe/ifc/ext bench gates are dropped), with snapshot, readback
+and restore-on-mismatch, and the final luofu_switch.* option spelling.
 
-The three source stages: the PFE init (the 036), the IFC default
-table (the 043) and the IFC EPS/EXT fix-up (the 046). The table
-layout and the default entries are decoded from the stock firmware's
-staged sequences. [U] The default-table content was validated against
-the stock's readback but was not exercised with a full forwarding
-matrix; the merge preserves the three stages' order.
-
-The fold rules require the bench gates and the `luofu_switch.*`
-options to be dropped (the acceptance rule: no lab gates or module
-parameters in the review form); that gate-strip is recorded as the
-remaining fold step and is not yet executed in this composition,
-which keeps the gated form.
+The table layout and the default entries are decoded from the stock
+firmware's staged sequences. [U] The default-table content was
+validated against the stock's readback but was not exercised with a
+full forwarding matrix, and the de-gated form has never run on
+hardware.
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 ~~~
@@ -1248,22 +1238,19 @@ Composed from: opensource/upstream/compose/0029-net-lsw-napt-init.json - pieces:
 net: ethernet: luofu-switch: add NAPT flow-engine init (RFC)
 
 The switch's NAPT (flow-engine) block needs its flow/aging tables
-initialised before the engine can track flows. The vendor loader does
-this behind the attended W-bench gate; this patch carries the same
-init sequence the M1a proof image replayed on the attended bench line,
-still behind the existing luofu_switch.naptinit bench option so a
-normal boot leaves the block untouched.
+initialised before the engine can track flows.  This patch carries the
+init sequence the M1a proof image replayed on the attended bench line
+(vendor order, register-only, flow bases inside the reserved switch
+DDR carveout, v4/v6 table clears polled with the vendor bound).  In
+this composed form the init runs unconditionally as part of the arm
+path after the PFE init verifies (the naptinit bench option is
+dropped).
 
 [V] The init sequence was validated on hardware: the M1a proof image
-(5800c9ab) replayed it and the switch delivered natively (ping 200/200,
-SSH). [U] The flow-table sizing and the aging parameters beyond the
-proof run are unmeasured.
-
-The fold rules require the bench gate and the `luofu_switch.*` options
-to be dropped (the acceptance rule: no lab gates or module parameters
-in the review form); that gate-strip is recorded as the remaining fold
-step and is not yet executed in this composition, which keeps the gated
-form.
+(5800c9ab) replayed it and the switch delivered natively (ping
+200/200, SSH), behind the gate that defaulted on. [U] The flow-table
+sizing and the aging parameters beyond the proof run are unmeasured,
+and the gate-free form has never run on hardware.
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 ~~~
@@ -1277,18 +1264,18 @@ Composed from: opensource/upstream/compose/0030-net-pie-exception-delivery.json 
 ~~~
 net: ethernet: luofu-pie: add native exception-class RX delivery (RFC)
 
-The PIE (packet interface engine) can deliver exception-class frames
-(the control/protocol traffic the switch punts to the CPU) through its
-own RX path instead of the accepterr bench option. This patch
-implements that native delivery path and retires the accepterr option
-from the review form.
+The PIE (packet interface engine) delivers exception-class frames (the
+control/protocol traffic the switch punts to the CPU) through its own
+RX path.  The W22 NAPT init makes that class the intended
+CPU-delivery class (the 2026-11-21 proof image saw status 77 on
+native port=11 frames), so this patch delivers the class to the
+net_device registered for the decoded port by default and retires the
+accepterr bench option from the review form.
 
 [V] The delivery was exercised with the exception path enabled on the
 bench line (the E0-a mirror-off run and the M1a proof both delivered
 exception frames natively). [U] The complete exception-class taxonomy
 and the per-class queue selection are not fully measured.
-
-The accepterr bench option is dropped (the acceptance rule).
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 ~~~
@@ -1305,7 +1292,7 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 | 06 | series/v2/0006-arm-mtd-nand-luofu-fmc.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/006-arm-mtd-nand-luofu-fmc.patch | spi: spi-luofu-fmc: add Luofu FMC SPI-NAND controller | RFC |
 | 07 | series/v2/0007-net-mdio-luofu.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/007-net-mdio-luofu.patch | net: mdio: luofu: add MDIO bus controller | ready-for-review |
 | 08 | series/v2/0008-net-phy-luofu.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/008-net-phy-luofu.patch | net: phy: add driver for HiSilicon Luofu "Genius" PHYs | ready-for-review |
-| 09 | series/v2/0009-net-gmac-luofu.patch | opensource/upstream/compose/0009-net-gmac-luofu.json - pieces: 009-net-gmac-luofu+038-net-gmac-maxframe-init+041-net-gmac-macconf-nodoorbell+051-net-gmac-macregs-w16 | net: ethernet: hisilicon: add partial Luofu GEMAC driver | RFC |
+| 09 | series/v2/0009-net-gmac-luofu.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/009-net-gmac-luofu.patch | net: ethernet: hisilicon: add partial Luofu GEMAC driver | RFC (partial, refuses probe) |
 | 10 | series/v2/0010-arm-luofu-restart.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/010-arm-luofu-restart.patch | power: reset: add Luofu machine restart driver | RFC (provisional reset) |
 | 11 | series/v2/0011-pinctrl-luofu.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/011-pinctrl-luofu.patch | pinctrl: hisilicon: add Luofu peripheral pin controller | RFC |
 | 12 | series/v2/0012-arm-thermal-luofu-tvsensor.patch | opensource/upstream/compose/0012-arm-thermal-luofu-tvsensor.json - pieces: 012-arm-thermal-luofu-tvsensor+066-thermal-luofu-tvsensor-w23+067-dt-bindings-thermal-luofu-tvsensor-w23 | thermal: add Luofu thermal sensor driver | ready-for-review |
@@ -1317,14 +1304,14 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 | 18 | series/v2/0018-arm-mach-hisilicon-smp.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/018-arm-mach-hisilicon-smp.patch | ARM: mach-hisilicon: add Hi5671Y SMP bring-up support | RFC (attended) |
 | 19 | series/v2/0019-arm-clk-luofu-clock-tree.patch | opensource/upstream/compose/0019-arm-clk-luofu-clock-tree.json - pieces: 019-arm-clk-luofu-clock-tree+027-arm-clk-luofu-readonly-mux-fix | clk: hisilicon: add the Luofu CRG clock tree | ready-for-review |
 | 20 | series/v2/0020-net-pie-datapath-luofu.patch | opensource/upstream/compose/0020-net-pie-datapath-luofu.json - pieces: 020-net-pie-datapath-luofu+048-net-pie-rxcfg-w13 | net: ethernet: hisilicon: add the Luofu PIE datapath and GEMAC front end | RFC |
-| 21 | series/v2/0021-net-lsw-init-luofu.patch | opensource/upstream/compose/0021-net-lsw-init-luofu.json - pieces: 021-net-lsw-init-luofu+031-net-lsw-eps-channel-map | net: ethernet: hisilicon: add the Luofu LSW read-only baseline probe | RFC |
-| 22 | series/v2/0022-net-lsw-qidmap-write-luofu.patch | opensource/upstream/compose/0022-net-lsw-qidmap-write-luofu.json - pieces: 022-net-lsw-qidmap-write-luofu+044-net-lsw-ifc-gate-token-fix | net: ethernet: hisilicon: add the gated Luofu LSW write path | RFC |
+| 21 | series/v2/0021-net-lsw-init-luofu.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/021-net-lsw-init-luofu.patch | net: ethernet: hisilicon: add the Luofu LSW read-only baseline probe | draft (do not merge; read-only baseline probe) |
+| 22 | series/v2/0022-net-lsw-qidmap-write-luofu.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/022-net-lsw-qidmap-write-luofu.patch | net: ethernet: hisilicon: add the gated Luofu LSW write path | draft (do not merge; gated W3/W4/W5 write path) |
 | 23 | series/v2/0023-net-gmac-netdev-connect-luofu.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/023-net-gmac-netdev-connect-luofu.patch | net: ethernet: hisilicon: gate the Luofu GEMAC netdev on the LSW egress map | draft (do not merge; netdev readiness only) |
 | 24 | series/v2/0024-net-pie-completion-decode-luofu.patch | opensource/upstream/compose/0024-net-pie-completion-decode-luofu.json - pieces: 024-net-pie-completion-decode-luofu+053-net-pie-rxdecode-vendor-exact | net: ethernet: hisilicon: decode Luofu PIE RX completions and TX descriptors | RFC |
-| 25 | series/v2/0025-net-lsw-egress-luofu.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/025-net-lsw-egress-luofu.patch | net: ethernet: hisilicon: add the gated Luofu LSW egress write stage | draft (do not merge; gated W4 egress write stage) |
-| 26 | series/v2/0026-net-gmac-bdinfo-mac-nvmem.patch | opensource/target-skeleton/target/linux/hisilicon/patches-6.18/026-net-gmac-bdinfo-mac-nvmem.patch | net: ethernet: hisilicon: use the bdinfo MAC in the Luofu GEMAC netdev | draft (do not merge; MAC nvmem source, readiness-gated) |
+| 25 | series/v2/0025-net-lsw-egress-luofu.patch | opensource/upstream/compose/0025-net-lsw-egress-luofu.json - pieces: 025-net-lsw-egress-luofu+031-net-lsw-eps-channel-map | net: ethernet: hisilicon: add the gated Luofu LSW egress write stage | RFC |
+| 26 | series/v2/0026-net-gmac-bdinfo-mac-nvmem.patch | opensource/upstream/compose/0026-net-gmac-bdinfo-mac-nvmem.json - pieces: 026-net-gmac-bdinfo-mac-nvmem+038-net-gmac-maxframe-init+041-net-gmac-macconf-nodoorbell+051-net-gmac-macregs-w16 | net: ethernet: hisilicon: use the bdinfo MAC in the Luofu GEMAC netdev | RFC |
 | 27 | series/v2/0027-net-lsw-eqm-qminit.patch | opensource/upstream/compose/0027-net-lsw-eqm-qminit.json - pieces: 032-net-lsw-eqm-qminit | net: ethernet: luofu-switch: add EQM queue-manager init (RFC) | RFC |
-| 28 | series/v2/0028-net-lsw-pfe-init.patch | opensource/upstream/compose/0028-net-lsw-pfe-init.json - pieces: 036-net-lsw-pfe-init+043-net-lsw-ifc-default-table+046-net-lsw-ifc-fix-eps-ext | net: ethernet: luofu-switch: add PFE/IFC init and default tables (RFC) | RFC |
+| 28 | series/v2/0028-net-lsw-pfe-init.patch | opensource/upstream/compose/0028-net-lsw-pfe-init.json - pieces: 036-net-lsw-pfe-init+043-net-lsw-ifc-default-table+044-net-lsw-ifc-gate-token-fix+046-net-lsw-ifc-fix-eps-ext | net: ethernet: luofu-switch: add PFE/IFC init and default tables (RFC) | RFC |
 | 29 | series/v2/0029-net-lsw-napt-init.patch | opensource/upstream/compose/0029-net-lsw-napt-init.json - pieces: 059-net-lsw-napt-init | net: ethernet: luofu-switch: add NAPT flow-engine init (RFC) | RFC |
 | 30 | series/v2/0030-net-pie-exception-delivery.patch | opensource/upstream/compose/0030-net-pie-exception-delivery.json - pieces: 060-net-pie-exception-delivery | net: ethernet: luofu-pie: add native exception-class RX delivery (RFC) | RFC |
 
@@ -1352,32 +1339,32 @@ Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 | 02 | 79ce305151f89565efcdbcb914f88cd6376907ecefa6241482e656b2623e7188 | 278bb1a01427b31dc79d02b534e4cc4fae9e418698dad16afeea26a40af95796 (source patch sha256) |
 | 03 | 17ebcaabc76fbc33a7bab399cb49beaa5024a6779a1a77e6352a9ffee7d16620 | 407352b8aced76da6c6f1fcef53c77bca0221473515c144126cbe3358e707f5c (source patch sha256) |
 | 04 | b04aa57790433f6dc5d6c382745bcae2179ad8bd8beef4c7dd735b0078d104df | bb92a7cbd8f54addff628fb6ea409c8cf70b096c301669676bd21a03d4c050b0 (source patch sha256) |
-| 05 | 8a88a08e0d291476b19751d26dfb545b902bbdfb7a636b5c8d3298b843a97942 | b8a780f5e65ed092247e1a693252c0033a9e7cf376a02c988890fd518963e2be (source patch sha256) |
-| 06 | cc1f7a914b2e8dcd2d7e77d9294601219820265e12da8e10ccb9589adcb3a7ee | 1f8809e98be649fb915c33d0ceaadb0c7e98509068347e72557839d3c7f5865e (source patch sha256) |
-| 07 | 611e905d58cf103568852421d615cf6d3d27a0d33d6fec329aa4e4df141925ad | dcbb2821b99f2f5b265596999b0d88fc8605561c4b2453d8857ca54d0d512ccb (source patch sha256) |
+| 05 | 687cd517fc8d7200f8d5f22168908d48bd27bcd1fb648c49c0cfe61d3fe7f755 | 8d61599f336ee85b01894a9e7d96ce70d190fb951315f6ab556fb642c949318a (source patch sha256) |
+| 06 | 4d52df2e35888befc3ffdb188a63454c04f2029a71df7704db389e1193b79347 | dedcc1e275158ff439dab2d52c9e7d2b3e27c3ac09d603e9359cdf59491f145d (source patch sha256) |
+| 07 | 61a77a0e7872164a562ec201fb5be4bc61d503eb21622d8879f9b3bf8e89190d | 53dff59ad561c51c98962e83da1a66daba69be5d4ded4b7b7a16f9f4ac7e04db (source patch sha256) |
 | 08 | 9c28decb827ef81f289fb31f1e7f9999e37a838ead1f1bd04607b568b759b51e | 676e332e5072608b7193a57213605d5af5cda26e11586d7a9c26fe6b14365912 (source patch sha256) |
-| 09 | d3c01a1caeac932c4e0139bf0702de5e4bd65e0866addaf6341d376a029d2779 | a92aa3df813852154144526123a0d8a72b99c4ba0ca8cf43c58a7ea7d8ae1213 (composed diff (descriptor expected_sha256)) |
-| 10 | e776b677ec168f738b106b4aa47840ca9e1f5e25d38d4f9aeb592a6fb211a25c | 3fbfaaeed7f3038eeb0c56701e4cc52ccdc082e693a04b990336b188c2d25095 (source patch sha256) |
+| 09 | 8d5526fa07b2497fbfd140f4ab1e2a9a47f345e1aedd4f80dd761e0c9dc1ca00 | c4bb8c95e47fc848f4800dfb405f3a23a6a8146800f45f058c471f8dda9f8915 (source patch sha256) |
+| 10 | 15f07ff80542eb92114a7fa16a429abe79e08712730e1764283cbc5e519ea7f1 | 798134636c3c7f3dcc4bb7f155bfddaf3df51003750a5da1fcaaeab64f292cb1 (source patch sha256) |
 | 11 | b45c39638755ad280726cb1777dd5e466dae353ab21a44195c1ff1416eb6d329 | 700bba855492352afc88dfaeca618c5f3a351bfec1734cdc294f54427fad7442 (source patch sha256) |
-| 12 | 976f44bc96e5755827b1c83931465f2b4fc7817e95ca43c7aabdf5a831de6aee | a090536c58e85849cd2baa2b78a176a9dd53aeb8eb03b7bc5273cb028dc4ac9e (composed diff (descriptor expected_sha256)) |
+| 12 | 27e76f4e7bb669bc3214be2919a3175149af6e5d71acc34db38a64da4139e303 | cc908b9e08f417f553bc98c0d63234539bd0ebfd4d2d7d5796f315fc9312a9b5 (composed diff (descriptor expected_sha256)) |
 | 13 | 6460d92f384bb8ce549294a38424afe96e0e017c3390ab1082812391ccc2ae9b | 96c91d71abe74aa3ada428324b91ab08532efc39eb1d9708e1814f618247db32 (source patch sha256) |
 | 14 | 731680821c40a9300b2512101c7127ba140a05335c40c2ffd9c5cf85b72162e2 | 739700c0ee0a85f969acbfde33d462fc0d501c1a1df3bff5ef223cdf53949227 (source patch sha256) |
-| 15 | 28ced5c454aa018c1f095ca70f40bfd5d10ee53ac075da2e4e08bce834be4fa4 | fac5ab382964c4696ba1a305ec4401068edded8372980f0af25bd62ed01446d2 (source patch sha256) |
-| 16 | fa0ae3f76aa3f13723bdba1482b7bc031cd65ef93cb3e22700c094b5e1168106 | c15aba7c52b671211334423b919d5ca209906a53b339ff0ccef5259f22a0b68a (source patch sha256) |
+| 15 | 69ef7084558c35abf3fd7ceda5872951e153ac84208f393ebe0d33c32e8217ba | b99d9c5c341d5d0493f25fc4ee218a6e0173bc77386998f3ad11b0b678feda08 (source patch sha256) |
+| 16 | c246d1518a5044d917b7c8338bdd1cc9f41befc9d46d2d44996cc0acc1ace159 | 20db87e192b6f882345cf36ca6979c9df36e0a3fc1e05af60f62b76ae7ff1835 (source patch sha256) |
 | 17 | 6d4d4492e2e8d591eee98945f260834a9409dc60139a73f8fb42f552517515dc | c991aaa50419f4b6ba0c9a37018a682c0a7a5afc66d43c611c947af25cce0f1d (source patch sha256) |
 | 18 | c39ac0b2cfd68e2a61ab1f6134afa8589a20f8eee7c9e5c106a02de8b3335a92 | 5509ca597852143a22040d8421cd794397f8f85fee841d611de68e53cca5e00b (source patch sha256) |
-| 19 | 172996bb02f611eca62bd15b35d5339a4ccfdd13d325d170835c21e0cd152fb2 | e738abe1d004f7ba1f07777bddd625046109db3c6f13332bce00574f24def311 (composed diff (descriptor expected_sha256)) |
-| 20 | c3b376d01677adc0a83872386237792644f9a6a98f09ea531172c86a9fbc80a6 | e3f9bf2300f47e05b1c12f7030d8f1e663f0d8472d99ad7feb922768494a4e85 (composed diff (descriptor expected_sha256)) |
-| 21 | 58abc26880b2bff102aa5ebfa8f271141a22382e24cffd9a7cecd9ee89233c36 | 6475667505614a310927a7e8fcbc3880422658bddb1628a2d039eca370121748 (composed diff (descriptor expected_sha256)) |
-| 22 | bcc57cc4cd5f387284ca7588cbbf7a1f4fb6cd1c7089c7fd2db9737943101749 | 7f200c6112a8060a006fdfb84eaea066d09932f9eaae6d635f2f6085678ca35b (composed diff (descriptor expected_sha256)) |
+| 19 | 18dda163cec4b6fdfcea9010de10d3ebb4370be3f1e9feca3e9f7463a75c6d8c | c64fb1048684f5b89c733ba6d7dc94fdd639ea8aafbb4477fc76a6afdb267533 (composed diff (descriptor expected_sha256)) |
+| 20 | e45dd7048698f83c501beadae9ac4617e4fda59b56ee0d76ffa358a6478a2fd2 | 3561151689b04ebd31a8e2789b304ea40563d314c1b7fcf07da166254e18c985 (composed diff (descriptor expected_sha256)) |
+| 21 | 383f2808e90565d80c6b225dd84dd61ba2d0811a5bc6022cf620caff5a00edab | 86f6f020eb0ee6bb6fe665a11e87542dfe3df4e34864c23d855d28c14269c2e3 (source patch sha256) |
+| 22 | 67ca3edd00890e4b448e59f635e3a12c1c2811a61c4331e462f2f604672230bb | 33ab13647791b1a0dab5edf151d8eb5a50304f1d8f2690f9f799862ad04fde3e (source patch sha256) |
 | 23 | 2b8217268805e422dd6a6f846bdfd8eda15534b89d6a5673537b9e8e6630a42a | bf5fb54b663d72b62f92c873c640aaee21eb2496efeee0d06d13153dcc35d0f1 (source patch sha256) |
-| 24 | 4773f687e73822b12edd77d8a794af5aa9d8f092e36696778badde31e6b6b85b | 4be925ca5f029bcf1dfc23a2b7976703870b2959e582e6ac0de98c721ba3a48c (composed diff (descriptor expected_sha256)) |
-| 25 | 3c918e5ee2a2958d56fcb08398786520d4cc97b1a6e240eb60e9d81763d78f98 | 0fd8b1eafd701703c785d087f864d27142335ee335c60517e390a21773e39ce7 (source patch sha256) |
-| 26 | a309c110bd07ffc1c2004e24bc1b624db2c876c18b30a76747e2e4dd294be535 | f979ea9ba4ab0a6789514a3b373e66c909fc316993ec340e6d90a94d2db033b3 (source patch sha256) |
-| 27 | 5c0fd09e572f12875838ebb3e93abb39f2638c73972c5d4bc13e961b7dc558e7 | 719c824c1f173b8c98b1c48181cf8177a9f1aad70c71ca2a216b1f35e7d50ffd (composed diff (descriptor expected_sha256)) |
-| 28 | 8d67cdee0875116cbfaa31aaebb60fdb57fe0690db5686a86dcf66e6f1d92e44 | 645786bab596c01861d7b2042380b9c04de1a6d6ea93a6eb3b7cac586e29d766 (composed diff (descriptor expected_sha256)) |
-| 29 | 95d7d4ee65c06b25ab890284cf5fdea05464e0e5ed77e53d57caf27a4cf72666 | 87f574e7a02cb74d276217d590513e98f81c895a5fd2fdf7abf3d84131c63a16 (composed diff (descriptor expected_sha256)) |
-| 30 | 872f9ece4d0a0264b2e993560f3ec2c6007b9f0456bd158b42613fdf69f649ff | 777594696957cecfbd54d648badfd486ef5675498c7f00898d1eb3177852b653 (composed diff (descriptor expected_sha256)) |
+| 24 | dd02f271fe86fedf0d232764d549382cbd42edbbf9a19eabd9b5ff1d81f941f1 | eb85b9c99a5cc2d00b4b855b83b30b10798efa13ca2ebcfd014f5a6364a9a728 (composed diff (descriptor expected_sha256)) |
+| 25 | 7c40046ee25f0366688260c56bae0d3d8846e24ac387c7268a6c9da85e9760c9 | 12bcc96ecf85b96319329f89031312f251aedf358db4483a8b0318e394845d15 (composed diff (descriptor expected_sha256)) |
+| 26 | 6b145642974e1a38b725756da7923920e4b91d4e53471bc49fcbf4959fe395e0 | b4d9aaaeb3ee3f74b5dcdffcca3cd116532c2cb0698003a0668460f27d3542dc (composed diff (descriptor expected_sha256)) |
+| 27 | 118d6a9739de520e91479bfbf4e211728472a2d9a3b216ebe42a01199381cda1 | 73ac1f7417290ce6f508e85d9dd503b300bc825957406ac338a9cc66b9a6515c (composed diff (descriptor expected_sha256)) |
+| 28 | 619892e8de9271e3cc35d70e2e77b837d0b70613c1c68fa13a693d3a62f0c5e8 | b98ca40c90371dc5a61a580d13a54fdc886a54c4cc54ef6b5c7dd5d34ea9cade (composed diff (descriptor expected_sha256)) |
+| 29 | 12418d2031e9e419ac640880c6dfb453b77b4a3ee919c5a4d3ed4cc198c0bcc6 | f7de4a6262dba2a432551b58ecd39e2e6fc90c7245a01552b1eb9b8d73802cf9 (composed diff (descriptor expected_sha256)) |
+| 30 | 58c1edf8c982206fb72509d9e8b021f35cc1b9ca4d89befb6670e4f7d850b37a | 86d2374beb97e0957830d879d28eca8cce5b35707bf0dff1f6039df6ebdc2379 (composed diff (descriptor expected_sha256)) |
 
 Verification contract: every 1:1 entry's diff body is byte-identical to
 its source patch (every hunk byte carried verbatim); every composed

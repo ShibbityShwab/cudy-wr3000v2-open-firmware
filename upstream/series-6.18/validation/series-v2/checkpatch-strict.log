@@ -8,18 +8,18 @@ total: 0 errors, 1 warnings, 0 checks, 95 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0001-arm-mach-hisilicon-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0001-arm-mach-hisilicon-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0002-arm-kconfig-textofs.patch
 total: 0 errors, 0 warnings, 0 checks, 25 lines checked
 
-series/v2/0002-arm-kconfig-textofs.patch has no obvious style problems and is ready for submission.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0002-arm-kconfig-textofs.patch has no obvious style problems and is ready for submission.
 ########## 0003-arm-textofs-nonimmediate.patch
 total: 0 errors, 0 warnings, 0 checks, 42 lines checked
 
-series/v2/0003-arm-textofs-nonimmediate.patch has no obvious style problems and is ready for submission.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0003-arm-textofs-nonimmediate.patch has no obvious style problems and is ready for submission.
 ########## 0004-arm-clk-reset-luofu-crg.patch
 WARNING: added, moved or deleted file(s), does MAINTAINERS need updating?
 #76: 
@@ -104,7 +104,7 @@ total: 0 errors, 18 warnings, 2 checks, 492 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0004-arm-clk-reset-luofu-crg.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0004-arm-clk-reset-luofu-crg.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -120,7 +120,7 @@ total: 0 errors, 2 warnings, 0 checks, 328 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0005-arm-watchdog-luofu-wdt.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0005-arm-watchdog-luofu-wdt.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -136,7 +136,7 @@ total: 0 errors, 2 warnings, 0 checks, 767 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0006-arm-mtd-nand-luofu-fmc.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0006-arm-mtd-nand-luofu-fmc.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -163,7 +163,7 @@ total: 0 errors, 3 warnings, 0 checks, 325 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0007-net-mdio-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0007-net-mdio-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -187,25 +187,23 @@ total: 0 errors, 2 warnings, 0 checks, 72 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0008-net-phy-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0008-net-phy-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0009-net-gmac-luofu.patch
 WARNING: added, moved or deleted file(s), does MAINTAINERS need updating?
-#73: 
+#69: 
 new file mode 100644
 
 WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
 
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
-
-total: 0 errors, 3 warnings, 0 checks, 668 lines checked
+total: 0 errors, 2 warnings, 0 checks, 255 lines checked
 
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0009-net-gmac-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0009-net-gmac-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -221,7 +219,7 @@ total: 0 errors, 2 warnings, 0 checks, 394 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0010-arm-luofu-restart.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0010-arm-luofu-restart.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -237,27 +235,33 @@ total: 0 errors, 2 warnings, 0 checks, 1003 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0011-pinctrl-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0011-pinctrl-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0012-arm-thermal-luofu-tvsensor.patch
 WARNING: added, moved or deleted file(s), does MAINTAINERS need updating?
-#75: 
+#32: 
 new file mode 100644
 
 WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
 
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
+CHECK: Please don't use multiple blank lines
+#452: FILE: drivers/thermal/luofu_tvsensor.c:277:
++
++
 
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
+CHECK: Please don't use multiple blank lines
+#575: FILE: drivers/thermal/luofu_tvsensor.c:400:
++
++
 
-total: 0 errors, 4 warnings, 0 checks, 860 lines checked
+total: 0 errors, 2 warnings, 2 checks, 567 lines checked
 
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0012-arm-thermal-luofu-tvsensor.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0012-arm-thermal-luofu-tvsensor.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -333,7 +337,7 @@ total: 0 errors, 17 warnings, 0 checks, 923 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0013-arm-pci-luofu-host.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0013-arm-pci-luofu-host.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -345,7 +349,7 @@ total: 0 errors, 1 warnings, 0 checks, 45 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0014-arm-crg-reset-polarity.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0014-arm-crg-reset-polarity.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -361,7 +365,7 @@ total: 0 errors, 2 warnings, 0 checks, 715 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0015-net-pie-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0015-net-pie-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -387,7 +391,7 @@ total: 0 errors, 2 warnings, 2 checks, 646 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0016-net-lsw-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0016-net-lsw-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -405,7 +409,7 @@ total: 0 errors, 3 warnings, 0 checks, 436 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0017-soc-luofu-boot-selector.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0017-soc-luofu-boot-selector.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -419,7 +423,7 @@ total: 0 errors, 1 warnings, 0 checks, 189 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0018-arm-mach-hisilicon-smp.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0018-arm-mach-hisilicon-smp.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -427,77 +431,69 @@ NOTE: If any of the errors are false positives, please report
 WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
 
 CHECK: spinlock_t definition without comment
-#543: FILE: drivers/clk/hisilicon/crg-luofu.c:305:
+#496: FILE: drivers/clk/hisilicon/crg-luofu.c:305:
 +	spinlock_t			lock;
 
 CHECK: spinlock_t definition without comment
-#553: FILE: drivers/clk/hisilicon/crg-luofu.c:315:
+#506: FILE: drivers/clk/hisilicon/crg-luofu.c:315:
 +	spinlock_t		*lock;
 
 WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
 
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
-
-total: 0 errors, 3 warnings, 2 checks, 951 lines checked
+total: 0 errors, 2 warnings, 2 checks, 931 lines checked
 
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0019-arm-clk-luofu-clock-tree.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0019-arm-clk-luofu-clock-tree.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0020-net-pie-datapath-luofu.patch
+WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
+
 WARNING: added, moved or deleted file(s), does MAINTAINERS need updating?
-#1651: 
+#2227: 
 new file mode 100644
 
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
-
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
-
-total: 0 errors, 3 warnings, 0 checks, 2217 lines checked
+total: 0 errors, 2 warnings, 0 checks, 2181 lines checked
 
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0020-net-pie-datapath-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0020-net-pie-datapath-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0021-net-lsw-init-luofu.patch
 WARNING: added, moved or deleted file(s), does MAINTAINERS need updating?
-#91: 
+#89: 
 new file mode 100644
 
 WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
 
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
-
-total: 0 errors, 3 warnings, 0 checks, 1589 lines checked
+total: 0 errors, 2 warnings, 0 checks, 1456 lines checked
 
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0021-net-lsw-init-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0021-net-lsw-init-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0022-net-lsw-qidmap-write-luofu.patch
 WARNING: added, moved or deleted file(s), does MAINTAINERS need updating?
-#145: 
+#142: 
 new file mode 100644
 
 WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
 
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
-
-total: 0 errors, 3 warnings, 0 checks, 1280 lines checked
+total: 0 errors, 2 warnings, 0 checks, 1051 lines checked
 
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0022-net-lsw-qidmap-write-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0022-net-lsw-qidmap-write-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
@@ -509,53 +505,56 @@ total: 0 errors, 1 warnings, 0 checks, 178 lines checked
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0023-net-gmac-netdev-connect-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0023-net-gmac-netdev-connect-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0024-net-pie-completion-decode-luofu.patch
 WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
 
-WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
-
-total: 0 errors, 2 warnings, 0 checks, 1071 lines checked
+total: 0 errors, 1 warnings, 0 checks, 1015 lines checked
 
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0024-net-pie-completion-decode-luofu.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0024-net-pie-completion-decode-luofu.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0025-net-lsw-egress-luofu.patch
-total: 0 errors, 0 warnings, 0 checks, 623 lines checked
+total: 0 errors, 0 warnings, 0 checks, 695 lines checked
 
-series/v2/0025-net-lsw-egress-luofu.patch has no obvious style problems and is ready for submission.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0025-net-lsw-egress-luofu.patch has no obvious style problems and is ready for submission.
 ########## 0026-net-gmac-bdinfo-mac-nvmem.patch
 WARNING: DT binding docs and includes should be a separate patch. See: Documentation/devicetree/bindings/submitting-patches.rst
 
-total: 0 errors, 1 warnings, 0 checks, 89 lines checked
+CHECK: Please don't use multiple blank lines
+#136: FILE: drivers/net/ethernet/hisilicon/luofu-gmac.c:192:
+ 
++
+
+total: 0 errors, 1 warnings, 1 checks, 375 lines checked
 
 NOTE: For some of the reported defects, checkpatch may be able to
       mechanically convert to the typical style using --fix or --fix-inplace.
 
-series/v2/0026-net-gmac-bdinfo-mac-nvmem.patch has style problems, please review.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0026-net-gmac-bdinfo-mac-nvmem.patch has style problems, please review.
 
 NOTE: If any of the errors are false positives, please report
       them to the maintainer, see CHECKPATCH in MAINTAINERS.
 ########## 0027-net-lsw-eqm-qminit.patch
-total: 0 errors, 0 warnings, 0 checks, 1336 lines checked
+total: 0 errors, 0 warnings, 0 checks, 1308 lines checked
 
-series/v2/0027-net-lsw-eqm-qminit.patch has no obvious style problems and is ready for submission.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0027-net-lsw-eqm-qminit.patch has no obvious style problems and is ready for submission.
 ########## 0028-net-lsw-pfe-init.patch
-total: 0 errors, 0 warnings, 0 checks, 985 lines checked
+total: 0 errors, 0 warnings, 0 checks, 856 lines checked
 
-series/v2/0028-net-lsw-pfe-init.patch has no obvious style problems and is ready for submission.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0028-net-lsw-pfe-init.patch has no obvious style problems and is ready for submission.
 ########## 0029-net-lsw-napt-init.patch
-total: 0 errors, 0 warnings, 0 checks, 413 lines checked
+total: 0 errors, 0 warnings, 0 checks, 400 lines checked
 
-series/v2/0029-net-lsw-napt-init.patch has no obvious style problems and is ready for submission.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0029-net-lsw-napt-init.patch has no obvious style problems and is ready for submission.
 ########## 0030-net-pie-exception-delivery.patch
-total: 0 errors, 0 warnings, 0 checks, 64 lines checked
+total: 0 errors, 0 warnings, 0 checks, 47 lines checked
 
-series/v2/0030-net-pie-exception-delivery.patch has no obvious style problems and is ready for submission.
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series/v2/0030-net-pie-exception-delivery.patch has no obvious style problems and is ready for submission.

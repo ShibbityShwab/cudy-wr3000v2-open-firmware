@@ -1,0 +1,42 @@
+wifi-f1-rx-dispatch -- the RX intake, the exception machinery, the alloc gate
+========================================================================
+
+The F1 break is firmware-internal. The producer (SMAC RX-complete ISR, IRQ 49 band0,
+body 0xB53A4) DOES run on received PPDUs, but the bench shows:
+  2026-11-27 21:00 fire:  +0xCC0 = 10  and  +0xCCE = 10  (static, pre AND post stimulus)
+  +0xCC1 = 0 -> the per-descriptor decoder 0xBA1C8 NEVER started a descriptor.
+This lane pins both numbers to instructions:
+  +0xCC0  entry counter       0xB53BE-0xB53C4  (after the SMAC status gate)
+  +0xCCE  MSG-ALLOC failures  0xB543C-0xB5442  (log 0x257 path; NOT post failures -
+         the post-fail path logs 0x275 and does NOT touch +0xCCE; rxdisp2's
+         "+0xCCE = post failed" is corrected here)
+=> all 10 producer entries failed the 0x102822(size 0x14, class 6) message alloc,
+   the g2/id3 RX-complete message was NEVER posted, the dispatch queue never saw it,
+   and the whole consumer chain (0xBBC9C -> 0xBA1C8 -> 0xB9780 -> g1/id13 -> D2H)
+   starved. That alone yields host frames = 0 with no fault at all.
+
+The class-6 alloc (0xBEE68): pool ctx = 0x40858(6) = 0x117C28 (boot object +0x28);
+bucket records stride 0x14 with u16 free @+0x40 and free-list head @+0x4C; an alloc
+fails when free == 0, the head is NULL, or u8[head+4] != 0 (stuck-busy). The heartbeat
+(0xC6BB2) allocates from the SAME class 6 every second and succeeds, so the pool is
+NOT permanently dead - the producer's 10 failures are the boot-window/IRQ-side state
+the probes must read (P27).
+
+On the LIVE auth stimulus the firmware additionally faults:
+  2026-11-27 23:45 EDCA fire: mask word @0x40008 = 0x04000010, vector_capture 0x10.
+Decoded here: mask bit4 = UNDEFINED-INSTRUCTION exception (thunk id4, r1=4; the image
+handler ORs 1<<r1 into the HALFWORD at 0x40008), bit26 = the mask's UPPER halfword
+([0x4000A]) - a software marker written by the bit-26 marker helper 0x404FE
+(orr #0x400) or the panic-with-mask stub 0xC19E2 ([r0] OR), never by the exception
+stager. The undef itself is either a deliberate udf trap (the {str r3,[r3]; udf} BUG
+stubs at 0xC19D0/D6/DC/EC, the 0xB2C5C list trap at 0xB2CE2, the 0xC7004 IRQ-bounds
+trap) or a dispatch through an unregistered IRQ slot (0xC2EFC blx [0x17D430+4*id]).
+The fault fires BEFORE the producer counter (no +0xCC0 move on the stimulus), which
+localises it to the event dispatch / ISR entry.
+
+The handler parks on gate 0x4000010C == 0xcece (0xC6F74 spin) until the host's C1e
+service writes 0xcece, then resumes past the trap; the staged 17-word frame at
+0x4000C..0x4004C and the PKTRAM crash dump at 0x010DB800..0x010DFFFF (records at
+0x10F294: stack 0x1BD000+0x2000, 0x4003A000+0xC28, 0x40039000+0xD5C) carry the exact
+fault PC and the faulting call chain - P25/P26 read them after the burst.
+

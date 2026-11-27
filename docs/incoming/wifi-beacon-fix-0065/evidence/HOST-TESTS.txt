@@ -1,0 +1,11 @@
+== L1. R5 C selftest (295 checks, beaconfix tree) ==
+vap_start_g0_selftest: 295 checks, 0 failures
+== L2. R5 Python order test (110 checks, beaconfix tree) ==
+r5_order_frame_test: 110 checks, 0 failures
+== L3. merged-lineage extras, adapted (37 checks) ==
+beaconfix_merged_extra_test: 37 checks, 0 failures
+== L4. NEW gate-model selftest (43 checks) ==
+beaconfix_gates_selftest: 43 checks, 0 failures
+== L5. NEW source-contract test ==
+beaconfix_source_test: 75 checks, 0 failures
+run-beaconfix-host-tests: ALL LAYERS PASS

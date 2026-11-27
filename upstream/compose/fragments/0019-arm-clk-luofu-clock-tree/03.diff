@@ -1,0 +1,35 @@
+--- a/include/dt-bindings/clock/hisilicon,luofu-crg.h
++++ b/include/dt-bindings/clock/hisilicon,luofu-crg.h
+@@ -3,10 +3,15 @@
+  * Clock indices for the HiSilicon Hi5671Y "luofu" CRG block.
+  *
+  * The order of this list is the DT ABI, not a hardware fact: each index is
+- * one gate clock output of the CRG and the driver's gate table is indexed by
++ * one clock output of the CRG provider and the driver's tables are indexed by
+  * these IDs, so an index may never be renumbered or reused.  Consumers use
+- * clocks = <&crg LUOFU_CLK_*>.  The gate register and bit that each ID drives
+- * are driver data, not devicetree data.
++ * clocks = <&crg LUOFU_CLK_*>.
++ *
++ * The first 16 indices are the gate clocks whose register/bit geometry is
++ * driver data (not devicetree data).  The last four are the read-only PLL and
++ * mux outputs of the same provider: they exist so a future CPU-frequency or
++ * efuse driver can reference them without inventing a new provider, and they
++ * are not wired to any consumer yet.
+  */
+ #ifndef _DT_BINDINGS_CLOCK_HISILICON_LUOFU_CRG_H
+ #define _DT_BINDINGS_CLOCK_HISILICON_LUOFU_CRG_H
+@@ -28,6 +33,12 @@
+ #define LUOFU_CLK_GMAC4		14
+ #define LUOFU_CLK_PIE		15
+ 
+-#define LUOFU_CLK_NR		16
++/* Read-only PLL and mux outputs of the CRG (0x198 / 0x1e0 / 0x138 model). */
++#define LUOFU_CLK_PLL_CPU	16	/* CPU PLL, control words at 0x198 */
++#define LUOFU_CLK_PLL_LSW	17	/* LSW PLL, control words at 0x1e0 */
++#define LUOFU_CLK_CPU_MUX	18	/* CPU clock source mux, 0x138 bit 3 */
++#define LUOFU_CLK_EFUSE_MUX	19	/* efuse ring source mux, 0x138 bit 1 */
++
++#define LUOFU_CLK_NR		20
+ 
+ #endif /* _DT_BINDINGS_CLOCK_HISILICON_LUOFU_CRG_H */

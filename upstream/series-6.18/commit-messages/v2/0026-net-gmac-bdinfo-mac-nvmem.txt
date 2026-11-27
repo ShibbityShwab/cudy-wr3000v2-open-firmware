@@ -1,0 +1,18 @@
+net: ethernet: luofu-gmac: nvmem MAC source and the MAC init folds
+
+The GEMAC front end takes its address from the read-only bdinfo nvmem
+cell (LAN = base, WAN = base+1) with a logged random fallback, and the
+netdev registration now carries the W9/W16 folds: the vendor maximum-
+frame formula (low 14 bits = mtu + 4), the vendor MAC-config sequence
+replayed at link-up (soft-reset latch, speed/duplex code, config word
+2, port-mode read-modify-write) and the stock-observed static config
+words (0x1c = 1, max-frame 0x600).  All three run unconditionally in
+this composed form (the W9/W16 bench gates are dropped), with
+snapshot/stable-read/readback/restore and a fail-closed probe.
+
+The sequences are [V] from the vendor hi_kmac.ko decode; the write
+shapes have not run on hardware in this form, and the field semantics
+beyond the speed/duplex code are [U].  The nvmem read path has never
+run on a booted target.
+
+Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

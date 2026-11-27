@@ -1,0 +1,110 @@
+firmware: /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin (928920 B) sha256 7fc87e2051e80b5e
+CA = file offset + 0x40000
+
+== g0-id1 dispatch (table A 0x10C23C/table B 0x103BF8, key->worker) ==
+  0x0005 -> CA 0x82878
+  0x0064 -> CA 0x449E4
+  0x0065 -> CA 0x46394
+  0x0069 -> CA 0x839B4
+  0x0073 -> CA 0x84920
+  0x0127 -> CA 0x84DA4
+  0x0242 -> CA 0x4C524
+
+== key-0x0065 worker CA 0x46394 (the per-link beacon-state creator) ==
+  46394 prologue; r4 = ctx, r5 = body, r8 = 0x961AE(u8(ctx))
+  463EC-463F8 body[2]->mctx+0x11 (band), body[3]->mctx+0x12, body[4..7]->mctx+0x444
+  463FE 0xD4048(ctx, body[1]=1)         ; the VAP FSM start state
+  46408-4641A type==2 (AP): 0xBD114(ctx, u32(mctx+0x190)); mctx[0x0E]=1  <- the G12 latch
+  46438 0xF593C(u32(ctx+0x4AC), u8(ctx+4))  ; per-band SMAC mask bit
+  46450 r6 = u32(ctx+0x4B0) = the per-link; ==0 -> log 0xfa, NO beacon state
+  464F2-464F8 u8(perlink+0x6C6)==1 -> skip (state already exists)
+  4650A/46530 alloc 0x118 (280 B) buffer + 0x5C (92 B) descriptor
+  46568-46584 desc+0 = 0xE4, desc+4..+0xF = 0xFF
+  46588 perlink+0x6C4 = 16  (strh)
+  46590 perlink+0x6C0 = descriptor
+  46596 perlink+0x6B8 = buffer
+  4659A perlink+0x6C6 = 1
+  465AE u32(ctx+0x4AC) != 0 gates the 0x310-B frame build
+  46624-4662A frame+0x2D = u8(*(ctx+0x4AC)+2)   <- the ONLY byte the
+     beacon build consumes from the ctx+0x4AC helper object
+  466CE 0xB5290(perlink, buffer, &stk) ; template
+  466E8 0xB7208(ctx, frame, 1, 14)    ; build
+  466F8 0xB3018(perlink, buffer, frame, &stk2, &stk3) ; queue
+  4670C 0xEE394(buffer+0x20) -> *perlink+0x6BC (aux publish)
+  tail 4646A-4647E: VAP+0x58 bit2 = band
+  tail 4648E-464B0: if u32(ctx+0x4A0) != 0: 0x5E95C (teardown) + 0x971D8 (band start)
+  tail 464B4-464BE: 0x5F450(ctx); ==0 -> 0x4672E: 0x947E4, 0x8E51A, 0x4E4DC, 0x4C3FC(bandobj,1)
+    (0x5F450 nonzero -> log + return; state[4] stays 0xFF)
+
+== the template chain CA 0x5F450 ==
+  5F458 u32(ctx+0x4B0)==0 -> return 100
+  5F462/5F466 r5=u32(ctx+0x4A0), r6=u32(ctx+0x49C)
+  5F46C r5==0 -> 5F4E0: alloc 0x4B0-B template buffer (first time)
+  5F470 r5!=0 && r6==0 -> return 0x8B2D (inconsistent state)
+  5F486-5F540 reads u32(VAP+0x14) (DTIM); nonzero -> ctx+0x4F7 = DTIM-1
+  5F4AC 0x5EAE0(ctx, r6, &len) fills the template
+  5F4BA len > 0x398 -> free + return 0x8B2D
+  5F54A/5F54E/5F552 ctx+0x4A6 = len; ctx+0x4A0 = buffer; ctx+0x49C = buffer+0x118
+  5F556-5F55C 0xF5A18(u32(ctx+0x4AC), u16(VAP+0x10))  <- the beacon
+     interval lands in the per-band device word (see F5A18)
+  5F564 0x5F254(ctx, buffer); 5F576 0xB524C(perlink, u8(*(ctx+0x4AC)+2), buffer); 5F57E 0xF50B4(helper)
+  5F582 return 0 (success) - the 0x0065 then runs the 0x46734 sub-tail
+
+== teardown CA 0x5E95C (run by a SECOND 0x0065 when ctx+0x4A0 != 0) ==
+  5E95E if u32(ctx+0x4A0)==0 -> log only
+  5E96A 0x95CB0(bandobj, ctx+0x4A0) removes the beacon from the band
+  5E972 0xF4FD8(helper) tears the helper down
+  5E97C/5E980 ctx+0x49C = 0; ctx+0x4A0 = 0   <- the first build's
+     template is DESTROYED; the following 0x5F450 must rebuild it
+
+== key-0x0127 AP-config worker CA 0x84DA4 ==
+  84DA6 u32(body+4) = DTIM; !=0 -> VAP+0x14 = DTIM (84F3C)
+  84DB4 u32(body+0) = beacon interval; !=0 -> VAP+0x10 = interval (84F4A) - BOTH STORES ARE CONDITIONAL ON NONZERO
+  84DBC-84DCC mctx+0x18D bit0 = body[0x89] (hidden SSID)
+  84E2A r6 = 0x94728(0, u16(ctx+0xACC)) = the beacon/IE object; NULL -> log 0x945, IE staging skipped (conditional; the fire's result is [U])
+  84E52-84E92 VAP+0x34C bit3 = body[0x8A]; VAP+0x360 bits2/3 = body[0x8C]/[0x8D] (HT/VHT hints)
+  84E96-84EC6 VAP+0x13A = u16(body[0x94]); VAP+0x138 bits = body[0x96..0x98] (MDID)
+  84EE2 0xD4048(ctx, body[0x8E]) -> mctx[0x0F] = mode (6 = VHT)
+  84EF2/84EFA mctx[0x0F] in {6,10} AND band==0 -> the 2.4-GHz-only start sub-branch; band!=0 -> 8533E (mctx+0x18D bit2 clear)
+  85344-8534E 0xF5A18(u32(ctx+0x4AC), u16(VAP+0x10)) - the interval
+     config runs from the 0x0127 too (with the just-stored value)
+
+== beacon-interval writer CA 0xF5A18 ==
+  gates: u8(helper+2) <= 0xF and u8(helper+3) == 2
+  bandobj = 0xF4F48(u8(helper+0), u8(helper+1))
+  interval == 0 -> log 0x5d0 + return (register untouched)
+  device word [u32(bandobj+0x2A8) + 0x80*(helper+2) + 0xC] |=
+     u16(interval)  <- a per-chain MAC register, NOT firmware RAM
+
+== key-0x0242 band start CA 0x4C524 (sync start, subcmd 1) ==
+  4C526 bandobj = u32(ctx+0x4B8); 0 -> return
+  4C534-4C53C tbb on body[0] (subcmd)
+  4C5E2-4C5F0 body[2]==1 -> state[0] |= 1 (the run-state bit, consumed by 0x4C3FC's bit0 gate)
+  4C5F4 0x4C3FC(bandobj, 0)
+  4C5F8 0x4AE7C(bandobj) again; 4C602 state[1] != 0 and 4C608 mctx[0x0E] == 1
+  4C612 0x4AF0C(bandobj, &state) - the MAC arm; 4C618 0x8F71C
+
+== pre-start CA 0x4C3FC ==
+  gates: state[0] bit0 (the 0x0242 sets it; the 0x0065's own 0x4C3FC call sees it 0 and bails), bandobj+0xD6E via 0x581C8
+  4C438 0x4AE7C(bandobj); NULL -> 4C4E6 (fail)
+  4C446-4C448 state[4] = u8(resolved ctx)   <- the bound-VAP index; 0xFF = none
+  4C498-4C49C reads u32(ctx+0x190) then u32(VAP+0x10) (the interval);
+  4C49E interval == 0 -> log, state[1] NOT set
+  4C4A0-4C4C0 state[7] = 2*(interval/(state[5]+state[6])); 4C4DC state[1] = 1
+  4C4EE-4C4F0 failure: state[4] = 0xFF
+
+== resolver CA 0x4AE7C ==
+  gates: bandobj+0x12 count == 1; 0xBCD7E(entry0) nonzero; 0x944DE == 1; 0x101890 == 1; u8(ctx+4) == 2; mctx[0x0E] in {1,2,3}
+
+== band-1 MAC start CA 0x4AF0C ==
+  4AF2C state[1]==2 -> early-out; 4AF32 state[4]==0xFF -> refuse
+  4AF6A-4AF98 0x40114500 reset pulse 0x55/0xFF, check 0x4011451C
+  4AFB0-4AFD4 0x4010C220 |= 1|8|0x20|0x1000  (= 0x1029)
+  4AFF8 0x4011080C-family word (band1: 0x4011480C) |= 1
+  4B012 0x40101220 |= (band1 ? 1 : 2)  <- the band-1 MAC-running bit
+  4B01A 0xF5C54(perlink); 4B058 0x96DBC(bandobj, ctx)
+  4B05E state[1] = 2; 4B060-4B062 u32(state+0x64) += 1
+
+== key-0x0005 SSID worker CA 0x82878 ==
+  82892-8289C VAP = u32(ctx+0x190); target = VAP+0x24
+  828A4-828B8 copies the SSID into VAP+0x24..+0x44 (NOT VAP+0x10)

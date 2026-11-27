@@ -1,118 +1,30 @@
 === [1] 0001-arm-mach-hisilicon-luofu.patch rc=0 ===
-
 === [2] 0002-arm-kconfig-textofs.patch rc=0 ===
-
 === [3] 0003-arm-textofs-nonimmediate.patch rc=0 ===
-
 === [4] 0004-arm-clk-reset-luofu-crg.patch rc=0 ===
-
 === [5] 0005-arm-watchdog-luofu-wdt.patch rc=0 ===
-
 === [6] 0006-arm-mtd-nand-luofu-fmc.patch rc=0 ===
-
 === [7] 0007-net-mdio-luofu.patch rc=0 ===
-
 === [8] 0008-net-phy-luofu.patch rc=0 ===
-
-=== [9] 0009-net-gmac-luofu.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-gmac.c:86
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: patch does not apply
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-gmac.c:117
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-pie.c: No such file or directory
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-gmac.c:164
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: patch does not apply
+=== [9] 0009-net-gmac-luofu.patch rc=0 ===
 === [10] 0010-arm-luofu-restart.patch rc=0 ===
-
 === [11] 0011-pinctrl-luofu.patch rc=0 ===
-
 === [12] 0012-arm-thermal-luofu-tvsensor.patch rc=0 ===
-
 === [13] 0013-arm-pci-luofu-host.patch rc=0 ===
-
 === [14] 0014-arm-crg-reset-polarity.patch rc=0 ===
-
 === [15] 0015-net-pie-luofu.patch rc=0 ===
-
 === [16] 0016-net-lsw-luofu.patch rc=0 ===
-
 === [17] 0017-soc-luofu-boot-selector.patch rc=0 ===
-
 === [18] 0018-arm-mach-hisilicon-smp.patch rc=0 ===
-
 === [19] 0019-arm-clk-luofu-clock-tree.patch rc=0 ===
-
-=== [20] 0020-net-pie-datapath-luofu.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/Kconfig:26
-error: drivers/net/ethernet/hisilicon/Kconfig: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-error: Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml: No such file or directory
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-pie.c:417
-error: drivers/net/ethernet/hisilicon/luofu-pie.c: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-=== [21] 0021-net-lsw-init-luofu.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:203
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-pie.c:1082
-error: drivers/net/ethernet/hisilicon/luofu-pie.c: patch does not apply
-=== [22] 0022-net-lsw-qidmap-write-luofu.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/Kconfig:188
-error: drivers/net/ethernet/hisilicon/Kconfig: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-switch-regs.h: No such file or directory
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:1
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-error: patch failed: Documentation/devicetree/bindings/net/hisilicon,luofu-switch.yaml:33
-error: Documentation/devicetree/bindings/net/hisilicon,luofu-switch.yaml: patch does not apply
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:19
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-switch-regs.h: No such file or directory
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-=== [23] 0023-net-gmac-netdev-connect-luofu.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/Kconfig:29
-error: drivers/net/ethernet/hisilicon/Kconfig: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-error: Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml: No such file or directory
-=== [24] 0024-net-pie-completion-decode-luofu.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-pie.c:3
-error: drivers/net/ethernet/hisilicon/luofu-pie.c: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-pie.h: No such file or directory
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-error: Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml: No such file or directory
-error: patch failed: Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml:32
-error: Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml: patch does not apply
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-pie.c:519
-error: drivers/net/ethernet/hisilicon/luofu-pie.c: patch does not apply
-=== [25] 0025-net-lsw-egress-luofu.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/Kconfig:201
-error: drivers/net/ethernet/hisilicon/Kconfig: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-switch-regs.h: No such file or directory
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:5
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-=== [26] 0026-net-gmac-bdinfo-mac-nvmem.patch rc=1 ===
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-error: Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml: No such file or directory
-=== [27] 0027-net-lsw-eqm-qminit.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:39
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-switch-regs.h: No such file or directory
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-=== [28] 0028-net-lsw-pfe-init.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:43
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-switch-regs.h: No such file or directory
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:240
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-switch-regs.h: No such file or directory
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:242
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-error: drivers/net/ethernet/hisilicon/luofu-switch-regs.h: No such file or directory
-error: drivers/net/ethernet/hisilicon/luofu-gmac.c: No such file or directory
-=== [29] 0029-net-lsw-napt-init.patch rc=1 ===
-error: drivers/net/ethernet/hisilicon/luofu-switch-regs.h: No such file or directory
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-switch.c:242
-error: drivers/net/ethernet/hisilicon/luofu-switch.c: patch does not apply
-=== [30] 0030-net-pie-exception-delivery.patch rc=1 ===
-error: patch failed: drivers/net/ethernet/hisilicon/luofu-pie.c:520
-error: drivers/net/ethernet/hisilicon/luofu-pie.c: patch does not apply
+=== [20] 0020-net-pie-datapath-luofu.patch rc=0 ===
+=== [21] 0021-net-lsw-init-luofu.patch rc=0 ===
+=== [22] 0022-net-lsw-qidmap-write-luofu.patch rc=0 ===
+=== [23] 0023-net-gmac-netdev-connect-luofu.patch rc=0 ===
+=== [24] 0024-net-pie-completion-decode-luofu.patch rc=0 ===
+=== [25] 0025-net-lsw-egress-luofu.patch rc=0 ===
+=== [26] 0026-net-gmac-bdinfo-mac-nvmem.patch rc=0 ===
+=== [27] 0027-net-lsw-eqm-qminit.patch rc=0 ===
+=== [28] 0028-net-lsw-pfe-init.patch rc=0 ===
+=== [29] 0029-net-lsw-napt-init.patch rc=0 ===
+=== [30] 0030-net-pie-exception-delivery.patch rc=0 ===

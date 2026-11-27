@@ -1,0 +1,307 @@
+{
+  "entry": "0025-net-lsw-egress-luofu",
+  "message": "commit-messages/v2/0025-net-lsw-egress-luofu.txt",
+  "status": "RFC",
+  "pieces": [
+    {
+      "patch": "025-net-lsw-egress-luofu.patch",
+      "hunks": "all"
+    },
+    {
+      "patch": "031-net-lsw-eps-channel-map.patch",
+      "hunks": "all"
+    }
+  ],
+  "drop": [
+    {
+      "pattern": "luofu_switch_eps_gate",
+      "piece": "031-net-lsw-eps-channel-map.patch",
+      "hunk": 1,
+      "reason": "lab gate drop: the W6 EPS channel-map stage runs unconditionally in the composed form (module_param eps and its flag are bench tooling)"
+    },
+    {
+      "pattern": "MODULE_PARM_DESC(eps,",
+      "piece": "031-net-lsw-eps-channel-map.patch",
+      "hunk": 1,
+      "reason": "lab gate drop: the eps module-parameter description line"
+    },
+    {
+      "piece": "031-net-lsw-eps-channel-map.patch",
+      "hunk": 4,
+      "entire": true,
+      "reason": "lab gate drop: the arm-gate conformance check extension (adding eps_gate to the arm requirement) is meaningless once the eps gate is gone; the composed form keeps the base arm/egress/qidmap check"
+    },
+    {
+      "piece": "031-net-lsw-eps-channel-map.patch",
+      "hunk": 6,
+      "entire": true,
+      "reason": "bench diagnostic drop: the first-12-polls PIE RXpoll trace block in luofu-pie.c is bench tooling"
+    }
+  ],
+  "recontext": [],
+  "fragments": [
+    {
+      "piece": "031-net-lsw-eps-channel-map.patch",
+      "hunk": 5,
+      "file": "0025-net-lsw-egress-luofu/031-h5-probe-hook.diff",
+      "reason": "de-gated probe hook: the L0 hunk gated the EPS program behind a refusal (bench gate); the composed form calls luofu_switch_eps_program() unconditionally after the qid maps verify"
+    }
+  ],
+  "dropped_in_fragments": [
+    {
+      "pattern": "if (!luofu_switch_eps_gate) {",
+      "reason": "lab gate drop (applied in fragment 031-h5): the EPS refusal gate block"
+    },
+    {
+      "pattern": "EPS channel map is not programmed",
+      "reason": "lab gate drop (applied in fragment 031-h5): the EPS refusal dev_warn"
+    },
+    {
+      "pattern": "luofu_switch.eps=1: programming",
+      "reason": "lab gate drop (applied in fragment 031-h5): the gate-invocation dev_warn"
+    }
+  ],
+  "expected_sha256": "12bcc96ecf85b96319329f89031312f251aedf358db4483a8b0318e394845d15",
+  "renumber": [
+    {
+      "file": "drivers/net/ethernet/hisilicon/Kconfig",
+      "hunk": 1,
+      "start": 201,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 1,
+      "start": 41,
+      "trailing": [
+        "#define __LUOFU_SWITCH_REGS_H",
+        "",
+        "#include <linux/bits.h>"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 2,
+      "start": 232,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 1,
+      "start": 5,
+      "trailing": [
+        " *   - default (no module parameter): probe maps the windows and validates the",
+        " *     devicetree port model, then refuses.  If the block happens to be already",
+        " *     clocked and out of reset (the stock vendor boot) it also re-reads the"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 2,
+      "start": 24,
+      "trailing": [
+        " * The switch has no source and no datasheet.  Its register map, port/queue",
+        " * model and table formats were recovered offline from the vendor modules, and",
+        " * the first attended read-only inventory (2026-11-18) measured the vendor"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 3,
+      "start": 107,
+      "trailing": [
+        " * - no power-up of an unmeasured block beyond the two gate clocks and the four",
+        " *   reset lines: the W3 step deliberately stops there and logs the resulting",
+        " *   register state instead of asserting the vendor baseline;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 4,
+      "start": 132,
+      "trailing": [
+        "#include <linux/clk.h>",
+        "#include <linux/device.h>",
+        "#include <linux/err.h>"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 5,
+      "start": 166,
+      "trailing": [
+        " * boot that cannot program the map does not expose an interface that would",
+        " * silently drop every frame.",
+        " */"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 6,
+      "start": 181,
+      "trailing": [
+        "\treturn READ_ONCE(luofu_switch_state) != LUOFU_SWITCH_ABSENT;",
+        "}",
+        "EXPORT_SYMBOL_GPL(luofu_switch_probed);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 7,
+      "start": 248,
+      "trailing": [
+        " * @flow_size: measured live DDR flow size",
+        " * @port_bitmap: measured devicetree port bitmap cells, vendor cell order",
+        " * @qid_first: first qid of the derived allocation model"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 8,
+      "start": 265,
+      "trailing": [
+        "\tresource_size_t flow_size;",
+        "\tu32 port_bitmap[2];",
+        "\tu16 qid_first;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 9,
+      "start": 308,
+      "trailing": [
+        "\tstruct device *dev;",
+        "\tconst struct luofu_switch_variant *variant;",
+        "\tvoid __iomem *window[LUOFU_SWITCH_WIN_NUM];"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 10,
+      "start": 325,
+      "trailing": [
+        "/*",
+        " * The window names in devicetree order.  The driver looks every window up by",
+        " * name, so the binding order is documentation and not an ABI."
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 11,
+      "start": 329,
+      "trailing": [
+        " * The window names in devicetree order.  The driver looks every window up by",
+        " * name, so the binding order is documentation and not an ABI.",
+        " */"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 12,
+      "start": 464,
+      "trailing": [
+        "\t.num_baseline = ARRAY_SIZE(luofu_switch_v250_baseline),",
+        "\t.qid_ports = luofu_switch_v250_qid_ports,",
+        "\t.num_qid_ports = ARRAY_SIZE(luofu_switch_v250_qid_ports),"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 13,
+      "start": 1166,
+      "trailing": [
+        " * zero, because that is the measured vendor state the write set was derived",
+        " * against.  A non-zero unpopulated word means our boot's block state is not the",
+        " * state the model describes, so the function refuses before the first write."
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 14,
+      "start": 1337,
+      "trailing": [
+        " */",
+        "static int luofu_switch_readonly_probe(struct luofu_switch *lsw)",
+        "{"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 15,
+      "start": 1586,
+      "trailing": [
+        "{",
+        "\tstruct device *dev = &pdev->dev;",
+        "\tstruct luofu_switch *lsw;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 16,
+      "start": 1676,
+      "trailing": [
+        "\t */",
+        "\tif (!luofu_switch_arm_gate) {",
+        "\t\tret = luofu_switch_readonly_probe(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 17,
+      "start": 1717,
+      "trailing": [
+        "\t\tluofu_switch_state = LUOFU_SWITCH_ABSENT;",
+        "\telse",
+        "\t\tluofu_switch_state = ret ? LUOFU_SWITCH_REFUSED :"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 18,
+      "start": 1778,
+      "trailing": [
+        "}",
+        "",
+        "static const struct of_device_id luofu_switch_of_match[] = {"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 19,
+      "start": 1801,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 20,
+      "start": 1589,
+      "trailing": [
+        "\tstruct luofu_switch *lsw;",
+        "\tunsigned int i;",
+        "\tint ret;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 21,
+      "start": 1809,
+      "trailing": [
+        "\t\tret = -EOPNOTSUPP;",
+        "\t\tgoto out;",
+        "\t}"
+      ]
+    }
+  ],
+  "_creation_absorbed": [],
+  "sections": [
+    {
+      "file": "0025-net-lsw-egress-luofu/01.diff"
+    },
+    {
+      "file": "0025-net-lsw-egress-luofu/02.diff"
+    },
+    {
+      "file": "0025-net-lsw-egress-luofu/03.diff"
+    }
+  ]
+}

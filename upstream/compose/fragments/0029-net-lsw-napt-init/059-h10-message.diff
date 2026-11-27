@@ -1,0 +1,13 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.c
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
+@@ -3178,8 +3178,8 @@
+ 	lsw->ext_ready = true;
+ 
+ 	dev_info(dev,
+-		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables, the PFE forwarding-engine base init, the IFC default-classification table and the W12 extended EPS/DP runtime words are programmed and verified; the GEMAC netdev front end may register\n");
++		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables, the PFE forwarding-engine base init, the NAPT/flow engine init, the IFC default-classification table and the W12 extended EPS/DP runtime words are programmed and verified; the GEMAC netdev front end may register\n");
+ out:
+ 	if (ret && lsw->ext_ready) {
+ 		luofu_switch_ext_restore(lsw);
+ 		lsw->ext_ready = false;
+ 	}

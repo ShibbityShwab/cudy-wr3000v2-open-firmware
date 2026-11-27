@@ -1,0 +1,14 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.c
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
+@@ -2689,6 +2689,10 @@
+ 
+ 	lsw->qid_maps_ready = true;
+ 
++	ret = luofu_switch_eps_program(lsw);
++	if (ret)
++		goto out;
++	lsw->eps_ready = true;
++
+ 	if (!lsw->egress_ready) {
+ 		dev_warn(dev,
+ 			 "qid map programmed and verified, but the R1/R3/R5 probe configuration is missing (set luofu_lsw.egress=1); refusing to arm the data path\n");

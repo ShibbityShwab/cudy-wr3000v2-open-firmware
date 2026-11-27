@@ -1,0 +1,53 @@
+ok   the .text extract is present
+  installed sha256 : 99b6677ac8460b77963e1be0e16c75d662e6e53532ba4f69ef3be2724bf7e00a
+  installed size   : 385484 B
+  .text sha256     : 7db3e9a2bb12461ea15cc75945dc555b62a3135b9a599e8d9851be5d7f261ce9
+ok   installed artifact pin 99b6677a
+ok   installed size = 385,484 B
+ok   .text pin 7db3e9a2
+ok   parameter count = 68
+ok   parameter set == the beaconfix control (no new param)
+ok   parameter vap_add_index present
+ok   parameter vap_start_g0 present
+ok   parameter band_start present
+ok   parameter band_start_fallback present
+ok   parameter he_caps present
+ok   parameter ba_enable present
+ok   parameter band5g present
+ok   parameter vap5g present
+ok   parameter ap_chan_wait_ms present
+ok   parameter desc_table present
+ok   parameter dfs_mode present
+ok   parameter h2d_send_budget present
+ok   parameter beacon_vap_start present
+ok   parameter ap_start_mode present
+ok   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+ok   build log: 0 warnings, 0 errors
+ok   base control = e23b4fd9 (381,972 B, 68 params)
+ok   base control size = 381972 B
+ok   witness string: ap_cfg staged - G18 wait: D2H resp id=0x%04x see...
+ok   witness string: ap_cfg staged - G18 timeout after %u ms (out0=0x...
+ok   witness string: G15 poll miss (VAP+0x10=0x%08x) - posting the ve...
+ok   witness string: frame 'bcn_interval' posted (%zu B, g0 id1 key 0...
+ok   witness string: bcn_interval post: band+0xdb8=0x%08x VAP+0x10=0x...
+ok   witness string: G19 post-read - band+0xdb8=0x%08x VAP+0x10=0x%08...
+ok   witness string: ap_cfg staged - G15 poll: VAP+0x10 = 0x%08x == b...
+ok   witness string: trailing ap_vap_start SKIPPED (vap_start_g0 alre...
+ok   witness string: vap_start_g0 G16 post: perlink=0x%08x b6b8=0x%08...
+ok   witness string: AP config posted BEFORE the 0x0065 VAP start / 0...
+ok   patched hi5622_scan.c = beaconfix2 pin
+ok   patched hi5622_scan_logic.c = beaconfix2 pin
+ok   patched hi5622_scan_logic.h = beaconfix2 pin
+ok   patched hi5622_vap_start_g0.c = beaconfix2 pin
+ok   patched hi5622_vap_start_g0.h = beaconfix2 pin
+ok   base tree identity (the beaconfix scan.c pin)
+ok   0002 patch pin
+ok   host L1: 297 C checks, 0 failures
+ok   host L2: 110 Python checks, 0 failures
+ok   host L3': 37 merged-extras checks, 0 failures
+ok   host L4: 43 0001 gate-model checks, 0 failures
+ok   host L5': 61 source-contract checks, 0 failures
+ok   host L6: 37 NEW G18/G19/G15-heal checks, 0 failures
+KAT2: 47/47 PASS
+KAT2-ARTIFACT sha256=99b6677ac8460b77963e1be0e16c75d662e6e53532ba4f69ef3be2724bf7e00a size=385484B .text=7db3e9a2bb12461ea15cc75945dc555b62a3135b9a599e8d9851be5d7f261ce9
+KAT2: PASS

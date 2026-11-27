@@ -241,7 +241,7 @@
 +MODULE_LICENSE("GPL");
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-mdio.yaml
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,139 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -309,9 +309,55 @@
 +  - |
 +    #include <dt-bindings/clock/hisilicon,luofu-crg.h>
 +
++    osc: clock-osc {
++        compatible = "fixed-clock";
++        #clock-cells = <0>;
++        clock-frequency = <20000000>;
++    };
++    
++    ahb: clock-ahb {
++        compatible = "fixed-clock";
++        #clock-cells = <0>;
++        clock-frequency = <200000000>;
++    };
++    
++    apb: clock-apb {
++        compatible = "fixed-clock";
++        #clock-cells = <0>;
++        clock-frequency = <100000000>;
++    };
++    
++    gemacn: clock-gemacn {
++        compatible = "fixed-clock";
++        #clock-cells = <0>;
++        clock-frequency = <125000000>;
++    };
++    
++    lsw_dp: clock-lsw-dp {
++        compatible = "fixed-clock";
++        #clock-cells = <0>;
++        clock-frequency = <166000000>;
++    };
++    
++    lsw_pfe: clock-lsw-pfe {
++        compatible = "fixed-clock";
++        #clock-cells = <0>;
++        clock-frequency = <333000000>;
++    };
++    
++    efuse_ring: clock-efuse-ring {
++        compatible = "fixed-clock";
++        #clock-cells = <0>;
++        clock-frequency = <20000000>;
++    };
++    
 +    crg: system-controller@14880000 {
 +        compatible = "hisilicon,luofu-crg", "syscon", "simple-mfd";
 +        reg = <0x14880000 0x1000>;
++        clocks = <&osc>, <&ahb>, <&apb>, <&gemacn>,
++                 <&lsw_dp>, <&lsw_pfe>, <&efuse_ring>;
++        clock-names = "osc", "ahb", "apb", "gemacN", "lsw_dp",
++                      "lsw_pfe", "efuse_ring";
 +        #clock-cells = <1>;
 +        #reset-cells = <2>;
 +    };

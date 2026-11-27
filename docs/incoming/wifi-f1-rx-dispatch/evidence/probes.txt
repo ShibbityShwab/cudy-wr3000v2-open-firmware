@@ -1,0 +1,25 @@
+P25  staged exception frame (after the burst; the driver also captures these)
+     CA 0x40008  mask word (32-bit)              BAR0 0x406F8008
+     CA 0x4000C..0x4004C  17 words               BAR0 0x406F800C..0x406F804C
+       w0..w12 r0..r12 | w13 SVC SP | w14 SVC LR | w15 LR (fault PC =
+       w15+4 for ids 1-3 / w15+8 for id 4) | w16 SPSR (0x13=SVC, 0x12=IRQ)
+P26  PKTRAM crash dump CA 0x010DB800..0x010DFFFF (phys 0x1D8000+(CA-0x01000000))
+     +0x0000 stack block 0x1BD000+0x2000 | +0x2000 0x4003A000+0xC28
+     +0x2C28 0x40039000+0xD5C  (walk the stack block for the call chain)
+P27  class-6 pool state (BAR0 = 0x40000000+0x6B8000+CA)
+     CA 0x117C28  ctx                BAR0 0x407CFC28
+     CA 0x117C68  b0 free            BAR0 0x407CFC68
+     CA 0x117C74  b0 head            BAR0 0x407CFC74
+     CA 0x117C7C  b1 free            BAR0 0x407CFC7C
+     CA 0x117C88  b1 head            BAR0 0x407CFC88
+     CA 0x117C90  b2 free            BAR0 0x407CFC90
+     CA 0x117C9C  b2 head            BAR0 0x407CFC9C
+     CA 0x117CA4  b3 free            BAR0 0x407CFCA4
+     CA 0x117CB0  b3 head            BAR0 0x407CFCB0
+     CA 0x117C60  ctx+0x38 total     BAR0 0x407CFC60
+     CA 0x117F78  [boot+0x378] init flag BAR0 0x407CFF78
+P28  IRQ handler table CA 0x17D430..0x17D5B0 (BAR0 0x40835430..)
+     classify each slot: in-image Thumb code ptr | BUG stub (0xC19D1/D7/DD/ED/E3)
+     | garbage.  Also read the reset slot 0x17D42C (expect 0x000C19D1).
+P29  re-run the rxdisp2 P20/P24 ladder + P4 (SMAC status) + P0 (D2H catalogue)
+     around the SAME burst, one coherent boot per tuple.

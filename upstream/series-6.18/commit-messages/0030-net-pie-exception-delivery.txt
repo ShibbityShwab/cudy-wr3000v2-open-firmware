@@ -1,16 +1,16 @@
 net: ethernet: luofu-pie: add native exception-class RX delivery (RFC)
 
-The PIE (packet interface engine) can deliver exception-class frames
-(the control/protocol traffic the switch punts to the CPU) through its
-own RX path instead of the accepterr bench option. This patch
-implements that native delivery path and retires the accepterr option
-from the review form.
+The PIE (packet interface engine) delivers exception-class frames (the
+control/protocol traffic the switch punts to the CPU) through its own
+RX path.  The W22 NAPT init makes that class the intended
+CPU-delivery class (the 2026-11-21 proof image saw status 77 on
+native port=11 frames), so this patch delivers the class to the
+net_device registered for the decoded port by default and retires the
+accepterr bench option from the review form.
 
 [V] The delivery was exercised with the exception path enabled on the
 bench line (the E0-a mirror-off run and the M1a proof both delivered
 exception frames natively). [U] The complete exception-class taxonomy
 and the per-class queue selection are not fully measured.
-
-The accepterr bench option is dropped (the acceptance rule).
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

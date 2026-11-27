@@ -12,10 +12,630 @@
       "hunks": "all"
     },
     {
+      "patch": "044-net-lsw-ifc-gate-token-fix.patch",
+      "hunks": "all"
+    },
+    {
       "patch": "046-net-lsw-ifc-fix-eps-ext.patch",
       "hunks": "all"
     }
   ],
-  "drop": [],
-  "expected_sha256": "645786bab596c01861d7b2042380b9c04de1a6d6ea93a6eb3b7cac586e29d766"
+  "drop": [
+    {
+      "pattern": "luofu_switch_pfe_gate",
+      "piece": "036-net-lsw-pfe-init.patch",
+      "hunk": 2,
+      "reason": "lab gate drop: the W8 PFE base init runs unconditionally in the composed form (module_param pfe and its flag are bench tooling)"
+    },
+    {
+      "pattern": "MODULE_PARM_DESC(pfe,",
+      "piece": "036-net-lsw-pfe-init.patch",
+      "hunk": 2,
+      "reason": "lab gate drop: the pfe module-parameter description line"
+    },
+    {
+      "piece": "036-net-lsw-pfe-init.patch",
+      "hunk": 9,
+      "entire": true,
+      "reason": "lab gate drop: the arm-gate conformance check extension (adding pfe_gate) is meaningless once the pfe gate is gone"
+    },
+    {
+      "piece": "036-net-lsw-pfe-init.patch",
+      "hunk": 14,
+      "entire": true,
+      "reason": "superseded: the GEMAC readiness message was already de-gated by the 0027 fold; this gate-token rewrite no longer applies"
+    },
+    {
+      "piece": "043-net-lsw-ifc-default-table.patch",
+      "hunk": 1,
+      "entire": true,
+      "reason": "lab gate drop: the ifc module-parameter block is bench tooling; its L0 context (the pfe parameters) was itself dropped"
+    },
+    {
+      "piece": "043-net-lsw-ifc-default-table.patch",
+      "hunk": 6,
+      "entire": true,
+      "reason": "lab gate drop: the arm-gate conformance check extension (adding ifc_gate) is meaningless once the ifc gate is gone"
+    },
+    {
+      "piece": "043-net-lsw-ifc-default-table.patch",
+      "hunk": 9,
+      "entire": true,
+      "reason": "superseded: the MODULE_DESCRIPTION is reworded by the 036 fold fragment; this incremental text no longer applies"
+    },
+    {
+      "piece": "043-net-lsw-ifc-default-table.patch",
+      "hunk": 11,
+      "entire": true,
+      "reason": "superseded: the GEMAC readiness message was already de-gated by the 0027 fold"
+    },
+    {
+      "piece": "046-net-lsw-ifc-fix-eps-ext.patch",
+      "hunk": 1,
+      "entire": true,
+      "reason": "lab gate drop: the ext module-parameter block is bench tooling; its L0 context (the ifc parameters and the excluded DROP-045 dump gate) does not exist in the v2 form"
+    },
+    {
+      "piece": "046-net-lsw-ifc-fix-eps-ext.patch",
+      "hunk": 11,
+      "entire": true,
+      "reason": "lab gate drop: the arm-gate conformance check extension (adding ext_gate) is meaningless once the ext gate is gone"
+    },
+    {
+      "piece": "046-net-lsw-ifc-fix-eps-ext.patch",
+      "hunk": 14,
+      "entire": true,
+      "reason": "superseded: the MODULE_DESCRIPTION is reworded by the 036 fold fragment"
+    },
+    {
+      "piece": "046-net-lsw-ifc-fix-eps-ext.patch",
+      "hunk": 16,
+      "entire": true,
+      "reason": "superseded: the GEMAC readiness message was already de-gated by the 0027 fold"
+    },
+    {
+      "piece": "044-net-lsw-ifc-gate-token-fix.patch",
+      "hunk": 6,
+      "entire": true,
+      "reason": "lab gate drop: the 044 rename of the extended arm-check error message is moot (the arm-check extension hunk was dropped with the gates)"
+    },
+    {
+      "piece": "044-net-lsw-ifc-gate-token-fix.patch",
+      "hunk": 10,
+      "entire": true,
+      "reason": "lab gate drop: the 044 rename of the qminit refusal dev_warns is moot (the qminit hook was de-gated by the 0027 fold)"
+    },
+    {
+      "piece": "044-net-lsw-ifc-gate-token-fix.patch",
+      "hunk": 12,
+      "entire": true,
+      "reason": "lab gate drop: the 044 rename of the ifc refusal dev_warns is moot (the ifc hook was de-gated by the 0028 fold)"
+    },
+    {
+      "piece": "044-net-lsw-ifc-gate-token-fix.patch",
+      "hunk": 19,
+      "entire": true,
+      "reason": "superseded: the 044 rename of the GEMAC readiness message is moot (the message was de-gated by the 0027 fold)"
+    },
+    {
+      "piece": "046-net-lsw-ifc-fix-eps-ext.patch",
+      "hunk": 9,
+      "entire": true,
+      "reason": "diagnostic drop: the L0 hunk fixed the ifc+0x50000 entry of the excluded DROP-045 state-dump window table; the composed driver maps its windows from devicetree resources by name and has no such table"
+    }
+  ],
+  "recontext": [
+    {
+      "piece": "046-net-lsw-ifc-fix-eps-ext.patch",
+      "hunk": 10,
+      "find": " \t\t \"W11: state dump complete; compare these lines with the same ranges read from a stock boot\\n\");",
+      "replace": " \treturn 0;",
+      "reason": "v2 order: the L0 context line came from the excluded DROP-045 state dump; the composed form anchors the extended-EPS function on the end of the IFC program function instead"
+    }
+  ],
+  "inserts": [
+    {
+      "piece": "046-net-lsw-ifc-fix-eps-ext.patch",
+      "hunk": 1,
+      "after_match": "and verified",
+      "lines": [
+        " * @pfe_pre: pre-write snapshot of the PFE init words",
+        " * @ifc_tab_pre: pre-write snapshot of the IFC default-classification table",
+        " * @eps_ext_pre: pre-write snapshot of the extended EPS words",
+        " * @dp_runtime_pre: pre-write snapshot of the DP runtime word"
+      ],
+      "reason": "kernel-doc fix (genverify finding 3): the four fold-added snapshot members (pfe_pre from 036, ifc_tab_pre from 043, eps_ext_pre/dp_runtime_pre from 046) were added to struct luofu_switch without kernel-doc descriptions; the four @-lines are inserted at the struct comment tail (the recorded sections carry them at the same place)"
+    }
+  ],
+  "fragments": [
+    {
+      "piece": "036-net-lsw-pfe-init.patch",
+      "hunk": 10,
+      "file": "0028-net-lsw-pfe-init/036-h10-probe-hook.diff",
+      "reason": "de-gated probe hook: the L0 hunk gated the PFE init behind a refusal (bench gate); the composed form calls luofu_switch_pfe_program() unconditionally after the EQM init verifies"
+    },
+    {
+      "piece": "036-net-lsw-pfe-init.patch",
+      "hunk": 12,
+      "file": "0028-net-lsw-pfe-init/036-h12-description.diff",
+      "reason": "de-gated MODULE_DESCRIPTION: the L0 text advertised the gated write path; the composed text names all three stages folded here (PFE, IFC, extended EPS/DP) without the gate claim"
+    },
+    {
+      "piece": "043-net-lsw-ifc-default-table.patch",
+      "hunk": 7,
+      "file": "0028-net-lsw-pfe-init/043-h7-probe-hook.diff",
+      "reason": "de-gated probe hook: the L0 hunk gated the IFC table program behind a refusal (bench gate); the composed form calls luofu_switch_ifc_program() unconditionally after the PFE init verifies"
+    },
+    {
+      "piece": "046-net-lsw-ifc-fix-eps-ext.patch",
+      "hunk": 12,
+      "file": "0028-net-lsw-pfe-init/046-h12-probe-hook.diff",
+      "reason": "de-gated probe hook: the L0 hunk gated the extended EPS/DP program behind a refusal (bench gate); the composed form calls luofu_switch_ext_program() unconditionally after the IFC table verifies"
+    },
+    {
+      "piece": "044-net-lsw-ifc-gate-token-fix.patch",
+      "hunk": 11,
+      "file": "0028-net-lsw-pfe-init/044-h11-egressready-rename.diff",
+      "reason": "partial rename: the L0 hunk also renamed the dropped pfe refusal dev_warns (now absent); the composed form carries only the surviving egress-readiness message rename into the final luofu_switch.* spelling"
+    }
+  ],
+  "dropped_in_fragments": [
+    {
+      "pattern": "if (!luofu_switch_pfe_gate) {",
+      "reason": "lab gate drop (applied in fragment 036-h10): the PFE refusal gate block"
+    },
+    {
+      "pattern": "luofu_lsw.pfe=1: programming",
+      "reason": "lab gate drop (applied in fragment 036-h10): the gate-invocation dev_warn"
+    },
+    {
+      "pattern": "if (!luofu_switch_ifc_gate) {",
+      "reason": "lab gate drop (applied in fragment 043-h7): the IFC refusal gate block"
+    },
+    {
+      "pattern": "luofu_lsw.ifc=1: programming",
+      "reason": "lab gate drop (applied in fragment 043-h7): the gate-invocation dev_warn"
+    },
+    {
+      "pattern": "if (!luofu_switch_ext_gate) {",
+      "reason": "lab gate drop (applied in fragment 046-h12): the extended-EPS refusal gate block"
+    },
+    {
+      "pattern": "luofu_switch.ext=1: programming",
+      "reason": "lab gate drop (applied in fragment 046-h12): the gate-invocation dev_warn"
+    },
+    {
+      "pattern": "gated R1/R3/R5, qid-map, EPS and EQM write path",
+      "reason": "lab gate drop (applied in fragment 036-h12): the gated-path MODULE_DESCRIPTION text"
+    }
+  ],
+  "expected_sha256": "b98ca40c90371dc5a61a580d13a54fdc886a54c4cc54ef6b5c7dd5d34ea9cade",
+  "renumber": [
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 1,
+      "start": 19,
+      "trailing": [
+        " *     probe-configuration words (dp/ips/eqm, luofu-switch-regs.h) in the",
+        " *     recovered order.  Every written word is read back against the value",
+        " *     computed from the pre-write snapshot; on any mismatch all found values"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 3,
+      "start": 43,
+      "trailing": [
+        " *     record, the per-qid deque map (qid -> queue port + slot + valid) and the",
+        " *     queue/scheduler records.  Every entry is snapshotted, written and read",
+        " *     back; a mismatch restores the snapshot and fails the probe closed."
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 4,
+      "start": 150,
+      "trailing": [
+        " * (the recovered egress-port tag plus the port bitmap, and the per-port queue",
+        " * handle which this build leaves zero) and no LSW register is written per",
+        " * frame.  The W7 tables are the init-time state the vendor programs for that"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 5,
+      "start": 416,
+      "trailing": [
+        "\tconst struct luofu_switch_variant *variant;",
+        "\tvoid __iomem *window[LUOFU_SWITCH_WIN_NUM];",
+        "\tstruct clk *clk[LUOFU_SWITCH_NUM_CLOCKS];"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 6,
+      "start": 417,
+      "trailing": [
+        "\tconst struct luofu_switch_variant *variant;",
+        "\tvoid __iomem *window[LUOFU_SWITCH_WIN_NUM];",
+        "\tstruct clk *clk[LUOFU_SWITCH_NUM_CLOCKS];"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 7,
+      "start": 433,
+      "trailing": [
+        " * The window names in devicetree order.  The driver looks every window up by",
+        " * name, so the binding order is documentation and not an ABI.",
+        " */"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 8,
+      "start": 418,
+      "trailing": [
+        "\tconst struct luofu_switch_variant *variant;",
+        "\tvoid __iomem *window[LUOFU_SWITCH_WIN_NUM];",
+        "\tstruct clk *clk[LUOFU_SWITCH_NUM_CLOCKS];"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 9,
+      "start": 437,
+      "trailing": [
+        " * The window names in devicetree order.  The driver looks every window up by",
+        " * name, so the binding order is documentation and not an ABI.",
+        " */"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 10,
+      "start": 438,
+      "trailing": [
+        "\tbool eps_ready;",
+        "\tbool qminit_ready;",
+        "\tbool pfe_ready;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 11,
+      "start": 447,
+      "trailing": [
+        " * The window names in devicetree order.  The driver looks every window up by",
+        " * name, so the binding order is documentation and not an ABI.",
+        " */"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 12,
+      "start": 1159,
+      "trailing": [
+        " */",
+        "static int luofu_switch_power_up(struct luofu_switch *lsw)",
+        "{"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 13,
+      "start": 1726,
+      "trailing": [
+        " * W6: program the EPS channel-map and companion words with the values measured",
+        " * on the stock boot.  Without them the switch has no channel mapping between",
+        " * the MAC/PIE channels and the switch ports: the PIE engine consumes TX"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 14,
+      "start": 2405,
+      "trailing": [
+        "\t\tconst struct luofu_switch_qm_class *kind =",
+        "\t\t\t&luofu_switch_qm_kinds[qm->item[i].kind];",
+        "\t\tu16 index = qm->item[i].index;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 15,
+      "start": 2442,
+      "trailing": [
+        "\t\t\t\t\"differs outside the vendor-read fields\";",
+        "\t\t\tconst char *then = kind->strict ?",
+        "\t\t\t\t\"failing closed\" :"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 16,
+      "start": 2489,
+      "trailing": [
+        "",
+        "mismatch:",
+        "\tif (ret)"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 17,
+      "start": 2465,
+      "trailing": [
+        "\t\t\t\t \"W7: table %u entry %u %s (read %#x %#x %#x %#x %#x, wrote %#x %#x %#x %#x %#x); %s\\n\",",
+        "\t\t\t\t kind->table, index, where, got[0], got[1],",
+        "\t\t\t\t got[2], got[3], got[4], qm->want[i][0],"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 18,
+      "start": 2547,
+      "trailing": [
+        "\tstruct luofu_switch *lsw;",
+        "\tunsigned int i;",
+        "\tint ret;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 19,
+      "start": 2680,
+      "trailing": [
+        "\tstruct luofu_switch *lsw;",
+        "\tunsigned int i;",
+        "\tint ret;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 20,
+      "start": 3030,
+      "trailing": [
+        "\t}",
+        "\tif (ret && lsw->eps_ready) {",
+        "\t\tluofu_switch_eps_restore(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 21,
+      "start": 3073,
+      "trailing": [
+        "\t\tluofu_switch_eps_restore(lsw);",
+        "\tif (lsw->qid_maps_ready)",
+        "\t\tluofu_switch_qid_maps_restore(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 22,
+      "start": 2740,
+      "trailing": [
+        "\t\t\t\t\t const struct luofu_switch_ifc_entry *e)",
+        "{",
+        "\tvoid __iomem *base = lsw->window[LUOFU_SWITCH_WIN_IFC];"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 23,
+      "start": 3106,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 24,
+      "start": 2808,
+      "trailing": [
+        "\t\t\t\treturn dev_err_probe(lsw->dev, -EIO,",
+        "\t\t\t\t\t\t     \"W10: ifc+%#x is not stable across two reads; refusing to write the entry\\n\",",
+        "\t\t\t\t\t\t     off);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 25,
+      "start": 2832,
+      "trailing": [
+        "\t\tconst struct luofu_switch_ifc_entry *e =",
+        "\t\t\t&luofu_switch_v250_ifc_entries[i];",
+        ""
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 26,
+      "start": 2841,
+      "trailing": [
+        "\t\t\t\tcontinue;",
+        "\t\t\tdev_err(lsw->dev,",
+        "\t\t\t\t\"W10: tab128 readback mismatch at index %u word %u (ifc+%#x): read %#x, expected %#x (snapshot %#x); restoring the snapshot\\n\","
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 27,
+      "start": 3039,
+      "trailing": [
+        "\t}",
+        "\tif (ret && lsw->qminit_ready) {",
+        "\t\tluofu_switch_qm_restore(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 28,
+      "start": 3085,
+      "trailing": [
+        "\t\tluofu_switch_qm_restore(lsw);",
+        "\tif (lsw->eps_ready)",
+        "\t\tluofu_switch_eps_restore(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 29,
+      "start": 2862,
+      "trailing": [
+        "\tstruct luofu_switch *lsw;",
+        "\tunsigned int i;",
+        "\tint ret;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 30,
+      "start": 3104,
+      "trailing": [
+        "\t\tgoto out;",
+        "\tlsw->powered = true;",
+        ""
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 31,
+      "start": 3122,
+      "trailing": [
+        "\t}",
+        "",
+        "\tif (!luofu_switch_qidmap_gate) {"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 32,
+      "start": 3133,
+      "trailing": [
+        "\t\tgoto out;",
+        "",
+        "\tlsw->qid_maps_ready = true;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 33,
+      "start": 3160,
+      "trailing": [
+        "",
+        "\tret = luofu_switch_pfe_program(lsw);",
+        "\tif (ret)"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 34,
+      "start": 3174,
+      "trailing": [
+        "\t}",
+        "\tif (ret && lsw->pfe_ready) {",
+        "\t\tluofu_switch_pfe_restore(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 35,
+      "start": 3224,
+      "trailing": [
+        "\t\tluofu_switch_pfe_restore(lsw);",
+        "\tif (lsw->qminit_ready)",
+        "\t\tluofu_switch_qm_restore(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 1,
+      "start": 28,
+      "trailing": [
+        " * the queue-table entry layout, the classifier/L2/VLAN table formats and the",
+        " * queue/flow DDR layout are still [U] and are deliberately not modelled or",
+        " * programmed."
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 2,
+      "start": 247,
+      "trailing": [
+        " * before the qid-map programming.  Evidence grade per word:",
+        " *",
+        " *   dp+0x68 = 0                                  [V] code shape; [V] measured 0"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 3,
+      "start": 303,
+      "trailing": [
+        " * the probe loop hi_queue_init@0x507c, the 46-entry queue-group table in .data+0xd0",
+        " * (46 * 56 B, initialised at build time), the per-group helper at 0x31d4 and",
+        " * the per-qid helper at 0x2b40, plus the indirect table engine"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 4,
+      "start": 471,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 5,
+      "start": 472,
+      "trailing": [
+        " * br-lan forwards - but no frame crosses the switch: the PIE RX rings never see",
+        " * a packet and the PIE TX descriptors are consumed without a wire frame.  The",
+        " * vendor's data path is not complete with the DP/EQM/EPS init alone: the PFE"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 6,
+      "start": 513,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 7,
+      "start": 535,
+      "trailing": [
+        "#define LUOFU_SWITCH_IFC_DATA1\t\t0x013c",
+        "#define LUOFU_SWITCH_IFC_DATA2\t\t0x0140",
+        "#define LUOFU_SWITCH_IFC_DATA3\t\t0x0144"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 8,
+      "start": 553,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 1,
+      "start": 45,
+      "trailing": [
+        " *     so even with the map programmed the link can only be validated, not",
+        " *     used as a proven traffic path.",
+        " *"
+      ]
+    }
+  ],
+  "_creation_absorbed": [],
+  "sections": [
+    {
+      "file": "0028-net-lsw-pfe-init/01.diff"
+    },
+    {
+      "file": "0028-net-lsw-pfe-init/02.diff"
+    },
+    {
+      "file": "0028-net-lsw-pfe-init/03.diff"
+    }
+  ]
 }

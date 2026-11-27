@@ -1,0 +1,52 @@
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+@@ -18,10 +18,11 @@ description: |
+ 
+   The register window is the MAC control/status block.  The transmit and
+   receive rings are owned by the PIE packet engine node, not by this one: the
+-  MAC is a phylink front end, allocates the net_device and forwards its
+-  transmit path to the PIE backend.  Frames cannot reach a wire until the
+-  internal switch's egress port/qid map exists, and received frames are not
+-  delivered until the PIE RX completion decode is recovered.
++  MAC is a phylink front end, allocates the net_device, forwards its transmit
++  path to the PIE backend tagged with its internal switch port, and registers
++  that port with the engine so received frames are delivered to its
++  net_device.  Frames cannot reach a wire until the internal switch's egress
++  port/qid map exists.
+ 
+   The Linux driver is a draft: it only registers a network device when the
+   PIE packet engine has armed its data path and the internal switch driver has
+@@ -61,6 +62,17 @@ properties:
+       - gmii
+       - rgmii
+ 
++  hisilicon,port:
++    $ref: /schemas/types.yaml#/definitions/uint32
++    minimum: 0
++    maximum: 15
++    description: |
++      Internal switch port this MAC is wired to.  This is the vendor
++      devicetree "port" value: 8 for the RGMII instance that is not
++      populated, 9..12 for the four GMII ports.  The PIE TX descriptor is
++      tagged with it for egress and RX completions for this port are
++      delivered to the net_device.
++
+ required:
+   - compatible
+   - reg
+@@ -69,6 +81,7 @@ required:
+   - reset-names
+   - phy-mode
+   - phy-handle
++  - hisilicon,port
+ 
+ unevaluatedProperties: false
+ 
+@@ -99,6 +112,7 @@ examples:
+         reg = <0x14480000 0x10000>;
+         phy-mode = "gmii";
+         phy-handle = <&phy4>;
++        hisilicon,port = <0xb>;
+         clocks = <&crg LUOFU_CLK_GMAC3>;
+         resets = <&crg 0x30 0x13>, <&crg 0x30 0x14>;
+         reset-names = "mac-logic", "mac";

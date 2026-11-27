@@ -1,0 +1,19 @@
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
+@@ -32,10 +32,12 @@ description: |
+   channels <0xc 0x2>.
+ 
+   The Linux driver is a draft: it implements the coherent rings, the
+-  recovered channel initialization, the interrupt/NAPI receive path and a TX
+-  producer, but the RX completion decode is still unknown and the internal
+-  switch egress map does not exist, so the engine is only started by an
+-  explicit attended opt-in and the node must stay disabled.
++  recovered channel initialization, the interrupt/NAPI receive path, the
++  recovered v250 RX completion descriptor decode and the normal non-TSO TX
++  descriptor.  Received frames are delivered to the MAC net_device that
++  registered their internal switch port; a frame whose port has no registered
++  receiver is dropped.  The engine is only started by an explicit attended
++  opt-in and no register write the driver makes has ever run on hardware.
+ 
+ properties:
+   compatible:

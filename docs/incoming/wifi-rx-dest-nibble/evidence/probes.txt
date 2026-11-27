@@ -1,0 +1,24 @@
+# read-only probe pack - HOST-ONLY document; the Lead fires
+# convention: BAR0 offset = phys - 0x40000000 = 0x6B8000 + CA
+# CORRECTION (2026-11-28 live pass): the table entries are firmware-window
+# addresses - the ctx pool needs +0x60000: CA = 0x119758+k*0xB40 + 0x60000.
+# The lane's 0x7D1758-family reads ARM CODE (wrong window). Do not use it.
+  N0c   ctx0 head u32 (true window)              BAR0 0x00831758  4              list-head pointer; live 0x00179B90, byte2&0xF = 7 (the builder's nibble)
+  N1c   ctx1 head u32                            BAR0 0x00832298  4              live 0x0017328C, byte2&0xF = 7
+  N2c   ctx2 head u32                            BAR0 0x00832DD8  4              live 0x0014CFB8, byte2&0xF = 4
+  N3c   ctx3 head u32                            BAR0 0x00833918  4              live 0x0017B8EC, byte2&0xF = 7
+  N4c   ctx4 head u32 (post C2 create)           BAR0 0x00834458  4              0x00000000 - the create writes the 0x1ADB80-arena record, NOT this body
+  N4d   deref chain ctx0 node {next,prev}        BAR0 0x00831B90  8              live 0x0017A658 / 0x00179758 (prev = the head)
+  N4e   deref chain ctx1 node                    BAR0 0x0082B28C  8              live 0x001795A8 / 0x0017A298
+  N4f   deref chain ctx2 node                    BAR0 0x00824FB8  8              live 0/0 (zeroed BSS terminal; fold-corrected target 0x86CFB8 also BSS)
+  N4g   deref chain ctx3 node                    BAR0 0x008338EC  8              live 0x0017B914 / 0x0017ADFC (threaded: body3-4 / body2+0x24)
+  N5c   the builder's nibble bytes               BAR0 0x0083175A  19 x u8 @ +0xB40 live 0x17/0x17/0x14/0x17 for k=0..3 -> nibbles 7/7/4/7; 0x00 for k=4
+  N6    table base u16                           BAR0 0x00829504  2              0x0000 (identity window, unchanged)
+  N7    table entries (19 u32)                   BAR0 0x00829458  0x4C           0x119758 + k*0xB40 (firmware-window values; +0x60000 -> the ctx pool)
+  N8    band0 producer/desc counters             BAR0 0x4082D8B0  2+             P24 pre/post ladder
+  N9c   ctx18 head u32 (boot's own module-18 create) BAR0 0x0083E1D8  4              0x00000000 - no code writes {id,0,0,0} into the pool bodies (0x48862 writes the arena record); byte2&0xF = 0 either way
+  N10c  0x1ADB80-arena record table (the create helper's real target) BAR0 0x0084A1B0  4              [0x1AE1B0+4*idx] + u16[0x1AE25C] - the ctx the 0x64 create writes {id,G1,G2,0} into (u32 @ 0x84A1C0 + 0x18*idx, [U])
+
+VERDICT for the next fire = N0c-N3c byte2&0xF == 7/7/4/7 (the builder reads
+NON-ZERO nibbles -> the 0x8B2D silent drop is REAL; the host path needs
+byte2 == 0, which holds only for zeroed bodies (ctx4 on this boot).

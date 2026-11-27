@@ -1,0 +1,371 @@
+FIRMWARE.bin 928920 B sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b ; CA = file + 0x40000
+phys(firmware RAM) = 0x40000000 + 0x6B8000 + CA
+
+== fwd/dest resolver 0xBC524 (module-ctx lookup)  CA 0x000BC524
+  00BC524: push {r3, r4, r5, lr}
+  00BC526: mov r5, r0
+  00BC528: movs r0, #0
+  00BC52A: bl #0xfe558
+  00BC52E: cbnz r0, #0xbc53e
+  00BC530: movs r1, #0x94
+  00BC532: mov r2, r0
+  00BC534: ldr r0, [pc, #0x24]   ; =0x207A001A
+  00BC536: bl #0x41f90
+  00BC53A: movs r0, #0
+   0xBC524(idx<=0x12) = u16[0x170E08+0x6FC] + u32[0x170E08+0x650+4*idx]; the chip-manager object is BSS so its contents are the boot task's fill (probe P22)
+
+== module-ctx lookup 0xFE578 (same table, arena base)  CA 0x000FE578
+  00FE578: push {r4, r5, r6, lr}
+  00FE57A: mov r5, r0
+  00FE57C: mov r4, r1
+  00FE57E: bl #0xfe558
+  00FE582: mov r6, r0
+  00FE584: mov r0, r5
+  00FE586: bl #0x943ac
+  00FE58A: cbz r0, #0xfe58e
+  00FE58C: cbnz r6, #0xfe59c
+  00FE58E: mov r2, r5
+   0xFE578(tbl=0, idx) = u16[0x170E28+0x6DC] + u32[0x170E28+(0x18C+idx)*4]; 0x170E28+0x630 == 0x171458 and +0x6DC == 0x171504: THE SAME TABLE
+
+== boot init 0x49204: arena zero + base write  CA 0x00049204
+  0049204: mov.w r3, #0x700
+  0049208: ldr r4, [pc, #0x104]   ; =0x00170E28
+  004920A: mov r2, r0
+  004920C: mov r1, r3
+  004920E: mov r0, r4
+  0049210: bl #0xc1e0c
+  0049214: add.w r3, r4, #0x628
+  0049218: str.w r3, [r4, #0x624]
+   0x49210 memset(0x170E28, 0x700, 0) zeroes the arena INCLUDING the table; 0x4923A strh r6,[r4,#0x6DC] = the u16 base at CA 0x171504 = 0
+
+== boot init 0x49242: 19-slot table fill + body zero  CA 0x00049242
+  0049242: mov.w r3, #0xb40
+  0049246: add.w r0, r5, sb
+  004924A: mov r1, r3
+  004924C: str r0, [r8, #4]!
+  0049250: movs r2, #0
+  0049252: bl #0xc1e0c
+  0049256: movw r3, #0xd5c0
+   loop k=0..18: table[0x171458+4k] = 0x119758 + k*0xB40 (first store via r8 = 0x171454+4!) then memset(that ctx body, 0xB40, 0): BODIES ZERO AT BOOT
+
+== boot init tail: pool end + arena fields  CA 0x0004928A
+  004928A: ldr r3, [pc, #0x8c]   ; =0x00020390
+  004928C: ldr r0, [pc, #0x8c]   ; =0x00126D18
+  004928E: mov r1, r3
+  0049290: str.w r0, [r4, #0x6fc]
+  0049294: movs r2, #0
+  0049296: strb.w r6, [r5, #0x20]
+  004929A: bl #0xc1e0c
+  004929E: movs r3, #5
+  00492A0: movs r5, #0x92
+   [0x170E28+0x6FC] = 0x126D18 (ctx pool end); +0x6F4 = 5; +0x6F0 = 0x92
+
+== boot per-record: arena memset + G[2] = record idx  CA 0x000485C8
+  00485C8: mov.w r3, #0x620
+  00485CC: mov r2, r4
+  00485CE: mov r1, r3
+  00485D0: bl #0xc1e0c
+  00485D4: movs r3, #1
+  00485D6: strb.w r3, [r5, #0x500]
+  00485DA: ldr r3, [pc, #0xbc]   ; =0x001043A2
+  00485DC: strb r6, [r5, #2]
+  00485DE: ldrh r2, [r3]
+   memset(G=0x170E28, 0x620, 0); G+0x500 = 1; G[2] = r6 (the record idx = 0); then G[3] = 0 and G[1] = 0 (0x485E2/0x485E4) -> G[2] is 0 on every boot
+
+== boot G[0..3]: [0]=0x12 then A4FC8(G[2],0)  CA 0x000487F4
+  00487F4: movs r0, #0x12
+  00487F6: bl #0xbc726
+  00487FA: strb.w sb, [r5]
+  00487FE: mov r1, r4
+  0048800: ldrb r0, [r5, #2]
+  0048802: bl #0xa4fc8
+  0048806: mov r7, r8
+  0048808: cbz r0, #0x4880e
+   G[0] = 0x12 (lookup index); the boot's own chip resolve passes G[2] as the unit argument to 0xA4FC8 (which REQUIRES it to be 0); G[2] = 0 from the 0x485BA memset
+
+== CRX builder 0xB9780: group 1 + id 13  CA 0x000BA144
+  00BA144: ldrb r3, [r4]
+  00BA146: add.w fp, fp, #0x3c
+  00BA14A: bfi r3, sb, #0, #4
+  00BA14E: strb r3, [r4]
+  00BA150: movs r3, #0xd
+  00BA152: strb r3, [r4, #6]
+  00BA154: movs r3, #0
+  00BA156: strh.w fp, [r4, #4]
+  00BA15A: strb r3, [r4, #7]
+   g1 id13 header: hdr[0] low nibble = 1 (group 1), hdr[6] = 13
+
+== CRX builder 0xB9780: dest->header copy  CA 0x000BA15C
+  00BA15C: ldrb r2, [r0, #2]
+  00BA15E: ldrb r3, [r4, #1]
+  00BA160: movs r1, #2
+  00BA162: bfi r3, r2, #4, #4
+  00BA166: strb r3, [r4, #1]
+  00BA168: ldrb r3, [r0, #1]
+  00BA16A: mov r2, r5
+  00BA16C: strb r3, [r4, #2]
+  00BA16E: ldrb r3, [r0]
+  00BA170: mov r0, r6
+  00BA172: strb r3, [r4, #3]
+   hdr[1] bits7:4 = u8[dest+2]&0xF (THE NIBBLE); hdr[2] = u8[dest+1]; hdr[3] = u8[dest] - the exact vendor header convention (hdr[1]hi = ctx[2]&0xf)
+
+== CRX builder post  CA 0x000BA174
+  00BA174: bl #0x4bdce
+  00BA178: mov r0, r5
+  00BA17A: bl #0x102760
+  00BA17E: mov r4, r0
+  00BA180: cmp r0, #0
+  00BA182: beq #0xba0b6
+  00BA184: mov r0, r5
+  00BA186: bl #0x1024e6
+  00BA18A: mov r2, r4
+   MPDU copy then the same 0x102760 post every firmware message uses
+
+== hcc_msg_tx 0x102760: dest nibble = hdr[1]>>4 -> hdr[9]  CA 0x00102782
+  0102782: ldrb r3, [r0, #1]
+  0102784: ubfx r3, r3, #4, #4
+  0102788: strb r3, [r0, #9]
+  010278A: mov r0, r5
+  010278C: bl #0x409ea
+  0102790: mov r4, r0
+  0102792: cbnz r0, #0x10279a
+  0102794: movw r1, #0x189
+  0102798: b #0x10276a
+   the destination nibble is the HIGH nibble of hdr[1]; the low nibble is the allocator/class nibble the vendor leaves at 1
+
+== hcc_msg_tx: dest record = 0x171B6C+0x448+0x18*nibble  CA 0x0010279A
+  010279A: mov.w r3, #0x448
+  010279E: movs r2, #0x18
+  01027A0: ldrb r1, [r0, #9]
+  01027A2: smlabb r2, r2, r1, r3
+  01027A6: ldr r3, [pc, #0x74]   ; =0x00171B6C
+  01027A8: ldrb r1, [r0]
+  01027AA: add r2, r3
+  01027AC: and r1, r1, #0xf
+  01027B0: mov r0, r2
+   dest record = 0x171B6C + 0x448 + 0x18*hdr[9]; group = hdr[0]&0xF
+
+== group resolver 0x102744: unwired dest -> NULL  CA 0x00102744
+  0102744: cbz r0, #0x10275e
+  0102746: ldr r3, [r0, #4]
+  0102748: cbz r3, #0x10275c
+  010274A: ldr r0, [r0, #0x10]
+  010274C: cbz r0, #0x10275e
+  010274E: ldr r3, [r3, #0x10]
+  0102750: cmp r3, r1
+  0102752: bls #0x10275c
+  0102754: movs r3, #0xc
+  0102756: mla r0, r3, r1, r0
+  010275A: bx lr
+   record NULL / map NULL / group-array NULL / group >= n_groups -> return 0
+
+== hcc_msg_tx: resolve fail -> 0x8B2D  CA 0x001027B6
+  01027B6: cmp r0, #0
+  01027B8: beq #0x102794
+  01027BA: ldrh r1, [r4, #6]
+  01027BC: ldr r3, [r0]
+  01027BE: cmp r1, r3
+  01027C0: bhs #0x1027ce
+  01027C2: ldr r3, [r0, #4]
+  01027C4: add.w r3, r3, r1, lsl #4
+  01027C8: ldr r1, [r3, #8]
+  01027CA: adds r1, #1
+  01027CC: str r1, [r3, #8]
+   0x102744 == 0 -> error 0x189 -> return 0x8B2D (35629): the builder's silent no-counter drop for every non-zero dest nibble
+
+== create helper 0xFE6BC: ctx[0..3] write  CA 0x000FE6DA
+  00FE6DA: ldrb r3, [r1, #2]
+  00FE6DC: strb r3, [r0, #2]
+  00FE6DE: ldrb r3, [r1, #1]
+  00FE6E0: strb r3, [r0, #1]
+  00FE6E2: movs r3, #0
+  00FE6E4: strb r3, [r0, #3]
+  00FE6E6: ldr r1, [r1, #4]
+  00FE6E8: strb r2, [r0]
+  00FE6EA: str r1, [r0, #8]
+  00FE6EC: ldrb r1, [r6]
+  00FE6EE: strb r1, [r0, #4]
+  00FE6F0: ldrb r2, [r6, #0x11]
+   ctx[2] = G[2] (the ONLY ctx+2 writer in the image); ctx[1] = G[1]; ctx[3] = 0; ctx[0] = id; ctx[8] = u32[G+4]; then ctx[4] = data[0] (type)
+
+== g0 id1 key-0x64 worker: passes G to 0xFE6BC  CA 0x00044A94
+  0044A94: mov.w r3, #0x6b0
+  0044A98: ldr.w r5, [r8]
+  0044A9C: mov r1, r3
+  0044A9E: movs r2, #0
+  0044AA0: bl #0xc1e0c
+  0044AA4: mov r1, r5
+  0044AA6: mov r3, r7
+  0044AA8: ldr r2, [sp, #8]
+  0044AAA: mov r0, r4
+   r5 = [CA 0x169E90] = G = 0x170E28; 0xFE6BC(ctx, G, id, data) -> ctx[2] = G[2] = 0
+
+== boot create caller 0x48862 (module 18, type 0)  CA 0x0004884A
+  004884A: mov.w sb, #0
+  004884E: str.w r0, [r4, #0x4b8]
+  0048852: str.w sb, [r4, #0x4ac]
+  0048856: strb.w sb, [sp, #0x54]
+  004885A: add r3, sp, #0x54
+  004885C: ldrb r2, [r5]
+  004885E: mov r1, r5
+  0048860: mov r0, r4
+   the boot's own create passes r1 = G and a zeroed data block (type 0): ctx18[2] = G[2] = 0; no other module is created at boot
+
+== ctx[2] reader 0x44AE4 (refcount key)  CA 0x00044AE2
+  0044AE2: ldr r1, [sp, #8]
+  0044AE4: ldrb r0, [r4, #2]
+  0044AE6: bl #0x943cc
+  0044AEA: mov r0, r5
+  0044AEC: add sp, #0xbc
+  0044AEE: pop.w {r4, r5, r6, r7, r8, sb, sl, fp, pc}
+  0044AF2: ldrb.w r3, [r4, #0x533]
+  0044AF6: ldrb.w r2, [r4, #0x4fb]
+   0x943CC(ctx[2], id): the module's byte2 is the in-use/refcount key
+
+== ctx[2] reader 0x44B4C (per-link record index)  CA 0x00044B46
+  0044B46: add r1, sp, #0xb8
+  0044B48: str r3, [r1, #-0xa8]!
+  0044B4C: ldrb r0, [r4, #2]
+  0044B4E: bl #0xb1d90
+  0044B52: cbnz r0, #0x44b58
+  0044B54: ldr r3, [sp, #0x10]
+  0044B56: cbnz r3, #0x44b6c
+  0044B58: ldrb r3, [r4]
+  0044B5A: ldr r0, [pc, #0x19c]   ; =0x103A0CE8
+  0044B5C: lsls r3, r3, #0x18
+   0xB1D90(ctx[2], rec): byte2 indexes the per-link record bank (0/1 valid)
+
+== ctx[2] reader 0x44B6E (chip unit argument)  CA 0x00044B6C
+  0044B6C: ldrb r1, [r7, #0x12]
+  0044B6E: ldrb r0, [r4, #2]
+  0044B70: bl #0xa4fc8
+  0044B74: cbz r0, #0x44b7e
+  0044B76: add.w r1, r0, #0x1a00
+  0044B7A: ldr r3, [r1]
+  0044B7C: cbnz r3, #0x44bbc
+  0044B7E: mov.w r1, #0x2cc
+  0044B82: ldrb r3, [r4]
+   0xA4FC8(ctx[2], band): the chip resolver REQUIRES arg0 == 0 (unit 0) else log 0x361 and NULL -> the VAP bind stores NULL; ctx[2] must be 0 on this board
+
+== chip resolver 0xA4FC8 requires unit 0  CA 0x000A4FC8
+  00A4FC8: push {r3, lr}
+  00A4FCA: mov r2, r0
+  00A4FCC: mov r3, r1
+  00A4FCE: cbnz r0, #0xa4fd4
+  00A4FD0: cmp r1, #1
+  00A4FD2: bls #0xa4fe2
+  00A4FD4: movw r1, #0x361
+  00A4FD8: ldr r0, [pc, #0x14]   ; =0x107A1169
+  00A4FDA: bl #0x41df4
+  00A4FDE: movs r0, #0
+   chip = 0x15CA08 + 0x1B68*band; unit(arg0) must be 0 and band <= 1
+
+== corr: 0xBC524 returns base + entry with NO dereference  CA 0x000BC550
+  00BC550: ldrh.w r4, [r3, #0x6fc]
+  00BC554: ldr.w r0, [r5, #0x650]
+  00BC558: add r0, r4
+  00BC55A: b #0xbc53c
+  00BC55C: movs r2, r3
+  00BC55E: movs r0, #0x7a
+  00BC560: movs r2, r3
+  00BC562: asrs r2, r7, #1
+  00BC564: lsrs r0, r1, #0x18
+  00BC566: movs r7, r2
+   res = u16[0x171504] + u32[0x171458+4*idx]; the resolver returns the entry itself (the pool body), it does NOT load through it
+
+== corr: builder index load + resolver call  CA 0x000BA0F8
+  00BA0F8: ldrh.w fp, [r0, #0x11]
+  00BA0FC: ldrb r0, [r0, #6]
+  00BA0FE: add.w r2, fp, #0x30
+  00BA102: uxth r2, r2
+  00BA104: str r2, [sp, #0x10]
+  00BA106: str r3, [sp, #0xc]
+  00BA108: bl #0xbc524
+  00BA10C: ldr r2, [sp, #0x10]
+  00BA10E: ldr r3, [sp, #0xc]
+   idx = u8[rxinfo+6] (the per-frame forward/dest index) -> 0xBC524
+
+== corr: builder reads u8[res+2] DIRECTLY (no [r0] load between gate and read)  CA 0x000BA134
+  00BA134: cbnz r0, #0xba144
+  00BA136: ldrb r2, [r3, #6]
+  00BA138: movw r1, #0x49f
+  00BA13C: mov r0, r8
+  00BA13E: bl #0x41f90
+  00BA142: b #0xba0e0
+  00BA144: ldrb r3, [r4]
+  00BA146: add.w fp, fp, #0x3c
+   the nibble byte IS u8[res+2] = byte2 of the pool body's FIRST WORD (bits 16..23 of the list-head 'next' pointer), &0xF -> hdr[1] bits 7:4
+
+== corr: builder post-fail path: free + log 0x4B3 + NO counter  CA 0x000BA180
+  00BA180: cmp r0, #0
+  00BA182: beq #0xba0b6
+  00BA184: mov r0, r5
+  00BA186: bl #0x1024e6
+  00BA18A: mov r2, r4
+  00BA18C: movw r1, #0x4b3
+  00BA190: mov r0, r8
+  00BA192: bl #0x41f90
+  00BA196: b #0xba0b6
+   post != 0 (0x8B2D for non-zero nibbles): node freed, log 0x4B3, no counter - the exact no-counter drop the 2026-11-28 pass recorded
+
+== corr: 0xFE558(0) returns the 0x1ADB80 arena ADDRESS (a second arena)  CA 0x000FE55C
+  00FE55C: cbz r0, #0xfe56a
+  00FE55E: movs r1, #0xc0
+  00FE560: ldr r0, [pc, #0xc]   ; =0x107A0019
+  00FE562: bl #0x41f90
+  00FE566: movs r0, #0
+  00FE568: pop {r3, pc}
+  00FE56A: ldr r0, [pc, #8]   ; =0x001ADB80
+  00FE56C: b #0xfe568
+  00FE56E: nop
+  00FE570: movs r1, r3
+  00FE572: asrs r2, r7, #1
+   0xFE578 therefore reads u32[0x1ADB80+0x630+4*idx] + u16[0x1ADB80+0x6DC] (0x1AE1B0 / 0x1AE25C) - NOT the 0x170E28/0x171458 table the lane claimed
+
+== corr: 0x961AE is a tail-call to 0xFE578 (the 0x1ADB80-arena resolver)  CA 0x000961AE
+  00961AE: mov r1, r0
+  00961B0: movs r0, #0
+  00961B2: b.w #0xfe578
+  00961B6: movs r3, #0
+  00961B8: push {r0, r1, r2, lr}
+  00961BA: str r3, [sp, #4]
+  00961BC: cbnz r0, #0x961c6
+  00961BE: movs r0, #0
+  00961C0: add sp, #0xc
+  00961C2: ldr pc, [sp], #4
+   so the create helper's ctx record comes from the 0x1ADB80 arena, NOT the chipmgr pool body - body4 = 0x00000000 post-C2 is exactly consistent
+
+== corr: key-0x64 worker allocs its ctx via 0x961AE  CA 0x00044A4C
+  0044A4C: mov r0, r5
+  0044A4E: bl #0x961ae
+  0044A52: mov r4, r0
+  0044A54: cbnz r0, #0x44a60
+  0044A56: lsls r5, r5, #0x18
+  0044A58: and r5, r5, #0xf000000
+  0044A5C: movs r1, #0xd3
+  0044A5E: b #0x44a36
+  0044A60: ldrb r3, [r7, #4]
+  0044A62: str r3, [sp, #8]
+   r4 = 0x961AE(u8[msg+4]) = the arena record; 0xFE6BC then writes {id,G1,G2,0} THERE - the pool body is never written by the create path
+
+== corr: boot's own module-18 create also goes through 0x961AE  CA 0x0004882C
+  004882C: ldrb r0, [r5]
+  004882E: bl #0x961ae
+  0048832: mov r4, r0
+  0048834: cmp r0, #0
+  0048836: beq.w #0x48f68
+  004883A: ldr.w r3, [sb, #8]
+  004883E: movs r1, #0
+  0048840: str.w r3, [r0, #0x4b0]
+   and 0x48862 calls 0xFE6BC(r4, r5, u8[r5], data): NO code writes {id,0,0,0} into the chipmgr pool bodies at all
+
+== corr: create helper tail builds SELF-LINKED {next,prev} node lists (the idiom)  CA 0x000FE756
+  00FE756: add.w r1, r4, #0xfc
+  00FE75A: add.w r3, r4, #0x17c
+  00FE75E: strd r1, r1, [r1]
+  00FE762: adds r1, #8
+  00FE764: cmp r1, r3
+  00FE766: bne #0xfe75e
+  00FE768: add.w r0, r4, #0x400
+   16 x 8-byte {next,prev} cells at +0xFC..+0x17C each pointing at themselves - the firmware's list-cell idiom; the live pool-body words are such linked cells
+

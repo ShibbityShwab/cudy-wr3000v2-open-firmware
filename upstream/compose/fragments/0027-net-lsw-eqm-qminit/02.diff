@@ -1,0 +1,218 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
++++ b/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+@@ -158,6 +158,9 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_EPS_QUEUE_DFX	0x1008	/* [V] 0 */
+ #define LUOFU_SWITCH_EPS_CH_MAP(ch)	(0xb00 + (ch) * 4)	/* [V] */
+ #define LUOFU_SWITCH_EPS_CH_COMPANION(ch)	(0xb80 + (ch) * 4)	/* [V] */
++#define LUOFU_SWITCH_EPS_CHANNELS	8	/* [V] 8 measured channel words */
++/* 8 channel-map words + 8 companion words. */
++#define LUOFU_SWITCH_EPS_WORDS		(2 * LUOFU_SWITCH_EPS_CHANNELS)
+ 
+ /*
+  * eqm window: egress queue manager.  hi_queue_init reads +0xa4/+0x18 and
+@@ -168,7 +171,11 @@ enum luofu_switch_window {
+  *
+  *   eqm+0x00 = 0x00000001   eqm+0x18 = 0x80001cc0
+  *   eqm+0x38 = 0x000007f0   eqm+0x40 = 0x80000000
+- *   eqm+0x48 = 0x41100012   (bit31 busy = 0, bit5 error = 0: idle)
++ *   eqm+0x48 = 0x41100012   (bit31 busy = 0, bit29 error = 0: idle; the word
++ *                            is the last completed write command: table
++ *                            (0x41100012 >> 20) & 0x7f = 17, index 0x12 = 18,
++ *                            and eqm+0x5c holds that command's first data word
++ *                            0xbb8 = 3000 - the vendor's last queue-init write)
+  *   eqm+0xa4 = 0x00001fc0
+  */
+ #define LUOFU_SWITCH_EQM_TAB_CMD	0x00	/* [V] 1 */
+@@ -179,9 +186,16 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_EQM_IND_DATA	0x5c	/* [V] 0x00000bb8 */
+ #define LUOFU_SWITCH_EQM_TAB_CFG	0xa4	/* [V] 0x00001fc0 */
+ 
+-/* eqm indirect command/status idle bits. [V] */
++/*
++ * eqm indirect command/status idle bits. [V]  The busy/start and write/read
++ * bits were decoded on 2026-11-19 from hi_eqm_write_tab@0x1cdc and
++ * hi_eqm_read_tab@0x1e18 (see the W7 section below).  The error bit is
++ * status bit 29: the vendor tests (status >> 24) & 0x20.  Patch 025 recorded
++ * bit 5; the measured idle word 0x41100012 has both bits clear, so the
++ * conformance check accepted the wrong bit and never noticed.
++ */
+ #define LUOFU_SWITCH_EQM_IND_BUSY	BIT(31)
+-#define LUOFU_SWITCH_EQM_IND_ERROR	BIT(5)
++#define LUOFU_SWITCH_EQM_IND_ERROR	BIT(29)
+ 
+ /* fam window: queue-count/cell comparison in the probe. [V] 0x00002000 */
+ #define LUOFU_SWITCH_FAM_QUEUE_CFG	0x504
+@@ -288,4 +302,173 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_EQM_CELL_BIAS	0x40	/* [V] subtracted from fam low14 */
+ #define LUOFU_SWITCH_EPS_QUEUE_INIT	42	/* [V] ips+0x08 = 0x2a */
+ 
++/*
++ * W7: the EQM queue-manager init write set ("luofu_lsw.qminit=1" stage).
++ *
++ * Recovered 2026-11-19, host-only, from the pinned vendor hi_lsw_dp.ko fixture
++ * (67,164 B, sha256 f0010305caf15c6da71981b7c4b51c7f9c0ce55c1911b0ca031a44892fdcd535):
++ * the probe loop hi_queue_init@0x507c, the 46-entry queue-group table in .data+0xd0
++ * (46 * 56 B, initialised at build time), the per-group helper at 0x31d4 and
++ * the per-qid helper at 0x2b40, plus the indirect table engine
++ * hi_eqm_write_tab@0x1cdc / hi_eqm_read_tab@0x1e18.  Every write below is a
++ * write the vendor driver also makes at boot; the *meaning* of most fields is
++ * still [U] and is marked as such.
++ *
++ * The indirect interface (both directions) [V code shape; corroborated by the
++ * measured idle register state]:
++ *
++ *   command word -> eqm+0x48:
++ *     bits 15..0   table index (16-bit)
++ *     bits 26..20  table id (7-bit, from tab & 0x7f)
++ *     bit  30      1 = write, 0 = read
++ *     bit  31      1 = start (busy while the engine works; poll until clear)
++ *     bit  29      status: operation error (read back only)
++ *   write data -> eqm+0x5c, +0x60, +0x64, +0x68, +0x70 (words 0..4)
++ *   read  data <- eqm+0x4c, +0x50, +0x54, +0x58, +0x6c (words 0..4)
++ *   one operation moves at most 5 data words (the vendor clamps num to 5).
++ *
++ * Measured evidence that this engine ran on the stock boot [V]: eqm+0x48 =
++ * 0x41100012 == a completed write of table 17, index 18, and eqm+0x5c =
++ * 0xbb8 = 3000 == that write's first data word, which is exactly the rate
++ * the vendor's last profile write for ports 5..7 carries.
++ *
++ * The write set (all tables are EQM indirect tables; the field/record shapes
++ * below are the vendor write shape [V], the semantics are [I]/[U]):
++ *
++ *   table 19, index 0   8-word cell-count record, 5 words actually written:
++ *                       { 0xffffffff, 0xffffc3e8, 0xffffffff, 0xffffffff,
++ *                         0xffffffff }  (0xff-filled buffer, word 1 low 14
++ *                       bits = 1000).  hi_queue_init@0x5164..0x5198.
++ *                       This table is WRITE-ONLY in the vendor code: that
++ *                       call site is its only user, and the EQM table
++ *                       accessors are module-local to hi_lsw_dp, so no vendor
++ *                       reader exists anywhere.  Two bench rounds established
++ *                       the engine's read view is not the record: with the
++ *                       fresh block reading 0x0 0x0 0x0 0x0 0x0, writing
++ *                       {0xffffffff, 0xffffc3e8, 0xffffffff, 0xffffffff,
++ *                       0xffffffff} read back 0x3fff 0x3e8 0x3fff 0x1ffffff
++ *                       0x0 - per-word field-width masks of the written words
++ *                       (so the write took effect, the readback does not
++ *                       expose the record).  W7 therefore acknowledges this
++ *                       write instead of comparing it, and cannot restore it
++ *                       from the read view.
++ *   table 32, index P   8-word per-queue-port record, 5 words written; the
++ *                       vendor writes byte 0 = P * 8 and then 3-bit slot
++ *                       priorities 7..0 for slots 0..7 (bits 0..23 of word 1).
++ *                       Helper at 0x20f8 (header) and 0x2184 (priorities).
++ *   table 35, index qid per-qid buffer record, 5 words written: word 0 =
++ *                       0x00070000 (byte 2 = 7), rest zero.  Helper 0x2b40.
++ *   table 17, profile   5-word scheduler profile (helper 0x24d0): word 0 =
++ *                       rate & 0x1fff; word 1 = 0x10000000; word 2 =
++ *                       0xffff0000 | rate; word 3 = ((sch & 0x1ff) << 20) |
++ *                       cells; word 4 = 0x07f03fff, where cells = rate if
++ *                       (eqm+0x38 & 0x3fff) < rate, else rate / 2 (the
++ *                       vendor's min divider comes from .data..read_mostly+4
++ *                       = 2).
++ *   table 16, index row per-qid 5-bit tag row (16 qids/row, helper 0x223c):
++ *                       byte (qid & 15) = 0x80 | (profile & 0x1f), preserving
++ *                       bits 6:5.
++ *   table 34, index qid  per-qid deque map (helper 0x22ec): word 0 =
++ *                       queue-port in bits 5:0 (the LSW hardware port P),
++ *                       slot in bits 17:14, bit 13 = 1 ("input"/root), bit 18
++ *                       = 1 (valid); bits 6..12 and 19..31 preserved.
++ *
++ * The per-port queue-group constants (profile base/selector, scheduler id and
++ * rate) are the vendor's build-time .data+0xd0 table entries for ports 4..12,
++ * i.e. the nine populated rows of the measured qid-map allocation model:
++ *
++ *   port  base  sel  sch   rate
++ *     4   0x10    1  0x20  3000
++ *     5   0x10    2  0x20  3000
++ *     6   0x10    2  0x20  3000
++ *     7   0x10    2  0x20  3000
++ *   8-12  0x00    8  0x20  2500
++ *
++ * profile(port, slot) = base + (sel <= 7 ? sel : slot); qid(port, slot) =
++ * qid_first + port_index * 8 + slot with port_index the position of the port
++ * in variant->qid_ports (the same allocation model patch 022 programs and
++ * validates).
++ *
++ * Deliberately not in the W7 write set (documented in SUMMARY.md):
++ *   - table 38 (per-qid scheduler/buffer state): the vendor writes a
++ *     table-manager id into it (hi_tab_mgr_alloc_hash) that only exists
++ *     inside the vendor software table manager and cannot be reproduced
++ *     from this evidence base; its validity semantics are [U].
++ *   - the ports 40..43 virtual-port class (table 32 indices 35..38 and table
++ *     34 indices 227..230 in the vendor code): the GEMAC wired egress path
++ *     does not use the Wi-Fi/VP class on this board and its index space is
++ *     [U]; excluded by design, not forgotten.
++ *   - the queue/flow DDR region contents: not mapped, not written.
++ */
++#define LUOFU_SWITCH_EQM_IND_WORDS	5	/* [V] one op moves <= 5 words */
++#define LUOFU_SWITCH_EQM_IND_POLL	1001	/* [V] vendor poll count */
++#define LUOFU_SWITCH_EQM_IND_START	BIT(31)	/* [V] start/busy */
++#define LUOFU_SWITCH_EQM_IND_WRITE	BIT(30)	/* [V] 1 = write, 0 = read */
++#define LUOFU_SWITCH_EQM_IND_TABLE_SHIFT 20	/* [V] table id field */
++#define LUOFU_SWITCH_EQM_IND_TABLE_MASK	GENMASK(26, 20)
++#define LUOFU_SWITCH_EQM_IND_INDEX_MASK	GENMASK(15, 0)
++#define LUOFU_SWITCH_EQM_IND_TABLES	128	/* [V] 7-bit table id space */
++
++/* [V] The indirect tables the W7 write set uses (id space is the vendor's). */
++#define LUOFU_SWITCH_EQM_TAB_QTAG	16	/* per-qid 5-bit tag row */
++#define LUOFU_SWITCH_EQM_TAB_QSCH	17	/* scheduler profile */
++#define LUOFU_SWITCH_EQM_TAB_QUEUE_INFO	19	/* cell-count record */
++#define LUOFU_SWITCH_EQM_TAB_QPORT	32	/* per-queue-port deque record */
++#define LUOFU_SWITCH_EQM_TAB_QDEQUE	34	/* per-qid deque map */
++#define LUOFU_SWITCH_EQM_TAB_QBUF	35	/* per-qid buffer record */
++
++/*
++ * [V] data register offsets, words 0..4.  Write data goes to +0x5c/+0x60/
++ * +0x64/+0x68/+0x70, read data comes from +0x4c/+0x50/+0x54/+0x58/+0x6c
++ * (the vendor's g_eqm_tab_ba pairs decoded from the fixture's .rodata).
++ */
++#define LUOFU_SWITCH_EQM_WDATA0		0x5c
++#define LUOFU_SWITCH_EQM_WDATA_STRIDE	4
++#define LUOFU_SWITCH_EQM_RDATA0		0x4c
++#define LUOFU_SWITCH_EQM_RDATA4		0x6c
++
++/* [V] table 19 cell-count record (5 words actually written). */
++#define LUOFU_SWITCH_EQM_CELL_WORDS	1000
++#define LUOFU_SWITCH_EQM_CELL_REC0	0xffffffff
++#define LUOFU_SWITCH_EQM_CELL_REC1	\
++	(0xffff0000 | (LUOFU_SWITCH_EQM_CELL_WORDS & GENMASK(13, 0)))
++
++/* [V] table 35 per-qid buffer record: byte 2 = 7, 5-word buffer. */
++#define LUOFU_SWITCH_EQM_QBUF_WORD0	0x00070000
++/*
++ * [V] The fields of that record the vendor's own getter (hi_queue_get_sch)
++ * reads back: byte 1 bit 7 (word bit 15) and byte 2 (word bits 16..23).  The
++ * remaining bytes are written but never read by the vendor, so the W7
++ * verification mask covers only these bits.
++ */
++#define LUOFU_SWITCH_EQM_QBUF_MASK	(BIT(15) | GENMASK(23, 16))
++
++/* [V] table 32 per-queue-port record. */
++#define LUOFU_SWITCH_EQM_QPORT_SLOT_BASE	8	/* byte 0 = port * 8 */
++#define LUOFU_SWITCH_EQM_QPORT_PRI_MASK		GENMASK(23, 0)
++#define LUOFU_SWITCH_EQM_QPORT_PRI_BITS		3
++#define LUOFU_SWITCH_EQM_QPORT_SLOTS		8
++
++/* [V] table 34 per-qid deque map word 0 fields. */
++#define LUOFU_SWITCH_EQM_QDEQUE_QP_MASK		GENMASK(5, 0)
++#define LUOFU_SWITCH_EQM_QDEQUE_INPUT		BIT(13)
++#define LUOFU_SWITCH_EQM_QDEQUE_SLOT_MASK	GENMASK(17, 14)
++#define LUOFU_SWITCH_EQM_QDEQUE_SLOT_SHIFT	14
++#define LUOFU_SWITCH_EQM_QDEQUE_VALID		BIT(18)
++
++/* [V] table 16 per-qid tag byte fields. */
++#define LUOFU_SWITCH_EQM_QTAG_VALID		BIT(7)
++#define LUOFU_SWITCH_EQM_QTAG_KEEP		GENMASK(6, 5)
++#define LUOFU_SWITCH_EQM_QTAG_VALUE_MASK	GENMASK(4, 0)
++
++/* [V] table 17 scheduler profile fields and the vendor's build-time constants. */
++#define LUOFU_SWITCH_EQM_QSCH_RATE_MASK		GENMASK(12, 0)
++#define LUOFU_SWITCH_EQM_QSCH_RATE_HI		0xffff0000
++#define LUOFU_SWITCH_EQM_QSCH_WORD1		0x10000000
++#define LUOFU_SWITCH_EQM_QSCH_WORD4		0x07f03fff
++#define LUOFU_SWITCH_EQM_QSCH_SCH_MASK		GENMASK(8, 0)
++#define LUOFU_SWITCH_EQM_QSCH_SCH_SHIFT		20
++#define LUOFU_SWITCH_EQM_QSCH_CELLS_MASK	GENMASK(13, 0)
++#define LUOFU_SWITCH_EQM_QSCH_DIV_MIN		2	/* [V] read_mostly+4 */
++
+ #endif /* __LUOFU_SWITCH_REGS_H */

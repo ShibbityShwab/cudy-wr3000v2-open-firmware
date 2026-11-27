@@ -1,0 +1,10 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -520,2 +520,2 @@
+ 	if (!luofu_switch_ready())
+ 		return dev_err_probe(dev, -EOPNOTSUPP,
+-				     "LSW egress qid map is not programmed; refusing to register a netdev that cannot egress (the attended boot needs luofu_lsw.arm=1 luofu_lsw.qidmap=1)\n");
++				     "LSW data path is not complete (the staged connectivity write set did not program and verify); refusing to register a netdev that cannot egress\n");
+ 
+ 	/*
+ 	 * Address source: the standard devicetree mac-address/local-mac-address

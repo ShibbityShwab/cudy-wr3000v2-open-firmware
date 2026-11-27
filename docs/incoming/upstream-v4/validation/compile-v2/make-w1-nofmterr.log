@@ -1,0 +1,3164 @@
+make: Entering directory '/tmp/genfix2-v4c/kernel'
+  CC      scripts/mod/empty.o
+  CC      scripts/mod/devicetable-offsets.s
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  MKELF   scripts/mod/elfconfig.h
+  HOSTCC  scripts/mod/sumversion.o
+  HOSTCC  scripts/mod/modpost.o
+  HOSTCC  scripts/mod/symsearch.o
+  HOSTCC  scripts/mod/file2alias.o
+  HOSTLD  scripts/mod/modpost
+  CC      kernel/bounds.s
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/asm-offsets.s
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/sched/rq-offsets.s
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CALL    scripts/checksyscalls.sh
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      certs/system_keyring.o
+  CC      arch/arm/mach-hisilicon/luofu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mach-hisi/hisilicon.o
+  CC      arch/arm/vdso/vgettimeofday.o
+  CC      arch/arm/vfp/vfpmodule.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      init/main.o
+  CC      arch/arm/lib/delay.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/irqchip/irqchip.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      ipc/util.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/gc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/bdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/fork.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/argv_split.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/api.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/open.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/filemap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mach-hisilicon/platsmp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      certs/built-in.a
+  CC      ipc/msgutil.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/irqchip/irq-gic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/lib/lib.a
+  CC      arch/arm/mach-hisi/platsmp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/exec_domain.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/bug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/vdso/note.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  LD      arch/arm/vdso/vdso.so.raw
+  MUNGE   arch/arm/vdso/vdso.so.dbg
+  OBJCOPY arch/arm/vdso/vdso.so
+  AS      arch/arm/vdso/vdso.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/vdso/built-in.a
+  AR      arch/arm/mach-hisilicon/built-in.a
+  CC      arch/arm/vfp/vfpsingle.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/vfp/vfpdouble.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/read_write.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/key.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/cipher.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/file_table.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mach-hisi/hotplug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/fops.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/buildid.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      ipc/msg.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/algapi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      init/do_mounts.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/irqchip/irq-gic-common.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devres.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/socket.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/commoncap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/vfp/built-in.a
+  CC      arch/arm/kernel/elf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/irqchip/irq-msi-lib.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/mach-hisi/built-in.a
+  CC      security/keys/keyring.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/panic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/clz_tab.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/sock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/irq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/cmdline.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/bio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/irqchip/built-in.a
+  CC      net/llc/llc_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/bus/simple-pm-bus.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/llc/llc_input.o
+  CC      ipc/sem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      init/do_mounts_initrd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/cpumask.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/super.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/scatterwalk.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mempool.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/min_addr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/bus/built-in.a
+  CC      kernel/cpu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pinctrl/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/opcodes.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      init/initramfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/ctype.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/keyctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/dec_and_lock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/llc/llc_output.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/process.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/common/firmware.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/proc.o
+  CC      mm/oom_kill.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/extable.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/decompress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/elevator.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/fault.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/decompress_inflate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/permission.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/exit.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/char_dev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/aead.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      init/calibrate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pinctrl/pinctrl-utils.o
+  CC      ipc/shm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/common/built-in.a
+  AR      net/llc/built-in.a
+  CC      init/init_task.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/ptrace.o
+  CC      drivers/pinctrl/pinmux.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/dump_stack.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      init/version.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/process_keys.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/init.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/fadvise.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pinctrl/pinconf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      ipc/syscall.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/stat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pinctrl/pinconf-generic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/lskcipher.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/request_sock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/earlycpio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/reboot.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/softirq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      init/built-in.a
+  CC      block/blk-sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/extable.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/iomap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/resource.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      virt/lib/built-in.a
+  AR      virt/built-in.a
+  CC      ipc/ipc_sysctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/gpio/gpiolib.o
+  CC      mm/maccess.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/io.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pinctrl/devicetree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      ipc/mqueue.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/request_key.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/fdt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/exec.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/setup.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/skbuff.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/datagram.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/dma-mapping.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/sysctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/skcipher.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-flush.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/fdt_addresses.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pinctrl/pinctrl-single.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/page-writeback.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/pipe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/fdt_empty_tree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/fdt_ro.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/request_key_auth.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/fault-armv.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+Warning: arch/arm/mm/dma-mapping.c:1241 function parameter 'attrs' not described in 'arm_iommu_map_sg'
+Warning: arch/arm/mm/dma-mapping.c:1300 function parameter 'attrs' not described in 'arm_iommu_unmap_sg'
+Warning: arch/arm/mm/dma-mapping.c:1370 function parameter 'attrs' not described in 'arm_iommu_map_page'
+Warning: arch/arm/mm/dma-mapping.c:1406 function parameter 'attrs' not described in 'arm_iommu_unmap_page'
+Warning: arch/arm/mm/dma-mapping.c:1435 function parameter 'attrs' not described in 'arm_iommu_map_resource'
+Warning: arch/arm/mm/dma-mapping.c:1469 function parameter 'attrs' not described in 'arm_iommu_unmap_resource'
+  CC      arch/arm/kernel/signal.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/gpio/gpiolib-devres.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-settings.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/bpf_crypto_skcipher.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/capability.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pinctrl/hisilicon/pinctrl-luofu.o
+  CC      lib/fdt_rw.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      ipc/namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/user_defined.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/flush.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/gpio/gpiolib-legacy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/proc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/ahash.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethernet/eth.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/namei.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/fdt_strerror.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/pinctrl/hisilicon/built-in.a
+  CC      arch/arm/kernel/stacktrace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-ioc.o
+  CC      lib/fdt_sw.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/pinctrl/built-in.a
+  CC      security/device_cgroup.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      ipc/mq_sysctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/gpio/gpiolib-of.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/folio-compat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/readahead.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/ptrace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+security/keys/proc.c: In function 'proc_keys_show':
+security/keys/proc.c:217:45: warning: 'sprintf' may write a terminating nul past the end of the destination [-Wformat-overflow=]
+  217 |                         sprintf(xbuf, "%lluw", div_u64(timo, 60 * 60 * 24 * 7));
+      |                                             ^
+security/keys/proc.c:217:25: note: 'sprintf' output between 3 and 17 bytes into a destination of size 16
+  217 |                         sprintf(xbuf, "%lluw", div_u64(timo, 60 * 60 * 24 * 7));
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+security/keys/proc.c:215:45: warning: 'sprintf' may write a terminating nul past the end of the destination [-Wformat-overflow=]
+  215 |                         sprintf(xbuf, "%llud", div_u64(timo, 60 * 60 * 24));
+      |                                             ^
+security/keys/proc.c:215:25: note: 'sprintf' output between 3 and 17 bytes into a destination of size 16
+  215 |                         sprintf(xbuf, "%llud", div_u64(timo, 60 * 60 * 24));
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+security/keys/proc.c:213:44: warning: 'h' directive writing 1 byte into a region of size between 0 and 15 [-Wformat-overflow=]
+  213 |                         sprintf(xbuf, "%lluh", div_u64(timo, 60 * 60));
+      |                                            ^
+security/keys/proc.c:213:25: note: 'sprintf' output between 3 and 18 bytes into a destination of size 16
+  213 |                         sprintf(xbuf, "%lluh", div_u64(timo, 60 * 60));
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+security/keys/proc.c:211:40: warning: '%llu' directive writing between 1 and 18 bytes into a region of size 16 [-Wformat-overflow=]
+  211 |                         sprintf(xbuf, "%llum", div_u64(timo, 60));
+      |                                        ^~~~
+security/keys/proc.c:211:39: note: directive argument in the range [0, 576460752303423487]
+  211 |                         sprintf(xbuf, "%llum", div_u64(timo, 60));
+      |                                       ^~~~~~~
+security/keys/proc.c:211:25: note: 'sprintf' output between 3 and 20 bytes into a destination of size 16
+  211 |                         sprintf(xbuf, "%llum", div_u64(timo, 60));
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC      arch/arm/net/bpf_jit_32.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/idmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/sysctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/fdt_wip.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/sys_arm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      ipc/built-in.a
+  CC      lib/flex_proportions.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/gpio/gpiolib-cdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      security/keys/keyctl_pkey.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/shash.o
+  CC      net/core/stream.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/ioremap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-map.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/ethernet/built-in.a
+  CC      block/blk-merge.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/gpio/gpiolib-sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/time.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/swap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/idr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/led-core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/user.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      security/keys/built-in.a
+  AR      security/built-in.a
+  CC      arch/arm/kernel/traps.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/signal.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/mmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/iomem_copy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/akcipher.o
+  CC      drivers/gpio/gpiolib-swnode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/sig.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/sys.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/led-class.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/kpp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/802/psnap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/irq_regs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-timeout.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/pgd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/net/built-in.a
+  CC      mm/truncate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/gpio/gpio-mmio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/bugs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/is_single_threaded.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/cacheinfo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/fcntl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/led-class-multicolor.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-lib.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/armksyms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/scm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/rsapubkey.asn1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/vmscan.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/klist.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/mmu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/access.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/rsaprivkey.asn1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/802/stp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/umh.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/gpio/gpio-dwapb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/rsa.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/led-triggers.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/kobject.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/bus.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/module.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-mq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ioctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/readdir.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/rsa_helper.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/probe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/leds-gpio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/802/built-in.a
+  AR      drivers/gpio/built-in.a
+  CC      net/core/gen_stats.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/gen_estimator.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/workqueue.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/select.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/module-plts.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/pageattr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/kobject_uevent.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/rsa-pkcs1pad.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/proc-syms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/bios32.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/trigger/ledtrig-timer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/rsassa-pkcs1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/trigger/ledtrig-heartbeat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/trigger/ledtrig-default-on.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/shrinker.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/alignment.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arch/arm/kernel/bios32.c: In function 'pci_common_init_dev':
+arch/arm/kernel/bios32.c:414:39: warning: '%d' directive writing between 1 and 11 bytes into a region of size 9 [-Wformat-overflow=]
+  414 |         sprintf(sys->io_res_name, "PCI%d I/O", busnr);
+      |                                       ^~
+In function 'pcibios_init_resource',
+    inlined from 'pcibios_init_hw' at arch/arm/kernel/bios32.c:455:10,
+    inlined from 'pci_common_init_dev' at arch/arm/kernel/bios32.c:503:2:
+arch/arm/kernel/bios32.c:414:35: note: directive argument in the range [-2147483641, 2147483646]
+  414 |         sprintf(sys->io_res_name, "PCI%d I/O", busnr);
+      |                                   ^~~~~~~~~~~
+arch/arm/kernel/bios32.c:414:9: note: 'sprintf' output between 9 and 19 bytes into a destination of size 12
+  414 |         sprintf(sys->io_res_name, "PCI%d I/O", busnr);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC      crypto/acompress.o
+  CC      net/core/net_namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/leds/trigger/ledtrig-netdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/pid.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/isa.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-mq-tag.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/logic_pio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/host-bridge.o
+  CC      net/netlink/af_netlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/sched/sch_generic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/dcache.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/cache.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/shmem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/smp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/maple_tree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/scompress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/leds/trigger/built-in.a
+  CC      drivers/pci/remove.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/leds/built-in.a
+  CC      arch/arm/mm/copypage-v6.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/context.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/secure_seq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-mq-dma.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/util.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/attr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/smp_tlb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/pci.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bpf/test_run.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/tlb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/algboss.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/task_work.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/sched/sch_mq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-stat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/proc-v7-bugs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/smp_scu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/testmgr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/flow_dissector.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/l2c-common.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netlink/genetlink.o
+  CC      net/sched/sch_frag.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bpf/bpf_dummy_struct_ops.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/mm/cache-l2x0.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/smp_twd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/extable.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/bad_inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-mq-sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mmzone.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/sched/sch_api.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/crypto_null.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/pci-driver.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/jump_label.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/vmstat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/ecb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/insn.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/backing-dev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mm_init.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-mq-cpumap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/bpf/built-in.a
+  CC      kernel/params.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/mm/built-in.a
+  CC      arch/arm/kernel/patch.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/memcat_p.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/ioctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/common.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netlink/policy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/nmi_backtrace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/search.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/ctr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/sysctl_net_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/unwind.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-mq-sched.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/kthread.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/sched/sch_blackhole.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/filesystems.o
+  CC      kernel/sys_ni.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/amba/bus.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/percpu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/objpool.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netfilter/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/slab_common.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/rebar.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/devtree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/gcm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/netlink/built-in.a
+  CC      arch/arm/kernel/swp_emulate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-devres.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/ioctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/plist.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/dev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/sched/sch_fifo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/rom.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/radix-tree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/amba/built-in.a
+  CC      net/unix/af_unix.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/route.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/nsproxy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-bulk.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/topology.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/ccm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/compaction.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netfilter/nf_log.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/setup-res.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/genhd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clkdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/vdso.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/netlink.o
+  CC      net/sched/sch_fq_codel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/ratelimit.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/rbtree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/nstree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/inetpeer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/aes_generic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/irq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/seq_buf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AS      arch/arm/kernel/head.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AS      arch/arm/kernel/phys2virt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AS      arch/arm/kernel/hyp-stub.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netfilter/nf_queue.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AS      arch/arm/kernel/smccc-call.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/kernel/spectre.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/ioprio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/nscommon.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/bitset.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/vpd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/deflate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/siphash.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/sched/built-in.a
+  CC      kernel/notifier.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/show_mem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/unix/garbage.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/dev_api.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  LDS     arch/arm/kernel/vmlinux.lds
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/kernel/built-in.a
+  CC      net/ipv6/af_inet6.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      arch/arm/built-in.a
+  CC      block/badblocks.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netfilter/nf_sockopt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/lzo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/protocol.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/string.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/setup-bus.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/interval_tree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/seq_file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/ksysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/sys_info.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/strset.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cred.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/timerqueue.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/lzo-rle.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-divider.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/unix/sysctl_net_unix.o
+  CC      block/partitions/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netfilter/utils.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ip_input.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/list_lru.o
+  CC      crypto/rng.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/union_find.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netfilter/nf_bpf_link.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/anycast.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-fixed-factor.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/vsprintf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/xattr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/reboot.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-rq-qos.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/linkinfo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/partitions/msdos.o
+  CC      drivers/pci/vc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/unix/unix_bpf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-fixed-rate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/ghash-generic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/workingset.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/win_minmax.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ip_fragment.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/netfilter/nf_hooks_lwtunnel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-gate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/disk-events.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ip6_output.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/mmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/zstd.o
+  CC      net/packet/af_packet.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/libfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/partitions/of.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/linkmodes.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/async.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-multiplier.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/unix/built-in.a
+  CC      mm/debug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/fs-writeback.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/netfilter/built-in.a
+  CC      net/ethtool/rss.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-ia-ranges.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/devres.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/range.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/asymmetric_type.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/partitions/efi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-mux.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ip_forward.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/smpboot.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-composite.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/gup.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/xarray.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/dev_addr_lists.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-fractional-divider.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/pnode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/soc/hisilicon/luofu-selector.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/restrict.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      block/partitions/built-in.a
+  CC      drivers/pci/msi/pcidev_msi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/early-lookup.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/ucount.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/msi/api.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/linkstate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/soc/hisilicon/built-in.a
+  CC      drivers/clk/clk-gpio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/signature.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/splice.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/soc/built-in.a
+  CC      drivers/pci/msi/msi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ip_options.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/lockref.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/regset.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/dst.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mmap_lock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_device.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ip6_input.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-cgroup.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/public_key.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/bcd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/ksyms_common.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/sort.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/clk-conf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/reset/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/debug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/packet/built-in.a
+  CC      net/devlink/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/msi/irqdomain.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/parser.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/vma_init.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/netevent.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/x509.asn1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/highmem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/groups.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clk.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/sync.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/x509_akid.asn1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ip_output.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_fdb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/x509_cert_parser.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/reset/hisilicon/hi6220_reset.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/debug_locks.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/pci/msi/built-in.a
+  CC      block/blk-cgroup-rwstat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/pcie/aspm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/wol.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clkgate-separated.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/addrconf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/neighbour.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/random32.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/x509_loader.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/netlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/netlink_gen.o
+  CC      kernel/sched/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/utimes.o
+  CC      drivers/reset/hisilicon/reset-hi3660.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/memory.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/bust_spinlocks.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clkdivider-hi6220.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/x509_public_key.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/pci/pcie/built-in.a
+  CC      drivers/pci/proc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      block/blk-throttle.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/reset/hisilicon/built-in.a
+  AR      drivers/reset/built-in.a
+  CC      crypto/asymmetric_keys/pkcs7.asn1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/features.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clk-hisi-phase.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/dev.o
+  CC      net/bridge/br_forward.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/d_path.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/kasprintf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/pkcs7_parser.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/pci-sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/crg-hi3516cv300.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ip_sockglue.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mincore.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/bitmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/scatterlist.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      block/built-in.a
+  CC      net/ethtool/privflags.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/stack.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/pkcs7_trust.o
+  CC      net/dsa/stubs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clk-hi3519.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/list_sort.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      crypto/asymmetric_keys/pkcs7_verify.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_if.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/rtnetlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/utils.o
+  CC      fs/fs_struct.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clk-hi3559a.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/port.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/slot.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/uuid.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/sched/fair.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/dsa/built-in.a
+  CC      net/devlink/sb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/rings.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/statfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      crypto/asymmetric_keys/built-in.a
+  AR      crypto/built-in.a
+  CC      lib/iov_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/8021q/vlan_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clk-hi3660.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/8021q/vlan.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/inet_hashtables.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/iomap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mlock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clk-hi3670.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/locking/mutex.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/addrlabel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_input.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/fs_pin.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/channels.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/power/qos.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/of.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/crg-hi3798cv200.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+net/8021q/vlan.c: In function 'vlan_ioctl_handler':
+net/8021q/vlan.c:249:46: warning: '%i' directive output may be truncated writing between 1 and 5 bytes into a region of size between 0 and 15 [-Wformat-truncation=]
+  249 |                 snprintf(name, IFNAMSIZ, "%s.%i", real_dev->name, vlan_id);
+      |                                              ^~
+In function 'register_vlan_device',
+    inlined from 'vlan_ioctl_handler' at net/8021q/vlan.c:646:9:
+net/8021q/vlan.c:249:42: note: directive argument in the range [0, 65535]
+  249 |                 snprintf(name, IFNAMSIZ, "%s.%i", real_dev->name, vlan_id);
+      |                                          ^~~~~~~
+net/8021q/vlan.c:249:17: note: 'snprintf' output between 3 and 22 bytes into a destination of size 16
+  249 |                 snprintf(name, IFNAMSIZ, "%s.%i", real_dev->name, vlan_id);
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+net/8021q/vlan.c: In function 'vlan_ioctl_handler':
+net/8021q/vlan.c:237:46: warning: '%.4i' directive output may be truncated writing between 4 and 5 bytes into a region of size between 0 and 15 [-Wformat-truncation=]
+  237 |                 snprintf(name, IFNAMSIZ, "%s.%.4i", real_dev->name, vlan_id);
+      |                                              ^~~~
+In function 'register_vlan_device',
+    inlined from 'vlan_ioctl_handler' at net/8021q/vlan.c:646:9:
+net/8021q/vlan.c:237:42: note: directive argument in the range [0, 65535]
+  237 |                 snprintf(name, IFNAMSIZ, "%s.%.4i", real_dev->name, vlan_id);
+      |                                          ^~~~~~~~~
+net/8021q/vlan.c:237:17: note: 'snprintf' output between 6 and 22 bytes into a destination of size 16
+  237 |                 snprintf(name, IFNAMSIZ, "%s.%.4i", real_dev->name, vlan_id);
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC      fs/nsfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/dpipe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/route.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/8021q/vlan_dev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/clk-hi6220.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/locking/semaphore.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ip6_fib.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/quirks.o
+  CC      kernel/power/poweroff.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/coalesce.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_ioctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/clz_ctz.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/crg-luofu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/power/built-in.a
+  CC      fs/fs_types.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/inet_timewait_sock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/bsearch.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/locking/rwsem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/tty_io.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/8021q/vlan_netlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/resource.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clk/hisilicon/reset.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/fs_context.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/find_bit.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/pause.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/link_watch.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_stp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mmu_gather.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/locking/percpu-rwsem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/clk/hisilicon/built-in.a
+  AR      drivers/clk/built-in.a
+  CC      lib/llist.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/eee.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/inet_connection_sock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/8021q/vlanproc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/locking/spinlock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/syscall.o
+  CC      lib/lwq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/sched/build_policy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/char/mem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/ecam.o
+  CC      fs/fs_parser.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/param.o
+  CC      net/core/filter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mprotect.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/memweight.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/locking/osq_lock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/n_tty.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_stp_bpdu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/tsinfo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/8021q/built-in.a
+  CC      drivers/char/random.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/locking/rtmutex_api.o
+  CC      lib/kfifo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/tty_ioctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/controller/pci-host-common.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/fsopen.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_stp_if.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ipv6_sockglue.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/mremap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/region.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/controller/dwc/pcie-designware.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/percpu-refcount.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/cabletest.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/pci/controller/dwc/pcie-designware-host.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/wireless/tests/built-in.a
+  AR      net/wireless/built-in.a
+  AR      kernel/locking/built-in.a
+  CC      drivers/pci/controller/dwc/pcie-luofu.o
+  CC      fs/init.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/sched/build_utility.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/tty_ldisc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/char/misc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/rhashtable.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_stp_timer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/msync.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/tty_buffer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/health.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/trap.o
+  AR      drivers/pci/controller/dwc/built-in.a
+  CC      fs/kernel_read_file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/pci/controller/built-in.a
+  AR      drivers/pci/built-in.a
+  CC      net/ipv4/tcp_input.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/char/built-in.a
+  CC      net/devlink/rate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ndisc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/tunnels.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/mnt_idmapping.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/base64.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/tty_port.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/tty_mutex.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/page_vma_mapped.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/once.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_netlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/remap_range.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/fec.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/refcount.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/eeprom.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/tty_ldsem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/stats.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/sock_diag.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/pagewalk.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/devlink/linecard.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/rcuref.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/phc_vclocks.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/tty_baudrate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/pidfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/usercopy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/sched/built-in.a
+  CC      drivers/tty/tty_jobctrl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/printk/printk.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/udp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_netlink_tunnel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/udplite.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/printk/printk_safe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/errseq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_arp_nd_proxy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/mm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/pgtable-generic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_output.o
+  CC      lib/bucket_locks.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/devlink/built-in.a
+  CC      net/rfkill/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/n_null.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/printk/nbcon.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/component.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/file_attr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/generic-radix-tree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc_namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/pty.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/rmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/module.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_sysfs_if.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/rfkill/built-in.a
+  CC      lib/bitmap-str.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/dev_ioctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/sysrq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_timer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_ipv4.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/vmalloc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/notify/fsnotify.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/printk/printk_ringbuffer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/raw.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/notify/notification.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/string_helpers.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/irqdesc.o
+  CC      net/ethtool/cmis_fw_update.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_sysfs_br.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/rcu/update.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/serial_core.o
+  CC      kernel/printk/sysctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/serial_base_bus.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/tso.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/notify/group.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_minisocks.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/handle.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/printk/built-in.a
+  CC      net/sysctl_net.o
+  CC      lib/hexdump.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/cmis_cdb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/switchdev/switchdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/l3mdev/l3mdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/kstrtox.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/notify/mark.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/manage.o
+  CC      net/ipv6/icmp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/bus.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_multicast.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/rcu/sync.o
+  CC      net/core/sock_reuseport.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/dma/mapping.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/rcu/srcutree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/debug_info.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/dma/direct.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/pse-pd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/vma.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/l3mdev/built-in.a
+  CC      drivers/base/dd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/plca.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_cong.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/switchdev/built-in.a
+  CC      net/bridge/br_mdb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/notify/fdinfo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/serial_ctrl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/spurious.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/fib_notifier.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/mcast.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/eventpoll.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/dma/ops_helpers.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/rcu/tree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/math/div64.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/notify/inotify/inotify_fsnotify.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crc/crc16.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/serial_port.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/syscore.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/phy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/resend.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/math/gcd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crc/crc32-main.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/math/lcm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/dma/dummy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/notify/inotify/inotify_user.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/xdp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_metrics.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/math/int_log.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/chip.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/earlycon.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/vma_exec.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/driver.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/math/int_pow.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/crc/built-in.a
+  CC      lib/math/int_sqrt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mfd/syscon.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ethtool/tsconfig.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/math/reciprocal_div.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/dma/coherent.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_fastopen.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/math/rational.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/class.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/notify/inotify/built-in.a
+  CC      drivers/tty/serial/8250/8250_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/notify/fanotify/fanotify.o
+  CC      fs/notify/fanotify/fanotify_user.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/mfd/built-in.a
+  CC      drivers/base/platform.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/dummychip.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/page_alloc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_multicast_eht.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/math/built-in.a
+  CC      lib/crypto/hash_info.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/dma/remap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/memneq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/flow_offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/ethtool/built-in.a
+  CC      net/mptcp/protocol.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/page_frag_cache.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/devres.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/reassembly.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/8250/8250_platform.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/utils.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/subflow.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/dma/built-in.a
+  CC      net/ipv4/tcp_rate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_recovery.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/cpu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/firmware.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/kexec.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/rcu/rcu_segcblist.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/aes.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/init.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/notify/fanotify/built-in.a
+  CC      net/bridge/br_vlan.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/notify/built-in.a
+  CC      fs/anon_inodes.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/8250/8250_port.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/serial_mctrl_gpio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/gro.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/autoprobe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_vlan_tunnel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/rcu/built-in.a
+  CC      fs/signalfd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/gf128mul.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/map.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_ulp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/options.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/tcp_ipv6.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/irqdomain.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/init-mm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/devres.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/blake2s.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/timerfd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_vlan_options.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_mst.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/memblock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/chacha-block-generic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/netdev-genl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/netdev-genl-gen.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/8250/8250_dwlib.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/attribute_container.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/sha1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/proc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_plb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/vdso/datastore.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/sha256.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/eventfd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/generic_mpih-lshift.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/token.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/transport_class.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/gso.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/8250/8250_early.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/iomap_copy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/vdso/built-in.a
+  CC      fs/aio.o
+  CC      net/ipv6/ping.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/msi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/bridge/br_switchdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/exthdrs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/tty/serial/8250/8250_dw.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/datagram.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/topology.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/generic_mpih-mul1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/slub.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/locks.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/binfmt_script.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/crypto.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/ctrl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/container.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/generic_mpih-mul2.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/net-sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/devres.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/ipi.o
+  CC      drivers/tty/serial/8250/8250_fsl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq/affinity.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/module/main.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/raw.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/bridge/built-in.a
+  CC      drivers/base/property.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/module/strict_rwx.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/generic_mpih-mul3.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/datagram.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/generic_mpih-rshift.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/hotdata.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/pm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/irq/built-in.a
+  CC      mm/madvise.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/diag.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/tty/serial/8250/built-in.a
+  AR      drivers/tty/serial/built-in.a
+  AR      drivers/tty/built-in.a
+  CC      net/core/netdev_rx_queue.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/netdev_queues.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/udp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/binfmt_elf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/page_pool.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/generic_mpih-sub1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/cacheinfo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/page_pool_user.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/generic_mpih-add1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/udplite.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/module/kmod.o
+  CC      net/core/net-procfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ip6_flowlabel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/page_io.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/time.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/mtdcore.o
+  CC      net/mptcp/mib.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/backing-file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpicoder.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/swnode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/fib_rules.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/hweight.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/module/kallsyms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/mtdsuper.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/swap_state.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/selftests.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/inet6_connection_sock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/lwtunnel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/dst_cache.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/timer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/pm_netlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpi-add.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/assoc_array.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+Warning: fs/backing-file.c:35 function parameter 'user_file' not described in 'backing_file_open'
+  CC      fs/posix_acl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/faux.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/sockopt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/module/procfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/mtdconcat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpi-bit.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/udp_offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/list_debug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/swapfile.o
+  CC      drivers/base/power/clock_ops.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/spi/spi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/module/sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/loopback.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/hrtimer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/gro_cells.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/futex/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/coredump.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/pm_userspace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/udp_offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/mtdpart.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/base/power/built-in.a
+  CC      lib/crypto/mpi/mpi-cmp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/firmware_loader/fallback_table.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/module/built-in.a
+  CC      drivers/base/firmware_loader/main.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/seg6.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/sleep_timeout.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/skmsg.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/stubs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/mtdchar.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpi-sub-ui.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/mdio_bus.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/futex/syscalls.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/mdio_device.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/phylink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/timekeeping.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/fastopen.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/firmware_loader/fallback.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpi-div.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/arp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/phy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/fib6_notifier.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/spi/spi-mem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/drop_caches.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/dmapool.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/futex/pi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/smp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/parsers/ofpart_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/phy-c45.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpi-mod.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/firmware_loader/sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/sysctls.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/mtd/parsers/built-in.a
+  CC      drivers/mtd/mtd_blkdevs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/sock_map.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/migrate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/sched.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/futex/requeue.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/rpl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/spi/spi-luofu-fmc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpi-mul.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/module.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/ntp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/fhandle.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/bitrev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/firmware_loader/builtin/main.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/icmp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/regmap/regmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ioam6.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/page_counter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpih-cmp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/phy-core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/futex/waitwake.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/spi/built-in.a
+  AR      drivers/base/firmware_loader/builtin/built-in.a
+  CC      drivers/net/phy/phy_device.o
+  AR      drivers/base/firmware_loader/built-in.a
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/mtdblock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/uid16.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/clocksource.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/kallsyms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/mptcp_pm_gen.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/regmap/regcache.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/iomap/trace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpih-div.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/memcontrol.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/chips/chipreg.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/futex/built-in.a
+  CC      drivers/base/pinctrl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/jiffies.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/bpf_sk_storage.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/core/of_net.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/pm_kernel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/iomap/iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/linkmode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/devinet.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/sysctl_net_ipv6.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpih-mul.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/vmpressure.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/chips/cfi_probe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/timer_list.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/regmap/regcache-rbtree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/task_mmu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/kernfs/mount.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/iomap/buffered-io.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/chips/cfi_util.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/phy_link_topology.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/swap_cgroup.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/xxhash.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/timeconv.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/regmap/regcache-flat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpi-pow.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/crypto/mpi/mpiutil.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ip6mr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/core/built-in.a
+  CC      fs/kernfs/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/mdio/fwnode_mdio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/chips/cfi_cmdset_0002.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/timecounter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/inode.o
+  CC      drivers/net/mdio/of_mdio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/regmap/regcache-maple.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/alarmtimer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/syncookies.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/mdio/mdio-luofu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/crypto/mpi/built-in.a
+  AR      lib/crypto/built-in.a
+  CC      net/ipv4/af_inet.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/phy_caps.o
+  CC      lib/genalloc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/igmp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/kernfs/dir.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/regmap/regmap-debugfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zlib_inflate/inffast.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/root.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/posix-timers.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/iomap/direct-io.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/iomap/ioend.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/chips/cfi_cmdset_0001.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/net/mdio/built-in.a
+  CC      mm/early_ioremap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zlib_inflate/inflate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/mdio_bus_provider.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/mptcp/bpf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/ethernet/hisilicon/luofu-switch.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/swphy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/regmap/regmap-mmio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/base.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zlib_inflate/infutil.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/base/platform-msi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/kernfs/file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/iomap/fiemap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/usercopy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/netfilter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/posix-cpu-timers.o
+  CC      fs/kernfs/symlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/fib6_rules.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/chips/gen_probe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/mdio_devres.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/base/regmap/built-in.a
+  CC      lib/zlib_inflate/inftrees.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/proc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/mptcp/built-in.a
+  CC      drivers/base/arch_topology.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      mm/memfd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zlib_inflate/inflate_syms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/iomap/seek.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zlib_deflate/deflate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/mtd/chips/built-in.a
+  CC      net/ipv4/fib_frontend.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/ethernet/hisilicon/luofu-gmac.o
+  CC      drivers/mtd/maps/map_funcs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/reed_solomon/reed_solomon.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/kernfs/built-in.a
+  CC      drivers/input/input.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/zlib_inflate/built-in.a
+  CC      lib/lzo/lzo1x_compress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/posix-clock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/phy/fixed_phy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/zstd_compress_module.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/base/built-in.a
+  CC      drivers/net/phy/luofu-phy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/iomap/swapfile.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/mtd/maps/built-in.a
+  CC      mm/execmem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/generic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zlib_deflate/deftree.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/input/input-compat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/syncookies.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/lzo/lzo1x_compress_safe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/fse_compress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/reed_solomon/built-in.a
+  CC      drivers/input/input-mt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/net/ethernet/hisilicon/luofu-pie.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/itimer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/iomap/built-in.a
+  CC      drivers/mtd/nand/bbt.o
+  AR      mm/built-in.a
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zlib_deflate/deflate_syms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/clockevents.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/seg6_iptunnel.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/xz/xz_dec_syms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cgroup/cgroup.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/net/phy/built-in.a
+  CC      lib/zstd/compress/hist.o
+  CC      lib/lzo/lzo1x_decompress_safe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/rtc/lib.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/array.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/xz/xz_dec_stream.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/zlib_deflate/built-in.a
+  CC      drivers/input/input-poller.o
+  CC      lib/xz/xz_dec_lzma2.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/huf_compress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/ecc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/percpu_counter.o
+  CC      fs/sysfs/file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/sysfs/dir.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/fib_semantics.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/tick-common.o
+  AR      lib/lzo/built-in.a
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/devpts/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/rtc/built-in.a
+  CC      kernel/time/tick-broadcast.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/sysfs/symlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/input/ff-core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/net/ethernet/hisilicon/built-in.a
+  CC      kernel/time/tick-broadcast-hrtimer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/xz/xz_dec_bcj.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/sysfs/mount.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_compress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/fd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/net/ethernet/built-in.a
+  CC      net/ipv6/seg6_local.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/net/built-in.a
+  CC      fs/proc/proc_tty.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cgroup/rstat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_compress_literals.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cgroup/namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/input/touchscreen.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/devpts/built-in.a
+  AR      lib/xz/built-in.a
+  CC      fs/proc/cmdline.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/utsname.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/sched_clock.o
+  CC      fs/squashfs/block.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/cache.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/sysfs/group.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/input/touch-overlay.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/otp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/tick-oneshot.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/consoles.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/tick-sched.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/alliancememory.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cgroup/cgroup-v1.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/vtbl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/addrconf_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/vmt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/input/evdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/dir.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/sysfs/built-in.a
+  CC      net/ipv4/fib_trie.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ramfs/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+Warning: kernel/time/tick-oneshot.c:23 function parameter 'expires' not described in 'tick_program_event'
+Warning: kernel/time/tick-oneshot.c:23 function parameter 'force' not described in 'tick_program_event'
+Warning: kernel/time/tick-oneshot.c:63 function parameter 'newdev' not described in 'tick_setup_oneshot'
+Warning: kernel/time/tick-oneshot.c:63 function parameter 'handler' not described in 'tick_setup_oneshot'
+Warning: kernel/time/tick-oneshot.c:63 function parameter 'next_event' not described in 'tick_setup_oneshot'
+Warning: kernel/time/tick-oneshot.c:73 function parameter 'handler' not described in 'tick_switch_to_oneshot'
+  CC      fs/ramfs/file-mmu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/cpuinfo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/fib_notifier.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/ato.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/vsyscall.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/export.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/syscall.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/devices.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/upd.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/build.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cgroup/freezer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/esmt.o
+  CC      net/ipv6/exthdrs_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/ramfs/built-in.a
+  CC      drivers/mtd/nand/spi/fmsh.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/foresee.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/input/keyboard/gpio_keys_polled.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/timekeeping_debug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/inet_fragment.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_compress_sequences.o
+  CC      kernel/user_namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/interrupts.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_compress_superblock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cgroup/pids.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ip6_checksum.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/gigadevice.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_double_fast.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/exportfs/expfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/cdev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/input/keyboard/built-in.a
+  AR      drivers/input/built-in.a
+  CC      kernel/time/namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_fast.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ping.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/loadavg.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/fragment.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/pid_namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/errname.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/id.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cgroup/rdma.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/macronix.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/exportfs/built-in.a
+  CC      fs/proc/meminfo.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/compr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_lazy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/dir.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/stop_machine.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/ip6_icmp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/time/namespace_vdso.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/output_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/kapi.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/micron.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/cgroup/cpuset.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/stat.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/time/built-in.a
+  CC      drivers/power/reset/hisi-reboot.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/power/supply/power_supply_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ip_tunnel_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/ioctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/power/reset/luofu-reboot.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/namei.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/power/supply/power_supply_sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/uptime.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/eba.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/paragon.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/nlattr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/protocol.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/nodelist.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/power/supply/power_supply_leds.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/power/reset/built-in.a
+  CC      net/ipv6/ip6_offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/super.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_ldm.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/util.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/thermal/thermal_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/skyhigh.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/shrinker.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/power/supply/built-in.a
+  AR      drivers/power/built-in.a
+  CC      lib/zstd/compress/zstd_opt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/toshiba.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/malloc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/io.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/gre_offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/tcpv6_offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/version.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/winbond.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/cpu_rmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/symlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/super.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/cgroup/built-in.a
+  CC      kernel/seccomp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/journal.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/file.o
+  CC      fs/jffs2/read.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/dynamic_queue_limits.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/softirqs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/dim/dim.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/decompressor.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/thermal/thermal_sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/nand/spi/xtx.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/wl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/metrics.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/nodemgmt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/dim/net_dim.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/exthdrs_offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/namespaces.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/thermal/thermal_trip.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/page_actor.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/self.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/namei.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/mtd/nand/spi/built-in.a
+  AR      drivers/mtd/nand/built-in.a
+  CC      lib/strncpy_from_user.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/compress/zstd_preSplit.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/dir.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/utsname_sysctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/readinode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/thread_self.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/thermal/thermal_helpers.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/attach.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/strnlen_user.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/dim/rdma_dim.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/watchdog/watchdog_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/util.o
+  CC      net/ipv6/inet6_hashtables.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/netlink.o
+  CC      fs/squashfs/file_direct.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/super.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/irq_work.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/dim/built-in.a
+  CC      lib/net_utils.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/proc_sysctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/thermal/thermal_thresholds.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/asn1_decoder.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/decompressor_multi_percpu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/watchdog/watchdog_dev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/debugfs/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/write.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/thermal/thermal_of.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/debugfs/file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/misc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/nexthop.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/sb.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/io.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/lzo_wrapper.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv6/mcast_snoop.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/thermal/gov_step_wise.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/jump_label.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/watchdog/luofu-wdt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/debug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/scan.o
+  CC      lib/zstd/zstd_decompress_module.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/proc_net.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/squashfs/xz_wrapper.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/thermal/hisi_thermal.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/context_tracking.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/watchdog/built-in.a
+  CC      kernel/iomem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/proc/kmsg.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/debugfs/built-in.a
+  CC      fs/ubifs/tnc.o
+  CC      fs/ubifs/master.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/pstore/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/ipv6/built-in.a
+  CC      drivers/thermal/luofu_tvsensor.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/mtd/ubi/block.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/file.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/syscall.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/squashfs/built-in.a
+  CC      fs/jffs2/gc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/udp_tunnel_stub.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/oid_registry.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/proc/built-in.a
+  CC      lib/zstd/decompress/huf_decompress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/decompress/zstd_ddict.o
+  CC      fs/pstore/platform.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/thermal/built-in.a
+  CC      kernel/bpf/verifier.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/inode.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/sysctl_net_ipv4.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/dir.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/proc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/mtd/ubi/built-in.a
+  AR      drivers/mtd/built-in.a
+  CC      net/ipv4/fib_rules.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/decompress/zstd_decompress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clocksource/timer-of.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ipmr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/pstore/ram.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clocksource/timer-probe.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/symlink.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/scan.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/sbitmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/readdir.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clocksource/mmio.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/ipmr_base.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/helpers.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/syncookies.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/build.o
+  CC      fs/overlayfs/copy_up.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/replay.o
+  CC      fs/pstore/ram_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clocksource/timer-sp804.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/of/base.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/pstore/zone.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/group_cpus.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/erase.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/clocksource/dummy_timer.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+kernel/bpf/helpers.c: In function '____bpf_snprintf':
+kernel/bpf/helpers.c:1083:9: warning: function '____bpf_snprintf' might be a candidate for 'gnu_printf' format attribute [-Wsuggest-attribute=format]
+ 1083 |         err = bstr_printf(str, str_size, fmt, data.bin_args);
+      |         ^~~
+  CC      fs/ubifs/log.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/background.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/netfilter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/export.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/params.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/decompress/zstd_decompress_block.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/clocksource/built-in.a
+  CC      drivers/of/cpu.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/pstore/blk.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/fs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/tnum.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/devmem_is_allowed.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/commit.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/log.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/overlayfs/xattrs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/zstd_common_module.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/of/device.o
+  CC      lib/zstd/common/debug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      lib/zstd/common/entropy_common.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/nvmem/core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/pstore/built-in.a
+  TEST    lib/test_fortify/read_overflow-memchr.log
+  CC      lib/zstd/common/error_private.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_cubic.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/gc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/read_overflow-memchr_inv.log
+  CC      fs/jffs2/writev.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/tcp_bpf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/nvmem/layouts.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/of/module.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/super.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/overlayfs/built-in.a
+  AR      lib/lib.a
+  CC      fs/ubifs/orphan.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/budget.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/of/platform.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/read_overflow-memcmp.log
+  CC      kernel/bpf/token.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/nvmem/layouts/fixed-layout.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/udp_bpf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/read_overflow-memscan.log
+  CC      lib/zstd/common/fse_decompress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/of/property.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/find.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/liveness.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/read_overflow2-memcmp.log
+  CC      fs/jffs2/debug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      net/ipv4/bpf_tcp_ca.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/nvmem/layouts/built-in.a
+  AR      drivers/nvmem/built-in.a
+  CC      lib/zstd/common/zstd_common.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/of/kobj.o
+  CC      kernel/bpf/bpf_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/read_overflow2-memcpy.log
+  CC      fs/jffs2/wbuf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/tnc_commit.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/compress.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/read_overflow2-memmove.log
+  AR      lib/zstd/built-in.a
+  CC      kernel/bpf/map_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/read_overflow2_field-memcpy.log
+  CC      drivers/of/fdt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/xattr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/lpt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      lib/built-in.a
+  CC      kernel/bpf/task_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/xattr_trusted.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/of/fdt_address.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/read_overflow2_field-memmove.log
+  CC      kernel/bpf/prog_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/lprops.o
+  TEST    lib/test_fortify/write_overflow-memcpy.log
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/xattr_user.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      drivers/of/address.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      net/ipv4/built-in.a
+  AR      net/built-in.a
+  TEST    lib/test_fortify/write_overflow-memmove.log
+  CC      drivers/of/irq.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/security.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/link_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/recovery.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/write_overflow-memset.log
+  CC      kernel/bpf/hashtab.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/arraymap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/ioctl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/write_overflow-strcpy-lit.log
+  CC      kernel/bpf/percpu_freelist.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/acl.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/lpt_commit.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/write_overflow-strcpy.log
+  CC      drivers/of/of_reserved_mem.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/compr_rtime.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/tnc_misc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/compr_zlib.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/write_overflow-strncpy-src.log
+  CC      kernel/bpf/bpf_lru_list.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/lpm_trie.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/write_overflow-strncpy.log
+  CC      fs/ubifs/debug.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/map_in_map.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/jffs2/summary.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/bloom_filter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/write_overflow-strscpy.log
+  CC      fs/ubifs/misc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/write_overflow_field-memcpy.log
+  CC      kernel/bpf/local_storage.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      drivers/of/built-in.a
+  AR      drivers/built-in.a
+  TEST    lib/test_fortify/write_overflow_field-memmove.log
+  CC      kernel/bpf/queue_stack_maps.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/sysfs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      fs/ubifs/xattr.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  TEST    lib/test_fortify/write_overflow_field-memset.log
+  CC      kernel/bpf/ringbuf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/bpf_local_storage.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/bpf_task_storage.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CAT     lib/test_fortify/test_fortify.log
+  CC      kernel/bpf/disasm.o
+  CC      kernel/bpf/mprog.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/trampoline.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/btf.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/jffs2/built-in.a
+  CC      kernel/bpf/memalloc.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/rqspinlock.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/stream.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/dispatcher.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/devmap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/cpumap.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/offload.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      fs/ubifs/built-in.a
+  AR      fs/built-in.a
+  CC      kernel/bpf/net_namespace.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/tcx.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/cgroup_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/bpf_cgrp_storage.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/cgroup.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/reuseport_array.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+kernel/bpf/stream.c: In function 'bpf_stream_vprintk_impl':
+kernel/bpf/stream.c:384:9: warning: function 'bpf_stream_vprintk_impl' might be a candidate for 'gnu_printf' format attribute [-Wsuggest-attribute=format]
+  384 |         ret = bstr_printf(data.buf, MAX_BPRINTF_BUF, fmt__str, data.bin_args);
+      |         ^~~
+  CC      kernel/bpf/bpf_struct_ops.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/cpumask.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/crypto.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/relo_core.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/btf_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/btf_relocate.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      kernel/bpf/kmem_cache_iter.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AR      kernel/bpf/built-in.a
+  AR      kernel/built-in.a
+  AR      built-in.a
+  AR      vmlinux.a
+  LD      vmlinux.o
+  MODPOST vmlinux.symvers
+  CC      .vmlinux.export.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  UPD     include/generated/utsversion.h
+  CC      init/version-timestamp.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  KSYMS   .tmp_vmlinux0.kallsyms.S
+  AS      .tmp_vmlinux0.kallsyms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  LD      .tmp_vmlinux1
+  NM      .tmp_vmlinux1.syms
+  KSYMS   .tmp_vmlinux1.kallsyms.S
+  AS      .tmp_vmlinux1.kallsyms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  LD      .tmp_vmlinux2
+  NM      .tmp_vmlinux2.syms
+  KSYMS   .tmp_vmlinux2.kallsyms.S
+  AS      .tmp_vmlinux2.kallsyms.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  LD      vmlinux.unstripped
+  NM      System.map
+  SORTTAB vmlinux.unstripped
+  GEN     modules.builtin.modinfo
+  OBJCOPY vmlinux
+  GEN     modules.builtin
+  OBJCOPY arch/arm/boot/Image
+  Kernel: arch/arm/boot/Image is ready
+  LDS     arch/arm/boot/compressed/vmlinux.lds
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AS      arch/arm/boot/compressed/head.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  XZKERN  arch/arm/boot/compressed/piggy_data
+  CC      arch/arm/boot/compressed/misc.o
+  CC      arch/arm/boot/compressed/decompress.o
+  CC      arch/arm/boot/compressed/string.o
+  AS      arch/arm/boot/compressed/hyp-stub.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/boot/compressed/fdt_rw.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/boot/compressed/fdt_ro.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/boot/compressed/fdt_wip.o
+  CC      arch/arm/boot/compressed/fdt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/boot/compressed/atags_to_fdt.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  CC      arch/arm/boot/compressed/fdt_check_mem_start.o
+  AS      arch/arm/boot/compressed/lib1funcs.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AS      arch/arm/boot/compressed/ashldi3.o
+  AS      arch/arm/boot/compressed/bswapsdi2.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  AS      arch/arm/boot/compressed/piggy.o
+arm-openwrt-linux-muslgnueabi-gcc: warning: environment variable 'STAGING_DIR' not defined
+  LD      arch/arm/boot/compressed/vmlinux
+  OBJCOPY arch/arm/boot/zImage
+  Kernel: arch/arm/boot/zImage is ready
+make: Leaving directory '/tmp/genfix2-v4c/kernel'
+MAKE_W1_NOFMTERR_RC=0

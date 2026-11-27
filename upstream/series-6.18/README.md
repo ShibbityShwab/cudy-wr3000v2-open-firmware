@@ -8,20 +8,21 @@ commit messages, a cover letter, a MAINTAINERS proposal, a tree/order
 rationale, and a repeatable host-only validation, plus a commit-ready
 (format-patch style) copy of the same 26 patches.
 
-> **v2 composed-form update (2026-11-27, host-only; nothing was sent).**  The
-> 11 composed v2-fold entries are now wired into the generator: `tools/gen-series.py
-> --v2` (alias `--compose`) builds the 30-patch review form under `series/v2/` from
-> the composition descriptors in `opensource/upstream/compose/*.json`, and every
-> composed diff is verified fail-closed against its recorded expected_sha256
-> (`tools/compose.py --check` reports 11/11 MATCH).  `gen-series.py --check` now
-> covers both forms (v1 26/26 byte-identical + v2 30/30).  The v1 form in `series/`
-> is unchanged.  **The composed form is NOT yet host-accepted**: the recorded
-> compositions still carry the L0 bench gates (the descriptor drop lists are empty)
-> and only 18/30 entries apply to pristine linux-6.18.60 (the 9 first-order
-> failures are the folds whose hunks need re-contextualization to the v2 entry
-> order - see `validation/series-v2/summary.txt` and
-> `../../docs/incoming/upstream-v4/V2-COMPOSED-GENERATION.md`).  Details and logs:
-> `../../docs/incoming/upstream-v4/`.
+> **v2 composed-form update (2026-11-29, host-only; nothing was sent).**  The
+> 16 folds are executed in the composition layer: `tools/gen-series.py --v2`
+> builds the 30-patch review form under `series/v2/` from the 10 composition
+> descriptors in `opensource/upstream/compose/*.json` (`tools/compose.py --check`
+> reports 10/10 MATCH; `gen-series.py --check` covers both forms, v1 26/26
+> byte-identical + v2 30/30).  The composed entries are emitted as recorded
+> tree-diff sections with the bench-gate drops recorded in each descriptor, and
+> the folded entries' messages were refreshed (`commit-messages/v2/`).  The v1
+> form in `series/` is unchanged.  **The composed form is host-accepted**:
+> `run-validation.sh --series series/v2` passes **30/30 patch(1) (0 fuzz) and
+> 30/30 git am, identical trees, checkpatch 0 errors / 73 warnings** (the same
+> 73 as the v1 form).  Remaining: the full compile (W=1), `dt_binding_check`,
+> the image chain and the one attended boot.  Details and logs:
+> `validation/series-v2/summary.txt` and
+> `../../docs/incoming/upstream-v4/V2-COMPOSED-GENERATION.md`.
 >
 > **v4 update (2026-11-29, host-only; nothing was sent).**  The `013a`
 > endpoint-reset pulse is folded into patch 0013 as devicetree data: the driver
@@ -302,23 +303,23 @@ To regenerate the composed v2 form (the descriptors in
     python3 tools/gen-series.py --v2        # 30 patches into series/v2/
     python3 tools/gen-series.py --check     # both forms: v1 26/26 + v2 30/30
 
-To validate the composed v2 form against pristine linux-6.18.60 (currently
-fails at the first composed entry - see the v2 note at the top):
+To validate the composed v2 form against pristine linux-6.18.60 (30/30):
 
     tools/run-validation.sh --series series/v2 /path/to/linux-6.18.60.tar.xz /tmp/luofu-val-v2
     # or: tools/run-validation.sh --series series/v2 --use-tree /path/to/extracted-6.18.60 /tmp/luofu-val-v2
 
 ## What is validated (host-only)
 
-**v2 composed form (2026-11-27):** `compose.py --check` 11/11 MATCH;
-`gen-series.py --check` clean for both forms; checkpatch on the 30 v2
-patches **0 errors / 81 warnings**; per-patch apply matrix on pristine
-6.18.60: **18/30 apply** with patch(1) and `git apply` (the 9 first-order
-failures are the composed entries whose folded hunks need
-re-contextualization; 0012 and 0019 compose cleanly).  Logs:
-`validation/series-v2/` (summary + patch/git-apply matrices + checkpatch).
-The composed form is **not host-accepted** - see the v2 note at the top of
-this file.
+**v2 composed form (2026-11-29):** `compose.py --check` 10/10 MATCH;
+`gen-series.py --check` clean for both forms (v1 26/26 byte-identical +
+v2 30/30); `run-validation.sh --series series/v2` **30/30 patch(1), 0 fuzz,
+30/30 git am, identical trees**; checkpatch on the 30 v2 patches **0 errors /
+73 warnings** (default and strict, the same 73 as the v1 form).  The composed
+entries are emitted as recorded tree-diff sections with the drop lists
+recorded in each descriptor.  Logs: `validation/series-v2/` (summary +
+matrices + checkpatch + harness).  The composed form is **host-accepted**;
+the compile/dt_binding_check/image-chain acceptance and the one attended
+boot remain - see the v2 note at the top of this file.
 
 **Current (2026-11-22 final re-run):** review form 26/26 patch(1) and `git am`,
 identical trees, 3 offset hunks, 0 fuzz, 0 rejects, **0 errors / 73 warnings** (patch

@@ -1,6 +1,6 @@
 {
   "entry": "0024-net-pie-completion-decode-luofu",
-  "message": "commit-messages/0024-net-pie-completion-decode-luofu.txt",
+  "message": "commit-messages/v2/0024-net-pie-completion-decode-luofu.txt",
   "status": "RFC",
   "pieces": [
     {
@@ -13,5 +13,428 @@
     }
   ],
   "drop": [],
-  "expected_sha256": "4be925ca5f029bcf1dfc23a2b7976703870b2959e582e6ac0de98c721ba3a48c"
+  "recontext": [],
+  "fragments": [
+    {
+      "piece": "053-net-pie-rxdecode-vendor-exact.patch",
+      "hunk": 1,
+      "file": "0024-net-pie-completion-decode-luofu/053-hunk1-accepterr-only.diff",
+      "reason": "diagnostic drop + re-anchor: the L0 hunk added the rxdiag diagnostic gate and anchored on the excluded DROP-052 rxtrace parameter; the composed form keeps only the accepterr experiment gate (retired by 0030) and anchors after the arm gate, before the W13 block"
+    },
+    {
+      "piece": "053-net-pie-rxdecode-vendor-exact.patch",
+      "hunk": 3,
+      "file": "0024-net-pie-completion-decode-luofu/053-hunk3-poll-block.diff",
+      "reason": "diagnostic drop: the L0 hunk printed the raw 32-byte RXDIAG descriptor dump for the first 24 completions; the composed form drops that diagnostic block and keeps the accepterr experiment branch (retired by 0030)"
+    }
+  ],
+  "dropped_in_fragments": [
+    {
+      "pattern": "luofu_pie_rxdiag_gate",
+      "reason": "lab gate drop (applied in fragment 053-hunk1): the W17 RXDIAG diagnostic gate and its module_param"
+    },
+    {
+      "pattern": "MODULE_PARM_DESC(rxdiag,",
+      "reason": "lab gate drop (applied in fragment 053-hunk1): the rxdiag module-parameter description"
+    },
+    {
+      "pattern": "pie-trace RXDIAG ch=",
+      "reason": "bench diagnostic drop (applied in fragment 053-hunk3): the raw completion-descriptor dump"
+    }
+  ],
+  "expected_sha256": "eb85b9c99a5cc2d00b4b855b83b30b10798efa13ca2ebcfd014f5a6364a9a728",
+  "renumber": [
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 1,
+      "start": 3,
+      "trailing": [
+        " *   - resource validation: 64 KiB register window, one CRG gate clock, one",
+        " *     CRG reset line, four named interrupts, dma-coherent, 32-bit DMA mask;",
+        " *   - the measured ring geometry from the board's live devicetree: two RX"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 2,
+      "start": 34,
+      "trailing": [
+        " *",
+        " * Evidence map",
+        " * ------------"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 3,
+      "start": 84,
+      "trailing": [
+        " * of its own (PIE-DATAPATH section 12.2).",
+        " */",
+        ""
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 4,
+      "start": 101,
+      "trailing": [
+        "#include <linux/io.h>",
+        "#include <linux/kernel.h>",
+        "#include <linux/minmax.h>"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 5,
+      "start": 115,
+      "trailing": [
+        "",
+        "#include \"luofu-pie.h\"",
+        ""
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 6,
+      "start": 133,
+      "trailing": [
+        "#define LUOFU_PIE_RX_BUF_MIN\t\t256",
+        "#define LUOFU_PIE_RX_BUF_MAX\t\t9600",
+        "#define LUOFU_PIE_RX_SIZE_UNIT\t\t128"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 7,
+      "start": 215,
+      "trailing": [
+        " * @hwver: register generation word the vendor devicetree carries",
+        " * @name: printable variant name",
+        " */"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 8,
+      "start": 275,
+      "trailing": [
+        "\tdma_addr_t desc_dma;",
+        "\tsize_t desc_bytes;",
+        "\tu32 entries;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 9,
+      "start": 350,
+      "trailing": [
+        " * @tx_shift: log2 descriptor count of every TX ring",
+        " * @tx_completed: reclaimed TX descriptors (draft counter)",
+        " * @clk_enabled: the gate clock is on and the reset line was released"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 10,
+      "start": 380,
+      "trailing": [
+        "\tu32 tx_shift;",
+        "\tu64 tx_completed;",
+        "\tbool clk_enabled;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 11,
+      "start": 504,
+      "trailing": [
+        "static int luofu_pie_ring_alloc(struct luofu_pie *pie,",
+        "\t\t\t\tstruct luofu_pie_ring *ring, u32 shift)",
+        "{"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 12,
+      "start": 417,
+      "trailing": [
+        " * Decoded from the pinned hi_kpie.ko: hi_pie_rx_init_chan writes",
+        " *   0x3404 |= ((cfg[16] & 3) << (ch * 2))          for every channel",
+        " *   0x3408 |= BIT(ch)                              when the ring size > 9600"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 13,
+      "start": 830,
+      "trailing": [
+        "static void luofu_pie_rx_enable(struct luofu_pie *pie)",
+        "{",
+        "\tu32 val = readl(pie->base + LUOFU_PIE_RX_EN_OFF);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 14,
+      "start": 857,
+      "trailing": [
+        "\tstruct luofu_pie_ring *ring = &pie->rx_ring[ch];",
+        "\tunsigned int i;",
+        "\tint ret;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 15,
+      "start": 897,
+      "trailing": [
+        "static int luofu_pie_tx_ring_alloc(struct luofu_pie *pie, unsigned int ch)",
+        "{",
+        "\tstruct luofu_pie_ring *ring = &pie->tx_ring[ch];"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 16,
+      "start": 635,
+      "trailing": [
+        "",
+        "\treturn 0;",
+        "}"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 17,
+      "start": 1125,
+      "trailing": [
+        "\t\t\t\t\t\t napi);",
+        "\tstruct luofu_pie *pie = np->pie;",
+        "\tunsigned int ch = np->ch;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 18,
+      "start": 1166,
+      "trailing": [
+        "\tif (done < budget) {",
+        "\t\tnapi_complete_done(napi, done);",
+        "\t\twritel(0, pie->base + LUOFU_PIE_RX_IRQ_MASK_OFF(ch));"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 19,
+      "start": 1245,
+      "trailing": [
+        "\t\t\tdma_unmap_single(pie->dev, b->dma, b->len,",
+        "\t\t\t\t\t DMA_TO_DEVICE);",
+        "\t\t\tdev_kfree_skb_any(b->skb);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 20,
+      "start": 1279,
+      "trailing": [
+        "",
+        "\tif (!pie || !READ_ONCE(pie->armed)) {",
+        "\t\tdev_kfree_skb_any(skb);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 21,
+      "start": 1307,
+      "trailing": [
+        "\tif (used >= ring->entries)",
+        "\t\tgoto drop;",
+        ""
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 22,
+      "start": 1332,
+      "trailing": [
+        "drop:",
+        "\tdev_kfree_skb_any(skb);",
+        "\tndev->stats.tx_dropped++;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 23,
+      "start": 1653,
+      "trailing": [
+        "static int luofu_pie_probe(struct platform_device *pdev)",
+        "{",
+        "\tstruct device *dev = &pdev->dev;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 24,
+      "start": 1676,
+      "trailing": [
+        "\t\treturn dev_err_probe(dev, -EINVAL, \"missing SoC variant data\\n\");",
+        "\tif (pie->variant->hwver < 0x200 || pie->variant->hwver >= 0x300)",
+        "\t\treturn dev_err_probe(dev, -EINVAL,"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 25,
+      "start": 1225,
+      "trailing": [
+        "",
+        "\tif (done) {",
+        "\t\tdma_wmb();"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.h",
+      "hunk": 1,
+      "start": 17,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 1,
+      "start": 40,
+      "trailing": [
+        " * board has none, a random locally-administered address is used and logged.",
+        " * The factory address lives in the bdinfo flash partition, whose nvmem",
+        " * representation is not part of this draft; setting it from userspace for a"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 2,
+      "start": 100,
+      "trailing": [
+        "static struct luofu_gmac *pl_to_gmac(struct phylink_config *config)",
+        "{",
+        "\treturn container_of(config, struct luofu_gmac, pl_config);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 3,
+      "start": 196,
+      "trailing": [
+        "}",
+        "",
+        "static int luofu_gmac_stop(struct net_device *ndev)"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 4,
+      "start": 218,
+      "trailing": [
+        "\treturn 0;",
+        "}",
+        ""
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 5,
+      "start": 227,
+      "trailing": [
+        "\t\t\t\t   struct rtnl_link_stats64 *stats)",
+        "{",
+        "\tnetdev_stats_to_stats64(stats, &ndev->stats);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 6,
+      "start": 311,
+      "trailing": [
+        "\t\tgoto err_free;",
+        "\t}",
+        ""
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 7,
+      "start": 413,
+      "trailing": [
+        "err_phylink:",
+        "\tphylink_destroy(g->phylink);",
+        "err_reset:"
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml",
+      "hunk": 1,
+      "start": 18,
+      "trailing": [
+        "  programmed and verified its egress qid map, so a boot that cannot carry a",
+        "  frame never exposes an interface.  Both backends only run in an explicit",
+        "  attended bring-up; the MAC nodes are enabled on the board so that boot can"
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml",
+      "hunk": 2,
+      "start": 62,
+      "trailing": [
+        "  - clocks",
+        "  - resets",
+        "  - reset-names"
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml",
+      "hunk": 3,
+      "start": 81,
+      "trailing": [
+        "examples:",
+        "  - |",
+        "    #include <dt-bindings/clock/hisilicon,luofu-crg.h>"
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml",
+      "hunk": 4,
+      "start": 112,
+      "trailing": [
+        "    };"
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml",
+      "hunk": 1,
+      "start": 32,
+      "trailing": [
+        "    const: hisilicon,luofu-pie",
+        "",
+        "  reg:"
+      ]
+    }
+  ],
+  "_creation_absorbed": [],
+  "sections": [
+    {
+      "file": "0024-net-pie-completion-decode-luofu/01.diff"
+    },
+    {
+      "file": "0024-net-pie-completion-decode-luofu/02.diff"
+    },
+    {
+      "file": "0024-net-pie-completion-decode-luofu/03.diff"
+    },
+    {
+      "file": "0024-net-pie-completion-decode-luofu/04.diff"
+    },
+    {
+      "file": "0024-net-pie-completion-decode-luofu/05.diff"
+    }
+  ]
 }

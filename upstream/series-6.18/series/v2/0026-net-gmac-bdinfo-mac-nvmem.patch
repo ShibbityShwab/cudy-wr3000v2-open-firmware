@@ -1,53 +1,48 @@
-From fd64ad49d9d864b7290e952bc436cd91785c2bc3 Mon Sep 17 00:00:00 2001
+From bd992b01daf5a205195c9a2e2264572ea3385006 Mon Sep 17 00:00:00 2001
 From: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 Date: Thu, 19 Nov 2026 08:20:00 +0700
-Subject: [PATCH 26/30] net: ethernet: hisilicon: use the bdinfo MAC in the Luofu GEMAC netdev
+Subject: [PATCH 26/30] net: ethernet: luofu-gmac: nvmem MAC source and the MAC init folds
 
-Make the GEMAC netdev take its address from the plaintext factory MAC
-the board stores at bdinfo+0xde00 without a new driver: the stock MTD
-partition is already exposed read-only through the mainline mtd-nvmem
-provider, and the board DTS (delivered through the OpenWrt target,
-not this kernel series) declares a fixed-layout / mac-base nvmem cell
-at that offset.  of_get_mac_address() then resolves the cell argument
-to the vendor rule: LAN ports = base MAC, WAN = base+1.
+The GEMAC front end takes its address from the read-only bdinfo nvmem
+cell (LAN = base, WAN = base+1) with a logged random fallback, and the
+netdev registration now carries the W9/W16 folds: the vendor maximum-
+frame formula (low 14 bits = mtu + 4), the vendor MAC-config sequence
+replayed at link-up (soft-reset latch, speed/duplex code, config word
+2, port-mode read-modify-write) and the stock-observed static config
+words (0x1c = 1, max-frame 0x600).  All three run unconditionally in
+this composed form (the W9/W16 bench gates are dropped), with
+snapshot/stable-read/readback/restore and a fail-closed probe.
 
-The probe reads the address before allocating the net_device and
-honours -EPROBE_DEFER from a not-yet-registered nvmem provider: a
-deferred bdinfo partition defers the probe instead of inventing a
-random identity that could appear one probe later.  Every other error
-(missing wiring, erased/invalid bytes, older DTB) keeps the logged
-random locally-administered fallback.  ndo_set_mac_address =
-eth_mac_addr and ndo_validate_addr = eth_validate_addr are installed
-so the existing userspace provisioning path (netifd "macaddr") still
-applies on the netdev; no MAC register is written by either path.
-The GEMAC binding description documents the nvmem source and the
-per-port offset rule.
-
-The mac-base cell post-processing is an OpenWrt-carried backport, not
-part of vanilla 6.18.60 - the dependency is documented on the target
-side; without it the cell reads raw bytes and the WAN +1 arithmetic
-stops being applied.  The DTS wiring and the guarded board.d LAN/WAN
-interface map are target content and are not part of this kernel
-patch.
-
-This is still a draft and not mergeable.  Nothing here has read
-bdinfo on a booted target: the MTD nvmem read path, the probe-ordering
-defer branch and the userspace MAC application are [U], the hardcoded
-+0xde00 offset is from the local flash dump and not from this read
-path, and the nvmem provider is read-only (no write callback) and the
-partition is marked read-only, so this code never writes factory
-data.  Host-compiled in the mac-nvmem lane: the 001-026 series
-applies with 0 rejected hunks, the kernel compiles RC=0 with
-0 errors and 0 compiler warnings under CONFIG_WERROR=y, and the
-binding passes dt_binding_check; nothing booted.
+The sequences are [V] from the vendor hi_kmac.ko decode; the write
+shapes have not run on hardware in this form, and the field semantics
+beyond the speed/duplex code are [U].  The nvmem read path has never
+run on a booted target.
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
 
 ---
- drivers/net/ethernet/hisilicon/luofu-gmac.c        |   51 +++++++++++++++-----
- .../bindings/net/hisilicon,luofu-gmac.yaml         |    8 ++-
- 2 files changed, 44 insertions(+), 15 deletions(-)
+ .../bindings/net/hisilicon,luofu-gmac.yaml         |    8 -
+ drivers/net/ethernet/hisilicon/luofu-gmac.c        |  292 +++++++++++++++++++-
+ 2 files changed, 284 insertions(+), 16 deletions(-)
 
+diff --git a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+@@ -31,8 +31,12 @@ description: |
+   attended bring-up; the MAC nodes are enabled on the board so that boot can
+   reach them and a normal boot logs the refusal.  The only MAC register writes
+   it performs are the measured 1 Gbps link-up/link-down words, and the netdev
+-  address comes from the standard MAC-address properties (or a random
+-  locally-administered address when the board declares none).
++  address comes from the standard MAC-address properties or the nvmem cell
++  named "mac-address".  The board wires that cell to the plaintext factory-MAC
++  copy at bdinfo+0xde00 through a fixed-layout/mac-base nvmem layout, with the
++  per-port offset as the cell argument (LAN = base, WAN = base+1, the vendor
++  userspace rule); when the board declares none, a random locally-administered
++  address is used and logged.
+ 
+ allOf:
+   - $ref: ethernet-controller.yaml#
 diff --git a/drivers/net/ethernet/hisilicon/luofu-gmac.c b/drivers/net/ethernet/hisilicon/luofu-gmac.c
 --- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
 +++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
@@ -75,7 +70,167 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-gmac.c b/drivers/net/ethernet/
   *
   * Every write in mac_link_up() is therefore [V] (measured values on this
   * board, executed by the lab driver); everything else is a draft.
-@@ -243,6 +248,16 @@
+@@ -81,6 +86,49 @@
+ #include "luofu-switch.h"
+ 
+ /* MAC port registers (dword-aligned window; see the file header). */
++/*
++ * W9: MAC maximum-frame register.  The vendor MAC driver (hi_kmac.ko) programs
++ * it in hi_mac_hw_mtu@0x38c: it reads register 0x100, replaces the low 14 bits
++ * with (mtu + 4) and writes the word back (the write/read helpers are plain
++ * base+offset accesses, hi_reg_hw_read@0x41b8 / hi_reg_hw_write@0x41c4).  The
++ * vendor's hi_mac_change_mtu@0x428c calls it on MTU changes, and the MAC keeps
++ * rx_overmax_pkt / tx_overmax_pkt statistics, i.e. frames longer than this
++ * limit are counted and dropped in BOTH directions.  Our driver until patch
++ * 038 never wrote this register: after the round-4/5 hardware runs the wire was
++ * still dead in both directions (zero PIE RX polls, no TX frame) while the
++ * link was up - a zero/reset max-frame value would explain exactly that.
++ *
++ * The write set below is the vendor's formula [V]; the field semantics beyond
++ * "low 14 bits = frame length limit" are [U].
++ */
++#define LUOFU_GMAC_MAX_FRAME	0x0100
++#define LUOFU_GMAC_MAX_FRAME_MASK	GENMASK(13, 0)
++#define LUOFU_GMAC_MAX_FRAME_SLACK	4	/* [V] hi_mac_hw_mtu: mtu + 4 */
++
++/*
++ * Patch 041: the vendor MAC config sequence (hi_kmac.ko hi_mac_hw_config@0x258,
++ * called from the link-up path via the ops table).  Decoded writes:
++ *
++ *   reg 0x18 = 1           soft reset / config latch assert   [V]
++ *   reg 0x14 = speed/duplex code: bits 1..0 speed (1000->2, 100->1, 10->0),
++ *              bit 2 full duplex                             [V formula]
++ *   reg 0x18 = 0           release                             [V]
++ *   reg 0x1c = 1                                              [V]
++ *   reg 0x40 read-modify: clear bits 8..15 and bit 24, then set bit 24 [V]
++ *
++ * The vendor config path has NO write to reg 0x0.  The bench reads 0x0 back as
++ * 0 even after our measured link-up write of MAC_EN there, so 0x0 is not the
++ * readable enable/control word; the attested enable/config is this sequence
++ */
++#define LUOFU_GMAC_MAC_CFG	0x0014
++#define LUOFU_GMAC_MAC_SOFT_RESET	0x0018
++#define LUOFU_GMAC_MAC_CFG2	0x001c
++#define LUOFU_GMAC_MAC_CFG2_VAL	1
++#define LUOFU_GMAC_MAC_CFG_SPEED_MASK	GENMASK(1, 0)
++#define LUOFU_GMAC_MAC_CFG_FULL_DUPLEX	BIT(2)
++#define LUOFU_GMAC_PORT_MODE_RMW_CLR	(GENMASK(15, 8) | BIT(24))
++#define LUOFU_GMAC_PORT_MODE_RMW_SET	BIT(24)
++
+ #define LUOFU_GMAC_CTRL		0x0000
+ #define LUOFU_GMAC_PORT_MODE	0x0040
+ #define LUOFU_GMAC_MODE_CHANGE_EN	0x01b4
+@@ -102,6 +150,8 @@ struct luofu_gmac {
+ 	struct phylink_config pl_config;
+ 	unsigned int port;	/* internal switch port ("hisilicon,port") */
+ 	bool clk_enabled;
++	u32 macreg_pre[2];
++	u32 macreg_want[2];
+ };
+ 
+ static struct luofu_gmac *pl_to_gmac(struct phylink_config *config)
+@@ -139,6 +189,47 @@ static void luofu_gmac_mac_link_down(struct phylink_config *config,
+ 	writel(0, g->base + LUOFU_GMAC_CTRL);
+ }
+ 
++
++/*
++ * W9: program the MAC maximum-frame register with the vendor formula
++ * (low 14 bits = mtu + 4, upper bits preserved).  The found value is
++ * snapshotted, the register is read twice and must be stable, the computed
++ * value is written and read back, and the snapshot is restored on a mismatch.
++ * No other MAC register is touched by this stage.
++ */
++static int luofu_gmac_hw_init(struct net_device *ndev)
++{
++	struct luofu_gmac *g = netdev_priv(ndev);
++	u32 pre, want, got;
++	u32 check;
++
++	pre = readl(g->base + LUOFU_GMAC_MAX_FRAME);
++	check = readl(g->base + LUOFU_GMAC_MAX_FRAME);
++	if (pre != check)
++		return dev_err_probe(g->dev, -EIO,
++				     "MAC max-frame register changed between two reads (%#x -> %#x); refusing to write it\n",
++				     pre, check);
++
++	want = (pre & ~LUOFU_GMAC_MAX_FRAME_MASK) |
++	       ((ndev->mtu + LUOFU_GMAC_MAX_FRAME_SLACK) &
++		LUOFU_GMAC_MAX_FRAME_MASK);
++	writel(want, g->base + LUOFU_GMAC_MAX_FRAME);
++	got = readl(g->base + LUOFU_GMAC_MAX_FRAME);
++	if (got != want) {
++		dev_err(g->dev,
++			"MAC max-frame readback mismatch: read %#x, expected %#x (snapshot %#x); restoring the snapshot\n",
++			got, want, pre);
++		writel(pre, g->base + LUOFU_GMAC_MAX_FRAME);
++		return -EIO;
++	}
++
++	dev_info(g->dev,
++		 "W9: MAC maximum-frame register programmed and verified (0x%x = %#x, mtu %u + %u, snapshot %#x)\n",
++		 LUOFU_GMAC_MAX_FRAME, want, ndev->mtu,
++		 LUOFU_GMAC_MAX_FRAME_SLACK, pre);
++	return 0;
++}
++
+ static void luofu_gmac_mac_link_up(struct phylink_config *config,
+ 				   struct phy_device *phy, unsigned int mode,
+ 				   phy_interface_t interface, int speed,
+@@ -178,6 +269,32 @@ static void luofu_gmac_mac_link_up(struct phylink_config *config,
+ 	writel(LUOFU_GMAC_PORT_MODE_1000, g->base + LUOFU_GMAC_PORT_MODE);
+ 	writel(0, g->base + LUOFU_GMAC_MODE_CHANGE_EN);
+ 	writel(LUOFU_GMAC_MAC_EN, g->base + LUOFU_GMAC_CTRL);
++
++	/*
++	 * The vendor MAC config sequence (hi_kmac.ko hi_mac_hw_config@0x258,
++	 * called from the link-up path via the ops table): soft-reset latch
++	 * (0x18), speed/duplex code (0x14), release, the config word 2 (0x1c)
++	 * and the port-mode read-modify-write clearing bits 8..15 and bit 24,
++	 * then setting bit 24.  The vendor path has no write to reg 0x0.  Write
++	 * shape [V]; the field semantics beyond the speed/duplex code are [U].
++	 */
++	{
++		u32 code = (speed == SPEED_1000) ? 2 :
++			   (speed == SPEED_100) ? 1 : 0;
++		u32 cfg, pre40;
++
++		if (duplex == DUPLEX_FULL)
++			code |= LUOFU_GMAC_MAC_CFG_FULL_DUPLEX;
++
++		pre40 = readl(g->base + LUOFU_GMAC_PORT_MODE);
++		writel(1, g->base + LUOFU_GMAC_MAC_SOFT_RESET);
++		writel(code, g->base + LUOFU_GMAC_MAC_CFG);
++		writel(0, g->base + LUOFU_GMAC_MAC_SOFT_RESET);
++		writel(LUOFU_GMAC_MAC_CFG2_VAL, g->base + LUOFU_GMAC_MAC_CFG2);
++		cfg = (pre40 & ~LUOFU_GMAC_PORT_MODE_RMW_CLR) |
++		      LUOFU_GMAC_PORT_MODE_RMW_SET;
++		writel(cfg, g->base + LUOFU_GMAC_PORT_MODE);
++	}
+ }
+ 
+ static const struct phylink_mac_ops luofu_gmac_phylink_ops = {
+@@ -238,11 +355,37 @@ static void luofu_gmac_get_stats64(struct net_device *ndev,
+ 	netdev_stats_to_stats64(stats, &ndev->stats);
+ }
+ 
++static int luofu_gmac_change_mtu(struct net_device *ndev, int mtu)
++{
++	int ret;
++
++	if (mtu < 68 || mtu > LUOFU_GMAC_MAX_FRAME_MASK - LUOFU_GMAC_MAX_FRAME_SLACK)
++		return -EINVAL;
++	ndev->mtu = mtu;
++		return 0;
++	ret = luofu_gmac_hw_init(ndev);
++	if (ret)
++		return ret;
++	netdev_update_features(ndev);
++	return 0;
++}
++
+ static const struct net_device_ops luofu_gmac_netdev_ops = {
+ 	.ndo_open		= luofu_gmac_open,
  	.ndo_stop		= luofu_gmac_stop,
  	.ndo_start_xmit		= luofu_gmac_xmit,
  	.ndo_get_stats64	= luofu_gmac_get_stats64,
@@ -89,10 +244,114 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-gmac.c b/drivers/net/ethernet/
 +	 */
 +	.ndo_set_mac_address	= eth_mac_addr,
 +	.ndo_validate_addr	= eth_validate_addr,
++	.ndo_change_mtu		= luofu_gmac_change_mtu,
  };
  
  static void luofu_gmac_get_drvinfo(struct net_device *ndev,
-@@ -285,19 +300,29 @@
+@@ -256,6 +399,102 @@ static const struct ethtool_ops luofu_gmac_ethtool_ops = {
+ 	.get_link		= ethtool_op_get_link,
+ };
+ 
++/*
++ * W16: the static GEMAC configuration words found by the W15 MAC comparison
++ * (patch 051).
++ *
++ * The 2026-11-20 GEMAC window diff (ours vs stock, window 0x14480000,
++ * offsets 0x0..0x23c) differs in six words.  Decode of hi_kmac.ko classifies
++ * them:
++ *
++ *  - 0x1c: static config.  hi_mac_hw_config writes it as 1 (the same word the
++ *    macconf diagnostic sequence writes); stock is 1, ours 0 because the
++ *    macconf gate was off in the dump image.  Replay: 0x1c = 1. [V]
++ *  - 0x100: max-frame + pause word.  hi_mac_hw_mtu sets the low 14 bits to
++ *    (frame-length argument + 4); hi_mac_hw_set_pause preserves everything and
++ *    only rewrites the pause bits in the MSB byte (bits 28-29).  Stock holds
++ *    0x33400600 -> frame limit 0x600 = 1536, i.e. 18 bytes above our MTU+18
++ *    value 0x5ee = 1518 (the vendor's frame-length convention adds 36, not 18;
++ *    formula still [U], value [V measured]).  Replay: keep the upper 18 bits
++ *    and set the low 14 bits to 0x600. [V measured, U formula]
++ *  - 0xa4, 0xac, 0xb0, 0xb8: statistics/counter words.  They are read through
++ *    the read-op in himac_read_stats / himac_get_stats64 (32-bit counter
++ *    pairs); no init write exists in the recovered paths.  Their stock/ours
++ *    differences are runtime counter values and must NOT be replayed.
++ *
++ */
++
++#define LUOFU_GMAC_MAC_CFG2_W16		0x001c
++#define LUOFU_GMAC_MAX_FRAME_STOCK	0x00000600
++#define LUOFU_GMAC_MACREG_COUNT		2
++
++struct luofu_gmac_macreg {
++	u32 offset;
++	u32 value;
++};
++
++static const struct luofu_gmac_macreg luofu_gmac_v250_macregs[] = {
++	{ LUOFU_GMAC_MAC_CFG2_W16, 1 },
++	{ LUOFU_GMAC_MAX_FRAME, LUOFU_GMAC_MAX_FRAME_STOCK },
++};
++
++static void luofu_gmac_macreg_restore(struct luofu_gmac *g)
++{
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(luofu_gmac_v250_macregs); i++)
++		writel(g->macreg_pre[i],
++		       g->base + luofu_gmac_v250_macregs[i].offset);
++}
++
++static int luofu_gmac_macreg_program(struct luofu_gmac *g)
++{
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(luofu_gmac_v250_macregs); i++) {
++		const struct luofu_gmac_macreg *r = &luofu_gmac_v250_macregs[i];
++		u32 a = readl(g->base + r->offset);
++
++		if (readl(g->base + r->offset) != a)
++			return dev_err_probe(g->dev, -EIO,
++					     "W16_MACREG: gmac+%#x is not stable across two reads; refusing to write it\n",
++					     r->offset);
++		g->macreg_pre[i] = a;
++		/* 0x100 keeps the vendor pause bits in the MSB byte and upper 18 bits */
++		if (r->offset == LUOFU_GMAC_MAX_FRAME)
++			g->macreg_want[i] = (a & ~LUOFU_GMAC_MAX_FRAME_MASK) |
++					    LUOFU_GMAC_MAX_FRAME_STOCK;
++		else
++			g->macreg_want[i] = r->value;
++	}
++
++	dev_info(g->dev,
++		 "W16_MACREG: gmac+0x1c pre=%#x -> 1; gmac+0x100 pre=%#x -> %#x (stock-observed max-frame 1536, our W9 formula was 1518); counter words 0xa4/ac/b0/b8 are statistics, not replayed\n",
++		 g->macreg_pre[0], g->macreg_pre[1], g->macreg_want[1]);
++
++	for (i = 0; i < ARRAY_SIZE(luofu_gmac_v250_macregs); i++)
++		writel(g->macreg_want[i],
++		       g->base + luofu_gmac_v250_macregs[i].offset);
++
++	for (i = 0; i < ARRAY_SIZE(luofu_gmac_v250_macregs); i++) {
++		u32 got = readl(g->base + luofu_gmac_v250_macregs[i].offset);
++
++		if (got == g->macreg_want[i])
++			continue;
++		dev_err(g->dev,
++			"W16_MACREG: gmac+%#x readback mismatch: read %#x, expected %#x (snapshot %#x); restoring the snapshot\n",
++			luofu_gmac_v250_macregs[i].offset, got,
++			g->macreg_want[i], g->macreg_pre[i]);
++		luofu_gmac_macreg_restore(g);
++		return -EIO;
++	}
++
++	dev_info(g->dev,
++		 "W16_MACREG: static GEMAC config programmed and verified (0x1c=1, 0x100=%#x)\n",
++		 g->macreg_want[1]);
++	return 0;
++}
++
+ static int luofu_gmac_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -285,19 +524,29 @@ static int luofu_gmac_probe(struct platform_device *pdev)
  		return dev_err_probe(dev, -EOPNOTSUPP,
  				     "LSW egress qid map is not programmed; refusing to register a netdev that cannot egress (the attended boot needs luofu_lsw.arm=1 luofu_lsw.qidmap=1)\n");
  
@@ -129,21 +388,32 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-gmac.c b/drivers/net/ethernet/
  	if (ret) {
  		eth_hw_addr_random(ndev);
  		dev_warn(dev,
-diff --git a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
---- a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
-+++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
-@@ -31,8 +31,12 @@
-   attended bring-up; the MAC nodes are enabled on the board so that boot can
-   reach them and a normal boot logs the refusal.  The only MAC register writes
-   it performs are the measured 1 Gbps link-up/link-down words, and the netdev
--  address comes from the standard MAC-address properties (or a random
--  locally-administered address when the board declares none).
-+  address comes from the standard MAC-address properties or the nvmem cell
-+  named "mac-address".  The board wires that cell to the plaintext factory-MAC
-+  copy at bdinfo+0xde00 through a fixed-layout/mac-base nvmem layout, with the
-+  per-port offset as the cell argument (LAN = base, WAN = base+1, the vendor
-+  userspace rule); when the board declares none, a random locally-administered
-+  address is used and logged.
+@@ -408,6 +657,21 @@ static int luofu_gmac_probe(struct platform_device *pdev)
+ 	ndev->netdev_ops = &luofu_gmac_netdev_ops;
+ 	ndev->ethtool_ops = &luofu_gmac_ethtool_ops;
  
- allOf:
-   - $ref: ethernet-controller.yaml#
++	/*
++	 * Fail closed: the MAC device init (the vendor maximum-frame formula,
++	 * low 14 bits = mtu + 4) is programmed and readback-verified before the
++	 * netdev registers.  Without the maximum-frame register the MAC drops
++	 * every frame as over-max in both directions (the round-4/5 symptom:
++	 * link up, no traffic).
++	 */
++	ret = luofu_gmac_hw_init(ndev);
++	if (ret)
++		goto err_phylink;
++
++	ret = luofu_gmac_macreg_program(g);
++	if (ret)
++		goto err_phylink;
++
+ 	ret = register_netdev(ndev);
+ 	if (ret)
+ 		goto err_phylink;
+@@ -459,5 +723,5 @@ static struct platform_driver luofu_gmac_driver = {
+ };
+ module_platform_driver(luofu_gmac_driver);
+ 
+-MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu GEMAC (draft phylink front end over PIE)");
++MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu GEMAC (draft phylink front end over PIE; MAC max-frame and static-config init)");
+ MODULE_LICENSE("GPL");

@@ -1,0 +1,33 @@
+# PROBES data - the live rxinfo[6] pack (addresses only)
+
+## P-idx-A: the pool-body heads (BAR0 window, identity for >= 0x170000)
+| k | body CA | phys | BAR0 |
+| ---: | --- | --- | --- |
+| 0 | 0x179758 | 0x40831758 | 0x831758 |
+| 1 | 0x17a298 | 0x40832298 | 0x832298 |
+| 2 | 0x17add8 | 0x40832dd8 | 0x832dd8 |
+| 3 | 0x17b918 | 0x40833918 | 0x833918 |
+| 4 | 0x17c458 | 0x40834458 | 0x834458 |
+| 5 | 0x17cf98 | 0x40834f98 | 0x834f98 |
+
+## P-idx-B: the builder's nibble bytes
+u8 @ BAR0 0x83175A + k*0xB40 (k = 0..18);  byte2 of the head word.
+
+## P-idx-C: the table / base (identity window)
+entries: BAR0 0x829458 (19 x u32);  base: BAR0 0x829504 (u16).
+
+## P-idx-D: the per-frame rxinfo[6] live read
+Deterministic (primary): the 0x12 fan-out writes info[6] = the module id,
+so the builder's live idx values = u8[chip+k] (k < u8[chip+0x12]); resolve
+each id through 0xbc524 (u16@0x829504 + u32@0x829458+4*id) to a pool body
+and read u8[body_ca+2]&0xF (body_ca = body + 0x60000, the pool-window fold).
+Opportunistic (racy): node = u32[phys 0x40829c94] (q1 list-head item);
+poolbase = 0x409ea(node) = pool_table(flavor) + stride*(slot_idx - count);
+flavor = ubfx(u8[node+5],1,3), class = u8[node+6]&0xf,
+slot_idx = u8[node+7]<<4 | u8[node+6]>>4,
+stride = {0x44, 0x25c, 0x324, 0x684}[flavor],
+table = {0x1048c48, 0x1042de8, 0x103b048, 0x1042188}[flavor] (slot table 0x10582b8);
+then idx = u8[poolbase + 0x12] (info = poolbase + 0xc).
+
+## P-idx-E: the counter ladder (unchanged)
+band0 +0xcc0/+0xcc1/+0xccc/+0xccd/+0xcc5/+0xcce at BAR0 0x4082d8b0..

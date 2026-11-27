@@ -1,0 +1,51 @@
+--- a/drivers/net/ethernet/hisilicon/Kconfig
++++ b/drivers/net/ethernet/hisilicon/Kconfig
+@@ -26,14 +26,18 @@ config HIX5HD2_GMAC
+ 	  This selects the hix5hd2 mac family network device.
+ 
+ config LUOFU_GMAC
+-	tristate "HiSilicon Luofu GEMAC support (partial, no data path)"
++	tristate "HiSilicon Luofu GEMAC support"
+ 	depends on OF
++	depends on LUOFU_PIE
++	select PHYLINK
+ 	help
+ 	  Platform driver for the HiSilicon Hi5671Y "luofu" GEMAC. This is
+-	  a partial port: it claims the documented binding and validates the
+-	  platform resources, but the TX/RX ring DMA data path is not
+-	  implemented, so probe refuses to register a network device. The
+-	  board devicetree keeps the MAC nodes disabled until the data path
++	  a draft port: the MAC owns the net_device and phylink front end
++	  and forwards its transmit path to the PIE packet engine
++	  (CONFIG_LUOFU_PIE), which owns the DMA rings. The driver refuses
++	  to register a network device unless the PIE backend has armed its
++	  data path, and the board devicetree keeps the MAC nodes disabled.
++	  Frames cannot reach a wire until the internal switch egress map
+ 	  exists. Say N unless you are working on that port.
+ 
+ config HISI_FEMAC
+@@ -154,16 +158,18 @@ config HNS3_ENET
+ endif #HNS3
+ 
+ config LUOFU_PIE
+-	tristate "HiSilicon Luofu PIE packet engine (draft, data path disabled)"
++	tristate "HiSilicon Luofu PIE packet engine (draft ring engine)"
+ 	depends on OF
+ 	help
+ 	  Platform driver for the Hi5671Y "luofu" PIE packet engine, the
+ 	  DMA/ring half of the wired Ethernet data path.  This is a draft
+-	  port: it validates the described resources and builds the ring
+-	  bookkeeping, then refuses to arm the engine until the register and
+-	  channel model has been verified against the running hardware.  The
+-	  board devicetree keeps the node disabled.  Say N unless you are
+-	  working on that port.
++	  port: it implements the recovered coherent descriptor rings,
++	  channel initialization, interrupt/NAPI receive path and a TX
++	  producer, but the RX completion decode is still unknown and the
++	  internal switch egress map does not exist.  The engine therefore
++	  starts only when "luofu_pie.arm=1" is given on the kernel command
++	  line (attended bench bring-up) and the board devicetree keeps the
++	  node disabled.  Say N unless you are working on that port.
+ 
+ endif # ARM || ARM64 || COMPILE_TEST
+ 

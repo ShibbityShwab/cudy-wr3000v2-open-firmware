@@ -1,0 +1,480 @@
+Lane wifi-beacon-fix-0065, patch 2 of 2: the wifi-0127-interval-store fix -
+G18 (the bounded D2H wait-for-ack observation of the ap_cfg's chained
+response id 0x0152), G19 (the vendor's key-0x0006 beacon-interval re-stage
+posted after ap_cfg and before the 0x0065, with a fail-closed band+0xDB8 /
+VAP+0x10 post-read) and the G15 self-heal (first-poll miss -> ONE bounded
+0x0006 re-stage -> re-poll -> refuse -EIO).  Exactly one 0x0006 per boot.
+No new module parameter (68 stays); no byte of an existing wire frame
+changes.  The 0x0006 frame is 32 B pad-inclusive (the family convention:
+ap_cfg 184 B / 0x0065 40 B; the intervalstore FIRE-RECIPE's "28 B" counts
+the 24-byte overhead + 4-byte body without the inherited 4-byte 0xFF pad).
+Five files: hi5622_scan.c (the gates + the bcn_interval plan step call),
+hi5622_scan_logic.c/.h (the plan step + name), hi5622_vap_start_g0.c/.h
+(the pure 32-byte key-0x0006 builder, the G18 response-id predicate, the G19
+post-read check and the G15 repair decision - host-testable).  The wire facts
+come from ../wifi-0127-interval-store/ TABLES T1/T8 (55/55 selftest lane);
+this patch contains no vendor byte and no secret.
+--- a/hi5622_scan.c	2026-11-26 19:31:06.245956467 +0700
++++ b/hi5622_scan.c	2026-11-26 20:50:06.815356970 +0700
+@@ -1785,19 +1785,149 @@
+ 			bandobj + HI5622_VAP_START_G0_BANDOBJ_EC8_OFF);
+ }
+ 
+-/* lane wifi-beacon-state-0065: G15 - the interval-survival gate.  After the
+- * ap_cfg (0x0127) post, poll u32[VAP+0x10] (VAP = u32[mctx+0x190]) until it
+- * equals the staged beacon interval, bounded by HI5622_VAP_START_G0_WAIT_MS.
+- * The 0x0127 conditional store at CA 0x84F4A is the ONLY VAP+0x10 writer in
+- * the chain: a mismatch means the staging did not survive the VAP object's
+- * finalization and the 0x0065's 0x5F450 tail + the 0x0242 pre-start 0x4C3FC
+- * would consume garbage.  Fail-closed: -EIO, no 0x0065, no 0x0242. */
++/* lane wifi-0127-interval-store: the G18/G19/G15-self-heal fix.  G18
++ * observes the ap_cfg's chained D2H response (id 0x0152, the table-A
++ * "next" column [I]) through the driver's existing direct D2H reader,
++ * bounded by HI5622_VAP_START_G0_WAIT_MS - the mailbox state is printed
++ * either way and a timeout is evidence-only (G15 is the fail-closed gate).
++ * G19 posts the vendor's key-0x0006 beacon-interval message (the same
++ * g0-id1 carrier as the ap_cfg frame; the worker 0x8558D re-stages
++ * VAP+0x10 on every AP ctx plus band+0xDB8) with a fail-closed post-read.
++ * G15 becomes a bounded self-healing verifier: first poll miss -> ONE
++ * 0x0006 re-stage -> re-poll -> refuse -EIO if the store still does not
++ * match.  Exactly one 0x0006 per boot in either path. */
++
++/* Cumulative seen-count of one D2H id in the direct reader's catalogue. */
++static u32 hi5622_scan_d2h_id_count(struct hi5622_d2h_direct *rd, u16 id)
++{
++	u32 i, n = 0u;
++
++	if (!rd)
++		return 0u;
++	for (i = 0; i < rd->seen_count; i++)
++		if (rd->seen[i].id == id)
++			n += rd->seen[i].count;
++	return n;
++}
++
++/* G18 - the bounded wait-for-ack observation after the ap_cfg post: poll the
++ * existing direct D2H reader for the 0x0127's response id and read the H2D
++ * pending mailbox word for the bench capture.  Read-only, evidence-only. */
++static void hi5622_scan_g18_gate(struct hi5622_pci *ctx, struct device *dev)
++{
++	struct hi5622_d2h_direct *rd;
++	u32 waited = 0u, base, now = 0u, out0 = 0u;
++
++	if (!ctx || !ctx->windows_programmed || !dev || !ctx->hcc)
++		return;
++	rd = &ctx->hcc->rd;
++	if (!rd->init)
++		return;
++	base = hi5622_scan_d2h_id_count(rd,
++			HI5622_VAP_START_G0_D2H_RESP_ID_0127);
++	for (;;) {
++		(void)hi5622_d2h_poll(ctx, rd, false);
++		now = hi5622_scan_d2h_id_count(rd,
++				HI5622_VAP_START_G0_D2H_RESP_ID_0127);
++		if (now > base)
++			break;
++		if (waited >= HI5622_VAP_START_G0_WAIT_MS)
++			break;
++		msleep(HI5622_VAP_START_G0_G15_POLL_MS);
++		waited += HI5622_VAP_START_G0_G15_POLL_MS;
++	}
++	out0 = readl(ctx->bar0 + hi5622_io_bar0(HI5622_CA_H2D_PENDING));
++	if (now > base)
++		dev_info(dev,
++			 "cfg80211: start_ap beacon_static: ap_cfg staged - G18 wait: D2H resp id=0x%04x seen after %u ms (out0=0x%08x) - the 0x0127 chain settled; G15 poll next\n",
++			 (unsigned int)HI5622_VAP_START_G0_D2H_RESP_ID_0127,
++			 waited, out0);
++	else
++		dev_info(dev,
++			 "cfg80211: start_ap beacon_static: ap_cfg staged - G18 timeout after %u ms (out0=0x%08x); G15 poll next\n",
++			 waited, out0);
++}
++
++/* G19 - the vendor's key-0x0006 beacon-interval re-stage: build the 32-byte
++ * g0-id1 frame (pad-inclusive, the family convention), post it through the
++ * only wire path, then read back the worker's two stores (band+0xDB8 /
++ * VAP+0x10).  Fail-closed: a post failure or a post-read miss refuses
++ * before the 0x0065.  The frame is posted at most once per boot (the G15
++ * repair and the regular step share it). */
++static int hi5622_scan_post_bcn_interval(struct hi5622_pci *ctx,
++					 struct device *dev, u8 *wire,
++					 const struct hi5622_ap_start_params *p)
++{
++	u32 slot0, base, mctx, bandobj, db8 = 0u, vap, p10 = 0u;
++	size_t len = 0;
++	int rc, g19;
++
++	rc = hi5622_vap_start_g0_bcn_interval_build(wire,
++			HI5622_FRAME_MAX_TOTAL, &len, p->module,
++			p->beacon_interval);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: bcn_interval builder refused (%d) - sequence aborted, no frame sent\n",
++			 rc);
++		return rc;
++	}
++	rc = hi5622_frame_post(ctx, wire, len, "bcn_interval", NULL);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: bcn_interval frame (g0 id1 key 0x0006) not posted (%d) - sequence aborted\n",
++			 rc);
++		return rc;
++	}
++	dev_info(dev,
++		 "cfg80211: start_ap beacon_static frame 'bcn_interval' posted (%zu B, g0 id1 key 0x0006, body {%u}) - the vendor's interval message re-stages VAP+0x10 on every AP ctx (worker 0x8558D)\n",
++		 len, (unsigned int)p->beacon_interval);
++	/* the post-read (TABLES T8): band+0xDB8 and VAP+0x10, read-only */
++	slot0 = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot0, base);
++	bandobj = mctx ? hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_BAND_OBJ_OFF) : 0u;
++	if (bandobj)
++		db8 = hi5622_fw_ram_read(ctx,
++				bandobj + HI5622_VAP_START_G0_BANDOBJ_DB8_OFF);
++	vap = mctx ? hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_VAP_OFF) : 0u;
++	if (vap)
++		p10 = hi5622_fw_ram_read(ctx,
++				vap + HI5622_VAP_START_G0_MCTX_VAP_P10_OFF);
++	g19 = hi5622_vap_start_g0_g19_check(db8, p10, p->beacon_interval);
++	dev_info(dev,
++		 "cfg80211: bcn_interval post: band+0xdb8=0x%08x VAP+0x10=0x%08x (expect %u/%u)\n",
++		 db8, p10, (unsigned int)p->beacon_interval,
++		 (unsigned int)p->beacon_interval);
++	if (g19) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED (%d): G19 post-read - band+0xdb8=0x%08x VAP+0x10=0x%08x != beacon_interval %u (the 0x0006 re-stage did not land on the live record); no 0x0065, no 0x0242 sent\n",
++			 g19, db8, p10, (unsigned int)p->beacon_interval);
++		return -EIO;
++	}
++	return 0;
++}
++
++/* lane wifi-beacon-state-0065 + wifi-0127-interval-store: G15 - the
++ * interval-survival gate, now self-healing.  After the ap_cfg (0x0127)
++ * post, poll u32[VAP+0x10] (VAP = u32[mctx+0x190]) until it equals the
++ * staged beacon interval, bounded by HI5622_VAP_START_G0_WAIT_MS.  A first
++ * miss posts ONE vendor key-0x0006 re-stage (the G19 frame) and re-polls;
++ * a second mismatch refuses -EIO before the 0x0065 (no frame).  The
++ * 0x0127 conditional store at CA 0x84F4A and the 0x0006 worker at CA
++ * 0x8558D are the only VAP+0x10 writers in the chain. */
+ static int hi5622_scan_g15_gate(struct hi5622_pci *ctx, struct device *dev,
+-				u16 beacon_interval)
++				u8 *wire,
++				const struct hi5622_ap_start_params *p,
++				bool *restaged)
+ {
+ 	u32 waited = 0u, slot0, base, mctx, vap, p10 = 0u;
++	int rc;
+ 
+-	if (!ctx || !ctx->windows_programmed || !dev)
++	if (restaged)
++		*restaged = false;
++	if (!ctx || !ctx->windows_programmed || !dev || !p)
+ 		return -EIO;
+ 	slot0 = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
+ 	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
+@@ -1814,22 +1944,52 @@
+ 		if (vap)
+ 			p10 = hi5622_fw_ram_read(ctx,
+ 				vap + HI5622_VAP_START_G0_MCTX_VAP_P10_OFF);
+-		if (vap && p10 == (u32)beacon_interval)
++		if (vap && p10 == (u32)p->beacon_interval)
++			break;
++		if (waited >= HI5622_VAP_START_G0_WAIT_MS)
++			break;
++		msleep(HI5622_VAP_START_G0_G15_POLL_MS);
++		waited += HI5622_VAP_START_G0_G15_POLL_MS;
++	}
++	if (!hi5622_vap_start_g0_g15_check(p10, p->beacon_interval)) {
++		dev_info(dev,
++			 "cfg80211: start_ap beacon_static: ap_cfg staged - G15 poll: VAP+0x10 = 0x%08x == beacon_interval %u after %u ms (G15 pass - the 0x0127 interval store survived; the 0x0065 may be posted)\n",
++			 p10, (unsigned int)p->beacon_interval, waited);
++		return 0;
++	}
++	/* the bounded self-heal: ONE vendor 0x0006 re-stage + a re-poll */
++	dev_info(dev,
++		 "cfg80211: start_ap beacon_static: G15 poll miss (VAP+0x10=0x%08x) - posting the vendor 0x0006 interval re-stage (body=%u) once; G15 re-poll next\n",
++		 p10, (unsigned int)p->beacon_interval);
++	rc = hi5622_scan_post_bcn_interval(ctx, dev, wire, p);
++	if (rc)
++		return rc;
++	waited = 0u;
++	p10 = 0u;
++	for (;;) {
++		vap = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_START_G0_MCTX_VAP_OFF);
++		if (vap)
++			p10 = hi5622_fw_ram_read(ctx,
++				vap + HI5622_VAP_START_G0_MCTX_VAP_P10_OFF);
++		if (vap && p10 == (u32)p->beacon_interval)
+ 			break;
+ 		if (waited >= HI5622_VAP_START_G0_WAIT_MS)
+ 			break;
+ 		msleep(HI5622_VAP_START_G0_G15_POLL_MS);
+ 		waited += HI5622_VAP_START_G0_G15_POLL_MS;
+ 	}
+-	if (hi5622_vap_start_g0_g15_check(p10, beacon_interval)) {
++	if (hi5622_vap_start_g0_g15_check(p10, p->beacon_interval)) {
+ 		dev_warn(dev,
+ 			 "cfg80211: start_ap beacon_static REFUSED (-EIO): G15 poll - VAP+0x10 = 0x%08x != beacon_interval %u after %u ms (the 0x0127 interval store did not survive; the 0x0065 would feed the 0x5F450/0x0242 chains garbage); no 0x0065, no 0x0242 sent\n",
+-			 p10, (unsigned int)beacon_interval, waited);
++			 p10, (unsigned int)p->beacon_interval, waited);
+ 		return -EIO;
+ 	}
+ 	dev_info(dev,
+ 		 "cfg80211: start_ap beacon_static: ap_cfg staged - G15 poll: VAP+0x10 = 0x%08x == beacon_interval %u after %u ms (G15 pass - the 0x0127 interval store survived; the 0x0065 may be posted)\n",
+-		 p10, (unsigned int)beacon_interval, waited);
++		 p10, (unsigned int)p->beacon_interval, waited);
++	if (restaged)
++		*restaged = true;
+ 	return 0;
+ }
+ 
+@@ -2720,19 +2880,32 @@
+ 			 "cfg80211: start_ap beacon_static: AP config posted BEFORE the 0x0065 VAP start / 0x0242 band start (R5): beacon_interval=%u dtim=%u head=%u tail=%u - the firmware beacon template is in place for the TBTT\n",
+ 			 p->beacon_interval, p->dtim_period, p->head_len,
+ 			 p->tail_len);
+-		/* lane wifi-beacon-state-0065: G15 - the interval-survival gate.
+-		 * After the ap_cfg (0x0127) post, poll u32[VAP+0x10] until it
+-		 * equals the staged beacon interval (bounded 300 ms) before the
+-		 * 0x0065 may be posted.  Fail-closed: -EIO, no 0x0065, no
+-		 * 0x0242 - the 0x0127 conditional store (CA 0x84F4A) is the
+-		 * only VAP+0x10 writer in the chain. */
++		/* lane wifi-beacon-state-0065 + wifi-0127-interval-store: G18
++		 * (the bounded D2H 0x0152 wait-for-ack observation, evidence-only)
++		 * + G15 (the self-healing interval-survival gate: first-poll miss
++		 * -> ONE vendor key-0x0006 re-stage -> re-poll -> refuse) + G19
++		 * (the vendor's 0x0006 interval message at the vendor's position,
++		 * after ap_cfg and before the 0x0065 - posted once per boot:
++		 * when G15 passed directly the regular step posts it, when the
++		 * repair consumed it the step is already done). */
+ 		if (vgp.post) {
+-			rc = hi5622_scan_g15_gate(c->ctx, wdev_dev,
+-						  p->beacon_interval);
++			bool bcn_restaged = false;
++
++			hi5622_scan_g18_gate(c->ctx, wdev_dev);
++			rc = hi5622_scan_g15_gate(c->ctx, wdev_dev, wire, p,
++						  &bcn_restaged);
+ 			if (rc) {
+ 				hi5622_vap_start_g0_refusals++;
+ 				goto out;
+ 			}
++			if (!bcn_restaged) {
++				rc = hi5622_scan_post_bcn_interval(c->ctx,
++						wdev_dev, wire, p);
++				if (rc) {
++					hi5622_vap_start_g0_refusals++;
++					goto out;
++				}
++			}
+ 		}
+ 		/* lane wifi-band1-start-send-3 (task-209, R4) + send-4 (task-211,
+ 		 * the R4b reorder): the H2D g0-id1 key-0x0065 VAP-start event.
+--- a/hi5622_scan_logic.c	2026-11-26 17:18:26.735131885 +0700
++++ b/hi5622_scan_logic.c	2026-11-26 20:40:08.041938293 +0700
+@@ -771,6 +771,16 @@
+ 		out[n++] = HI5622_BEACON_STEP_SSID;
+ 	if (n < max)
+ 		out[n++] = HI5622_BEACON_STEP_AP_CFG;
++	/* wifi-0127-interval-store (G19): the vendor's key-0x0006
++	 * beacon-interval message sits after the ap_cfg (and the G18 D2H
++	 * observation + the G15 interval-survival gate that run between them
++	 * in the kernel layer) and before the 0x0065 - the vendor's interval
++	 * staging at the vendor's position in the VAP object lifecycle (the
++	 * worker writes VAP+0x10 = body[0] on every AP ctx, TABLES T8).  Only
++	 * the 0x0065 ladder's G15 self-heal consumes it, so it follows the
++	 * same vap_start_g0 condition. */
++	if (vap_start_g0 == 1u && n < max)
++		out[n++] = HI5622_BEACON_STEP_BCN_INTERVAL;
+ 	/* The H2D 0x0065 VAP-start event must follow the 0x0124 channel post
+ 	 * (G8 reads mctx[0x11] = 1 only after it), the key-0x0064 VAP add
+ 	 * (the worker's AP branch sets mctx[0x0E] = 1 on the module context
+@@ -805,6 +815,7 @@
+ 	case HI5622_BEACON_STEP_CHAN:		return "ap_chan";
+ 	case HI5622_BEACON_STEP_SSID:		return "ap_ssid";
+ 	case HI5622_BEACON_STEP_AP_CFG:		return "ap_cfg";
++	case HI5622_BEACON_STEP_BCN_INTERVAL:	return "bcn_interval";
+ 	case HI5622_BEACON_STEP_VAP_START:	return "ap_vap_start";
+ 	default:				return "none";
+ 	}
+--- a/hi5622_scan_logic.h	2026-11-26 17:18:26.734340503 +0700
++++ b/hi5622_scan_logic.h	2026-11-26 20:39:50.358014530 +0700
+@@ -345,7 +345,13 @@
+ 	HI5622_BEACON_STEP_VAP_START_G0 = 7,	/* H2D 0x0065 VAP start (R4) */
+ 	HI5622_BEACON_STEP_BAND_START = 8,	/* H2D 0x0242 band-1 start (R3b) */
+ 	HI5622_BEACON_STEP_VAP_START = 9,	/* AFTER the band start */
+-	HI5622_BEACON_STEP_MAX = 10,
++	/* wifi-0127-interval-store (G19): the vendor's key-0x0006
++	 * beacon-interval message - after ap_cfg (and the G18/G15 gates),
++	 * before the 0x0065.  The worker CA 0x8558D writes VAP+0x10 = body[0]
++	 * on every AP ctx plus band+0xDB8; the 0x0065 ladder's G15 consumes
++	 * it, so it follows the vap_start_g0 step condition. */
++	HI5622_BEACON_STEP_BCN_INTERVAL = 10,	/* H2D 0x0006 interval re-stage */
++	HI5622_BEACON_STEP_MAX = 11,
+ };
+ 
+ /* Fill out[] with the ordered plan; returns the number of steps.  enabled=0
+--- a/hi5622_vap_start_g0.c	2026-11-26 19:23:38.813113393 +0700
++++ b/hi5622_vap_start_g0.c	2026-11-26 20:40:46.704771616 +0700
+@@ -221,6 +221,93 @@
+ 	return -EIO;
+ }
+ 
++/* =====================================================================
++ * lane wifi-0127-interval-store: G18 / G19 / the G15 self-heal
++ * ===================================================================*/
++
++bool hi5622_vap_start_g0_g18_resp_id(u16 id)
++{
++	/* G18: the 0x0127 ap_cfg's chained D2H response - the firmware
++	 * dispatch table A "next" column: 0x0124->0x01CF->0x0127->0x0152->
++	 * 0x0129 (TABLES T1 [I]).  The kernel layer polls the existing
++	 * direct D2H reader for this id, bounded by
++	 * HI5622_VAP_START_G0_WAIT_MS; a timeout is evidence-only (G15 is
++	 * the fail-closed gate). */
++	return id == HI5622_VAP_START_G0_D2H_RESP_ID_0127;
++}
++
++int hi5622_vap_start_g0_bcn_interval_build(u8 *wire, size_t cap,
++					   size_t *out_len, u8 module,
++					   u16 beacon_interval)
++{
++	u8 *b;
++
++	if (!wire || !out_len)
++		return -EINVAL;
++	if (module > HI5622_VAP_START_G0_MODULE_MAX)
++		return -EINVAL;
++	/* The worker's store gate is body[0..3] != 0 (TABLES T8): a zero
++	 * interval would be a silent no-store - refuse instead. */
++	if (beacon_interval == 0u)
++		return -EINVAL;
++	if (cap < HI5622_VAP_START_G0_BCN_INTERVAL_WIRE_LEN)
++		return -ENOSPC;
++
++	/* The vendor's key-0x0006 beacon-interval message rides the SAME
++	 * g0-id1 config-event carrier as the ap_cfg frame (REPORT Q4): the
++	 * worker CA 0x8558D writes band+0xDB8, the 0xF5A18 device word and
++	 * VAP+0x10 = body[0] on every AP ctx of the band. */
++	b = wire;
++	memset(b, 0, HI5622_VAP_START_G0_BCN_INTERVAL_WIRE_LEN);
++	vg_header(b, (u16)HI5622_VAP_START_G0_BCN_INTERVAL_TOTAL_FIELD,
++		  module);
++	vg_put16(b + HI5622_VAP_START_G0_KEY_OFF,
++		 (u16)HI5622_VAP_START_G0_KEY_BCN_INTERVAL);
++	vg_put16(b + HI5622_VAP_START_G0_LEN_OFF,
++		 (u16)HI5622_VAP_START_G0_BCN_INTERVAL_BODY_LEN);
++	/* body {interval LE}: u32(body[0]) is the worker's staged value. */
++	vg_put16(b + HI5622_VAP_START_G0_BODY_OFF, beacon_interval);
++	b[HI5622_VAP_START_G0_BODY_OFF + 2u] = 0u;
++	b[HI5622_VAP_START_G0_BODY_OFF + 3u] = 0u;
++	/* The inherited 4-byte 0xFF tail every working g0-id1 frame carries. */
++	memset(b + HI5622_VAP_START_G0_BODY_OFF +
++	       HI5622_VAP_START_G0_BCN_INTERVAL_BODY_LEN, 0xff, 4);
++	*out_len = HI5622_VAP_START_G0_BCN_INTERVAL_WIRE_LEN;
++	return 0;
++}
++
++int hi5622_vap_start_g0_g19_check(u32 band_db8, u32 vap_p10,
++				  u16 beacon_interval)
++{
++	/* G19 post-read: the worker's two interval stores (TABLES T8) must
++	 * both equal the staged interval - the band mirror band+0xDB8 and
++	 * the per-AP-ctx store VAP+0x10.  A miss on either means the
++	 * re-stage did not land on the live record; fail closed. */
++	if (beacon_interval == 0u)
++		return -EINVAL;
++	if (band_db8 == (u32)beacon_interval &&
++	    vap_p10 == (u32)beacon_interval)
++		return 0;
++	return -EIO;
++}
++
++int hi5622_vap_start_g0_g15_repair_check(u32 first_p10, u32 repoll_p10,
++					 u16 beacon_interval)
++{
++	/* G15 self-heal: the fail-closed verifier plus ONE bounded repair.
++	 * A direct first-poll match passes without a re-stage; a first miss
++	 * passes only when the single key-0x0006 re-stage landed (the
++	 * re-poll matches); a miss on both polls refuses -EIO before the
++	 * 0x0065.  Never a loop - the 0x0006 is posted at most once. */
++	if (beacon_interval == 0u)
++		return -EINVAL;
++	if (first_p10 == (u32)beacon_interval)
++		return 0;
++	if (repoll_p10 == (u32)beacon_interval)
++		return 0;
++	return -EIO;
++}
++
+ int hi5622_vap_start_g0_g16_precheck(u32 b4b0, u32 pub1, u8 plink6c6)
+ {
+ 	/* G16 pre: the 0x0065 worker's ONLY build preconditions are
+--- a/hi5622_vap_start_g0.h	2026-11-26 19:23:21.335202336 +0700
++++ b/hi5622_vap_start_g0.h	2026-11-26 20:49:57.864395557 +0700
+@@ -181,6 +181,27 @@
+ #define HI5622_VAP_START_G0_PLINK_6C4_EXPECT	16u	/* CA 0x46588 */
+ #define HI5622_VAP_START_G0_PLINK_6C6_EXPECT	1u	/* CA 0x4659A */
+ #define HI5622_VAP_START_G0_G15_POLL_MS		5u	/* G15 poll stride */
++/* lane wifi-0127-interval-store: the G18/G19/G15-self-heal fix.
++ * G18 - the 0x0127's chained D2H response id: the firmware dispatch table
++ * A "next" column chain 0x0124->0x01CF->0x0127->0x0152->0x0129 (TABLES T1
++ * [I]); observed through the driver's existing direct D2H reader, bounded
++ * by HI5622_VAP_START_G0_WAIT_MS, evidence-only (G15 decides).
++ * G19 - the vendor's key-0x0006 beacon-interval message (worker CA 0x8558D:
++ * writes band+0xDB8, the 0xF5A18 device word and VAP+0x10 = body[0] on every
++ * AP ctx).  Same g0-id1 carrier as the ap_cfg frame; 4-byte body {interval
++ * LE} + the inherited 4-byte 0xFF pad - 32 bytes on the wire (pad-inclusive,
++ * the family convention: ap_cfg 184 B, 0x0065 40 B; the intervalstore
++ * FIRE-RECIPE's "28 B" counts the 24-byte overhead + 4-byte body without
++ * the pad). */
++#define HI5622_VAP_START_G0_D2H_RESP_ID_0127	0x0152u	/* G18 response id [I] */
++#define HI5622_VAP_START_G0_KEY_BCN_INTERVAL	0x0006u	/* G19 key (TABLES T1) */
++#define HI5622_VAP_START_G0_BCN_INTERVAL_BODY_LEN 4u	/* {interval LE} */
++#define HI5622_VAP_START_G0_BCN_INTERVAL_WIRE_LEN 32u	/* 12+8+2+2+4+4 */
++#define HI5622_VAP_START_G0_BCN_INTERVAL_TOTAL_FIELD 0x0020u
++#define HI5622_VAP_START_G0_BANDOBJ_DB8_OFF	0x0db8u	/* band+0xDB8 (TABLES T8) */
++/* G15 self-heal: on a first-poll miss the gate posts ONE bounded key-0x0006
++ * re-stage and re-polls; a second mismatch still refuses -EIO before the
++ * 0x0065.  Never a loop - exactly one 0x0006 per boot. */
+ /* G16a: u32(mctx+0x4B0) must equal the band-1 link/bank publish word
+  * u32(0x15FF70) = HI5622_BEACON5G_BAND1_PUBLISH_CPU (hi5622_beacon5g.h);
+  * a mismatch means the per-link was never bound or was repointed. */
+@@ -328,6 +349,34 @@
+  * 0x5F450 tail and the 0x0242 pre-start 0x4C3FC would consume garbage). */
+ int hi5622_vap_start_g0_g15_check(u32 vap_p10, u16 beacon_interval);
+ 
++/* G18 (lane wifi-0127-interval-store): is this D2H frame id the 0x0127's
++ * chained response (the table-A "next" id)?  Pure - the kernel layer polls
++ * the existing direct D2H reader for it. */
++bool hi5622_vap_start_g0_g18_resp_id(u16 id);
++
++/* G19: build the complete 32-byte g0-id1 key-0x0006 bcn_interval wire frame
++ * (12-B hdr | 8-B token | key 0x0006 | len 4 | body {interval LE} | 4 x FF
++ * pad, pad-inclusive like every family frame).  Refuses NULL/bad args,
++ * module > 0x12 and interval 0; -ENOSPC on a short buffer.  The caller posts
++ * through hi5622_frame_post() (the only wire path); this module never
++ * touches the device. */
++int hi5622_vap_start_g0_bcn_interval_build(u8 *wire, size_t cap,
++					   size_t *out_len, u8 module,
++					   u16 beacon_interval);
++
++/* G19 post-read: band+0xDB8 and VAP+0x10 must BOTH equal the staged
++ * interval (the worker's two stores, TABLES T8).  0 = the re-stage landed,
++ * -EIO = a store missed (fail-closed before the 0x0065). */
++int hi5622_vap_start_g0_g19_check(u32 band_db8, u32 vap_p10,
++				  u16 beacon_interval);
++
++/* G15 self-heal decision (pure): 0 when the first poll already matched (no
++ * repair needed) or when the one bounded 0x0006 re-stage repaired it
++ * (re-poll matches); -EIO when the first poll missed AND the re-poll still
++ * mismatches (the gate refuses before the 0x0065); -EINVAL for interval 0. */
++int hi5622_vap_start_g0_g15_repair_check(u32 first_p10, u32 repoll_p10,
++					 u16 beacon_interval);
++
+ /* G16 pre: the 0x0065 worker's ONLY build preconditions (CA 0x46450/
+  * 0x464F2) plus the bind identity.  -EIO when u32(mctx+0x4B0)==0,
+  * u32(0x15FF70)==0, the two differ (the per-link was never bound or was

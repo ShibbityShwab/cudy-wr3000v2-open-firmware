@@ -8,6 +8,294 @@
       "hunks": "all"
     }
   ],
-  "drop": [],
-  "expected_sha256": "719c824c1f173b8c98b1c48181cf8177a9f1aad70c71ca2a216b1f35e7d50ffd"
+  "drop": [
+    {
+      "pattern": "luofu_switch_qminit_gate",
+      "piece": "032-net-lsw-eqm-qminit.patch",
+      "hunk": 5,
+      "reason": "lab gate drop: the W7 EQM queue-manager init runs unconditionally in the composed form (module_param qminit and its flag are bench tooling)"
+    },
+    {
+      "pattern": "MODULE_PARM_DESC(qminit,",
+      "piece": "032-net-lsw-eqm-qminit.patch",
+      "hunk": 5,
+      "reason": "lab gate drop: the qminit module-parameter description line"
+    },
+    {
+      "piece": "032-net-lsw-eqm-qminit.patch",
+      "hunk": 15,
+      "entire": true,
+      "reason": "lab gate drop: the arm-gate conformance check extension (adding qminit_gate to the arm requirement) is meaningless once the qminit gate is gone"
+    }
+  ],
+  "recontext": [],
+  "fragments": [
+    {
+      "piece": "032-net-lsw-eqm-qminit.patch",
+      "hunk": 16,
+      "file": "0027-net-lsw-eqm-qminit/032-h16-probe-hook.diff",
+      "reason": "de-gated probe hook: the L0 hunk gated the EQM init behind a refusal (bench gate); the composed form calls luofu_switch_qm_program() unconditionally after the EPS channel map verifies"
+    },
+    {
+      "piece": "032-net-lsw-eqm-qminit.patch",
+      "hunk": 19,
+      "file": "0027-net-lsw-eqm-qminit/032-h19-description.diff",
+      "reason": "de-gated MODULE_DESCRIPTION: the L0 text advertised the gated write path; the composed text names the stages without the gate claim"
+    },
+    {
+      "piece": "032-net-lsw-eqm-qminit.patch",
+      "hunk": 24,
+      "file": "0027-net-lsw-eqm-qminit/032-h24-gmac-message.diff",
+      "reason": "de-gated GEMAC readiness message: the L0 text listed the attended gate tokens; the composed text describes the fail-closed readiness check without gate invocation"
+    }
+  ],
+  "dropped_in_fragments": [
+    {
+      "pattern": "if (!luofu_switch_qminit_gate) {",
+      "reason": "lab gate drop (applied in fragment 032-h16): the EQM refusal gate block"
+    },
+    {
+      "pattern": "the EQM queue-manager init tables are not programmed",
+      "reason": "lab gate drop (applied in fragment 032-h16): the EQM refusal dev_warn"
+    },
+    {
+      "pattern": "luofu_lsw.qminit=1: programming",
+      "reason": "lab gate drop (applied in fragment 032-h16): the gate-invocation dev_warn"
+    },
+    {
+      "pattern": "gated R1/R3/R5 and qid-map write path",
+      "reason": "lab gate drop (applied in fragment 032-h19): the gated-path MODULE_DESCRIPTION text"
+    },
+    {
+      "pattern": "the attended boot needs luofu_lsw.arm=1",
+      "reason": "lab gate drop (applied in fragment 032-h24): the gate-token list in the GEMAC readiness message"
+    }
+  ],
+  "expected_sha256": "73ac1f7417290ce6f508e85d9dd503b300bc825957406ac338a9cc66b9a6515c",
+  "renumber": [
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 1,
+      "start": 39,
+      "trailing": [
+        " * The switch has no source and no datasheet.  Its register map, port/queue",
+        " * model and table formats were recovered offline from the vendor modules, and",
+        " * the first attended read-only inventory (2026-11-18) measured the vendor"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 2,
+      "start": 143,
+      "trailing": [
+        "#include <linux/clk.h>",
+        "#include <linux/device.h>",
+        "#include <linux/err.h>"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 3,
+      "start": 171,
+      "trailing": [
+        "",
+        "#define LUOFU_SWITCH_NUM_CLOCKS\t\t2",
+        "#define LUOFU_SWITCH_NUM_RESETS\t\t4"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 4,
+      "start": 200,
+      "trailing": [
+        "",
+        "/*",
+        " * The three attended write gates.  All default to off, so a normal boot keeps"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 5,
+      "start": 280,
+      "trailing": [
+        "\tu32 hwver;",
+        "\tu32 cell_selector;",
+        "\tu32 cell_size;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 6,
+      "start": 299,
+      "trailing": [
+        " * struct luofu_switch_port - one switch port from the devicetree port model",
+        " * @index: devicetree port index (reg), ordering only",
+        " * @hw_port: measured hardware port number declared by \"hisilicon,port\""
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 7,
+      "start": 403,
+      "trailing": [
+        "\tconst struct luofu_switch_variant *variant;",
+        "\tvoid __iomem *window[LUOFU_SWITCH_WIN_NUM];",
+        "\tstruct clk *clk[LUOFU_SWITCH_NUM_CLOCKS];"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 8,
+      "start": 424,
+      "trailing": [
+        " * The window names in devicetree order.  The driver looks every window up by",
+        " * name, so the binding order is documentation and not an ABI.",
+        " */"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 9,
+      "start": 557,
+      "trailing": [
+        "\t.queue_base = LUOFU_SWITCH_QUEUE_BASE,",
+        "\t.queue_size = LUOFU_SWITCH_QUEUE_SIZE,",
+        "\t.flow_base = LUOFU_SWITCH_FLOW_BASE,"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 10,
+      "start": 593,
+      "trailing": [
+        " * Resource validation.  Everything here is a device-model lookup, a resource",
+        " * claim or an ioremap(): no register is read or written, no clock is enabled",
+        " * and no reset line is driven."
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 11,
+      "start": 1719,
+      "trailing": [
+        "\tbase = lsw->window[LUOFU_SWITCH_WIN_EPS];",
+        "\tif (!base)",
+        "\t\treturn -EINVAL;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 12,
+      "start": 1744,
+      "trailing": [
+        "\t\t \"W6: %u EPS channel-map/companion words programmed and verified (stock baselines)\\n\",",
+        "\t\t n);",
+        "\treturn 0;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 13,
+      "start": 1778,
+      "trailing": [
+        "\tstruct luofu_switch *lsw;",
+        "\tunsigned int i;",
+        "\tint ret;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 14,
+      "start": 2670,
+      "trailing": [
+        "\t\tret = -EOPNOTSUPP;",
+        "\t\tgoto out;",
+        "\t}"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 15,
+      "start": 2683,
+      "trailing": [
+        "\t\tluofu_switch_state = LUOFU_SWITCH_ABSENT;",
+        "\telse",
+        "\t\tluofu_switch_state = ret ? LUOFU_SWITCH_REFUSED :"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 16,
+      "start": 2715,
+      "trailing": [
+        "\t\tluofu_switch_egress_restore(lsw, lsw->egress_pre);",
+        "\tluofu_switch_state = LUOFU_SWITCH_REFUSED;",
+        "\tif (lsw->powered)"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 17,
+      "start": 2745,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 1,
+      "start": 158,
+      "trailing": [
+        " * writes +0x18, +0x38 and +0x40 (bit31 = enable), then uses the indirect",
+        " * table interface at +0x48 (command/status) and +0x5c (write data) [V code",
+        " * shape].  The indirect command-word bit layout is [U] and deliberately not"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 2,
+      "start": 171,
+      "trailing": [
+        "#define LUOFU_SWITCH_EQM_CELL_CFG\t0x18\t/* [V] 0x80001cc0 */",
+        "#define LUOFU_SWITCH_EQM_CELL_CFG1\t0x38\t/* [V] 0x000007f0 */",
+        "#define LUOFU_SWITCH_EQM_ENABLE\t\t0x40\t/* [V] 0x80000000 */"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 3,
+      "start": 186,
+      "trailing": [
+        "",
+        "/*",
+        " * ips window: the probe init writes +0x10 |= 0x10000 and +0x08 = 42"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 4,
+      "start": 302,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-gmac.c",
+      "hunk": 1,
+      "start": 523,
+      "trailing": [
+        "\t * properties or the nvmem cell named \"mac-address\".  The board DTS",
+        "\t * wires that cell to the plaintext factory MAC at bdinfo+0xde00 through",
+        "\t * a fixed-layout/mac-base nvmem layout, with the per-port offset as the"
+      ]
+    }
+  ],
+  "_creation_absorbed": [],
+  "sections": [
+    {
+      "file": "0027-net-lsw-eqm-qminit/01.diff"
+    },
+    {
+      "file": "0027-net-lsw-eqm-qminit/02.diff"
+    },
+    {
+      "file": "0027-net-lsw-eqm-qminit/03.diff"
+    }
+  ]
 }

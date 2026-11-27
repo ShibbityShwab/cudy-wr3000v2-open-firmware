@@ -1,0 +1,13 @@
+== L1. R5 C selftest, ADAPTED to the 10-step plan (297 checks) ==
+vap_start_g0_selftest: 297 checks, 0 failures
+== L2. R5 Python order test (110 checks, 0002 tree, verbatim) ==
+r5_order_frame_test: 110 checks, 0 failures
+== L3'. merged-lineage extras, adapted to the beaconfix2 pins (37 checks) ==
+beaconfix2_merged_extra_test: 37 checks, 0 failures
+== L4. the EXISTING 0001 gate-model selftest, verbatim (43 checks) ==
+beaconfix_gates_selftest: 43 checks, 0 failures
+== L5'. the 0002 source-contract test (61 checks) ==
+beaconfix2_source_test: 61 checks, 0 failures
+== L6. NEW G18/G19/G15-self-heal gate-model selftest (37 checks) ==
+beaconfix2_gates_selftest: 37 checks, 0 failures
+run-beaconfix2-host-tests: ALL LAYERS PASS

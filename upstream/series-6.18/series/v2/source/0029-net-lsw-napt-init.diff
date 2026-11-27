@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
 +++ b/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
-@@ -132,6 +132,13 @@
+@@ -132,6 +132,13 @@ enum luofu_switch_window {
  #define LUOFU_SWITCH_QUEUE_BASE		((phys_addr_t)0x80000000)
  #define LUOFU_SWITCH_QUEUE_SIZE		SZ_4M
  #define LUOFU_SWITCH_FLOW_BASE		((phys_addr_t)0x80400000)
@@ -14,10 +14,11 @@
  #define LUOFU_SWITCH_FLOW_SIZE		SZ_1M
  
  /*
-@@ -514,6 +521,50 @@
+@@ -513,6 +520,50 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_OPP_PFE_INIT	0x110	/* [V] value 0 */
  #define LUOFU_SWITCH_PFE_WRITES		4	/* [V] four direct words */
  
- /*
++/*
 + * W22: PFE NAPT/flow engine initialization (patch 059).
 + *
 + * Vendor reference: hi_lsw_pfe!hi_pfe_napt_init@0x4314, called from
@@ -61,25 +62,12 @@
 +#define LUOFU_SWITCH_PFE_GLB_UP_PORT_SHIFT	16
 +#define LUOFU_SWITCH_NAPT_WORDS		10	/* snapshot slots: glb + 9 napt words */
 +
-+/*
+ /*
   * W10: IFC default-classification table (patch 043).
   *
-  * The vendor hi_lsw_pfe module initialises the classifier in hi_pfe_ifc_init:
-diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/ethernet/hisilicon/luofu-switch.c
 --- a/drivers/net/ethernet/hisilicon/luofu-switch.c
 +++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
-@@ -242,6 +242,10 @@
- module_param_named(pfe, luofu_switch_pfe_gate, bool, 0444);
- MODULE_PARM_DESC(pfe, "Attended W8 step: program the recovered PFE forwarding-engine base init (requires arm/egress/qidmap/eps/qminit; default off)");
- 
-+static bool luofu_switch_naptinit_gate = true;
-+module_param_named(naptinit, luofu_switch_naptinit_gate, bool, 0444);
-+MODULE_PARM_DESC(naptinit, "W22: initialize the PFE NAPT/flow engine (flow uplink port, flow table bases inside the reserved switch DDR carveout, v4/v6 table clear) as part of the armed path; bench-proven 2026-11-21, default on");
-+
- static bool luofu_switch_ifc_gate;
- module_param_named(ifc, luofu_switch_ifc_gate, bool, 0444);
- static bool luofu_switch_ext_gate;
-@@ -305,6 +309,7 @@
+@@ -279,6 +279,7 @@ struct luofu_switch_baseline_entry {
   * @queue_size: measured live DDR queue size
   * @flow_base: measured live DDR flow base after the loader fixup
   * @flow_size: measured live DDR flow size
@@ -87,7 +75,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
   * @port_bitmap: measured devicetree port bitmap cells, vendor cell order
   * @qid_first: first qid of the derived allocation model
   * @qid_last: last qid of the derived allocation model
-@@ -324,6 +329,7 @@
+@@ -298,6 +299,7 @@ struct luofu_switch_variant {
  	resource_size_t queue_size;
  	phys_addr_t flow_base;
  	resource_size_t flow_size;
@@ -95,16 +83,23 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	u32 port_bitmap[2];
  	u16 qid_first;
  	u16 qid_last;
-@@ -474,6 +480,8 @@
+@@ -425,4 +425,6 @@ struct luofu_switch {
+  * @eps_ext_pre: pre-write snapshot of the extended EPS words
+  * @dp_runtime_pre: pre-write snapshot of the DP runtime word
++ * @napt_ready: the NAPT/flow-engine init was programmed and verified
++ * @napt_pre: pre-write snapshot of the NAPT/flow-engine init words
+  */
+ struct luofu_switch {
+@@ -452,6 +454,8 @@ struct luofu_switch {
  	bool pfe_ready;
  	bool ifc_ready;
  	bool ext_ready;
 +	bool napt_ready;
 +	u32 napt_pre[LUOFU_SWITCH_NAPT_WORDS];
- 	u32 mirror_snap[4];
- 	bool mirror_valid;
- 	struct delayed_work mirror_work;
-@@ -635,6 +643,7 @@
+ };
+ 
+ /*
+@@ -604,6 +608,7 @@ static const struct luofu_switch_variant luofu_switch_v250 = {
  	.port_bitmap = { 0x00000f01, 0x00001ff0 },
  	.cell_selector = LUOFU_SWITCH_CELL_SELECT,
  	.cell_size = LUOFU_SWITCH_CELL_SIZE,
@@ -112,10 +107,11 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	.qid_first = LUOFU_SWITCH_QID_FIRST,
  	.qid_last = LUOFU_SWITCH_QID_LAST,
  	.baseline = luofu_switch_v250_baseline,
-@@ -2712,6 +2721,265 @@
+@@ -2680,6 +2685,265 @@ static int luofu_switch_pfe_program(struct luofu_switch *lsw)
+ 	return 0;
  }
  
- /*
++/*
 + * W22: PFE NAPT/flow engine initialization (patch 059).
 + *
 + * The E0-a/E0-b experiments showed where the native CPU-delivery path breaks in
@@ -374,41 +370,31 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
 +	return ret;
 +}
 +
-+/*
+ /*
   * W10: the IFC default-classification table (patch 043).
   *
-  * The round-4d/4e runs armed W3-W9 and enabled the MAC, but no frame was ever
-@@ -3730,6 +3998,20 @@
+@@ -3169,6 +3433,11 @@ static int luofu_switch_probe(struct platform_device *pdev)
  		goto out;
  	lsw->pfe_ready = true;
  
-+	if (!luofu_switch_naptinit_gate) {
-+		dev_warn(dev,
-+			 "the PFE NAPT/flow engine is not initialized (luofu_switch.naptinit=0): the IFC defaults route unicast into it, so unicast would be dropped inside an unconfigured engine; refusing to arm the data path\n");
-+		ret = -EOPNOTSUPP;
-+		goto out;
-+	}
-+
-+	dev_warn(dev,
-+		 "luofu_switch.naptinit=1: initializing the PFE NAPT/flow engine (W22) with the bench-proven vendor sequence\n");
 +	ret = luofu_switch_napt_program(lsw);
 +	if (ret)
 +		goto out;
 +	lsw->napt_ready = true;
 +
- 	if (!luofu_switch_ifc_gate) {
- 		dev_warn(dev,
- 			 "the IFC default-classification table is not programmed (set luofu_switch.ifc=1): the vendor programs the classifier defaults after the PFE base init and no frame can be classified without them; refusing to arm the data path\n");
-@@ -3759,7 +4041,7 @@
+ 	ret = luofu_switch_ifc_program(lsw);
+ 	if (ret)
+ 		goto out;
+@@ -3180,7 +3449,7 @@ static int luofu_switch_probe(struct platform_device *pdev)
  	lsw->ext_ready = true;
  
  	dev_info(dev,
 -		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables, the PFE forwarding-engine base init, the IFC default-classification table and the W12 extended EPS/DP runtime words are programmed and verified; the GEMAC netdev front end may register\n");
 +		 "connectivity path armed: R1/R3/R5 probe configuration, the W2 qid maps, the EPS channel map, the EQM queue-manager init tables, the PFE forwarding-engine base init, the NAPT/flow engine init, the IFC default-classification table and the W12 extended EPS/DP runtime words are programmed and verified; the GEMAC netdev front end may register\n");
- 	if (luofu_switch_dump_gate)
- 		luofu_switch_dump(lsw);
- 
-@@ -3780,6 +4062,10 @@
+ out:
+ 	if (ret && lsw->ext_ready) {
+ 		luofu_switch_ext_restore(lsw);
+@@ -3190,6 +3459,10 @@ static int luofu_switch_probe(struct platform_device *pdev)
  		luofu_switch_ifc_restore(lsw);
  		lsw->ifc_ready = false;
  	}
@@ -419,7 +405,7 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	if (ret && lsw->pfe_ready) {
  		luofu_switch_pfe_restore(lsw);
  		lsw->pfe_ready = false;
-@@ -3820,6 +4106,8 @@
+@@ -3228,6 +3501,8 @@ static void luofu_switch_remove(struct platform_device *pdev)
  		luofu_switch_ext_restore(lsw);
  	if (lsw->ifc_ready)
  		luofu_switch_ifc_restore(lsw);
@@ -428,3 +414,10 @@ diff --git a/drivers/net/ethernet/hisilicon/luofu-switch.c b/drivers/net/etherne
  	if (lsw->pfe_ready)
  		luofu_switch_pfe_restore(lsw);
  	if (lsw->qminit_ready)
+@@ -3259,5 +3534,5 @@ static struct platform_driver luofu_switch_driver = {
+ };
+ module_platform_driver(luofu_switch_driver);
+ 
+-MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + write path: R1/R3/R5 probe configuration, qid maps, EPS channel map, EQM, PFE and IFC init, extended EPS/DP words)");
++MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (D1b probe + write path: R1/R3/R5 probe configuration, qid maps, EPS channel map, EQM, PFE, IFC init, extended EPS/DP words and NAPT/flow-engine init)");
+ MODULE_LICENSE("GPL");

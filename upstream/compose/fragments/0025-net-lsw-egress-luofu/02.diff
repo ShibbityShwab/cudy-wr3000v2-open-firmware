@@ -1,0 +1,89 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
++++ b/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+@@ -41,10 +41,24 @@
+  * before the first switch register access, then re-reads that state through
+  * the CRG syscon.
+  *
++ * Patch 025 adds the second reviewed write set: the R1 (dp), R3 (eqm) and R5
++ * (ips) probe-configuration words that the vendor hi_dp_probe and
++ * hi_queue_init program after the reset pulse.  The words are not free
++ * values: the eqm words are derived from the queue DDR window and from the
++ * found eqm/fam values exactly as the vendor code derives them, so the
++ * readback expectation is computable from the pre-write snapshot.  R4
++ * (fam+0x504) stays read-only: the vendor only lowers it (its write triggers
++ * when the found value is larger than the computed cell count), and the
++ * 2026-11-18 measured boot it was derived against has it already equal to the
++ * computed value, so the stage refuses unless that is true.  Nothing in the
++ * EQM indirect-table interface, the queue table or the classifier/L2/VLAN
++ * formats is modelled or written here.
++ *
+  * Safety rule for the read set: the driver only reads offsets that the
+  * 2026-11-18 inventory read on the running block, plus the two qid maps it
+  * read completely.  An access outside that set is not "probably fine", it is
+- * unreviewed, and this driver does not make it.
++ * unreviewed, and this driver does not make it.  The R1/R3/R5 stage writes
++ * only the six offsets listed in the "probe-config write set" section below.
+  */
+ 
+ #ifndef __LUOFU_SWITCH_REGS_H
+@@ -218,4 +232,60 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_QID_FIRST		1
+ #define LUOFU_SWITCH_QID_LAST		104
+ 
++/*
++ * R1/R3/R5 probe-config write set ("luofu_lsw.egress=1" stage, W4).
++ *
++ * Recovered from hi_lsw_dp!hi_dp_probe@0xa0c..0xd1c and
++ * hi_lsw_dp!hi_queue_init@0x507c, which run after the clock/reset pulse and
++ * before the qid-map programming.  Evidence grade per word:
++ *
++ *   dp+0x68 = 0                                  [V] code shape; [V] measured 0
++ *   dp+0x64 = 1, then the cell-size selector     [V] code shape; [V] measured 1
++ *   dp+0x1c = (u16 queue DDR base | BIT(16))     [V] code shape; the [u16] is the
++ *                                                    cpmputed low half of the
++ *                                                    "queue" DDR window base,
++ *                                                    [V] measured 0x00018000
++ *                                                    (= 0x8000 | 0x10000)
++ *   ips+0x10 |= BIT(16)                          [V] code shape; [V] measured
++ *                                                    bit16 set (0x00790011)
++ *   ips+0x08 = 42                                [V] code shape; [V] measured
++ *                                                    0x2a
++ *   eqm+0xa4 = (found & ~CELL_MASK) |            [V] code shape; [V] measured
++ *                ((fam_low14 - 0x40) & CELL_MASK)    0x00001fc0
++ *   eqm+0x18 = (found & ~(0x3fc0|BIT(31)|0x3f))  [V] code shape; [V] measured
++ *                | ((eqm+0xa4 + 0x3d00) & CELL_MASK) 0x80001cc0
++ *                | BIT(31)
++ *   eqm+0x38 = (found & ~CELL_MASK) |            [V] code shape; [V] measured
++ *                ((eqm+0xa4 & CELL_MASK) >> 2)        0x000007f0
++ *   eqm+0x40 |= BIT(31)                          [V] code shape; [V] measured
++ *                                                    0x80000000
++ *
++ * What is still unknown [U] and deliberately not programmed: the field
++ * semantics of every one of these words, why dp+0x64 is written twice (a
++ * latch sequence is [I]), whether the bootloader already set fam+0x504 before
++ * the vendor probe (the measured state says the found value was already the
++ * computed cell count), and the EQM indirect-table programming that follows
++ * (hi_queue_init's tables 16/19/32/34/35/37/38, LSW-SPEC.md section 7.7 row
++ * E1).  A word the driver writes here is a configuration word the vendor
++ * driver also writes; this is not a claim that the data path works.
++ *
++ * R4/fam+0x504 is a read-only conformance input, not a write: the vendor code
++ * computes fam_expected = (queue_size / cell_size) & ~7 and only *lowers* the
++ * found word when it is larger than that; the measured boot has
++ * fam+0x504 low14 == 0x2000 == the computed value, and the R3 derivation above
++ * assumes exactly that.
++ */
++#define LUOFU_SWITCH_DP_MEM_BIT		BIT(16)	/* [V] set in dp+0x1c */
++#define LUOFU_SWITCH_DP_CELL_LATCH	1	/* [V] first dp+0x64 write */
++#define LUOFU_SWITCH_CELL_SELECT	1	/* [V] measured selector (0x200 cells) */
++#define LUOFU_SWITCH_CELL_SIZE		0x200	/* [V] derived from the selector */
++#define LUOFU_SWITCH_CELL_MASK		GENMASK(13, 0)	/* [V] low-14 fields */
++#define LUOFU_SWITCH_CELL_ALIGN		8	/* [V] & ~7 on the cell count */
++/* [V] 0x80003fff: the eqm+0x18 bits the probe-config write replaces. */
++#define LUOFU_SWITCH_EQM_CELL_CLR	\
++	(GENMASK(13, 6) | BIT(31) | GENMASK(5, 0))
++#define LUOFU_SWITCH_EQM_A4_BIAS	0x3d00	/* [V] added before masking */
++#define LUOFU_SWITCH_EQM_CELL_BIAS	0x40	/* [V] subtracted from fam low14 */
++#define LUOFU_SWITCH_EPS_QUEUE_INIT	42	/* [V] ips+0x08 = 0x2a */
++
+ #endif /* __LUOFU_SWITCH_REGS_H */

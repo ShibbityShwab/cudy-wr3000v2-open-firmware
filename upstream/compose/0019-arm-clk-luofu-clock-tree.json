@@ -1,6 +1,6 @@
 {
   "entry": "0019-arm-clk-luofu-clock-tree",
-  "message": "commit-messages/0019-arm-clk-luofu-clock-tree.txt",
+  "message": "commit-messages/v2/0019-arm-clk-luofu-clock-tree.txt",
   "status": "ready-for-review",
   "pieces": [
     {
@@ -13,5 +13,177 @@
     }
   ],
   "drop": [],
-  "expected_sha256": "e738abe1d004f7ba1f07777bddd625046109db3c6f13332bce00574f24def311"
+  "expected_sha256": "c64fb1048684f5b89c733ba6d7dc94fdd639ea8aafbb4477fc76a6afdb267533",
+  "recontext": [],
+  "fragments": [],
+  "renumber": [
+    {
+      "file": "Documentation/devicetree/bindings/clock/hisilicon,luofu-crg.yaml",
+      "hunk": 1,
+      "start": 23,
+      "trailing": [
+        "  can therefore never write the watchdog, soft-reset, mux or PLL words.",
+        "",
+        "  The reset lines are active-low release bits: the vendor reset class sets a"
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/clock/hisilicon,luofu-crg.yaml",
+      "hunk": 2,
+      "start": 63,
+      "trailing": [
+        "    const: 2",
+        "    description: |",
+        "      First cell: CRG page register offset of the reset word (0x2c, 0x30 or"
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/clock/hisilicon,luofu-crg.yaml",
+      "hunk": 3,
+      "start": 109,
+      "trailing": [
+        "additionalProperties: false",
+        "",
+        "examples:"
+      ]
+    },
+    {
+      "file": "Documentation/devicetree/bindings/clock/hisilicon,luofu-crg.yaml",
+      "hunk": 4,
+      "start": 122,
+      "trailing": [
+        "            watchdog {",
+        "                compatible = \"hisilicon,luofu-wdt\";",
+        "                timeout-sec = <30>;"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 1,
+      "start": 8,
+      "trailing": [
+        " * sharing it uses the same syscon regmap.  This driver therefore never calls",
+        " * request_mem_region() or ioremap() itself, and neither does the watchdog",
+        " * child, so the page is mapped exactly once even though two drivers use it."
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 2,
+      "start": 19,
+      "trailing": [
+        "#include <linux/platform_device.h>",
+        "#include <linux/regmap.h>",
+        "#include <linux/reset-controller.h>"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 3,
+      "start": 91,
+      "trailing": [
+        "\tstruct luofu_crg_gate *gate = container_of(hw, struct luofu_crg_gate, hw);",
+        "\tunsigned long flags;",
+        "\tint ret;"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 4,
+      "start": 334,
+      "trailing": [
+        "}",
+        "",
+        "static void luofu_crg_gate_disable(struct clk_hw *hw)"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 5,
+      "start": 347,
+      "trailing": [
+        "static int luofu_crg_gate_is_enabled(struct clk_hw *hw)",
+        "{",
+        "\tstruct luofu_crg_gate *gate = container_of(hw, struct luofu_crg_gate, hw);"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 6,
+      "start": 358,
+      "trailing": [
+        "\t.enable\t\t= luofu_crg_gate_enable,",
+        "\t.disable\t= luofu_crg_gate_disable,",
+        "\t.is_enabled\t= luofu_crg_gate_is_enabled,"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 7,
+      "start": 371,
+      "trailing": [
+        " * cell form safe to hand to a devicetree consumer.",
+        " */",
+        "static int luofu_crg_reset_xlate(struct reset_controller_dev *rcdev,"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 8,
+      "start": 616,
+      "trailing": [
+        "\t\treturn -ENOMEM;",
+        "",
+        "\tcrg->regmap = syscon_node_to_regmap(dev->of_node);"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 9,
+      "start": 797,
+      "trailing": [
+        "\t\treturn ret;",
+        "",
+        "\tcrg->rcdev.owner = THIS_MODULE;"
+      ]
+    },
+    {
+      "file": "drivers/clk/hisilicon/crg-luofu.c",
+      "hunk": 10,
+      "start": 505,
+      "trailing": [
+        " * Two-cell reset specifier: (CRG page register offset, bit).  Only the three",
+        " * documented reset words are accepted; the check is what makes the raw-offset",
+        " * cell form safe to hand to a devicetree consumer."
+      ]
+    },
+    {
+      "file": "include/dt-bindings/clock/hisilicon,luofu-crg.h",
+      "hunk": 1,
+      "start": 3,
+      "trailing": [
+        "",
+        "#define LUOFU_CLK_SFC\t\t0\t/* FMC / SPI-NAND controller */",
+        "#define LUOFU_CLK_GPIO0\t\t1"
+      ]
+    },
+    {
+      "file": "include/dt-bindings/clock/hisilicon,luofu-crg.h",
+      "hunk": 2,
+      "start": 33,
+      "trailing": []
+    }
+  ],
+  "_creation_absorbed": [],
+  "sections": [
+    {
+      "file": "0019-arm-clk-luofu-clock-tree/01.diff"
+    },
+    {
+      "file": "0019-arm-clk-luofu-clock-tree/02.diff"
+    },
+    {
+      "file": "0019-arm-clk-luofu-clock-tree/03.diff"
+    }
+  ]
 }

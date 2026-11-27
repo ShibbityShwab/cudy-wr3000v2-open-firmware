@@ -1,0 +1,10 @@
+# build-beaconfix2.sh summary (2569-11-26T13:54:32Z)
+KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+CROSS=/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+base control : e23b4fd9 (the beaconfix artifact reproduced)
+patch        : 0002-beaconfix-018-g19.patch (G18/G19/G15-self-heal; no new param)
+installed    : 99b6677ac8460b77963e1be0e16c75d662e6e53532ba4f69ef3be2724bf7e00a  385484 B  68 params (set == control)
+  vermagic   : 6.18.60 SMP mod_unload ARMv7 p2v8 
+  .text      : 7db3e9a2bb12461ea15cc75945dc555b62a3135b9a599e8d9851be5d7f261ce9  168628 B
+unstripped   : ed34cd8ae39d35f3c563b817b06d3615b4a454e24fae56c3d1bd7806b9d2714d  1501312 B
+warnings     : 0   errors: 0

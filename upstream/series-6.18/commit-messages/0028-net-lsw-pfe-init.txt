@@ -2,22 +2,18 @@ net: ethernet: luofu-switch: add PFE/IFC init and default tables (RFC)
 
 The Hi5671Y switch's PFE (packet forwarding engine) needs its IFC
 (interface) forwarding tables and the default-table set programmed
-before the exception delivery path can classify frames. The vendor
+before the exception delivery path can classify frames.  The vendor
 loader does this as three attended W-bench stages; this patch merges
-the three stages into one entry, keeping their gated form behind the
-existing luofu_switch.pfe/ifc/ext bench options.
+the three stages (the PFE base init, the IFC default table, the IFC
+EPS/EXT fix-up) into one entry.  In this composed form all three run
+unconditionally as part of the arm path after the EQM tables verify
+(the pfe/ifc/ext bench gates are dropped), with snapshot, readback
+and restore-on-mismatch, and the final luofu_switch.* option spelling.
 
-The three source stages: the PFE init (the 036), the IFC default
-table (the 043) and the IFC EPS/EXT fix-up (the 046). The table
-layout and the default entries are decoded from the stock firmware's
-staged sequences. [U] The default-table content was validated against
-the stock's readback but was not exercised with a full forwarding
-matrix; the merge preserves the three stages' order.
-
-The fold rules require the bench gates and the `luofu_switch.*`
-options to be dropped (the acceptance rule: no lab gates or module
-parameters in the review form); that gate-strip is recorded as the
-remaining fold step and is not yet executed in this composition,
-which keeps the gated form.
+The table layout and the default entries are decoded from the stock
+firmware's staged sequences. [U] The default-table content was
+validated against the stock's readback but was not exercised with a
+full forwarding matrix, and the de-gated form has never run on
+hardware.
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

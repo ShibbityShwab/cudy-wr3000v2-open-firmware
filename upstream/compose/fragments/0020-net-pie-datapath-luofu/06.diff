@@ -1,0 +1,25 @@
+--- /dev/null
++++ b/drivers/net/ethernet/hisilicon/luofu-pie.h
+@@ -0,0 +1,22 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Internal data-path interface between the Hi5671Y "luofu" GEMAC front end
++ * (luofu-gmac.c) and the PIE packet engine (luofu-pie.c).
++ *
++ * The MAC owns the net_device and phylink; the engine owns the DMA rings,
++ * interrupts and NAPI.  There is exactly one PIE instance on this SoC, so the
++ * engine publishes a singleton backend rather than a port/queue API: the MAC
++ * checks that it is armed before registering a netdev and then forwards its
++ * transmit path to it.  This interface is a draft and not a stable ABI.
++ */
++#ifndef _LUOFU_PIE_H
++#define _LUOFU_PIE_H
++
++#include <linux/netdevice.h>
++#include <linux/types.h>
++
++bool luofu_pie_armed(void);
++bool luofu_pie_probed(void);
++netdev_tx_t luofu_pie_xmit(struct sk_buff *skb, struct net_device *ndev);
++
++#endif /* _LUOFU_PIE_H */

@@ -1,0 +1,20 @@
+887cc86 net: ethernet: luofu-pie: add native exception-class RX delivery (RFC)
+b967e4b net: ethernet: luofu-switch: add NAPT flow-engine init (RFC)
+bc518f6 net: ethernet: luofu-switch: add PFE/IFC init and default tables (RFC)
+7473fc9 net: ethernet: luofu-switch: add EQM queue-manager init (RFC)
+a8ceec9 net: ethernet: luofu-gmac: nvmem MAC source and the MAC init folds
+3a5ffac net: ethernet: luofu-switch: add the R1/R3/R5 egress config and EPS map
+ba33ec7 net: ethernet: luofu-pie: decode RX completions vendor-exactly
+b1f8592 net: ethernet: hisilicon: gate the Luofu GEMAC netdev on the LSW egress map
+7ece197 net: ethernet: hisilicon: add the gated Luofu LSW write path
+db6531f net: ethernet: hisilicon: add the Luofu LSW read-only baseline probe
+f3d5ed9 net: ethernet: luofu-pie: add the PIE ring engine and RX-config replay
+debbf69 clk: hisilicon: add the read-only luofu clock tree
+01b2811 ARM: mach-hisilicon: add Hi5671Y SMP bring-up support
+b0acef2 soc: hisilicon: add Luofu A/B boot selector
+5d497f8 net: ethernet: hisilicon: add Luofu switch probe skeleton
+a645ef3 net: ethernet: hisilicon: add Luofu PIE packet engine draft
+216f9bb clk: hisilicon: fix Luofu CRG reset polarity
+ac948b3 PCI: dwc: add Luofu PCIe host controller
+594330a thermal: luofu: add the W23 tvsensor read path and enable/trim init
+bc7214e pinctrl: hisilicon: add Luofu peripheral pin controller

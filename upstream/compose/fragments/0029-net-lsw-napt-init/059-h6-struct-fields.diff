@@ -1,0 +1,18 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.c
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
+@@ -425,4 +425,6 @@
+  * @eps_ext_pre: pre-write snapshot of the extended EPS words
+  * @dp_runtime_pre: pre-write snapshot of the DP runtime word
++ * @napt_ready: the NAPT/flow-engine init was programmed and verified
++ * @napt_pre: pre-write snapshot of the NAPT/flow-engine init words
+  */
+ struct luofu_switch {
+@@ -452,6 +454,8 @@
+ 	bool pfe_ready;
+ 	bool ifc_ready;
+ 	bool ext_ready;
++	bool napt_ready;
++	u32 napt_pre[LUOFU_SWITCH_NAPT_WORDS];
+ };
+ 
+ /*

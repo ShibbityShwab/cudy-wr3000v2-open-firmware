@@ -1,0 +1,113 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -40,15 +40,17 @@
+  *     proved that touching the block from phylink's config path can hang the
+  *     AHB bus before the first timer tick);
+  *   - it programs no RX/TX descriptor: that is the PIE engine;
+- *   - it does not deliver received frames: the PIE RX completion decode is
+- *     [U], so the PIE poll recycles RX buffers and this netdev has no RX path
+- *     yet (PIE-DATAPATH section 5.2);
++ *   - it has no RX ring of its own: while the interface is open it registers
++ *     its internal switch port with the PIE engine, which decodes the v250 RX
++ *     completion and delivers each frame to this net_device (patch 024).  The
++ *     port comes from the vendor devicetree "port" value, "hisilicon,port";
+  *   - no switch egress mapping of its own: the internal switch driver owns
+  *     the qid map (patch 022, behind the attended luofu_lsw gates) and this
+- *     driver only checks that it is ready.  How a TX descriptor selects the
+- *     egress queue/port is still [U] (PIE-DATAPATH section 7), so even with
+- *     the map programmed the link can only be validated, not used as a proven
+- *     traffic path.
++ *     driver only checks that it is ready.  The PIE TX descriptor is tagged
++ *     with the port (patch 024), but the switch-side queue handle the vendor
++ *     derives from its per-port context is still [U] (PIE-DATAPATH section 7),
++ *     so even with the map programmed the link can only be validated, not
++ *     used as a proven traffic path.
+  *
+  * The netdev address is taken from the devicetree (standard mac-address /
+  * local-mac-address / nvmem cells through of_get_mac_address()); when the
+@@ -98,6 +100,7 @@ struct luofu_gmac {
+ 	struct reset_control *resets;
+ 	struct phylink *phylink;
+ 	struct phylink_config pl_config;
++	unsigned int port;	/* internal switch port ("hisilicon,port") */
+ 	bool clk_enabled;
+ };
+ 
+@@ -193,6 +196,18 @@ static int luofu_gmac_open(struct net_device *ndev)
+ 		return ret;
+ 
+ 	phylink_start(g->phylink);
++
++	/*
++	 * Register the switch port only while the interface is up: the PIE
++	 * engine delivers received frames to this net_device for that port.
++	 */
++	ret = luofu_pie_rx_register(g->port, ndev);
++	if (ret) {
++		phylink_stop(g->phylink);
++		phylink_disconnect_phy(g->phylink);
++		return ret;
++	}
++
+ 	netif_start_queue(ndev);
+ 
+ 	return 0;
+@@ -203,6 +218,7 @@ static int luofu_gmac_stop(struct net_device *ndev)
+ 	struct luofu_gmac *g = netdev_priv(ndev);
+ 
+ 	netif_stop_queue(ndev);
++	luofu_pie_rx_unregister(g->port, ndev);
+ 	phylink_stop(g->phylink);
+ 	phylink_disconnect_phy(g->phylink);
+ 
+@@ -211,7 +227,9 @@ static int luofu_gmac_stop(struct net_device *ndev)
+ 
+ static netdev_tx_t luofu_gmac_xmit(struct sk_buff *skb, struct net_device *ndev)
+ {
+-	return luofu_pie_xmit(skb, ndev);
++	struct luofu_gmac *g = netdev_priv(ndev);
++
++	return luofu_pie_xmit(skb, ndev, g->port);
+ }
+ 
+ static void luofu_gmac_get_stats64(struct net_device *ndev,
+@@ -293,6 +311,28 @@ static int luofu_gmac_probe(struct platform_device *pdev)
+ 	g->ndev = ndev;
+ 	platform_set_drvdata(pdev, g);
+ 
++	/*
++	 * The MAC is wired to one internal switch port.  The board devicetree
++	 * carries the vendor's "port" value (8 for the unused RGMII instance,
++	 * 9..12 for the GMII ports); the PIE TX descriptor is tagged with it
++	 * and RX completions are delivered to this net_device for it.  A
++	 * missing or out-of-range port is a hard probe error: without it a
++	 * registered interface could neither egress nor receive correctly.
++	 */
++	ret = of_property_read_u32(dev->of_node, "hisilicon,port", &g->port);
++	if (ret) {
++		dev_err_probe(dev, ret,
++			      "missing hisilicon,port switch-port property\n");
++		goto err_free;
++	}
++	if (g->port > 15) {
++		dev_err_probe(dev, -EINVAL,
++			      "hisilicon,port %u out of range 0..15\n",
++			      g->port);
++		ret = -EINVAL;
++		goto err_free;
++	}
++
+ 	g->base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(g->base)) {
+ 		ret = PTR_ERR(g->base);
+@@ -373,8 +413,8 @@ static int luofu_gmac_probe(struct platform_device *pdev)
+ 		goto err_phylink;
+ 
+ 	dev_info(dev,
+-		 "luofu-gmac: %s registered (PIE TX armed, LSW egress map ready; RX delivery and TX egress mapping are draft TODOs)\n",
+-		 ndev->name);
++		 "luofu-gmac: %s registered (PIE TX armed, LSW egress map ready; port %u)\n",
++		 ndev->name, g->port);
+ 
+ 	return 0;
+ 

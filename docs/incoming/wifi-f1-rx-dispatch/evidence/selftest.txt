@@ -1,0 +1,64 @@
+PASS  vec[0..4] header words                                     reset/undef/svc/prefetch/abort
+PASS  stub 0x103090 (data abort) -> 0x103B48                     
+PASS  stub 0x1030BC (prefetch) -> 0x103B40                       
+PASS  stub 0x1030E8 (svc) -> 0x103B70                            
+PASS  stub 0x103114 (undef) -> 0x103B68                          
+PASS  stubs save lr/spsr frame                                   
+PASS  veneer literal words                                       
+PASS  thunk id1 (data abort) r1=1, lr-4                          
+PASS  thunk id2 (prefetch) r1=2, lr-4                            
+PASS  thunk id3 (svc) r1=3, lr-4                                 
+PASS  thunk id4 (undef) r1=4, lr-8                               
+PASS  mask halfword OR at [0x40008]                              image handler only ever writes the LOW halfword
+PASS  17-word frame copy to 0x4000C..0x4004C                     
+PASS  exception announce out[1]=4                                
+PASS  handler parks on gate 0x4000010C == 0xcece                 
+PASS  PKTRAM crash-dump loop + records                           
+PASS  dump record 0: stack 0x1BD000 + 0x2000                     
+PASS  dump record 1: 0x4003A000 + 0xC28                          
+PASS  dump record 2: 0x40039000 + 0xD5C                          
+PASS  dump destination PKTRAM 0x010DB800..0x010DFFFF             
+PASS  bit-26 marker 0x404FE sets [0x4000A] |= 0x400              
+PASS  panic-with-mask stub 0xC19E2 records [r0] into [0x4000A]   
+PASS  BUG stubs {str r3,[r3]; udf} at 0xC19D0/D6/DC/EC           
+PASS  panic-stub literal pool at 0x47DDC (4 stubs + RAM word)    the ready-pair builder's error-dispatch pool
+PASS  dispatcher reads INTC pending 0x4016010C, id <= 0x5F       
+PASS  dispatcher slot [0x17D430+4*id] + blx + ack 0x40160110     
+PASS  IRQ-enable bounds trap udf at 0xC7004                      
+PASS  producer status gate [ [band+0x2a0]+0xe8 ] bit2            
+PASS  producer entry counter +0xCC0++                            
+PASS  producer completion dequeue 0xB084C(band+0x348, &out, 3)   
+PASS  producer frame chain 0xB0C88 + PPDU unlink 0xB2BD8(+0x66C) 
+PASS  producer SMAC ack [base+0xe4]=4                            
+PASS  producer msg alloc 0x102822(size 0x14, class 6)            
+PASS  +0xCCE++ is on the ALLOC-FAIL path (log 0x257), not post-fail CORRECTION to rxdisp2: post-fail (log 0x275) does NOT bump +0xCCE
+PASS  producer g2/id3 header fill                                
+PASS  producer post 0x102760 @0xB5492 + re-arm 0xB52F0(band+0x320) 
+PASS  0x102822 size cap 0x674, +0xC, class passthrough           
+PASS  0xBEE68 class-6 bucket select 0x40/0x258/0x320/0x680       
+PASS  0xBEE68 pool ctx via 0x40858 + lock 0xFDF8E                
+PASS  bucket record: free u16 @+0x40, head @+0x4C, stride 0x14   
+PASS  head-busy check u8[head+4]==0                              
+PASS  class-6 bucket-3 low-watermark reserve (free<=5 -> fail)   
+PASS  0x40858 class 6 -> pool ctx 0x117C28                       
+PASS  0x40874 init-guard trap ([boot+0x378]==0 -> str r3,[r3]; udf) 
+PASS  pool-fill sizing helper 0x403EC walks the 0xC-stride table at 0x10EE28 
+PASS  heartbeat allocs class-6 every send (0xC6BB2)              
+PASS  0xB0C88 PKTRAM 0x02xxxxxx -> 0x01xxxxxx normalizer         
+PASS  0xB084C ring fields +6 stride, +8 idx, +0xC base, 0x2000000 empty 
+PASS  0xB2C5C forward-prep BUG trap at 0xB2CE2                   
+PASS  PKTRAM 0xFF memset at 0x403A0 (descriptor-bank init)       
+PASS  PKTRAM init clears 0x010030B0 and 0x01001108+0x1FA4        
+PASS  0xBFD4C completion-ring service (band+0x370 ring, +0x5AC lock, +0x5A0 list) 
+PASS  +0xCC2 single writer 0xC0554-0xC055E is a +1 entry counter 
+PASS  heartbeat core-id guard trap at 0xC6B92                    
+PASS  +0xCC1++ (descriptor started) @0xBA240-0xBA248             
+PASS  +0xCCC++ (forward-prep fail) @0xBA3FC-0xBA402              
+PASS  +0xCCD++ (report alloc fail) @0xBA41E-0xBA426              
+PASS  +0xCC5++ (CRX cap drop) @0xBA128-0xBA12E                   
+PASS  class-6 pool ctx CA 0x117C28 = boot obj 0x117C00+0x28      
+PASS  bucket-0 free u16 CA 0x117C68 / head CA 0x117C74           
+PASS  IRQ slot table base 0x17D430 = 0x17D398+0x98               
+PASS  band0 object 0x174BF0; +0x348 ring / +0xCC0..+0xCCE counters 
+------------------------------------------------------------------------
+selftest: 62/62 PASS

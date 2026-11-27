@@ -1,0 +1,20 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -317,6 +317,17 @@
+ 	ndev->netdev_ops = &luofu_gmac_netdev_ops;
+ 	ndev->ethtool_ops = &luofu_gmac_ethtool_ops;
+ 
++	/*
++	 * Fail closed: the MAC device init (the vendor maximum-frame formula,
++	 * low 14 bits = mtu + 4) is programmed and readback-verified before the
++	 * netdev registers.  Without the maximum-frame register the MAC drops
++	 * every frame as over-max in both directions (the round-4/5 symptom:
++	 * link up, no traffic).
++	 */
++	ret = luofu_gmac_hw_init(ndev);
++	if (ret)
++		goto err_phylink;
++
+ 	ret = register_netdev(ndev);
+ 	if (ret)
+ 		goto err_phylink;

@@ -1,0 +1,10 @@
+bench-datum cross-check (the newest dated ledger entries win)
+  PASS box-state.txt: mask CA 0x00040008=0x04000010
+  PASS box-state.txt: state CA 0x00118b60=0x00000001
+  PASS box-state.txt: boot_slot CA 0x0017d42c=0x000c19d1
+  PASS box-state.txt: vector_capture data=0x00000010
+  PASS mem-entries.md: P24a (the +0xCC0) = 10
+  PASS mem-entries.md: P24b (the +0xCC1) = 0
+  PASS mem-entries.md: P24f (+0xCCE) = 10
+  PASS mem-entries.md: the +0xCC2 = 0xE3 (MOVED -16)
+  8 local-evidence cross-checks matched

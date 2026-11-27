@@ -1,0 +1,29 @@
+--- a/drivers/net/ethernet/hisilicon/Kconfig
++++ b/drivers/net/ethernet/hisilicon/Kconfig
+@@ -201,14 +201,17 @@ config LUOFU_SWITCH
+ 	  of the wired data path.  This is a draft port.  By default it
+ 	  validates the register windows, the clocks, the resets, the
+ 	  devicetree switch port model and the measured register/qid-map
+-	  baseline, then refuses to program the switch.  The first reviewed
+-	  write step - CRG gate/reset power-up and the two qid maps of the D1b
+-	  W2 write set - is implemented but only runs with the explicit
+-	  luofu_lsw.arm=1 (power/read) and luofu_lsw.qidmap=1 (qid-map write)
+-	  module parameters on an attended, recovery-armed boot.  Nothing in
+-	  this driver has ever executed on hardware, the EQM/classifier/VLAN
+-	  formats are unknown, and the GEMAC front end only registers a netdev
+-	  once the egress map is ready.  Say N unless you are working on that
+-	  port.
++	  baseline, then refuses to program the switch.  Two reviewed write
++	  stages are implemented but only run with the explicit
++	  luofu_lsw.arm=1 (CRG gate/reset power-up), luofu_lsw.egress=1 (the
++	  R1/R3/R5 probe configuration derived from the vendor probe) and
++	  luofu_lsw.qidmap=1 (the two qid maps of the D1b W2 write set) module
++	  parameters on an attended, recovery-armed boot; the driver reaches
++	  its ready state only when both the probe configuration and the qid
++	  maps are verified.  Nothing in this driver has ever executed on
++	  hardware, the EQM/classifier/VLAN formats and the per-frame egress
++	  selection are unknown, and the GEMAC front end only registers a
++	  netdev once the switch reports ready.  Say N unless you are working
++	  on that port.
+ 
+ endif # NET_VENDOR_HISILICON

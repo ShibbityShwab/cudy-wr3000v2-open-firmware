@@ -1,0 +1,15 @@
+# dt_binding_check failing set - genfix2 corrective re-run (2026-11-29)
+
+make RC=0 AND the log contains ZERO schema-validation errors.
+
+The previous 14 errors are fixed: the 7 example files (mtd/fmc, net/gmac,
+net/mdio, net/pie, net/switch, power/reset/reboot, watchdog/wdt) each
+carried a bare system-controller@14880000 node without the CRG binding's
+required clocks/clock-names.  All 7 examples now carry the 7 fixed-clock
+nodes and the clocks/clock-names pair (the same pattern as the pcie and
+crg examples), fixed in the L0 source patches so both the v1 and the v2
+forms carry the correction.
+
+13 example DTBs compile; dt-validate reports no error for any of them.
+(yamllint is still not installed; skipped with the same warning as the
+earlier lanes.)

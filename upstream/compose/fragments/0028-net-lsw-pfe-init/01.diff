@@ -1,0 +1,11 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -45,7 +45,7 @@
+  *     completion and delivers each frame to this net_device (patch 024).  The
+  *     port comes from the vendor devicetree "port" value, "hisilicon,port";
+  *   - no switch egress mapping of its own: the internal switch driver owns
+- *     the qid map (patch 022, behind the attended luofu_lsw gates) and this
++ *     the qid map (patch 022, behind the attended luofu_switch gates) and this
+  *     driver only checks that it is ready.  The PIE TX descriptor is tagged
+  *     with the port (patch 024), but the switch-side queue handle the vendor
+  *     derives from its per-port context is still [U] (PIE-DATAPATH section 7),

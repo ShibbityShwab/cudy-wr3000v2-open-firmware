@@ -1,0 +1,6 @@
+# TABLES data - the one table and the record head
+| object | offset | CA | holds | writer |
+| chip-manager table | +0x650 (view 0x170e08) / +0x630 (view 0x170e28) | 0x171458 | 19 x u32 pool-body addresses (fw window) | boot chain 0x49242 |
+| chip-manager base | +0x6fc / +0x6dc | 0x171504 | u16 base = 0 | boot chain 0x4923a |
+| pool body k | 0x119758 + k*0xb40 (fw) | 0x179758 + k*0xb40 | module ctx record head | create helper 0xfe6bc (bytes 0..8) |
+| pool end | +0x6fc (view 0x170e28) | 0x171124 | 0x126d18 | boot chain 0x49290 |

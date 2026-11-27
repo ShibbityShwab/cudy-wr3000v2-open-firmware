@@ -108,13 +108,12 @@ V2_NEW = [
     ("0030-net-pie-exception-delivery", "RFC"),
 ]
 V2_COMPOSED = {
-    "0009-net-gmac-luofu",
     "0012-arm-thermal-luofu-tvsensor",
     "0019-arm-clk-luofu-clock-tree",
     "0020-net-pie-datapath-luofu",
-    "0021-net-lsw-init-luofu",
-    "0022-net-lsw-qidmap-write-luofu",
     "0024-net-pie-completion-decode-luofu",
+    "0025-net-lsw-egress-luofu",
+    "0026-net-gmac-bdinfo-mac-nvmem",
     "0027-net-lsw-eqm-qminit",
     "0028-net-lsw-pfe-init",
     "0029-net-lsw-napt-init",
@@ -230,17 +229,73 @@ def diffstat(patch_text: str) -> str:
         return out.stdout.rstrip("\n") + "\n"
 
 
-def check_hunks_carried(text: str, src_lines: list, drop_patterns: list,
-                        what: str):
-    """Every +/-/context line of the source diff must be carried over
-    verbatim, except the lines a drop pattern removes."""
+def check_1to1_carried(diff: str, src_lines: list, what: str):
+    """The 1:1 path contract: every +/-/context line of the source patch is
+    carried verbatim into the gitified diff (no rules apply)."""
     for line in src_lines:
         if line[:1] not in ("+", "-", " "):
             continue
-        if any(p in line for p in drop_patterns):
-            continue
-        if line not in text:
+        if line not in diff:
             sys.exit("generated file lost source hunk line in %s: %s" % (what, line))
+
+
+def check_hunks_carried(body: str, d: dict, what: str):
+    """Every +/context line of the selected source hunks must be carried over
+    verbatim, except the lines a recorded rule consumes:
+
+      - a global or hunk-scoped drop pattern removes it,
+      - a recontext rule replaces it (context lines only; the replacement
+        must then be present in the body),
+      - its whole hunk is dropped (`entire`) or replaced by an authored
+        fragment (recorded in the descriptor; auditable, never silent).
+
+    `-` lines must likewise survive unless a recorded rule consumes them, so
+    a fold can never drop a source removal.  body must contain the bare
+    composed diff text (before the gitify step)."""
+    audit = compose.audit_entry(d)
+    body_lines = set(body.splitlines())
+    for patch, info in audit['pieces'].items():
+        for h in info['hunks']:
+            key = (patch, h['idx'])
+            if key in audit['entire'] or key in audit['fragments']:
+                continue
+            scoped = [dr for dr in audit['scoped_drops']
+                      if dr['piece'] == patch and dr['hunk'] == h['idx']]
+            consumed_idx = set()
+            for (_p, _h, f_, t_) in audit['range_drops']:
+                if _p == patch and _h == h['idx']:
+                    consumed_idx.update(range(f_, t_ + 1))
+            recons = audit['recontexts'].get(key, [])
+            change_lines = [(i, ln) for i, ln in enumerate(h['lines'][1:], 1)
+                            if ln[:1] in ('+', '-') and ln[1:].strip()]
+            if change_lines and all(
+                    i in consumed_idx or
+                    any(p['pattern'] in ln for p in audit['global_drops']) or
+                    any(p['pattern'] in ln for p in scoped)
+                    for i, ln in change_lines):
+                continue  # every change line is drop-consumed: the hunk is a no-op
+            for i, ln in enumerate(h['lines'][1:], 1):
+                if ln[:1] not in ('+', '-', ' '):
+                    continue
+                if i in consumed_idx:
+                    continue  # removed by a recorded range drop
+                if ln.rstrip('\n') in body_lines:
+                    continue
+                if any(p['pattern'] in ln for p in audit['global_drops']):
+                    continue
+                if any(p['pattern'] in ln for p in scoped):
+                    continue
+                consumed = False
+                for r in recons:
+                    if (ln.startswith(' ') and
+                            ln.rstrip('\n') == r['find'].rstrip('\n')):
+                        if r['replace'].rstrip('\n') in [b.rstrip('\n') for b in body.splitlines()]:
+                            consumed = True
+                        break
+                if consumed:
+                    continue
+                sys.exit("generated file lost source hunk line in %s (%s hunk %d): %s"
+                         % (what, patch, h['idx'], ln.rstrip('\n')))
 
 
 def load_v2_descriptors():
@@ -288,14 +343,13 @@ def build_form(series, composed=None):
             if body_sha != exp:
                 sys.exit("composed entry hash mismatch: %s (expected %s, got %s)"
                          % (stem, exp, body_sha))
-            drop_patterns = [p['pattern'] for p in d.get('drop', [])]
-            # Every hunk line of every source piece must survive the drops.
-            for piece in d['pieces']:
-                src = compose.ORIGINALS / piece['patch']
-                if not src.is_file():
-                    sys.exit("missing source patch: %s" % src)
-                check_hunks_carried(body, src.read_text().splitlines(),
-                                    drop_patterns, piece['patch'])
+            # Every hunk line of every source piece must survive, unless a
+            # recorded drop/recontext/fragment rule consumes it.  Entries
+            # emitted as recorded tree-diff sections are pinned by their
+            # expected_sha256 and their descriptor rules; the line-level
+            # carry check applies to the pieces-assembled entries.
+            if not d.get('sections'):
+                check_hunks_carried(body, d, stem)
             diff = gitify(body)
             body_label = "composed diff (descriptor expected_sha256)"
             sources = ("opensource/upstream/compose/%s.json - pieces: %s"
@@ -315,7 +369,7 @@ def build_form(series, composed=None):
             body_label = "source patch sha256"
             sources = ("opensource/target-skeleton/target/linux/hisilicon/"
                        "patches-6.18/%s" % original_name(stem))
-            check_hunks_carried(diff, orig.splitlines(), [], stem)
+            check_1to1_carried(diff, orig.splitlines(), stem)
 
         message = msg_path.read_text()
         lines = message.splitlines()

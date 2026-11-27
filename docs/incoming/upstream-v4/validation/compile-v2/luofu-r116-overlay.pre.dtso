@@ -1,0 +1,31 @@
+# 0 "/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/target-skeleton/dts/luofu-r116-overlay.dtso"
+# 0 "<built-in>"
+# 0 "<command-line>"
+# 1 "/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/target-skeleton/dts/luofu-r116-overlay.dtso"
+# 65 "/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/target-skeleton/dts/luofu-r116-overlay.dtso"
+/dts-v1/;
+/plugin/;
+
+/ {
+ compatible = "hsan-luofu";
+ vendor_id = "hsan";
+ board_id = <3>;
+
+ fragment@0 {
+
+
+
+
+
+
+  target-path = "/";
+
+  __overlay__ {
+
+
+
+
+
+  };
+ };
+};

@@ -1,0 +1,98 @@
+PASS fw size 928920
+PASS fw sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b
+PASS decode fwd/dest resolver 0xBC524 (module-ctx lookup) @0x000BC524 push {r3, r4, r5, lr} -> mov r5, r0 -> movs r0, #0
+PASS decode module-ctx lookup 0xFE578 (same table, arena base) @0x000FE578 push {r4, r5, r6, lr} -> mov r5, r0 -> mov r4, r1
+PASS decode boot init 0x49204: arena zero + base write @0x00049204 mov.w r3, #0x700 -> ldr r4, [pc, #0x104] -> mov r2, r0
+PASS decode boot init 0x49242: 19-slot table fill + body zero @0x00049242 mov.w r3, #0xb40 -> add.w r0, r5, sb -> mov r1, r3
+PASS decode boot init tail: pool end + arena fields @0x0004928A ldr r3, [pc, #0x8c] -> ldr r0, [pc, #0x8c] -> str.w r0, [r4, #0x6fc]
+PASS decode boot per-record: arena memset + G[2] = record idx @0x000485C8 mov.w r3, #0x620 -> mov r2, r4 -> mov r1, r3
+PASS decode boot G[0..3]: [0]=0x12 then A4FC8(G[2],0) @0x000487F4 movs r0, #0x12 -> bl #0xbc726 -> strb.w sb, [r5]
+PASS decode CRX builder 0xB9780: group 1 + id 13 @0x000BA144 ldrb r3, [r4] -> add.w fp, fp, #0x3c -> bfi r3, sb, #0, #4
+PASS decode CRX builder 0xB9780: dest->header copy @0x000BA15C ldrb r2, [r0, #2] -> ldrb r3, [r4, #1] -> movs r1, #2
+PASS decode CRX builder post @0x000BA174 bl #0x4bdce -> mov r0, r5 -> bl #0x102760
+PASS decode hcc_msg_tx 0x102760: dest nibble = hdr[1]>>4 -> hdr[9] @0x00102782 ldrb r3, [r0, #1] -> ubfx r3, r3, #4, #4 -> strb r3, [r0, #9]
+PASS decode hcc_msg_tx: dest record = 0x171B6C+0x448+0x18*nibble @0x0010279A mov.w r3, #0x448 -> movs r2, #0x18 -> ldrb r1, [r0, #9]
+PASS decode group resolver 0x102744: unwired dest -> NULL @0x00102744 cbz r0, #0x10275e -> ldr r3, [r0, #4] -> cbz r3, #0x10275c
+PASS decode hcc_msg_tx: resolve fail -> 0x8B2D @0x001027B6 cmp r0, #0 -> beq #0x102794 -> ldrh r1, [r4, #6]
+PASS decode create helper 0xFE6BC: ctx[0..3] write @0x000FE6DA ldrb r3, [r1, #2] -> strb r3, [r0, #2] -> ldrb r3, [r1, #1]
+PASS decode g0 id1 key-0x64 worker: passes G to 0xFE6BC @0x00044A94 mov.w r3, #0x6b0 -> ldr.w r5, [r8] -> mov r1
+PASS decode boot create caller 0x48862 (module 18, type 0) @0x0004884A mov.w sb, #0 -> str.w r0, [r4, #0x4b8] -> str.w sb, [r4, #0x4ac]
+PASS decode ctx[2] reader 0x44AE4 (refcount key) @0x00044AE2 ldr r1, [sp, #8] -> ldrb r0, [r4, #2] -> bl #0x943cc
+PASS decode ctx[2] reader 0x44B4C (per-link record index) @0x00044B46 add r1, sp, #0xb8 -> str r3, [r1, #-0xa8]! -> ldrb r0, [r4, #2]
+PASS decode ctx[2] reader 0x44B6E (chip unit argument) @0x00044B6C ldrb r1, [r7, #0x12] -> ldrb r0, [r4, #2] -> bl #0xa4fc8
+PASS decode chip resolver 0xA4FC8 requires unit 0 @0x000A4FC8 push {r3, lr} -> mov r2, r0 -> mov r3, r1
+PASS decode corr: 0xBC524 returns base + entry with NO dereference @0x000BC550 ldrh.w r4, [r3, #0x6fc] -> ldr.w r0, [r5, #0x650] -> add r0, r4
+PASS decode corr: builder index load + resolver call @0x000BA0F8 ldrh.w fp, [r0, #0x11] -> ldrb r0, [r0, #6] -> bl #0xbc524
+PASS decode corr: builder reads u8[res+2] DIRECTLY (no [r0] load between gate and read) @0x000BA134 cbnz r0, #0xba144 -> ldrb r3, [r4] -> bfi r3, sb, #0, #4
+PASS decode corr: builder post-fail path: free + log 0x4B3 + NO counter @0x000BA180 cmp r0, #0 -> beq #0xba0b6 -> bl #0x1024e6
+PASS decode corr: 0xFE558(0) returns the 0x1ADB80 arena ADDRESS (a second arena) @0x000FE55C cbz r0, #0xfe56a -> ldr r0, [pc, #8] -> b #0xfe568
+PASS decode corr: 0x961AE is a tail-call to 0xFE578 (the 0x1ADB80-arena resolver) @0x000961AE mov r1, r0 -> movs r0, #0 -> b.w #0xfe578
+PASS decode corr: key-0x64 worker allocs its ctx via 0x961AE @0x00044A4C mov r0, r5 -> bl #0x961ae -> mov r4, r0
+PASS decode corr: boot's own module-18 create also goes through 0x961AE @0x0004882C ldrb r0, [r5] -> bl #0x961ae -> mov r4, r0
+PASS decode corr: create helper tail builds SELF-LINKED {next,prev} node lists (the idiom) @0x000FE756 add.w r1, r4, #0xfc -> add.w r3, r4, #0x17c -> strd r1, r1, [r1]
+PASS data resolver literal 0xBC564 == 0x170E08 
+PASS data boot fill literal 0x49330 == 0x119758 
+PASS data table entries CA == 0x171458 
+PASS data table base CA == 0x171504 
+PASS data G+0x630 == table entries (same address) 
+PASS data G+0x6DC == table base (same address) 
+PASS data ctx stride == 0xB40 (not 0xACC0) 
+PASS data ctx1 == ctx0 + 0xB40 
+PASS data ctx2 == 0x11ADD8 
+PASS data ctx3 == 0x11B918 
+PASS data 19 contexts end 0x126D18 
+PASS data ctx pool size 19*0xB40 = 0xD5C0 (end 0x126D18) 
+PASS data ctx pool runtime-zeroed by the boot loop (CHAIN 0x49242) 
+PASS data dest table slots are BSS (beyond the image) 
+PASS data key A[0x64] -> 0x449E5 
+PASS data key A[0x65] -> 0x46395 
+PASS data key A[0x242] -> 0x4C525 
+PASS data key A[0x127] -> 0x84DA5 
+PASS data key A[0xD8] -> 0x81039 
+PASS data hcc map dest start 0 
+PASS data hcc map dest count 1 (ONLY dest 0 wired) 
+PASS data hcc map 3 queues / 3 customers / 7 groups 
+PASS data group table g1 -> q0 
+PASS data group table g2 -> q1 
+PASS data thread0 'HCC TX Thread' entry 0xC515F 
+PASS data thread1 'HCC RX Thread' entry 0x102553 
+PASS data dest0 record == 0x171FB4 
+PASS data dest record stride 0x18 
+PASS data phys(dest entries) == 0x40829458 
+PASS data phys(dest base) == 0x40829504 
+PASS data phys(ctx0) == 0x407D1758 (BAR0 0x7D1758) 
+PASS data phys(ctx0+2) == 0x407D175A 
+PASS data corr: 0xFE558 literal at 0xFE574 == 0x1ADB80 
+PASS data corr: FE578 arena table == 0x1ADB80+0x630 == 0x1AE1B0 (NOT 0x171458) 
+PASS data corr: FE578 arena base == 0x1ADB80+0x6DC == 0x1AE25C (NOT 0x171504) 
+PASS data corr: pool window phys(fw 0x119758) == 0x40831758 
+PASS data corr: pool window phys(fw 0x119758+k*0xB40) == 0x40831758+k*0xB40 
+PASS data corr: pool end CA 0x186D18 == 0x179758 + 19*0xB40 
+PASS data corr: identity window phys(table 0x171458) == 0x40829458 
+PASS data corr: old lane window CA 0x119758 is CODE (in image), true ctx0 CA 0x179758 is BSS 
+PASS data corr: old-window byte2s are 0x60/0xD3/0x14/0x4F (code), NOT 0x17/0x17/0x14/0x17 
+PASS data corr: ctx2 deref target is BSS under BOTH conversions (0x14CFB8 identity and 0x1ACFB8 fold) 
+PASS census literal sites == expected 47 missing=[] extra=[]
+PASS census table/arena-tail writers == boot chain only got=[(299544, 'str.w r3, [r4, #0x624]'), (299554, 'str.w r3, [r4, #0x620]'), (299574, 'strb.w r6, [r4, #0x62c]'), (299578, 'strh.w r6, [r4, #0x6dc]'), (299664, 'str.w r0, [r4, #0x6fc]'), (299682, 'str.w r3, [r4, #0x6f4]'), (299690, 'str.w r5, [r4, #0x6f0]'), (299694, 'str.w r0, [r4, #0x6f8]')]
+PASS worker 0x449E4: no strb [r4,#2] []
+PASS worker 0x46394: no strb [r4,#2] []
+PASS worker 0x4C524: no strb [r0,#2] []
+PASS worker 0x84DA4: no strb [r4,#2] []
+PASS plan worker 0x45A30: strb [rx,#2] set == [] got=[]
+PASS plan worker 0xB5B9C: strb [rx,#2] set == ['0xb6062'] got=['0xb6062']
+PASS plan worker 0x841B8: strb [rx,#2] set == [] got=[]
+PASS plan worker 0xB58FC: strb [rx,#2] set == [] got=[]
+PASS 0xB6062 is a msg-hdr builder (alloc/post context) 0x102822(4) alloc then header fill then 0x102760 post: not a ctx write
+PASS create helper ctx+2 writer == {0xFE6DC} [(1042140, 'strb r3, [r0, #2]')]
+PASS boot table slot store form 0x4924C str r0,[r8,#4]! with r8 = 0x171454 -> slots 0x171458+
+PASS bench box-state 2026-11-28-rxpass pins present /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-rx-dest-nibble/tools/../../../../../build/evidence-bench-gates/2026-11-28-rxpass/box-state.txt
+PASS bench live: ctx0-3 heads == 0x179B90/0x17328C/0x14CFB8/0x17B8EC got={'0x40831758': '0x179b90', '0x40832298': '0x17328c', '0x40832dd8': '0x14cfb8', '0x40833918': '0x17b8ec'}
+PASS bench live: ctx4 head @0x40834458 == 0x00000000 (post-C2) got=0x0
+PASS bench live: deref1 nodes == {next} chain got={'0x40831b90': '0x17a658', '0x4082b28c': '0x1795a8', '0x40824fb8': '0x0', '0x408338ec': '0x17b914'}
+PASS bench live: deref1+4 words == head back-pointers / 0 / threaded cells got={'0x40831b94': '0x179758', '0x4082b290': '0x17a298', '0x40824fbc': '0x0', '0x408338f0': '0x17adfc'}
+PASS bench live: byte2(head)&0xF == 7/7/4/7 (the builder's actual nibbles) got=[7, 7, 4, 7]
+PASS bench live: ctx0/ctx1 node +4 == its own head (list-head back-pointer) ctx0 0x179758 ctx1 0x17a298
+PASS bench live: lane-window 0x7D1758 family reads ARM code words (wrong window) /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-rx-dest-nibble/tools/../../../../../build/evidence-bench-gates/2026-11-28-rxpass/box-state.txt
+PASS bench live: driver probe BAR0 == 0x40000000 /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-rx-dest-nibble/tools/../../../../../build/evidence-bench-gates/2026-11-28-rxpass/box-state.txt
+
+96/96 PASS

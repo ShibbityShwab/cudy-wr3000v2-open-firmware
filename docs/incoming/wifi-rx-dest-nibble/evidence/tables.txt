@@ -1,0 +1,38 @@
+# T1 - the chip-manager forward/dest table (= the module-context table)
+  object           CA 0x00170E08  phys 0x40828E08 (BSS)
+  entries (19 u32) CA 0x00171458  phys 0x40829458
+  base (u16)       CA 0x00171504  phys 0x40829504
+  resolver: dest(idx) = u16[base] + u32[entries + 4*idx], idx <= 0x12
+  boot fill (0x49242): dest(k) = 0x119758 + k*0xB40, k = 0..18
+
+# T2 - the per-dest record = the module context (0xB40 B)
+  ctx0  CA 0x00119758 phys 0x407D1758  +2 (nibble byte) phys 0x407D175A
+  ctx1  CA 0x0011A298 phys 0x407D2298  +2 (nibble byte) phys 0x407D229A
+  ctx2  CA 0x0011ADD8 phys 0x407D2DD8  +2 (nibble byte) phys 0x407D2DDA
+  ctx3  CA 0x0011B918 phys 0x407D3918  +2 (nibble byte) phys 0x407D391A
+  ... ctx18 CA 0x001261D8 ; pool end 0x00126D18
+
+# T3 - module-ctx head fields (create helper 0xFE6BC)
+  +0 module id (data[4])  +1 G[1] (=0)  +2 G[2] (=0, THE NIBBLE SOURCE)
+  +3 = 0                  +4 type (data[0])   +8 u32[G+4] (=0)
+
+# T4 - nibble semantics
+  nibble = u8[ctx(idx)+2] & 0xF  (idx = u8[rxinfo+6], the builder's fwd idx)
+  0  -> dest record 0x00171FB4 -> group 1 -> q0 -> 'HCC TX Thread' -> ETE -> D2H
+       = THE HOST/CPU DELIVERY PATH (the only wired destination)
+  1..15 -> dest record 0x00171FB4 + 0x18*n = zeroed BSS (hcc map: dest start 0,
+       count 1) -> 0x102744 = 0 -> 0x102760 = 0x8B2D -> log 0x4B3, free, NO counter
+
+# T5 - the nibble byte's other readers (all require 0 on this board)
+  0x0044AE4: refcount key 0x943CC(ctx[2], id)
+  0x0044B4C: per-link record index 0xB1D90(ctx[2], rec)
+  0x0044B6E: chip unit arg 0xA4FC8(ctx[2], band) -> must be 0
+
+# T6 - writers (whole-image census)
+  table entries + base: ONLY the boot init chain 0x49204 (0x4923A base, 0x49242 loop); every literal-load site reviewed
+  module-ctx +2:       ONLY 0xFE6DC (ctx[2] = G[2] = byte[0x170E2A] = 0)
+  G[2] writers:        ONLY the boot task (0x485BA memset -> 0; no store)
+
+# T7 - bench pins (2026-11-28-rxpass box-state)
+  base 0x40829504 = 0x0000 ; entries 0x119758/0x11a298/0x11add8/0x11b918
+  reported nibbles 7/7/4/7 vs derived boot/ladder value 0/0/0/0 (see REPORT Q3)

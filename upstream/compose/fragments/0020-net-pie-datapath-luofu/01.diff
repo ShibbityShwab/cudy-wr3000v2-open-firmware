@@ -1,0 +1,25 @@
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+@@ -16,11 +16,17 @@ description: |
+   two reset lines from the CRG, and attaches to one PHY on the shared MDIO bus
+   through the standard phy-mode/phy-handle properties.
+ 
+-  The register window is the MAC control/status block. The transmit and
+-  receive ring DMA programming model of this controller is not documented yet;
+-  the Linux driver is a partial port that only validates these resources and
+-  refuses to register a network device. The nodes are therefore disabled until
+-  the data path is implemented.
++  The register window is the MAC control/status block.  The transmit and
++  receive rings are owned by the PIE packet engine node, not by this one: the
++  MAC is a phylink front end, allocates the net_device and forwards its
++  transmit path to the PIE backend.  Frames cannot reach a wire until the
++  internal switch's egress port/qid map exists, and received frames are not
++  delivered until the PIE RX completion decode is recovered.
++
++  The Linux driver is a draft: it only registers a network device when the
++  PIE backend has armed its data path, and the nodes stay disabled until that
++  data path is validated.  The only MAC register writes it performs are the
++  measured 1 Gbps link-up/link-down words.
+ 
+ allOf:
+   - $ref: ethernet-controller.yaml#

@@ -1,0 +1,67 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
++++ b/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+@@ -132,6 +132,13 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_QUEUE_BASE		((phys_addr_t)0x80000000)
+ #define LUOFU_SWITCH_QUEUE_SIZE		SZ_4M
+ #define LUOFU_SWITCH_FLOW_BASE		((phys_addr_t)0x80400000)
++/*
++ * Measured Linux RAM start: the loader-handoff devicetree memory node is
++ * memory@80500000, and the switch DDR carveout (queue 0x80000000/4 MiB +
++ * flow 0x80400000/1 MiB) ends exactly below it.  A flow table base inside the
++ * carveout therefore can never point the engine at a Linux page.  [V]
++ */
++#define LUOFU_SWITCH_RAM_BASE		((phys_addr_t)0x80500000)
+ #define LUOFU_SWITCH_FLOW_SIZE		SZ_1M
+ 
+ /*
+@@ -513,6 +520,50 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_OPP_PFE_INIT	0x110	/* [V] value 0 */
+ #define LUOFU_SWITCH_PFE_WRITES		4	/* [V] four direct words */
+ 
++/*
++ * W22: PFE NAPT/flow engine initialization (patch 059).
++ *
++ * Vendor reference: hi_lsw_pfe!hi_pfe_napt_init@0x4314, called from
++ * hi_pfe_probe after hi_pfe_init/hi_pfe_pub_init/hi_pfe_opp_init/
++ * hi_pfe_mcc_init and before hi_pfe_ifc_init.  It is a register-only sequence:
++ * the flow tables live in the switch's reserved DDR flow window and the engine
++ * clears them itself through the napt+0x60 command register, so the CPU never
++ * writes into the carveout.  The sequence below is the vendor order; the values
++ * are the stock-observed final words (E0-b capture + the 2026-11-21 probe).
++ *
++ * The one runtime-dependent word is the flow uplink port bitmap in
++ * pfe_glb+0x2c bits 31..16 (decoded binder: hi_pfe!write_glb_attr attr 0;
++ * vendor reader hi_pfe!dump_glb_attr prints it as "up_port").  It comes from
++ * the variant data, not from a hardcoded point.  [V writer/reader shape, I
++ * meaning]
++ */
++#define LUOFU_SWITCH_NAPT_CTRL_A	0x70	/* RMW: (pre & keep) | value */
++#define LUOFU_SWITCH_NAPT_CTRL_A_KEEP	0xffccfcc0u
++#define LUOFU_SWITCH_NAPT_CTRL_A_VALUE	0x00110138u
++#define LUOFU_SWITCH_NAPT_ENABLE	0x64	/* [V] value 1 */
++#define LUOFU_SWITCH_NAPT_ENABLE_VALUE	0x00000001u
++#define LUOFU_SWITCH_NAPT_AGE_EN	0x54	/* [V] bit 8 = flow_age_en */
++#define LUOFU_SWITCH_NAPT_AGE_EN_VALUE	0x00000100u
++#define LUOFU_SWITCH_NAPT_CLEAR		0x60	/* [V] write cmd; bit0 busy, self-clearing */
++#define LUOFU_SWITCH_NAPT_CLEAR_BUSY	BIT(0)
++#define LUOFU_SWITCH_NAPT_CLEAR_V6	0x000a0001u
++#define LUOFU_SWITCH_NAPT_CLEAR_V4	0x00080001u
++#define LUOFU_SWITCH_NAPT_CLEAR_POLL	0x3d40u	/* [V] vendor hi_lsw_wait_clr bound */
++#define LUOFU_SWITCH_NAPT_HASH_CFG	0x68	/* [V] value 0x00020303 */
++#define LUOFU_SWITCH_NAPT_HASH_CFG_VALUE	0x00020303u
++#define LUOFU_SWITCH_NAPT_HASH_PARAM	0x50	/* [V] value 0x00f00b69 */
++#define LUOFU_SWITCH_NAPT_HASH_PARAM_VALUE	0x00f00b69u
++#define LUOFU_SWITCH_NAPT_BASE_A	0x130	/* [V] flow_base + 0 */
++#define LUOFU_SWITCH_NAPT_BASE_B	0x138	/* [V] flow_base + 0x8000 */
++#define LUOFU_SWITCH_NAPT_BASE_C	0x134	/* [V] flow_base + 0x48000 */
++#define LUOFU_SWITCH_NAPT_BASE_D	0x13c	/* [V] flow_base + 0x50000 */
++#define LUOFU_SWITCH_NAPT_BASE_B_OFF	0x8000u
++#define LUOFU_SWITCH_NAPT_BASE_C_OFF	0x48000u
++#define LUOFU_SWITCH_NAPT_BASE_D_OFF	0x50000u
++#define LUOFU_SWITCH_NAPT_BASE_TAIL	0x1000u	/* smallest table extent checked at base D */
++#define LUOFU_SWITCH_PFE_GLB_UP_PORT_SHIFT	16
++#define LUOFU_SWITCH_NAPT_WORDS		10	/* snapshot slots: glb + 9 napt words */
++
+ /*
+  * W10: IFC default-classification table (patch 043).
+  *

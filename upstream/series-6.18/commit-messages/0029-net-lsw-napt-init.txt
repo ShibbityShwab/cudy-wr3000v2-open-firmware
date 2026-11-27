@@ -1,21 +1,18 @@
 net: ethernet: luofu-switch: add NAPT flow-engine init (RFC)
 
 The switch's NAPT (flow-engine) block needs its flow/aging tables
-initialised before the engine can track flows. The vendor loader does
-this behind the attended W-bench gate; this patch carries the same
-init sequence the M1a proof image replayed on the attended bench line,
-still behind the existing luofu_switch.naptinit bench option so a
-normal boot leaves the block untouched.
+initialised before the engine can track flows.  This patch carries the
+init sequence the M1a proof image replayed on the attended bench line
+(vendor order, register-only, flow bases inside the reserved switch
+DDR carveout, v4/v6 table clears polled with the vendor bound).  In
+this composed form the init runs unconditionally as part of the arm
+path after the PFE init verifies (the naptinit bench option is
+dropped).
 
 [V] The init sequence was validated on hardware: the M1a proof image
-(5800c9ab) replayed it and the switch delivered natively (ping 200/200,
-SSH). [U] The flow-table sizing and the aging parameters beyond the
-proof run are unmeasured.
-
-The fold rules require the bench gate and the `luofu_switch.*` options
-to be dropped (the acceptance rule: no lab gates or module parameters
-in the review form); that gate-strip is recorded as the remaining fold
-step and is not yet executed in this composition, which keeps the gated
-form.
+(5800c9ab) replayed it and the switch delivered natively (ping
+200/200, SSH), behind the gate that defaulted on. [U] The flow-table
+sizing and the aging parameters beyond the proof run are unmeasured,
+and the gate-free form has never run on hardware.
 
 Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

@@ -1,0 +1,133 @@
+--- a/Documentation/devicetree/bindings/clock/hisilicon,luofu-crg.yaml
++++ b/Documentation/devicetree/bindings/clock/hisilicon,luofu-crg.yaml
+@@ -23,11 +23,24 @@ description: |
+   reset providers, and the watchdog child obtains the same register map through
+   the syscon instead of mapping the page a second time.
+ 
+-  The clock outputs are gate clocks. Their register/bit geometry is driver
+-  data; the devicetree ABI is the single-cell index defined in
+-  include/dt-bindings/clock/hisilicon,luofu-crg.h. Gate parents are not modelled
+-  yet (the driver parents every gate on the board APB clock); that is a
+-  documented driver limitation, not part of the binding.
++  The clock provider exposes four groups of clocks:
++
++  - 16 gate clocks whose register/bit geometry is driver data; the devicetree
++    ABI is the single-cell index defined in
++    include/dt-bindings/clock/hisilicon,luofu-crg.h;
++  - the two PLLs (CPU PLL at 0x198, LSW PLL at 0x1e0) and the two muxes in
++    0x138 (CPU source select bit 3, efuse source select bit 1), also addressed
++    by their clock index.
++
++  The gate parents, the PLL parents and the mux parents are decoded from the
++  vendor devicetree and are provided to the driver through the node's clocks /
++  clock-names properties: the driver does not guess parent clock names. All
++  seven input clocks are required (see clock-names).
++
++  The PLL and mux clocks are read-only: their rates can be read, but no driver
++  in this provider programs a PLL or switches a mux. The CPU mux must never be
++  writable because it selects the CPU clock source; the efuse mux is only ever
++  switched by an efuse programming path, which is not part of this binding.
+ 
+   The reset specifier is two cells: the CRG page register offset of the reset
+   word and the bit number. Only the three reset words are accepted; a specifier
+@@ -50,10 +63,34 @@ properties:
+   reg:
+     maxItems: 1
+ 
++  clocks:
++    maxItems: 7
++    description:
++      Input clocks of the CRG, named by clock-names.
++
++  clock-names:
++    items:
++      enum:
++        - osc
++        - ahb
++        - apb
++        - gemacN
++        - lsw_dp
++        - lsw_pfe
++        - efuse_ring
++    minItems: 7
++    maxItems: 7
++    description: |
++      osc is the reference of both PLLs and one input of the efuse mux,
++      efuse_ring is the other efuse mux input. The remaining clocks are the
++      parents of the gate outputs: apb for the APB, PCIe, SFC, GPIO, I2C and
++      LED-PWM gates, ahb for the PIE gate, gemacN for the five GEMAC gates and
++      the MDIO gate, lsw_dp/lsw_pfe for the internal switch gates.
++
+   '#clock-cells':
+     const: 1
+     description: |
+-      The single cell is a gate clock index from
++      The single cell is a clock index from
+       include/dt-bindings/clock/hisilicon,luofu-crg.h.
+ 
+   '#reset-cells':
+@@ -72,6 +109,8 @@ properties:
+ required:
+   - compatible
+   - reg
++  - clocks
++  - clock-names
+   - '#clock-cells'
+   - '#reset-cells'
+ 
+@@ -83,9 +122,55 @@ examples:
+         #address-cells = <1>;
+         #size-cells = <1>;
+ 
++        osc: clock-osc {
++            compatible = "fixed-clock";
++            #clock-cells = <0>;
++            clock-frequency = <20000000>;
++        };
++
++        ahb: clock-ahb {
++            compatible = "fixed-clock";
++            #clock-cells = <0>;
++            clock-frequency = <200000000>;
++        };
++
++        apb: clock-apb {
++            compatible = "fixed-clock";
++            #clock-cells = <0>;
++            clock-frequency = <100000000>;
++        };
++
++        gemacn: clock-gemacn {
++            compatible = "fixed-clock";
++            #clock-cells = <0>;
++            clock-frequency = <125000000>;
++        };
++
++        lsw_dp: clock-lsw-dp {
++            compatible = "fixed-clock";
++            #clock-cells = <0>;
++            clock-frequency = <166000000>;
++        };
++
++        lsw_pfe: clock-lsw-pfe {
++            compatible = "fixed-clock";
++            #clock-cells = <0>;
++            clock-frequency = <333000000>;
++        };
++
++        efuse_ring: clock-efuse-ring {
++            compatible = "fixed-clock";
++            #clock-cells = <0>;
++            clock-frequency = <20000000>;
++        };
++
+         system-controller@14880000 {
+             compatible = "hisilicon,luofu-crg", "syscon", "simple-mfd";
+             reg = <0x14880000 0x1000>;
++            clocks = <&osc>, <&ahb>, <&apb>, <&gemacn>,
++                     <&lsw_dp>, <&lsw_pfe>, <&efuse_ring>;
++            clock-names = "osc", "ahb", "apb", "gemacN", "lsw_dp",
++                          "lsw_pfe", "efuse_ring";
+             #clock-cells = <1>;
+             #reset-cells = <2>;
+ 

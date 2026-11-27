@@ -1,0 +1,27 @@
+# v2 compile acceptance - error itemization (genfix2 corrective re-run, 2026-11-29)
+
+The tvsensor insert defect is FIXED: series/v2/0012 was regenerated with a
+disambiguated multi-line insert anchor (the probe unlock block carrying
+`luofu_sensor = sensor;`), the enable/registration block now lands at the
+probe tail, and luofu_tvsensor.c compiles with zero warnings.
+
+## Run A: verbatim lane config (CONFIG_WERROR=y), make -j16 W=1 zImage -> MAKE_W1_RC=2
+
+### SERIES files: ZERO errors (the previous 3-error tvsensor blocker is gone)
+
+### Non-series pristine-core -Werror failures (CONFIG_WERROR + W=1 format family;
+files byte-identical to pristine, untouched by the series - the lane's control
+verification stands; 8 errors, the same set the lane recorded):
+security/keys/proc.c:217:45: error: 'sprintf' may write a terminating nul past the end of the destination [-Werror=format-overflow=]
+security/keys/proc.c:215:45: error: 'sprintf' may write a terminating nul past the end of the destination [-Werror=format-overflow=]
+security/keys/proc.c:213:44: error: 'h' directive writing 1 byte into a region of size between 0 and 15 [-Werror=format-overflow=]
+security/keys/proc.c:211:40: error: '%llu' directive writing between 1 and 18 bytes into a region of size 16 [-Werror=format-overflow=]
+arch/arm/kernel/bios32.c:414:39: error: '%d' directive writing between 1 and 11 bytes into a region of size 9 [-Werror=format-overflow=]
+net/8021q/vlan.c:249:46: error: '%i' directive output may be truncated writing between 1 and 5 bytes into a region of size between 0 and 15 [-Werror=format-truncation=]
+net/8021q/vlan.c:237:46: error: '%.4i' directive output may be truncated writing between 4 and 5 bytes into a region of size between 0 and 15 [-Werror=format-truncation=]
+kernel/bpf/helpers.c:1083:9: error: function '____bpf_snprintf' might be a candidate for 'gnu_printf' format attribute [-Werror=suggest-attribute=format]
+
+## Run C: same config, only the 3 format families demoted -> MAKE_W1_NOFMTERR_RC=0
+
+The whole kernel tree compiles and zImage links (3293392 bytes).  The
+tvsensor blocker is gone, so run C reaches RC=0 with zero series warnings.

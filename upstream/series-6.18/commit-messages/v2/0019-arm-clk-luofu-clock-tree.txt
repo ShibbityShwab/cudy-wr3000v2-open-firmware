@@ -1,0 +1,14 @@
+clk: hisilicon: add the read-only luofu clock tree
+
+The luofu CRG exposes 16 gate clocks, two PLLs and two muxes.  This
+patch registers the read-only tree: get_rate/get_parent only, no
+set_rate/set_parent write path.  The mux ops are registered without a
+set_parent (6.18's clk core requires .determine_rate for a writable
+mux, and the CPU source-select mux must never be writable through the
+clock API anyway), so a set_parent attempt fails in the core.
+
+The PLL rate equations and the mux/gate parents are decoded from the
+vendor module and devicetree; they have never been measured on the
+board, so those values stay [U] until the read-only bench readback.
+
+Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

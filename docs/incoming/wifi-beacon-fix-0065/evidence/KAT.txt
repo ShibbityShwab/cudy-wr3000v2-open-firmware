@@ -1,0 +1,47 @@
+ok   the .text extract is present
+  installed sha256 : e23b4fd98cd8112b057a0abbb78b36aa46a8f2e119127fde33788c3510993e47
+  installed size   : 381972 B
+  .text sha256     : 9c1498232b7e899267fcaa8e2287a14793a4e14f00455d7d7b2a7ecbd22883bf
+ok   parameter count = 68
+ok   parameter set == the R5-merged control (no new param)
+ok   parameter vap_add_index present
+ok   parameter vap_start_g0 present
+ok   parameter band_start present
+ok   parameter band_start_fallback present
+ok   parameter he_caps present
+ok   parameter ba_enable present
+ok   parameter band5g present
+ok   parameter vap5g present
+ok   parameter ap_chan_wait_ms present
+ok   parameter desc_table present
+ok   parameter dfs_mode present
+ok   parameter h2d_send_budget present
+ok   parameter beacon_vap_start present
+ok   parameter ap_start_mode present
+ok   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+ok   build log: 0 warnings, 0 errors
+ok   base control = e0f3a2df (376,556 B, 68 params)
+ok   base control size = 376556 B
+ok   witness string: ap_cfg staged - G15 poll: VAP+0x10 = 0x%08x == b...
+ok   witness string: G15 poll - VAP+0x10 = 0x%08x != beacon_interval ...
+ok   witness string: vap_start_g0 REFUSED (%d): G16 pre - perlink=0x%...
+ok   witness string: vap_start_g0 G16 post: perlink=0x%08x b6b8=0x%08...
+ok   witness string: vap_start_g0 G16 post REFUSED (%d)...
+ok   witness string: vap_start_g0 G17: p4a0=0x%08x p49c=0x%08x p4a6=%...
+ok   witness string: trailing ap_vap_start SKIPPED (vap_start_g0 alre...
+ok   witness string: beacon_vap_start=%u is the equivalent load-line ...
+ok   witness string: AP config posted BEFORE the 0x0065 VAP start / 0...
+ok   witness string: band_start REFUSED - vap_start_g0=1 but the G12 ...
+ok   patched hi5622_scan.c = beaconfix pin
+ok   patched hi5622_vap_start_g0.c = beaconfix pin
+ok   patched hi5622_vap_start_g0.h = beaconfix pin
+ok   R5-merged base tree identity (scan.c pin)
+ok   beaconfix patch pin
+ok   host L1: 295 C checks, 0 failures
+ok   host L2: 110 Python checks, 0 failures
+ok   host L3: 37 merged-extras checks, 0 failures
+ok   host L4: 43 NEW gate-model checks, 0 failures
+ok   host L5: NEW source-contract checks, 0 failures
+KAT: 41/41 PASS
+KAT-ARTIFACT sha256=e23b4fd98cd8112b057a0abbb78b36aa46a8f2e119127fde33788c3510993e47 size=381972B .text=9c1498232b7e899267fcaa8e2287a14793a4e14f00455d7d7b2a7ecbd22883bf
+KAT: PASS

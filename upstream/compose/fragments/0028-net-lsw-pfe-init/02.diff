@@ -1,0 +1,143 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
++++ b/drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+@@ -28,7 +28,7 @@
+  * The qid-map write recipes recovered from the vendor code are documented here
+  * (offsets, slot arithmetic, the 0x100 enable flag) because they are the D1b
+  * W2 write set.  The driver implements exactly this write set - nothing else -
+- * behind the explicit attended luofu_lsw.arm=1 / luofu_lsw.qidmap=1 gates:
++ * behind the explicit attended luofu_switch.arm=1 / luofu_switch.qidmap=1 gates:
+  * tables A and B are programmed for the populated rows only and every
+  * programmed word is read back (LSW-SPEC.md section 12.3, W3-W5).  The write
+  * set has never been executed on hardware.  The EQM indirect command word,
+@@ -247,7 +247,7 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_QID_LAST		104
+ 
+ /*
+- * R1/R3/R5 probe-config write set ("luofu_lsw.egress=1" stage, W4).
++ * R1/R3/R5 probe-config write set ("luofu_switch.egress=1" stage, W4).
+  *
+  * Recovered from hi_lsw_dp!hi_dp_probe@0xa0c..0xd1c and
+  * hi_lsw_dp!hi_queue_init@0x507c, which run after the clock/reset pulse and
+@@ -303,7 +303,7 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_EPS_QUEUE_INIT	42	/* [V] ips+0x08 = 0x2a */
+ 
+ /*
+- * W7: the EQM queue-manager init write set ("luofu_lsw.qminit=1" stage).
++ * W7: the EQM queue-manager init write set ("luofu_switch.qminit=1" stage).
+  *
+  * Recovered 2026-11-19, host-only, from the pinned vendor hi_lsw_dp.ko fixture
+  * (67,164 B, sha256 f0010305caf15c6da71981b7c4b51c7f9c0ce55c1911b0ca031a44892fdcd535):
+@@ -471,4 +471,113 @@ enum luofu_switch_window {
+ #define LUOFU_SWITCH_EQM_QSCH_CELLS_MASK	GENMASK(13, 0)
+ #define LUOFU_SWITCH_EQM_QSCH_DIV_MIN		2	/* [V] read_mostly+4 */
+ 
++/*
++ * W8: PFE (packet forwarding engine) base init ("luofu_switch.pfe=1" stage).
++ *
++ * Round-3 hardware evidence (image 75868fe0) showed that arming W3-W7 makes the
++ * driver believable to software - GEMAC netdevs register, eth2 links at 1 Gbps,
++ * br-lan forwards - but no frame crosses the switch: the PIE RX rings never see
++ * a packet and the PIE TX descriptors are consumed without a wire frame.  The
++ * vendor's data path is not complete with the DP/EQM/EPS init alone: the PFE
++ * module (hi_lsw_pfe) runs its own probe after the DP probe and programs the
++ * forwarding-engine globals before the CFE/rootif layer is usable.
++ *
++ * Re-decoded 2026-11-20 from the pinned hi_lsw_pfe.ko (52,412 B, sha256
++ * 12ea9fcb90bef0b77f8ba54b4781f72de4af91b2a24c31d68813878212c49d1a):
++ *
++ *   hi_pfe_probe@0x23a4  registers the ten PFE windows (id map in LSW-SPEC
++ *                        5.2: 0=ifc 1=l2 3=napt 5=mcc 6=opp 7=pa 8=pe
++ *                        9=pfe_glb 0xa=prbs 0xb=pub), enables its clock,
++ *                        pulses its resets, then calls hi_pfe_init ->
++ *                        hi_pfe_pub_init -> hi_pfe_opp_init -> hi_pfe_mcc_init
++ *                        -> hi_pfe_napt_init -> hi_pfe_ifc_init.
++ *   hi_pfe_init@0x2278   pe+0x400 = 2
++ *                        pfe_glb+0x2c: read, write back (value & 0xffff)
++ *                        pfe_glb+0x204 = 1
++ *   hi_pfe_opp_init@0x271c  opp+0x110 = 0   (after port_qid_map_set for the
++ *                        populated ports and the queue-opp hook registration)
++ *
++ * Those four direct writes are the whole PFE base-init register write set; the
++ * rest of hi_pfe_probe/init builds software table managers, and
++ * hi_pfe_ifc_init's default-classification entries go through the shared
++ * hi_lsw_write_tab128 helper at ifc+0x50000 (16-byte entries; decoded, but not
++ * in this write set yet - field semantics are [U] and the table needs its own
++ * attended verification, see the version-4 lane SUMMARY "remaining gaps").
++ *
++ * The write shape is [V]; the field semantics of all four words are [U].
++ */
++#define LUOFU_SWITCH_PE_PFE_CFG		0x400	/* [V] value 2 */
++#define LUOFU_SWITCH_PFE_GLB_TAB_CFG	0x2c	/* [V] RMW: keep bits 15..0 */
++#define LUOFU_SWITCH_PFE_GLB_TAB_MASK	GENMASK(15, 0)	/* [V] */
++#define LUOFU_SWITCH_PFE_GLB_ENABLE	0x204	/* [V] value 1 */
++#define LUOFU_SWITCH_OPP_PFE_INIT	0x110	/* [V] value 0 */
++#define LUOFU_SWITCH_PFE_WRITES		4	/* [V] four direct words */
++
++/*
++ * W10: IFC default-classification table (patch 043).
++ *
++ * The vendor hi_lsw_pfe module initialises the classifier in hi_pfe_ifc_init:
++ * after creating its table manager it writes eight default entries, and each
++ * entry is written through TWO interfaces:
++ *
++ *  1. an indirect command/data engine in the IFC window:
++ *       0x138/0x13c/0x140/0x144/0x148 = the five descriptor words
++ *       0x120 command = 0xc0000000 | (index & 0x7f)   (bits 31:30 = write)
++ *     poll 0x120 until bit31 clears (<=1001 tries), bit29 = error - the same
++ *     access protocol as the EQM indirect engine (patch 025/032).
++ *  2. the 4-word shadow/table entry at ifc+0x50000 + index*16, written through
++ *     the shared hi_lsw_write_tab128 primitive (four 32-bit stores per entry).
++ *
++ * The payloads below were extracted by emulating hi_pfe_ifc_init@0x794 from the
++ * pinned hi_lsw_pfe.ko (52,412 B, sha256
++ * 12ea9fcb90bef0b77f8ba54b4781f72de4af91b2a24c31d68813878212c49d1a) and were
++ * cross-checked by hand for entries 1-5.  Write shape [V]; field semantics are
++ * [U].  The one runtime-dependent field is tab128 word0 of entries 3..7, which
++ * the vendor builds from the id returned by hi_tab_mgr_alloc_hash: on a fresh
++ * manager the first allocation is expected to be 0, so the default is
++ * 0x1d00; luofu_switch.ifc_id overrides the low six bits for the attended run.
++ */
++#define LUOFU_SWITCH_IFC_CMD		0x0120
++#define LUOFU_SWITCH_IFC_DATA0		0x0138
++#define LUOFU_SWITCH_IFC_DATA1		0x013c
++#define LUOFU_SWITCH_IFC_DATA2		0x0140
++#define LUOFU_SWITCH_IFC_DATA3		0x0144
++#define LUOFU_SWITCH_IFC_DATA4		0x0148
++#define LUOFU_SWITCH_IFC_CMD_WRITE	0xc0000000
++#define LUOFU_SWITCH_IFC_CMD_INDEX	GENMASK(6, 0)
++#define LUOFU_SWITCH_IFC_CMD_BUSY	BIT(31)
++#define LUOFU_SWITCH_IFC_CMD_ERROR	BIT(29)
++#define LUOFU_SWITCH_IFC_POLL		1001	/* [V] 0x3e9 iterations */
++#define LUOFU_SWITCH_IFC_TAB128		0x50000
++#define LUOFU_SWITCH_IFC_TAB128_STRIDE	16
++#define LUOFU_SWITCH_IFC_ENTRIES	8
++#define LUOFU_SWITCH_IFC_ENTRY_WORDS	5
++#define LUOFU_SWITCH_IFC_TAB_WORDS	4
++/*
++ * tab128 word0 of entries 3..7: (vendor table-manager allocation id & 0x3f) |
++ * 0x1d00.  Our first bench attempt assumed a fresh manager returns id 0 and
++ * programmed 0x1d00; the 2026-11-20 stock-vs-ours dump (evidence
++ * build/evidence-bench-gates/2026-11-20-lsw-diff.txt) shows the stock hardware
++ * holding 0x1d01, i.e. the first hash id the vendor stack gets is 1 [V].
++ * Patch 046 uses that stock-observed value.
++ */
++#define LUOFU_SWITCH_IFC_ID_TAB_WORD	0x00001d01
++
++/*
++ * W12 (patch 046): the remaining stock-vs-ours differences that are persistent
++ * configuration, from the same dump:
++ *  - 16 extended EPS words at eps+0xb20..0xb3c and eps+0xba0..0xbbc (the
++ *    channel-map/companion second bank our W6 write set did not cover);
++ *  - the DP runtime word dp+0x1c: our W4 probe write is BIT(16) | a field the
++ *    vendor derives from hi_system_mem_info_get (which read 0 on our boot), the
++ *    stock runtime value adds BIT(15), i.e. 0x18000.
++ * The EQM words in the same diff (eqm+0x48..0x70) are the indirect command/
++ * data registers holding each side's last queue-init op - not persistent
++ * configuration (see the W11 dump comment).
++ */
++#define LUOFU_SWITCH_EPS_EXT_WORDS	16
++#define LUOFU_SWITCH_EPS_EXT_FIRST_OFF	0x0b20
++#define LUOFU_SWITCH_DP_RUNTIME_OFF	0x001c
++#define LUOFU_SWITCH_DP_RUNTIME_VAL	0x00018000
++
+ #endif /* __LUOFU_SWITCH_REGS_H */

@@ -1,0 +1,23 @@
+# control build (the fireprep build-r5merged.sh re-run, redirected env)
+WORK=/tmp/beaconfix-control-build ART=/tmp/beaconfix-control-art BASECHK=/tmp/fireprep-edca-basecheck (cached a717c86d control re-verified)
+# build-r5merged.sh summary (2569-11-26T12:22:08Z)
+KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+CROSS=/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+base control : a717c86d (the shipped IMAGE #3 module reproduced)
+installed    : e0f3a2dfce96bd9974bf0f4f962eec9196adf8730dba435fba3b1e686c7a450a  376556 B  68 params
+  vermagic   : 6.18.60 SMP mod_unload ARMv7 p2v8 
+  .text      : 289a94b6c2681232d36ba2ca4fbaa240689c538a05ac1bc1e95cfd7ec364ff66  166048 B
+unstripped   : 40876dd19c231698276c4efc92b5bf1095ab3f2d89bfaf7bea7b83891d02c95c  1484648 B
+warnings     : 0   errors: 0
+
+--- beaconfix patched build ---
+# build-beaconfix.sh summary (2569-11-26T12:31:51Z)
+KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+CROSS=/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+base control : e0f3a2df (the fireprep R5-merged artifact reproduced)
+patch        : 0001-beaconfix-0065-gates.patch (G15/G16/G17 + single-post; no new param)
+installed    : e23b4fd98cd8112b057a0abbb78b36aa46a8f2e119127fde33788c3510993e47  381972 B  68 params (set == control)
+  vermagic   : 6.18.60 SMP mod_unload ARMv7 p2v8 
+  .text      : 9c1498232b7e899267fcaa8e2287a14793a4e14f00455d7d7b2a7ecbd22883bf  167604 B
+unstripped   : 14080338dcb8dfbb37da5b29984d8a297b16fd2497b280774f1b321a45255b8d  1493356 B
+warnings     : 0   errors: 0

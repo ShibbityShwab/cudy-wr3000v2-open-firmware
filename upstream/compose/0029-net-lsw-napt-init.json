@@ -8,6 +8,171 @@
       "hunks": "all"
     }
   ],
-  "drop": [],
-  "expected_sha256": "87f574e7a02cb74d276217d590513e98f81c895a5fd2fdf7abf3d84131c63a16"
+  "drop": [
+    {
+      "piece": "059-net-lsw-napt-init.patch",
+      "hunk": 3,
+      "entire": true,
+      "reason": "lab gate drop: the naptinit module-parameter block is bench tooling (the L0 gate defaulted on); its L0 context (the pfe parameters) was itself dropped in 0028"
+    }
+  ],
+  "recontext": [],
+  "fragments": [
+    {
+      "piece": "059-net-lsw-napt-init.patch",
+      "hunk": 9,
+      "file": "0029-net-lsw-napt-init/059-h9-probe-hook.diff",
+      "reason": "de-gated probe hook + description: the L0 hunk gated the NAPT init behind a refusal (bench gate); the composed form calls luofu_switch_napt_program() unconditionally after the PFE init verifies (the vendor order: after W8, before W10), and the second hunk updates the MODULE_DESCRIPTION with the NAPT stage"
+    },
+    {
+      "piece": "059-net-lsw-napt-init.patch",
+      "hunk": 6,
+      "file": "0029-net-lsw-napt-init/059-h6-struct-fields.diff",
+      "reason": "v2 order: the L0 hunk anchored on the excluded DROP-054 mirror-snapshot fields; the composed form adds the NAPT state fields after ext_ready at the struct tail.  kernel-doc fix (genverify finding 3): the two fold-added members napt_ready/napt_pre are now described at the struct comment tail"
+    },
+    {
+      "piece": "059-net-lsw-napt-init.patch",
+      "hunk": 10,
+      "file": "0029-net-lsw-napt-init/059-h10-message.diff",
+      "reason": "v2 order: the L0 hunk anchored on the excluded DROP-045 state-dump call after the armed-path message; the composed form updates the message with the NAPT stage without that diagnostic tail"
+    }
+  ],
+  "dropped_in_fragments": [
+    {
+      "pattern": "if (!luofu_switch_naptinit_gate) {",
+      "reason": "lab gate drop (applied in fragment 059-h9): the NAPT refusal gate block"
+    },
+    {
+      "pattern": "luofu_switch.naptinit=1: initializing",
+      "reason": "lab gate drop (applied in fragment 059-h9): the gate-invocation dev_warn"
+    }
+  ],
+  "expected_sha256": "f7de4a6262dba2a432551b58ecd39e2e6fc90c7245a01552b1eb9b8d73802cf9",
+  "renumber": [
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 1,
+      "start": 132,
+      "trailing": [
+        " * dp window: the probe-time configuration words.  The vendor hi_dp_probe",
+        " * writes these after the reset pulse [V code shape, [I] field meaning]:",
+        " *"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch-regs.h",
+      "hunk": 2,
+      "start": 521,
+      "trailing": [
+        " * after creating its table manager it writes eight default entries, and each",
+        " * entry is written through TWO interfaces:",
+        " *"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 1,
+      "start": 279,
+      "trailing": [
+        " * @baseline: measured baseline words, see luofu-switch-regs.h",
+        " * @num_baseline: number of baseline words",
+        " * @qid_ports: populated qid-map port ids in allocation order"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 2,
+      "start": 299,
+      "trailing": [
+        "\tconst struct luofu_switch_baseline_entry *baseline;",
+        "\tunsigned int num_baseline;",
+        "\tconst u8 *qid_ports;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 3,
+      "start": 450,
+      "trailing": [
+        "",
+        "/*",
+        " * The window names in devicetree order.  The driver looks every window up by"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 4,
+      "start": 608,
+      "trailing": [
+        "\t.num_baseline = ARRAY_SIZE(luofu_switch_v250_baseline),",
+        "\t.qid_ports = luofu_switch_v250_qid_ports,",
+        "\t.num_qid_ports = ARRAY_SIZE(luofu_switch_v250_qid_ports),"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 5,
+      "start": 2686,
+      "trailing": [
+        " * classified or forwarded: the vendor's data path is only complete once the",
+        " * classifier has its default entries.  hi_lsw_pfe's hi_pfe_ifc_init@0x794",
+        " * writes eight defaults through two interfaces (see luofu-switch-regs.h):"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 6,
+      "start": 3433,
+      "trailing": [
+        "\tlsw->ifc_ready = true;",
+        "",
+        "\tret = luofu_switch_ext_program(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 7,
+      "start": 3529,
+      "trailing": []
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 8,
+      "start": 3449,
+      "trailing": [
+        "\tif (ret && lsw->ifc_ready) {",
+        "\t\tluofu_switch_ifc_restore(lsw);",
+        "\t\tlsw->ifc_ready = false;"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 9,
+      "start": 3459,
+      "trailing": [
+        "\t}",
+        "\tif (ret && lsw->qminit_ready) {",
+        "\t\tluofu_switch_qm_restore(lsw);"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-switch.c",
+      "hunk": 10,
+      "start": 3501,
+      "trailing": [
+        "\t\tluofu_switch_qm_restore(lsw);",
+        "\tif (lsw->eps_ready)",
+        "\t\tluofu_switch_eps_restore(lsw);"
+      ]
+    }
+  ],
+  "_creation_absorbed": [],
+  "sections": [
+    {
+      "file": "0029-net-lsw-napt-init/01.diff"
+    },
+    {
+      "file": "0029-net-lsw-napt-init/02.diff"
+    }
+  ]
 }

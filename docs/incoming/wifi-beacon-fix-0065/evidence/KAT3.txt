@@ -1,0 +1,12 @@
+ok   patched hi5622_vap_start_g0.h = beaconfix3 pin
+ok   base tree identity (the beaconfix scan.c pin)
+ok   0003 patch pin
+ok   host L1: 297 C checks, 0 failures
+ok   host L2: 110 Python checks, 0 failures
+ok   host L3'': 37 merged-extras checks, 0 failures
+ok   host L4: 43 0001 gate-model checks, 0 failures
+ok   host L5'': 0003 source-contract checks, 0 failures
+ok   host L6': 0003 corrected-gate model checks, 0 failures
+KAT3: 49/49 PASS
+KAT3-ARTIFACT sha256=32b1655c822642f7edc10a033ce411b639937d3ba99072b3948e295e6486fc06 size=386308B .text=8254ed43ef8a6f7c3c8fae05eb3bd5dc47b8b9e72598113f5fb6840f1f57897b
+KAT3: PASS

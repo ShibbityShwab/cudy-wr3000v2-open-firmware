@@ -1,0 +1,19 @@
+thermal: luofu: add the W23 tvsensor read path and enable/trim init
+
+The board's sensor is the hwver-3 variant: the v1 read path (base+0x24,
+linear formula) is the correct one, and the vendor's enable/trim
+sequence prepares the sensor for that read.  This patch is the v1
+driver plus the W23 follow-ups: the hwver-3/v1 read path, the variant
+formulas and the enable/trim register sequence, and the binding
+update for the 0x408 window and the vendor properties.
+
+[V] The formulas and the enable/trim sequence are decoded from the
+pinned vendor module and were exercised on the W23 bench (gate off ->
+raw 0x0 and ENODATA; enable -> raw 0x25e -> 59000 mC, formula exact).
+The composed form runs the enable sequence unconditionally at probe
+(the W23 bench gate is dropped per the acceptance rule); the sequence
+was validated behind that gate, and the unconditional probe form has
+not run on hardware.  The threshold-programming part of the sequence
+is hwver-3-only and refuses on other variants.
+
+Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

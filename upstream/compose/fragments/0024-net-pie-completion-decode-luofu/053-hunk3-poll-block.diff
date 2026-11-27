@@ -1,0 +1,26 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-pie.c
++++ b/drivers/net/ethernet/hisilicon/luofu-pie.c
+@@ -1186,6 +1186,22 @@
+ 			pie->rx_errors++;
+ 			continue;
+ 		}
+ 
++		{
++			static atomic_t trace_comp = ATOMIC_INIT(0);
++			u32 n = atomic_inc_return(&trace_comp);
++
++			if (compl.err) {
++				if (!luofu_pie_accepterr_gate) {
++					dev_kfree_skb_any(skb);
++					pie->rx_errors++;
++					continue;
++				}
++				if (n <= 8)
++					pr_info("pie-trace RXERR ACCEPTED (accepterr=1, vendor would drop) status=%u port=%u vport=%u len=%u ch=%u\n",
++						compl.status, compl.port,
++						compl.vport, compl.len, ch);
++			}
++		}
++
+ 		luofu_pie_rx_deliver(pie, np, skb, &compl);
+ 	}

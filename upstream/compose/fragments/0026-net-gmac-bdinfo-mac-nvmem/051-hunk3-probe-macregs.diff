@@ -1,0 +1,12 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -323,7 +330,11 @@
+ 	ret = luofu_gmac_hw_init(ndev);
+ 	if (ret)
+ 		goto err_phylink;
+ 
++	ret = luofu_gmac_macreg_program(g);
++	if (ret)
++		goto err_phylink;
++
+ 	ret = register_netdev(ndev);

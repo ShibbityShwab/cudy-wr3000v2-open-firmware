@@ -1,0 +1,16 @@
+net: ethernet: luofu-switch: add the R1/R3/R5 egress config and EPS map
+
+The internal switch needs its R1/R3/R5 probe configuration and the EPS
+channel map programmed before the GEMAC front end may register.  This
+patch adds the egress write stage (the recovered R1/R3/R5 words with
+pre-write conformance and readback) and the EPS channel-map stage (the
+stock-baseline values with snapshot/readback/restore).  Both stages run
+as part of the arm path once the W3 power step and the qid maps verify;
+the EPS stage is the W6 fold and runs unconditionally in this composed
+form (its bench gate is dropped).
+
+The write shapes are [V] from the recovered vendor sequences; the
+stages have never run on hardware (the W2-W6 attended campaign is
+still owed).
+
+Signed-off-by: ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>

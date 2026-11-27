@@ -8,6 +8,57 @@
       "hunks": "all"
     }
   ],
-  "drop": [],
-  "expected_sha256": "777594696957cecfbd54d648badfd486ef5675498c7f00898d1eb3177852b653"
+  "drop": [
+    {
+      "piece": "060-net-pie-exception-delivery.patch",
+      "hunk": 2,
+      "entire": true,
+      "reason": "diagnostic drop: the L0 hunk rewrote the excluded mirror-era cpucopy comment (DROP-055/057 content); that comment does not exist in the composed form"
+    }
+  ],
+  "recontext": [],
+  "fragments": [
+    {
+      "piece": "060-net-pie-exception-delivery.patch",
+      "hunk": 1,
+      "file": "0030-net-pie-exception-delivery/060-h1-comment-accepterr.diff",
+      "reason": "retire accepterr: the L0 hunk anchored on the rxdiag diagnostic comment that 0024 already dropped; the composed form applies the same retirement (comment rewrite + accepterr module_param removal) against the 0024 comment"
+    },
+    {
+      "piece": "060-net-pie-exception-delivery.patch",
+      "hunk": 3,
+      "file": "0030-net-pie-exception-delivery/060-h3-rxexc.diff",
+      "reason": "native exception delivery: the L0 hunk anchored on the RXDIAG descriptor dump that 0024 already dropped; the composed form applies the same delivery change (the err branch drops frames no more) against the 0024 poll block"
+    }
+  ],
+  "dropped_in_fragments": [],
+  "expected_sha256": "86d2374beb97e0957830d879d28eca8cce5b35707bf0dff1f6039df6ebdc2379",
+  "renumber": [
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 1,
+      "start": 417,
+      "trailing": [
+        " *",
+        " * Decoded from the pinned hi_kpie.ko: hi_pie_rx_init_chan writes",
+        " *   0x3404 |= ((cfg[16] & 3) << (ch * 2))          for every channel"
+      ]
+    },
+    {
+      "file": "drivers/net/ethernet/hisilicon/luofu-pie.c",
+      "hunk": 2,
+      "start": 1229,
+      "trailing": [
+        "\t}",
+        "",
+        "\tif (done) {"
+      ]
+    }
+  ],
+  "_creation_absorbed": [],
+  "sections": [
+    {
+      "file": "0030-net-pie-exception-delivery/01.diff"
+    }
+  ]
 }

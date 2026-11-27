@@ -1,0 +1,541 @@
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -1759,6 +1759,10 @@
+ 	if (perlink)
+ 		p->plink6c6 = (u8)hi5622_fw_ram_read(ctx,
+ 				perlink + HI5622_VAP_START_G0_PERLINK_6C6_OFF);
++	/* lane wifi-beacon-state-0065: G16 pre - the per-link pointer itself
++	 * and the band-1 publish word it must equal. */
++	p->b4b0 = perlink;
++	p->pub1 = hi5622_fw_ram_read(ctx, HI5622_BEACON5G_BAND1_PUBLISH_CPU);
+ 	bandobj = hi5622_fw_ram_read(ctx,
+ 			mctx + HI5622_VAP_START_G0_MCTX_BAND_OBJ_OFF);
+ 	p->bandobject = bandobj;
+@@ -1781,6 +1785,104 @@
+ 			bandobj + HI5622_VAP_START_G0_BANDOBJ_EC8_OFF);
+ }
+ 
++/* lane wifi-beacon-state-0065: G15 - the interval-survival gate.  After the
++ * ap_cfg (0x0127) post, poll u32[VAP+0x10] (VAP = u32[mctx+0x190]) until it
++ * equals the staged beacon interval, bounded by HI5622_VAP_START_G0_WAIT_MS.
++ * The 0x0127 conditional store at CA 0x84F4A is the ONLY VAP+0x10 writer in
++ * the chain: a mismatch means the staging did not survive the VAP object's
++ * finalization and the 0x0065's 0x5F450 tail + the 0x0242 pre-start 0x4C3FC
++ * would consume garbage.  Fail-closed: -EIO, no 0x0065, no 0x0242. */
++static int hi5622_scan_g15_gate(struct hi5622_pci *ctx, struct device *dev,
++				u16 beacon_interval)
++{
++	u32 waited = 0u, slot0, base, mctx, vap, p10 = 0u;
++
++	if (!ctx || !ctx->windows_programmed || !dev)
++		return -EIO;
++	slot0 = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot0, base);
++	if (!mctx) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED (-EIO): G15 poll - the module ctx is unresolved (slot0=0x%08x base=0x%08x); no 0x0065 sent\n",
++			 slot0, base);
++		return -EIO;
++	}
++	for (;;) {
++		vap = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_START_G0_MCTX_VAP_OFF);
++		if (vap)
++			p10 = hi5622_fw_ram_read(ctx,
++				vap + HI5622_VAP_START_G0_MCTX_VAP_P10_OFF);
++		if (vap && p10 == (u32)beacon_interval)
++			break;
++		if (waited >= HI5622_VAP_START_G0_WAIT_MS)
++			break;
++		msleep(HI5622_VAP_START_G0_G15_POLL_MS);
++		waited += HI5622_VAP_START_G0_G15_POLL_MS;
++	}
++	if (hi5622_vap_start_g0_g15_check(p10, beacon_interval)) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED (-EIO): G15 poll - VAP+0x10 = 0x%08x != beacon_interval %u after %u ms (the 0x0127 interval store did not survive; the 0x0065 would feed the 0x5F450/0x0242 chains garbage); no 0x0065, no 0x0242 sent\n",
++			 p10, (unsigned int)beacon_interval, waited);
++		return -EIO;
++	}
++	dev_info(dev,
++		 "cfg80211: start_ap beacon_static: ap_cfg staged - G15 poll: VAP+0x10 = 0x%08x == beacon_interval %u after %u ms (G15 pass - the 0x0127 interval store survived; the 0x0065 may be posted)\n",
++		 p10, (unsigned int)beacon_interval, waited);
++	return 0;
++}
++
++/* lane wifi-beacon-state-0065: the post-0x0065 readback - P14b (the
++ * ctx+0x4B0 per-link record the 0x0065 writes), P14c (the +0xC00 record the
++ * R5 fire's P14 probed - the repoint discriminator) and G17 (the 0x5F450
++ * template slots).  Read-only, no probe, no write. */
++static void hi5622_scan_vap_start_g0_post_probe(struct hi5622_pci *ctx,
++						u32 mctx,
++						struct hi5622_vap_start_g0_post *p)
++{
++	u32 perlink;
++
++	if (!p)
++		return;
++	memset(p, 0, sizeof(*p));
++	if (!ctx || !ctx->windows_programmed || !mctx)
++		return;
++	perlink = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_LINK_OFF);
++	p->perlink = perlink;
++	if (perlink) {
++		p->b6b8 = hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_6B8_OFF);
++		p->b6c0 = hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_6C0_OFF);
++		p->b6c4 = (u16)hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_6C4_OFF);
++		p->b6c6 = (u8)hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_6C6_OFF);
++		p->c6b8 = hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_STRIDE +
++				HI5622_VAP_START_G0_PERLINK_6B8_OFF);
++		p->c6c0 = hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_STRIDE +
++				HI5622_VAP_START_G0_PERLINK_6C0_OFF);
++		p->c6c4 = (u16)hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_STRIDE +
++				HI5622_VAP_START_G0_PERLINK_6C4_OFF);
++		p->c6c6 = (u8)hi5622_fw_ram_read(ctx,
++				perlink + HI5622_VAP_START_G0_PERLINK_STRIDE +
++				HI5622_VAP_START_G0_PERLINK_6C6_OFF);
++	}
++	p->p4a0 = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_P4A0_OFF);
++	p->p49c = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_P49C_OFF);
++	p->p4a6 = (u16)hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_P4A6_OFF);
++	p->p4f7 = (u8)hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_START_G0_MCTX_P4F7_OFF);
++}
++
+ /* lane wifi-5ghz-beacon (task-175): READ-ONLY 5 GHz activation gate pack.\n * The firmware AP-start workers gate on objects the host cannot create:\n *   - the VAP-add worker binds module+0x4B0 (per-link context) and
+  *     +0x4B8 (band object) from [A4FC8(0, band)+0x1A00] and requires that
+  *     per-band link/bank publish word to be non-zero;
+@@ -1967,7 +2069,11 @@
+ 	/* G12 latch: only a confirmed mctx[0x0E] == 1 after the 0x0065 post may
+ 	 * allow the 0x0242 band start (read-only). */
+ 	bool vap_start_g0_ok = false;
+-	int rc;
++	/* lane wifi-beacon-state-0065: the hoisted (pure, parametric) 0x0065
++	 * plan decision - it drives the G15 interval-survival gate before the
++	 * post and the single-post rule at the trailing ap_vap_start step. */
++	struct hi5622_vap_start_g0_plan vgp;
++	int rc, vgrc;
+ 
+ 	if (!s || !s->initialized || !settings || !dev)
+ 		return -ENODEV;
+@@ -2167,6 +2273,22 @@
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
++	/* lane wifi-beacon-state-0065: hoist the 0x0065 plan decision (pure,
++	 * parametric - no device read) BEFORE any frame.  The G15 gate and
++	 * the single-post rule consume it. */
++	memset(&vgp, 0, sizeof(vgp));
++	vgrc = hi5622_vap_start_g0_plan(hi5622_vap_start_g0,
++					hi5622_beacon_static,
++					(unsigned int)p->band,
++					hi5622_vap_add_index, &vgp);
++	if (vgrc) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap beacon_static REFUSED - vap_start_g0=%u is not a valid VAP-start parameter (%d); no AP frame sent\n",
++			 hi5622_vap_start_g0, vgrc);
++		hi5622_vap_start_g0_refusals++;
++		rc = vgrc;
++		goto out;
++	}
+ 	/* Capture the pre-call VAP-base state BEFORE any post.  The firmware
+ 	 * populates module_ctx+0x190 ASYNCHRONOUSLY after vap_add/vap_start, so a
+ 	 * readback immediately after a fresh post is expected to be zero (bench R2
+@@ -2598,6 +2720,20 @@
+ 			 "cfg80211: start_ap beacon_static: AP config posted BEFORE the 0x0065 VAP start / 0x0242 band start (R5): beacon_interval=%u dtim=%u head=%u tail=%u - the firmware beacon template is in place for the TBTT\n",
+ 			 p->beacon_interval, p->dtim_period, p->head_len,
+ 			 p->tail_len);
++		/* lane wifi-beacon-state-0065: G15 - the interval-survival gate.
++		 * After the ap_cfg (0x0127) post, poll u32[VAP+0x10] until it
++		 * equals the staged beacon interval (bounded 300 ms) before the
++		 * 0x0065 may be posted.  Fail-closed: -EIO, no 0x0065, no
++		 * 0x0242 - the 0x0127 conditional store (CA 0x84F4A) is the
++		 * only VAP+0x10 writer in the chain. */
++		if (vgp.post) {
++			rc = hi5622_scan_g15_gate(c->ctx, wdev_dev,
++						  p->beacon_interval);
++			if (rc) {
++				hi5622_vap_start_g0_refusals++;
++				goto out;
++			}
++		}
+ 		/* lane wifi-band1-start-send-3 (task-209, R4) + send-4 (task-211,
+ 		 * the R4b reorder): the H2D g0-id1 key-0x0065 VAP-start event.
+ 		 * Placement contract (sibling ../wifi-band-start-prestart TABLES
+@@ -2621,33 +2757,26 @@
+ 		 * -> green_ap, and the R4b ladder armed the band with no beacon
+ 		 * template (2026-11-26 fire: no 5200 MHz beacon). */
+ 		{
+-			struct hi5622_vap_start_g0_plan vgp;
+ 			struct hi5622_vap_start_g0_probe vgprobe;
+ 			struct hi5622_band_start_state vgst;
++			struct hi5622_vap_start_g0_post vgpost;
+ 			u32 vg_out0 = 0;
+ 			u32 vg_state_0e;
+ 			u8 vg_band;
+-			int vg12, vgrc;
++			int vg12, vg16;
+ 
+ 			memset(&vgst, 0, sizeof(vgst));
+-			vgrc = hi5622_vap_start_g0_plan(hi5622_vap_start_g0,
+-							hi5622_beacon_static,
+-							(unsigned int)p->band,
+-							hi5622_vap_add_index,
+-							&vgp);
+-			if (vgrc) {
+-				dev_warn(wdev_dev,
+-					 "cfg80211: start_ap beacon_static REFUSED - vap_start_g0=%u is not a valid VAP-start parameter (%d); no AP frame sent\n",
+-					 hi5622_vap_start_g0, vgrc);
+-				hi5622_vap_start_g0_refusals++;
+-				rc = vgrc;
+-				goto out;
+-			}
++			/* vgp is the hoisted plan decision (computed before any
++			 * frame; see the fail-closed parameter section). */
+ 			if (vgp.post) {
+ 				hi5622_scan_vap_start_g0_probe(c->ctx, &vgprobe,
+ 							       (u8)hi5622_vap_add_index);
++				vgrc = hi5622_vap_start_g0_precheck(&vgprobe);
++				vg16 = hi5622_vap_start_g0_g16_precheck(
++						vgprobe.b4b0, vgprobe.pub1,
++						vgprobe.plink6c6);
+ 				dev_info(wdev_dev,
+-					 "cfg80211: vap_start_g0 pre: mctx=0x%08x type=%u band=%u ch=%u field=%u state0=0x%02x state1=%u state4=0x%02x count=%u entry0=%u published=0x%08x d6e=%u ec8=%u b190=0x%08x b440=%u b4ac=0x%08x plink6c6=%u (%s)\n",
++					 "cfg80211: vap_start_g0 pre: mctx=0x%08x type=%u band=%u ch=%u field=%u state0=0x%02x state1=%u state4=0x%02x count=%u entry0=%u published=0x%08x d6e=%u ec8=%u b190=0x%08x b440=%u b4ac=0x%08x perlink=0x%08x pub1=0x%08x plink6c6=%u (%s; G16 %s)\n",
+ 					 vgprobe.mctx, (unsigned)vgprobe.type,
+ 					 (unsigned)vgprobe.band, (unsigned)vgprobe.ch,
+ 					 (unsigned)vgprobe.field,
+@@ -2659,9 +2788,12 @@
+ 					 vgprobe.published, (unsigned)vgprobe.d6e,
+ 					 (unsigned)vgprobe.ec8, vgprobe.b190,
+ 					 (unsigned)vgprobe.b440, vgprobe.b4ac,
++					 vgprobe.b4b0, vgprobe.pub1,
+ 					 (unsigned)vgprobe.plink6c6,
+-					 hi5622_vap_start_g0_verdict(&vgprobe));
+-				vgrc = hi5622_vap_start_g0_precheck(&vgprobe);
++					 hi5622_vap_start_g0_verdict(&vgprobe),
++					 vg16 ?
++					 "REFUSED - the per-link/publish identity is wrong or the beacon state is stale" :
++					 "open - the per-link is bound and fresh");
+ 				if (vgrc) {
+ 					dev_warn(wdev_dev,
+ 						 "cfg80211: vap_start_g0 REFUSED (%d): %s\n",
+@@ -2671,6 +2803,17 @@
+ 					rc = vgrc;
+ 					goto out;
+ 				}
++				/* G16 pre (fail-closed, -EIO): the 0x0065's only
++				 * build preconditions + the bind identity. */
++				if (vg16) {
++					dev_warn(wdev_dev,
++						 "cfg80211: vap_start_g0 REFUSED (%d): G16 pre - perlink=0x%08x pub1=0x%08x plink6c6=%u (u32(mctx+0x4B0) must be nonzero and equal u32(0x15FF70), and u8(perlink+0x6C6) must be 0 - the 0x0065 build would be skipped or land on an orphan record); no frame sent\n",
++						 vg16, vgprobe.b4b0, vgprobe.pub1,
++						 (unsigned)vgprobe.plink6c6);
++					hi5622_vap_start_g0_refusals++;
++					rc = vg16;
++					goto out;
++				}
+ 				if (!hi5622_vap_start_g0_helper_ok(&vgprobe))
+ 					dev_info(wdev_dev,
+ 						 "cfg80211: vap_start_g0 G6 warn: u32[mctx+0x4AC]=0 (the worker logs and returns; the AP path does not dereference it) - continuing\n");
+@@ -2750,6 +2893,42 @@
+ 						rc = -EIO;
+ 						goto out;
+ 					}
++					/* lane wifi-beacon-state-0065: G16 post
++					 * (P14b/P14c) + G17 evidence after the
++					 * 0x0065 post.  G16 post is fail-closed
++					 * (-EIO): the 0x0242 must not arm the
++					 * MAC when the beacon state did not
++					 * land at the ctx+0x4B0 record. */
++					hi5622_scan_vap_start_g0_post_probe(
++						c->ctx, vgprobe.mctx, &vgpost);
++					vg16 = hi5622_vap_start_g0_g16_postcheck(
++							&vgpost);
++					dev_info(wdev_dev,
++						 "cfg80211: vap_start_g0 G16 post: perlink=0x%08x b6b8=0x%08x b6c0=0x%08x b6c4=%u b6c6=%u (%s); P14c record: c6b8=0x%08x c6c0=0x%08x c6c4=%u c6c6=%u\n",
++						 vgpost.perlink, vgpost.b6b8,
++						 vgpost.b6c0, (unsigned)vgpost.b6c4,
++						 (unsigned)vgpost.b6c6,
++						 vg16 ?
++						 "G16 REFUSED - the beacon state did not land at the ctx+0x4B0 record" :
++						 "G16 pass - the beacon state exists at the ctx+0x4B0 record",
++						 vgpost.c6b8, vgpost.c6c0,
++						 (unsigned)vgpost.c6c4,
++						 (unsigned)vgpost.c6c6);
++					dev_info(wdev_dev,
++						 "cfg80211: vap_start_g0 G17: p4a0=0x%08x p49c=0x%08x p4a6=%u p4f7=%u (%s)\n",
++						 vgpost.p4a0, vgpost.p49c,
++						 (unsigned)vgpost.p4a6,
++						 (unsigned)vgpost.p4f7,
++						 hi5622_vap_start_g0_g17_verdict(
++							 &vgpost));
++					if (vg16) {
++						dev_warn(wdev_dev,
++							 "cfg80211: vap_start_g0 G16 post REFUSED (%d): the 0x0242 would arm the MAC with no per-link beacon state at the ctx+0x4B0 record; capture the pack and power-cycle\n",
++							 vg16);
++						hi5622_vap_start_g0_refusals++;
++						rc = vg16;
++						goto out;
++					}
+ 				}
+ 			} else if (hi5622_vap_start_g0 ==
+ 				   HI5622_VAP_START_G0_PARM_MAX) {
+@@ -2984,7 +3163,18 @@
+ 		}
+ 	}
+ 	if (hi5622_beacon_static) {
+-		if (hi5622_beacon_vap_start && hi5622_ap_start_mode == 0u) {
++		/* lane wifi-beacon-state-0065: THE SINGLE-POST RULE.  With
++		 * vap_start_g0=1 the plan step already posted the 0x0065, so
++		 * the trailing ap_vap_start (which re-posts key 0x0065) MUST
++		 * be skipped: a second 0x0065 whose tail finds ctx+0x4A0 set
++		 * runs the 0x5E95C teardown and removes the beacon template.
++		 * The vendor posts hmac_config_start_vap_event exactly once;
++		 * beacon_vap_start=0 is the equivalent load-line knob. */
++		if (hi5622_vap_start_g0_trailing_skip(vgp.post)) {
++			dev_info(wdev_dev,
++				 "cfg80211: start_ap beacon_static: trailing ap_vap_start SKIPPED (vap_start_g0 already posted the 0x0065 - single-post; beacon_vap_start=%u is the equivalent load-line knob)\n",
++				 hi5622_beacon_vap_start);
++		} else if (hi5622_beacon_vap_start && hi5622_ap_start_mode == 0u) {
+ 			/* Vendor order: VAP start AFTER the AP config, and only
+ 			 * once the AP-config worker programmed the VAP context
+ 			 * (beacon interval/DTIM/IE slots).  The WAL carrier's own
+@@ -3004,6 +3194,29 @@
+ 			dev_info(wdev_dev,
+ 				 "cfg80211: start_ap beacon_static: 'ap_vap_start' posted after ap_cfg (channel=%u) - vendor AP-start order complete\n",
+ 				 p->channel);
++			/* lane wifi-beacon-state-0065: G17 evidence after the
++			 * trailing 0x0065 (the second 0x0065 case) - which
++			 * 0x5F450/0x5E95C outcome the template slots show. */
++			{
++				struct hi5622_vap_start_g0_post tspost;
++				u32 tslot0, tbase, tmctx = 0u;
++
++				tslot0 = hi5622_fw_ram_read(c->ctx,
++					HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++				tbase = hi5622_fw_ram_read(c->ctx,
++					HI5622_STAB_MODULE_TABLE_BASE_CPU);
++				tmctx = hi5622_beacon5g_mctx_ca(tslot0, tbase);
++				hi5622_scan_vap_start_g0_post_probe(c->ctx,
++								     tmctx,
++								     &tspost);
++				dev_info(wdev_dev,
++					 "cfg80211: ap_vap_start G17: p4a0=0x%08x p49c=0x%08x p4a6=%u p4f7=%u (%s)\n",
++					 tspost.p4a0, tspost.p49c,
++					 (unsigned)tspost.p4a6,
++					 (unsigned)tspost.p4f7,
++					 hi5622_vap_start_g0_g17_verdict(
++						 &tspost));
++			}
+ 		} else {
+ 			dev_info(wdev_dev,
+ 				 "cfg80211: start_ap beacon_static: VAP start owned by the WAL carrier sequence (already posted after ap_cfg)\n");
+--- a/hi5622_vap_start_g0.h
++++ b/hi5622_vap_start_g0.h
+@@ -169,6 +169,22 @@
+ #define HI5622_VAP_START_G0_BANDOBJ_EC8_OFF	0x0ec8u	/* band-up flag (G11; 1 = normal) */
+ #define HI5622_VAP_START_G0_PERLINK_6C6_OFF	0x06c6u	/* per-link branch (G14) */
+ 
++/* lane wifi-beacon-state-0065 (TABLES T9): the G15/G16/G17 offsets. */
++#define HI5622_VAP_START_G0_MCTX_P4A0_OFF	0x4a0u	/* template buffer (G17) */
++#define HI5622_VAP_START_G0_MCTX_P49C_OFF	0x49cu	/* template aux (G17) */
++#define HI5622_VAP_START_G0_MCTX_P4A6_OFF	0x4a6u	/* template length (G17) */
++#define HI5622_VAP_START_G0_MCTX_P4F7_OFF	0x4f7u	/* DTIM-1 (G17) */
++#define HI5622_VAP_START_G0_PERLINK_6B8_OFF	0x6b8u	/* beacon buffer (P14b) */
++#define HI5622_VAP_START_G0_PERLINK_6C0_OFF	0x6c0u	/* 92-B descriptor (P14b) */
++#define HI5622_VAP_START_G0_PERLINK_6C4_OFF	0x6c4u	/* = 16 (P14b) */
++#define HI5622_VAP_START_G0_PERLINK_STRIDE	0xc00u	/* the +0xC00 record (P14c) */
++#define HI5622_VAP_START_G0_PLINK_6C4_EXPECT	16u	/* CA 0x46588 */
++#define HI5622_VAP_START_G0_PLINK_6C6_EXPECT	1u	/* CA 0x4659A */
++#define HI5622_VAP_START_G0_G15_POLL_MS		5u	/* G15 poll stride */
++/* G16a: u32(mctx+0x4B0) must equal the band-1 link/bank publish word
++ * u32(0x15FF70) = HI5622_BEACON5G_BAND1_PUBLISH_CPU (hi5622_beacon5g.h);
++ * a mismatch means the per-link was never bound or was repointed. */
++
+ /* State field map of bandobj+0x14D0: [1] = start marker (2 = started),
+  * [4] = bound VAP index (0xFF = none) - the R3b observables. */
+ #define HI5622_VAP_START_G0_STATE_STARTED_OFF	1u
+@@ -241,9 +257,36 @@
+ 	/* G9 */	u8	b440;		/* u8[mctx+0x440]; 1 = RF enabled */
+ 	/* G6 */	u32	b4ac;		/* u32[mctx+0x4AC] */
+ 	/* G14 */	u8	plink6c6;	/* u8[perlink+0x6C6] */
++	/* G16 pre */	u32	b4b0;		/* u32[mctx+0x4B0] = the per-link */
++	/* G16 pre */	u32	pub1;		/* u32(0x15FF70) band-1 publish word */
+ 	/* G3 expectation */ u8	expected_index;	/* vap_add_index */
+ };
+ 
++/* lane wifi-beacon-state-0065: post-0x0065 readback (P14b/P14c/G17).  All
++ * fields are read-only firmware RAM reads; the G16 post gate and the G17
++ * verdict consume them. */
++struct hi5622_vap_start_g0_post {
++	u32	perlink;	/* u32[mctx+0x4B0] re-read after the 0x0065 */
++	/* P14b - the ctx+0x4B0 record the 0x0065 worker writes */
++	u32	b6b8;		/* perlink+0x6B8 beacon buffer (CA 0x46596) */
++	u32	b6c0;		/* perlink+0x6C0 descriptor (CA 0x46590) */
++	u16	b6c4;		/* perlink+0x6C4 = 16 (CA 0x46588) */
++	u8	b6c6;		/* perlink+0x6C6 = 1 (CA 0x4659A) */
++	/* P14c - the +0xC00 record the R5 fire's P14 probed (the repoint
++	 * discriminator: a live P14b but a zero P14c, or the reverse, settles
++	 * who repoints the publish word) */
++	u32	c6b8;
++	u32	c6c0;
++	u16	c6c4;
++	u8	c6c6;
++	/* G17 - the 0x5F450 template slots (the 0x5E95C teardown clears
++	 * +0x4A0/+0x49C) */
++	u32	p4a0;		/* ctx+0x4A0 */
++	u32	p49c;		/* ctx+0x49C */
++	u16	p4a6;		/* ctx+0x4A6 */
++	u8	p4f7;		/* ctx+0x4F7 = DTIM-1 */
++};
++
+ /* Check the fail-closed pre-post probe pack.
+  *  - 0 when every mandatory gate G1..G5, G7..G11, G13 passes;
+  *  - -ENODEV  G1: module ctx unresolved;
+@@ -278,6 +321,41 @@
+  * is allowed, -EAGAIN otherwise.  Read-only. */
+ int hi5622_vap_start_g0_postcheck(unsigned int mctx_state);
+ 
++/* G15 (lane wifi-beacon-state-0065): the interval-survival gate.  Returns 0
++ * when VAP+0x10 reads exactly the staged beacon interval (the 0x0127
++ * conditional store CA 0x84F4A survived - it is the ONLY VAP+0x10 writer in
++ * the chain), -EIO otherwise (0xFFFFFFFF/0/any other value -> the 0x0065's
++ * 0x5F450 tail and the 0x0242 pre-start 0x4C3FC would consume garbage). */
++int hi5622_vap_start_g0_g15_check(u32 vap_p10, u16 beacon_interval);
++
++/* G16 pre: the 0x0065 worker's ONLY build preconditions (CA 0x46450/
++ * 0x464F2) plus the bind identity.  -EIO when u32(mctx+0x4B0)==0,
++ * u32(0x15FF70)==0, the two differ (the per-link was never bound or was
++ * repointed - the build would skip or land on an orphan record), or
++ * u8(perlink+0x6C6)!=0 (the beacon state already exists on a fresh VAP -
++ * the build would be skipped). */
++int hi5622_vap_start_g0_g16_precheck(u32 b4b0, u32 pub1, u8 plink6c6);
++
++/* G16 post (P14b): the 0x0065 build must have landed at the ctx+0x4B0
++ * record: +0x6B8/+0x6C0 nonzero, +0x6C4 == 16, +0x6C6 == 1.  -EIO = the
++ * beacon state was not created there and the 0x0242 must NOT be posted
++ * (arming the MAC with no per-link beacon state is the R5 failure mode). */
++int hi5622_vap_start_g0_g16_postcheck(
++		const struct hi5622_vap_start_g0_post *p);
++
++/* G17 verdict: which 0x5F450 outcome the template slots show (read-only
++ * evidence - never gating). */
++const char *hi5622_vap_start_g0_g17_verdict(
++		const struct hi5622_vap_start_g0_post *p);
++
++/* THE SINGLE-POST RULE (lane wifi-beacon-state-0065): when the plan step
++ * posted the 0x0065 (plan_post), the carrier's trailing ap_vap_start must
++ * be skipped - a second 0x0065 whose tail finds ctx+0x4A0 set runs the
++ * 0x5E95C teardown and removes the beacon template (the vendor posts
++ * hmac_config_start_vap_event exactly once).  beacon_vap_start=0 is the
++ * equivalent load-line knob. */
++bool hi5622_vap_start_g0_trailing_skip(bool plan_post);
++
+ /* One read-only sysfs status line (the driver appends it to cfg80211_status):
+  *   vap_start_g0: param=N (mode) beacon_static=M last_rc=R posted=P refused=F
+  * mode is "off" (0), "band1-post" (1) or "invalid" (>1).  last_rc is
+--- a/hi5622_vap_start_g0.c
++++ b/hi5622_vap_start_g0.c
+@@ -204,6 +204,90 @@
+ 	return 0;
+ }
+ 
++/* =====================================================================
++ * lane wifi-beacon-state-0065: G15 / G16 / G17 + the single-post rule
++ * ===================================================================*/
++
++int hi5622_vap_start_g0_g15_check(u32 vap_p10, u16 beacon_interval)
++{
++	/* G15: the interval-survival gate.  The 0x0127 conditional store
++	 * (CA 0x84F4A, the ONLY VAP+0x10 writer in the chain) must have
++	 * survived into the VAP object the later workers read.  0xFFFFFFFF /
++	 * 0 / any other value means the staging was lost and both consumers -
++	 * the 0x0065's 0x5F450 tail (0xF5A18) and the 0x0242 pre-start
++	 * 0x4C3FC (the TBTT divisor) - would consume garbage. */
++	if (beacon_interval != 0u && vap_p10 == (u32)beacon_interval)
++		return 0;
++	return -EIO;
++}
++
++int hi5622_vap_start_g0_g16_precheck(u32 b4b0, u32 pub1, u8 plink6c6)
++{
++	/* G16 pre: the 0x0065 worker's ONLY build preconditions are
++	 * u32(ctx+0x4B0) != 0 (CA 0x46450) and u8(perlink+0x6C6) != 1
++	 * (CA 0x464F2).  The band-1 link/bank publish word u32(0x15FF70) is
++	 * what the 0x0064 VAP-add bind should have published: a mismatch
++	 * means the per-link was never bound or was repointed. */
++	if (b4b0 == 0u)
++		return -EIO;	/* the per-link is absent - the build is skipped */
++	if (pub1 == 0u)
++		return -EIO;	/* the band-1 publish word is zero - the bind never ran */
++	if (b4b0 != pub1)
++		return -EIO;	/* repointed - the build would land on an orphan record */
++	if (plink6c6 != 0u)
++		return -EIO;	/* stale beacon state - the build is skipped */
++	return 0;
++}
++
++int hi5622_vap_start_g0_g16_postcheck(
++		const struct hi5622_vap_start_g0_post *p)
++{
++	/* G16 post (P14b): the 0x0065 build must have landed at the ctx+0x4B0
++	 * record: +0x6B8/+0x6C0 nonzero pointers, +0x6C4 == 16, +0x6C6 == 1
++	 * (CA 0x46588/0x46590/0x46596/0x4659A). */
++	if (!p)
++		return -EIO;
++	if (p->perlink == 0u || p->b6b8 == 0u || p->b6c0 == 0u)
++		return -EIO;
++	if (p->b6c4 != HI5622_VAP_START_G0_PLINK_6C4_EXPECT ||
++	    p->b6c6 != HI5622_VAP_START_G0_PLINK_6C6_EXPECT)
++		return -EIO;
++	return 0;
++}
++
++const char *hi5622_vap_start_g0_g17_verdict(
++		const struct hi5622_vap_start_g0_post *p)
++{
++	/* G17: which 0x5F450 outcome the template slots show.  Success writes
++	 * ctx+0x4A6 = len, ctx+0x4A0 = buffer, ctx+0x49C = buffer+0x118
++	 * (CA 0x5F54A-0x5F552); failure 100 (perlink==0) leaves them empty;
++	 * the 0x8B2D half-state has a stale buffer without the aux slot; the
++	 * 0x5E95C teardown clears both slots. */
++	if (!p)
++		return "?";
++	if (p->p4a0 == 0u && p->p49c == 0u && p->p4a6 == 0u)
++		return "the template slots are EMPTY - the 0x5F450 first build failed (100) or the 0x5E95C teardown ran";
++	if (p->p4a0 != 0u && p->p49c == 0u)
++		return "the 0x8B2D half-state (buffer without the aux slot)";
++	if (p->p4a0 != 0u && p->p49c != 0u && p->p4a6 <= 0x398u)
++		return "the template is published (0x5F450 success)";
++	if (p->p4a0 != 0u && p->p49c != 0u)
++		return "the template is published but the length exceeds 0x398 (corrupt)";
++	return "unrecognized slot state";
++}
++
++bool hi5622_vap_start_g0_trailing_skip(bool plan_post)
++{
++	/* THE SINGLE-POST RULE: when the plan step posted the 0x0065, the
++	 * carrier's trailing ap_vap_start must be skipped - a second 0x0065
++	 * whose tail finds ctx+0x4A0 set runs the 0x5E95C teardown (CA
++	 * 0x5E95C clears ctx+0x49C/0x4A0) and removes the beacon template
++	 * before the rebuild.  The vendor posts hmac_config_start_vap_event
++	 * exactly once.  beacon_vap_start=0 is the equivalent load-line
++	 * knob. */
++	return plan_post;
++}
++
+ int hi5622_vap_start_g0_status_line(unsigned int vap_start_g0,
+ 				    unsigned int beacon_static, int last_rc,
+ 				    unsigned int posted, unsigned int refused,

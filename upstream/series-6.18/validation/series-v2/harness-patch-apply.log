@@ -48,35 +48,125 @@ patching file drivers/net/ethernet/hisilicon/Kconfig
 patching file drivers/net/ethernet/hisilicon/Makefile
 patching file drivers/net/ethernet/hisilicon/luofu-gmac.c
 patching file Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+PATCH_RC[0009-net-gmac-luofu.patch]=0
+### [10] 0010-arm-luofu-restart.patch
+patching file drivers/power/reset/Kconfig
+patching file drivers/power/reset/Makefile
+patching file drivers/power/reset/luofu-reboot.c
+patching file Documentation/devicetree/bindings/power/reset/hisilicon,luofu-reboot.yaml
+patching file Documentation/devicetree/bindings/soc/hisilicon/hisilicon,luofu-sysctrl.yaml
+PATCH_RC[0010-arm-luofu-restart.patch]=0
+### [11] 0011-pinctrl-luofu.patch
+patching file drivers/pinctrl/Kconfig
+patching file drivers/pinctrl/Makefile
+patching file drivers/pinctrl/hisilicon/Kconfig
+patching file drivers/pinctrl/hisilicon/Makefile
+patching file drivers/pinctrl/hisilicon/pinctrl-luofu.c
+patching file Documentation/devicetree/bindings/pinctrl/hisilicon,luofu-pinctrl.yaml
+PATCH_RC[0011-pinctrl-luofu.patch]=0
+### [12] 0012-arm-thermal-luofu-tvsensor.patch
+patching file Documentation/devicetree/bindings/thermal/hisilicon,luofu-tvsensor.yaml
+patching file drivers/thermal/Kconfig
+patching file drivers/thermal/Makefile
+patching file drivers/thermal/luofu_tvsensor.c
+PATCH_RC[0012-arm-thermal-luofu-tvsensor.patch]=0
+### [13] 0013-arm-pci-luofu-host.patch
+patching file drivers/pci/controller/dwc/Kconfig
+patching file drivers/pci/controller/dwc/Makefile
+patching file drivers/pci/controller/dwc/pcie-luofu.c
+patching file Documentation/devicetree/bindings/pci/hisilicon,luofu-pcie.yaml
+PATCH_RC[0013-arm-pci-luofu-host.patch]=0
+### [14] 0014-arm-crg-reset-polarity.patch
+patching file drivers/clk/hisilicon/crg-luofu.c
+patching file Documentation/devicetree/bindings/clock/hisilicon,luofu-crg.yaml
+PATCH_RC[0014-arm-crg-reset-polarity.patch]=0
+### [15] 0015-net-pie-luofu.patch
+patching file drivers/net/ethernet/hisilicon/Kconfig
+patching file drivers/net/ethernet/hisilicon/Makefile
+patching file drivers/net/ethernet/hisilicon/luofu-pie.c
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
+PATCH_RC[0015-net-pie-luofu.patch]=0
+### [16] 0016-net-lsw-luofu.patch
+patching file drivers/net/ethernet/hisilicon/Kconfig
+patching file drivers/net/ethernet/hisilicon/Makefile
+patching file drivers/net/ethernet/hisilicon/luofu-switch.c
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-switch.yaml
+PATCH_RC[0016-net-lsw-luofu.patch]=0
+### [17] 0017-soc-luofu-boot-selector.patch
+patching file drivers/soc/hisilicon/Kconfig
+patching file drivers/soc/hisilicon/Makefile
+patching file drivers/soc/hisilicon/luofu-selector.c
+patching file Documentation/devicetree/bindings/soc/hisilicon/hisilicon,luofu-boot-selector.yaml
+patching file Documentation/ABI/testing/sysfs-driver-luofu-selector
+PATCH_RC[0017-soc-luofu-boot-selector.patch]=0
+### [18] 0018-arm-mach-hisilicon-smp.patch
+patching file arch/arm/mach-hisilicon/Kconfig
+patching file arch/arm/mach-hisilicon/Makefile
+patching file arch/arm/mach-hisilicon/luofu.c
+patching file arch/arm/mach-hisilicon/platsmp.c
+PATCH_RC[0018-arm-mach-hisilicon-smp.patch]=0
+### [19] 0019-arm-clk-luofu-clock-tree.patch
+patching file Documentation/devicetree/bindings/clock/hisilicon,luofu-crg.yaml
+patching file drivers/clk/hisilicon/crg-luofu.c
+patching file include/dt-bindings/clock/hisilicon,luofu-crg.h
+PATCH_RC[0019-arm-clk-luofu-clock-tree.patch]=0
+### [20] 0020-net-pie-datapath-luofu.patch
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
+patching file drivers/net/ethernet/hisilicon/Kconfig
 patching file drivers/net/ethernet/hisilicon/luofu-gmac.c
-Hunk #1 FAILED at 86.
-Hunk #2 FAILED at 144.
-Hunk #3 FAILED at 248.
-Hunk #4 FAILED at 263.
-Hunk #5 FAILED at 438.
-Hunk #6 FAILED at 489.
-6 out of 6 hunks FAILED -- saving rejects to file drivers/net/ethernet/hisilicon/luofu-gmac.c.rej
+patching file drivers/net/ethernet/hisilicon/luofu-pie.c
+patching file drivers/net/ethernet/hisilicon/luofu-pie.h
+PATCH_RC[0020-net-pie-datapath-luofu.patch]=0
+### [21] 0021-net-lsw-init-luofu.patch
+patching file drivers/net/ethernet/hisilicon/Kconfig
+Hunk #1 succeeded at 188 (offset 6 lines).
+patching file drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+patching file drivers/net/ethernet/hisilicon/luofu-switch.c
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-switch.yaml
+PATCH_RC[0021-net-lsw-init-luofu.patch]=0
+### [22] 0022-net-lsw-qidmap-write-luofu.patch
+patching file drivers/net/ethernet/hisilicon/Kconfig
+patching file drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+patching file drivers/net/ethernet/hisilicon/luofu-switch.h
+patching file drivers/net/ethernet/hisilicon/luofu-switch.c
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-switch.yaml
+PATCH_RC[0022-net-lsw-qidmap-write-luofu.patch]=0
+### [23] 0023-net-gmac-netdev-connect-luofu.patch
+patching file drivers/net/ethernet/hisilicon/Kconfig
 patching file drivers/net/ethernet/hisilicon/luofu-gmac.c
-Hunk #1 FAILED at 117.
-Hunk #2 succeeded at 46 with fuzz 2 (offset -145 lines).
-Hunk #3 FAILED at 314.
-Hunk #4 FAILED at 389.
-3 out of 4 hunks FAILED -- saving rejects to file drivers/net/ethernet/hisilicon/luofu-gmac.c.rej
-can't find file to patch at input line 573
-Perhaps you used the wrong -p or --strip option?
-The text leading up to this was:
---------------------------
-|diff --git a/drivers/net/ethernet/hisilicon/luofu-pie.c b/drivers/net/ethernet/hisilicon/luofu-pie.c
-|--- a/drivers/net/ethernet/hisilicon/luofu-pie.c
-|+++ b/drivers/net/ethernet/hisilicon/luofu-pie.c
---------------------------
-File to patch: 
-Skip this patch? [y] 
-Skipping patch.
-3 out of 3 hunks ignored
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+PATCH_RC[0023-net-gmac-netdev-connect-luofu.patch]=0
+### [24] 0024-net-pie-completion-decode-luofu.patch
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml
 patching file drivers/net/ethernet/hisilicon/luofu-gmac.c
-Hunk #1 FAILED at 164.
-Hunk #2 succeeded at 102 with fuzz 2 (offset -510 lines).
-Hunk #3 FAILED at 895.
-2 out of 3 hunks FAILED -- saving rejects to file drivers/net/ethernet/hisilicon/luofu-gmac.c.rej
-PATCH_RC[0009-net-gmac-luofu.patch]=1
+patching file drivers/net/ethernet/hisilicon/luofu-pie.c
+patching file drivers/net/ethernet/hisilicon/luofu-pie.h
+PATCH_RC[0024-net-pie-completion-decode-luofu.patch]=0
+### [25] 0025-net-lsw-egress-luofu.patch
+patching file drivers/net/ethernet/hisilicon/Kconfig
+patching file drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+patching file drivers/net/ethernet/hisilicon/luofu-switch.c
+PATCH_RC[0025-net-lsw-egress-luofu.patch]=0
+### [26] 0026-net-gmac-bdinfo-mac-nvmem.patch
+patching file Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+patching file drivers/net/ethernet/hisilicon/luofu-gmac.c
+PATCH_RC[0026-net-gmac-bdinfo-mac-nvmem.patch]=0
+### [27] 0027-net-lsw-eqm-qminit.patch
+patching file drivers/net/ethernet/hisilicon/luofu-gmac.c
+patching file drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+patching file drivers/net/ethernet/hisilicon/luofu-switch.c
+PATCH_RC[0027-net-lsw-eqm-qminit.patch]=0
+### [28] 0028-net-lsw-pfe-init.patch
+patching file drivers/net/ethernet/hisilicon/luofu-gmac.c
+patching file drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+patching file drivers/net/ethernet/hisilicon/luofu-switch.c
+PATCH_RC[0028-net-lsw-pfe-init.patch]=0
+### [29] 0029-net-lsw-napt-init.patch
+patching file drivers/net/ethernet/hisilicon/luofu-switch-regs.h
+patching file drivers/net/ethernet/hisilicon/luofu-switch.c
+PATCH_RC[0029-net-lsw-napt-init.patch]=0
+### [30] 0030-net-pie-exception-delivery.patch
+patching file drivers/net/ethernet/hisilicon/luofu-pie.c
+PATCH_RC[0030-net-pie-exception-delivery.patch]=0
