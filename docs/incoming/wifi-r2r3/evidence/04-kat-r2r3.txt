@@ -1,0 +1,65 @@
+PASS artifact exists
+PASS artifact sha256 == the pinned d27174c7...f35c
+PASS artifact size == 427,528 B
+PASS artifact params == 81
+PASS vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+PASS depends cfg80211
+PASS artifact is byte-identical to the h2role fire artifact
+PASS the unstripped artifact is present (identity only, never fired)
+PASS verification build recorded the .text sha c3a1e498a3f5... 
+PASS verification build recorded text match YES and whole match YES
+PASS verification build recorded PASS (byte-identical rebuild)
+PASS all R2/R3 parameters exist in the artifact (missing: none)
+PASS fire-lines.env defines BASE_LINE
+PASS fire-lines.env defines R2_LINE
+PASS fire-lines.env defines R3_LINE
+PASS fire-lines.env defines R3W_LINE
+PASS fire-lines.env defines PD17_R3_LINE
+PASS R2_LINE uses only artifact parameters (unknown: none)
+PASS R3_LINE uses only artifact parameters (unknown: none)
+PASS R3W_LINE == R3_LINE (the WPA2 rung swaps only the fixture)
+PASS R2 vs BASE differs ONLY in sta_ops (['sta_ops'])
+PASS R3 vs R2 differs ONLY in eapol_rx + data_tx (['data_tx', 'eapol_rx'])
+PASS the rung values are the intended ones (sta_ops=1, eapol_rx=1, data_tx=1)
+PASS the base line keeps mgmt_rx=0 with rx_parse=2 (no double delivery)
+PASS the lines pin the PD13R (PD4) firmware and the box block
+PASS the lines keep allow_frames=64 (the filter/sta budget)
+PASS the lines keep the H2 route knobs (set_mac_twice=1 role_temp_write=1 vap_add_body6=0 vap_wait_valid=0)
+PASS PD17_R3_LINE uses only doublemac parameters (unknown: none)
+PASS PD17_R3_LINE does NOT set role_temp_write (the driver delta is absent)
+PASS PD17_R3_LINE points at FIRMWARE.PD17.bin
+PASS the sibling PD17 firmware is present (pinned 4fa45dab...)
+PASS symbol hi5622_sta_ops_add present (T)
+PASS symbol hi5622_sta_ops_change present (T)
+PASS symbol hi5622_sta_ops_del present (T)
+PASS symbol hi5622_sta_ops_rx_deliver present (T)
+PASS symbol hi5622_data_tx_xmit present (T)
+PASS symbol hi5622_rx_parse_deliver present (T)
+PASS symbol hi5622_dp_tx_data_post present (T)
+PASS symbol hi5622_dp_rx_drain_store present (T)
+PASS netif_rx imported (the RX delivery)
+PASS cfg80211_rx_mgmt_ext imported (the mgmt delivery)
+PASS FIRE-ORDER carries the R2 line and the PASS datum
+PASS FIRE-ORDER carries the R3 line + the dp chain + the DHCP contract
+PASS FIRE-ORDER carries the rollback matrix and the never-do list
+PASS FIRE-ORDER names the governing ledger entry and the precondition
+PASS FIRE-ORDER has the one-line fire order
+PASS R2-ASSOC names the lane implementation and the PASS readout
+PASS R3-DATA documents both RX entry points and the split PASS
+PASS R3-DATA carries the exact dnsmasq invocation and the log lines
+PASS R3-DATA names the exact TX gap (EV-278 / MAC TXQ consumer)
+PASS WPA2 documents eapol_rx + wpa_keys + the wpa=2 fixture
+PASS REPORT carries THE ANSWER + the gap statement + the merge evidence
+PASS TABLES pins the artifact and the params
+PASS README pins the artifact and the deliverables
+PASS FIRE-ORDER's R2_LINE values are not contradicted by the rung text
+PASS FIRE-ORDER's R3_LINE values are not contradicted by the rung text
+PASS hostapd-open-ax.conf: interface wlan0 / ssid cudy-ap-test-he / ch6 / open
+PASS hostapd-wpa2.conf: wpa=2 / WPA-PSK / CCMP / placeholder PSK (no real secret)
+PASS hostapd-wpa2.conf: no PMF (ieee80211w) enabled
+PASS dnsmasq-r3.sh carries the exact invocation (interface/range/port0/log-dhcp)
+PASS dnsmasq-r3.sh stops fw4 (the AP VAP is not in a firewall zone)
+PASS R3-DATA notes the firewall stop in the DHCP invocation
+PASS r3-data-ladder.sh carries the dp chain + the drain + the TX probe
+PASS the lane tracks no binary (none)
+KAT r2r3 (assoc + data prep): 64/64 PASS

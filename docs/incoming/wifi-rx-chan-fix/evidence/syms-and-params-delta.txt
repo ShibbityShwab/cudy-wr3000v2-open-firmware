@@ -1,0 +1,25 @@
+# object-level delta, base (h2role d27174c7) -> lane artifact
+## global symbols only in the new artifact
+CSWTCH.4
+hi5622_rx_chan_check
+__param_rx_chan_check
+__param_str_rx_chan_check
+__UNIQUE_ID_modinfo695
+## global symbols only in the base
+CSWTCH.3
+## function sizes (base -> new)
+# hi5622_hcc_deliver (the one call site) must be UNCHANGED
+00004248 000000a8 T hi5622_hcc_deliver
+00028d40 00000288 T hi5622_rx_parse_deliver
+00028870 00000088 T himg2_chan_to_freq
+000288f8 00000268 T himg2_rx_parse
+# --
+00004248 000000a8 T hi5622_hcc_deliver
+00028d6c 00000304 T hi5622_rx_parse_deliver
+00028870 00000090 T himg2_chan_to_freq
+00028900 0000028c T himg2_rx_parse
+## module params only in the new artifact
+rx_chan_check
+## module params only in the base
+## the new knob, verbatim
+rx_chan_check: (uint)

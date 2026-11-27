@@ -1,0 +1,70 @@
+PASS pin: the doublemac base tree (6 files) is the pinned source of truth
+PASS pin: the pristine copy of the base tree is the pinned bytes
+PASS pin: the lane patch sha256 e8dd32b66de699f1
+PASS pin: the re-derived doublemac baseline 423896 B sha256 f2d277e93537830f (80 params)
+PASS pin: the doublemac baseline (unstripped) sha256 667e7348a61b7923
+PASS pin: the H2 artifact 427528 B sha256 d27174c761974568
+PASS pin: the H2 artifact (unstripped) sha256 8d0dd35fa187d6b4
+PASS pin: the reproducible-build transcript names the final pins
+PASS pin: the artifact-pins evidence file names the artifact
+PASS delta: the patched hi5622_scan.c is the pinned patched bytes
+PASS delta: the patch touches exactly one source file (hi5622_scan.c)
+PASS delta: additions only (186 added, 0 removed)
+PASS delta: 8 hunks (param+helpers, locals, 2b, 3 failures, 5b, 2 gates)
+PASS delta: the patch applies cleanly to a fresh pristine copy (patch -p1)
+PASS delta: the applied result is byte-identical to the work tree
+PASS delta: every other base-tree source file byte-identical (only scan.c changed)
+PASS delta: no extra source file in the work tree
+PASS inert: the param is declared without initializer (=0) and 0444
+PASS inert: every new runtime path is gated == 1 (2 sites: the window + the gate)
+PASS inert: an invalid value is refused before any frame (>1, 1 site)
+PASS inert: role_temp_write=1 without set_mac_twice=1 is refused before any frame
+PASS inert: no new wire builder call (the frame bytes are reused verbatim)
+PASS inert: no new hi5622_frame_post (the delta adds no wire frame)
+PASS inert: the patch adds no frame-body/wire byte store
+PASS inert: the delta adds no direct register/window write (only the gated helper)
+PASS inert: the role write flag is set once, only inside the gated block
+PASS inert: the 4 unconditional-write-path restores are guarded by if (role_written)
+PASS write: the only write primitive is the existing gated hi5622_fw_ram_write
+PASS write: the RMW masks bits 8-15 (u8[per-link+1]) and writes role 1
+PASS write: the per-link is read from u32[mctx+0x4b0] (the BEACON5G link offset)
+PASS write: the save value must be 0 (a leftover role write is REFUSED)
+PASS write: the write readback is checked (byte must be 1)
+PASS write: the restore line comes AFTER the record readback
+PASS write: the restore line comes BEFORE the plan returns (before the next step fn)
+PASS write: the role restore is before the existing mode-byte restore
+PASS write: the restore readback is a hard gate (abort the AP start, -EIO)
+PASS write: the write/record/restore order is role -> mode -> post2 -> record -> restore
+PASS write: the sequence is the documented 2b/5b inside the existing twice step
+PASS write: the mode-byte restore (existing) and the second worker readback are kept
+PASS write: no added line writes the forbidden CA 0x400392F0
+PASS write: the gated helper keeps the base NEVER-WRITE gate
+PASS addr: the role byte host phys is HI5622_FW_RAM_HOST_PHYS(per-link + 1)
+PASS addr: the runtime phys formula is in the source (0x40000000+0x6b8000+CA)
+PASS addr: per-link 0x174bf0 -> word 0x4082CBF0, role byte 0x4082CBF1
+PASS role: role 1 -> row low half 0x000B, role 0 -> 0x0009
+PASS role: the full row word is 0x0200000B (the fire's readback)
+PASS addr: the beacon-suppressor read sites are named in the source
+PASS build: the 0-warning / 0-error delta build log is present
+PASS build: the 0-warning / 0-error baseline build log is present
+PASS build: 81 params == the doublemac 80 + role_temp_write
+PASS build: the parameter set is exactly the doublemac set + role_temp_write
+PASS build: vermagic unchanged
+PASS build: the new H2 evidence strings are in the artifact
+PASS build: the param description is declared in the source
+PASS build: no new global defined symbol (the param and helpers are static)
+PASS build: symbol present in the unstripped artifact: __param_role_temp_write
+PASS build: symbol present in the unstripped artifact: __param_str_role_temp_write
+PASS build: symbol present in the unstripped artifact: hi5622_role_temp_write
+PASS build: symbol present in the unstripped artifact: hi5622_scan_role_temp_rmw
+PASS docs: FIRE-RECIPE pins the artifact d27174c7 / 427,528 B / 81 params
+PASS docs: FIRE-RECIPE carries the exact fire line (PD13R + set_mac_twice + role_temp_write)
+PASS docs: FIRE-RECIPE keeps the slot zero and FORBIDS the host role write
+PASS docs: FIRE-RECIPE's pre-AP checks pin the role byte 0 and the published per-link
+PASS docs: FIRE-RECIPE PASS names the record 0x000B, the restore byte 0, the beacon, auth 0x0b
+PASS docs: FIRE-RECIPE documents the dmesg contract lines (save / record / restore)
+PASS docs: REPORT carries THE ANSWER and the H1 evidence
+PASS docs: REPORT documents the sequence and the restore-before-beacon rationale
+PASS docs: TABLES lists the readback addresses and role-bit data
+PASS docs: README pins the artifact and names the one knob
+KAT h2role (role_temp_write): 69/69 PASS

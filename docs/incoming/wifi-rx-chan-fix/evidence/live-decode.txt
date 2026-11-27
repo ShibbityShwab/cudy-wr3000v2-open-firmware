@@ -1,0 +1,23 @@
+live g1 id13 block (2026-11-29 17:00 delivery-gate fire)
+  hdr  : 01 00 00 00 b0 00 0d 00 00 00 5a 5a
+  info : 5c 00 18 00 ff a0 00 00 11 0e 00 00 00 ff 04 03 00 74 00 ff 0f 40 00 ea 08 00 00 ff 0f 00 00 00 00 00 00 00 00 00 00 aa 00 00 00 00 00 00 00 00
+
+  hdr[0]&0xF        = 1  group 1 (family)
+  hdr[1]>>4         = 0  dst nibble 0 = host delivery
+  hdr[4:5] u16 LE   = 176  0x00b0 transport total = frame_len + 60
+  hdr[6:7] u16 LE   = 13  0x000d message id 13 (NOT a length)
+  hdr[10:11] u16 LE = 0x5a5a tag
+  info+0x00 u16 LE  = 92  payload_len = frame_len - header_len
+  info+0x02         = 24  802.11 header length
+  info+0x07         = 0x00  channel byte UNSET (0 = unknown)
+  info+0x11 u16 LE  = 116  frame_len = total - 60 (live-confirmed: the refusal came AFTER this gate)
+  info+0x15 u16 LE  = 0x0040 route word (bits 2:3 = 0 = host)
+  info+0x27 s8      = -86  RSSI dBm (0xaa)
+  -> freq           = 0 MHz (channel_known=0)
+
+  ch-6 scan of the 48-byte block: no 0x06 byte, no u16 2437,
+  no u16 6 anywhere -> the ch-6 value is NOT transported in this
+  message on this boot.  +7 is the firmware's unset per-chip
+  channel cache (u8[chip+0xD72] = 0 under host-driven bring-up).
+  => the old unconditional strict gate was the delivery bug.
+decode_live: ALL ASSERTS PASS

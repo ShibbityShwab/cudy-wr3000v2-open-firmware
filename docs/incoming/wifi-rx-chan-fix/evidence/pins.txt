@@ -1,0 +1,26 @@
+# wifi-rx-chan-fix artifact pins (host-only build; no device contact)
+# repo-ledger clock: the newest dated ledger entry is 2026-11-29 18:00
+
+## base tree (the wifi-h2-role build tree; re-derived below BYTE-EXACTLY)
+BASE=/home/shibbityshwab/h2role/build/tree-h2role
+hi5622_scan.c          ae689da1028cb3c709ac5ca0edc126b796d5ef13be70196b098ebbc5fd2da356 (the H2 patched bytes)
+hi5622_rx_parse.c      7a8aa9b6489c9a076c4f09c77e42aa489030b338de34acef61bab3a48c294df4 (pre-fix 2026-11-27)
+hi5622_rx_parse_logic.c a1030d61bf072f8c50a3df0df247400416f527e6c83e3b4bd807648156312f41
+hi5622_rx_parse_logic.h 940d6c79135d253e36d6a93a830693d41887cf186174bbdf94ecf66ab5ae1988
+Kbuild                 6f3c36b4952941ed69c363a2959c41f42d8c486f47275bde66362588e1a8f1e6
+hcc.c                  3df68b47d557ea6d6cfe9a4dc5ae805c3ce8e50be71a5f1cb2c1ac3965c92089
+
+## baseline re-derivation (BEFORE the lane delta; must equal the h2role pin)
+hi5622_wifi.base.repro.ko              d27174c7619745682d2de9738008f155781b1ca016f5d27c03648a79e639f35c  427528 B  81 params
+
+## lane delta
+patches/0001-rx-chan-check.patch        cba01c722400d2e7acea46e34ac9b3be887b73381f8c43debc76f2a85fd9200a  435 lines / 4 files
+
+## THE LANE ARTIFACT (fire this)
+hi5622_wifi.rxchanfix.ko                641518c5bece5b2a8e14c835ad2da4385697b7c54eabd4b6538ad711f9aa3707  427868 B  82 params
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8
+  params:   82 = the h2role 81 + rx_chan_check (rx_parse is unchanged)
+hi5622_wifi.rxchanfix.unstripped.ko     d6877574f9958063715c6709cf1d057ee49a3cec399eb73e04181b8b0906f4c1
+
+## firmware (unchanged; PD4)
+FIRMWARE.PD13R.bin = PD4                cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  928920 B

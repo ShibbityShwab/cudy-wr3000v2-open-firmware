@@ -1,0 +1,19 @@
+PASS artifact exists
+PASS artifact is 427868 B
+PASS artifact sha256 641518c5...
+PASS artifact has 82 params
+PASS artifact has rx_chan_check
+PASS artifact has rx_parse
+PASS vermagic is the 6.18.60 one
+PASS base reproduction exists
+PASS base repro is d27174c7...
+PASS base repro is 427528 B / 81 params
+PASS the patch is the pinned 4-file delta
+PASS README pins the artifact sha
+PASS FIRE-RECIPE pins the artifact sha
+PASS FIRE-RECIPE carries rx_chan_check=0 + rx_parse=2
+PASS FIRE-RECIPE PASS names subtype 0x0b delivered
+PASS REPORT carries THE ANSWER
+PASS LAYOUT records the ch-6-absent scan
+PASS host KAT source is present and 89 checks
+check-pins: 18/18 PASS

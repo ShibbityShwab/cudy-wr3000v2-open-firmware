@@ -1,0 +1,91 @@
+PASS layout: transport header 12 B
+PASS layout: RX info 48 B
+PASS layout: MPDU starts at +60
+PASS layout: HCC group 1
+PASS layout: message id 13
+PASS layout: HCC tag 0x5a5a
+PASS layout: channel at info+0x07
+PASS layout: frame_len at info+0x11
+PASS layout: route word at info+0x15
+PASS layout: RSSI at info+0x27
+PASS layout: 60 == 12 + 48
+PASS freq ch1 2412
+PASS freq ch6 2437
+PASS freq ch13 2472
+PASS freq ch14 2484
+PASS freq ch36 5180
+PASS freq ch165 5825
+PASS freq ch184 4920
+PASS channel 0 = unknown (freq 0), never a gate
+PASS channel 15 unknown, never a gate
+PASS channel 31 unknown
+PASS channel 178 unknown
+PASS channel 197 unknown
+PASS 375 B decode OK
+PASS total 0x177
+PASS id 13
+PASS group 1
+PASS dst nibble 0 = host delivery
+PASS hdr[9] = hdr[1]>>4 = 0
+PASS hdr[3] = dst module 0x12
+PASS frame_len 315 = 375 - 60
+PASS MPDU length 315
+PASS MPDU pointer = payload + 48
+PASS channel 6 -> 2437 MHz (known)
+PASS RSSI -42 dBm
+PASS class nibble 1
+PASS route word 0 = host route
+PASS frame control 0x00b0
+PASS type 0 = management
+PASS subtype 11 = authentication
+PASS no protected/ToDS/FromDS bits
+PASS sequence control 0x1234
+PASS hdr[8] recorded (not written by the builder)
+PASS hdr[0]>>4 src nibble recorded
+PASS addr1 = BSSID
+PASS addr2 = client
+PASS addr3 = BSSID
+PASS info+0x07 drives the channel
+PASS info+0x27 drives the RSSI (s8)
+PASS info+0x11 mismatch refused
+PASS live 176 B shape decodes OK (was: refused bad-channel)
+PASS live shape: total 176, frame_len 116 (= total-60)
+PASS live shape: payload_len 92 = 116-24, header_len 24
+PASS live shape: channel byte 0 -> freq 0 (unknown, not a refusal)
+PASS live shape: RSSI -86 dBm (info+0x27 = 0xaa)
+PASS live shape: route word 0x0040 -> host route
+PASS live shape: class nibble 1 (info+0x08 = 0x11)
+PASS live shape: synthetic frame fc 0x0040 (probe request)
+PASS live shape: MPDU at +60
+PASS live shape: addr2 = the client
+PASS live info+0x07 = 0x00 (the channel byte UNSET, not ch 6)
+PASS live block: no 0x06 byte anywhere
+PASS live block: no u16 2437 (0x2437) anywhere
+PASS group 2 -> SKIP (not logged)
+PASS id 12 -> SKIP (not logged)
+PASS tag mismatch refused
+PASS wire length mismatch refused
+PASS short header arg refused
+PASS NULL hdr refused
+PASS NULL out refused
+PASS total < 84 refused
+PASS staged payload truncated refused
+PASS one byte short of the MPDU refused
+PASS frame_len above the window refused
+PASS mode constants: off 0, strict 1
+PASS strict: real ch-6 frame accepted (2437 MHz)
+PASS off: real ch-6 frame accepted (2437 MHz)
+PASS strict: live channel byte 0 accepted as unknown (freq 0)
+PASS off: live channel byte 0 accepted as unknown (freq 0)
+PASS strict: nonzero out-of-band 200 refused bad-channel
+PASS off: nonzero out-of-band 200 accepted with freq 0
+PASS strict: channel 15 (gap) refused
+PASS off: channel 15 accepted
+PASS strict: 5 GHz ch36 accepted (5180 MHz)
+PASS data frame type 2 decoded
+PASS beacon on ch36 -> 5180 MHz
+PASS reason ok
+PASS reason tag-mismatch
+PASS reason bad-channel
+
+89 checks, 0 failures

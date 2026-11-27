@@ -1,0 +1,2 @@
+
+kat_vendor_order: 54 PASS, 0 FAIL, 0 SKIP
