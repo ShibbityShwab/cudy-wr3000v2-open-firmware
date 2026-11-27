@@ -43,6 +43,15 @@ PD5B_SHA = "8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34"
 PD8_PATH = "/home/shibbityshwab/fwpatch8/FIRMWARE.PD8.bin"
 PD8_SHA = "bcfc8a270d82af27d22f61f004e3c969cf70c1a9d5fce5f0b5e2aac4a9e12bdd"
 PD8_RECIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "PD8-SPLIT.recipe.json")
+PD9_PATH = "/home/shibbityshwab/fwpatch9/FIRMWARE.PD9.bin"
+PD9_SHA = "4bdc73b4107f6ae1ed7eb994c350ecfd7f965991969919fab449b62105cdb771"
+PD9_RECIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "PD9-FUNNEL.recipe.json")
+PD9_CAVE = 0x1082C0        # the PD4 zero gap, outside PD4's own 0x108240 cave
+PD9_COUNT = 0x108318       # the eight stage counters (CA) -> phys 0x407C0318
+PD9_STAGES = [             # (site, original callee)
+    (0xBA07E, 0xFE578), (0xBA092, 0x914CC), (0xBA0C0, 0x1024EA), (0xBA0DC, 0x42C28),
+    (0xBA120, 0x41F90), (0xBA13E, 0x41F90), (0xBA17A, 0x102760), (0xBA186, 0x1024E6),
+]
 PD4_RECIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "wifi-irq-unmask", "PD4.recipe.json")
 
 _data = None
@@ -1214,6 +1223,145 @@ def c_pd8_artifact():
     rebuilt = bytearray(pd4)
     for _, file, ln, _, patched, _ in PD8_SEGS:
         rebuilt[file:file + ln] = bytes.fromhex(patched)
+    assert bytes(rebuilt) == art
+
+# ---------------------------------------------------------------------------
+# 13. PD9 - the delivery-funnel instrument (recipe + artifact KAT)
+# ---------------------------------------------------------------------------
+@check("PD9 recipe: 11 segments, PD4 pin, every source window identical in the pinned blob")
+def c_pd9_recipe():
+    load()
+    with open(PD9_RECIPE) as f:
+        doc = json.load(f)
+    assert doc["schema"] == "hi5622-fw-patch-recipe/1"
+    assert doc["name"] == "PD9" and doc["based_on"] is None
+    assert doc["source"]["sha256"] == PD4_SHA and int(doc["source"]["len"]) == 928920
+    segs = doc["segments"]
+    assert len(segs) == 11
+    # segments 1-2: the PD5B compares; 3-10: the eight trampolines; 11: the cave
+    assert [(x["file"], x["len"]) for x in segs[:2]] == [(0x79D04, 2), (0x79D42, 2)]
+    assert segs[0]["patched_hex"] == "702b" and segs[1]["patched_hex"] == "7029"
+    for k, (site, orig) in enumerate(PD9_STAGES):
+        seg = segs[2 + k]
+        assert (seg["file"], seg["len"]) == (site - BASE, 4), (k, seg["file"])
+        _md2 = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB)
+        _md2.detail = True
+        got = list(_md2.disasm(bytes.fromhex(seg["patched_hex"]), site))
+        assert got and got[0].mnemonic == "bl" and got[0].operands[0].imm == PD9_CAVE + 4 * k, (k, got[0].op_str if got else "")
+    cave_seg = segs[10]
+    assert cave_seg["file"] == PD9_CAVE - BASE and cave_seg["len"] == 96
+    # every source window is identical in the pinned vendor blob (the PD4 recipe
+    # touches only 0x916A and 0xC8240..0xC827D - assert no overlap with ours)
+    with open(PD4_RECIPE) as f:
+        pd4 = json.load(f)
+    for seg in segs:
+        w = _data[seg["file"]:seg["file"] + seg["len"]]
+        assert hashlib.sha256(w).hexdigest()[:16] == seg["source_sha16"], hex(seg["file"])
+        for s4 in pd4["segments"]:
+            assert not (s4["file"] < seg["file"] + seg["len"] and seg["file"] < s4["file"] + s4["len"]), \
+                "PD4 recipe overlaps a PD9 window"
+
+
+@check("PD9 cave: the 8 stage entries, the tail-call body, the callee table, 8 zero counters")
+def c_pd9_cave():
+    load()
+    with open(PD9_RECIPE) as f:
+        doc = json.load(f)
+    blob = bytes.fromhex(doc["segments"][10]["patched_hex"])
+    assert len(blob) == 96
+    md = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB)
+    md.detail = True
+    ins = list(md.disasm(blob, PD9_CAVE))
+    BODY = PD9_CAVE + 4 * len(PD9_STAGES)      # 0x1082E0
+    TABLE = BODY + 0x18                        # 0x1082F8
+    COUNT = TABLE + 4 * len(PD9_STAGES)        # 0x108318
+    assert COUNT == PD9_COUNT
+    # stage entries: movs r3,#k ; b BODY
+    for k in range(len(PD9_STAGES)):
+        e = [x for x in ins if x.address == PD9_CAVE + 4 * k][0]
+        b = [x for x in ins if x.address == PD9_CAVE + 4 * k + 2][0]
+        assert (e.mnemonic, e.op_str) == ("movs", "r3, #%d" % k)
+        assert b.mnemonic == "b" and b.operands[0].imm == BODY
+    # the shared body: no call (only the final tail-call) -> the callee sees the
+    # original stack/lr; push/pop balanced; only r0,r1,r3 are touched
+    body = [x for x in ins if BODY <= x.address < TABLE]
+    assert [x.mnemonic for x in body] == ["push", "adr", "ldrb", "adds", "strb", "adr",
+                                          "ldr.w", "mov", "pop", "bx", "nop"], [x.mnemonic for x in body]
+    assert body[0].op_str == "{r0, r1}" and body[8].op_str == "{r0, r1}"
+    assert "lsl #2" in body[6].op_str
+    # the two ADRs must resolve to the counters and the table (not to stray data)
+    assert ((body[1].address + 4) & ~3) + body[1].operands[1].imm == COUNT, hex(body[1].address)
+    assert ((body[5].address + 4) & ~3) + body[5].operands[1].imm == TABLE, hex(body[5].address)
+    assert body[10].mnemonic == "nop"
+    # the table: exactly the eight original callees, thumb-bit set
+    for k, (site, orig) in enumerate(PD9_STAGES):
+        v = struct.unpack("<I", blob[TABLE - PD9_CAVE + 4 * k:TABLE - PD9_CAVE + 4 * k + 4])[0]
+        assert v == orig | 1, (k, hex(v))
+    # the counters start at zero
+    assert blob[COUNT - PD9_CAVE:] == b"\x00" * len(PD9_STAGES)
+    # the cave contains no branch to a call: only bx r3 (tail-call)
+    assert [x.mnemonic for x in ins if x.mnemonic in ("bl", "blx")] == []
+    # the host conversion
+    assert phys(PD9_COUNT) == 0x407C0318
+
+
+@check("PD9 sites: each patched site still calls exactly its original callee (behaviour identity)")
+def c_pd9_sites():
+    load()
+    with open(PD9_RECIPE) as f:
+        doc = json.load(f)
+    md = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB)
+    md.detail = True
+    for k, (site, orig) in enumerate(PD9_STAGES):
+        old = list(md.disasm(_data[(site - BASE):(site - BASE) + 4], site))[0]
+        assert old.mnemonic == "bl" and old.operands[0].imm == orig, (hex(site), old.op_str)
+        seg = doc["segments"][2 + k]
+        new = list(md.disasm(bytes.fromhex(seg["patched_hex"]), site))[0]
+        assert new.mnemonic == "bl" and new.operands[0].imm == PD9_CAVE + 4 * k
+    # the counters are the funnel: the order of the stages is the route's order
+    order = [s for s, _ in PD9_STAGES]
+    assert order == sorted(order), order
+    # and the split / Gclass stay untouched by the recipe
+    for seg in doc["segments"]:
+        for target in (0xB9864, 0xB9868, 0xB9D16, 0xB9D1A, 0xB9D1E, 0xB9D20, 0xB9D24):
+            assert not (seg["file"] <= (target - BASE) < seg["file"] + seg["len"]), (hex(seg["file"]), hex(target))
+
+
+@check("PD9 artifact: pins, the 11 windows vs PD4 / 9 vs the fired PD5B, untouched gates")
+def c_pd9_artifact():
+    load()
+    if not os.path.isfile(PD9_PATH):
+        print("      (SKIP: %s not present on this host)" % PD9_PATH)
+        return
+    art = open(PD9_PATH, "rb").read()
+    assert len(art) == 928920
+    assert hashlib.sha256(art).hexdigest() == PD9_SHA
+    pd4 = open(PD4_PATH, "rb").read()
+    pd5b = open(PD5B_PATH, "rb").read()
+    d4 = [i for i, (a, b) in enumerate(zip(pd4, art)) if a != b]
+    d5 = [i for i, (a, b) in enumerate(zip(pd5b, art)) if a != b]
+    assert len(d4) == 108 and len(d5) == 106, (len(d4), len(d5))
+    # every differing byte lies inside a recipe segment
+    ranges = []
+    with open(PD9_RECIPE) as f:
+        for seg in json.load(f)["segments"]:
+            ranges.append((seg["file"], seg["file"] + seg["len"]))
+    for i in d4:
+        assert any(lo <= i < hi for lo, hi in ranges), hex(i)
+    # the gates that must stay untouched are byte-identical to PD4
+    for lo, hi, what in ((0xB9864, 0xB98B4, "Gclass drop set"),
+                         (0xB9D16, 0xB9D25, "the split (PD8's unsafe edit is absent)"),
+                         (0xB9CFE, 0xB9D04, "Gmgmt#1 load+and (only the compare immediate is patched)"),
+                         (0xB9D06, 0xB9D16, "Gmgmt#1 pass path"),
+                         (0xB9D3C, 0xB9D42, "Gmgmt#2 load+and"),
+                         (0xB9D44, 0xB9D4E, "Gmgmt#2 pass path"),
+                         (0x102760, 0x102818, "post internals")):
+        assert art[lo - BASE:hi - BASE] == pd4[lo - BASE:hi - BASE], what
+    # the certificate: re-derive the artifact from PD4 + the recipe
+    rebuilt = bytearray(pd4)
+    with open(PD9_RECIPE) as f:
+        for seg in json.load(f)["segments"]:
+            rebuilt[seg["file"]:seg["file"] + seg["len"]] = bytes.fromhex(seg["patched_hex"])
     assert bytes(rebuilt) == art
 
 

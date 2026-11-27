@@ -1,0 +1,39 @@
+# PD9 build/verify evidence (host-only; offsets, hashes, decodes)
+
+## builder --build
+recipe PD9: 11 segment(s), 928920 B -> FIRMWARE.PD9.bin sha256 4bdc73b4107f6ae1...
+   file 0x079D04 cpu 0x000B9D04  702b  (cmp r3, #0x70)
+   file 0x079D42 cpu 0x000B9D42  7029  (cmp r1, #0x70)
+   file 0x07A07E cpu 0x000BA07E  4ef01ff9  (bl #0x1082c0)
+   file 0x07A092 cpu 0x000BA092  4ef017f9  (bl #0x1082c4)
+   file 0x07A0C0 cpu 0x000BA0C0  4ef002f9  (bl #0x1082c8)
+   file 0x07A0DC cpu 0x000BA0DC  4ef0f6f8  (bl #0x1082cc)
+   file 0x07A120 cpu 0x000BA120  4ef0d6f8  (bl #0x1082d0)
+   file 0x07A13E cpu 0x000BA13E  4ef0c9f8  (bl #0x1082d4)
+   file 0x07A17A cpu 0x000BA17A  4ef0adf8  (bl #0x1082d8)
+   file 0x07A186 cpu 0x000BA186  4ef0a9f8  (bl #0x1082dc)
+   file 0x0C82C0 cpu 0x001082C0  00230de001230be0022309e0032307e0042305e0052303e0062301e00723ffe703b40da0c15c0131c15403a151f823100b4603bc184700bf79e50f00cd140900eb241000292c0400911f0400911f040061271000e72410000000000000000000  (movs r3, #0 ; b #0x1082e0 ; movs r3, #1 ; b #0x1082e0 ; movs r3, #2 ; b #0x1082e0 ; movs r3, #3 ; b #0x1082e0 ; movs r3, #4 ; b #0x1082e0 ; movs r3, #5 ; b #0x1082e0 ; movs r3, #6 ; b #0x1082e0 ; movs r3, #7 ; b #0x1082e0 ; push {r0, r1} ; adr r0, #0x34 ; ldrb r1, [r0, r3] ; adds r1, #1 ; strb r1, [r0, r3] ; adr r1, #0xc ; ldr.w r1, [r1, r3, lsl #2] ; mov r3, r1 ; pop {r0, r1} ; bx r3 ; nop ; b #0x107dee ; movs r7, r1 ; asrs r5, r1, #0x13 ; movs r1, r1 ; movs r4, #0xeb ; movs r0, r2 ; cmp r4, #0x29 ; movs r4, r0 ; subs r1, r2, #6 ; movs r4, r0 ; subs r1, r2, #6 ; movs r4, r0 ; movs r7, #0x61 ; movs r0, r2 ; movs r4, #0xe7 ; movs r0, r2 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0)
+built + verified FIRMWARE.PD9.bin -> /home/shibbityshwab/fwpatch9/FIRMWARE.PD9.bin sha256 4bdc73b4107f6ae1...
+manifest: /home/shibbityshwab/fwpatch9/manifest.json (1 build(s))
+
+## builder --verify
+VERIFY PASS: /home/shibbityshwab/fwpatch9/FIRMWARE.PD9.bin
+  sha256 4bdc73b4107f6ae1ed7eb994c350ecfd7f965991969919fab449b62105cdb771 (928920 B)
+  file 0x079D04 cpu 0x000B9D04 702b cmp r3, #0x70
+
+## builder --verify-manifest (PD4 base)
+PASS PD9: file matches recipe chain; sha256 4bdc73b4107f6ae1...
+verify-manifest: 1 build(s), 0 failure(s)
+
+## artifact pins
+4bdc73b4107f6ae1ed7eb994c350ecfd7f965991969919fab449b62105cdb771  /home/shibbityshwab/fwpatch9/FIRMWARE.PD9.bin
+928920 bytes
+
+## diff census (file offsets only)
+PD9 vs PD4 | differing bytes 108 | first/last 0x79d04 0xc8316
+   expected recipe windows: 0x79D04, 0x79D42, 0x7A07E, 0x7A092, 0x7A0C0, 0x7A0DC, 0x7A120, 0x7A13E, 0x7A17A, 0x7A186, 0xC82C0..0xC831F
+PD9 vs fired PD5B | differing bytes 106 | first/last 0x7a07e 0xc8316
+   expected recipe windows: 0x79D04, 0x79D42, 0x7A07E, 0x7A092, 0x7A0C0, 0x7A0DC, 0x7A120, 0x7A13E, 0x7A17A, 0x7A186, 0xC82C0..0xC831F
+PD4 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1
+PD5B 8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34
+PD9 4bdc73b4107f6ae1ed7eb994c350ecfd7f965991969919fab449b62105cdb771

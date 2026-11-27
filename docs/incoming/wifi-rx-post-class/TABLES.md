@@ -156,3 +156,22 @@ argument at +0x14, level 0x7E at +0x18; the wrapper `0x41F90` passes len 0x19.
 | untouched by design | Gclass `0xB9864`-`0xB9868`, S3/S4/S5, the delivery route `0xB9EAA`-`0xBA092`, the per-frame loop `0xBA0A0`-`0xBA18C`, the post `0x102760` (KAT-asserted byte-identical to PD4) |
 | evidence | `evidence/pd8-build.txt` |
 
+## T8 - PD9, the delivery-funnel instrument (recipe + artifact pins)
+
+| item | value |
+| --- | --- |
+| recipe (tracked) | `PD9-FUNNEL.recipe.json`, name `PD9`, 11 segments, base PD4 `cfe24bfb...3037b1` |
+| segments 1-2 | CA `0xB9D04` / `0xB9D42`, `cmp #0x10 -> #0x70` (the PD5B compares, unchanged) |
+| segments 3-10 | the eight trampolines (4 B each): CA `0xBA07E`, `0xBA092`, `0xBA0C0`, `0xBA0DC`, `0xBA120`, `0xBA13E`, `0xBA17A`, `0xBA186` -> `bl CAVE+4k` |
+| segment 11 | the 96-byte cave CA `0x1082C0`: 8 stage entries + the tail-call body + the 8-entry callee table + 8 zero counters |
+| instrument semantics | per call: push {r0,r1} ; ldrb/adds/strb the stage counter ; table lookup ; pop {r0,r1} ; bx callee - **no call in the cave**, so the callee sees the original stack/lr; behaviour identical, only the counters change |
+| stages | S0 0xBA07E delivery route reached; S1 0xBA092 ctx gate passed; S2 0xBA0C0 enqueue passed; S3 0xBA0DC rxinfo-NULL drop (0x48C); S4 0xBA120 G8 drop (0x497); S5 0xBA13E G7 drop (0x49F); S6 0xBA17A post reached; S7 0xBA186 post failed |
+| counters | CA `0x108318..0x10831F`, **phys `0x407C0318..1F`** (identity window) |
+| artifact | `/home/shibbityshwab/fwpatch9/FIRMWARE.PD9.bin`, **928,920 B, sha256 `4bdc73b4107f6ae1ed7eb994c350ecfd7f965991969919fab449b62105cdb771`** |
+| manifest | `/home/shibbityshwab/fwpatch9/manifest.json`; `--verify` PASS; `--verify-manifest --fw PD4` PASS |
+| diff vs PD4 | 108 bytes inside the 11 recipe windows |
+| diff vs the fired PD5B | **106 bytes in 9 windows** (the 8 trampolines + the cave) - the only change from the stable PD5B image is the instrumentation |
+| untouched | the split `0xB9D16-0xB9D24` (PD8's unsafe edit is absent), Gclass, the Gmgmt load/and/pass paths, the post `0x102760` internals (KAT-asserted byte-identical to PD4) |
+| safety | no re-routing, no new branch targets outside the cave, the counters live in the PD4 zero gap; the failure mode is a boot regression, not a data-path change |
+| evidence | `evidence/pd9-build.txt` |
+

@@ -1,0 +1,38 @@
+# PD8B conditional-variant build/verify evidence (host-only)
+# base: PD4 /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin (pin cfe24bfb)
+# out : /home/shibbityshwab/fwpatch8/ (gitignored local evidence; no vendor bytes in the repo)
+
+$ fw_patch_builder.py --build PD8B --recipe-file .../PD8B-CONDITIONAL.recipe.json --fw .../FIRMWARE.PD4.bin --out /home/shibbityshwab/fwpatch8 --allow-other-source --deploy-name FIRMWARE.PD8B.bin
+recipe PD8B: 3 segment(s), 928920 B -> FIRMWARE.PD8B.bin sha256 55de6153bde8f568...
+   file 0x079D04 cpu 0x000B9D04  702b  (cmp r3, #0x70)
+   file 0x079D42 cpu 0x000B9D42  7029  (cmp r1, #0x70)
+   file 0x079D54 cpu 0x000B9D54  40f0a980  (bne.w #0xb9eaa)
+built + verified FIRMWARE.PD8B.bin -> /home/shibbityshwab/fwpatch8/FIRMWARE.PD8B.bin sha256 55de6153bde8f568...
+manifest: /home/shibbityshwab/fwpatch8/manifest.json (2 build(s))
+
+$ fw_patch_builder.py --verify .../FIRMWARE.PD8B.bin --patch PD8B ...
+VERIFY PASS: /home/shibbityshwab/fwpatch8/FIRMWARE.PD8B.bin
+  sha256 55de6153bde8f568f91ea18933829ae47821fee9ebea36799195b3100b5f48e2 (928920 B)
+  file 0x079D04 cpu 0x000B9D04 702b cmp r3, #0x70
+  file 0x079D42 cpu 0x000B9D42 7029 cmp r1, #0x70
+  file 0x079D54 cpu 0x000B9D54 40f0a980 bne.w #0xb9eaa
+
+$ fw_patch_builder.py --verify-manifest .../manifest.json (PD8 + PD8B, PD4 base)
+PASS PD8: file matches recipe chain; sha256 bcfc8a270d82af27...
+PASS PD8B: file matches recipe chain; sha256 55de6153bde8f568...
+verify-manifest: 2 build(s), 0 failure(s)
+
+## artifact pins
+55de6153bde8f568f91ea18933829ae47821fee9ebea36799195b3100b5f48e2  /home/shibbityshwab/fwpatch8/FIRMWARE.PD8B.bin
+928920 /home/shibbityshwab/fwpatch8/FIRMWARE.PD8B.bin
+
+## diff census
+PD8B sha256 55de6153bde8f568f91ea18933829ae47821fee9ebea36799195b3100b5f48e2
+PD8B vs PD4 : ['0x79d04', '0x79d42', '0x79d56']
+PD8B vs PD5B: ['0x79d56']
+PD8B vs PD8 : ['0x79d1e', '0x79d56']
+
+## manifest build list
+source /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin cfe24bfb194899f3 928920
+  PD8 FIRMWARE.PD8.bin bcfc8a270d82af27 928920 verified=True
+  PD8B FIRMWARE.PD8B.bin 55de6153bde8f568 928920 verified=True

@@ -1,0 +1,40 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD8B",
+  "about": "PD8B = the PD5B-MGMT class patches (identical windows) + ONE 4-byte conditional retarget at CA 0xB9D54. The vendor split at CA 0xB9D1E (cmp r3,#8) is LEFT UNCHANGED, so a frame whose descriptor destination bits 2-3 read 8 still enters the firmware's LOCAL management-consumption path. The only behavioural change is on that local path's D2 gate: when the D2 field (rxinfo[0x15] bits 4-6) is not 0x40 - i.e. exactly the frames the vendor path logs 0x6FC and DROPS - the branch that used to go to the drop tail (0xB9E9E) now goes to the delivery entry (0xB9EAA), so those previously-dropped frames are offered to the host delivery route. Effect: the split->delivery transition is tested ONLY on frames the vendor algorithm itself rejects; every frame the vendor accepts for local management consumption (D2 == 0x40) keeps its vendor route. This removes the side effect PD8 introduced (unconditionally stealing locally-consumed management frames onto the host delivery route during the boot/AP window) while still giving a live answer for the split-hypothesis subset.",
+  "expected": "with PD8B loaded the boot/AP path must behave like PD5B (golden page 0x86807FEF/7/2/0xABCD, mask 0, AP-ENABLED + beaconing): the vendor-consumed management frames are untouched and no forced delivery runs. After the auth stimulus: PASS = host g1 id13 > 0 (the D2-rejected split frames can deliver) with golden:1 / mask 0. If g1 id13 stays 0, read the log ring: 0x822/0x8A5/0x49F/0x4B3 = the delivery route rejected/failed the rerouted frames, 0x63A/0x660 = the stimulus frames were consumed by the vendor local path (D2 == 0x40) and therefore never candidates for the split test, 0x984/0x6ED = stale/incorrect loaded image. A degraded page or nonzero mask after the AP phase = stop and roll back to PD4 (the box is on the known AP-variance signature).",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 498948,
+      "len": 2,
+      "source_sha16": "d4c91cf4c789c996",
+      "patched_hex": "702b",
+      "isa": "thumb",
+      "expect": "cmp r3, #0x70",
+      "about": "CPU 0xB9D04 (Gmgmt #1, identical to the fired PD5B-MGMT window): cmp r3,#0x10 (class 1) -> cmp r3,#0x70 (class 7). File 0x79D04 = CA 0xB9D04 - 0x40000."
+    },
+    {
+      "file": 499010,
+      "len": 2,
+      "source_sha16": "48bdf18e74045282",
+      "patched_hex": "7029",
+      "isa": "thumb",
+      "expect": "cmp r1, #0x70",
+      "about": "CPU 0xB9D42 (Gmgmt #2, identical to the fired PD5B-MGMT window): cmp r1,#0x10 (class 1) -> cmp r1,#0x70 (class 7). File 0x79D42 = CA 0xB9D42 - 0x40000."
+    },
+    {
+      "file": 499028,
+      "len": 4,
+      "source_sha16": "8ab3ff914a3c4d66",
+      "patched_hex": "40f0a980",
+      "isa": "thumb",
+      "expect": "bne.w #0xb9eaa",
+      "about": "CPU 0xB9D54 (the D2 reject branch): `bne.w 0xB9E9E` {the vendor D2-reject path: log 0x6FC then drop} -> `bne.w 0xB9EAA` {the delivery entry}. Same Thumb-2 BNE.W T3 encoding, only the 21-bit target changes (0xB9E9E -> 0xB9EAA). This branch is reached only after: split dest bits 2-3 == 8 (vendor split, CA 0xB9D1E unchanged), Gmgmt#2 pass, and D2 field bits 4-6 != 0x40. The split compare at 0x79D1E and every delivery-path instruction stay byte-identical to PD5B."
+    }
+  ]
+}

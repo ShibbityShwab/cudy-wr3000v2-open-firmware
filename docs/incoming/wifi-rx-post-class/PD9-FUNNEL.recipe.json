@@ -1,0 +1,112 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD9",
+  "about": "PD9 = the fired PD5B diagnostic + the DELIVERY-FUNNEL instrument. The two PD5B compares stay (so the live class 7 reaches the delivery route); eight call sites on that route are redirected through a register-preserving trampoline cave that increments a per-stage 8-bit counter and then tail-calls the original callee. Nothing is re-routed: every patched call still calls exactly what it called before, with the same arguments and return value; the only new effect is the counters (CA 0x108318..0x10831F, phys 0x407C0318..0x407C031F). The split at 0xB9D1E is NOT patched (PD8 proved the unconditional split force unsafe). One boot then shows where the host-bound frames stop.",
+  "expected": "the stage counters are the funnel: S0 reached the delivery route, S1 passed the module-context gate, S2 passed the enqueue, S3/S4/S5 counted the per-frame rxinfo-null / G8 / G7 drops, S6 reached the g1 id13 post, S7 counted the post failures. Read them pre/post the auth burst: the first counter that does not move names the gate.",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 498948,
+      "len": 2,
+      "source_sha16": "d4c91cf4c789c996",
+      "patched_hex": "702b",
+      "isa": "thumb",
+      "expect": "cmp r3, #0x70",
+      "about": "CPU 0xB9D04 (Gmgmt#1: cmp r3,#0x10 -> cmp r3,#0x70 (the PD5B compare, unchanged))"
+    },
+    {
+      "file": 499010,
+      "len": 2,
+      "source_sha16": "48bdf18e74045282",
+      "patched_hex": "7029",
+      "isa": "thumb",
+      "expect": "cmp r1, #0x70",
+      "about": "CPU 0xB9D42 (Gmgmt#2: cmp r1,#0x10 -> cmp r1,#0x70 (the PD5B compare, unchanged))"
+    },
+    {
+      "file": 499838,
+      "len": 4,
+      "source_sha16": "1ef0a669d3e03a46",
+      "patched_hex": "4ef01ff9",
+      "isa": "thumb",
+      "expect": "bl #0x1082c0",
+      "about": "CPU 0xBA07E stage S0 (delivery route reached (module-context resolution)): bl #0xFE578 -> bl #0x1082C0 (cave entry); the cave tail-calls the original callee, so behaviour is unchanged"
+    },
+    {
+      "file": 499858,
+      "len": 4,
+      "source_sha16": "af709519e729b6ca",
+      "patched_hex": "4ef017f9",
+      "isa": "thumb",
+      "expect": "bl #0x1082c4",
+      "about": "CPU 0xBA092 stage S1 (ctx gate passed (host-list enqueue)): bl #0x914CC -> bl #0x1082C4 (cave entry); the cave tail-calls the original callee, so behaviour is unchanged"
+    },
+    {
+      "file": 499904,
+      "len": 4,
+      "source_sha16": "5495f551248e7131",
+      "patched_hex": "4ef002f9",
+      "isa": "thumb",
+      "expect": "bl #0x1082c8",
+      "about": "CPU 0xBA0C0 stage S2 (enqueue passed (per-frame loop pop)): bl #0x1024EA -> bl #0x1082C8 (cave entry); the cave tail-calls the original callee, so behaviour is unchanged"
+    },
+    {
+      "file": 499932,
+      "len": 4,
+      "source_sha16": "3b9a564367feaf2d",
+      "patched_hex": "4ef0f6f8",
+      "isa": "thumb",
+      "expect": "bl #0x1082cc",
+      "about": "CPU 0xBA0DC stage S3 (per-frame rxinfo-NULL drop (log 0x48C)): bl #0x42C28 -> bl #0x1082CC (cave entry); the cave tail-calls the original callee, so behaviour is unchanged"
+    },
+    {
+      "file": 500000,
+      "len": 4,
+      "source_sha16": "5d3355424322032b",
+      "patched_hex": "4ef0d6f8",
+      "isa": "thumb",
+      "expect": "bl #0x1082d0",
+      "about": "CPU 0xBA120 stage S4 (G8 len-cap drop (log 0x497)): bl #0x41F90 -> bl #0x1082D0 (cave entry); the cave tail-calls the original callee, so behaviour is unchanged"
+    },
+    {
+      "file": 500030,
+      "len": 4,
+      "source_sha16": "56ebe104e57a9ea7",
+      "patched_hex": "4ef0c9f8",
+      "isa": "thumb",
+      "expect": "bl #0x1082d4",
+      "about": "CPU 0xBA13E stage S5 (G7 dest-resolver drop (log 0x49F)): bl #0x41F90 -> bl #0x1082D4 (cave entry); the cave tail-calls the original callee, so behaviour is unchanged"
+    },
+    {
+      "file": 500090,
+      "len": 4,
+      "source_sha16": "a45763d7c2a356e1",
+      "patched_hex": "4ef0adf8",
+      "isa": "thumb",
+      "expect": "bl #0x1082d8",
+      "about": "CPU 0xBA17A stage S6 (g1 id13 post reached): bl #0x102760 -> bl #0x1082D8 (cave entry); the cave tail-calls the original callee, so behaviour is unchanged"
+    },
+    {
+      "file": 500102,
+      "len": 4,
+      "source_sha16": "68a0adec1e4d51a9",
+      "patched_hex": "4ef0a9f8",
+      "isa": "thumb",
+      "expect": "bl #0x1082dc",
+      "about": "CPU 0xBA186 stage S7 (post failed (log 0x4B3)): bl #0x1024E6 -> bl #0x1082DC (cave entry); the cave tail-calls the original callee, so behaviour is unchanged"
+    },
+    {
+      "file": 819904,
+      "len": 96,
+      "source_sha16": "2ea9ab9198d16380",
+      "patched_hex": "00230de001230be0022309e0032307e0042305e0052303e0062301e00723ffe703b40da0c15c0131c15403a151f823100b4603bc184700bf79e50f00cd140900eb241000292c0400911f0400911f040061271000e72410000000000000000000",
+      "isa": "thumb",
+      "expect": "movs r3, #0 ; b #0x1082e0 ; movs r3, #1 ; b #0x1082e0 ; movs r3, #2 ; b #0x1082e0 ; movs r3, #3 ; b #0x1082e0 ; movs r3, #4 ; b #0x1082e0 ; movs r3, #5 ; b #0x1082e0 ; movs r3, #6 ; b #0x1082e0 ; movs r3, #7 ; b #0x1082e0 ; push {r0, r1} ; adr r0, #0x34 ; ldrb r1, [r0, r3] ; adds r1, #1 ; strb r1, [r0, r3] ; adr r1, #0xc ; ldr.w r1, [r1, r3, lsl #2] ; mov r3, r1 ; pop {r0, r1} ; bx r3 ; nop ; b #0x107dee ; movs r7, r1 ; asrs r5, r1, #0x13 ; movs r1, r1 ; movs r4, #0xeb ; movs r0, r2 ; cmp r4, #0x29 ; movs r4, r0 ; subs r1, r2, #6 ; movs r4, r0 ; subs r1, r2, #6 ; movs r4, r0 ; movs r7, #0x61 ; movs r0, r2 ; movs r4, #0xe7 ; movs r0, r2 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0",
+      "about": "the instrument cave in the PD4 zero static-data gap (CA 0x1082C0, outside both boot memsets; PD4's own cave is at 0x108240, this one does not overlap it): eight 4-byte stage entries (movs r3,#k ; b body), the shared body (push {r0,r1} ; adr r0,counters ; ldrb r1,[r0,r3] ; adds r1,#1 ; strb r1,[r0,r3] ; adr r1,table ; ldr.w r1,[r1,r3,lsl #2] ; mov r3,r1 ; pop {r0,r1} ; bx r3 ; nop), the 8-entry callee table and the eight stage counters. The cave never calls (tail-call only), so the callee sees the original stack and lr: behaviour is identical, only the counters change."
+    }
+  ]
+}

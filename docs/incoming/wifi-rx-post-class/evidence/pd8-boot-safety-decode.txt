@@ -1,0 +1,45 @@
+# PD8/PD8B static decode evidence (host-only; addresses/values only)
+
+## reachability
+the post-class builder and its single RX-only entry
+  builder             CA 0x000b9780  (post-class per-frame builder)
+  only direct caller  CA 0x000ba48a  (a call site inside the per-descriptor
+                                  function CA 0x000ba1c8)
+  per-descriptor      CA 0x000ba1c8  direct caller: consumer CA 0x000bbc9c
+  consumer            CA 0x000bbc9c  no direct BL/BLX caller: dispatched from a
+                                  static image callback table (0x10CC1C/0x10CC28)
+  boot message path   CA 0x00047d54  bl 0x102760 (the boot task posts its own
+                                  messages directly; it never enters the builder)
+  boot-region branches into the chain: NONE
+  split site          CA 0x000b9d1e  reached only from the builder
+
+## fault masks
+  PD8 attempt 1        mask 0x04000018 = svc, undef, sw marker
+  boot variance        mask 0x0000001a = data abort, svc, undef
+  PD8 attempt 2 post-AP mask 0x04000010 = undef, sw marker
+  marker only          mask 0x04000000 = sw marker
+
+## handshake page
+handshake page CA 0x001bf000 (image entry A writer CA 0x000473d4):
+  entry A stores {+8 = 0, +C = 0xABCD} at CA 0x000473d4 and polls +8 == 2
+  observed 2026-11-28: attempt 1 0x1/0x0/0x1B9000/0x3 | variance 0x1/0x0/0x1BC000/0x100
+  attempt 2: golden 0x86807FEF/7/2/0xABCD at boot, then 0x17DF44/0x0/0x1BC000/0x0
+  every degraded tuple lacks the image's +C magic 0xABCD and +8==2
+
+## PD8B gate
+PD8B = PD5B class compares + ONE 4-byte conditional retarget:
+  file 0x79D04  cmp r3,#0x70   (class 7 passes Gmgmt#1; unchanged from PD5B)
+  file 0x79D42  cmp r1,#0x70   (class 7 passes Gmgmt#2; unchanged from PD5B)
+  file 0x79D54  bne.w 0xB9EAA  (was bne.w 0xB9E9E: the D2 REJECT path now
+                                 reroutes the frame to the delivery entry)
+  split site    CA 0xB9D1E     cmp r3,#8  STAYS (vendor split preserved)
+  effect: a frame is forced to delivery only when it (a) selected the local
+  split (dest bits 2-3 == 8), (b) passed the class compares, and (c) has the
+  D2 field bits 4-6 != 0x40 - i.e. the vendor local path itself rejects it
+  (log 0x6FC -> drop). Frames the vendor consumes locally are untouched.
+
+## artifact diff census
+PD8B sha256 55de6153bde8f568f91ea18933829ae47821fee9ebea36799195b3100b5f48e2
+PD8B vs PD4 : ['0x79d04', '0x79d42', '0x79d56']
+PD8B vs PD5B: ['0x79d56']
+PD8B vs PD8 : ['0x79d1e', '0x79d56']

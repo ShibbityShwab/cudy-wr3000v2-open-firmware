@@ -1,0 +1,40 @@
+# PD8 boot-safety static decode - selftest evidence (host-only)
+# tool: tools/pd8_boot_safety_re.py - pinned FW 7fc87e20..c3ef311b, 928,920 B
+
+ok  01/35  pin_image
+ok  02/35  pin_artifacts
+ok  03/35  pin_pd8b
+ok  04/35  split_site
+ok  05/35  split_domain
+ok  06/35  local_gates
+ok  07/35  d2_drop_log
+ok  08/35  delivery_entry
+ok  09/35  builder_single_caller
+ok  10/35  rx_chain_callback_registration
+ok  11/35  no_boot_path_branch
+ok  12/35  static_callback_table
+ok  13/35  boot_chain_posts_directly
+ok  14/35  builder_list_init
+ok  15/35  enqueue_uses_caller_list
+ok  16/35  post_queue_lookup
+ok  17/35  post_null_notifier_exit
+ok  18/35  post_ready_egress
+ok  19/35  dest_queue_boot_init
+ok  20/35  thread_table
+ok  21/35  mask_stager
+ok  22/35  vector_class_map
+ok  23/35  marker_writers
+ok  24/35  mask_decodes
+ok  25/35  pd8_cannot_write_mask
+ok  26/35  page_entry_a_writes
+ok  27/35  page_literal_census
+ok  28/35  page_golden_values
+ok  29/35  page_degraded_states_are_not_handshake
+ok  30/35  pd8b_recipe
+ok  31/35  pd8b_encoding
+ok  32/35  pd8b_register_liveness
+ok  33/35  pd8b_reach
+ok  34/35  pd8b_artifact_diff
+ok  35/35  pd8_unsafe_mechanism
+
+SELFTEST: 35/35 PASS

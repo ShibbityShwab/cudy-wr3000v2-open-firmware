@@ -18,6 +18,19 @@ procedure is [FIRE-RECIPE-PD8.md](FIRE-RECIPE-PD8.md). PD8 = the fired PD5B + on
 opcode byte (`file 0x79D1E`, `cmp r3,#8 -> cmp r3,#0xF`) that makes the delivery-side
 `bne.w` at `0xB9D20` always taken.
 
+**PD8 fire result: UNSAFE** - the unconditional split force degraded the box on both
+attempts (mask 0x04000018 / 0x04000010, the AP failed), so the split is out of bounds;
+the PD5B catalogue showed **no g1 id14/15**, i.e. the auth frames' destination bits are
+not 8 and they never took the split-8 branch - they went down the **delivery route** and
+died at one of its gates. **PD9 is therefore the delivery-funnel instrument**
+([PD9-FUNNEL.recipe.json](PD9-FUNNEL.recipe.json), artifact
+`/home/shibbityshwab/fwpatch9/FIRMWARE.PD9.bin`, 928,920 B, sha256
+`4bdc73b4107f6ae1ed7eb994c350ecfd7f965991969919fab449b62105cdb771`): eight
+register-preserving trampolines on the delivery route, each bumping a per-stage counter
+and tail-calling the original callee - **no re-routing, so the image behaves like the
+stable PD5B**. Counters at CA 0x108318 / phys 0x407C0318. Fire:
+[FIRE-RECIPE-PD9.md](FIRE-RECIPE-PD9.md).
+
 **Correction that matters for the PD5B readout:** the split-8 branch is **not a sink** -
 it posts the alternate host report **g1 id0x14 (20) / id0x15 (21)** via `0xBD738`. So a
 PD5B boot with "0 g1 id13" may still have delivered id20/21 reports; check those in the
@@ -62,11 +75,14 @@ which names the exact gate that fired.
   the pre/post reads that discriminate A vs B, the log-ring decode, and the decision
   table.
 * **[FIRE-RECIPE-PD8.md](FIRE-RECIPE-PD8.md)** + **[PD8-SPLIT.recipe.json](PD8-SPLIT.recipe.json)**
-  - the split-force diagnostic built on the fired PD5B (one opcode byte changes the
-  `cmp r3,#8` into an unsatisfiable `cmp r3,#0xF`), with the artifact pins, the
-  safety judgement and the fire/decision tables.
-* **[evidence/](evidence/)** - `selftest.txt` (45/45 PASS), `gates.txt`, `probes.txt`,
-  `tables.txt`, `patches.txt`, `pd8-build.txt` (builder build/verify/manifest + pins).
+  - the split-force diagnostic (one opcode byte changes the `cmp r3,#8` into an
+  unsatisfiable `cmp r3,#0xF`); **fired: UNSAFE, retired** - kept as the negative result.
+* **[FIRE-RECIPE-PD9.md](FIRE-RECIPE-PD9.md)** + **[PD9-FUNNEL.recipe.json](PD9-FUNNEL.recipe.json)**
+  - the delivery-funnel instrument (8 stage counters, no control-flow change), with the
+  artifact pins, the safety argument and the fire/decision tables.
+* **[evidence/](evidence/)** - `selftest.txt` (49/49 PASS), `gates.txt`, `probes.txt`,
+  `tables.txt`, `patches.txt`, `pd8-build.txt`, `pd9-build.txt` (builder
+  build/verify/manifest + pins + diff census).
 
 ## 3. Regenerate
 
@@ -75,6 +91,7 @@ which names the exact gate that fired.
     .provision-venv/bin/python tools/wifi_rx_post_class_re.py --probes
     .provision-venv/bin/python tools/wifi_rx_post_class_re.py --tables
     .provision-venv/bin/python tools/wifi_rx_post_class_re.py --patches
+    # PD8/PD9 (KAT): items 42-49; rebuild with the committed fw_patch_builder.py
     # PD8 (KAT): the recipe + the artifact, asserted by --selftest items 42-45;
     # rebuild with opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py
 
@@ -87,3 +104,38 @@ bytes.
 [V] re-derived here and asserted by --selftest; [V*] committed earlier lane / bench;
 [I] inference; [U] needs a device read. The lane touched no device. It does not fire,
 does not build a firmware artifact, and does not modify any other lane.
+
+## 5. PD8 boot-safety follow-up (2026-11-28, additive)
+
+**Was the PD8 boot degradation the boot variance or a PD8 side effect?** The answer, the
+fault/page decode and the conditional replacement are in
+**[PD8-BOOT-SAFETY.md](PD8-BOOT-SAFETY.md)**:
+
+* PD8's split force is **inert during the pure boot chain**: the post-class builder is only
+  reachable from the RX consumer chain (image-registered callbacks; no boot-region branch into
+  it), the boot task posts its own messages directly to the post `0x102760` (`CA 0x47D54`), and
+  the delivery route's queue post is NULL-safe (`0x1024CE` returns 0; `0x1027FE` parks
+  silently). Attempt 1's degraded boot page lacks the image's `+C = 0xABCD` handshake magic and
+  `+8 == 2` S1 ack -> that boot is the **boot-variance family**, not PD8.
+* PD8 is still **retired as unsafe in the AP phase**: with the class compares in place it
+  diverts the split-8 frames that the vendor local path consumes (`D2 == 0x40`) onto the host
+  delivery route; PD5B (same class compares, no split force) booted clean, PD8 degraded 2/2.
+* **[PD8B-CONDITIONAL.recipe.json](PD8B-CONDITIONAL.recipe.json) + [FIRE-NOTE-PD8B.md](FIRE-NOTE-PD8B.md)**
+  - the conditional safe variant: PD5B's class compares plus ONE 4-byte retarget of the vendor
+  D2-reject branch (`bne.w 0xB9E9E` -> `bne.w 0xB9EAA`), so only frames the vendor path itself
+  drops are offered to the delivery route; the vendor split at `CA 0xB9D1E` is untouched.
+  Artifact: `/home/shibbityshwab/fwpatch8/FIRMWARE.PD8B.bin`, 928,920 B, sha256
+  `55de6153bde8f568f91ea18933829ae47821fee9ebea36799195b3100b5f48e2` (local evidence only).
+* Tool: **[tools/pd8_boot_safety_re.py](tools/pd8_boot_safety_re.py)** `--selftest` 35/35 PASS
+  (`--reach`, `--fault`, `--page`, `--gate`, `--diff`).
+* Evidence: [evidence/pd8-boot-safety-selftest.txt](evidence/pd8-boot-safety-selftest.txt),
+  [evidence/pd8-boot-safety-decode.txt](evidence/pd8-boot-safety-decode.txt),
+  [evidence/pd8b-build.txt](evidence/pd8b-build.txt).
+
+Regenerate:
+
+    .provision-venv/bin/python tools/pd8_boot_safety_re.py --selftest
+
+**Fire recommendation:** do not re-fire PD8; first re-fire PD5B/PD4 **read-only** with the full
+D2H catalogue (g1 id13 and id0x14/id0x15) and a decoded log ring; fire PD8B only if a live
+conditional split test is still wanted, per [FIRE-NOTE-PD8B.md](FIRE-NOTE-PD8B.md).
