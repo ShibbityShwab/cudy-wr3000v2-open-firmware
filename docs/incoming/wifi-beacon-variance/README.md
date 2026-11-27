@@ -31,7 +31,7 @@ golden, mask 0) place the loss **downstream of the common-timer cadence**, not
 in the interval or in host ordering. The fix is the beaconfix gate set
 **extended to band 0** (band-generic G15c/G16/G17, the single gated 0x0065,
 the vendor 0x0006 re-stage) **plus the vendor green_ap arm for band 0**, built
-here as `beaconvar2g` (387,472 B, sha256 `88efb005...`, 68 params, 0
+here as `beaconvar2g` (387,980 B, sha256 `1bcf0758...`, 69 params, 0
 warnings); and the deterministic answer for the current image is the
 **read-only classifier** that turns any one boot into a class-B (beacon state
 absent) / class-A (state present, MAC not armed) / class-C (all host-side
@@ -44,33 +44,65 @@ state present -> firmware emission) datum.
 | [REPORT.md](REPORT.md) | the diagnosis: the per-boot evidence table, the boot-variance mechanism ranking, why the interval-store and double-0x0065 analogues do not apply to 2.4, the fix rationale, honest unknowns |
 | [TABLES.md](TABLES.md) | every pinned address/offset/field, the per-boot evidence matrix, the host-phys derivations (incl. the RUNBOOK-0065FIX3 G15c phys-row correction), the probe/verdict table |
 | [PROBE-PACK.md](PROBE-PACK.md) | the read-only one-boot 2.4 classifier for the CURRENT image (no new module): the A-F packs, the class-B/A/C decision table |
-| [FIRE-RECIPE.md](FIRE-RECIPE.md) | the `beaconvar2g` fire: deploy, the accepted load line, the boot ladder, the 2.4 AP start, expected dmesg (all gate lines), the probe pack, PASS = the 2.4 AP beacons on **3 consecutive boots**, verdict table, abort rules |
-| [patches/0001-beaconvar-2g.patch](patches/0001-beaconvar-2g.patch) | the driver delta (16 hunks, 4 files, sha256 `56107618...`): band-generic plan/precheck/G16/green_ap + the band-arm classifier |
+| [FIRE-RECIPE.md](FIRE-RECIPE.md) | the `beaconvar2g` fire (**2nd fire, after the first block's C2 fix**): deploy, the accepted load line, the boot ladder, the 2.4 AP start, expected dmesg (all gate lines), the probe pack, PASS = the 2.4 AP beacons on **3 consecutive boots**, verdict table, abort rules |
+| [patches/0001-beaconvar-2g.patch](patches/0001-beaconvar-2g.patch) | the driver delta (22 hunks, 7 files, sha256 `a4f8f9ee...`): band-generic plan/precheck/G16/green_ap + the band-arm classifier + the C2 ctx-create band fix (`ctx_create_band`) |
 | [tools/apply-beaconvar2g.py](tools/apply-beaconvar2g.py) | the executable form of the patch (13 replacements, fail-closed on drift) |
 | [tools/build-beaconvar2g.sh](tools/build-beaconvar2g.sh) | the reproducible host build from the firepack beaconfix3 base tree |
-| [tools/kat-beaconvar2g.sh](tools/kat-beaconvar2g.sh) | the artifact KAT: **21/21 PASS** (base pins, patch round-trip, artifact pins, witness strings, parameter-set equality, the device-free gate selftest) |
-| [tools/beaconvar2g_gates_selftest.c](tools/beaconvar2g_gates_selftest.c) | the device-free gate test: **62 checks, 0 failures** against the REAL patched sources |
+| [tools/kat-beaconvar2g.sh](tools/kat-beaconvar2g.sh) | the artifact KAT: **31/31 PASS** (base pins, patch round-trip, artifact pins, witness strings, parameter-set equality, the device-free gate selftest) |
+| [tools/beaconvar2g_gates_selftest.c](tools/beaconvar2g_gates_selftest.c) | the device-free gate test: **76 checks, 0 failures** against the REAL patched sources |
 | [tools/beaconvar-2g-probe.sh](tools/beaconvar-2g-probe.sh) | the box-side read-only classifier script (busybox sh + `/root/hi5622-bar0read`) |
 | [evidence/](evidence/) | build log, pins, KAT/selftest output, the mock-validated probe run, the source pins |
+
+## The first fire block (2026-11-28) and the C2 root cause it exposed
+
+The first beaconvar2g fire block (3 boots: the recipe line, the clean 2.4 line,
+`vap_start_first=0`) was **blocked at G2** on every boot:
+`vap_start_g0 pre: ... count=2 entry0=4 ... (G2: band object absent or band VAP
+list count != 1)`; hostapd then failed with "Unable to setup interface". G15c
+passed (`band+0xdb8 = 0x64`), so the band-0 interval re-stage worked.
+
+**Root cause [V, decoded here from the pinned firmware]:** the boot ladder's
+`h2d_ctx_create` (the C2) is itself a **key-0x0064** frame
+(`h2d_send_logic.c`: `data[0]=type, data[1]=vap 4, data[4]=user 4`,
+`data[0x12]=0` hardcoded). The key-0x0064 worker CA 0x449E4 resolves the band
+object from `body[0x12]` (CA 0x44B6C -> CA 0xA4FC8), binds the created module
+to it and **appends `body[4]` to that band object's VAP list** (CA 0x44C24
+`count+1`, CA 0x44C28 `bandobj[count] = body[4]`). With the hardcoded band 0
+the C2 pre-populates the 2.4 GHz list with entry **4**; the AP start's VAP add
+then appends entry 0 -> `count=2, entry0=4` - exactly the observed datum. The
+5 GHz path never saw it (the C2 binds band 0, the 5 GHz list stayed clean), and
+the legacy 2.4 path never checked. The firmware's own band-VAP resolver
+CA 0x4AE7C requires **count == 1**, so relaxing G2 alone would not have made
+the green_ap arm work.
+
+**Fix:** one new fail-closed module parameter **`ctx_create_band`** (0 = the
+historic C2 band 2.4 GHz, 1 = 5 GHz). The 2.4 GHz fire sets it to **1**: the C2
+module context is then created/bound on the 5 GHz band object (so the 2.4 GHz
+list is left EMPTY for the AP start's single gated VAP add -> `count=1,
+entry0=0`), while the C2's own module context + VAP record are still created
+(the TXQ-sync precondition is unchanged). 5 GHz fires keep `ctx_create_band=0`
+(the default) and are byte-for-byte unaffected. The G2/G3 gate reads were
+correct all along - the double bind was in the boot ladder's C2 frame, not in
+the plan and not in the read.
 
 ## Artifact pins
 
 | item | value |
 | --- | --- |
-| `beaconvar2g` installed module | **387,472 B** sha256 **`88efb005b13165c366f8c4a8c5ce71c37558f1ed4098812dd299825acb475060`** (local artifact, `/home/shibbityshwab/beaconvar/artifacts/`; never committed) |
+| `beaconvar2g` installed module | **387,980 B** sha256 **`1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59`** (local artifact, `/home/shibbityshwab/beaconvar/artifacts/`; never committed) |
 | `.ko` unstripped | 1,505,740 B sha256 `54a9d9abfcb574b639b73589a70896ba2547121f761d90e2c8860083e408de8c` |
-| params | **68** (the beaconfix3 set, byte-identical - no new parameter) |
+| params | **69** (the beaconfix3 68 + the one new fail-closed `ctx_create_band`; see the C2 note below) |
 | vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
 | build | 0 warnings, 0 errors |
+| device-free gates | 76/76 |
 | base tree | firepack `_basetrees/beaconfix3-build` (the beaconfix3 32b1655c source) |
-| device-free gates | 62/62 |
-| KAT | 21/21 |
+| KAT | 31/31 |
 
 ## Reproduce (host-only)
 
     cd opensource/docs/incoming
     sh wifi-beacon-variance/tools/build-beaconvar2g.sh   # rebuild + re-pin
-    sh wifi-beacon-variance/tools/kat-beaconvar2g.sh     # 21/21
+    sh wifi-beacon-variance/tools/kat-beaconvar2g.sh     # 31/31
 
 The artifact and every build product live under
 `/home/shibbityshwab/beaconvar/` (never `/tmp`).

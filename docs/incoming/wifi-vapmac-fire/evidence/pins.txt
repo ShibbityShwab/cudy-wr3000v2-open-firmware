@@ -1,0 +1,33 @@
+== wifi-vapmac-fire pins (final, 2026-11-28 repo clock) ==
+
+-- installed artifact --
+size=393344
+7dbb7e2969bec2015ba0d7bcb0ba665f54831d4b8ed5c8b12aa3773b08090f42  /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko
+
+-- unstripped artifact --
+size=1526620
+1e306ae067e85a4e1434adc86f208fb4e8c6c8d868ad357ece5163f76b8f4c85  /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.unstripped.ko
+
+-- .text --
+text_size=170100
+2fce8c5b2cb9249c8ea3edd9bd7b48207df9dd46d9b8179d7e7c8a7cf1c8d74d  /tmp/vapmac-text.bin
+
+-- params --
+70
+6.18.60 SMP mod_unload ARMv7 p2v8 
+cfg80211
+
+-- lane patches --
+f1fbf86f1afa1bc5a25830cdf9aac6d585edd7d3ee2f95b74259f9b85d3ba613  patches/0000-beaconvar-series-snapshot.patch
+579ec2ec0ebb5f807ac202a3f24cc6cbc9d0b8d1e9bfbcdf96e0317fd0dea74a  patches/0001-vapmacfire.patch
+  434 patches/0000-beaconvar-series-snapshot.patch
+  789 patches/0001-vapmacfire.patch
+ 1223 total
+
+-- delta-0 provenance: repro of the sibling artifact --
+source: firepack beaconfix3 base + patches/0000-beaconvar-series-snapshot.patch
+387980 / 1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59 (== the sibling lane pin, byte-exact)
+
+-- device-free selftests (against the combined tree) --
+81 checks, 0 failures
+beaconvar2g gates selftest: 76 checks, 0 failures

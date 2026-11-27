@@ -77,6 +77,12 @@ rsync -a --exclude '*.o' --exclude '*.ko' --exclude '*.mod' \
 	die "patched hi5622_vap_start_g0.h drifted"
 [ "$(sha "$WORK/hi5622_band_start.c")" = ad38e51af4ebf7ecdda530a49444e1d54fad05fbd6e4a93747ccbc0d310374b1 ] || \
 	die "patched hi5622_band_start.c drifted"
+[ "$(sha "$WORK/h2d_send_logic.c")" = f4e36d503dc9aa33963126e85428314305437eab11f8c8fe106c2ea2f608c982 ] || \
+	die "patched h2d_send_logic.c drifted"
+[ "$(sha "$WORK/h2d_send_logic.h")" = ee9b209893d7618f094a3e7dbf1ea611d5da3e5f776587311d0402b5294d717d ] || \
+	die "patched h2d_send_logic.h drifted"
+[ "$(sha "$WORK/h2d_send.c")" = 3681df1a2d631e05cdfbe76bca883f5eda1133b5889e507edf8d32b53cd180ac ] || \
+	die "patched h2d_send.c drifted"
 
 # ---- 2. build ------------------------------------------------------------
 make -j8 ARCH=arm CROSS_COMPILE="${CROSS}" -C "$KDIR" M="$WORK" modules \
@@ -98,10 +104,10 @@ NO_RENAME=1 sh "$STRIP" "$ART/hi5622_wifi.ko" || die "strip-kmod.sh failed"
 size=$(stat -c %s "$ART/hi5622_wifi.ko")
 parms=$(modinfo "$ART/hi5622_wifi.ko" | grep -c '^parm:')
 vm=$(modinfo -F vermagic "$ART/hi5622_wifi.ko")
-[ "$parms" = 68 ] || die "parameter count drifted: $parms != 68 (the fix adds no parameter)"
-[ "$size" = 387472 ] || die "size drifted: $size != 387444"
+[ "$parms" = 69 ] || die "parameter count drifted: $parms != 69 (the lane adds exactly one: ctx_create_band)"
+[ "$size" = 387980 ] || die "size drifted: $size != 387980"
 [ "$vm" = "6.18.60 SMP mod_unload ARMv7 p2v8 " ] || die "vermagic drifted: $vm"
-[ "$(sha "$ART/hi5622_wifi.ko")" = 88efb005b13165c366f8c4a8c5ce71c37558f1ed4098812dd299825acb475060 ] || \
+[ "$(sha "$ART/hi5622_wifi.ko")" = 1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59 ] || \
 	die "whole-file sha drifted (build path/toolchain changed?)"
 echo "artifact: $ART/hi5622_wifi.ko"
 echo "  size   : $size"

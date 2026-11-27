@@ -42,8 +42,9 @@ phys = `0x406B8000 + CA`; device-IO host phys = `0x403B8000 + CA`.
    the firmware emission gates remain the residual if the state is present.
 4. **The fix: `beaconvar2g`** - the beaconfix gates made band-generic + the
    vendor 0x0242 green_ap posted for band 0 + the band-arm classifier line:
-   387,472 B, sha256 `88efb005...`, 68 params (no new parameter), 0 warnings,
-   device-free gates 62/62, KAT 21/21. Fire: [FIRE-RECIPE.md](FIRE-RECIPE.md);
+   387,980 B, sha256 `1bcf0758...`, 69 params (the beaconfix3 68 + the
+   fail-closed `ctx_create_band`), 0 warnings, device-free gates 76/76, KAT
+   31/31. Fire: [FIRE-RECIPE.md](FIRE-RECIPE.md);
    PASS = the 2.4 AP beacons on **3 consecutive boots**.
 5. **The one-boot answer for the current image: the classifier**
    [PROBE-PACK.md](PROBE-PACK.md)/[tools/beaconvar-2g-probe.sh](tools/beaconvar-2g-probe.sh)
@@ -156,7 +157,7 @@ facts are [V].
 
 ## 4. The fix - the gated band-0 start (`beaconvar2g`)
 
-One committed patch (4 files, 16 hunks, sha256 `561076181f8a90b915ea2308e65f725d07083031cdf7e15d36947003aeb2fca5`)
+One committed patch (7 files, 22 hunks, sha256 `a4f8f9eea0f00f53033e2483c3aefbba413592bf23dd90998a5ee3f8acfb3258`)
 on the firepack beaconfix3 base tree:
 
 1. **`hi5622_vap_start_g0_plan` / `hi5622_band_start_plan`**: post the gated
@@ -182,7 +183,16 @@ on the firepack beaconfix3 base tree:
    `0x4011080C`, `0x4010820C`, `0x40108228`, `0x4011051C/20`) plus the
    band-1 controls and the run/suspend words - the same classifier as the
    probe pack, in the boot's own dmesg.
-6. Everything else is inherited unchanged: the G15c interval gate on the
+6. **The C2 ctx-create band fix** (`ctx_create_band`, default 0): the boot
+   ladder's `h2d_ctx_create` is itself a key-0x0064 frame whose hardcoded
+   `data[0x12]=0` binds/appends the created module (entry 4) to the **2.4 GHz**
+   band VAP list. The first fire block proved it (`count=2 entry0=4`, G2
+   refused on 3/3 boots). The new parameter selects the band object the C2
+   binds (1 = 5 GHz), so the 2.4 GHz list stays empty for the AP start's single
+   gated VAP add -> count=1, entry0=0, which is also the firmware resolver
+   CA 0x4AE7C's hard requirement (count == 1). Default 0 keeps every existing
+   recipe/5 GHz path byte-identical.
+7. Everything else is inherited unchanged: the G15c interval gate on the
    host-readable mirror, the one bounded 0x0006 re-stage, the G16/G17 post
    checks, the G12 gate, the single-post rule (the trailing `ap_vap_start` is
    skipped when the plan posted the 0x0065), and the fail-closed parameter
@@ -194,6 +204,41 @@ single gated 0x0065 -> G16/G17 -> green_ap 0x0242 -> [arm evidence]`, with
 `ap_vap_start` SKIPPED. That is the deterministic fix: the start_ap can no
 longer silently complete with no beacon state; a missing state refuses -EIO
 before the arm, and a missing arm shows on the classifier line.
+
+## 4b. The first fire block (2026-11-28) and the C2 double-bind
+
+The first `beaconvar2g` block fired 3 boots (the recipe line, the clean 2.4
+line, `vap_start_first=0`). All three were **blocked at G2**:
+`vap_start_g0 pre: ... count=2 entry0=4 ...`; hostapd then failed with
+"Unable to setup interface". The G15c gate **passed** (`band+0xdb8 = 0x64`),
+so the band-0 interval staging works; the mode - the bandwidth/width - is in
+the band VAP list.
+
+**The mechanism [V].** The boot ladder's C2 `h2d_ctx_create` is itself a
+**key-0x0064** g0-id1 frame: `h2d_build_ctx_create()` builds
+`data[0]=ctx_type(1), data[1]=vap 4, data[4]=user 4`, and the canned
+`h2d_ctx_data` leaves **`data[0x12] = 0`** - the byte that the 0x0064 worker
+CA 0x449E4 reads at CA 0x44B6C as the **band selector** for CA 0xA4FC8
+(0x15CA08 + 0x1B68*band, band <= 1), and after the bind appends the created
+module to that band object's VAP list (`bandobj[0x12] = count+1` at
+CA 0x44C24, `bandobj[count] = body[4]` at CA 0x44C28). So the C2 - posted on
+every boot by the ladder - pre-populates the **2.4 GHz** list with entry 4;
+the AP start's VAP add appends entry 0 -> `count=2, entry0=4` (the exact
+datum), and the firmware band-VAP resolver CA 0x4AE7C refuses any list whose
+count != 1. The 5 GHz path was unaffected because the C2 binds band 0; the
+legacy 2.4 path never read the list, and our G2 gate was the first thing to
+look. **The G2/G3 read was byte-correct** (count at +0x12, entry at +0, the
+committed `wifi-band-start-prestart` layout); the double bind was in the boot
+ladder frame, not in the plan and not in the gate.
+
+**The fix.** A new fail-closed parameter **`ctx_create_band`** (0 = historic
+C2 band 2.4 GHz, 1 = 5 GHz; values > 1 refused before any frame) is threaded
+into the C2 frame's `data[0x12]` via `h2d_ctx_set_band()`. A 2.4 GHz fire
+loads with `ctx_create_band=1`: the C2 still creates its module context and
+its VAP record (the TXQ-sync precondition is unchanged) but binds them to the
+5 GHz band object, leaving the 2.4 GHz list empty; the AP start's single VAP
+add then makes `count=1, entry0=0` -> G2/G3 pass and the firmware resolver's
+count==1 precondition holds for the green_ap.
 
 ## 5. What the fire must show (the PASS)
 
@@ -230,7 +275,7 @@ relax a gate in that boot.
 ## 7. Reproduction
 
     sh tools/build-beaconvar2g.sh     # rebuild + re-pin the module
-    sh tools/kat-beaconvar2g.sh       # 21/21 (base pins, patch, artifact, gates)
+    sh tools/kat-beaconvar2g.sh       # 31/31 (base pins, patch, artifact, gates)
     sh tools/beaconvar-2g-probe.sh    # ON THE BOX: the A-F classifier pack
     # host-side probe-script test: BV2G_READER=evidence/mock-reader.sh \
     #   sh tools/beaconvar-2g-probe.sh   (mock-validated, no device)

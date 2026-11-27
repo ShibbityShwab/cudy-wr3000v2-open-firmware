@@ -355,7 +355,121 @@ def main():
         " * 1 = 5 GHz); the worker stores it into mctx+0x11. */\n",
         "F1b plan contract comment")
 
-    print("apply-beaconvar2g: all 16 hunks applied")
+    # =====================================================================
+    # H. the C2 ctx-create double-bind fix (found by the first fire block:
+    #    the boot ladder's h2d_ctx_create is itself a key-0x0064 frame; with
+    #    its hardcoded band selector 0 it binds/append the 2.4 GHz band VAP
+    #    list, so the AP start's VAP add makes count=2 and the firmware
+    #    resolver CA 0x4AE7C (count==1) + G2 refuse.  A new fail-closed
+    #    parameter selects the C2 band so a 2.4 GHz fire keeps its band list
+    #    empty for the single gated VAP add.
+    # =====================================================================
+    hs = os.path.join(t, "h2d_send_logic.h")
+    hs2 = os.path.join(t, "h2d_send.h")
+    sc2 = os.path.join(t, "h2d_send.c")
+    lc = os.path.join(t, "h2d_send_logic.c")
+
+    # ---- H1. the band-offset define + the setter declaration --------------
+    replace_once(hs,
+        "#define H2D_CTX_MAX_MODULE\t0x12u\t/* module table index bound */\n",
+        "#define H2D_CTX_MAX_MODULE\t0x12u\t/* module table index bound */\n"
+        "/* wifi-beacon-variance: the create-helper byte that is ALSO the band\n"
+        " * selector the key-0x0064 worker feeds to CA 0xA4FC8 (band-object\n"
+        " * resolve at CA 0x44B6C) before binding the module and appending it to\n"
+        " * that band object's VAP list (CA 0x44BF8-0x44C32).  0 = the 2.4 GHz\n"
+        " * band object, 1 = 5 GHz; values > 1 are rejected by CA 0xA4FC8. */\n"
+        "#define H2D_CTX_BAND_OFF\t0x12u\n",
+        "H1 ctx band offset")
+    replace_once(hs,
+        "int h2d_build_ctx_create(struct h2d_frame *f, u8 dst, u8 ctx_type, u8 vap,\n"
+        "\t\t\t u8 user, enum h2d_err *err);\n",
+        "int h2d_build_ctx_create(struct h2d_frame *f, u8 dst, u8 ctx_type, u8 vap,\n"
+        "\t\t\t u8 user, enum h2d_err *err);\n"
+        "\n"
+        "/* wifi-beacon-variance: select the band object the C2 context-create\n"
+        " * frame's key-0x0064 worker binds/appends its module to (body byte\n"
+        " * 0x12 -> CA 0xA4FC8).  0 = 2.4 GHz band object (historic default),\n"
+        " * 1 = 5 GHz.  The worker appends the created module index to that\n"
+        " * band's VAP list; with the 2.4 GHz band the C2 is the FIRST key-0x0064\n"
+        " * frame, so the AP start's single VAP add would leave count=2 - which\n"
+        " * the firmware band-VAP resolver CA 0x4AE7C (count must be 1) and the\n"
+        " * driver G2 gate both refuse.  Returns 0, or -EINVAL for band > 1. */\n"
+        "int h2d_ctx_set_band(u8 band);\n",
+        "H2 ctx setter decl")
+
+    # ---- H2. the setter + the builder override ----------------------------
+    replace_once(lc,
+        " * data[0x11]/[0x12] = 0 (helper flag reads). */\n",
+        " * data[0x11] = helper flag; data[0x12] = the BAND selector the\n"
+        " * key-0x0064 worker feeds to CA 0xA4FC8 (overwritten per build from\n"
+        " * h2d_ctx_band; 0 = the 2.4 GHz band object). */\n",
+        "H3a ctx data comment")
+    replace_once(lc,
+        "static const u8 h2d_ctx_tail[4] = { 0xff, 0xff, 0xff, 0xff };\n",
+        "/* wifi-beacon-variance: the C2 context-create's band selector (body\n"
+        " * byte 0x12).  The key-0x0064 worker (CA 0x449E4) resolves the band\n"
+        " * object from this byte (CA 0x44B6C -> CA 0xA4FC8), binds the created\n"
+        " * module to it and APPENDS the module index to that band object's VAP\n"
+        " * list (CA 0x44C24: count+1, CA 0x44C28: bandobj[count] = body[4]).\n"
+        " * The bench ladder's C2 create is the first key-0x0064 frame, so with\n"
+        " * band 0 it pre-populates the 2.4 GHz list (entry 4) and the AP\n"
+        " * start's VAP add leaves count=2, which the firmware band-VAP resolver\n"
+        " * CA 0x4AE7C (count must be exactly 1) and the driver G2 gate both\n"
+        " * refuse.  Selecting band 1 keeps the 2.4 GHz list empty for the\n"
+        " * gated AP start (the SAME worker still creates the C2 module context\n"
+        " * and its VAP record, so the TXQ-sync precondition is unchanged). */\n"
+        "static u8 h2d_ctx_band;\n"
+        "\n"
+        "int h2d_ctx_set_band(u8 band)\n"
+        "{\n"
+        "\tif (band > 1u)\n"
+        "\t\treturn -EINVAL;\n"
+        "\th2d_ctx_band = band;\n"
+        "\treturn 0;\n"
+        "}\n"
+        "\n"
+        "static const u8 h2d_ctx_tail[4] = { 0xff, 0xff, 0xff, 0xff };\n",
+        "H3b ctx band setter")
+    replace_once(lc,
+        "\tmemcpy(data, h2d_ctx_data, sizeof(data));\n"
+        "\tdata[0] = ctx_type;\n"
+        "\tdata[1] = vap;\n"
+        "\tdata[4] = user;\n",
+        "\tmemcpy(data, h2d_ctx_data, sizeof(data));\n"
+        "\tdata[0] = ctx_type;\n"
+        "\tdata[1] = vap;\n"
+        "\tdata[4] = user;\n"
+        "\t/* wifi-beacon-variance: the worker's band-object resolve (CA 0x44B6C)\n"
+        "\t * and VAP-list append (CA 0x44BF8-0x44C32) consume this byte. */\n"
+        "\tdata[H2D_CTX_BAND_OFF] = h2d_ctx_band;\n",
+        "H4 ctx builder band")
+
+    # ---- H3. the module parameter + the store wiring ----------------------
+    replace_once(sc2,
+        "MODULE_PARM_DESC(h2d_send_budget,\n"
+        "\t\t \"post-ready H2D frames per module load: 0=negative control, N=frames (default 4), max 8\");\n",
+        "MODULE_PARM_DESC(h2d_send_budget,\n"
+        "\t\t \"post-ready H2D frames per module load: 0=negative control, N=frames (default 4), max 8\");\n"
+        "\n"
+        "/* wifi-beacon-variance: the band object the C2 context-create frame\n"
+        " * binds its module to (key-0x0064 worker CA 0x449E4 -> CA 0xA4FC8).\n"
+        " * The worker appends the created module to that band object's VAP\n"
+        " * list; the 2.4 GHz AP start needs the 2.4 GHz list EMPTY before its\n"
+        " * single VAP add (the firmware band-VAP resolver CA 0x4AE7C requires\n"
+        " * exactly one entry).  Default 0 keeps the historic behaviour (the C2\n"
+        " * binds 2.4 GHz); a 2.4 GHz AP fire sets 1 so the C2 binds the 5 GHz\n"
+        " * band object instead.  Values > 1 are refused before any frame. */\n"
+        "unsigned int hi5622_h2d_ctx_band;\n"
+        "module_param_named(ctx_create_band, hi5622_h2d_ctx_band, uint, 0444);\n"
+        "MODULE_PARM_DESC(ctx_create_band,\n"
+        "\t\t \"C2 context-create band selector: 0=2.4 GHz band object (historic), 1=5 GHz band object (leaves the 2.4 GHz VAP list to the gated AP start)\");\n",
+        "H5 ctx_create_band param")
+    replace_once(sc2,
+        '\telse\n\t\treturn -EINVAL;\n\tret = h2d_post(ctx, msg, 0u, 0u, NULL, 0u);\n\treturn ret ? ret : (ssize_t)count;\n}\nstatic DEVICE_ATTR_WO(h2d_ctx_create);\n',
+        '\telse\n\t\treturn -EINVAL;\n\t/* wifi-beacon-variance: select the band object the create binds\n\t * (see ctx_create_band); refuse an out-of-range setting before any\n\t * frame is built. */\n\tif (hi5622_h2d_ctx_band > 1u) {\n\t\tdev_warn(dev, "H2D ctx_create: ctx_create_band=%u is not 0/1 - no frame sent\\n",\n\t\t\t hi5622_h2d_ctx_band);\n\t\treturn -EINVAL;\n\t}\n\tif (h2d_ctx_set_band((u8)hi5622_h2d_ctx_band) != 0)\n\t\treturn -EINVAL;\n\tret = h2d_post(ctx, msg, 0u, 0u, NULL, 0u);\n\treturn ret ? ret : (ssize_t)count;\n}\nstatic DEVICE_ATTR_WO(h2d_ctx_create);\n',
+        "H6 ctx store band wiring")
+
+    print("apply-beaconvar2g: all 22 hunks applied")
 
 
 if __name__ == "__main__":

@@ -92,6 +92,38 @@ start/disable pair (CA 0x4AF0C / 0xBE294); D3 is the band-0 TRX config the
 PHY config CA 0x9F628 writes. The D6-D8 band-1 controls are the values the
 5 GHz fires already read.
 
+## T5b. The C2 context-create frame and the band VAP list [V + V\*]
+
+The boot ladder's `h2d_ctx_create` (the C2) is itself a **key-0x0064** g0-id1
+config event (the ordered precondition of the TXQ sync). Its wire body is
+built by `h2d_send_logic.c` `h2d_build_ctx_create()`:
+
+| data byte | value | firmware consumer |
+| ---: | ---: | --- |
+| [0] | ctx type 1/2/3 (the ladder uses 1) | create helper CA 0xFE6BC type gate -> creates the module ctx (`ctx[4]` = the type) |
+| [1] | vap 4 (`H2D_CTX_VAP`) | parent ctx lookup (`0xFE578(0, body[1])`) |
+| [4] | user 4 (`H2D_CTX_USER`) | created module index; **appended to the band VAP list** |
+| [0x11] | 0 | helper flag |
+| [0x12] | **the band selector** (0 = 2.4 GHz, 1 = 5 GHz; new `ctx_create_band`) | CA 0x44B6C -> CA 0xA4FC8 -> the band object the module binds to |
+
+The key-0x0064 worker CA 0x449E4 (after the create and the published-word bind
+gate at CA 0x44B76): stores ctx+0x4B0/+0x4B4/+0x4B8 (CA 0x44BBC-0x44BC6), then
+appends the band VAP list:
+
+| CA | instruction | meaning |
+| ---: | --- | --- |
+| 0x44BF8 | `ldrb r3,[bandobj,#0x12]` | the list count (must be <= 0x11) |
+| 0x44C24 | `strb r3+1,[bandobj,#0x12]` | **count+1** |
+| 0x44C28 | `strb body[4],[bandobj,count]` | **bandobj[count] = body[4]** (the created module) |
+| 0x44C2C-0x44C32 | type==1 only | the separate +0x13 count |
+
+The band-VAP resolver CA 0x4AE7C (**the green_ap pre-start gate**) returns 0
+unless `u8[bandobj+0x12] == 1`; with the C2's historic band 0 the first fire
+block read `count=2, entry0=4` on 3/3 boots (the C2 entry 4 + the AP start's
+entry 0) and G2 refused. `ctx_create_band=1` moves the C2 entry to the 5 GHz
+list, leaving the 2.4 GHz list at count=1/entry0=0 for the single gated VAP
+add.
+
 ## T6. The G15c interval gate - host-phys correction [V arithmetic]
 
 RUNBOOK-0065FIX3's probe table lists `G15c u32[band+0xDB8]` at host phys

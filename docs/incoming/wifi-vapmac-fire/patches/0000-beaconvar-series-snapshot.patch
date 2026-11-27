@@ -1,0 +1,434 @@
+diff -ruN a/h2d_send.c b/h2d_send.c
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -80,6 +80,19 @@
+ MODULE_PARM_DESC(h2d_send_budget,
+ 		 "post-ready H2D frames per module load: 0=negative control, N=frames (default 4), max 8");
+ 
++/* wifi-beacon-variance: the band object the C2 context-create frame
++ * binds its module to (key-0x0064 worker CA 0x449E4 -> CA 0xA4FC8).
++ * The worker appends the created module to that band object's VAP
++ * list; the 2.4 GHz AP start needs the 2.4 GHz list EMPTY before its
++ * single VAP add (the firmware band-VAP resolver CA 0x4AE7C requires
++ * exactly one entry).  Default 0 keeps the historic behaviour (the C2
++ * binds 2.4 GHz); a 2.4 GHz AP fire sets 1 so the C2 binds the 5 GHz
++ * band object instead.  Values > 1 are refused before any frame. */
++unsigned int hi5622_h2d_ctx_band;
++module_param_named(ctx_create_band, hi5622_h2d_ctx_band, uint, 0444);
++MODULE_PARM_DESC(ctx_create_band,
++		 "C2 context-create band selector: 0=2.4 GHz band object (historic), 1=5 GHz band object (leaves the 2.4 GHz VAP list to the gated AP start)");
++
+ #define HI5622_H2D_SEND_BUDGET_MAX	8u
+ #define HI5622_H2D_POLL_MAX		200u	/* 200 x 5 ms = core 1000 ms bound */
+ #define HI5622_H2D_POLL_MS		5u
+@@ -448,6 +461,16 @@
+ 		msg = H2D_MSG_CTX_CREATE;
+ 	else
+ 		return -EINVAL;
++	/* wifi-beacon-variance: select the band object the create binds
++	 * (see ctx_create_band); refuse an out-of-range setting before any
++	 * frame is built. */
++	if (hi5622_h2d_ctx_band > 1u) {
++		dev_warn(dev, "H2D ctx_create: ctx_create_band=%u is not 0/1 - no frame sent\n",
++			 hi5622_h2d_ctx_band);
++		return -EINVAL;
++	}
++	if (h2d_ctx_set_band((u8)hi5622_h2d_ctx_band) != 0)
++		return -EINVAL;
+ 	ret = h2d_post(ctx, msg, 0u, 0u, NULL, 0u);
+ 	return ret ? ret : (ssize_t)count;
+ }
+diff -ruN a/h2d_send_logic.c b/h2d_send_logic.c
+--- a/h2d_send_logic.c
++++ b/h2d_send_logic.c
+@@ -66,7 +66,9 @@
+ /* data[20]: data[0] = type 3 (minimal create; 1/2 accepted by the helper),
+  * data[1] = parent/vap module 4 (lookup gate; that module's byte 1 is 0),
+  * data[4] = user id = the module index that gets created (4 = the TXQ field B),
+- * data[0x11]/[0x12] = 0 (helper flag reads). */
++ * data[0x11] = helper flag; data[0x12] = the BAND selector the
++ * key-0x0064 worker feeds to CA 0xA4FC8 (overwritten per build from
++ * h2d_ctx_band; 0 = the 2.4 GHz band object). */
+ static const u8 h2d_ctx_data[H2D_CTX_LEN] = {
+ 	0x03, 0x04, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+@@ -74,6 +76,28 @@
+ };
+ 
+ /* tail[4] = 0xffffffff - inherited (uninitialised) buffer bytes [V]. */
++/* wifi-beacon-variance: the C2 context-create's band selector (body
++ * byte 0x12).  The key-0x0064 worker (CA 0x449E4) resolves the band
++ * object from this byte (CA 0x44B6C -> CA 0xA4FC8), binds the created
++ * module to it and APPENDS the module index to that band object's VAP
++ * list (CA 0x44C24: count+1, CA 0x44C28: bandobj[count] = body[4]).
++ * The bench ladder's C2 create is the first key-0x0064 frame, so with
++ * band 0 it pre-populates the 2.4 GHz list (entry 4) and the AP
++ * start's VAP add leaves count=2, which the firmware band-VAP resolver
++ * CA 0x4AE7C (count must be exactly 1) and the driver G2 gate both
++ * refuse.  Selecting band 1 keeps the 2.4 GHz list empty for the
++ * gated AP start (the SAME worker still creates the C2 module context
++ * and its VAP record, so the TXQ-sync precondition is unchanged). */
++static u8 h2d_ctx_band;
++
++int h2d_ctx_set_band(u8 band)
++{
++	if (band > 1u)
++		return -EINVAL;
++	h2d_ctx_band = band;
++	return 0;
++}
++
+ static const u8 h2d_ctx_tail[4] = { 0xff, 0xff, 0xff, 0xff };
+ 
+ /* The create frame's header fields: g0 id1, fa=0, fb=4 (handler lookup and
+@@ -304,6 +328,9 @@
+ 	data[0] = ctx_type;
+ 	data[1] = vap;
+ 	data[4] = user;
++	/* wifi-beacon-variance: the worker's band-object resolve (CA 0x44B6C)
++	 * and VAP-list append (CA 0x44BF8-0x44C32) consume this byte. */
++	data[H2D_CTX_BAND_OFF] = h2d_ctx_band;
+ 	return h2d_build_g0_cfg_event(f, 1u, dst, H2D_CTX_FA, user,
+ 				      H2D_CTX_FC, h2d_ctx_token, H2D_CTX_KEY,
+ 				      data, (u16)sizeof(data), h2d_ctx_tail, err);
+diff -ruN a/h2d_send_logic.h b/h2d_send_logic.h
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -90,6 +90,12 @@
+ #define H2D_CTX_VAP		4u
+ #define H2D_CTX_USER		4u
+ #define H2D_CTX_MAX_MODULE	0x12u	/* module table index bound */
++/* wifi-beacon-variance: the create-helper byte that is ALSO the band
++ * selector the key-0x0064 worker feeds to CA 0xA4FC8 (band-object
++ * resolve at CA 0x44B6C) before binding the module and appending it to
++ * that band object's VAP list (CA 0x44BF8-0x44C32).  0 = the 2.4 GHz
++ * band object, 1 = 5 GHz; values > 1 are rejected by CA 0xA4FC8. */
++#define H2D_CTX_BAND_OFF	0x12u
+ 
+ /* Gate refusal reasons; H2D_GATE_OK == 0 is the only allowed value. */
+ enum h2d_gate {
+@@ -175,6 +181,16 @@
+ int h2d_build_ctx_create(struct h2d_frame *f, u8 dst, u8 ctx_type, u8 vap,
+ 			 u8 user, enum h2d_err *err);
+ 
++/* wifi-beacon-variance: select the band object the C2 context-create
++ * frame's key-0x0064 worker binds/appends its module to (body byte
++ * 0x12 -> CA 0xA4FC8).  0 = 2.4 GHz band object (historic default),
++ * 1 = 5 GHz.  The worker appends the created module index to that
++ * band's VAP list; with the 2.4 GHz band the C2 is the FIRST key-0x0064
++ * frame, so the AP start's single VAP add would leave count=2 - which
++ * the firmware band-VAP resolver CA 0x4AE7C (count must be 1) and the
++ * driver G2 gate both refuse.  Returns 0, or -EINVAL for band > 1. */
++int h2d_ctx_set_band(u8 band);
++
+ /* The data-plane hand-off builder (wifi-dp-air merge): group 0 / id 1,
+  * key 0x0320, len 4, data = u32 LE device VA of the host-DRAM TXQ table.
+  * EXACT builder derived from hmac_txq_table_addr_sync and the firmware worker
+diff -ruN a/hi5622_band_start.c b/hi5622_band_start.c
+--- a/hi5622_band_start.c
++++ b/hi5622_band_start.c
+@@ -50,9 +50,16 @@
+ 	    band_start != HI5622_BAND_START_PARM_MAX)
+ 		return -EINVAL;
+ 	out->module = (u8)(module & 0xffu);
+-	/* Band-1 AP start only: CA 0x4AF0C's band-1 branch owns the
+-	 * 0x4010C220 arm bits; the band-0 branch has its own start path. */
+-	out->post = (band_start == HI5622_BAND_START_PARM_MAX && band == 1u);
++	/* wifi-beacon-variance (the 2.4 GHz extension): CA 0x4AF0C is
++	 * band-symmetric - it selects the band by u8(perlink+0x11D) and arms
++	 * the band-0 set (0x40110500 / 0x40108214 |= 0xF / 0x4011080C |= 1 /
++	 * 0x40101220 |= 2) or the band-1 set (0x40114500 / 0x4010C220 |=
++	 * 0x1029 / 0x4011480C |= 1 / 0x40101220 |= 1).  The stock WAL
++	 * green_ap (0x0242) is the AP-start MAC arm for BOTH bands; the
++	 * band-1-only no-post left the 2.4 GHz MAC arm to the firmware
++	 * boot state machine - a boot-timing-dependent path (the observed
++	 * 2.4 GHz beacon variance).  Post the 0x0242 for both bands. */
++	out->post = (band_start == HI5622_BAND_START_PARM_MAX);
+ 	out->fallback = out->post &&
+ 			(band_start_fallback == HI5622_BAND_START_PARM_MAX);
+ 	return 0;
+diff -ruN a/hi5622_scan.c b/hi5622_scan.c
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -2115,6 +2115,46 @@
+ 		 HI5622_BEACON5G_BANK1_CTX_CPU);
+ }
+ 
++/* wifi-beacon-variance: READ-ONLY band-arm evidence for the 2.4 GHz boot
++ * classifier.  The 2.4 GHz beacon variance is a boot-state question: the
++ * same plan/load line beacons on some boots and not on others.  These are
++ * the per-band emission words the committed fires read (band-1) plus the
++ * band-0 set no committed fire has read: the band-0 MAC enable
++ * 0x40108214 (expect 0xF after CA 0x4AF0C), the band-0 MAC-start bit
++ * 0x4011080C bit0, the band-0 TRX config word 0x4010820C (the PHY config
++ * CA 0x9F628 writer), the reset-pulse readbacks 0x4011051C/20 (0xFF), the
++ * run word 0x40101220 (bit1 = band0) and the suspend word 0x40101208.
++ * All reads go through the range-checked region-3 helper; no probe, no
++ * write, no frame.  Values are printed for the Lead's capture. */
++static void hi5622_scan_band_arm_evidence(struct hi5622_pci *ctx,
++					  struct device *dev,
++					  unsigned int band)
++{
++	u32 b0_en, b0_start, b0_trx, b0_self, b0_pulse_lo, b0_pulse_hi;
++	u32 b1_en, b1_mode, b1_trx, b1_start;
++	u32 run, susp;
++
++	if (!ctx || !dev || !ctx->windows_programmed)
++		return;
++	b0_en = hi5622_reg_read_ca(ctx, 0x40108214u);
++	b0_start = hi5622_reg_read_ca(ctx, 0x4011080Cu);
++	b0_trx = hi5622_reg_read_ca(ctx, 0x4010820Cu);
++	b0_self = hi5622_reg_read_ca(ctx, 0x40108228u);
++	b0_pulse_lo = hi5622_reg_read_ca(ctx, 0x4011051Cu);
++	b0_pulse_hi = hi5622_reg_read_ca(ctx, 0x40110520u);
++	b1_en = hi5622_reg_read_ca(ctx, 0x4010C220u);
++	b1_mode = hi5622_reg_read_ca(ctx, 0x40114548u);
++	b1_trx = hi5622_reg_read_ca(ctx, 0x4010E150u);
++	b1_start = hi5622_reg_read_ca(ctx, 0x4011480Cu);
++	run = hi5622_reg_read_ca(ctx, 0x40101220u);
++	susp = hi5622_reg_read_ca(ctx, 0x40101208u);
++	dev_info(dev,
++		 "cfg80211: start_ap band arm evidence (band=%u): run 0x40101220=0x%08x susp 0x40101208=0x%08x | band0: en 0x40108214=0x%08x start 0x4011080C=0x%08x trx 0x4010820C=0x%08x self 0x40108228=0x%08x pulse 0x4011051C/20=0x%08x/0x%08x | band1: en 0x4010C220=0x%08x mode 0x40114548=0x%08x trx 0x4010E150=0x%08x start 0x4011480C=0x%08x (band0: en bit0-3 = the CA 0x4AF0C arm, expect 0xF; start bit0 = 1; trx word = the CA 0x9F628 PHY config; run bit1 = the band0 resume)\n",
++		 band, run, susp,
++		 b0_en, b0_start, b0_trx, b0_self, b0_pulse_lo, b0_pulse_hi,
++		 b1_en, b1_mode, b1_trx, b1_start);
++}
++
+ static int hi5622_scan_fill_ap_start(struct hi5622_scan *s,
+ 				     const struct cfg80211_ap_settings *set,
+ 				     struct hi5622_ap_start_params *p)
+@@ -2978,10 +3018,13 @@
+ 							       (u8)hi5622_vap_add_index);
+ 				vgrc = hi5622_vap_start_g0_precheck(&vgprobe);
+ 				vg16 = hi5622_vap_start_g0_g16_precheck(
+-						vgprobe.b4b0, vgprobe.pub1,
++						vgprobe.b4b0,
++						/* band-generic publish word u32(bandobj+0x1A00):
++						 * band 0 = 0x15E408, band 1 = 0x15FF70. */
++						vgprobe.published,
+ 						vgprobe.plink6c6);
+ 				dev_info(wdev_dev,
+-					 "cfg80211: vap_start_g0 pre: mctx=0x%08x type=%u band=%u ch=%u field=%u state0=0x%02x state1=%u state4=0x%02x count=%u entry0=%u published=0x%08x d6e=%u ec8=%u b190=0x%08x b440=%u b4ac=0x%08x perlink=0x%08x pub1=0x%08x plink6c6=%u (%s; G16 %s)\n",
++					 "cfg80211: vap_start_g0 pre: mctx=0x%08x type=%u band=%u ch=%u field=%u state0=0x%02x state1=%u state4=0x%02x count=%u entry0=%u published=0x%08x d6e=%u ec8=%u b190=0x%08x b440=%u b4ac=0x%08x perlink=0x%08x pub=0x%08x plink6c6=%u (%s; G16 %s)\n",
+ 					 vgprobe.mctx, (unsigned)vgprobe.type,
+ 					 (unsigned)vgprobe.band, (unsigned)vgprobe.ch,
+ 					 (unsigned)vgprobe.field,
+@@ -2993,7 +3036,7 @@
+ 					 vgprobe.published, (unsigned)vgprobe.d6e,
+ 					 (unsigned)vgprobe.ec8, vgprobe.b190,
+ 					 (unsigned)vgprobe.b440, vgprobe.b4ac,
+-					 vgprobe.b4b0, vgprobe.pub1,
++					 vgprobe.b4b0, vgprobe.published,
+ 					 (unsigned)vgprobe.plink6c6,
+ 					 hi5622_vap_start_g0_verdict(&vgprobe),
+ 					 vg16 ?
+@@ -3012,8 +3055,8 @@
+ 				 * build preconditions + the bind identity. */
+ 				if (vg16) {
+ 					dev_warn(wdev_dev,
+-						 "cfg80211: vap_start_g0 REFUSED (%d): G16 pre - perlink=0x%08x pub1=0x%08x plink6c6=%u (u32(mctx+0x4B0) must be nonzero and equal u32(0x15FF70), and u8(perlink+0x6C6) must be 0 - the 0x0065 build would be skipped or land on an orphan record); no frame sent\n",
+-						 vg16, vgprobe.b4b0, vgprobe.pub1,
++						 "cfg80211: vap_start_g0 REFUSED (%d): G16 pre - perlink=0x%08x pub=0x%08x plink6c6=%u (u32(mctx+0x4B0) must be nonzero and equal u32(bandobj+0x1A00), and u8(perlink+0x6C6) must be 0 - the 0x0065 build would be skipped or land on an orphan record); no frame sent\n",
++						 vg16, vgprobe.b4b0, vgprobe.published,
+ 						 (unsigned)vgprobe.plink6c6);
+ 					hi5622_vap_start_g0_refusals++;
+ 					rc = vg16;
+@@ -3062,9 +3105,9 @@
+ 					hi5622_vap_start_g0_posts++;
+ 					posted++;
+ 					dev_info(wdev_dev,
+-						 "cfg80211: start_ap beacon_static frame %u/%u 'vap_start_g0' posted (%zu B, g0 id1 key 0x0065, field B=%u, body {00,01,01,00,00,00,00,00,00,00,00,00}) - after the 0x0124 channel post (mctx[0x10..0x13] stored) and the AP config frames (R5), before the 0x0242 band start\n",
++						 "cfg80211: start_ap beacon_static frame %u/%u 'vap_start_g0' posted (%zu B, g0 id1 key 0x0065, field B=%u, body {00,01,%02x,00,00,00,00,00,00,00,00,00} (body[2] = the band)) - after the 0x0124 channel post (mctx[0x10..0x13] stored) and the AP config frames (R5), before the 0x0242 band start\n",
+ 						 posted, plan_n, len,
+-						 (unsigned)vgp.module);
++						 (unsigned)vgp.module, (unsigned)vgp.band);
+ 					/* G12: the worker path is asynchronous; wait the
+ 					 * bounded constant, then read mctx[0x0E]. */
+ 					msleep(HI5622_VAP_START_G0_WAIT_MS);
+@@ -3138,8 +3181,7 @@
+ 			} else if (hi5622_vap_start_g0 ==
+ 				   HI5622_VAP_START_G0_PARM_MAX) {
+ 				dev_info(wdev_dev,
+-					 "cfg80211: vap_start_g0: band %u is not band 1 - clean no-post (the 0x0065 step is a band-1 repair)\n",
+-					 (unsigned)p->band);
++					 "cfg80211: vap_start_g0: the gated 0x0065 step is OFF (vap_start_g0=0) - the legacy carrier ap_vap_start remains the single 0x0065 (no G16 verification on this boot)\n");
+ 			}
+ 		}
+ 		/* lane wifi-band1-start-send (task-206): the H2D g0-id1 key
+@@ -3315,6 +3357,10 @@
+ 				}
+ 			}
+ 		}
++		/* wifi-beacon-variance: the 2.4 GHz boot classifier - the band-arm
++		 * words in the same boot as the start_ap verdict. */
++		hi5622_scan_band_arm_evidence(c->ctx, wdev_dev,
++					      (unsigned int)p->band);
+ 		/* R5 phase B: a carrier-owned trailing VAP-start frame (the WAL
+ 		 * g2 sequence index 3) follows the 0x0242 band start; on the g0
+ 		 * carrier the sequence already ended at index 2 and nothing is
+diff -ruN a/hi5622_vap_start_g0.c b/hi5622_vap_start_g0.c
+--- a/hi5622_vap_start_g0.c
++++ b/hi5622_vap_start_g0.c
+@@ -40,9 +40,15 @@
+ 	    beacon_static != 1u)
+ 		return -EINVAL;
+ 	out->module = (u8)(module & 0xffu);
+-	/* Band-1 AP start only: the 0x0065 worker sets the VAP start state that
+-	 * the band-1 resolver CA 0x4AE7C reads; band 0 is a clean no-post. */
+-	out->post = (vap_start_g0 == HI5622_VAP_START_G0_PARM_MAX && band == 1u);
++	out->band = (u8)(band & 0xffu);
++	/* wifi-beacon-variance (the 2.4 GHz extension): the 0x0065 worker is
++	 * band-symmetric - it resolves the band object from u32(ctx+0x4B8) and
++	 * creates the per-link beacon state at u32(ctx+0x4B0) for band 0 and
++	 * band 1 alike.  The band-1-only restriction left the 2.4 GHz AP start
++	 * on the ungated legacy carrier path (one boot-dependent emission: the
++	 * host never verified that the beacon state existed).  Post the gated
++	 * 0x0065 for BOTH bands; the G16 pre/post checks bind it to the band. */
++	out->post = (vap_start_g0 == HI5622_VAP_START_G0_PARM_MAX);
+ 	return 0;
+ }
+ 
+@@ -86,11 +92,15 @@
+ 		 (u16)HI5622_VAP_START_G0_KEY);
+ 	vg_put16(b + HI5622_VAP_START_G0_LEN_OFF,
+ 		 (u16)HI5622_VAP_START_G0_BODY_LEN);
+-	/* body {00,01,01,00,00,00,00,00,00,00,00,00}: the stock emitter's
+-	 * arg/state/band/field/word map (header comment). */
++	/* body {arg, state, band, field, word}: the stock emitter's
++	 * arg/state/band/field/word map (header comment).  wifi-beacon-
++	 * variance: body[2] is the PLAN'S band (the 0x0065 worker stores
++	 * it into mctx+0x11); the layout was fixed to band 1 while the step
++	 * was band-1 only, which would have clobbered mctx[0x11] on a 2.4 GHz
++	 * start. */
+ 	b[HI5622_VAP_START_G0_BODY_OFF + 0u] = (u8)HI5622_VAP_START_G0_ARG;
+ 	b[HI5622_VAP_START_G0_BODY_OFF + 1u] = (u8)HI5622_VAP_START_G0_STATE;
+-	b[HI5622_VAP_START_G0_BODY_OFF + 2u] = (u8)HI5622_VAP_START_G0_BAND;
++	b[HI5622_VAP_START_G0_BODY_OFF + 2u] = plan->band;
+ 	b[HI5622_VAP_START_G0_BODY_OFF + 3u] = (u8)HI5622_VAP_START_G0_FIELD;
+ 	vg_put16(b + HI5622_VAP_START_G0_BODY_OFF + 4u,
+ 		 (u16)(HI5622_VAP_START_G0_WORD & 0xffffu));
+@@ -129,31 +139,38 @@
+ 	/* G7: the worker's AP branch is selected by mctx[4] == 2. */
+ 	if (p->type != 2u)
+ 		return -EPROTO;
+-	/* G8: mctx[0x11] is the band; it must be 5 GHz or the later 5 GHz RF
+-	 * branch CA 0x40684 skips the VAP. */
+-	if (p->band != HI5622_VAP_START_G0_BAND)
+-		return -EINVAL;
+-	/* G9: mctx[0x440] is the module's RF-programme / band-config ENABLE
+-	 * byte, not a busy flag.  CA 0x944DE (the gate of the 5 GHz RF
+-	 * programme CA 0x40684 -> CA 0x101890) requires it == 1; the R4b
+-	 * fire's programmed RF image proves 1 is the normal band-1 state
+-	 * (lane wifi-vap-start-gates, task-212).  0 = the band/config apply
+-	 * never ran and the RF programme is silently skipped. */
+-	if (p->b440 != HI5622_VAP_START_G0_RF_ENABLED)
+-		return -EAGAIN;
+-	/* G10: CA 0x4C3FC's band-id gate (CA 0x581C8) must pass. */
++	/* G8: mctx[0x11] is the band; it must match the plan's band.  The
++	 * 5 GHz RF branch CA 0x40684 only exists for band 1, so the band-1
++	 * RF prerequisites G9/G11 and the fresh-band run-state G13 are
++	 * BAND-1 ONLY: for band 0 (the firmware's working 2.4 GHz band) the
++	 * RF is boot-programmed and the band state is normally already
++	 * running, so refusing on those three would refuse a healthy 2.4
++	 * start.  They stay in the dmesg as evidence.  The beacon-state
++	 * identity gates (G2/G3/G4/G16) stay HARD for both bands - they are
++	 * what the 0x0065 build actually depends on. */
++	if (p->band > 1u)
++		return -EINVAL;
++	if (p->band == HI5622_VAP_START_G0_BAND) {
++		/* G9: mctx[0x440] is the module's RF-programme / band-config
++		 * ENABLE byte, not a busy flag.  CA 0x944DE (the gate of the
++		 * 5 GHz RF programme CA 0x40684 -> CA 0x101890) requires it
++		 * == 1; the R4b fire's programmed RF image proves 1 is the
++		 * normal band-1 state. */
++		if (p->b440 != HI5622_VAP_START_G0_RF_ENABLED)
++			return -EAGAIN;
++		/* G11: bandobj+0xEC8 is the band-up/enable byte (1 = normal). */
++		if (p->ec8 != HI5622_VAP_START_G0_BAND_UP)
++			return -EAGAIN;
++		/* G13: a fresh band run-state (no start marker, state[4]
++		 * unset/empty). */
++		if (p->state0 != 0u || p->state1 != 0u ||
++		    (p->state4 != 0x00u &&
++		     p->state4 != HI5622_VAP_START_G0_STATE_NO_VAP))
++			return -EBUSY;
++	}
++	/* G10: CA 0x4C3FC's band-id gate (CA 0x581C8) must pass (both bands). */
+ 	if (p->d6e != 0u)
+ 		return -EINVAL;
+-	/* G11: bandobj+0xEC8 is the band-up/enable byte; CA 0x944DE
+-	 * requires it == 1 (1 = band up = normal; 0 = the RF programme and
+-	 * the 0x0242 resolver's band gate would both fail closed). */
+-	if (p->ec8 != HI5622_VAP_START_G0_BAND_UP)
+-		return -EAGAIN;
+-	/* G13: a fresh band run-state: no armed request, no start marker, and
+-	 * state[4] still unset (0) or empty (0xFF). */
+-	if (p->state0 != 0u || p->state1 != 0u ||
+-	    (p->state4 != 0x00u && p->state4 != HI5622_VAP_START_G0_STATE_NO_VAP))
+-		return -EBUSY;
+ 	return 0;
+ }
+ 
+@@ -174,18 +191,22 @@
+ 		return "G5: u32[mctx+0x190] is ZERO - the key-0x0065 worker would fault at CA 0x46470, no frame posted";
+ 	if (p->type != 2u)
+ 		return "G7: mctx[4] is not 2 (AP create type) - no frame posted";
+-	if (p->band != HI5622_VAP_START_G0_BAND)
+-		return "G8: mctx[0x11] is not 1 (5 GHz) - no frame posted";
+-	if (p->b440 != HI5622_VAP_START_G0_RF_ENABLED)
+-		return "G9: mctx[0x440] RF-enable flag is ZERO - the CA 0x944DE/0x101890 RF programme would be skipped (the 0x0124 ap_chan must set it); no frame posted";
++	if (p->band > 1u)
++		return "G8: mctx[0x11] is not a valid band (0/1) - no frame posted";
++	if (p->band == HI5622_VAP_START_G0_BAND &&
++	    p->b440 != HI5622_VAP_START_G0_RF_ENABLED)
++		return "G9: mctx[0x440] RF-enable flag is ZERO (band-1 gate) - the CA 0x944DE/0x101890 RF programme would be skipped; no frame posted";
+ 	if (p->d6e != 0u)
+ 		return "G10: bandobj+0xD6E band-id gate is nonzero - no frame posted";
+-	if (p->ec8 != HI5622_VAP_START_G0_BAND_UP)
+-		return "G11: bandobj+0xEC8 band-up flag is ZERO - the band is not up and the RF programme would be skipped; no frame posted";
+-	if (p->state0 != 0u || p->state1 != 0u ||
+-	    (p->state4 != 0x00u && p->state4 != HI5622_VAP_START_G0_STATE_NO_VAP))
+-		return "G13: the band run-state is not fresh (state[0]/state[1] nonzero or state[4] out of {0x00,0xFF}) - no frame posted";
+-	return "the G1..G13 gates are open (G9/G11 = the RF-programme enable/band-up flags, 1 = normal); G6 (helper object) and G14 (per-link branch) are non-gating observations";
++	if (p->band == HI5622_VAP_START_G0_BAND &&
++	    p->ec8 != HI5622_VAP_START_G0_BAND_UP)
++		return "G11: bandobj+0xEC8 band-up flag is ZERO (band-1 gate) - the band is not up and the RF programme would be skipped; no frame posted";
++	if (p->band == HI5622_VAP_START_G0_BAND &&
++	    (p->state0 != 0u || p->state1 != 0u ||
++	     (p->state4 != 0x00u &&
++	      p->state4 != HI5622_VAP_START_G0_STATE_NO_VAP)))
++		return "G13: the band run-state is not fresh (band-1 gate: state[0]/state[1] nonzero or state[4] out of {0x00,0xFF}) - no frame posted";
++	return "the band-2g/1a gates are open (G9/G11/G13 are band-1 preconditions; for band 0 they are evidence-only); G6 (helper object) and G14 (per-link branch) are non-gating observations";
+ }
+ 
+ bool hi5622_vap_start_g0_helper_ok(
+diff -ruN a/hi5622_vap_start_g0.h b/hi5622_vap_start_g0.h
+--- a/hi5622_vap_start_g0.h
++++ b/hi5622_vap_start_g0.h
+@@ -245,18 +245,21 @@
+ struct hi5622_vap_start_g0_plan {
+ 	bool	post;	/* true = build + post the frame */
+ 	u8	module;	/* field B = the AP-start module/context index */
++	u8	band;	/* body[2] = the band the 0x0065 worker writes to
++			 * mctx+0x11 (0 = 2.4 GHz, 1 = 5 GHz) */
+ };
+ 
+ /* Fill *out with the VAP-start decision.
+- *  - 0 on success.  post = true only for vap_start_g0 == 1 on a band-1 AP
+- *    with the beacon_static vendor order enabled;
++ *  - 0 on success.  post = true for vap_start_g0 == 1 on a band-0 or
++ *    band-1 AP with the beacon_static vendor order enabled (wifi-
++ *    beacon-variance: the 0x0065 worker is band-symmetric; the step
++ *    was band-1 only before the 2.4 GHz extension);
+  *  - -EINVAL for NULL out, vap_start_g0 > HI5622_VAP_START_G0_PARM_MAX,
+  *    band > 1, module > the module-table bound, or vap_start_g0 == 1
+  *    without beacon_static == 1 (fail closed: never silently ignore an
+  *    explicit request, never guess a band).
+- * band == 0 with a valid parameter is a clean no-post: the 0x0065 VAP start
+- * exists only for the 5 GHz band-1 VAP this lane repairs (the 2.4 GHz path
+- * does not need the 0x4AE7C resolver). */
++ * The body[2] byte of the built frame is the PLAN'S band (0 = 2.4 GHz,
++ * 1 = 5 GHz); the worker stores it into mctx+0x11. */
+ int hi5622_vap_start_g0_plan(unsigned int vap_start_g0,
+ 			     unsigned int beacon_static, unsigned int band,
+ 			     unsigned int module,

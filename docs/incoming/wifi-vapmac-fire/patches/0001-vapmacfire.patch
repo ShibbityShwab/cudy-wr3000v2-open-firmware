@@ -1,0 +1,789 @@
+diff -ruN a/hi5622_scan.c b/hi5622_scan.c
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -45,6 +45,7 @@
+ #include "hi5622_band_start.h"
+ #include "hi5622_dfs_mode.h"
+ #include "hi5622_vap_start_g0.h"
++#include "hi5622_vap_set_mac.h"
+ 
+ /* =====================================================================
+  * helpers
+@@ -249,6 +250,36 @@
+ static unsigned int hi5622_vap_start_g0_posts;
+ static unsigned int hi5622_vap_start_g0_refusals;
+ 
++/* lane wifi-vapmac-fire (2026-11-28), FAIL-CLOSED default 0.  The vendor's
++ * VAP-add path posts TWO per-VAP messages, in order: the key-0x0064 VAP create
++ * (hmac_config_add_vap_sync_all) and then the key-0x0000 set_mac_addr
++ * (hmac_config_add_vap_mac_addr -> hmac_config_set_mac_addr, 8-byte body =
++ * the VAP MAC).  The key-0x0000 worker CA 0x840B4 writes body[0..5] into the
++ * firmware VAP identity field [mctx+0x190]+0..5 - the field the firmware
++ * beacon builder copies into the beacon BSSID/SA (CA 0xA3A9C) and the field
++ * the key-0x0065 VAP-start worker copies into the SMAC VAP record (CA
++ * 0xBD114 -> mctx+0x494).  Our beacon_static ladder never posts it, so the
++ * firmware VAP identity is written by nobody (lane wifi-vendor-cmds REPORT
++ * sec. 3/4: the F1 RX drop model).
++ *   vap_set_mac=0 (default) = no 0x0000 frame at all - the wire bytes stay
++ *                    exactly those of the beaconvar2g base;
++ *   vap_set_mac=1 = post the 36-byte 0x0000 g0-id1 frame ONCE per AP start,
++ *                    immediately AFTER the key-0x0064 VAP create was posted
++ *                    and its VAP object read back nonzero (the worker would
++ *                    fault on a zero object), only with the beacon_static
++ *                    vendor order and only with a usable unicast AP netdev
++ *                    MAC (the frame body);
++ *   >1 = refused at use time BEFORE any frame (fail closed, never guessed).
++ * One meaning per module load; read-only. */
++static unsigned int hi5622_vap_set_mac;
++module_param_named(vap_set_mac, hi5622_vap_set_mac, uint, 0444);
++MODULE_PARM_DESC(vap_set_mac,
++		 "AP start: H2D g0-id1 key 0x0000 set_mac_addr send (0=off default = byte-identical to the beaconvar2g base, 1=post the 36-byte frame with the AP netdev MAC right after the key-0x0064 VAP create on a beacon_static AP start, >1 refused)");
++/* Read-only outcome for the sysfs status line (never a wire input). */
++static int hi5622_vap_set_mac_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_vap_set_mac_posts;
++static unsigned int hi5622_vap_set_mac_refusals;
++
+ /* scan-complete lane (task-123): the bench measured the firmware returning 6
+  * of the 13 requested per-channel results within the wifi-scan-ap lane's 5 s
+  * bound (~830 ms/channel, ledger 2026-11-26 14:00), so a 13-channel request
+@@ -1687,6 +1718,200 @@
+ 		 verdict);
+ }
+ 
++/* lane wifi-vapmac-fire (2026-11-28): READ-ONLY snapshot of the firmware VAP
++ * identity - the state the missing key-0x0000 message exists to write.  The
++ * key-0x0000 worker CA 0x840B4 stores body[0..5] into [mctx+0x190]+0..5, the
++ * field the firmware beacon builder copies into the beacon BSSID/SA (CA
++ * 0xA3A9C) and the field the key-0x0065 VAP-start worker copies into the SMAC
++ * VAP record (CA 0xBD114 -> mctx+0x494).  The VAP object lives in the
++ * PKTRAM_NOACP window (device CA 0x01000000), so its reads go through
++ * hi5622_reg_read_ca() (the six-region CA translation) - NOT through
++ * hi5622_fw_ram_read(), whose firmware-RAM window only reaches CPU
++ * offsets <= 0x207FFF and returns the stale-window value for the VAP record
++ * (the ../wifi-0127-interval-store REPORT C2 dead-zone analysis).  mctx+0x494
++ * is inside the firmware-RAM window and is read there.  The SMAC chain-A
++ * per-chain MAC registers (device IO region 3) are written by the same worker
++ * only when u8[mctx+0x3E9] == 2.  Log-only evidence; never a wire input. */
++/* Bounded read-only wait for the asynchronously created VAP object (the same
++ * window the existing vap_add readback uses). */
++#define HI5622_VAP_SET_MAC_WAIT_MS	100u
++struct hi5622_vap_set_mac_probe {
++	u32	mctx;			/* module ctx (region 5) */
++	u32	vap_object;		/* u32[mctx+0x190] (PKTRAM CA) */
++	u8	fw_mac[HI5622_VAP_SET_MAC_MAC_LEN];	/* [vap]+0..5 */
++	u32	copy494;		/* u32[mctx+0x494] */
++	u8	gate3e9;		/* u8[mctx+0x3E9] */
++	u32	smac_b0_ec;		/* CA 0x400420EC (band0 chain-A idx0) */
++	u32	smac_b0_f4;		/* CA 0x400420F4 */
++	u32	smac_b1_ec;		/* CA 0x400620EC (band1 chain-A idx0) */
++	u32	smac_b1_f4;		/* CA 0x400620F4 */
++	bool	have_object;
++};
++
++static void hi5622_scan_vap_set_mac_probe(struct hi5622_pci *ctx,
++					  struct hi5622_vap_set_mac_probe *p)
++{
++	u32 slot, base, w0, w1;
++
++	if (!p)
++		return;
++	memset(p, 0, sizeof(*p));
++	if (!ctx || !ctx->windows_programmed)
++		return;
++	slot = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	p->mctx = hi5622_beacon5g_mctx_ca(slot, base);
++	if (!p->mctx)
++		return;
++	p->gate3e9 = (u8)((hi5622_fw_ram_read(ctx,
++			p->mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF) >>
++			HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu);
++	p->copy494 = hi5622_fw_ram_read(ctx,
++			p->mctx + HI5622_VAP_SET_MAC_MCTX_COPY_OFF);
++	p->vap_object = hi5622_fw_ram_read(ctx,
++			p->mctx + HI5622_VAP_SET_MAC_MCTX_VAP_OFF);
++	if (p->vap_object) {
++		w0 = hi5622_reg_read_ca(ctx, p->vap_object);
++		w1 = hi5622_reg_read_ca(ctx, p->vap_object + 4u);
++		p->fw_mac[0] = (u8)(w0 & 0xffu);
++		p->fw_mac[1] = (u8)((w0 >> 8) & 0xffu);
++		p->fw_mac[2] = (u8)((w0 >> 16) & 0xffu);
++		p->fw_mac[3] = (u8)((w0 >> 24) & 0xffu);
++		p->fw_mac[4] = (u8)(w1 & 0xffu);
++		p->fw_mac[5] = (u8)((w1 >> 8) & 0xffu);
++		p->have_object = true;
++	}
++	p->smac_b0_ec = hi5622_reg_read_ca(ctx,
++			HI5622_VAP_SET_MAC_SMAC_CHAIN_B0);
++	p->smac_b0_f4 = hi5622_reg_read_ca(ctx,
++			HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 +
++			HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF);
++	p->smac_b1_ec = hi5622_reg_read_ca(ctx,
++			HI5622_VAP_SET_MAC_SMAC_CHAIN_B1);
++	p->smac_b1_f4 = hi5622_reg_read_ca(ctx,
++			HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 +
++			HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF);
++}
++
++/* Read-only poll of the identity the key-0x0000 worker writes: up to
++ * HI5622_VAP_SET_MAC_READBACK_MS in 5 ms steps (the worker runs from the
++ * firmware's H2D dispatch, i.e. after the announce the frame post already
++ * waited for).  Evidence-only - it never gates the AP start (the post-read is
++ * the bench's discriminator, and a never-fired read path must not refuse a
++ * start; the 0x0000 effect is verified by the P1/P2 probe pack too). */
++#define HI5622_VAP_SET_MAC_READBACK_MS	100u
++
++static void hi5622_scan_vap_set_mac_post_read(struct hi5622_pci *ctx,
++					      struct device *dev,
++					      const u8 *mac, unsigned int band,
++					      unsigned int used_ms)
++{
++	struct hi5622_vap_set_mac_probe p;
++	u32 waited = 0;
++	bool matched = false;
++
++	memset(&p, 0, sizeof(p));
++	for (;;) {
++		hi5622_scan_vap_set_mac_probe(ctx, &p);
++		matched = p.have_object &&
++			  hi5622_vap_set_mac_matches(p.fw_mac, mac);
++		if (matched || !p.have_object || waited >= used_ms)
++			break;
++		msleep(5);
++		waited += 5;
++	}
++	dev_info(dev,
++		 "cfg80211: vap_set_mac post: vap=0x%08x fw_mac=%pM ctx494=0x%08x gate3e9=%u smac band%u idx0=0x%08x/0x%08x band1=0x%08x/0x%08x (%s)\n",
++		 p.vap_object, p.fw_mac, p.copy494, (unsigned)p.gate3e9, band,
++		 p.smac_b0_ec, p.smac_b0_f4, p.smac_b1_ec, p.smac_b1_f4,
++		 hi5622_vap_set_mac_post_verdict(p.have_object, matched));
++}
++
++/* The key-0x0000 set_mac_addr step (lane wifi-vapmac-fire): build and post the
++ * vendored 36-byte g0-id1 frame with the AP netdev MAC right after the
++ * key-0x0064 VAP create, then read the firmware identity back (evidence only).
++ * The frame is fail-closed: no frame without the beacon_static ladder, the
++ * exact parameter value 1, a live (nonzero) firmware VAP object and a usable
++ * unicast AP netdev address.  Returns 0 when the frame was posted or the step
++ * is off; a negative errno means the caller must abort the AP start before any
++ * AP frame. */
++static int hi5622_scan_post_vap_set_mac(struct hi5622_pci *ctx,
++					struct device *dev, const u8 *mac,
++					unsigned int module,
++					unsigned int band,
++					unsigned int plan_n, u8 *wire,
++					unsigned int *posted)
++{
++	struct hi5622_vap_set_mac_plan vmp;
++	struct hi5622_vap_set_mac_probe pre;
++	u32 out0 = 0;
++	size_t len = 0;
++	int rc;
++
++	rc = hi5622_vap_set_mac_plan(hi5622_vap_set_mac, hi5622_beacon_static,
++				     module, &vmp);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - vap_set_mac=%u is not a valid parameter (%d); no AP frame sent\n",
++			 hi5622_vap_set_mac, rc);
++		hi5622_vap_set_mac_refusals++;
++		return rc;
++	}
++	if (!vmp.post)
++		return 0;
++	/* The worker CA 0x840B4 dereferences [mctx+0x190] with no NULL test:
++	 * wait the bounded read-only window for the VAP object the create makes
++	 * (the same asynchronous population the existing vap_add readback
++	 * sees), then refuse - no frame - rather than fault the firmware. */
++	(void)hi5622_scan_vap_wait_valid(ctx, HI5622_VAP_SET_MAC_WAIT_MS);
++	memset(&pre, 0, sizeof(pre));
++	hi5622_scan_vap_set_mac_probe(ctx, &pre);
++	rc = hi5622_vap_set_mac_precheck(pre.vap_object);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: vap_set_mac REFUSED (%d) - the firmware VAP object u32[mctx+0x190] is still zero after %u ms (mctx=0x%08x); the key-0x0000 worker would fault at CA 0x840B4 - no frame sent, no AP frame sent\n",
++			 rc, HI5622_VAP_SET_MAC_WAIT_MS, pre.mctx);
++		hi5622_vap_set_mac_refusals++;
++		return rc;
++	}
++	if (!hi5622_vap_set_mac_addr_ok(mac)) {
++		dev_warn(dev,
++			 "cfg80211: vap_set_mac REFUSED - %s; no frame sent, no AP frame sent\n",
++			 hi5622_vap_set_mac_addr_verdict(mac));
++		hi5622_vap_set_mac_refusals++;
++		return -EINVAL;
++	}
++	len = 0;
++	rc = hi5622_vap_set_mac_build(wire, HI5622_FRAME_MAX_TOTAL, &len, &vmp,
++				      mac);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_set_mac builder refused (%d) - sequence aborted, no AP frame sent\n",
++			 rc);
++		hi5622_vap_set_mac_refusals++;
++		return rc;
++	}
++	rc = hi5622_frame_post(ctx, wire, len, "vap_set_mac", &out0);
++	hi5622_vap_set_mac_last_rc = rc;
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_set_mac frame (g0 id1 key 0x0000) not posted (%d) - sequence aborted\n",
++			 rc);
++		hi5622_vap_set_mac_refusals++;
++		return rc;
++	}
++	hi5622_vap_set_mac_posts++;
++	(*posted)++;
++	/* THE BENCH LINE (lane wifi-vapmac-fire): the missing vendor message is
++	 * on the wire, right after the 0x0064 create. */
++	dev_info(dev,
++		 "cfg80211: vap_set_mac: posted g0 id1 key 0x0000 body %pM (%zu B, field B=%u, body {MAC[6],00,00} + 4x ff tail) - the vendor's post-create identity message, before every later VAP message\n",
++		 mac, len, (unsigned)vmp.module);
++	hi5622_scan_vap_set_mac_post_read(ctx, dev, mac, band,
++					  HI5622_VAP_SET_MAC_READBACK_MS);
++	return 0;
++}
++
+ /* Human-readable guard verdict for the band_start dmesg evidence line. */
+ static const char *hi5622_band_start_guard_name(
+ 		const struct hi5622_band_start_state *st)
+@@ -2551,8 +2776,8 @@
+ 		plan_n = hi5622_beacon_plan(1u, hi5622_beacon_vap_start,
+ 					    hi5622_vap_start_g0,
+ 					    hi5622_desc_table, hi5622_dfs_mode,
+-					    hi5622_band_start, plan,
+-					    HI5622_BEACON_STEP_MAX);
++					    hi5622_band_start, hi5622_vap_set_mac,
++					    plan, HI5622_BEACON_STEP_MAX);
+ 		dev_info(wdev_dev,
+ 			 "cfg80211: start_ap beacon_static=1 plan (%u steps):", plan_n);
+ 		for (i = 0; i < plan_n; i++)
+@@ -2596,6 +2821,29 @@
+ 			hi5622_scan_vap_add_readback(c->ctx, wdev_dev,
+ 						     (u8)hi5622_vap_add_index,
+ 						     p->band);
++			/* lane wifi-vapmac-fire (2026-11-28): the vendor's
++			 * PER-VAP identity message - H2D g0-id1 key 0x0000
++			 * set_mac_addr - immediately after the key-0x0064 VAP
++			 * create (vendor order: create -> set-mac -> every later
++			 * VAP message; hmac_config_add_vap_sync_all ->
++			 * hmac_config_add_vap_mac_addr -> hmac_config_set_mac_addr).
++			 * Its firmware worker CA 0x840B4 writes the VAP identity
++			 * field the beacon builder (CA 0xA3A9C) and the 0x0065
++			 * VAP-start worker (CA 0xBD114) consume.  The body is the
++			 * AP netdev MAC (the VAP address cfg80211 created for this
++			 * interface).  Fail closed: a refused step aborts before
++			 * any AP frame; a step that is off (vap_set_mac=0) leaves
++			 * the wire bytes exactly as the beaconvar2g base. */
++			rc = hi5622_scan_post_vap_set_mac(
++				c->ctx, wdev_dev, dev->dev_addr,
++				(unsigned)hi5622_vap_add_index,
++				(unsigned)p->band, plan_n, wire, &posted);
++			if (rc) {
++				dev_warn(wdev_dev,
++					 "cfg80211: start_ap beacon_static: VAP set-mac step refused (%d) - sequence aborted, no AP frame sent\n",
++					 rc);
++				goto out;
++			}
+ 		} else {
+ 			dev_info(wdev_dev,
+ 				 "cfg80211: start_ap beacon_static: %s - no structural user_add (latch already set)\n",
+@@ -3868,6 +4116,19 @@
+ 	if (ret > 0)
+ 		pos += (size_t)ret;
+ 	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-vapmac-fire (2026-11-28): the key-0x0000 set_mac_addr
++	 * parameter/outcome (read-only; the frame itself is posted from
++	 * start_ap, never from here). */
++	ret = hi5622_vap_set_mac_status_line(hi5622_vap_set_mac,
++					     hi5622_beacon_static,
++					     hi5622_vap_set_mac_last_rc,
++					     hi5622_vap_set_mac_posts,
++					     hi5622_vap_set_mac_refusals,
++					     buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
++	if (pos >= len)
+ 		return (int)(len - 1);
+ 	mutex_lock(&s->lock);
+ 	ret = hi5622_scan_status_line(&s->model, buf + pos, len - pos);
+diff -ruN a/hi5622_scan_logic.c b/hi5622_scan_logic.c
+--- a/hi5622_scan_logic.c
++++ b/hi5622_scan_logic.c
+@@ -728,7 +728,8 @@
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
+ 				unsigned int vap_start_g0,
+ 				unsigned int desc_table, unsigned int dfs_mode,
+-				unsigned int band_start, u8 *out,
++				unsigned int band_start,
++				unsigned int vap_set_mac, u8 *out,
+ 				unsigned int max)
+ {
+ 	unsigned int n = 0;
+@@ -737,6 +738,17 @@
+ 		return 0;
+ 	if (n < max)
+ 		out[n++] = HI5622_BEACON_STEP_VAP_ADD;
++	/* lane wifi-vapmac-fire: the vendor's per-VAP identity message
++	 * (H2D g0-id1 key 0x0000 set_mac_addr, 8-byte body = the VAP MAC) is
++	 * posted by the stock immediately after the key-0x0064 VAP create
++	 * (hmac_config_add_vap_sync_all -> hmac_config_add_vap_mac_addr ->
++	 * hmac_config_set_mac_addr) and before every later VAP message: the
++	 * worker CA 0x840B4 writes the identity field the beacon builder and
++	 * the 0x0065 VAP-start worker copy.  It follows the create here for
++	 * the same reason and is present only when the fail-closed
++	 * vap_set_mac parameter is exactly 1. */
++	if (vap_set_mac == 1u && n < max)
++		out[n++] = HI5622_BEACON_STEP_VAP_SET_MAC;
+ 	/* The H2D 0x00F7 descriptor table must be installed after the VAP base
+ 	 * bound the module band object (0x0064) and before the 0x0124 channel
+ 	 * post: the band-1 RF programme evaluates the armed record at 0x0124
+@@ -808,6 +820,7 @@
+ {
+ 	switch (step) {
+ 	case HI5622_BEACON_STEP_VAP_ADD:	return "vap_add";
++	case HI5622_BEACON_STEP_VAP_SET_MAC:	return "vap_set_mac";
+ 	case HI5622_BEACON_STEP_VAP_START_G0:	return "vap_start_g0";
+ 	case HI5622_BEACON_STEP_DESC_TABLE:	return "desc_table";
+ 	case HI5622_BEACON_STEP_DFS_MODE:	return "dfs_mode";
+diff -ruN a/hi5622_scan_logic.h b/hi5622_scan_logic.h
+--- a/hi5622_scan_logic.h
++++ b/hi5622_scan_logic.h
+@@ -351,7 +351,18 @@
+ 	 * on every AP ctx plus band+0xDB8; the 0x0065 ladder's G15 consumes
+ 	 * it, so it follows the vap_start_g0 step condition. */
+ 	HI5622_BEACON_STEP_BCN_INTERVAL = 10,	/* H2D 0x0006 interval re-stage */
+-	HI5622_BEACON_STEP_MAX = 11,
++	/* lane wifi-vapmac-fire (2026-11-28): the vendor's PER-VAP identity
++	 * message, H2D g0-id1 key 0x0000 set_mac_addr (8-byte body: the 6-byte
++	 * VAP MAC + 2 pad).  The stock posts it immediately after the
++	 * key-0x0064 VAP create (hmac_config_add_vap_sync_all ->
++	 * hmac_config_add_vap_mac_addr -> hmac_config_set_mac_addr), and its
++	 * firmware worker CA 0x840B4 writes the VAP identity field
++	 * [mctx+0x190]+0..5 that the beacon builder (CA 0xA3A9C) and the
++	 * key-0x0065 VAP-start worker (CA 0xBD114 -> mctx+0x494) consume.
++	 * It is present only when the fail-closed vap_set_mac parameter is
++	 * exactly 1, and only in the beacon_static vendor order. */
++	HI5622_BEACON_STEP_VAP_SET_MAC = 11,	/* H2D 0x0000 set_mac_addr */
++	HI5622_BEACON_STEP_MAX = 12,
+ };
+ 
+ /* Fill out[] with the ordered plan; returns the number of steps.  enabled=0
+@@ -368,16 +379,22 @@
+  * built.  band_start=0 (default) drops the 0x0242 step; exactly 1 inserts it
+  * after the AP config frames (and after the 0x0065 step when requested) and
+  * before the trailing ap_vap_start step; any other value is refused by the
+- * kernel layer before this plan is built. */
++ * kernel layer before this plan is built.  vap_set_mac=0 (default) drops the
++ * key-0x0000 set_mac_addr step; exactly 1 inserts it directly AFTER the
++ * key-0x0064 vap_add step (the vendor's create-then-MAC order: the worker
++ * writes into the firmware VAP object the create makes) and before every
++ * later step, only with the beacon_static vendor order; any other value is
++ * refused by the kernel layer before this plan is built. */
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
+ 				unsigned int vap_start_g0,
+ 				unsigned int desc_table, unsigned int dfs_mode,
+-				unsigned int band_start, u8 *out,
++				unsigned int band_start,
++				unsigned int vap_set_mac, u8 *out,
+ 				unsigned int max);
+ 
+-/* Stable step name ("vap_add"/"vap_start_g0"/"desc_table"/"dfs_mode"/
+- * "band_start"/"ap_chan"/"ap_ssid"/"ap_cfg"/"ap_vap_start"; "none" for
+- * unknown). */
++/* Stable step name ("vap_add"/"vap_set_mac"/"vap_start_g0"/"desc_table"/
++ * "dfs_mode"/"band_start"/"ap_chan"/"ap_ssid"/"ap_cfg"/"ap_vap_start";
++ * "none" for unknown). */
+ const char *hi5622_beacon_step_name(u8 step);
+ 
+ #endif /* HI5622_SCAN_LOGIC_H */
+\ No newline at end of file
+diff -ruN a/hi5622_vap_set_mac.c b/hi5622_vap_set_mac.c
+--- a/hi5622_vap_set_mac.c
++++ b/hi5622_vap_set_mac.c
+@@ -0,0 +1,172 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * hi5622_vap_set_mac.c - H2D g0-id1 key 0x0000 (set_mac_addr) frame, plan and
++ * the fail-closed VAP-object gates (see the header for the decoded contract).
++ * ORIGINAL clean-room code (lane wifi-vapmac-fire, 2026-11-28).  This file
++ * only synthesizes the host-built protocol bytes, refuses malformed requests
++ * and evaluates read-only probe values; it never touches the device.
++ */
++#include "hi5622_vap_set_mac.h"
++
++#ifdef __KERNEL__
++#include <linux/kernel.h>
++#include <linux/string.h>
++#else
++#include <stdio.h>
++#include <string.h>
++#endif
++
++static void vsm_put16(u8 *p, u16 v)
++{
++	p[0] = (u8)(v & 0xffu);
++	p[1] = (u8)((v >> 8) & 0xffu);
++}
++
++int hi5622_vap_set_mac_plan(unsigned int vap_set_mac, unsigned int beacon_static,
++			    unsigned int module,
++			    struct hi5622_vap_set_mac_plan *out)
++{
++	if (!out)
++		return -EINVAL;
++	memset(out, 0, sizeof(*out));
++	if (vap_set_mac > HI5622_VAP_SET_MAC_PARM_MAX)
++		return -EINVAL;
++	if (module > HI5622_VAP_SET_MAC_MODULE_MAX)
++		return -EINVAL;
++	/* The step exists only in the beacon_static vendor order; an explicit
++	 * request without that ladder has no safe slot (the key-0x0064 create
++	 * is what makes the firmware VAP object the worker writes into) -
++	 * refuse, never drop. */
++	if (vap_set_mac == HI5622_VAP_SET_MAC_PARM_MAX && beacon_static != 1u)
++		return -EINVAL;
++	out->module = (u8)(module & 0xffu);
++	out->post = (vap_set_mac == HI5622_VAP_SET_MAC_PARM_MAX);
++	return 0;
++}
++
++bool hi5622_vap_set_mac_addr_ok(const u8 *mac)
++{
++	if (!mac)
++		return false;
++	/* Zero: the netdev address was never assigned; the worker would write a
++	 * zero VAP identity (worse than the current unwritten state). */
++	if (!mac[0] && !mac[1] && !mac[2] && !mac[3] && !mac[4] && !mac[5])
++		return false;
++	/* Multicast (bit 0 of the first octet) includes the all-FF broadcast
++	 * form; an AP BSSID/SA must be an individual address.  The
++	 * locally-administered bit 0x02 is allowed - the driver derives the AP
++	 * netdev address with it. */
++	if (mac[0] & 0x01u)
++		return false;
++	return true;
++}
++
++const char *hi5622_vap_set_mac_addr_verdict(const u8 *mac)
++{
++	if (!mac)
++		return "no address";
++	if (!mac[0] && !mac[1] && !mac[2] && !mac[3] && !mac[4] && !mac[5])
++		return "the AP netdev address is all zero - not a value the firmware identity may carry";
++	if (mac[0] & 0x01u)
++		return "the AP netdev address is a multicast/broadcast address - not a valid VAP MAC";
++	return "ok";
++}
++
++int hi5622_vap_set_mac_build(u8 *wire, size_t cap, size_t *out_len,
++			     const struct hi5622_vap_set_mac_plan *plan,
++			     const u8 *mac)
++{
++	u8 *b;
++
++	if (!wire || !out_len || !plan || !mac)
++		return -EINVAL;
++	if (!plan->post)
++		return -EINVAL;		/* never build an unrequested frame */
++	if (plan->module > HI5622_VAP_SET_MAC_MODULE_MAX)
++		return -EINVAL;
++	if (!hi5622_vap_set_mac_addr_ok(mac))
++		return -EINVAL;
++	if (cap < HI5622_VAP_SET_MAC_WIRE_LEN)
++		return -ENOSPC;
++
++	b = wire;
++	memset(b, 0, HI5622_VAP_SET_MAC_WIRE_LEN);
++	/* 12-byte HCC header: group 0, alloc 1 / dst 0, inherited family byte,
++	 * field B = the VAP/module selector (the same value the key-0x0064
++	 * vap_add frame carries in hdr[3]; the dispatcher resolves ctx(0,
++	 * hdr[3]) before the worker), total, config-event id, fc/dst, tag. */
++	b[0] = 0x00u;				/* group 0 */
++	b[1] = 0x01u;				/* alloc nibble 1, dst 0 */
++	b[2] = (u8)HI5622_VAP_SET_MAC_FA;
++	b[3] = plan->module;			/* field B */
++	vsm_put16(b + 4, (u16)HI5622_VAP_SET_MAC_TOTAL_FIELD);
++	vsm_put16(b + 6, (u16)HI5622_VAP_SET_MAC_ID);
++	b[8] = 0x00u;				/* fc */
++	b[9] = 0x00u;				/* dst */
++	vsm_put16(b + 10, (u16)HI5622_VAP_SET_MAC_TAG);
++	/* The inherited 8-byte preamble (identical to the create/txq frames):
++	 * 00 00 00 00 01 00 00 00 - token[4] is the only non-zero byte. */
++	b[HI5622_VAP_SET_MAC_TOKEN_BYTE_OFF] = (u8)HI5622_VAP_SET_MAC_TOKEN_BYTE;
++	vsm_put16(b + HI5622_VAP_SET_MAC_KEY_OFF, (u16)HI5622_VAP_SET_MAC_KEY);
++	vsm_put16(b + HI5622_VAP_SET_MAC_LEN_OFF,
++		  (u16)HI5622_VAP_SET_MAC_BODY_LEN);
++	/* body: the VAP MAC the worker copies into [mctx+0x190]+0..5, then the
++	 * vendor's 2 uninitialised pad bytes (zero is safe - the worker reads
++	 * only the first 6). */
++	memcpy(b + HI5622_VAP_SET_MAC_BODY_OFF, mac,
++	       HI5622_VAP_SET_MAC_MAC_LEN);
++	/* The inherited 4-byte 0xFF tail every working g0-id1 frame carries. */
++	memset(b + HI5622_VAP_SET_MAC_BODY_OFF + HI5622_VAP_SET_MAC_BODY_LEN,
++	       0xff, HI5622_VAP_SET_MAC_TAIL_LEN);
++	*out_len = HI5622_VAP_SET_MAC_WIRE_LEN;
++	return 0;
++}
++
++int hi5622_vap_set_mac_precheck(u32 vap_object)
++{
++	/* The worker CA 0x840B4 loads [mctx+0x190] and stores through it with
++	 * no NULL test: a zero VAP object is a firmware data abort, so the frame
++	 * must not be posted. */
++	return vap_object ? 0 : -EFAULT;
++}
++
++bool hi5622_vap_set_mac_matches(const u8 *fw_mac, const u8 *mac)
++{
++	if (!fw_mac || !mac)
++		return false;
++	return !memcmp(fw_mac, mac, HI5622_VAP_SET_MAC_MAC_LEN);
++}
++
++const char *hi5622_vap_set_mac_post_verdict(bool have_object, bool match)
++{
++	if (!have_object)
++		return "unreadable - the firmware VAP object is not resolvable, the identity could not be verified";
++	if (match)
++		return "match - the firmware VAP identity carries the posted MAC";
++	return "mismatch - the readback identity differs from the posted MAC";
++}
++
++int hi5622_vap_set_mac_status_line(unsigned int vap_set_mac,
++				   unsigned int beacon_static, int last_rc,
++				   unsigned int posted, unsigned int refused,
++				   char *buf, size_t len)
++{
++	const char *mode;
++	int n;
++
++	if (!buf || !len)
++		return -EINVAL;
++	if (vap_set_mac == 0u)
++		mode = "off";
++	else if (vap_set_mac == HI5622_VAP_SET_MAC_PARM_MAX)
++		mode = "post";
++	else
++		mode = "invalid";
++	n = snprintf(buf, len,
++		     "vap_set_mac: param=%u (%s) beacon_static=%u last_rc=%d posted=%u refused=%u\n",
++		     vap_set_mac, mode, beacon_static, last_rc, posted,
++		     refused);
++	if (n < 0)
++		return n;
++	return (int)((size_t)n < len ? (size_t)n : len - 1);
++}
+diff -ruN a/hi5622_vap_set_mac.h b/hi5622_vap_set_mac.h
+--- a/hi5622_vap_set_mac.h
++++ b/hi5622_vap_set_mac.h
+@@ -0,0 +1,196 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * hi5622_vap_set_mac.h - H2D g0-id1 config-event key 0x0000 (set_mac_addr)
++ * for the Hi5622V100 clean-room full-MAC driver (Cudy WR3000 v2.0, Linux 6.18).
++ *
++ * ORIGINAL clean-room code (lane wifi-vapmac-fire, 2026-11-28).  The frame and
++ * firmware facts are the committed decodes of the sibling lanes:
++ *   - wifi-vendor-cmds TABLES T4 (the VAP-MAC writer CA 0x840B4 and its
++ *     consumers: the beacon BSSID/SA builder CA 0xA3A9C and the SMAC VAP-record
++ *     copy CA 0xBD114 -> ctx+0x494), T5 (the exact 36-byte frame geometry) and
++ *     T7 (the vendor builder chain hmac_config_add_vap_sync_all ->
++ *     hmac_config_add_vap_mac_addr -> hmac_config_set_mac_addr: the create then
++ *     the MAC, once per VAP);
++ *   - wifi-5g-smac-keys T2/T4 (the key-0x0000 worker's SMAC device-chain-A
++ *     per-chain MAC writes, guarded by [ctx+0x3e9] == 2).
++ * No vendor source, object code, firmware byte, calibration value or MAC is
++ * reproduced here: this file only builds the host-side protocol frame from the
++ * recorded geometry and evaluates read-only probe values.
++ *
++ * WHY THIS EXISTS
++ * ---------------
++ * The vendor's VAP-add path posts TWO per-VAP messages: the key-0x0064 VAP
++ * create, then the key-0x0000 set_mac_addr (8-byte body: the 6-byte VAP MAC +
++ * 2 pad bytes).  The firmware worker CA 0x840B4 writes body[0..5] into the VAP
++ * object's identity field ([mctx+0x190]+0..5) - the field the firmware beacon
++ * builder copies into the beacon BSSID/SA (CA 0xA3A9C) and the field the
++ * key-0x0065 VAP-start worker copies into the SMAC VAP record (CA 0xBD114 ->
++ * mctx+0x494); when [mctx+0x3e9] == 2 it additionally writes the SMAC
++ * device-chain-A per-chain MAC registers.  Our beacon_static ladder posts the
++ * create but never the MAC, so the firmware's VAP identity is never written and
++ * received frames cannot resolve to the VAP (lane wifi-vendor-cmds REPORT
++ * sections 3-4).  This module builds that missing 36-byte frame and gates it
++ * fail-closed on the live precondition the worker dereferences (the VAP object
++ * pointer must be nonzero, or CA 0x840B4 faults).
++ *
++ *     12-B HCC header | 8-B inherited preamble | key u16 | len u16 |
++ *     body(8 = MAC[6] + 00 00) | 4 x FF tail
++ *     total = 12 + 8 + 2 + 2 + 8 + 4 = 36 B  (hdr total field 0x0024)
++ *
++ *     hdr[0]=0x00 group 0, hdr[1]=0x01 alloc 1 dst 0, hdr[2]=0x00,
++ *     hdr[3]=the VAP/module selector (the SAME value the key-0x0064 vap_add
++ *     frame carries: the dispatcher resolves ctx(0, hdr[3]) before the worker),
++ *     hdr[4..5]=0x0024 total, hdr[6..7]=0x0001 config-event id,
++ *     hdr[8]=0x00, hdr[9]=0x00, hdr[10..11]=0x5a5a transport tag,
++ *     preamble 00 00 00 00 01 00 00 00, key 0x0000 at +20, len 0x0008 at +22,
++ *     body at +24: MAC[0..5] + 00 00, tail ff ff ff ff at +32.
++ *
++ * Fail-closed module parameter (owned by hi5622_scan.c):
++ *   vap_set_mac=0 (default)  no 0x0000 frame at all - the wire bytes stay
++ *                            exactly those of the beaconvar2g base;
++ *   vap_set_mac=1            post the 36-B frame ONCE per beacon_static AP
++ *                            start, immediately AFTER the key-0x0064 VAP create
++ *                            was posted and its VAP object read back nonzero,
++ *                            and only when the precheck passes (the VAP object
++ *                            pointer exists and the AP netdev MAC is a usable
++ *                            unicast address);
++ *   vap_set_mac>1            refused (-EINVAL) before any frame.
++ *
++ * Pure C99: the same code compiles in the kernel module and in the lane's
++ * device-free host selftest (../tools/vapmacfire_gates_selftest.c).
++ */
++#ifndef HI5622_VAP_SET_MAC_H
++#define HI5622_VAP_SET_MAC_H
++
++#ifdef __KERNEL__
++#include <linux/errno.h>
++#include <linux/types.h>
++#else
++#include <errno.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef HI5622_HOST_TYPES_DEFINED
++#define HI5622_HOST_TYPES_DEFINED
++typedef uint8_t  u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++typedef int8_t   s8;
++typedef int16_t  s16;	/* the shared host type set (frames_api/h2d_frames) */
++typedef int32_t  s32;
++typedef uint64_t u64;
++#endif
++#endif
++
++/* ---- fail-closed module parameter contract ---------------------------- */
++/* The only accepted non-zero value; anything above is refused before any
++ * frame.  0 (default) leaves the wire bytes exactly as in the beaconvar2g
++ * base. */
++#define HI5622_VAP_SET_MAC_PARM_MAX		1u
++
++/* ---- frame geometry [V] (wifi-vendor-cmds TABLES T5) ------------------- */
++#define HI5622_VAP_SET_MAC_HDR_LEN		12u	/* 12-byte HCC header */
++#define HI5622_VAP_SET_MAC_TOKEN_OFF		12u	/* 8-byte preamble */
++#define HI5622_VAP_SET_MAC_TOKEN_LEN		8u
++#define HI5622_VAP_SET_MAC_KEY_OFF		20u	/* key u16 at hdr+20 */
++#define HI5622_VAP_SET_MAC_LEN_OFF		22u	/* body length u16 at hdr+22 */
++#define HI5622_VAP_SET_MAC_BODY_OFF		24u	/* body at hdr+24 */
++#define HI5622_VAP_SET_MAC_TAG			0x5a5au	/* transport tag at hdr+10 */
++#define HI5622_VAP_SET_MAC_ID			1u	/* HCC message id 1 (g0 config event) */
++#define HI5622_VAP_SET_MAC_FA			0x00u	/* header byte 2 (inherited family) */
++#define HI5622_VAP_SET_MAC_KEY			0x0000u	/* set_mac_addr worker CA 0x840B4 */
++#define HI5622_VAP_SET_MAC_MAC_LEN		6u	/* the worker reads 6 bytes */
++#define HI5622_VAP_SET_MAC_PAD_LEN		2u	/* vendor's 2 uninitialised bytes */
++#define HI5622_VAP_SET_MAC_BODY_LEN		8u	/* 6 + 2 */
++#define HI5622_VAP_SET_MAC_TAIL_LEN		4u	/* inherited 4 x FF */
++#define HI5622_VAP_SET_MAC_WIRE_LEN		36u	/* 12+8+2+2+8+4 */
++#define HI5622_VAP_SET_MAC_TOTAL_FIELD		0x0024u	/* total at hdr+4 = wire len */
++/* SR node word1 = (frame_total << 16) | 0x6D2B (h2d_frames convention). */
++#define HI5622_VAP_SET_MAC_NODE_WORD1		0x00246d2bu
++#define HI5622_VAP_SET_MAC_MODULE_MAX		0x12u	/* module-table index bound [V] */
++
++/* The inherited preamble byte at wire offset 16 (token[4]) every working
++ * g0-id1 frame carries; the workers do not parse the rest [V]. */
++#define HI5622_VAP_SET_MAC_TOKEN_BYTE_OFF	16u
++#define HI5622_VAP_SET_MAC_TOKEN_BYTE		0x01u
++
++/* ---- firmware objects the read-only evidence reads [V] ----------------- */
++#define HI5622_VAP_SET_MAC_MCTX_VAP_OFF		0x190u	/* VAP object pointer (the worker's deref) */
++#define HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF	0x3e8u	/* u32 word holding u8[mctx+0x3E9] */
++#define HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT	8u	/* == 2 -> the SMAC chain-A branch */
++#define HI5622_VAP_SET_MAC_MCTX_COPY_OFF	0x494u	/* the 0x0065 worker's MAC copy */
++#define HI5622_VAP_SET_MAC_SMAC_CHAIN_A_CA	0x400420ecu /* band0 chain-A base (idx0 +0xEC) */
++#define HI5622_VAP_SET_MAC_SMAC_CHAIN_B0	0x400420ecu /* band0: +0xEC/+0xF4 */
++#define HI5622_VAP_SET_MAC_SMAC_CHAIN_B1	0x400620ecu /* band1: +0xEC/+0xF4 */
++#define HI5622_VAP_SET_MAC_SMAC_IDX0_OFF	0x00ecu	/* per-chain MAC idx0 (u32) */
++#define HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF	0x00f4u	/* idx0 +4 (u32) */
++
++/* ---- fail-closed decision --------------------------------------------- */
++/* What one AP start must do with the key-0x0000 frame. */
++struct hi5622_vap_set_mac_plan {
++	bool	post;	/* true = build + post the frame */
++	u8	module;	/* field B = the VAP/module selector (vap_add_index) */
++};
++
++/* Fill *out with the set_mac decision.
++ *  - 0 on success.  post = true for vap_set_mac == 1 with the beacon_static
++ *    vendor order enabled;
++ *  - -EINVAL for a NULL out, vap_set_mac > HI5622_VAP_SET_MAC_PARM_MAX,
++ *    module > the module-table bound, or vap_set_mac == 1 without
++ *    beacon_static == 1 (fail closed: never silently ignore an explicit
++ *    request).  The step has no meaning without the key-0x0064 create that
++ *    makes the firmware VAP object. */
++int hi5622_vap_set_mac_plan(unsigned int vap_set_mac, unsigned int beacon_static,
++			    unsigned int module,
++			    struct hi5622_vap_set_mac_plan *out);
++
++/* True when mac is a usable AP VAP address for the frame body: not all-zero
++ * (an unset dev_addr would make the worker write a zero identity) and not
++ * multicast (bit 0 of mac[0], which includes the all-FF broadcast form; an AP
++ * BSSID/SA must be an individual address).  The locally-administered bit is
++ * allowed - the driver derives the AP netdev address that way.  Pure. */
++bool hi5622_vap_set_mac_addr_ok(const u8 *mac);
++
++/* Why the address was refused ("zero"/"multicast"/"ok"), for the dmesg
++ * evidence line.  Pure. */
++const char *hi5622_vap_set_mac_addr_verdict(const u8 *mac);
++
++/* Build the complete 36-byte HCC wire frame into wire/cap.
++ * Refuses (-EINVAL) NULL/bad arguments, an unarmed plan, a module outside the
++ * table, a bad MAC and a body length mismatch; -ENOSPC when
++ * cap < HI5622_VAP_SET_MAC_WIRE_LEN.  The caller posts the result through
++ * hi5622_frame_post() (the only wire path); this module never touches the
++ * device. */
++int hi5622_vap_set_mac_build(u8 *wire, size_t cap, size_t *out_len,
++			     const struct hi5622_vap_set_mac_plan *plan,
++			     const u8 *mac);
++
++/* The worker CA 0x840B4 dereferences [mctx+0x190] before the first store, so
++ * posting the frame against a zero VAP object is a firmware fault.  Returns 0
++ * when the object pointer is nonzero, -EFAULT otherwise.  Read-only. */
++int hi5622_vap_set_mac_precheck(u32 vap_object);
++
++/* The post-read comparison (the firmware identity the bench wants to see):
++ * true when the 6 bytes read back from the VAP object equal the posted MAC.
++ * The first four bytes come from one u32 read at vap_object+0, the last two
++ * from bytes 4..5 of the u32 at vap_object+4.  Pure. */
++bool hi5622_vap_set_mac_matches(const u8 *fw_mac, const u8 *mac);
++
++/* Human-readable outcome of the post-read, for the dmesg evidence line:
++ *   "match"        - the firmware VAP identity now carries the posted MAC;
++ *   "mismatch"     - the readback differs (the worker did not land, or the
++ *                    VAP object is not the one the create bound);
++ *   "unreadable"   - the object pointer was zero / the read window refused.
++ * Pure. */
++const char *hi5622_vap_set_mac_post_verdict(bool have_object, bool match);
++
++/* One read-only sysfs status line (the driver appends it to cfg80211_status):
++ *   vap_set_mac: param=N (off/post) beacon_static=M last_rc=R posted=P refused=F
++ * Returns the length, clamped like the sibling status lines. */
++int hi5622_vap_set_mac_status_line(unsigned int vap_set_mac,
++				   unsigned int beacon_static, int last_rc,
++				   unsigned int posted, unsigned int refused,
++				   char *buf, size_t len);
++
++#endif /* HI5622_VAP_SET_MAC_H */
+diff -ruN a/Kbuild b/Kbuild
+--- a/Kbuild
++++ b/Kbuild
+@@ -35,7 +35,7 @@
+ 		 vapstart_frames.o hi5622_ap_frames.o \
+ 		 hi5622_band_cfg.o hi5622_band5g.o hi5622_vapmsg5g.o hi5622_beacon5g.o \
+ 		 hi5622_desc_table.o hi5622_band_start.o hi5622_dfs_mode.o \
+-		 hi5622_vap_start_g0.o hi5622_he_caps.o \
++		 hi5622_vap_start_g0.o hi5622_vap_set_mac.o hi5622_he_caps.o \
+ 		 hi5622_key_frames.o hi5622_keys.o \
+ 		 hi5622_sta_logic.o hi5622_sta_frames.o hi5622_sta.o \
+ 		 hi5622_sta_ops_logic.o hi5622_sta_ops.o \

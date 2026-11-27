@@ -1,6 +1,132 @@
+diff -ruN tree.pristine/h2d_send.c patchgen/h2d_send.c
+--- tree.pristine/h2d_send.c	2026-11-27 13:35:47.072828391 +0700
++++ patchgen/h2d_send.c	2026-11-27 17:10:56.252562241 +0700
+@@ -80,6 +80,19 @@
+ MODULE_PARM_DESC(h2d_send_budget,
+ 		 "post-ready H2D frames per module load: 0=negative control, N=frames (default 4), max 8");
+ 
++/* wifi-beacon-variance: the band object the C2 context-create frame
++ * binds its module to (key-0x0064 worker CA 0x449E4 -> CA 0xA4FC8).
++ * The worker appends the created module to that band object's VAP
++ * list; the 2.4 GHz AP start needs the 2.4 GHz list EMPTY before its
++ * single VAP add (the firmware band-VAP resolver CA 0x4AE7C requires
++ * exactly one entry).  Default 0 keeps the historic behaviour (the C2
++ * binds 2.4 GHz); a 2.4 GHz AP fire sets 1 so the C2 binds the 5 GHz
++ * band object instead.  Values > 1 are refused before any frame. */
++unsigned int hi5622_h2d_ctx_band;
++module_param_named(ctx_create_band, hi5622_h2d_ctx_band, uint, 0444);
++MODULE_PARM_DESC(ctx_create_band,
++		 "C2 context-create band selector: 0=2.4 GHz band object (historic), 1=5 GHz band object (leaves the 2.4 GHz VAP list to the gated AP start)");
++
+ #define HI5622_H2D_SEND_BUDGET_MAX	8u
+ #define HI5622_H2D_POLL_MAX		200u	/* 200 x 5 ms = core 1000 ms bound */
+ #define HI5622_H2D_POLL_MS		5u
+@@ -448,6 +461,16 @@
+ 		msg = H2D_MSG_CTX_CREATE;
+ 	else
+ 		return -EINVAL;
++	/* wifi-beacon-variance: select the band object the create binds
++	 * (see ctx_create_band); refuse an out-of-range setting before any
++	 * frame is built. */
++	if (hi5622_h2d_ctx_band > 1u) {
++		dev_warn(dev, "H2D ctx_create: ctx_create_band=%u is not 0/1 - no frame sent\n",
++			 hi5622_h2d_ctx_band);
++		return -EINVAL;
++	}
++	if (h2d_ctx_set_band((u8)hi5622_h2d_ctx_band) != 0)
++		return -EINVAL;
+ 	ret = h2d_post(ctx, msg, 0u, 0u, NULL, 0u);
+ 	return ret ? ret : (ssize_t)count;
+ }
+diff -ruN tree.pristine/h2d_send_logic.c patchgen/h2d_send_logic.c
+--- tree.pristine/h2d_send_logic.c	2026-11-24 17:07:39.843140021 +0700
++++ patchgen/h2d_send_logic.c	2026-11-27 17:10:56.252107233 +0700
+@@ -66,7 +66,9 @@
+ /* data[20]: data[0] = type 3 (minimal create; 1/2 accepted by the helper),
+  * data[1] = parent/vap module 4 (lookup gate; that module's byte 1 is 0),
+  * data[4] = user id = the module index that gets created (4 = the TXQ field B),
+- * data[0x11]/[0x12] = 0 (helper flag reads). */
++ * data[0x11] = helper flag; data[0x12] = the BAND selector the
++ * key-0x0064 worker feeds to CA 0xA4FC8 (overwritten per build from
++ * h2d_ctx_band; 0 = the 2.4 GHz band object). */
+ static const u8 h2d_ctx_data[H2D_CTX_LEN] = {
+ 	0x03, 0x04, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
+ 	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+@@ -74,6 +76,28 @@
+ };
+ 
+ /* tail[4] = 0xffffffff - inherited (uninitialised) buffer bytes [V]. */
++/* wifi-beacon-variance: the C2 context-create's band selector (body
++ * byte 0x12).  The key-0x0064 worker (CA 0x449E4) resolves the band
++ * object from this byte (CA 0x44B6C -> CA 0xA4FC8), binds the created
++ * module to it and APPENDS the module index to that band object's VAP
++ * list (CA 0x44C24: count+1, CA 0x44C28: bandobj[count] = body[4]).
++ * The bench ladder's C2 create is the first key-0x0064 frame, so with
++ * band 0 it pre-populates the 2.4 GHz list (entry 4) and the AP
++ * start's VAP add leaves count=2, which the firmware band-VAP resolver
++ * CA 0x4AE7C (count must be exactly 1) and the driver G2 gate both
++ * refuse.  Selecting band 1 keeps the 2.4 GHz list empty for the
++ * gated AP start (the SAME worker still creates the C2 module context
++ * and its VAP record, so the TXQ-sync precondition is unchanged). */
++static u8 h2d_ctx_band;
++
++int h2d_ctx_set_band(u8 band)
++{
++	if (band > 1u)
++		return -EINVAL;
++	h2d_ctx_band = band;
++	return 0;
++}
++
+ static const u8 h2d_ctx_tail[4] = { 0xff, 0xff, 0xff, 0xff };
+ 
+ /* The create frame's header fields: g0 id1, fa=0, fb=4 (handler lookup and
+@@ -304,6 +328,9 @@
+ 	data[0] = ctx_type;
+ 	data[1] = vap;
+ 	data[4] = user;
++	/* wifi-beacon-variance: the worker's band-object resolve (CA 0x44B6C)
++	 * and VAP-list append (CA 0x44BF8-0x44C32) consume this byte. */
++	data[H2D_CTX_BAND_OFF] = h2d_ctx_band;
+ 	return h2d_build_g0_cfg_event(f, 1u, dst, H2D_CTX_FA, user,
+ 				      H2D_CTX_FC, h2d_ctx_token, H2D_CTX_KEY,
+ 				      data, (u16)sizeof(data), h2d_ctx_tail, err);
+diff -ruN tree.pristine/h2d_send_logic.h patchgen/h2d_send_logic.h
+--- tree.pristine/h2d_send_logic.h	2026-11-24 17:04:08.408300801 +0700
++++ patchgen/h2d_send_logic.h	2026-11-27 17:10:56.251662343 +0700
+@@ -90,6 +90,12 @@
+ #define H2D_CTX_VAP		4u
+ #define H2D_CTX_USER		4u
+ #define H2D_CTX_MAX_MODULE	0x12u	/* module table index bound */
++/* wifi-beacon-variance: the create-helper byte that is ALSO the band
++ * selector the key-0x0064 worker feeds to CA 0xA4FC8 (band-object
++ * resolve at CA 0x44B6C) before binding the module and appending it to
++ * that band object's VAP list (CA 0x44BF8-0x44C32).  0 = the 2.4 GHz
++ * band object, 1 = 5 GHz; values > 1 are rejected by CA 0xA4FC8. */
++#define H2D_CTX_BAND_OFF	0x12u
+ 
+ /* Gate refusal reasons; H2D_GATE_OK == 0 is the only allowed value. */
+ enum h2d_gate {
+@@ -175,6 +181,16 @@
+ int h2d_build_ctx_create(struct h2d_frame *f, u8 dst, u8 ctx_type, u8 vap,
+ 			 u8 user, enum h2d_err *err);
+ 
++/* wifi-beacon-variance: select the band object the C2 context-create
++ * frame's key-0x0064 worker binds/appends its module to (body byte
++ * 0x12 -> CA 0xA4FC8).  0 = 2.4 GHz band object (historic default),
++ * 1 = 5 GHz.  The worker appends the created module index to that
++ * band's VAP list; with the 2.4 GHz band the C2 is the FIRST key-0x0064
++ * frame, so the AP start's single VAP add would leave count=2 - which
++ * the firmware band-VAP resolver CA 0x4AE7C (count must be 1) and the
++ * driver G2 gate both refuse.  Returns 0, or -EINVAL for band > 1. */
++int h2d_ctx_set_band(u8 band);
++
+ /* The data-plane hand-off builder (wifi-dp-air merge): group 0 / id 1,
+  * key 0x0320, len 4, data = u32 LE device VA of the host-DRAM TXQ table.
+  * EXACT builder derived from hmac_txq_table_addr_sync and the firmware worker
 diff -ruN tree.pristine/hi5622_band_start.c patchgen/hi5622_band_start.c
 --- tree.pristine/hi5622_band_start.c	2026-11-27 13:39:29.360949549 +0700
-+++ patchgen/hi5622_band_start.c	2026-11-27 16:44:10.672943094 +0700
++++ patchgen/hi5622_band_start.c	2026-11-27 17:10:56.244891072 +0700
 @@ -50,9 +50,16 @@
  	    band_start != HI5622_BAND_START_PARM_MAX)
  		return -EINVAL;
@@ -23,7 +149,7 @@ diff -ruN tree.pristine/hi5622_band_start.c patchgen/hi5622_band_start.c
  	return 0;
 diff -ruN tree.pristine/hi5622_scan.c patchgen/hi5622_scan.c
 --- tree.pristine/hi5622_scan.c	2026-11-27 14:24:21.759431860 +0700
-+++ patchgen/hi5622_scan.c	2026-11-27 16:44:10.678428096 +0700
++++ patchgen/hi5622_scan.c	2026-11-27 17:10:56.250772684 +0700
 @@ -2115,6 +2115,46 @@
  		 HI5622_BEACON5G_BANK1_CTX_CPU);
  }
@@ -142,7 +268,7 @@ diff -ruN tree.pristine/hi5622_scan.c patchgen/hi5622_scan.c
  		 * carrier the sequence already ended at index 2 and nothing is
 diff -ruN tree.pristine/hi5622_vap_start_g0.c patchgen/hi5622_vap_start_g0.c
 --- tree.pristine/hi5622_vap_start_g0.c	2026-11-27 14:24:21.760632866 +0700
-+++ patchgen/hi5622_vap_start_g0.c	2026-11-27 16:44:10.678269398 +0700
++++ patchgen/hi5622_vap_start_g0.c	2026-11-27 17:10:56.250620166 +0700
 @@ -40,9 +40,15 @@
  	    beacon_static != 1u)
  		return -EINVAL;
@@ -278,7 +404,7 @@ diff -ruN tree.pristine/hi5622_vap_start_g0.c patchgen/hi5622_vap_start_g0.c
  bool hi5622_vap_start_g0_helper_ok(
 diff -ruN tree.pristine/hi5622_vap_start_g0.h patchgen/hi5622_vap_start_g0.h
 --- tree.pristine/hi5622_vap_start_g0.h	2026-11-27 14:24:21.760699170 +0700
-+++ patchgen/hi5622_vap_start_g0.h	2026-11-27 16:44:10.678995433 +0700
++++ patchgen/hi5622_vap_start_g0.h	2026-11-27 17:10:56.251407762 +0700
 @@ -245,18 +245,21 @@
  struct hi5622_vap_start_g0_plan {
  	bool	post;	/* true = build + post the frame */

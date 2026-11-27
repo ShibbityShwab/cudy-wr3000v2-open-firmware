@@ -21,13 +21,13 @@ attempt, never a loop).
 
 | artifact | value |
 | --- | --- |
-| installed `hi5622_wifi.ko` | **387,472 B** sha256 **`88efb005b13165c366f8c4a8c5ce71c37558f1ed4098812dd299825acb475060`** |
-| `.text` | 169,040 B sha256 `ce14e853b72d317cbeca2fdf3b6134033b37902d5759be26b2d2e6eadb5a2e32` (re-derive with the objcopy one-liner; the whole-file sha is the primary pin) |
-| params | **68** - the parameter set is byte-identical to the beaconfix3 control `32b1655c` (no new parameter) |
+| installed `hi5622_wifi.ko` | **387,980 B** sha256 **`1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59`** |
+| `.text` | 169,144 B sha256 `e04e56489eee3f83f03bf028e3ecbac83b2348f23e6aa39afb909d40674ad6e0` (re-derive with the objcopy one-liner; the whole-file sha is the primary pin) |
+| params | **69** - the beaconfix3 68 + the one new fail-closed `ctx_create_band` (see H1) |
 | vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
 | build | 0 warnings, 0 errors (`tools/build-beaconvar2g.sh`) |
-| device-free gates | 62/62 (`tools/beaconvar2g_gates_selftest.c`) |
-| KAT | 21/21 (`tools/kat-beaconvar2g.sh`) |
+| device-free gates | 76/76 (`tools/beaconvar2g_gates_selftest.c`) |
+| KAT | 31/31 (`tools/kat-beaconvar2g.sh`) |
 
 **The question.** The 2.4 GHz AP start (identical load line/ladder) beacons on
 some boots and not on others. `beaconvar2g` makes the 2.4 start the gated
@@ -48,9 +48,9 @@ NOT part of this recipe; if the Lead wants the control, re-run
     tools/bench-link.sh                     # PASS
     tools/recovery-card.sh                  # READY (UDP 69, recovery.bin)
     sha256sum /home/shibbityshwab/beaconvar/artifacts/hi5622_wifi.ko
-        # expect 88efb005b13165c366f8c4a8c5ce71c37558f1ed4098812dd299825acb475060
-    stat -c %s /home/shibbityshwab/beaconvar/artifacts/hi5622_wifi.ko   # 387472
-    modinfo /home/shibbityshwab/beaconvar/artifacts/hi5622_wifi.ko | grep -c '^parm:'   # 68
+        # expect 1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59
+    stat -c %s /home/shibbityshwab/beaconvar/artifacts/hi5622_wifi.ko   # 387980
+    modinfo /home/shibbityshwab/beaconvar/artifacts/hi5622_wifi.ko | grep -c '^parm:'   # 69
 
 STOP if any pin differs (wrong build). A fresh power-cycle before the load is
 required (`hi5622.main.autoload=0`; if `/proc/modules` lists `hi5622_wifi`,
@@ -66,7 +66,7 @@ and the probe script:
     tools/rscp.sh opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh \
         root@192.168.1.1:/root/beaconvar-2g-probe.sh
     ssh root@192.168.1.1 sha256sum /lib/modules/6.18.60/hi5622_wifi.ko
-        # expect 88efb005...b475060
+        # expect 1bcf0758...6f7f59
 
 **The load line = the accepted R5 line from FIRE-RECIPE-PD5B, byte-for-byte
 except `fw_path`** (the base PD4 firmware; the fire's variable is the module
@@ -86,13 +86,22 @@ only):
         mgmt_tx=0 mgmt_rx=0 sta_ops=0 eapol_rx=0 sta_user_del=0 data_tx=0 \
         data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 \
         cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 \
-        allow_unseeded_release=0
+        allow_unseeded_release=0 ctx_create_band=1
 
-Verify the four knobs that this fire depends on:
+**`ctx_create_band=1` is REQUIRED for a 2.4 GHz fire** (the second-fire fix
+from the first block): the C2 `h2d_ctx_create` frame is itself a key-0x0064
+frame whose band selector byte would otherwise bind/append the created module
+(entry 4) to the 2.4 GHz band VAP list, making the AP start's VAP add the
+SECOND entry - count=2, which the firmware resolver CA 0x4AE7C (count must be
+1) and the driver G2 gate both refuse. With `ctx_create_band=1` the C2 binds
+the 5 GHz band object instead, the 2.4 GHz list stays empty, and the AP start
+is the single entry (count=1, entry0=0). 5 GHz fires keep the default 0.
 
-    for p in beacon_static vap_start_g0 band_start band_start_fallback; do
+Verify the five knobs that this fire depends on:
+
+    for p in beacon_static vap_start_g0 band_start band_start_fallback ctx_create_band; do
         printf '%s=' $p; cat /sys/module/hi5622_wifi/parameters/$p; done
-        # 1 1 1 0
+        # 1 1 1 0 1
 
 **Note (the plan-ordering gap, constant across the observed boots):** with
 `desc_table=1 dfs_mode=1`, a **2.4** start also posts the two 5G-only
@@ -148,6 +157,10 @@ ap_vap_start is SKIPPED):
         #   bcn_interval post: band+0xdb8=0x00000064 ...
         #   G15c poll: ... (G15c pass - repaired by the ONE 0x0006 re-stage)
     cfg80211: vap_start_g0 pre: mctx=0x00119758 type=2 band=0 ch=6 ... state4=0x.. count=1 entry0=0 published=0x00174bf0 ... perlink=0x00174bf0 pub=0x00174bf0 plink6c6=0 (... gate text; G16 open ...)
+        # THE SECOND-FIRE PASS MARKER: count=1 entry0=0.  A "count=2 entry0=4"
+        # line is the first-block symptom -> the C2 band selector was not 1
+        # (check cat /sys/module/hi5622_wifi/parameters/ctx_create_band), or a
+        # pre-existing latch/scan posted a second VAP add - abort, power-cycle.
     cfg80211: start_ap beacon_static frame %u/%u 'vap_start_g0' posted (40 B, g0 id1 key 0x0065, field B=0, body {00,01,00,00,...} (body[2] = the band))   <-- THE ONLY 0x0065
     cfg80211: vap_start_g0 post: mctx[0x0e]=1 mctx[0x11]=0 state1=.. state4=0x.. vap=0x01010f18 vap+0x10=0xffffffff (G12 pass - the 0x0242 band start may be posted; the VAP+0x10 value is the expected window artifact, evidence only)
     cfg80211: vap_start_g0 G16 post: perlink=0x00174bf0 b6b8=0x... b6c0=0x... b6c4=16 b6c6=1 (G16 pass - the beacon state exists at the ctx+0x4B0 record); P14c record: c6b8=... 
@@ -182,6 +195,7 @@ run it for the record and for the failed boots):
 | observation | meaning | next |
 | --- | --- | --- |
 | the full PASS + the host scan sees the BSS | the gated band-0 order + the green_ap arm reaches on-air | rotate the same recipe on 2 more fresh boots; if 3/3, close the lane and re-run the RX line |
+| G2 REFUSED with count=2 entry0=4 | the C2 ctx-create bound band 0 (its band selector was 0) | check `ctx_create_band` = 1 in the load line; if it is 1 and the line persists, a scan/latch posted a second VAP add - abort, power-cycle, capture the pre line |
 | G16 pre REFUSED (perlink/pub mismatch, 6C6 stale) | the 0x0064 bind did not run or the state is stale | clean negative; capture the pack; the same boot class as old class-B; next = the bind/publish wait lane (read band+0x1A00 at the vap_add) |
 | G15c miss + the ONE 0x0006 re-stage + G15c pass | the band mirror had not been staged; the vendor message repaired it | proceed (this is the designed behaviour) |
 | G15c still != 0x64 after the re-stage | the 0x0006 worker did not reach band 0 | clean refusal before the 0x0065; capture both words; next = the 0x0006 band-0 decode |

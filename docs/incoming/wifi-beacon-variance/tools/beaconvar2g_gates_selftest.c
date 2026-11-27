@@ -23,11 +23,15 @@
  *
  * Build/run (the KAT does this):
  *   cc -std=c99 -I<tree> beaconvar2g_gates_selftest.c \
- *      <tree>/hi5622_vap_start_g0.c <tree>/hi5622_band_start.c -o test
+ *      <tree>/hi5622_vap_start_g0.c <tree>/hi5622_band_start.c \
+ *      <tree>/h2d_send_logic.c <tree>/h2d_frames.c -o test
  */
 #include <stdio.h>
 #include <string.h>
 
+/* h2d_send_logic.h first: it pulls the portable type set (incl. s16)
+ * through h2d_frames.h before the lane headers' own guard. */
+#include "h2d_send_logic.h"
 #include "hi5622_vap_start_g0.h"
 #include "hi5622_band_start.h"
 
@@ -289,6 +293,43 @@ static void test_g16_post(void)
 	   "G16 post refuse: no beacon state");
 }
 
+/* ---- the C2 context-create frame: the band selector (the first-fire fix) -
+ * The boot ladder's h2d_ctx_create is itself a key-0x0064 frame; its band
+ * byte (body[0x12]) makes the worker bind/append the created module to that
+ * band object's VAP list.  The fire fix selects band 1 for a 2.4 GHz start so
+ * the 2.4 GHz list is left to the AP start's single VAP add. */
+static void test_c2_frame(void)
+{
+	struct h2d_frame f;
+	u8 wire[96], ref[96];
+	u32 total = 0u;
+	enum h2d_err err = H2D_OK;
+	int i;
+
+	CK(h2d_ctx_set_band(2u) == -EINVAL, "C2 band > 1 refused");
+	CK(h2d_ctx_set_band(0u) == 0, "C2 band 0 selected");
+	CK(h2d_msg_build(H2D_MSG_CTX_CREATE_T1, 0u, 0u, NULL, &f, wire,
+			 sizeof(wire), &total, &err) == 0, "C2 T1 wire build");
+	CK(total == H2D_CTX_TOTAL, "C2 wire total 0x30");
+	CK(wire[20] == 0x64u && wire[21] == 0x00u, "C2 key 0x0064");
+	CK(wire[24] == 1u, "C2 data[0] = the ladder's type 1");
+	CK(wire[24 + 1] == 4u, "C2 data[1] = vap 4");
+	CK(wire[24 + 4] == 4u, "C2 data[4] = user/module 4");
+	CK(wire[24 + H2D_CTX_BAND_OFF] == 0x00u,
+	   "C2 historical band: data[0x12] = 0 (2.4 GHz band object)");
+	memcpy(ref, wire, sizeof(ref));
+	CK(h2d_ctx_set_band(1u) == 0, "C2 band 1 selected");
+	CK(h2d_msg_build(H2D_MSG_CTX_CREATE_T1, 0u, 0u, NULL, &f, wire,
+			 sizeof(wire), &total, &err) == 0, "C2 T1 wire build (band 1)");
+	CK(wire[24 + H2D_CTX_BAND_OFF] == 0x01u,
+	   "C2 fire fix: data[0x12] = 1 (5 GHz band object; the 2.4 list stays empty)");
+	for (i = 0; i < (int)total; i++)
+		if (i != 24 + (int)H2D_CTX_BAND_OFF && ref[i] != wire[i])
+			break;
+	CK(i == (int)total, "C2 band select changes ONLY the data[0x12] byte");
+	CK(h2d_ctx_set_band(0u) == 0, "C2 band restored to 0");
+}
+
 /* ---- the single-post rule --------------------------------------------- */
 static void test_single_post(void)
 {
@@ -306,6 +347,7 @@ int main(void)
 	test_precheck();
 	test_g16();
 	test_g16_post();
+	test_c2_frame();
 	test_single_post();
 	printf("beaconvar2g gates selftest: %d checks, %d failures\n",
 	       checks, failures);

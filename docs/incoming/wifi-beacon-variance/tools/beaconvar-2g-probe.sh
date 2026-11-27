@@ -4,7 +4,7 @@
 # classifier.  Run ON THE BOX (busybox sh) after the 2.4 AP start (hostapd
 # AP-ENABLED) and after the host observer scan, on ANY of the current modules
 # (the stock image module, the EDCA module fc674e57, the R5-merged e0f3a2df,
-# the beaconfix3 32b1655c or the new beaconvar2g 88efb005).
+# the beaconfix3 32b1655c or the new beaconvar2g 1bcf0758).
 #
 # It reads, never writes: bar0read is the committed PROT_READ-only helper
 # (wifi-bench-tooling/tools/bar0read.c, deployed at /root/hi5622-bar0read).
