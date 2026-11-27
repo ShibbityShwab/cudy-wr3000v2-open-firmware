@@ -466,3 +466,55 @@ works.
 * if F2: the second `.start_ap` dmesg (`vap_add post: ...`), the admission-table
   entry, `[vap+0x4B0]`, and the client auth result;
 * the page/state/mask lines throughout (abort on any anomaly).
+
+
+## H11 - THE MERGED FIRE: beaconvar2g + admission + mgmt/TX in one module
+
+**What is under test:** the merged artifact
+`/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined-admit.ko`
+**418,488 B sha256 `0cbc9e57...ead52d3`, 79 params** (the beaconvar2g series is
+inside the base; the admission is `vap_add_body6=2` + the PD14 firmware role
+fix; the mgmt/TX is this lane's carrier + the sibling rx_parse + the mgmt RX
+filter). It reproduces the wifi-fw-admit D1 artifact byte-exactly. No rebuild
+during the fire.
+
+**H11.0 pins**
+
+| item | pin |
+| --- | --- |
+| module | `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined-admit.ko` **418,488 B** sha256 **`0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3`**, 79 params |
+| firmware | `/home/shibbityshwab/admitpatch/FIRMWARE.PD14.bin` **928,920 B** sha256 **`47809ab7565ae4240be6cb62a6f9aadd228bc2b25346162e59be82d99a69d264`** (the role fix) |
+| rollback firmware | `FIRMWARE.PD4.bin` `cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1` |
+| slot zero | W-PD12C `bar0write4 0x407D0AEC 0` + verify 0 (PD14 has no PD12C) |
+| tools | `tools/authrx-probe.sh` (READ-ONLY), the guard AP, hostapd open ch6 |
+| single variable vs the F1-closed R1 line | the module + firmware + the two D1 knobs + `allow_frames=64` |
+
+**H11.1 the load line** (60 knobs; the F1-closed R1 line + the D1 knobs):
+
+```
+insmod /lib/modules/6.18.60/hi5622_wifi.ko \
+fw_path=hi_wifi/FIRMWARE.PD14.bin wifi_block_path=hi_wifi/wifi_block.bin allow_frames=64 frame_gap_ms=100 h2d_send_budget=10 vap_start_first=1 vap_start_mode=1 vap_start_module=0 vap_add_index=0 vap_start_g0=1 scan_dwell_ms=60 hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 rx_refill_wm=75 beacon_static=1 beacon_vap_start=1 wpa_keys=1 wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 scan_band_cfg=0 band5g=1 vap5g=1 ap_chan_wait_ms=300 desc_table=1 dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=0 mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1 sta_ops=0 eapol_rx=0 sta_user_del=0 data_tx=0 data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1 vap_add_body6=2 vap_wait_valid=1
+```
+
+`ctx_create_band=1` is unchanged (the beaconvar2g series adds no new knob);
+`vap_add_body6=2` and `vap_wait_valid=1` are the only new knobs;
+`allow_frames=64` is the sanctioned budget edit (the mgmt RX filter posts + the
+D1 wait).
+
+**H11.2 PASS (one fresh boot, in this order):**
+
+1. **beacon on air** - the host scan finds `cudy-ap-test-he` (the turn-6
+   blocker);
+2. **the admission rows** - dmesg `admission post-set_mac: ...` with the
+   address-table row `+4..5 = 0x0200000B` (role 1 bit1 + the VAP marker bit3)
+   and `+6..11 = 00 02 01 35 69 68`; the `vap_wait_valid` READY line
+   (`gate3e9=2`);
+3. **the client's auth** - `rx_parse mgmt delivered ... subtype 0x0b` (the
+   client's auth arrives) and `frame post 'mgmt_tx'` + `cfg80211: mgmt TX
+   posted (subtype 0x0b ...)` (hostapd's answer), hostapd log
+   `IEEE 802.11: authenticated`;
+4. page `0x86807FEF` / state 1 / mask 0 throughout, no exception.
+
+Read-only probes: `sh /root/authrx-probe.sh after` (the admission table + the
+CASE C-2 gate block). Any page/state/mask anomaly -> power-cycle, record, no
+retry in the boot.

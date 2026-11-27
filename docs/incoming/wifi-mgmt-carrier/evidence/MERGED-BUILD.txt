@@ -1,0 +1,80 @@
+== THE MERGED ASSOCIATION MODULE (beaconvar2g + admission + mgmt/TX) ==
+(lane wifi-mgmt-carrier, 2026-11-29 repo-ledger clock; host-only build)
+
+1. COMPOSITION (five pinned inputs, apply order)
+   base       /home/shibbityshwab/firepack/_basetrees/beaconfix3-build
+   delta 0    ../wifi-vapmac-fire/patches/0000-beaconvar-series-snapshot.patch  f1fbf86f1afa1bc5a25830cdf9aac6d585edd7d3ee2f95b74259f9b85d3ba613
+   delta 1    ../wifi-vapmac-fire/patches/0001-vapmacfire.patch                983434ede550ba937b5b2821128920a016489b2bd0a1450d1248ef06504e6f57
+   delta 2    patches/0001-mgmt-carrier-association.patch                      1a7d4a4d15bc408c1346f770dbc4ec5cbb04493b422559a3a8f0152b8b7011cb
+   delta 3    ../wifi-rx-payload2/patches/0002-rx-parse.patch                  84d0b48bf82fd7e13f924adcb022e3bb464bd014c315d8fcc03d98e50b0a887d
+   delta 4    patches/0003-d1-vapwait-delta.patch                              3096452edae4d06afe0eb2e6762eda0a3ca396ba27d287029a65702cef0088da
+   conflicts: NONE (the lane deltas are file-disjoint; delta 4 touches the two
+   files delta 0/1 left in a superset state - the D1 patch is byte-exact on the
+   combined tree).
+
+2. THE BEACONVAR2G SERIES IS ALREADY INSIDE THE BASE (important)
+   The wifi-beacon-variance patch series (0001-beaconvar-2g.patch, 22 hunks /
+   7 files) is carried by the firepack base through delta 0
+   (0000-beaconvar-series-snapshot.patch):
+     - 4 of its 7 touched files are BYTE-IDENTICAL to the beaconvar patched
+       tree (h2d_send.c 3681df1a..., h2d_send_logic.c f4e36d50...,
+       h2d_send_logic.h ee9b2098..., hi5622_band_start.c ad38e51a...);
+     - the other 3 (hi5622_scan.c, hi5622_vap_start_g0.c/.h) carry all five
+       functional markers of the series (band-symmetric 0x0065 build,
+       body[2]=plan->band, out->band, band-0 RF exemptions, BAND-1 ONLY
+       wording) plus later supersets from the F1-closed collateral;
+     - a reverse-apply check confirms the forward content is a superset
+       (reverse fails only where the base added newer lines).
+   => the beacon determinism fix is IN the merged module; the observed
+   2026-11-29 no-beacon boot is NOT caused by a missing beaconvar2g series.
+
+3. THE MERGED ARTIFACT (the fire artifact)
+   path:     /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined-admit.ko
+   size:     418488
+   sha256:   0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3
+   params:   79  (the 77 combined + vap_add_body6 + vap_wait_valid)
+   vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8
+   unstripped: 1608904 B sha256 1d20e8a888fdfbae6b6e782b528121e92486889a02c4d39c4ef4b9664891dd22
+   reproduces the wifi-fw-admit D1 artifact BYTE-EXACTLY (their pin: 418488 /
+   0cbc9e57... / 79) - one module, three capabilities:
+     beacon determinism (beaconvar2g inside the base)
+     admission (vap_add_body6=2 + the PD14 firmware role fix)
+     mgmt/TX (mgmt_tx=1) + the rx_parse delivery + the mgmt RX filter
+
+4. THE FIRE LINE (the F1-closed R1 line + the D1 knobs; 60 knobs)
+   fw_path=hi_wifi/FIRMWARE.PD14.bin wifi_block_path=hi_wifi/wifi_block.bin allow_frames=64 frame_gap_ms=100 
+   h2d_send_budget=10 vap_start_first=1 vap_start_mode=1 vap_start_module=0 vap_add_index=0 vap_start_g0=1 
+   scan_dwell_ms=60 hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 rx_refill_wm=75 beacon_static=1 
+   beacon_vap_start=1 wpa_keys=1 wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 scan_band_cfg=0 band5g=1 
+   vap5g=1 ap_chan_wait_ms=300 desc_table=1 dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=0 
+   mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1 sta_ops=0 eapol_rx=0 sta_user_del=0 data_tx=0 data_tx_peer=1 
+   data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 
+   allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 set_mode_event=1 vap_start_fsm_mode=1 
+   vap_state_syn=1 vap_add_body6=2 vap_wait_valid=1
+
+   changed vs the F1-closed R1 line: allow_frames 32->64 (the filter posts +
+   the D1 wait), mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1 (R1 carrier +
+   the sibling delivery + the registration filter), and the two D1 knobs
+   vap_add_body6=2 vap_wait_valid=1.  ctx_create_band=1 (the beaconvar knob)
+   is unchanged from the F1 line; the beaconvar2g series adds no new knob.
+
+5. FIRMWARE (the Lead's PD14 role fix)
+   /home/shibbityshwab/admitpatch/FIRMWARE.PD14.bin  928920 B
+   sha256 47809ab7565ae4240be6cb62a6f9aadd228bc2b25346162e59be82d99a69d264
+   (PD13R/PD4 + two 2-byte role windows; recipe PD14-ROLE.recipe.json,
+   manifest manifest-PD14.json in wifi-fw-admit).  Rollback firmware:
+   FIRMWARE.PD4.bin cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1.
+   W-PD12C slot zero 0x407D0AEC=0 + verify still applies (PD14 has no PD12C).
+
+6. KAT / GATES
+   merged KAT (tools/kat-combined-admit.sh): 34/34 PASS
+   this lane's gates: 174/174; sibling rx-parse gates: 68/68
+   build: 0 warnings, 0 errors; clean-tree rerun reproduces the pins.
+
+7. PASS (one fresh boot)
+   P1 the beacon on air: the host scan finds cudy-ap-test-he;
+   P2 the admission rows: 'admission post-set_mac: ...' entry +4..5 = 0x0200000B
+      (role=1 bit1 + the VAP marker bit3) and +6..11 = 00 02 01 35 69 68;
+   P3 the client's auth subtype 0x0b arrives (rx_parse mgmt delivered) and
+      hostapd answers (mgmt TX 0x0b) -> hostapd authenticated;
+   P4 page 0x86807FEF / state 1 / mask 0 throughout, no exception.

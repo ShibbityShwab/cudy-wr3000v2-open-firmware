@@ -506,6 +506,40 @@ byte value.
 
 ---
 
+## 3f. The merged module (beaconvar2g + admission + mgmt/TX)
+
+The Lead's turn-6 build combines the beacon determinism, the admission fix and
+the management carrier into ONE module. The artifact is
+**`/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined-admit.ko`
+418,488 B sha256 `0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3`,
+79 params** (77 combined + `vap_add_body6` + `vap_wait_valid`), byte-identical to
+the wifi-fw-admit lane's D1 artifact, built by
+`tools/build-combined-admit.sh` from five sha-pinned inputs:
+
+| # | input | sha256 |
+| ---: | --- | --- |
+| base | firepack `_basetrees/beaconfix3-build` | tree pins asserted |
+| 0 | `../wifi-vapmac-fire/patches/0000-beaconvar-series-snapshot.patch` | `f1fbf86f...` |
+| 1 | `../wifi-vapmac-fire/patches/0001-vapmacfire.patch` | `983434ed...` |
+| 2 | this lane's `patches/0001-mgmt-carrier-association.patch` | `1a7d4a4d...` |
+| 3 | `../wifi-rx-payload2/patches/0002-rx-parse.patch` | `84d0b48b...` |
+| 4 | `patches/0003-d1-vapwait-delta.patch` (wifi-fw-admit D1) | `3096452e...` |
+
+**The beaconvar2g series is already inside the base** (via the firepack
+snapshot): the wifi-beacon-variance `0001-beaconvar-2g.patch` (22 hunks, 7
+files) - 4 of its files are byte-identical to the beaconvar-patched tree
+(`h2d_send.c`, `h2d_send_logic.c/.h`, `hi5622_band_start.c`), and the other
+three (`hi5622_scan.c`, `hi5622_vap_start_g0.c/.h`) carry all five functional
+markers (band-symmetric 0x0065 build, `body[2] = plan->band`, `out->band`, the
+band-0 RF exemptions, the BAND-1-ONLY wording) plus the later F1 collateral as a
+superset. The reverse-apply fails only on those supersets, so the determinism
+fix is present and the 2026-11-29 no-beacon boot was **not** caused by a missing
+series. The merged KAT (`tools/kat-combined-admit.sh`) pins all of this:
+**34/34**, plus the gates (174/174 + the sibling 68/68). The fire line and PASS:
+`evidence/MERGED-BUILD.txt` and FIRE-RECIPE **H11**.
+
+---
+
 ## 4. Verification performed (host-only, device-free)
 
 | check | result |

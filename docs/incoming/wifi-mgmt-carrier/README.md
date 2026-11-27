@@ -114,6 +114,22 @@ the read-only probe and the **F2 re-order test** (restart hostapd re-runs
 `set_mac` writes the record) - testable with the current artifact, no byte edit
 before the probe.
 
+**Turn-6 (merged build): beaconvar2g + admission + mgmt/TX in ONE module.**
+The merged artifact is **418,488 B sha256
+`0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3`, 79 params**
+(77 combined + `vap_add_body6` + `vap_wait_valid`), byte-identical to the
+wifi-fw-admit lane's D1 artifact, built from five pinned inputs: the firepack
+beaconfix3 base + the two wifi-vapmac-fire deltas (which **already carry the
+beaconvar2g 2.4 GHz determinism series** - 4 of its 7 files byte-identical, the
+other 3 strict supersets with all five functional markers) + this lane's mgmt
+delta + the sibling rx-parse delta + the D1 delta. **No conflicts.** The fire
+line is the F1-closed R1 line + `vap_add_body6=2 vap_wait_valid=1`, with
+`ctx_create_band=1` unchanged (the beaconvar2g series adds no new knob), and the
+PD14 firmware (the role fix). PASS = the beacon on air + the admission rows
+(`+4..5 = 0x0200000B`, MAC `00 02 01 35 69 68`) + the client's auth subtype
+`0x0b` + hostapd authenticated. Full pins and line: `evidence/MERGED-BUILD.txt`,
+FIRE-RECIPE **H11**.
+
 ## Deliverables
 
 | file | content |
@@ -130,6 +146,9 @@ before the probe.
 | [patches/0002-combined-vs-f1-closed.patch](patches/0002-combined-vs-f1-closed.patch) | the squashed record of the full delta F1-closed source -> combined tree (14 files; record only - the build applies the two original lane patches) |
 | [tools/mgmtcarrier_gates_selftest.c](tools/mgmtcarrier_gates_selftest.c) | the device-free gate test: **147 checks, 0 failures** against the real `hi5622_mgmt_logic.c` + `h2d_frames.c` of the built tree |
 | [tools/mgmtfire-check.sh](tools/mgmtfire-check.sh) | the box-side READ-ONLY `pre`/`post` PASS-marker verifier (dmesg + `cfg80211_status` + page/mask; no register writes) |
+| [tools/build-combined-admit.sh](tools/build-combined-admit.sh) | reproducible build of the MERGED module (five pinned inputs; reproduces 418,488 B / `0cbc9e57...` / 79 params) |
+| [tools/kat-combined-admit.sh](tools/kat-combined-admit.sh) | the merged module's KAT: **34/34** pins/params/knobs/symbols/tree/deltas/gates |
+| [patches/0003-d1-vapwait-delta.patch](patches/0003-d1-vapwait-delta.patch) | the wifi-fw-admit lane's D1 delta recorded (vap_add_body6 + vap_wait_valid; sha `3096452e...`) |
 | [tools/authrx-probe.sh](tools/authrx-probe.sh) | the turn-3 READ-ONLY unicast-auth probe: band0 RX arrival/drop counters + the SMAC chain-A address entry + the PD11 witnesses, before/after the client auth attempt |
 | [evidence/AUTH-RX-DECODE.txt](evidence/AUTH-RX-DECODE.txt) | the turn-3 decode: the host allocator negative, the address-entry proof, the enqueue path, and the verdict tree |
 | [evidence/](evidence/) | build identity (incl. the `e63ebb62` baseline reproduction), gates output, KAT output, provenance |
@@ -138,7 +157,8 @@ before the probe.
 
 | item | value |
 | --- | --- |
-| **`hi5622_wifi.combined.ko`** (the FIRE artifact) | **415,996 B** sha256 **`2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3`**, 77 params (75 + `mgmt_filter` + `rx_parse`) |
+| **`hi5622_wifi.combined-admit.ko`** (the MERGED FIRE artifact: beaconvar2g + admission + mgmt/TX) | **418,488 B** sha256 **`0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3`**, 79 params |
+| **`hi5622_wifi.combined.ko`** (the turn-2 fire artifact) | **415,996 B** sha256 **`2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3`**, 77 params (75 + `mgmt_filter` + `rx_parse`) |
 | `.combined` unstripped | 1,599,152 B sha256 `a9392ad68631c6eb8fd6ee8e59f20a572ac6e9a0a4e6e79cbe0221714dbe1527` |
 | combined gates / KAT | 174/174 (this lane) + 68/68 (sibling) / **36/36** |
 | `hi5622_wifi.ko` (single-lane form) | **411,568 B** sha256 **`cba8b73cb9e92c5d58b05a7e07743e55e551cbe76e3b7026587ff47893096dbf`** (local artifact, `/home/shibbityshwab/mgmtcarrier/artifacts/`; never committed) |

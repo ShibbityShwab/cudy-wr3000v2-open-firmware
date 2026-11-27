@@ -285,6 +285,22 @@ nonzero and `[vap+0x4B0]` still 0.
 
 ---
 
+## T12 - the merged module (beaconvar2g + admission + mgmt/TX)
+
+| item | value |
+| --- | --- |
+| artifact | `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined-admit.ko` **418,488 B** sha256 **`0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3`**, **79 params**, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8` |
+| unstripped | 1,608,904 B sha256 `1d20e8a888fdfbae6b6e782b528121e92486889a02c4d39c4ef4b9664891dd22` |
+| build | `tools/build-combined-admit.sh` (five pinned inputs; 0 warnings/0 errors; clean-tree rerun reproduces) |
+| KAT | `tools/kat-combined-admit.sh` **34/34** + gates 174/174 + sibling 68/68 |
+| composition | base + deltas 0/1 (`f1fbf86f...`, `983434ed...`) + this lane (`1a7d4a4d...`) + rx-parse (`84d0b48b...`) + D1 (`3096452e...`); **no conflicts** |
+| beaconvar2g | already inside the base via delta 0: 4/7 files byte-identical to the beaconvar patched tree, 3 supersets carrying all five functional markers |
+| firmware (the role fix) | `/home/shibbityshwab/admitpatch/FIRMWARE.PD14.bin` 928,920 B sha256 `47809ab7565ae4240be6cb62a6f9aadd228bc2b25346162e59be82d99a69d264` (rollback PD4 `cfe24bfb...`) |
+| knobs | 79 = 77 + `vap_add_body6` (2 = the create body byte the firmware copies to `u8[mctx+0x3E9]`) + `vap_wait_valid` (1 = the bounded create-continuation wait + admission probes) |
+| fire | F1-closed R1 line + `vap_add_body6=2 vap_wait_valid=1`; PASS = beacon on air + admission rows + auth `0x0b` + hostapd authenticated (FIRE-RECIPE H11) |
+
+---
+
 ## T7 - artifact pins and provenance
 
 | item | value |
