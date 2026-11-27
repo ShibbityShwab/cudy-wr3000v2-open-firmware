@@ -5,6 +5,16 @@ AP emit, receive and respond (R1 proved the probe-req delivered to hostapd + the
 transmitted). The remaining rungs, one fresh boot each, the slot zero (`0x407D0AEC`) every time,
 the AP started once via `apstart-guard.sh` (the log at `/var/log/hostapd-ap.log`):
 
+## THE AP-START ORDER (one shot per boot - the guard enforces it)
+
+1. wpad stop + `wifi down` (the stock wpad service's hostapd must be gone)
+2. `iw phy phy0 interface add wlan0 type __ap` + `ip link set wlan0 up`
+3. **C2**: `echo 1 > $D/h2d_ctx_create` then `$D/h2d_txq_sync72` (the context create needs the
+   interface to exist - a C2 before the interface is refused with "Resource busy")
+4. ONE hostapd (`-B -t -f /var/log/hostapd-ap.log -P ...`); a stacked or failed start wedges
+   the driver's AP state ("Unable to setup interface") for the whole boot - do NOT retry;
+   power-cycle instead. `apstart-guard.sh start` performs all four steps and verifies.
+
 ## R1b - the AUTH exchange (the combined module)
 
 The F1-closed line + `mgmt_tx=1 mgmt_rx=0 rx_parse=2`. The client auth attempt.
