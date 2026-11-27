@@ -1,0 +1,2 @@
+== device-free gates: real hi5622_mgmt_logic.c + h2d_frames.c of the built tree ==
+mgmtcarrier gates: 147 checks, 0 failure(s)

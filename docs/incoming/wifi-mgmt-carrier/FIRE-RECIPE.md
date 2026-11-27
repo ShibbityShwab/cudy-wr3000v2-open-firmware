@@ -1,0 +1,338 @@
+# FIRE-RECIPE - the AP association fire: the combined line (`mgmt_tx=1 mgmt_rx=0 rx_parse=2`) + the W-PD12C slot zero
+
+**Lane:** wifi-mgmt-carrier, 2026-11-29. **This lane never fires.**
+The Lead fires with the resident bench procedure: bench link PASS, recovery
+card READY, a human at the bench, UART capture read-only. **One rung per
+fresh power-cycled boot; one load per boot; no in-place re-post of a consumed
+frame.** Inherit **all** non-negotiables from
+`../wifi-fire-prep/RUNBOOK-R5.md`, `../wifi-beacon-fix-0065/RUNBOOK-0065FIX3.md`,
+the F1-closed fire (`build/evidence-bench-gates/2026-11-29-F1-CLOSED.txt`) and
+`../wifi-rx-fault/FIRE-RECIPE.md`: recovery armed, UART read-only (never write
+the tty), never write CA `0x400392F0`, never read the RC misc window
+`0x10161000..0x1016ffff`, never touch endpoint `0001:00:00.0`, never `rmmod`
+after the CPU release, a page/state/mask anomaly -> power-cycle, no blind
+flash. **Never post key 0x0065 twice** and **exactly one key-0x0006 per boot**
+(the F1 line's rules, unchanged).
+
+## 0. What is under test, and the question this fire answers
+
+**Module under test (COMBINED):** `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko`
+
+| artifact | value |
+| --- | --- |
+| installed `hi5622_wifi.ko` (this fire) | **414,136 B** sha256 **`bbe3e0914112f1d63c94af3da0d4281083535e1337a4c52e28837d3d74ebb1c0`** |
+| params | **76** = the F1-closed 75 + `rx_parse`; **no base parameter changed** (`mgmt_tx`/`mgmt_rx`/`rx_parse` default 0) |
+| vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
+| build | 0 warnings, 0 errors (`sh tools/build-combined.sh`); a clean-tree rebuild reproduces the artifact; **no patch conflicts** (the two lane deltas are file-disjoint) |
+| device-free gates | **147/147** (this lane) + **68/68** (the sibling `wifi-rx-payload2` parse) - `sh tools/kat-combined.sh` -> **33/33** |
+| composition | F1-closed `e63ebb62...444124` (base + wifi-vapmac-fire deltas) + this lane's mgmt delta `d68756e5...` + the sibling's rx-parse delta `84d0b48b...` (`patches/COMBINED.md`) |
+| single-lane fallback (unchanged) | `artifacts/hi5622_wifi.ko` 409,708 B `4bbe0adb...` (75 params, no `rx_parse`) |
+
+The source base is the F1-closed `wifi-vapmac-fire` tree (the correct carrier
+is already integrated there - see REPORT sec 1) plus **two file-disjoint lane
+deltas**: this lane's mgmt-TX/RX delta and the sibling `wifi-rx-payload2`
+lane's g1 id13 decoded-frame parse (`rx_parse`). **The question:** with
+`mgmt_tx=1` (hostapd's response posted as a **raw HCC g0 id 6** control
+message with the frame inline) and **`rx_parse=2`** (the client's frames
+decoded and handed to `cfg80211_rx_mgmt`; `mgmt_rx=0` keeps this lane's legacy
+count-only path off so there is **no double delivery**), does the client
+complete **AUTH** (R1) and **ASSOC** (R2, with `sta_ops=1`)? The F1 closes
+the RX transport; this fire closes the **response**.
+
+**Rungs (single variable per fresh boot):**
+
+| rung | load-line delta vs the F1-closed line | tests |
+| --- | --- | --- |
+| **R0** control | none (`mgmt_tx=0 mgmt_rx=0 rx_parse=0`) | the combined artifact is inert at the compiled default: the F1-closed behavior, no mgmt TX/RX lines |
+| **R1** carrier | `mgmt_tx=1 mgmt_rx=0 rx_parse=2` | the bidirectional mgmt path: client frame -> `rx_parse` -> `cfg80211_rx_mgmt`; our auth response -> `himg_build_hcc_mgmt_tx` -> the wire; hostapd logs the client authenticated |
+| **R2** association | R1 + `sta_ops=1` | hostapd's `.add_station` -> the per-STA firmware context -> the assoc response -> `AP-STA-CONNECTED` |
+| **R3** (optional, not needed for PASS) | R2 + `eapol_rx=1 data_tx=1`, WPA2 fixture | the 4-way handshake (the WPA2 line is a later lane's rung; do not mix it into R1/R2) |
+
+## H0 - host preconditions (read-only, on the host)
+
+    tools/bench-link.sh                      # PASS
+    tools/recovery-card.sh                   # READY (UDP 69, recovery.bin)
+    sha256sum /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko
+        # expect bbe3e0914112f1d63c94af3da0d4281083535e1337a4c52e28837d3d74ebb1c0
+    stat -c %s /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko   # 414136
+    modinfo /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko | grep -c '^parm:'   # 76
+    modinfo -p /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko | grep rx_parse   # rx_parse: (uint)
+    sh opensource/docs/incoming/wifi-mgmt-carrier/tools/kat-combined.sh    # 33/33 + 147/147 + 68/68
+    tools/fire-preflight.sh                  # PASS; STATUS.md names the delivery plan
+
+**No-double-delivery rule (built in):** `mgmt_rx` and `rx_parse` are separate
+knobs and the two frame->`cfg80211_rx_mgmt` paths are independently gated.
+This fire uses **`mgmt_rx=0` + `rx_parse=2`** - the sibling parse is the ONLY
+RX delivery path - and `mgmt_tx=1` for the response. Do not set `mgmt_rx=1`
+together with `rx_parse=2`.
+
+STOP if any pin differs (wrong build). A fresh power-cycle before the load is
+required (`hi5622.main.autoload=0`; if `/proc/modules` lists `hi5622_wifi`,
+reboot - never rmmod). The **firmware stays `FIRMWARE.PD4.bin`** (sha256
+`cfe24bfb...037b1`); do **not** flash anything in this fire.
+
+## H1 - fresh power cycle, deploy, ONE load (no retry)
+
+Power-cycle the box; wait for SSH at **192.168.1.1**. Push the module and the
+read-only checker:
+
+    tools/rscp.sh /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko \
+        root@192.168.1.1:/lib/modules/6.18.60/hi5622_wifi.ko
+    tools/rscp.sh opensource/docs/incoming/wifi-mgmt-carrier/tools/mgmtfire-check.sh \
+        root@192.168.1.1:/root/mgmtfire-check.sh
+    ssh root@192.168.1.1 sha256sum /lib/modules/6.18.60/hi5622_wifi.ko
+        # expect bbe3e091...ebb1c0 (COMBINED); the rscp above keeps the combined name
+        # so the box's /lib/modules/6.18.60/hi5622_wifi.ko is the combined artifact
+
+**THE FIRE LINE = the F1-closed turn-4 line, with the mgmt/parse knobs set**
+(the F1-closed values are shown; the rung's only changes are `mgmt_tx`,
+`mgmt_rx`, `rx_parse` and, on R2, `sta_ops`). This is the exact line the F1 closure used
+(`build/evidence-bench-gates/2026-11-29-F1-CLOSED.txt`) - do not "improve" any
+other knob:
+
+    insmod /lib/modules/6.18.60/cfg80211.ko       # if not already loaded
+    insmod /lib/modules/6.18.60/hi5622_wifi.ko \
+        fw_path=hi_wifi/FIRMWARE.PD4.bin wifi_block_path=hi_wifi/wifi_block.bin \
+        allow_frames=32 frame_gap_ms=100 h2d_send_budget=10 \
+        vap_start_first=1 vap_start_mode=1 vap_start_module=0 \
+        vap_add_index=0 vap_start_g0=1 scan_dwell_ms=60 \
+        hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 \
+        rx_refill_wm=75 beacon_static=1 beacon_vap_start=1 wpa_keys=1 \
+        wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 \
+        scan_band_cfg=0 band5g=1 vap5g=1 ap_chan_wait_ms=300 desc_table=1 \
+        dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=0 \
+        mgmt_tx=1 mgmt_rx=0 rx_parse=2 sta_ops=0 eapol_rx=0 sta_user_del=0 data_tx=0 \
+        data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 \
+        cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 \
+        allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 \
+        set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1
+
+Per-rung load lines:
+
+* **R0**: `mgmt_tx=0 mgmt_rx=0 rx_parse=0 sta_ops=0` (the F1-closed line verbatim);
+* **R1**: `mgmt_tx=1 mgmt_rx=0 rx_parse=2 sta_ops=0`;
+* **R2**: `mgmt_tx=1 mgmt_rx=0 rx_parse=2 sta_ops=1`.
+
+`mgmt_tx=1` **needs the remaining `allow_frames` budget** (the AP plan posts
+~13 frames; each hostapd response is one more post). If dmesg shows
+`frame post 'mgmt_tx': REFUSED (per-load frame budget exhausted)`, the rung is
+a clean negative - record it, power-cycle, and re-run the same rung with
+`allow_frames=64` (the **only** sanctioned line edit, documented as such).
+
+Verify the knobs:
+
+    for p in mgmt_tx mgmt_rx rx_parse sta_ops ctx_create_band vap_set_mac \
+             chan_tx_cali set_mode_event vap_start_fsm_mode vap_state_syn; do
+        printf '%s=' $p; cat /sys/module/hi5622_wifi/parameters/$p; done
+        # R1: 1 0 2 0 1 1 1 1 1 1 ; R2: 1 0 2 1 1 1 1 1 1 1 ; R0: 0 0 0 0 1 1 1 1 1 1
+
+Then the **inherited boot ladder on endpoint 0000 ONLY**
+(prepare/upload/verify/seed/hcc_arm/hcc_loop/release, release **0x5A5A
+only**), then the interface add **before** the C2 pair, then the C2 pair with
+**TYPE 1**:
+
+    for i in $(seq 1 30); do [ -e /sys/class/ieee80211/phy0 ] && break; sleep 1; done
+    ls /sys/class/ieee80211/                   # exactly phy0
+    iw reg set US
+    iw phy phy0 interface add wlan0 type __ap
+        # dmesg: frame post 'user_add': REFUSED (core phase is not ACTIVE ...) - expected
+    D=/sys/bus/pci/devices/0000:00:00.0
+    echo 1 > $D/h2d_ctx_create                 # TYPE 1 (not 3!)
+    echo 1 > $D/h2d_txq_sync72
+    cat $D/h2d_status          # phase=ACTIVE ok=2 timeout=0 refused=0
+    cat $D/boot $D/status      # handshake page 0x86807FEF / state 1 / mask 0 (golden)
+
+STOP if `ok != 2`, any gate refuses, or page/state/mask is not golden.
+
+## H2 - the W-PD12C slot zero (the F1-closed line's own step; RAM only)
+
+After the golden boot gate above and **before** the AP plan (before
+`ip link set wlan0 up` / hostapd) - the slot must be disarmed or the first
+channel-expiry ISR takes the firmware BUG() path:
+
+    bar0write4 0x407D0AEC 0x00000000    # CA 0x118AEC = [0x117C00+0xEEC]; the F1 fire used bar0write3 0x407D0AEC 0
+    bar0read4  0x407D0AEC               # verify 0x00000000 before proceeding
+
+Why it is safe: 0 is the ISR's own `cbz r3` no-service path, taken **after**
+the IRQ source bit is acked; the image's only writer of the slot is the boot
+prelude (CA 0x47D02), which has already run; the write is RAM and reversible
+by a power cycle. **Do not write the other two one-shot slots** (`0x408388DC`,
+`0x4083542C`). If the box already carries the durable `FIRMWARE.PD12C_PD4`
+(sha256 `50fb7ab7...2db46`), the read verifies 0 without a write - record
+which form was used.
+
+## H3 - the 2.4 GHz AP start (the rung; hostapd OPEN fixture, ch6)
+
+    ip link set wlan0 up
+    sed -i 's/^interface=.*/interface=wlan0/; s/^ssid=.*/ssid=cudy-ap-test-he/; s/^hw_mode=.*/hw_mode=g/; s/^channel=.*/channel=6/' /etc/hi5622/hostapd-open-ax.conf
+    grep -E '^(interface|ssid|hw_mode|channel|beacon_int|dtim_period)=' /etc/hi5622/hostapd-open-ax.conf
+        # wlan0 / cudy-ap-test-he / g / 6 / 100 / 2
+    /usr/sbin/hostapd -dd -t /etc/hi5622/hostapd-open-ax.conf 2>&1 | tee /tmp/hostapd-mgmt.log
+
+Expected, in this order (the F1-closed contract + the two mgmt knobs visible):
+
+    cfg80211: start_ap beacon_static=1 plan (14 steps): ...
+    cfg80211: vap_add post: ... count=1 ...
+    frame post 'vap_set_mac': g0 id1 total 36 B ... posted N/32
+    frame post 'vap_set_mode' / 'vap_state_syn' / 'ap_chan' / 'ap_cfg' ...
+    cfg80211: vap_start_g0 pre: ... count=1 entry0=0 ...
+    frame post 'band_start': ...
+    wlan0: AP-ENABLED
+    cfg80211: mgmt_stypes advertised (AP rx=0x... tx=0x...)   # at probe, before this
+
+The plan must **not** contain a `mgmt_tx` frame (no hostapd response has been
+generated yet). Then the **host observer scan** (the F1-closed emission datum):
+
+    iw dev <OBS> scan freq 2437 2>/dev/null | grep -A2 cudy-ap-test-he    # expect 1 BSS
+        # the BSSID must be the posted AP MAC 02:00:68:69:35:01 (the VAP identity
+        # post landed; P3b 0x68693501 is its proof).  A different BSSID (e.g. the
+        # firmware test pattern 06:05:04:03:02:01) means the client will address
+        # its auth to a BSSID hostapd does not own -> stop, that is the VAP-MAC
+        # lane's datum, not this carrier's.
+
+Run the read-only pre-check:
+
+    sh /root/mgmtfire-check.sh pre
+
+PASS (pre) = page `0x86807FEF` / state 1 / mask 0 / slot 0; the knobs read
+the rung's values; `count=1 entry0=0`; AP-ENABLED; the observer sees the SSID.
+
+**R0 note:** on the control rung, run `pre` and then the same client stimulus;
+the PASS is the absence of mgmt lines (`cfg80211_status` mgmt counters all 0,
+no `frame post 'mgmt_tx'`, no `rx_parse` line) - that is the "inert at the
+default" proof.
+
+## H4 - the client stimulus + the PASS readout
+
+One dedicated test station (phone or laptop), MAC recorded, on the test SSID
+only. The AP is **open** (no WPA2 in this fire), so the client authenticates
+and (R2) associates without keys. Preferred host-side stimulus:
+
+    # host wlan adapter, open network
+    nmcli device wifi connect cudy-ap-test-he                     # NetworkManager
+    # or: iw dev <CLIENT> connect cudy-ap-test-he 2437            # iw (open)
+    # or: wpa_supplicant -i <CLIENT> -c <open.conf>               # ap_scan=1
+
+A phone/laptop scan alone (no connect) is enough to feed one probe request and
+prove the RX delivery; the AUTH needs the connect attempt.
+
+Then read:
+
+    sh /root/mgmtfire-check.sh post          # dmesg markers + counters + verdict
+    cat /sys/bus/pci/devices/0000:00:00.0/cfg80211_status | grep '^mgmt:'
+    dmesg | grep -E "rx_parse|frame post 'mgmt_tx'|mgmt TX posted|sta_ops"
+    grep -E "IEEE 802.11: authenticated|IEEE 802.11: associated|AP-STA-CONNECTED|Could not add STA|association failed" /tmp/hostapd-mgmt.log
+
+### PASS - R1 (the corrected carrier is bidirectional)
+
+1. **RX (the sibling `rx_parse` path - `mgmt_rx=0` is intentional):**
+   `hi5622: rx_parse g1 id13 frame total=... frame_len=... ch=6 ... addr1=...
+   addr2=...` (the decoded client frame) **and**
+   `hi5622: rx_parse mgmt delivered (cfg80211_rx_mgmt) subtype 0x0b ...`
+   (or `subtype 0x00` assoc request). The cfg80211 `mgmt:` counters may show
+   `delivered=0` - that is this lane's path, OFF at `mgmt_rx=0` - the RX datum
+   is the `rx_parse` line. If `rx_parse mgmt not consumed (cfg80211_rx_mgmt
+   returned false)` appears instead, hostapd was not yet subscribed (it
+   subscribes at AP start; re-check the timing) and no exception is involved.
+2. **TX**: `frame post 'mgmt_tx': g0 id6 total ...` **and**
+   `cfg80211: mgmt TX posted (subtype 0x0b len ... cookie ... user 0x0fff,
+   corrected g0 id6 carrier)`; `cfg80211_status` `mgmt:` `posts >= 1`.
+3. **Hostapd**: `wlan0: STA <mac> IEEE 802.11: authenticated`; the client
+   reports authenticated (and then fails association at the **failure**
+   response, which is expected with `sta_ops=0`: the .add_station op is
+   fail-closed - hostapd logs `Could not add STA to kernel driver`).
+4. **Safety**: page `0x86807FEF` / state 1 / mask 0 / staging 0; no
+   `vector_capture`, no exception; the H2D lane still open.
+
+### PASS - R2 (the association completes)
+
+R1's PASS 1-4 **plus**:
+
+5. `cfg80211_status`: `T1` `posts` advanced for **two** more frames
+   (`sta_user_add` g0 id7 180 B + `sta_asoc_syn` g0 id1 cmd 0x7d2) - dmesg
+   `sta_ops: STA <mac> added (AID <n> ...)`;
+6. `cfg80211: mgmt TX posted (subtype 0x01 ...)` - the assoc response through
+   the corrected carrier;
+7. hostapd: `wlan0: STA <mac> IEEE 802.11: associated (aid <n>)` /
+   `AP-STA-CONNECTED`; client shows connected (e.g. `nmcli device status` ->
+   connected, `iw dev <CLIENT> link`).
+8. Safety as R1.
+
+The `tx_status_0x1f3` counter may stay 0: the device completion is **not
+decoded** (its body layout is `[U]`); the cfg80211 status is the post
+consumption by design. If it is > 0, **record the logged raw prefix** - that
+is the next lane's decode input.
+
+## H5 - the decision table (one boot per row; never relax a gate in a boot)
+
+| observation | meaning | next |
+| --- | --- | --- |
+| R0: `rx_parse`/mgmt lines absent, beacon + AP-ENABLED, page golden | the combined artifact is inert at the default (the F1-closed behavior) | run R1 |
+| R1: `rx_parse mgmt delivered` >= 1 and `mgmt TX posted` >= 1 and hostapd authenticated | **the corrected carrier works; AUTH PASS** | run R2 |
+| R1: `rx_parse g1 id13 frame` present, `mgmt delivered` == 0, `not consumed` > 0 | cfg80211 got the frame but hostapd had no registration yet (timing) - or the frame was addressed elsewhere | record; check the hostapd log and the observer BSSID; do not re-fire blindly |
+| R1: `rx_parse g1 id13 refused reason=...` | the parse gate closed on the real bytes; the reason + the raw hex are in the line | record verbatim - that is the next decode input, not a reason to relax a gate |
+| R1: no `rx_parse` line at all | no id-13 frame reached the receive hook on this boot | re-roll the boot once (beacon/plan variance), capture `dmesg | grep 'D2H DIRECT'`; if still 0, the next step is the hcc.c/d2h.c call-site on the box |
+| R1: `rx_parse mgmt delivered` >= 1, `mgmt TX posted` == 0, hostapd authenticated but no response attempt logged | hostapd received the frame but did not reply (check its log: SA/BSSID/element checks) | record the hostapd log; do not re-fire the same rung |
+| R1: `frame post 'mgmt_tx'` present but `mgmt TX posted` missing | the post gate refused the wire (validator/budget/lane) - read the REFUSED reason in dmesg | if budget -> re-roll with `allow_frames=64`; any other refusal = a clean negative, record |
+| R1: everything PASS, client cannot associate | expected without `sta_ops` (the .add_station op is fail-closed) | run R2 |
+| R2: `sta_ops: ... NOT posted` | the per-STA firmware context was refused (budget/HCC gate) | record; the association cannot complete this boot; do not retry in the boot |
+| R2: `sta_ops: STA ... added` + `mgmt TX posted (subtype 0x01)` but no `associated` in hostapd | the assoc response was posted but not accepted on air | capture the hostapd log + the client state; the next print is the on-air/frame-content question |
+| the observer scan's **BSSID** is not `02:00:68:69:35:01` | the VAP identity post did not land this boot; the client addresses a BSSID hostapd does not own (auth/assoc cannot complete) | record; not a carrier datum - hand it to the VAP-MAC/`vap_set_mac` line and re-roll |
+| any `mask != 0` / exception / H2D timeout / page anomaly | not a rung datum | power-cycle immediately; record; no retry in the boot |
+
+The three clean-negative shapes are **refused** (post gate), **malformed**
+(both decoders), and **no mgmt frame at all**: each is a datum, not a reason
+to relax a gate in the same boot.
+
+## H6 - abort rules
+
+1. One rung per fresh boot; never re-post a consumed frame; never `rmmod`.
+2. The slot zero must read 0 **before** the AP plan; a non-zero slot -> abort
+   the rung (power-cycle) and record it.
+3. Never write the other two one-shot slots; never write CA `0x400392F0`;
+   never read the RC misc window; never touch endpoint `0001:00:00.0`.
+4. `mgmt_tx=1` without `mgmt_rx=1` is allowed (TX-only control) but is **not**
+   a rung in this fire; `mgmt_rx=1` without `mgmt_tx=1` is the M1 shape.
+5. A client that produced an exception stays disconnected; do not re-attach it
+   in the same boot.
+6. No flash write in this fire. If a durable slot zero is wanted, use the
+   PD12C-PD4 firmware route from `../wifi-rx-fault/FIRE-RECIPE.md` sec 5 - that
+   is a flash and needs its own preflight.
+
+## H7 - what the Lead captures
+
+* the full insmod line, the knob readback, `h2d_status`, page/state/mask
+  before and after, and the slot-0 verify line;
+* the complete hostapd log (`/tmp/hostapd-mgmt.log`) - the AUTH/ASSOC lines
+  are the PASS datum;
+* dmesg: the plan lines, `count=1 entry0=0`, `vap_set_mac`, `G15c/G16/G17`,
+  `AP-ENABLED`, then the mgmt lines (`rx_parse g1 id13 frame`, `rx_parse mgmt
+  delivered` / `not consumed` / `refused reason=`, `frame post 'mgmt_tx'`,
+  `mgmt TX posted`, `sta_ops`);
+* `cat $D/cfg80211_status | grep '^mgmt:'` (the counter line, verbatim);
+* the observer scan (`cudy-ap-test-he`), the client state (`nmcli`/`iw link`),
+  the client MAC;
+* the UART capture (read-only, absolute path).
+
+Evidence goes under `build/evidence-bench-gates/<date>-mgmtcarrier/`
+(gitignored); the lane's `evidence/` gets the analysis copy. `/tmp` is not
+evidence.
+
+## H8 - rollback
+
+* **Params only:** power-cycle, reload the combined module with
+  `mgmt_tx=0 mgmt_rx=0 rx_parse=0` (the F1-closed behavior). The slot-zero
+  write is RAM and is gone after the power cycle; no firmware/module revert
+  is needed.
+* **Single-lane module fallback:** push
+  `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.ko` (sha256
+  `4bbe0adb...cfb5d`, 409,708 B, 75 params, no `rx_parse`) and load the
+  single-lane line (`mgmt_tx=1 mgmt_rx=1`).
+* **Exact F1-closed artifact:** push
+  `/home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko` (sha256
+  `e63ebb62...444124`, 407,112 B) and load the F1-closed line.
+* **If the box carries the durable PD12C-PD4 firmware:** reload
+  `FIRMWARE.PD4.bin` (sha256 `cfe24bfb...037b1`) only via the sanctioned flash
+  procedure - not part of this fire.
+* The box never needs a recovery cycle for this fire: the only writes are the
+  module load and the RAM slot zero.

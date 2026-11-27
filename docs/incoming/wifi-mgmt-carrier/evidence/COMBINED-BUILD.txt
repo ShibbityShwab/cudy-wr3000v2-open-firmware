@@ -1,0 +1,69 @@
+== WIFI-MGMT-CARRIER: THE COMBINED BUILD (host-only; lane date 2026-11-29 per the repo ledger clock) ==
+
+THE COMBINED MODULE = the F1-closed source + this lane's mgmt-TX/RX delta + the sibling
+wifi-rx-payload2 lane's g1 id13 delivered-frame parse (rx_parse).  The two lane deltas
+are FILE-DISJOINT: they apply in sequence with ZERO conflicts.
+
+1. COMPOSITION (apply order; every delta sha-pinned by tools/build-combined.sh)
+   base       firepack beaconfix3-build
+   delta 0/1  ../wifi-vapmac-fire/patches/0000-beaconvar-series-snapshot.patch  f1fbf86f1afa1bc5a25830cdf9aac6d585edd7d3ee2f95b74259f9b85d3ba613
+              ../wifi-vapmac-fire/patches/0001-vapmacfire.patch                983434ede550ba937b5b2821128920a016489b2bd0a1450d1248ef06504e6f57
+              (base + 0/1 = the F1-closed source: rebuilds e63ebb62...444124, 407112 B, 75 params)
+   delta 2    patches/0001-mgmt-carrier-association.patch                     d68756e530ab9c39beb7366015367a0cf413cddd27425562875b2454e888c9cd  (8 files)
+   delta 3    ../wifi-rx-payload2/patches/0002-rx-parse.patch                84d0b48bf82fd7e13f924adcb022e3bb464bd014c315d8fcc03d98e50b0a887d  (6 files)
+   conflict result: NONE - the lane deltas touch disjoint files (this lane:
+   h2d_frames.h hi5622_cfg80211.c hi5622_frames_api.h hi5622_mgmt.c/.h
+   hi5622_mgmt_logic.c/.h hi5622_vapscan_provider.c; sibling: hcc.c Kbuild
+   hi5622_rx_parse.c/.h hi5622_rx_parse_logic.c/.h).  Both applied cleanly.
+
+2. THE COMBINED ARTIFACT (the fire artifact)
+   path:     /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko
+   size:     414136
+   sha256:   bbe3e0914112f1d63c94af3da0d4281083535e1337a4c52e28837d3d74ebb1c0
+   params:   76  (75 F1-closed + rx_parse; no base parameter changed)
+   vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+   unstripped: 1594904 B sha256 fbdddd053e9e55dbc79e1a515fd906593668fa01736f15523885c1a0d1882d90
+   build:    0 warnings, 0 errors (clean-tree rerun reproduces the pins; see rebuild-combined.log)
+
+3. COMBINED-TREE SOURCE PINS (14 files; asserted by the build script and the KAT)
+   h2d_frames.h 643a556a1a9afeea00607f28f870663479925d08afaf62bf2d6ff801a12b63fa
+   hi5622_cfg80211.c 65a87ead0befabccc144fe8cd3a398e8f5692446612fe281d34bb9d5871bdbc7
+   hi5622_frames_api.h 41ae9e9fe81e4e11eea75cdaec77eff974b255a9c28f8e45f26293d170e4626f
+   hi5622_mgmt.c 54ef8c94c3fa45614c703210c01676d25cb26c5bc8d254dd61adfa51afb0f2fa
+   hi5622_mgmt.h 4d512ad047b98691ac7ab0b229d4b8377d2875b4001c0bf99869059a9e6da75e
+   hi5622_mgmt_logic.c e997434e9de8b984749e95597af84581372d8a5b3a73bb173fc64bb7be4e2fa5
+   hi5622_mgmt_logic.h 636e49c12bbbfa93c49187cc0f719277ad1c320f990549e7eeb3d6426ed3847d
+   hi5622_vapscan_provider.c 9a207e76fb2dc523ceccb0b15206b255b9a75a38d502433a1f2b92811f45367e
+   hcc.c 3df68b47d557ea6d6cfe9a4dc5ae805c3ce8e50be71a5f1cb2c1ac3965c92089
+   Kbuild 6f3c36b4952941ed69c363a2959c41f42d8c486f47275bde66362588e1a8f1e6
+   hi5622_rx_parse.c 7a8aa9b6489c9a076c4f09c77e42aa489030b338de34acef61bab3a48c294df4
+   hi5622_rx_parse.h 3ae1b235a5350419d0265ae9947c18ee1dd87a31615b4068cd61637622fa2aa9
+   hi5622_rx_parse_logic.c a1030d61bf072f8c50a3df0df247400416f527e6c83e3b4bd807648156312f41
+   hi5622_rx_parse_logic.h 940d6c79135d253e36d6a93a830693d41887cf186174bbdf94ecf66ab5ae1988
+   (the 4 hi5622_rx_parse* files are byte-identical to ../wifi-rx-payload2/src/)
+
+4. THIS LANE'S SINGLE-LANE ARTIFACT (kept pinned; the fallback rung)
+   409708 B sha256 4bbe0adb531492fa083abd3416263bc9b6f1be131b2b0a5bf4636d2cc17cfb5d  (75 params)
+
+5. GATES (device-free)
+   this lane (real hi5622_mgmt_logic.c + h2d_frames.c of the combined tree): mgmtcarrier gates: 147 checks, 0 failure(s)
+   sibling (hi5622_rx_parse_logic.c, its own host tool):                      68 checks, 0 failures
+   integration sanity (tree hi5622_rx_parse_logic.c compiled -Werror -pedantic): PASS (no diagnostics)
+
+6. COMBINED KAT (tools/kat-combined.sh): == COMBINED KAT: 33 pass, 0 fail ==
+
+7. THE KNOB RULE (no double delivery)
+   mgmt_rx (this lane) and rx_parse (sibling) gate two independent frame->cfg80211_rx_mgmt
+   paths; both default 0.  THE FIRE USES mgmt_tx=1 mgmt_rx=0 rx_parse=2 - the sibling parse
+   is the only RX delivery path and this lane's carrier is the only TX path.  Never
+   enable mgmt_rx=1 together with rx_parse=2.
+
+8. RECORD OF THE FULL DELTA
+   patches/0002-combined-vs-f1-closed.patch sha256 3b1076423c5e969bacaec599b18cf118930f87e1145b66f1d8bf8d31b5f93716
+   14 files, 1203 lines; applies 'patch -p1' to the F1-closed tree (dry-run checked).
+   patches/COMBINED.md holds the composition record.
+
+9. REPRODUCE
+   cd opensource/docs/incoming
+   sh wifi-mgmt-carrier/tools/build-combined.sh   # -> artifacts/hi5622_wifi.combined.ko
+   sh wifi-mgmt-carrier/tools/kat-combined.sh     # 33/33 + 147/147 + 68/68

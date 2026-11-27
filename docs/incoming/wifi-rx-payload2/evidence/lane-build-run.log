@@ -1,0 +1,42 @@
+== 1. base reproduction: vapmacfire (firepack beaconfix3 + 0000 + 0001) ==
+PASS base artifact 407112 B sha e63ebb62...
+PASS base params 75
+== 2. the lane delta: patches/0002-rx-parse.patch ==
+PASS patched hcc.c
+PASS patched Kbuild
+PASS new hi5622_rx_parse.c
+PASS new hi5622_rx_parse.h
+PASS new hi5622_rx_parse_logic.c
+PASS new hi5622_rx_parse_logic.h
+== 3. build ==
+PASS build 0 warnings 0 errors
+== 4. artifact pins ==
+PASS artifact size 411536
+PASS artifact sha256 6ad59118...b7ead
+PASS params 76 (= 75 base + rx_parse)
+PASS vermagic 6.18.60
+PASS unstripped 1587468 B sha c19f2429...
+PASS no base parameter changed/removed
+PASS exactly rx_parse added
+PASS the only changed pre-existing global symbol is hi5622_hcc_deliver
+PASS no global symbol removed
+PASS the four new globals are exactly this lane's parse unit
+PASS witness: the dmesg evidence line
+PASS witness: the refusal line
+PASS witness: the cfg80211 delivery line
+PASS witness: the data netif_rx hand-off line
+PASS witness: rx_parse is a module parameter
+PASS witness: the .modinfo parmtype
+== 5. device-free gates ==
+PASS RxParse selftest 68 checks 0 failures
+PASS vapmacfire gates 177 checks 0 failures on the patched tree
+PASS beaconvar2g gates 76 checks 0 failures on the patched tree
+== gates: 28 PASS, 0 FAIL ==
+artifact   /home/shibbityshwab/rxpayload2/artifacts/hi5622_wifi.ko
+size       411536
+sha256     6ad591187fe53c3796352829635e1ebfd13abe6195a24f23f991fdbfb72b7ead
+unstripped 1587468 B sha256 c19f2429d6bd36e9a15957d171148896df8fc2655e0c3334364c6c037dd8c6a7
+params     76
+vermagic   6.18.60 SMP mod_unload ARMv7 p2v8 
+base       407112 B sha256 e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124 (vapmacfire e63ebb62...)
+patch      sha256 84d0b48bf82fd7e13f924adcb022e3bb464bd014c315d8fcc03d98e50b0a887d

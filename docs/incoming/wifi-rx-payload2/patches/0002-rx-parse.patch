@@ -1,0 +1,549 @@
+diff -ruN -x '*.o' -x '*.ko' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x modules.order -x Module.symvers -x '*.symvers' -x '*.o.d' -x '.*.d' -x .tmp_versions -x '*.cmd' -x build.log tree-base/hcc.c tree/hcc.c
+--- tree-base/hcc.c	2026-11-27 13:36:04.375332788 +0700
++++ tree/hcc.c	2026-11-27 18:37:39.083956315 +0700
+@@ -36,6 +36,7 @@
+ #include "hi5622_hcc.h"
+ #include "hi5622_scan.h"
+ #include "hi5622_mgmt.h"
++#include "hi5622_rx_parse.h"
+ 
+ /* Stability/perf hardening (wifi-stability lane): gate the hot-path hcc-core
+  * event traces.  Default 0 = quiet steady state (the bench console census
+@@ -106,6 +107,10 @@
+ 	/* wifi-ap-mgmt lane: D2H management-frame events (group1 id13) decode
+ 	 * to cfg80211_rx_mgmt behind mgmt_rx=1; default counts only. */
+ 	hi5622_mgmt_deliver(ctx, hdr, payload, payload_avail, wire_len);
++	/* wifi-rx-payload2 lane: decode the delivered g1 id13 frame payload
++	 * (48-byte RX info + 802.11 MPDU) and deliver it behind rx_parse;
++	 * at the compiled default rx_parse=0 the hook returns immediately. */
++	hi5622_rx_parse_deliver(ctx, hdr, payload, payload_avail, wire_len);
+ 	return hcc_core_deliver_hdr(&ctx->hcc->hcc.core, src, hdr, payload,
+ 				    payload_avail, wire_len,
+ 				    hcc_kernel_now_ms());
+diff -ruN -x '*.o' -x '*.ko' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x modules.order -x Module.symvers -x '*.symvers' -x '*.o.d' -x '.*.d' -x .tmp_versions -x '*.cmd' -x build.log tree-base/hi5622_rx_parse.c tree/hi5622_rx_parse.c
+--- tree-base/hi5622_rx_parse.c	1970-01-01 07:00:00.000000000 +0700
++++ tree/hi5622_rx_parse.c	2026-11-27 18:37:36.508544145 +0700
+@@ -0,0 +1,183 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * hi5622_rx_parse.c - kernel glue for the D2H HCC group-1 id-13 delivered
++ * received-frame decode (Hi5622V100 clean-room driver, Cudy WR3000 v2.0).
++ *
++ * ORIGINAL clean-room code (lane wifi-rx-payload2).  The wire layout and every
++ * derived offset live in hi5622_rx_parse_logic.c / ../PAYLOAD-MAP.md.
++ *
++ * WHY THIS FILE EXISTS: the F1-closed fire (2026-11-29) delivered four
++ * 375-byte group-1 id-13 messages ("total=0x177 tag=0x5a5a tag=OK len=OK
++ * payload[363]") but the driver only logged the HCC envelope - the 48-byte RX
++ * info and the 802.11 MPDU inside were never decoded, so the frame could not
++ * reach cfg80211.  This file decodes exactly that payload, emits a one-line
++ * dmesg evidence record (frame control / length / channel / RSSI / addr1-3)
++ * and - behind rx_parse=2 - delivers the frame to cfg80211 or to the existing
++ * sta-ops netif_rx path.
++ *
++ * SAFETY / FAIL-CLOSED: the hook is read-only with respect to the device (the
++ * payload is a host buffer already staged by the D2H reader), it never writes
++ * a register, never retries, and its trylock never blocks the HCC service
++ * thread.  At the compiled default rx_parse=0 the first statement returns, so
++ * the module's observable behaviour is exactly the F1-closed artifact's.
++ */
++#include <linux/etherdevice.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/netdevice.h>
++#include <linux/ratelimit.h>
++#include <linux/slab.h>
++#include <linux/string.h>
++#include <linux/types.h>
++#include <net/cfg80211.h>
++
++#include "hi5622_driver.h"
++#include "hi5622_cfg80211.h"
++#include "hi5622_rx_parse.h"
++#include "hi5622_rx_parse_logic.h"
++#include "hi5622_sta_ops.h"
++
++/* 0 = off (compiled default; the F1-closed behaviour), 1 = decode + dmesg
++ * evidence line only, 2 = decode + line + delivery. */
++static unsigned int hi5622_rx_parse;
++module_param_named(rx_parse, hi5622_rx_parse, uint, 0644);
++MODULE_PARM_DESC(rx_parse,
++		 "D2H g1 id13 delivered-frame parse: 0=off (default, F1-closed behaviour), 1=decode+log only, 2=decode+log+deliver (mgmt->cfg80211_rx_mgmt, data->sta-ops netif_rx)");
++
++struct hi5622_rx_parse_stats {
++	u32 frames;		/* g1 id13 messages seen */
++	u32 parsed;		/* decoded cleanly */
++	u32 refused;		/* envelope/RX-info gate failed (reason logged) */
++	u32 delivered_mgmt;	/* cfg80211_rx_mgmt() calls returned true */
++	u32 delivered_mgmt_false;/* cfg80211_rx_mgmt() returned false (no listener) */
++	u32 delivered_data;	/* handed to the sta-ops netif_rx path */
++	u32 other_type;		/* neither mgmt nor data (protocol surprise) */
++	u32 rx_busy;		/* cfg80211 lock contention (dropped, no retry) */
++	u32 rx_no_wdev;		/* wiphy/AP wdev not up yet */
++};
++
++static struct hi5622_rx_parse_stats rx_parse_stats;
++
++static void rx_parse_line(struct device *dev, const struct himg2_rx_frame *f)
++{
++	/* THE dmesg evidence line the fire recipe greps for. */
++	dev_info_ratelimited(dev,
++			     "hi5622: rx_parse g1 id13 frame total=%u frame_len=%u hdr_len=%u payload_len=%u ch=%u freq=%u rssi=%d route=0x%04x class=%u fc=0x%04x type=%u subtype=0x%02x seq=0x%04x addr1=%pM addr2=%pM addr3=%pM\n",
++			     f->total, f->frame_len, f->header_len,
++			     f->payload_len, f->channel, f->freq, (int)f->rssi,
++			     f->route, f->class_nibble, f->fc, f->type,
++			     f->subtype, f->seq, f->addr1, f->addr2, f->addr3);
++}
++
++static void rx_parse_refused(struct device *dev, int verdict,
++			     const u8 *hdr, const u8 *payload, u32 avail,
++			     u32 wire_len)
++{
++	rx_parse_stats.refused++;
++	/* One line per refusal names the gate AND the raw bytes it saw, so the
++	 * next fire's log is decisive without a new instrument. */
++	dev_info_ratelimited(dev,
++			     "hi5622: rx_parse g1 id13 refused reason=%s hdr=%*ph info=%*ph avail=%u wire_len=%u\n",
++			     himg2_rx_reason(verdict), (int)HI5622_HCC_HDR_LEN,
++			     hdr, (int)HIMG2_RX_INFO_LEN, payload, avail,
++			     wire_len);
++}
++
++static void rx_parse_deliver_mgmt(struct hi5622_pci *ctx,
++				  const struct himg2_rx_frame *f)
++{
++	struct hi5622_cfg80211 *c = ctx->cfg;
++	struct wireless_dev *wdev = NULL;
++	int sig = (f->rssi <= 0 && f->rssi >= -120) ? (int)f->rssi : 0;
++	bool ret;
++	unsigned int i;
++
++	if (!c || !c->wiphy_registered) {
++		rx_parse_stats.rx_no_wdev++;
++		return;
++	}
++	/* trylock only: the HCC service thread must never wait on the cfg80211
++	 * lock (teardown/registration hold it for work).  On contention the
++	 * frame is dropped and counted - never retried. */
++	if (!mutex_trylock(&c->lock)) {
++		rx_parse_stats.rx_busy++;
++		return;
++	}
++	for (i = 0; i < HI5622_CFG_MAX_VAPS; i++) {
++		if (c->vap_wdev[i] &&
++		    c->vap_wdev[i]->iftype == NL80211_IFTYPE_AP) {
++			wdev = c->vap_wdev[i];
++			break;
++		}
++	}
++	if (!wdev) {
++		rx_parse_stats.rx_no_wdev++;
++		mutex_unlock(&c->lock);
++		return;
++	}
++	/* The AP wdev is alive while c->lock is held (teardown unregisters the
++	 * VAP netdevs under the same lock), so the notification is safe here. */
++	ret = cfg80211_rx_mgmt(wdev, (int)f->freq, sig,
++			       f->mpdu, (size_t)f->mpdu_len, 0);
++	mutex_unlock(&c->lock);
++	if (ret) {
++		rx_parse_stats.delivered_mgmt++;
++		dev_info_ratelimited(&ctx->pdev->dev,
++				     "hi5622: rx_parse mgmt delivered (cfg80211_rx_mgmt) subtype 0x%02x ch %u %u MHz rssi %d len %u\n",
++				     f->subtype, f->channel, f->freq, sig,
++				     f->mpdu_len);
++	} else {
++		/* cfg80211 returns false when no nl80211 listener wants the
++		 * frame (hostapd not subscribed yet) - a fact, not an error. */
++		rx_parse_stats.delivered_mgmt_false++;
++		dev_info_ratelimited(&ctx->pdev->dev,
++				     "hi5622: rx_parse mgmt not consumed (cfg80211_rx_mgmt returned false; no nl80211 frame registration yet) subtype 0x%02x len %u\n",
++				     f->subtype, f->mpdu_len);
++	}
++}
++
++void hi5622_rx_parse_deliver(struct hi5622_pci *ctx, const u8 *hdr,
++			     const u8 *payload, u32 avail, u32 wire_len)
++{
++	struct himg2_rx_frame f;
++	int rc;
++
++	/* Compiled default: the F1-closed module's behaviour, byte for byte.
++	 * Nothing below this line runs unless the bench passes rx_parse=1/2. */
++	if (!hi5622_rx_parse)
++		return;
++	if (!ctx || !ctx->pdev || !hdr || !payload)
++		return;
++	rc = himg2_rx_parse(hdr, HI5622_HCC_HDR_LEN, payload, avail, wire_len,
++			    &f);
++	if (rc == HIMG2_RX_SKIP)
++		return;				/* not the g1 id13 family */
++	if (rc != HIMG2_RX_OK) {
++		rx_parse_refused(&ctx->pdev->dev, rc, hdr, payload, avail,
++				 wire_len);
++		return;			/* fail closed: no partial delivery */
++	}
++	rx_parse_stats.frames++;
++	rx_parse_stats.parsed++;
++	rx_parse_line(&ctx->pdev->dev, &f);
++	if (hi5622_rx_parse < 2u)
++		return;				/* decode-only rung */
++	if (f.type == 0u) {			/* 802.11 management */
++		rx_parse_deliver_mgmt(ctx, &f);
++	} else if (f.type == 2u) {		/* 802.11 data */
++		/* Reuse the wifi-sta-ops RX lane: it owns the 802.11->Ethernet
++		 * conversion, the station-table authorization and the eapol_rx
++		 * fail-closed gate, then netif_rx() to the AP VAP netdev. */
++		hi5622_sta_ops_rx_deliver(ctx, f.mpdu, f.mpdu_len);
++		rx_parse_stats.delivered_data++;
++		dev_info_ratelimited(&ctx->pdev->dev,
++				     "hi5622: rx_parse data frame handed to the sta-ops netif_rx path (eapol_rx gate inside) len=%u addr1=%pM addr2=%pM addr3=%pM\n",
++				     f.mpdu_len, f.addr1, f.addr2, f.addr3);
++	} else {
++		rx_parse_stats.other_type++;
++		dev_info_ratelimited(&ctx->pdev->dev,
++				     "hi5622: rx_parse frame type %u is neither mgmt nor data - not delivered (fc=0x%04x len=%u)\n",
++				     f.type, f.fc, f.mpdu_len);
++	}
++}
+diff -ruN -x '*.o' -x '*.ko' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x modules.order -x Module.symvers -x '*.symvers' -x '*.o.d' -x '.*.d' -x .tmp_versions -x '*.cmd' -x build.log tree-base/hi5622_rx_parse.h tree/hi5622_rx_parse.h
+--- tree-base/hi5622_rx_parse.h	1970-01-01 07:00:00.000000000 +0700
++++ tree/hi5622_rx_parse.h	2026-11-27 18:37:36.508544145 +0700
+@@ -0,0 +1,37 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * hi5622_rx_parse.h - kernel glue for the D2H HCC group-1 id-13 delivered
++ * received-frame decoder (lane wifi-rx-payload2).
++ *
++ * The portable decode lives in hi5622_rx_parse_logic.c (host-tested); this
++ * header only declares the delivery hook that hi5622_hcc_deliver() calls for
++ * every frame on both receive paths.
++ *
++ * Fail-closed contract:
++ *   rx_parse=0 (compiled default)  the hook returns before it reads a byte:
++ *                                  no log, no counter, no cfg80211 call, no
++ *                                  skb - the module behaves exactly like the
++ *                                  F1-closed artifact;
++ *   rx_parse=1                     decode the message and emit ONE dmesg
++ *                                  evidence line per delivered frame
++ *                                  (FC/len/channel/RSSI/addr1-3), never
++ *                                  deliver;
++ *   rx_parse=2                     as 1, plus delivery: management frames go
++ *                                  to cfg80211_rx_mgmt() for the AP wdev,
++ *                                  802.11 data frames go to the existing
++ *                                  sta-ops netif_rx path (eapol_rx gate).
++ */
++#ifndef _HI5622_RX_PARSE_H
++#define _HI5622_RX_PARSE_H
++
++#include <linux/types.h>
++
++struct hi5622_pci;
++
++/* Called by hi5622_hcc_deliver() after the scan and legacy-mgmt hooks.  Never
++ * blocks the service thread (trylock), never writes a device register and
++ * never retries. */
++void hi5622_rx_parse_deliver(struct hi5622_pci *ctx, const u8 *hdr,
++			     const u8 *payload, u32 avail, u32 wire_len);
++
++#endif /* _HI5622_RX_PARSE_H */
+diff -ruN -x '*.o' -x '*.ko' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x modules.order -x Module.symvers -x '*.symvers' -x '*.o.d' -x '.*.d' -x .tmp_versions -x '*.cmd' -x build.log tree-base/hi5622_rx_parse_logic.c tree/hi5622_rx_parse_logic.c
+--- tree-base/hi5622_rx_parse_logic.c	1970-01-01 07:00:00.000000000 +0700
++++ tree/hi5622_rx_parse_logic.c	2026-11-27 18:37:36.508544145 +0700
+@@ -0,0 +1,148 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * hi5622_rx_parse_logic.c - portable decoder for the D2H HCC group-1 id-13
++ * delivered-frame message (lane wifi-rx-payload2).
++ *
++ * ORIGINAL clean-room code.  Pure C99, no kernel headers: the host selftest
++ * (tools/rx_parse_selftest.c) executes THIS file.  Every offset is a derived
++ * constant with the evidence cited in ../PAYLOAD-MAP.md; the two decisive
++ * derivations are:
++ *   - the firmware builder at CA 0xBA0A0-0xBA17A (wifi-rx-crx-gating T1,
++ *     re-read in this lane): total = frame_len + 0x3C, hdr[0] group 1,
++ *     hdr[6] id 13, hdr[4:5] total, and the payload IS the node's in-place
++ *     48-byte RX info at node+0xC followed by the MPDU at node+0x3C;
++ *   - the vendor host decoder (wifi-ap-mgmt T5): strip 60 bytes, 48-byte RX
++ *     info from data+12, u16 frame_len at data+29 (= info+0x11), channel at
++ *     info+7, s8 RSSI at info+39, and the frame handed to cfg80211_rx_mgmt is
++ *     exactly frame_len = total - 60 bytes.
++ */
++#include "hi5622_rx_parse_logic.h"
++
++static himg2_u16 hg2_get16(const himg2_u8 *p)
++{
++	return (himg2_u16)((himg2_u16)p[0] | ((himg2_u16)p[1] << 8));
++}
++
++const char *himg2_rx_reason(int verdict)
++{
++	switch (verdict) {
++	case HIMG2_RX_OK:		return "ok";
++	case HIMG2_RX_SKIP:		return "skip";
++	case HIMG2_RX_E_ARG:		return "bad-arg";
++	case HIMG2_RX_E_TAG:		return "tag-mismatch";
++	case HIMG2_RX_E_TOTAL:		return "total!=wire-len";
++	case HIMG2_RX_E_SHORT:		return "total<84";
++	case HIMG2_RX_E_AVAIL:		return "payload-truncated";
++	case HIMG2_RX_E_INFO_LEN:	return "info-len!=total-60";
++	case HIMG2_RX_E_FRAME_LEN:	return "frame-len-out-of-window";
++	case HIMG2_RX_E_CHANNEL:	return "bad-channel";
++	default:			return "unknown";
++	}
++}
++
++int himg2_chan_to_freq(himg2_u8 channel, himg2_u16 *freq)
++{
++	himg2_u32 f;
++
++	if (!freq)
++		return HIMG2_RX_E_ARG;
++	if (channel >= 1u && channel <= 13u)
++		f = 2407u + 5u * (himg2_u32)channel;
++	else if (channel == 14u)
++		f = 2484u;
++	else if (channel >= 182u && channel <= 196u)
++		f = 4000u + 5u * (himg2_u32)channel;
++	else if (channel >= 32u && channel <= 177u)
++		f = 5000u + 5u * (himg2_u32)channel;
++	else
++		return HIMG2_RX_E_CHANNEL;	/* untrusted byte: refuse */
++	*freq = (himg2_u16)f;
++	return HIMG2_RX_OK;
++}
++
++int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
++		   const himg2_u8 *payload, himg2_u32 avail,
++		   himg2_u32 wire_len, struct himg2_rx_frame *out)
++{
++	const himg2_u8 *mpdu;
++	himg2_u32 frame_len;
++	himg2_u16 total, id, tag, info_len, freq;
++
++	if (!hdr || !payload || !out || hdr_len < HIMG2_HCC_HDR_LEN)
++		return HIMG2_RX_E_ARG;
++
++	/* Family filter first: every other D2H frame is not ours and must be
++	 * ignored without a log (hi5622_hcc_deliver sees every frame). */
++	if ((hdr[0] & 0x0Fu) != HIMG2_RX_GROUP)
++		return HIMG2_RX_SKIP;
++	id = hg2_get16(hdr + 6);
++	if (id != HIMG2_RX_ID)
++		return HIMG2_RX_SKIP;
++
++	/* ---- the envelope gates (every one closes hard) ---- */
++	tag = hg2_get16(hdr + 10);
++	if (tag != HIMG2_HCC_TAG)
++		return HIMG2_RX_E_TAG;
++	total = hg2_get16(hdr + 4);
++	if ((himg2_u32)total != wire_len)
++		return HIMG2_RX_E_TOTAL;
++	if ((himg2_u32)total < (himg2_u32)HIMG2_RX_FRAME_OFF +
++				 (himg2_u32)HIMG2_MIN_FRAME_LEN)
++		return HIMG2_RX_E_SHORT;
++	if (avail < (himg2_u32)total - HIMG2_HCC_HDR_LEN)
++		return HIMG2_RX_E_AVAIL;
++
++	/* ---- the RX-info cross-check (vendor hmac_rx_event_pre_process) --- */
++	frame_len = (himg2_u32)total - HIMG2_RX_FRAME_OFF;
++	info_len = hg2_get16(payload + HIMG2_RX_INFO_FRAME_LEN);
++	if ((himg2_u32)info_len != frame_len)
++		return HIMG2_RX_E_INFO_LEN;
++	if (frame_len < HIMG2_MIN_FRAME_LEN || frame_len > HIMG2_MAX_FRAME_LEN)
++		return HIMG2_RX_E_FRAME_LEN;
++	if (himg2_chan_to_freq(payload[HIMG2_RX_INFO_CHANNEL], &freq))
++		return HIMG2_RX_E_CHANNEL;
++
++	/* ---- decode (nothing is published before every gate passed) ------- */
++	out->group = (himg2_u8)(hdr[0] & 0x0Fu);
++	out->src_nibble = (himg2_u8)(hdr[0] >> 4);
++	out->dst_nibble = (himg2_u8)(hdr[1] >> 4);
++	out->alloc_nibble = (himg2_u8)(hdr[1] & 0x0Fu);
++	out->dst_unit = hdr[2];
++	out->dst_module = hdr[3];
++	out->total = total;
++	out->msg_id = id;
++	out->hdr8 = hdr[8];
++	out->dispatch_idx = hdr[9];
++	out->tag = tag;
++
++	out->payload_len = hg2_get16(payload + HIMG2_RX_INFO_PAYLOAD);
++	out->header_len = payload[HIMG2_RX_INFO_HDRLEN];
++	out->channel = payload[HIMG2_RX_INFO_CHANNEL];
++	out->class_nibble = (himg2_u8)(payload[HIMG2_RX_INFO_CLASS] >> 4);
++	out->frame_len = (himg2_u16)frame_len;
++	out->route = hg2_get16(payload + HIMG2_RX_INFO_ROUTE);
++	out->rssi = (himg2_s8)payload[HIMG2_RX_INFO_RSSI];
++	out->freq = freq;
++
++	mpdu = payload + HIMG2_RX_INFO_LEN;
++	out->mpdu = mpdu;
++	out->mpdu_len = frame_len;
++	out->fc = hg2_get16(mpdu);
++	out->proto = (himg2_u8)(out->fc & 3u);
++	out->type = (himg2_u8)((out->fc >> 2) & 3u);
++	out->subtype = (himg2_u8)((out->fc >> 4) & 0x0Fu);
++	out->tods = (himg2_u8)(mpdu[1] & 1u);
++	out->fromds = (himg2_u8)(mpdu[1] & 2u);
++	out->protected = (himg2_u8)(mpdu[1] & 0x40u);
++	out->seq = hg2_get16(mpdu + 22);
++	{
++		int i;
++
++		for (i = 0; i < 6; i++) {
++			out->addr1[i] = mpdu[4 + i];
++			out->addr2[i] = mpdu[10 + i];
++			out->addr3[i] = mpdu[16 + i];
++		}
++	}
++	return HIMG2_RX_OK;
++}
+diff -ruN -x '*.o' -x '*.ko' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x modules.order -x Module.symvers -x '*.symvers' -x '*.o.d' -x '.*.d' -x .tmp_versions -x '*.cmd' -x build.log tree-base/hi5622_rx_parse_logic.h tree/hi5622_rx_parse_logic.h
+--- tree-base/hi5622_rx_parse_logic.h	1970-01-01 07:00:00.000000000 +0700
++++ tree/hi5622_rx_parse_logic.h	2026-11-27 18:37:45.320610143 +0700
+@@ -0,0 +1,132 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * hi5622_rx_parse_logic.h - portable decode of the D2H HCC group-1 id-13
++ * "received management frame" message (Hi5622V100 clean-room driver,
++ * Cudy WR3000 v2.0; lane wifi-rx-payload2).
++ *
++ * ORIGINAL clean-room code.  No vendor byte is reproduced here: only the
++ * derived field offsets / masks that the firmware builder asserts, with the
++ * evidence cited per constant in ../PAYLOAD-MAP.md.
++ *
++ * THE WIRE LAYOUT (the delivered 375-byte transport = the F1-closed fire):
++ *
++ *   +0x00  12  HCC header      hdr[0] group (low nibble) | src/alloc nibble
++ *                              hdr[1] dst nibble (high) | alloc (low)
++ *                              hdr[2] dst module record +1, hdr[3] +0
++ *                              hdr[4:5] total = frame_len + 60
++ *                              hdr[6:7] id = 13, hdr[8] [U], hdr[9] = dst nibble
++ *                              hdr[10:11] tag 0x5a5a
++ *   +0x0C  48  RX info        +0x07 channel, +0x11 u16 frame_len,
++ *                              +0x15 route word, +0x27 s8 RSSI
++ *   +0x3C  N   the 802.11 MPDU (N = total - 60)
++ *
++ * The host decoder is a portable unit: it never touches a kernel header, so
++ * tools/rx_parse_selftest.c exercises exactly this code on the host.
++ */
++#ifndef _HI5622_RX_PARSE_LOGIC_H
++#define _HI5622_RX_PARSE_LOGIC_H
++
++
++typedef unsigned char		himg2_u8;
++typedef unsigned short		himg2_u16;
++typedef short			himg2_s16;
++typedef signed char		himg2_s8;
++typedef unsigned int		himg2_u32;
++
++/* ---- derived wire constants (evidence: ../PAYLOAD-MAP.md T1) ---------- */
++#define HIMG2_RX_GROUP		1u	/* hdr[0]&0xF  (builder bfi #1 @0xBA14A) */
++#define HIMG2_RX_ID		13u	/* hdr[6] (builder movs #0xD @0xBA150) */
++#define HIMG2_HCC_TAG		0x5a5au	/* hdr[10:11] (F1-closed live line) */
++#define HIMG2_HCC_HDR_LEN	12u	/* transport header */
++#define HIMG2_RX_INFO_LEN	48u	/* RX-info block (vendor cb, 0x30 bytes) */
++#define HIMG2_RX_FRAME_OFF	(HIMG2_HCC_HDR_LEN + HIMG2_RX_INFO_LEN) /* 60 */
++#define HIMG2_RX_INFO_CHANNEL	7u	/* u8, vendor msg+31 = cb+7 */
++#define HIMG2_RX_INFO_FRAME_LEN	17u	/* u16, == total - 60 (vendor msg+41) */
++#define HIMG2_RX_INFO_ROUTE	0x15u	/* u16, bits 2:3 select the delivery route */
++#define HIMG2_RX_INFO_CLASS	8u	/* class nibble in bits 7:4 */
++#define HIMG2_RX_INFO_PAYLOAD	0u	/* u16, frame_len - header_len */
++#define HIMG2_RX_INFO_HDRLEN	2u	/* u8, 802.11 header length */
++#define HIMG2_RX_INFO_RSSI	39u	/* s8, vendor clamp(100 + raw, 0, 100) */
++#define HIMG2_MIN_FRAME_LEN	24u	/* 802.11 header only */
++#define HIMG2_MAX_FRAME_LEN	1612u	/* vendor g0-id6 max frame */
++#define HIMG2_ROUTE_HOST	0u	/* route word & 0xC == 0  -> host delivery */
++#define HIMG2_ROUTE_ALT		4u
++#define HIMG2_ROUTE_LOCAL	8u
++
++/* ---- verdicts ---------------------------------------------------------- */
++enum himg2_rx_verdict {
++	HIMG2_RX_OK = 0,
++	HIMG2_RX_SKIP = 1,	/* not the g1 id13 family: caller ignores it */
++	HIMG2_RX_E_ARG = 2,
++	HIMG2_RX_E_TAG = 3,	/* tag != 0x5a5a */
++	HIMG2_RX_E_TOTAL = 4,	/* hdr total != wire length */
++	HIMG2_RX_E_SHORT = 5,	/* total < 60 + 24: cannot hold a frame */
++	HIMG2_RX_E_AVAIL = 6,	/* staged payload shorter than total - 12 */
++	HIMG2_RX_E_INFO_LEN = 7,/* RX-info +0x11 != total - 60 */
++	HIMG2_RX_E_FRAME_LEN = 8,/* frame length outside 24..1612 */
++	HIMG2_RX_E_CHANNEL = 9,	/* channel outside the vendor band plan */
++	HIMG2_RX_E_COUNT = 10
++};
++
++/* ---- the decoded message ---------------------------------------------- */
++struct himg2_rx_frame {
++	/* HCC header */
++	himg2_u8	group;		/* hdr[0] & 0xF */
++	himg2_u8	src_nibble;	/* hdr[0] >> 4  (producer/alloc nibble, [U]) */
++	himg2_u8	dst_nibble;	/* hdr[1] >> 4  (0 = host delivery) */
++	himg2_u8	alloc_nibble;	/* hdr[1] & 0xF ([U]) */
++	himg2_u8	dst_unit;	/* hdr[2] = dst record +1 */
++	himg2_u8	dst_module;	/* hdr[3] = dst record +0 */
++	himg2_u16	total;		/* hdr[4:5] = frame_len + 60 */
++	himg2_u16	msg_id;		/* hdr[6:7] = 13 */
++	himg2_u8	hdr8;		/* hdr[8], not written by the builder, [U] */
++	himg2_u8	dispatch_idx;	/* hdr[9] = hdr[1] >> 4 */
++	himg2_u16	tag;		/* hdr[10:11] = 0x5a5a */
++	/* RX info */
++	himg2_u16	payload_len;	/* info+0x00 = frame_len - header_len */
++	himg2_u8	header_len;	/* info+0x02 = 802.11 header length */
++	himg2_u8	channel;	/* info+0x07 */
++	himg2_u8	class_nibble;	/* info+0x08 bits 7:4 */
++	himg2_u16	frame_len;	/* info+0x11 (== total - 60) */
++	himg2_u16	route;		/* info+0x15: bits 2:3 = route code */
++	himg2_s8	rssi;		/* info+0x27 */
++	/* derived */
++	himg2_u16	freq;		/* MHz, vendor 2.4/4.9/5 GHz formula */
++	/* the 802.11 frame */
++	const himg2_u8	*mpdu;		/* payload + 48 */
++	himg2_u32	mpdu_len;	/* frame_len */
++	himg2_u16	fc;		/* frame control (LE) */
++	himg2_u8	proto;		/* fc & 3 */
++	himg2_u8	type;		/* (fc >> 2) & 3  (0 mgmt, 2 data) */
++	himg2_u8	subtype;	/* (fc >> 4) & 0xF */
++	himg2_u8	tods;		/* fc[1] & 1 */
++	himg2_u8	fromds;		/* fc[1] & 2 */
++	himg2_u8	protected;	/* fc[1] & 0x40 */
++	himg2_u8	addr1[6];	/* mpdu + 4  */
++	himg2_u8	addr2[6];	/* mpdu + 10 */
++	himg2_u8	addr3[6];	/* mpdu + 16 */
++	himg2_u16	seq;		/* mpdu + 22 (LE) */
++};
++
++/* Decode one delivered message.
++ *   hdr/hdr_len  the 12-byte HCC header (hdr_len must be >= 12)
++ *   payload      the staged payload (everything after the header)
++ *   avail        staged payload bytes available
++ *   wire_len     the transport length reported by the ring (node length)
++ * Returns HIMG2_RX_OK on success, HIMG2_RX_SKIP when the message is not the
++ * target family (caller ignores it silently), any other verdict on refusal
++ * (fail closed - no partial decode is published).
++ */
++int himg2_rx_parse(const himg2_u8 *hdr, himg2_u32 hdr_len,
++		   const himg2_u8 *payload, himg2_u32 avail,
++		   himg2_u32 wire_len, struct himg2_rx_frame *out);
++
++/* Verdict -> short stable token for the dmesg evidence line. */
++const char *himg2_rx_reason(int verdict);
++
++/* Channel -> centre frequency in MHz, the vendor hmac_rx_mgmt_send_to_host
++ * formula; refuses channels outside the bound band plan (the RX-info byte is
++ * untrusted device input). */
++int himg2_chan_to_freq(himg2_u8 channel, himg2_u16 *freq);
++
++#endif /* _HI5622_RX_PARSE_LOGIC_H */
+diff -ruN -x '*.o' -x '*.ko' -x '*.mod' -x '*.mod.c' -x '.*.cmd' -x modules.order -x Module.symvers -x '*.symvers' -x '*.o.d' -x '.*.d' -x .tmp_versions -x '*.cmd' -x build.log tree-base/Kbuild tree/Kbuild
+--- tree-base/Kbuild	2026-11-27 18:35:53.433937463 +0700
++++ tree/Kbuild	2026-11-27 18:37:39.083804409 +0700
+@@ -41,6 +41,7 @@
+ 		 hi5622_sta_logic.o hi5622_sta_frames.o hi5622_sta.o \
+ 		 hi5622_sta_ops_logic.o hi5622_sta_ops.o \
+ 		 hi5622_mgmt_logic.o hi5622_mgmt.o \
++		 hi5622_rx_parse_logic.o hi5622_rx_parse.o \
+ 		 hi5622_data_tx_logic.o hi5622_data_tx.o \
+ 		 hi5622_ba.o
+ 

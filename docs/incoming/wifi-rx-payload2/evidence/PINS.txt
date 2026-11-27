@@ -1,0 +1,8 @@
+artifact   /home/shibbityshwab/rxpayload2/artifacts/hi5622_wifi.ko
+size       411536
+sha256     6ad591187fe53c3796352829635e1ebfd13abe6195a24f23f991fdbfb72b7ead
+unstripped 1587468 B sha256 c19f2429d6bd36e9a15957d171148896df8fc2655e0c3334364c6c037dd8c6a7
+params     76
+vermagic   6.18.60 SMP mod_unload ARMv7 p2v8 
+base       407112 B sha256 e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124 (vapmacfire e63ebb62...)
+patch      sha256 84d0b48bf82fd7e13f924adcb022e3bb464bd014c315d8fcc03d98e50b0a887d

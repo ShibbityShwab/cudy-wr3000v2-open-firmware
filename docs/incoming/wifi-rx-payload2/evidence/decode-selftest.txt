@@ -1,0 +1,88 @@
+PASS hdr 12 B (got 12)
+PASS info 48 B (got 48)
+PASS MPDU at +60 (got 60)
+PASS group 1 (got 1)
+PASS id 13 (got 13)
+PASS tag 0x5a5a (got 23130)
+PASS channel at +7 (got 7)
+PASS frame_len at +17 (got 17)
+PASS route at +0x15 (got 21)
+PASS RSSI at +0x27 (got 39)
+PASS 60 = 12 + 48 (got 60)
+PASS F1-closed line contains 'len=375'
+PASS F1-closed line contains 'hdr g=1 id=13'
+PASS F1-closed line contains 'total=0x177'
+PASS F1-closed line contains 'tag=0x5a5a'
+PASS F1-closed line contains 'tag=OK len=OK'
+PASS F1-closed line contains 'payload[363]'
+PASS ap-mgmt T5 contains 'HCC header 12 B | RX info 48 B | 802.11 frame (total - 60) B'
+PASS ap-mgmt T5 contains '**channel number**'
+PASS ap-mgmt T5 contains '= total - 60'
+PASS ap-mgmt T5 contains '**RSSI**'
+PASS crx-gating T1 contains '0xBA0F8'
+PASS crx-gating T1 contains 'frame_len = RX-info +0x11'
+PASS crx-gating T1 contains '0xBA146'
+PASS crx-gating T1 contains 'total = frame_len + 60'
+PASS crx-gating T1 contains '0xBA156'
+PASS crx-gating T1 contains '0xBA150'
+PASS crx-gating T1 contains 'id = 13'
+PASS crx-gating T1 contains '0xBA174'
+PASS crx-gating T1 contains '0xBA17A'
+PASS idx-field T3 contains '+0x41'
+PASS idx-field T3 contains '+0x47'
+PASS idx-field T3 contains '+0x4F'
+PASS post-class T2/T5 contains 'rxinfo[0x15]'
+PASS post-class T2/T5 contains '0xB9D1E'
+PASS fixture length 375 (got 375)
+PASS 375 B verdict (got 'ok')
+PASS total (got 375)
+PASS payload 363 (got 363)
+PASS frame_len 315 (got 315)
+PASS MPDU starts at +60 (got b'\xb0\x00\x00\x00\x02\x00hi5\x01\x02\x11"3DU\x02\x00hi5\x014\x12\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
+PASS channel 6 -> 2437 (got 2437)
+PASS RSSI -42 (got -42)
+PASS route 0 (host) (got 0)
+PASS dst nibble 0 (got 0)
+PASS dispatch idx 0 (got 0)
+PASS dst module 0x12 (got 18)
+PASS class nibble 1 (got 1)
+PASS fc 0x00b0 (got 176)
+PASS type mgmt (got 0)
+PASS subtype auth 11 (got 11)
+PASS seq 0x1234 (got 4660)
+PASS addr1 bssid (got '02:00:68:69:35:01')
+PASS addr2 client (got '02:11:22:33:44:55')
+PASS addr3 bssid (got '02:00:68:69:35:01')
+PASS 263 bytes of IE-less body (got 291)
+PASS FCS guess on the bare fixture (291 zero bytes is not an IE chain) (got 'malformed')
+PASS chan 1 -> 2412 MHz (got 2412)
+PASS chan 6 -> 2437 MHz (got 2437)
+PASS chan 13 -> 2472 MHz (got 2472)
+PASS chan 14 -> 2484 MHz (got 2484)
+PASS chan 36 -> 5180 MHz (got 5180)
+PASS chan 165 -> 5825 MHz (got 5825)
+PASS chan 184 -> 4920 MHz (got 4920)
+PASS chan 0 refused (got None)
+PASS chan 15 refused (got None)
+PASS chan 31 refused (got None)
+PASS chan 178 refused (got None)
+PASS chan 197 refused (got None)
+PASS info+7 drives the channel (got ('ok', 11, 2462))
+PASS info+0x27 drives RSSI (got ('ok', -80))
+PASS info+0x11 mismatch refused (got 'info-len!=total-60')
+PASS payload one byte short refused (got 'payload-truncated')
+PASS group 2 -> skip (got 'skip')
+PASS id 12 -> skip (got 'skip')
+PASS tag mismatch (got 'tag-mismatch')
+PASS wire length mismatch (got 'total!=wire-len')
+PASS total < 84 refused (got 'total<84')
+PASS channel 0 refused (got 'bad-channel')
+PASS channel 200 refused (got 'bad-channel')
+PASS data frame type 2 (got ('ok', 2, 1))
+PASS data FCS heuristic n/a (got 'n/a-data')
+PASS IE chain + non-IE trailing 4 bytes -> fcs (got 'fcs')
+PASS IE chain ending on a 6-byte IE -> no-fcs (got 'no-fcs')
+PASS IE chain ending exactly at the last byte -> ambiguous (got 'ambiguous')
+PASS impossible IE length -> malformed (got 'malformed')
+
+selftest: 86/86 PASS

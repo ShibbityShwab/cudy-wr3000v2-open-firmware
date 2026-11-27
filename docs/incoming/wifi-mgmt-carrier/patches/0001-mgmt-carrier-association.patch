@@ -1,0 +1,646 @@
+--- a/h2d_frames.h
++++ b/h2d_frames.h
+@@ -102,10 +102,13 @@
+  * decoded 108-byte body (hi5622_sta_frames.h); .disconnect reuses the
+  * existing 0x00d0/16 carrier above. */
+ #define H2D_WAL_CMD_STA_CONNECT	0x0123u	/* body 108 [V] */
+-/* wifi-ap-mgmt lane (task-143): management-frame TX carrier decoded from the
+- * vendor cfg80211 .mgmt_tx path (wal_cfg80211_mgmt_tx -> wal_mgmt_do_tx):
+- * one WAL cfg-event TLV, cmd 0x01F2, body 12, no frame bytes in the message. */
+-#define H2D_WAL_CMD_MGMT_TX	0x01F2u	/* body 12 [V] */
++/* DEPRECATED (wifi-ap-mgmt lane task-143; corrected by sibling-gpl task-151):
++ * the WAL cfg-event TLV cmd 0x01F2 is the host-internal WAL->HMAC mgmt-TX
++ * REQUEST, not a device message.  The device-facing carrier is the raw HCC
++ * group 0 / id 6 control message (hi5622_mgmt_logic.h section 1b).  The
++ * allowlist row is kept so the WAL family validator is unchanged for the
++ * historic record; no builder in this tree posts it. */
++#define H2D_WAL_CMD_MGMT_TX	0x01F2u	/* body 12 [V, host-internal] */
+ 
+ /* Mailbox layer (wifi-hcc-re sec 3, host-replica sec 4) */
+ #define H2D_CA_MBOX_PENDING	0x40039010u	/* out[0]: H2D pending bitmap [V] */
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -941,6 +941,16 @@
+ 		if (m > 0)
+ 			n += m;
+ 	}
++	/* wifi-mgmt-carrier lane: the corrected AP mgmt-TX/RX
++	 * counters (mgmt_tx/mgmt_rx posts, deliveries, lenient decodes, the
++	 * observed 0x01F3 completion events) - one sysfs read for the fire
++	 * readout. */
++	if (n < 4096) {
++		int m = hi5622_mgmt_status(ctx, tmp + n, 4096 - (size_t)n);
++
++		if (m > 0)
++			n += m;
++	}
+ 	if (n < 4096) {
+ 		int m = hi5622_data_tx_status(c, tmp + n, 4096 - (size_t)n);
+ 
+--- a/hi5622_frames_api.h
++++ b/hi5622_frames_api.h
+@@ -103,11 +103,13 @@
+ #define HI5622_FRAME_CAP_KEY_ADD	(1u << 12)	/* cmd 0x0078 builder */
+ #define HI5622_FRAME_CAP_KEY_DEL	(1u << 13)	/* cmd 0x007A builder */
+ #define HI5622_FRAME_CAP_KEY_DEFAULT	(1u << 14)	/* cmd 0x0079 builder */
+-/* wifi-ap-mgmt lane (task-143): management-frame TX carrier.  The vendor
+- * cfg80211 .mgmt_tx path emits ONE WAL cfg-event TLV, cmd 0x01F2, body 12
+- * bytes {channel, cookie idx, len, device-visible frame address}; the frame
+- * bytes themselves are not in the message (see hi5622_mgmt_logic.h). */
+-#define HI5622_FRAME_CAP_MGMT_TX	(1u << 15)	/* WAL cmd 0x01F2 builder */
++/* wifi-ap-mgmt lane (task-143), corrected by sibling-gpl task-151 +
++ * wifi-mgmt-carrier lane: management-frame TX carrier.  The device-facing
++ * message is the RAW HCC group 0 / id 6 control message (48-byte device
++ * TX-control block + the 802.11 frame inline), NOT the WAL cfg-event TLV
++ * 0x01F2 - that TLV is the host-internal WAL->HMAC request.  See
++ * hi5622_mgmt_logic.h sections 1b/2b for the byte map and the completion. */
++#define HI5622_FRAME_CAP_MGMT_TX	(1u << 15)	/* HCC g0 id 6 mgmt builder */
+ 
+ #define HI5622_FRAME_CAPS_ALL						\
+ 	(HI5622_FRAME_CAP_SCAN_REQ | HI5622_FRAME_CAP_SCAN_PARSE |	\
+@@ -354,12 +356,14 @@
+  * not decoded yet, -EINVAL on a malformed body.  A decoder must never read
+  * beyond payload+len and must bound every copied field.
+  */
+-/* wifi-ap-mgmt lane: one management-frame TX request.  The frame bytes live
+- * in the driver's coherent buffer (DMA window checked); the provider builder
+- * only receives the device-visible address, the length, the AP channel and
+- * the WAL cfg-event sequence number. */
++/* wifi-ap-mgmt lane (task-143), corrected by sibling-gpl task-151 +
++ * wifi-mgmt-carrier lane: one management-frame TX request.  The 802.11
++ * frame travels INLINE in the raw HCC g0 id 6 control message, so no
++ * device-visible DMA address is needed (the old WAL 0x01F2 descriptor
++ * carrier's `frame_devaddr` is dead and kept only for source compatibility). */
+ struct hi5622_mgmt_tx_params {
+-	u32	channel;	/* channel number the AP transmits on */
++	u32	channel;	/* AP channel (informational: the g0 id6 carrier
++				 * has no channel field; 0 = unknown) */
+ 	u8	cookie_idx;	/* vendor cookie-array slot [I] */
+ 	u16	len;		/* 802.11 management frame length */
+ 	u32	frame_devaddr;	/* deprecated: WAL descriptor carrier address */
+@@ -373,7 +377,9 @@
+ 	u16	cookie;		/* 4-bit tx cookie echoed by the device */
+ 	u16	user_id;	/* assoc/user id, 0 = none (0x0fff) */
+ 	u8	vap_id;		/* header[3] VAP id */
+-	u8	band;		/* header[1] high nibble (0 = 2.4 GHz/band 0) */
++	u8	band;		/* header[1] HIGH NIBBLE = the HCC dst/chip
++				 * nibble (the vendor helper derives hdr[9]
++				 * from it): MUST equal `dst` */
+ 	u8	hdr2;		/* header[2] (vendor VAP byte 1; 0) */
+ };
+ 
+@@ -426,8 +432,10 @@
+ 			     const struct hi5622_key_params *p);
+ 	int (*build_key_default)(u8 *wire, size_t cap, size_t *out_len,
+ 				 const struct hi5622_key_default_params *p);
+-	/* wifi-ap-mgmt lane: vendor WAL cfg-event mgmt-tx carrier (cmd 0x01F2,
+-	 * 12-byte descriptor).  Posted through the same fail-closed gate. */
++	/* wifi-ap-mgmt lane (task-143), corrected by sibling-gpl task-151: the
++	 * device mgmt-TX carrier is the raw HCC g0 id 6 control message with
++	 * the frame inline (hi5622_mgmt_logic.h).  Posted through the same
++	 * fail-closed gate. */
+ 	int (*build_mgmt_tx)(u8 *wire, size_t cap, size_t *out_len,
+ 			     const struct hi5622_mgmt_tx_params *p);
+ };
+--- a/hi5622_mgmt.c
++++ b/hi5622_mgmt.c
+@@ -3,21 +3,33 @@
+  * hi5622_mgmt.c - kernel-side management-frame TX/RX glue (Hi5622V100
+  * clean-room driver, Cudy WR3000 v2.0).
+  *
+- * ORIGINAL clean-room code (lane wifi-ap-mgmt, shared task task-143).
+- * See hi5622_mgmt_logic.h for the decoded vendor wire layouts and
++ * ORIGINAL clean-room code: the RX decode + the .mgmt_tx bridge are
++ * lane wifi-ap-mgmt (shared task task-143); the device carrier is the
++ * sibling-gpl task-151 correction; the completion policy, the lenient RX
++ * delivery and the status/diagnostic surface are lane wifi-mgmt-carrier.
++ * See hi5622_mgmt_logic.h for the wire layouts and
+  * ../REPORT.md / ../TABLES.md for the evidence behind every constant.
+  *
+  * CARRIER (corrected, sibling-gpl task-151): the device-facing management-TX
+  * message is a raw HCC group 0 / id 6 control message carrying a 48-byte
+  * device TX-control block followed by the 802.11 frame; the WAL cfg-event
+- * 0x01F2 decoded by wifi-ap-mgmt is the host-internal WAL->HMAC request, not
+- * a device message, and is no longer used here.
++ * 0x01F2 decoded earlier is the host-internal WAL->HMAC request, not a
++ * device message, and is no longer used here.
++ *
++ * COMPLETION POLICY: the vendor reports the TX result as the DMAC->HMAC
++ * config-syn event id 0x01F3, but its body layout is not pinned (see
++ * hi5622_mgmt_logic.h section 2b).  The driver therefore reports the cfg80211
++ * TX status from the frame-post CONSUMPTION - a real local fact (the
++ * coalesced H2D announce was consumed by the device) - and only OBSERVES the
++ * 0x01F3 event (counter + ratelimited log).  This matches the correction's
++ * design ("the mgmt-frame TX status is not decoded by the patched driver;
++ * hostapd does not require the device status to continue").
+  *
+  * SAFETY: this file never writes a device register itself, and routes every
+  * H2D byte through hi5622_frame_post() (allow_frames budget, inter-frame gap,
+- * armed/released/ACTIVE lane gates, h2d_frames validator incl. the WAL
+- * cfg-event family allowlist).  The RX path is read-only: decode + cfg80211
+- * notification for frames the device already staged.
++ * armed/released/ACTIVE lane gates, h2d_frames validator).  The RX path is
++ * read-only: decode + cfg80211 notification for frames the device already
++ * staged.
+  */
+ #include <linux/dma-mapping.h>
+ #include <linux/errno.h>
+@@ -43,7 +55,7 @@
+ static unsigned int hi5622_mgmt_tx;
+ module_param_named(mgmt_tx, hi5622_mgmt_tx, uint, 0644);
+ MODULE_PARM_DESC(mgmt_tx,
+-		 "management frame TX: 0=fail-closed default (-EOPNOTSUPP), 1=vendor HCC g0 id 6 mgmt control message (frame inline; needs allow_frames budget + armed/ACTIVE lane)");
++		 "management frame TX: 0=fail-closed default (-EOPNOTSUPP), 1=corrected device carrier (raw HCC g0 id 6 control message, 802.11 frame inline; needs allow_frames budget + armed/ACTIVE lane)");
+ /* Management-frame RX decode/delivery.  Default 0 = count only. */
+ static unsigned int hi5622_mgmt_rx;
+ module_param_named(mgmt_rx, hi5622_mgmt_rx, uint, 0644);
+@@ -61,11 +73,15 @@
+ 	u32		tx_posts;
+ 	u32		tx_refused;
+ 	u32		tx_errors;
+-	u32		rx_events;
++	u32		tx_status_events;	/* observed 0x01F3 config-syn */
++	u32		rx_events;		/* valid id-13 frames decoded */
+ 	u32		rx_delivered;
+ 	u32		rx_malformed;
++	u32		rx_relaxed;		/* lenient decode used */
+ 	u32		rx_busy;
+ 	u32		rx_no_wdev;
++	u32		rx_freq_fallback;	/* channel unknown -> AP chandef */
++	u32		rx_diag;		/* diagnostic dumps emitted */
+ };
+ 
+ static struct hi5622_mgmt_state mgmt_state = {
+@@ -76,7 +92,29 @@
+  * INLINE in the HCC g0 id 6 control message, so no device-visible host-DRAM
+  * frame address is needed and no coherent buffer is allocated.  The old WAL
+  * 0x01F2 descriptor carrier (which needed the vendor 2G/2G VMSPLIT identity)
+- * is retained below only as documentation. */
++ * is retained in hi5622_mgmt_logic.c only as documentation. */
++
++static u16 hi5622_mgmt_get16(const u8 *p)
++{
++	return (u16)((u16)p[0] | ((u16)p[1] << 8));
++}
++
++/* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
++ * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
++ * Returns NULL when cfg80211 has not recorded one (before start_ap). */
++static struct ieee80211_channel *hi5622_mgmt_ap_chan(struct wireless_dev *wdev)
++{
++	unsigned int link = 0;
++
++	if (!wdev || wdev->iftype != NL80211_IFTYPE_AP)
++		return NULL;
++	if (wdev->valid_links) {
++		link = (unsigned int)__ffs(wdev->valid_links);
++		if (link >= IEEE80211_MLD_MAX_NUM_LINKS)
++			return NULL;
++	}
++	return wdev->links[link].ap.chandef.chan;
++}
+ 
+ /* cfg80211_ops.mgmt_tx.  Fail-closed order: parameter sanity -> param gate ->
+  * AP-only policy -> provider capability -> build -> post gate.  Nothing is
+@@ -92,6 +130,7 @@
+ 	u8 wire[HIMG_MGMT_TX_MAX_TOTAL];
+ 	size_t wire_len = 0;
+ 	u64 ck = 0;
++	u32 ch = 0;
+ 	bool ack = false;
+ 	int rc;
+ 
+@@ -112,17 +151,29 @@
+ 		return -EOPNOTSUPP;
+ 	if (!wdev->wiphy || wdev->wiphy != wiphy)
+ 		return -EINVAL;
+-	/* Vendor requires a channel: for the AP the frame goes out on the AP's
+-	 * channel and cfg80211/hostapd always pass it (the vendor logs "vap
+-	 * pchan ptr is null" and refuses otherwise) [V]. */
+-	if (!params->chan)
+-		return -EINVAL;
+ 	if (himg_mgmt_frame_ok(params->buf, params->len))
+ 		return -EINVAL;
+ 	c = wiphy_priv(wiphy);
+ 	if (!c || !c->ctx)
+ 		return -ENODEV;
+ 
++	/* CHANNEL: wifi-mgmt-carrier lane - the corrected g0 id 6 carrier
++	 * has NO channel field, so a request without a channel is not a
++	 * refusal.  hostapd's AP-mode send path (hostapd_drv_send_mlme ->
++	 * wpa_driver_nl80211_send_mlme with freq=0) does not always attach
++	 * NL80211_ATTR_WIPHY_FREQ; cfg80211_mlme_mgmt_tx() itself does not
++	 * require it (it only checks mgmt_stypes/.mgmt_tx/frame sanity; the
++	 * channel is optional in nl80211_parse_mgmt_tx).  Keep the channel for
++	 * the status/debug output when the request or the AP wdev knows it. */
++	if (params->chan) {
++		ch = params->chan->hw_value;
++	} else {
++		struct ieee80211_channel *apc = hi5622_mgmt_ap_chan(wdev);
++
++		if (apc)
++			ch = apc->hw_value;
++	}
++
+ 	mutex_lock(&mgmt_state.lock);
+ 	ops = hi5622_frame_ops_get();
+ 	if (!ops || !(ops->caps & HI5622_FRAME_CAP_MGMT_TX) ||
+@@ -142,7 +193,7 @@
+ 	memcpy(peer, params->buf + 4, sizeof(peer));
+ 	st = hsop_sta_find(&c->sta_table, peer);
+ 	memset(&p, 0, sizeof(p));
+-	p.channel = params->chan->hw_value;
++	p.channel = ch;
+ 	p.cookie_idx = 0u;
+ 	p.len = (u16)params->len;
+ 	p.seq = ++mgmt_state.seq;
+@@ -152,7 +203,10 @@
+ 	p.cookie = (u16)(p.seq & 0x0fu);
+ 	p.user_id = st ? st->aid : 0u;
+ 	p.vap_id = 0u;		/* single AP VAP */
+-	p.band = 0u;		/* 2.4 GHz/band 0, matching the AP start frames */
++	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
++	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
++	 * build the pair from one value - never "band" and "dst" separately. */
++	p.band = p.dst;
+ 	p.hdr2 = 0u;
+ 	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
+ 	if (rc) {
+@@ -170,15 +224,66 @@
+ 	}
+ out_unlock:
+ 	mutex_unlock(&mgmt_state.lock);
++	if (ck) {
++		dev_info(&c->ctx->pdev->dev,
++			 "cfg80211: mgmt TX posted (subtype 0x%02x len %u ch %u cookie %llu user 0x%04x, corrected g0 id6 carrier) - status from the post consumption%s\n",
++			 (unsigned int)((params->buf[0] >> 4) & 0x0fu),
++			 params->len, ch, ck, (unsigned int)p.user_id,
++			 ack ? "" : " (REFUSED)");
++	}
+ 	/* hostapd wants a status notification for every accepted request; report
+ 	 * the post result (the frame-post consumption poll already waited for the
+-	 * coalesced announce, so this is a real ack fact, not a guess). */
++	 * coalesced announce, so this is a real ack fact, not a guess).  The
++	 * device 0x01F3 event is not decoded (see the completion policy above). */
+ 	if (ck)
+ 		cfg80211_mgmt_tx_status(wdev, ck, params->buf, params->len,
+ 					ack, GFP_ATOMIC);
+ 	return rc;
+ }
+ 
++/* One diagnostic dump when a structurally plausible group-1 id-13 frame is
++ * refused by BOTH decoders: the raw HCC header and RX-info prefix are what a
++ * later lane needs to correct the offsets (the M1 fire 2026-11-29 was silent
++ * because the strict decoder refused real frames without a trace). */
++static void hi5622_mgmt_rx_diag(struct hi5622_pci *ctx, const u8 *hdr,
++				const u8 *payload, u32 avail, u32 wire_len)
++{
++	u32 plen = min_t(u32, avail, 32u);
++	u32 hlen = 12u;
++
++	mgmt_state.rx_diag++;
++	dev_warn_ratelimited(&ctx->pdev->dev,
++			     "hi5622: mgmt RX refused (group/id is a mgmt candidate): wire=%u avail=%u hdr %*ph payload-prefix %*ph - strict+lenient decoders disagree with the real layout\n",
++			     wire_len, avail, (int)hlen, hdr, (int)plen,
++			     payload);
++}
++
++static bool hi5622_mgmt_cfg_syn(struct hi5622_pci *ctx, const u8 *hdr,
++				const u8 *payload, u32 avail)
++{
++	u16 syn;
++
++	if (!hi5622_mgmt_tx)
++		return false;
++	if ((hdr[0] & 0x0fu) != HIMG_RX_GROUP)
++		return false;
++	if (hi5622_mgmt_get16(hdr + 6) != HIMG_D2H_ID_CFG_SYN)
++		return false;
++	if (avail < HIMG_SYN_MIN_PAYLOAD)
++		return false;
++	syn = hi5622_mgmt_get16(payload + HIMG_SYN_OFF);
++	if (syn != HIMG_SYN_MGMT_TX_STATUS)
++		return false;
++	mgmt_state.tx_status_events++;
++	/* [U] body layout: log the prefix so the next lane can pin it.  Never
++	 * used for the cfg80211 status (see the completion policy). */
++	dev_info_ratelimited(&ctx->pdev->dev,
++			     "hi5622: mgmt TX completion event observed (D2H g1 id%u syn_id 0x%04x, bodyprefix %*ph) - counted only, cfg80211 status stays on the post consumption\n",
++			     HIMG_D2H_ID_CFG_SYN, syn, (int)min_t(u32, avail, 16u),
++			     payload);
++	return true;
++}
++
+ /* Device->host delivery (both receive paths).  Runs in the HCC service
+  * thread: trylock only, bounded reads, no retry. */
+ void hi5622_mgmt_deliver(struct hi5622_pci *ctx, const u8 *hdr,
+@@ -187,16 +292,41 @@
+ 	struct himg_rx_frame rx;
+ 	struct hi5622_cfg80211 *c;
+ 	struct wireless_dev *wdev = NULL;
++	u16 info_len = 0;
++	u32 freq;
+ 	int rc;
+ 	unsigned int i;
+ 
+ 	if (!ctx || !hdr || !payload)
+ 		return;
++	/* Observe the vendor mgmt-TX completion event (log-only, see above). */
++	(void)hi5622_mgmt_cfg_syn(ctx, hdr, payload, avail);
++
+ 	rc = himg_parse_rx_mgmt(hdr, payload, avail, wire_len, &rx);
+ 	if (rc) {
+-		if (rc != -ENODATA)
++		if (rc == -ENODATA)
++			return;		/* not a management RX event */
++		/* At the compiled default (mgmt_rx=0) the legacy count-only
++		 * behaviour is kept EXACTLY: refuse silently, one counter. */
++		if (!hi5622_mgmt_rx) {
+ 			mgmt_state.rx_malformed++;
+-		return;
++			return;
++		}
++		/* mgmt_rx=1: the strict vendor decode refused a structurally
++		 * plausible id-13 frame.  Try the lenient transport-length
++		 * decode before dropping a real client frame; both outcomes are
++		 * visible in cfg80211_status/dmesg. */
++		rc = himg_parse_rx_mgmt_relaxed(hdr, payload, avail, wire_len,
++						&rx, &info_len);
++		if (rc) {
++			mgmt_state.rx_malformed++;
++			hi5622_mgmt_rx_diag(ctx, hdr, payload, avail, wire_len);
++			return;
++		}
++		mgmt_state.rx_relaxed++;
++		dev_info_ratelimited(&ctx->pdev->dev,
++				     "hi5622: mgmt RX delivered by the lenient transport-length decode (info_len=0x%04x wire=%u) - the strict RX-info cross-check disagreed; record the counters\n",
++				     info_len, wire_len);
+ 	}
+ 	mgmt_state.rx_events++;
+ 	if (!hi5622_mgmt_rx)
+@@ -220,20 +350,48 @@
+ 		mutex_unlock(&c->lock);
+ 		return;
+ 	}
++	/* The channel byte is part of the vendor decode; when it is unknown
++	 * (lenient path) use the AP operating channel rather than a bogus
++	 * frequency.  cfg80211_rx_mgmt's freq is informational for the AP. */
++	freq = rx.freq;
++	if (!freq) {
++		struct ieee80211_channel *apc = hi5622_mgmt_ap_chan(wdev);
++
++		if (apc) {
++			freq = apc->center_freq;
++			mgmt_state.rx_freq_fallback++;
++		}
++	}
+ 	/* Vendor oal_cfg80211_rx_mgmt passes sig_dbm=0 [V]; the decoded RX-info
+ 	 * RSSI is signed dBm-like ([I]); use it only when it is in the plausible
+ 	 * dBm range, else 0 (unknown) - cfg80211 accepts 0. */
+-	cfg80211_rx_mgmt(wdev, rx.freq,
++	cfg80211_rx_mgmt(wdev, freq,
+ 			 (rx.rssi <= 0 && rx.rssi >= -120) ? (int)rx.rssi : 0,
+ 			 rx.frame, rx.frame_len, 0);
+ 	mgmt_state.rx_delivered++;
+ 	mutex_unlock(&c->lock);
+ 	dev_info_ratelimited(&ctx->pdev->dev,
+ 			     "cfg80211: mgmt RX delivered (subtype 0x%02x ch %u %u MHz rssi %d len %u) to the AP wdev\n",
+-			     rx.subtype, rx.channel, rx.freq, rx.rssi,
++			     rx.subtype, rx.channel, freq, rx.rssi,
+ 			     rx.frame_len);
+ }
+ 
++int hi5622_mgmt_status(struct hi5622_pci *ctx, char *buf, size_t len)
++{
++	(void)ctx;
++	if (!buf || !len)
++		return -EINVAL;
++	return scnprintf(buf, len,
++			 "mgmt: tx=%u rx=%u posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u\n",
++			 hi5622_mgmt_tx, hi5622_mgmt_rx,
++			 mgmt_state.tx_posts, mgmt_state.tx_refused,
++			 mgmt_state.tx_errors, mgmt_state.tx_status_events,
++			 mgmt_state.rx_events, mgmt_state.rx_delivered,
++			 mgmt_state.rx_malformed, mgmt_state.rx_relaxed,
++			 mgmt_state.rx_busy, mgmt_state.rx_no_wdev,
++			 mgmt_state.rx_freq_fallback, mgmt_state.rx_diag);
++}
++
+ void hi5622_mgmt_remove(struct hi5622_pci *ctx)
+ {
+ 	void *buf;
+--- a/hi5622_mgmt.h
++++ b/hi5622_mgmt.h
+@@ -3,21 +3,38 @@
+  * hi5622_mgmt.h - kernel-side management-frame TX/RX glue (Hi5622V100
+  * clean-room driver, Cudy WR3000 v2.0).
+  *
+- * ORIGINAL clean-room code (lane wifi-ap-mgmt, shared task task-143).
+- * The wire decisions live in the portable hi5622_mgmt_logic.c (host-tested);
+- * this file only bridges cfg80211 <-> provider builder <-> the fail-closed
+- * hi5622_frame_post() gate and the D2H direct reader.
++ * ORIGINAL clean-room code (lane wifi-ap-mgmt, shared task task-143;
++ * corrected carrier + completion/status policy: lane wifi-mgmt-carrier).
++ * The wire decisions live in the portable hi5622_mgmt_logic.c
++ * (host-tested); this file only bridges cfg80211 <-> provider builder <->
++ * the fail-closed hi5622_frame_post() gate and the D2H receive path.
+  *
+  * Fail-closed contract:
+- *   mgmt_tx=0 (compiled default)  .mgmt_tx returns -EOPNOTSUPP, no DMA buffer
+- *                                 is allocated and no frame is posted;
+- *   mgmt_tx=1                     the decoded vendor WAL cfg-event mgmt-tx
+- *                                 carrier is built and posted through the same
+- *                                 allow_frames budget / gap / lane gates that
+- *                                 every other provider frame uses.
++ *   mgmt_tx=0 (compiled default)  .mgmt_tx returns -EOPNOTSUPP before any
++ *                                 buffer/frame work - the default image is
++ *                                 byte-inert on the wire and the op still
++ *                                 satisfies hostapd's frame-registration gate;
++ *   mgmt_tx=1                     the CORRECTED device carrier is built: a raw
++ *                                 HCC group 0 / id 6 control message (48-byte
++ *                                 device TX-control block + the 802.11 frame
++ *                                 inline) and posted through the same
++ *                                 allow_frames budget / gap / lane gates every
++ *                                 other provider frame uses.  The cfg80211 TX
++ *                                 status is the POST CONSUMPTION (a real local
++ *                                 fact); the device completion event (vendor
++ *                                 id 0x01F3) is observed/counted only - its
++ *                                 body layout is [U] (see hi5622_mgmt_logic.h).
+  *   mgmt_rx=0 (compiled default)  D2H group-1 id-13 events are counted only;
+  *   mgmt_rx=1                     decoded management frames are delivered to
+- *                                 cfg80211_rx_mgmt() for the AP wdev.
++ *                                 cfg80211_rx_mgmt() for the AP wdev.  The
++ *                                 strict vendor decode runs first; if it
++ *                                 refuses a structurally valid id-13 frame, the
++ *                                 lenient decode (transport length) is used and
++ *                                 counted, so one wrong vendor-code offset
++ *                                 cannot silently black-hole every client frame.
++ *
++ * Status: cfg80211_status prints the mgmt counters (hi5622_mgmt_status) so a
++ * fire readout is one sysfs read, not a dmesg reconstruction.
+  */
+ #ifndef _HI5622_MGMT_H
+ #define _HI5622_MGMT_H
+@@ -39,6 +56,9 @@
+ void hi5622_mgmt_deliver(struct hi5622_pci *ctx, const u8 *hdr,
+ 			 const u8 *payload, u32 avail, u32 wire_len);
+ 
++/* One-line counter summary for cfg80211_status (never NULL/negative). */
++int hi5622_mgmt_status(struct hi5622_pci *ctx, char *buf, size_t len);
++
+ /* Release the optional DMA frame buffer at cfg80211 teardown. */
+ void hi5622_mgmt_remove(struct hi5622_pci *ctx);
+ 
+--- a/hi5622_mgmt_logic.c
++++ b/hi5622_mgmt_logic.c
+@@ -288,3 +288,70 @@
+ 	out->subtype = (himg_u8)(fc0 >> 4);
+ 	return 0;
+ }
++
++/* ------------------------------------------------------------------ */
++/* 4b. Lenient D2H mgmt RX decode (mgmt_rx=1 only)                    */
++/* ------------------------------------------------------------------ */
++/* See hi5622_mgmt_logic.h: same transport checks as the strict decoder, but
++ * the frame length comes from the HCC transport total (the tag/length-checked
++ * header the direct reader already validated) and an out-of-band channel byte
++ * is reported as 0 (unknown) instead of refusing the frame.  The two strict
++ * cross-checks it drops - the RX-info u16 length equality and the channel
++ * band-plan check - are vendor-code-derived [V], not observed live; taking
++ * them as hard gates cost every real frame when one offset is off by a byte
++ * (M1 fire 2026-11-29: g1 id13 delivered, zero cfg80211 deliveries).  Every
++ * structural check stays: tag, declared total == node length, total > 60,
++ * frame length bounds, management FC, and the full frame inside `avail`. */
++int himg_parse_rx_mgmt_relaxed(const himg_u8 *hdr, const himg_u8 *payload,
++			       himg_u32 avail, himg_u32 wire_len,
++			       struct himg_rx_frame *out, himg_u16 *info_len)
++{
++	himg_u16 total, id, tag, seen = 0;
++	himg_u32 frame_len;
++	himg_u8 channel, fc0;
++
++	if (!hdr || !payload || !out)
++		return -EINVAL;
++	if ((hdr[0] & 0x0fu) != HIMG_RX_GROUP)
++		return -ENODATA;
++	id = hg_get16(hdr + 6);
++	if (id != HIMG_RX_ID)
++		return -ENODATA;
++	tag = hg_get16(hdr + 10);
++	if (tag != HIMG_HCC_TAG)
++		return -EPROTO;
++	total = hg_get16(hdr + 4);
++	if ((himg_u32)total != wire_len)
++		return -EPROTO;
++	if ((himg_u32)total <= (himg_u32)HIMG_RX_FRAME_OFF)
++		return -EPROTO;
++	frame_len = (himg_u32)total - (himg_u32)HIMG_RX_FRAME_OFF;
++	if (frame_len < HIMG_MIN_MGMT_FRAME || frame_len > HIMG_MAX_FRAME_TX)
++		return -EPROTO;
++	if (avail < (himg_u32)HIMG_RX_INFO_LEN)
++		return -EPROTO;
++	if (avail < (himg_u32)HIMG_RX_INFO_LEN + frame_len)
++		return -EPROTO;	/* the reader snapshot did not stage it all */
++	if (avail >= (himg_u32)HIMG_RX_INFO_LEN + 2u)
++		seen = hg_get16(payload + HIMG_RX_INFO_FRAME_LEN);
++	if (info_len)
++		*info_len = seen;
++	fc0 = payload[HIMG_RX_INFO_LEN];
++	if ((fc0 & 0x03u) != 0u || ((fc0 >> 2) & 0x03u) != 0u)
++		return -EPROTO;	/* only management frames belong to id 13 */
++	memset(out, 0, sizeof(*out));
++	out->frame = payload + HIMG_RX_INFO_LEN;
++	out->frame_len = frame_len;
++	channel = payload[HIMG_RX_INFO_CHANNEL];
++	if (himg_chan_to_freq(channel, &out->freq)) {
++		/* Unknown/invalid channel: the kernel layer can substitute the
++		 * AP operating channel; never refuse the frame for this. */
++		out->channel = 0u;
++		out->freq = 0u;
++	} else {
++		out->channel = channel;
++	}
++	out->rssi = (himg_s8)payload[HIMG_RX_INFO_RSSI];
++	out->subtype = (himg_u8)(fc0 >> 4);
++	return 0;
++}
+--- a/hi5622_mgmt_logic.h
++++ b/hi5622_mgmt_logic.h
+@@ -129,6 +129,26 @@
+ #define HIMG_RX_INFO_RSSI	39u	/* s8, 100+raw clamped by vendor [V] */
+ 
+ /* ===================================================================
++ * 2b. Management-TX completion event (OBSERVED, not decoded) [V/I]
++ *
++ * The device reports a management-TX result as a DMAC->HMAC config-syn event
++ * whose vendor handler-table id is 0x01F3 (499 -> hmac_mgmt_tx_event_status;
++ * sibling-gpl task-151 T1.4).  On this transport the config-syn family is the
++ * D2H HCC group 1 / id 3 event whose payload carries a u16 syn_id at +0x08
++ * (committed decode: wifi-cfg80211 "D2H config_syn (g1 id3)").  The BODY
++ * layout after the syn_id is [U] (the vendor handler logs a u32 at body+0, a
++ * u8 at +4 and a u16 at +6, but the body/envelope split is not pinned), so
++ * the driver must NOT report a cfg80211 TX status from it: it only observes
++ * and counts the event.  cfg80211_mgmt_tx_status() keeps the post-consumption
++ * fallback (hi5622_mgmt.c) - a real local fact from the fail-closed post
++ * gate, which is what the corrected carrier's fire recipe runs on.
++ * =================================================================== */
++#define HIMG_D2H_ID_CFG_SYN	3u	/* D2H config-syn family [V] */
++#define HIMG_SYN_MGMT_TX_STATUS	0x01f3u	/* vendor mgmt-TX status id [V] */
++#define HIMG_SYN_OFF		8u	/* u16 syn_id inside the payload [V] */
++#define HIMG_SYN_MIN_PAYLOAD	(HIMG_SYN_OFF + 2u)
++
++/* ===================================================================
+  * 3. Neutral parameter/result structs
+  * =================================================================== */
+ struct himg_tx_desc {
+@@ -200,4 +220,22 @@
+ 		       himg_u32 avail, himg_u32 wire_len,
+ 		       struct himg_rx_frame *out);
+ 
++/* Lenient companion of himg_parse_rx_mgmt(), used ONLY behind mgmt_rx=1 when
++ * the strict decode refuses a frame that is a well-formed group-1 id-13
++ * transport frame.  Rationale: the strict decode cross-checks the RX-info
++ * u16 frame-length field against the transport length and rejects an
++ * out-of-band channel byte; both fields are decoded from vendor code, not
++ * observed live, and a single wrong offset would silently drop every real
++ * client frame (the 2026-11-29 M1 fire saw zero cfg80211 deliveries).  This
++ * decoder keeps every transport-level check (tag, total == node length,
++ * total > 60, frame in bounds, fc0 = management) and derives the frame
++ * length from the HCC total (wire total - 60), falling back to the RX-info
++ * length field only for the report.  A channel byte outside the band plan
++ * yields channel/freq 0 (unknown) instead of a refusal.
++ * 0 = decoded; -ENODATA = not this event; -EPROTO = malformed transport.
++ * info_len (optional) receives the RX-info length field as seen. */
++int himg_parse_rx_mgmt_relaxed(const himg_u8 *hdr, const himg_u8 *payload,
++			       himg_u32 avail, himg_u32 wire_len,
++			       struct himg_rx_frame *out, himg_u16 *info_len);
++
+ #endif /* _HI5622_MGMT_LOGIC_H */
+--- a/hi5622_vapscan_provider.c
++++ b/hi5622_vapscan_provider.c
+@@ -550,15 +550,17 @@
+ }
+ 
+ /* ------------------------------------------------------------------ */
+-/* wifi-ap-mgmt lane (task-143): WAL cfg-event mgmt-tx carrier         */
++/* wifi-ap-mgmt lane (task-143), corrected by sibling-gpl task-151        */
+ /* ------------------------------------------------------------------ */
+-/* Vendor cfg80211 .mgmt_tx (wal_cfg80211_mgmt_tx -> wal_mgmt_do_tx) emits
+- * ONE WAL cfg-event TLV: HCC group2 id0, WAL id 1, cmd 0x01F2, 12-byte body
+- * {channel, cookie idx, pad, len, device-visible frame address}.  The frame
+- * bytes are NOT in the message; the kernel half copies them into its coherent
+- * DMA buffer and passes that device-visible address.  The command is added to
+- * the h2d_frames WAL cfg-event allowlist so hi5622_frame_post() keeps its
+- * fail-closed envelope/size validation. */
++/* Vendor cfg80211 .mgmt_tx: the DEVICE message is the raw HCC group 0 /
++ * id 6 control message - a 48-byte device TX-control block followed by the
++ * 802.11 frame INLINE - built by himg_build_hcc_mgmt_tx() (hi5622_mgmt_logic.h
++ * section 1b).  The WAL cfg-event TLV cmd 0x01F2 (HCC g2 id0, WAL id 1) that
++ * this lane originally decoded is the host-internal WAL->HMAC request, not a
++ * device message; the deprecated builder is kept in hi5622_mgmt_logic.c for
++ * the record only.  No device-visible DMA address is used: the frame travels
++ * inside the posted message, so hi5622_frame_post() validates the exact same
++ * HCC envelope/size it validates for every other g0 frame. */
+ static int vapscan_mgmt_tx(u8 *wire, size_t cap, size_t *out_len,
+ 			   const struct hi5622_mgmt_tx_params *p)
+ {

@@ -1,0 +1,7 @@
+# synthetic 375-byte fixture (documented layout; NOT vendor bytes)
+verdict: ok
+transport: total=375 avail=363 frame_len=315
+header: group=1 dst_nibble=0 dst_unit=0 dst_module=0x12 dispatch_idx=0 tag=0x5a5a hdr8=0x00
+rxinfo: channel=6 (2437 MHz) rssi=-42 class=1 route=0x0000 payload_len=0 hdr_len=24 status16=0x0000
+frame: len=315 fc=0x00b0 type=0 subtype=0x0b seq=0x1234 addr1=02:00:68:69:35:01 addr2=02:11:22:33:44:55 addr3=02:00:68:69:35:01
+       tods=0 fromds=0 protected=0 fcs_guess=malformed

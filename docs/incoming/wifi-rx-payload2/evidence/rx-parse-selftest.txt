@@ -1,0 +1,70 @@
+PASS layout: transport header 12 B
+PASS layout: RX info 48 B
+PASS layout: MPDU starts at +60
+PASS layout: HCC group 1
+PASS layout: message id 13
+PASS layout: HCC tag 0x5a5a
+PASS layout: channel at info+0x07
+PASS layout: frame_len at info+0x11
+PASS layout: route word at info+0x15
+PASS layout: RSSI at info+0x27
+PASS layout: 60 == 12 + 48
+PASS freq ch1 2412
+PASS freq ch6 2437
+PASS freq ch13 2472
+PASS freq ch14 2484
+PASS freq ch36 5180
+PASS freq ch165 5825
+PASS freq ch184 4920
+PASS refuse channel 0
+PASS refuse channel 15
+PASS refuse channel 31
+PASS refuse channel 178
+PASS refuse channel 197
+PASS 375 B decode OK
+PASS total 0x177
+PASS id 13
+PASS group 1
+PASS dst nibble 0 = host delivery
+PASS hdr[9] = hdr[1]>>4 = 0
+PASS hdr[3] = dst module 0x12
+PASS frame_len 315 = 375 - 60
+PASS MPDU length 315
+PASS MPDU pointer = payload + 48
+PASS channel 6 -> 2437 MHz
+PASS RSSI -42 dBm
+PASS class nibble 1
+PASS route word 0 = host route
+PASS frame control 0x00b0
+PASS type 0 = management
+PASS subtype 11 = authentication
+PASS no protected/ToDS/FromDS bits
+PASS sequence control 0x1234
+PASS hdr[8] recorded (not written by the builder)
+PASS hdr[0]>>4 src nibble recorded
+PASS addr1 = BSSID
+PASS addr2 = client
+PASS addr3 = BSSID
+PASS info+0x07 drives the channel
+PASS info+0x27 drives the RSSI (s8)
+PASS info+0x11 mismatch refused
+PASS group 2 -> SKIP (not logged)
+PASS id 12 -> SKIP (not logged)
+PASS tag mismatch refused
+PASS wire length mismatch refused
+PASS short header arg refused
+PASS NULL hdr refused
+PASS NULL out refused
+PASS total < 84 refused
+PASS staged payload truncated refused
+PASS one byte short of the MPDU refused
+PASS frame_len above the window refused
+PASS channel 0 refused
+PASS channel 200 refused
+PASS data frame type 2 decoded
+PASS beacon on ch36 -> 5180 MHz
+PASS reason ok
+PASS reason tag-mismatch
+PASS reason bad-channel
+
+68 checks, 0 failures

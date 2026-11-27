@@ -1,0 +1,34 @@
+== WiFi-MGMT-CARRIER PROVENANCE (host-only; lane date 2026-11-29 per the repo ledger clock) ==
+
+1. THE CORRECTED CARRIER IS THE CORRECTION'S BUILDER (byte-identical)
+   build-script pre-patch pins (recorded by tools/build-mgmtcarrier.sh):
+     == pre-patch tree pins (base + deltas 0/1 == the F1-closed / current module source) ==
+     hi5622_mgmt_logic.c bc30bea172be1384ccc8838da69c9f74d57a9e1ec6adecf14f2909219d9e3d2a   (== wifi-sibling-gpl/src/hi5622_mgmt_logic.c)
+     hi5622_mgmt_logic.h 05e7efc97f281f611ad81fe1ec32faaccca9fd5e778a235037e3529bd750d080   (== wifi-sibling-gpl/src/hi5622_mgmt_logic.h)
+     hi5622_mgmt.c       7491cf3236ce7b461fa446d470bca3a9eb1dde8767f7fe59fe990b1d0e73dd8e
+     hi5622_mgmt.h       a8562036f81537beb2f596706c8105f6725cdf768a3bea010c154f24d220f899
+     Kbuild              a28e88d74f9265cc2eb44d1ff528d7fcc83660a378a7bdc72feaaf399e31ab25
+     baseline artifact: 407112 B / e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124 (rebuilt, see evidence/build-identity.txt)
+   wifi-sibling-gpl/src/hi5622_mgmt_logic.c = bc30bea172be1384ccc8838da69c9f74d57a9e1ec6adecf14f2909219d9e3d2a
+   wifi-sibling-gpl/src/hi5622_mgmt_logic.h = 05e7efc97f281f611ad81fe1ec32faaccca9fd5e778a235037e3529bd750d080
+
+2. THE BASELINE IDENTITY (the F1-closed artifact reproduced from the pinned base)
+   artifact: /home/shibbityshwab/mgmtcarrier/evidence/baseline.ko
+   size: 407112
+   sha256: e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124
+   expected F1-closed: 407112 B e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124
+
+3. THE M1 HANDLER IS IN THE F1-CLOSED ARTIFACT (refutes the M1 fire's 'handler absent' hypothesis)
+   nm baseline.ko mgmt symbols: 2 (hi5622_mgmt_deliver, himg_parse_rx_mgmt)
+   undefined cfg80211 imports: 8 (incl. cfg80211_rx_mgmt_ext)
+   'cfg80211: mgmt RX delivered' string: 1
+   -> the M1 fire's silence is a DECODE refusal, not a missing handler (REPORT sec 1.3).
+
+4. THIS LANE'S PATCH
+   d68756e530ab9c39beb7366015367a0cf413cddd27425562875b2454e888c9cd  files=8 hunks=23
+
+5. THE BUILT ARTIFACT
+   size: 409708  sha256: 4bbe0adb531492fa083abd3416263bc9b6f1be131b2b0a5bf4636d2cc17cfb5d
+   params: 75  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+
+6. NO NEW MODULE PARAMETER (defaults kept): mgmt_tx:uint mgmt_rx:uint 

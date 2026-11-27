@@ -1,0 +1,17 @@
+env: KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+== pre-patch tree pins (base + deltas 0/1 == the F1-closed / current module source) ==
+hi5622_mgmt_logic.c bc30bea172be1384ccc8838da69c9f74d57a9e1ec6adecf14f2909219d9e3d2a   (== wifi-sibling-gpl/src/hi5622_mgmt_logic.c)
+hi5622_mgmt_logic.h 05e7efc97f281f611ad81fe1ec32faaccca9fd5e778a235037e3529bd750d080   (== wifi-sibling-gpl/src/hi5622_mgmt_logic.h)
+hi5622_mgmt.c       7491cf3236ce7b461fa446d470bca3a9eb1dde8767f7fe59fe990b1d0e73dd8e
+hi5622_mgmt.h       a8562036f81537beb2f596706c8105f6725cdf768a3bea010c154f24d220f899
+Kbuild              a28e88d74f9265cc2eb44d1ff528d7fcc83660a378a7bdc72feaaf399e31ab25
+baseline artifact: 407112 B / e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124 (rebuilt, see evidence/build-identity.txt)
+pre-patch tree == the F1-closed / current module source (pins OK)
+lane delta applied (8 files, pins OK)
+build: 0 warnings, 0 errors
+artifact: /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.ko
+  size    : 409708
+  sha256  : 4bbe0adb531492fa083abd3416263bc9b6f1be131b2b0a5bf4636d2cc17cfb5d
+  params  : 75
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+baseline identity: base + deltas 0/1 (pre-patch) rebuilds e63ebb62...444124 / 407,112 B (the F1-closed artifact).
