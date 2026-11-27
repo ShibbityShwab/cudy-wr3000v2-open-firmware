@@ -1,0 +1,106 @@
+# TABLES - PD11 static pins
+
+T1 the four recipe windows
+  S1 file 0x079D04 CA 0x000B9D04 len   2  patched 702b                                     cmp r3, #0x70
+  S2 file 0x079D42 CA 0x000B9D42 len   2  patched 7029                                     cmp r1, #0x70
+  S3 file 0x079D20 CA 0x000B9D20 len   4  patched 4ef0cefa                                 bl #0x1082c0
+  S4 file 0x0C82C0 CA 0x001082C0 len 184  patched dff8acc0b5f8153003f00c03082b40f043809cf8 ldr.w ip, [pc, #0xac] ; ldrh.w r3, [r5, #0x15] ; and r3, r3, #0xc ; cmp r3, #8 ; bne.w #0x108358 ; ldrb.w r3, [ip] ; adds r3, #1 ; strb.w r3, [ip] ; ldrh.w r3, [r5, #0x15] ; and r3, r3, #0x70 ; cmp r3, #0x40 ; beq.w #0x10834c ; ldrb.w r3, [ip, #2] ; adds r3, #1 ; strb.w r3, [ip, #2] ; ldr.w r1, [pc, #0x7c] ; ldrb r1, [r1] ; cmp r1, #0x5a ; bne.w #0x10834a ; ldrb.w r3, [r5, #0x30] ; and r3, r3, #0xc ; cmp r3, #0 ; bne.w #0x108340 ; ldrb.w r3, [r5, #0x30] ; and r3, r3, #0xf0 ; cmp r3, #0xb0 ; beq.w #0x108332 ; cmp r3, #0x40 ; beq.w #0x108332 ; cmp r3, #0 ; beq.w #0x108332 ; cmp r3, #0x20 ; beq.w #0x108332 ; b.w #0x108340 ; ldrb.w r3, [ip, #3] ; adds r3, #1 ; strb.w r3, [ip, #3] ; b.w #0x108362 ; ldrb.w r3, [ip, #4] ; adds r3, #1 ; strb.w r3, [ip, #4] ; bx lr ; ldrb.w r3, [ip, #1] ; adds r3, #1 ; strb.w r3, [ip, #1] ; bx lr ; ldrb.w r3, [ip, #5] ; adds r3, #1 ; strb.w r3, [ip, #5] ; b.w #0xb9eaa ; nop ; nop.w ; nop.w ; strh r0, [r0, #0x1c] ; movs r0, r2 ; strh r0, [r2, #0x1c] ; movs r0, r2
+
+T2 the cave decision table
+  route = rxinfo[0x15] & 0x0C;  D2 = rxinfo[0x15] & 0x70;  FC = MPDU byte 0
+  route   D2      arm      FC                        outcome
+  0x00   0x00   0      assoc-req 0x00           delivery (C5)
+  0x00   0x00   0      probe-req 0x40           delivery (C5)
+  0x00   0x00   0      auth 0xB0                delivery (C5)
+  0x00   0x00   0      beacon 0x80              delivery (C5)
+  0x00   0x00   0      data 0xF0                delivery (C5)
+  0x00   0x00   0x5A   assoc-req 0x00           delivery (C5)
+  0x00   0x00   0x5A   probe-req 0x40           delivery (C5)
+  0x00   0x00   0x5A   auth 0xB0                delivery (C5)
+  0x00   0x00   0x5A   beacon 0x80              delivery (C5)
+  0x00   0x00   0x5A   data 0xF0                delivery (C5)
+  0x00   0x40   0      assoc-req 0x00           delivery (C5)
+  0x00   0x40   0      probe-req 0x40           delivery (C5)
+  0x00   0x40   0      auth 0xB0                delivery (C5)
+  0x00   0x40   0      beacon 0x80              delivery (C5)
+  0x00   0x40   0      data 0xF0                delivery (C5)
+  0x00   0x40   0x5A   assoc-req 0x00           delivery (C5)
+  0x00   0x40   0x5A   probe-req 0x40           delivery (C5)
+  0x00   0x40   0x5A   auth 0xB0                delivery (C5)
+  0x00   0x40   0x5A   beacon 0x80              delivery (C5)
+  0x00   0x40   0x5A   data 0xF0                delivery (C5)
+  0x04   0x00   0      assoc-req 0x00           delivery (C5)
+  0x04   0x00   0      probe-req 0x40           delivery (C5)
+  0x04   0x00   0      auth 0xB0                delivery (C5)
+  0x04   0x00   0      beacon 0x80              delivery (C5)
+  0x04   0x00   0      data 0xF0                delivery (C5)
+  0x04   0x00   0x5A   assoc-req 0x00           delivery (C5)
+  0x04   0x00   0x5A   probe-req 0x40           delivery (C5)
+  0x04   0x00   0x5A   auth 0xB0                delivery (C5)
+  0x04   0x00   0x5A   beacon 0x80              delivery (C5)
+  0x04   0x00   0x5A   data 0xF0                delivery (C5)
+  0x04   0x40   0      assoc-req 0x00           delivery (C5)
+  0x04   0x40   0      probe-req 0x40           delivery (C5)
+  0x04   0x40   0      auth 0xB0                delivery (C5)
+  0x04   0x40   0      beacon 0x80              delivery (C5)
+  0x04   0x40   0      data 0xF0                delivery (C5)
+  0x04   0x40   0x5A   assoc-req 0x00           delivery (C5)
+  0x04   0x40   0x5A   probe-req 0x40           delivery (C5)
+  0x04   0x40   0x5A   auth 0xB0                delivery (C5)
+  0x04   0x40   0x5A   beacon 0x80              delivery (C5)
+  0x04   0x40   0x5A   data 0xF0                delivery (C5)
+  0x08   0x00   0      assoc-req 0x00           local (C2)
+  0x08   0x00   0      probe-req 0x40           local (C2)
+  0x08   0x00   0      auth 0xB0                local (C2)
+  0x08   0x00   0      beacon 0x80              local (C2)
+  0x08   0x00   0      data 0xF0                local (C2)
+  0x08   0x00   0x5A   assoc-req 0x00           delivery (C3)
+  0x08   0x00   0x5A   probe-req 0x40           delivery (C3)
+  0x08   0x00   0x5A   auth 0xB0                delivery (C3)
+  0x08   0x00   0x5A   beacon 0x80              local (C4)
+  0x08   0x00   0x5A   data 0xF0                local (C4)
+  0x08   0x40   0      assoc-req 0x00           local (C1)
+  0x08   0x40   0      probe-req 0x40           local (C1)
+  0x08   0x40   0      auth 0xB0                local (C1)
+  0x08   0x40   0      beacon 0x80              local (C1)
+  0x08   0x40   0      data 0xF0                local (C1)
+  0x08   0x40   0x5A   assoc-req 0x00           local (C1)
+  0x08   0x40   0x5A   probe-req 0x40           local (C1)
+  0x08   0x40   0x5A   auth 0xB0                local (C1)
+  0x08   0x40   0x5A   beacon 0x80              local (C1)
+  0x08   0x40   0x5A   data 0xF0                local (C1)
+  0x0C   0x00   0      assoc-req 0x00           delivery (C5)
+  0x0C   0x00   0      probe-req 0x40           delivery (C5)
+  0x0C   0x00   0      auth 0xB0                delivery (C5)
+  0x0C   0x00   0      beacon 0x80              delivery (C5)
+  0x0C   0x00   0      data 0xF0                delivery (C5)
+  0x0C   0x00   0x5A   assoc-req 0x00           delivery (C5)
+  0x0C   0x00   0x5A   probe-req 0x40           delivery (C5)
+  0x0C   0x00   0x5A   auth 0xB0                delivery (C5)
+  0x0C   0x00   0x5A   beacon 0x80              delivery (C5)
+  0x0C   0x00   0x5A   data 0xF0                delivery (C5)
+  0x0C   0x40   0      assoc-req 0x00           delivery (C5)
+  0x0C   0x40   0      probe-req 0x40           delivery (C5)
+  0x0C   0x40   0      auth 0xB0                delivery (C5)
+  0x0C   0x40   0      beacon 0x80              delivery (C5)
+  0x0C   0x40   0      data 0xF0                delivery (C5)
+  0x0C   0x40   0x5A   assoc-req 0x00           delivery (C5)
+  0x0C   0x40   0x5A   probe-req 0x40           delivery (C5)
+  0x0C   0x40   0x5A   auth 0xB0                delivery (C5)
+  0x0C   0x40   0x5A   beacon 0x80              delivery (C5)
+  0x0C   0x40   0x5A   data 0xF0                delivery (C5)
+
+T3 the witness counters (CA / host phys)
+  C0  CA 0x108380  phys 0x407C0380
+  C1  CA 0x108381  phys 0x407C0381
+  C2  CA 0x108382  phys 0x407C0382
+  C3  CA 0x108383  phys 0x407C0383
+  C4  CA 0x108384  phys 0x407C0384
+  C5  CA 0x108385  phys 0x407C0385
+  ARM CA 0x%06X  phys 0x%06X  value 0x5A
+
+T4 probe pins (prior lanes, conversions re-asserted)
+  g1 id13 item stats  CA 0x179290  phys 0x40831290
+  P24 band0+0xCC0     phys 0x4082D8B0
+  log ring            phys 0x407D01CE (off 0x407D081E / count 0x407D0820)
+  P25 staged frame    phys 0x6F800C (mask 0x6F8008)

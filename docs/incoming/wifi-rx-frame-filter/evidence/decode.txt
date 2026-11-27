@@ -1,0 +1,83 @@
+# PD11 decode - the split point, the vendor route, the filter cave
+# CA = file offset + 0x40000; host phys = CA + 0x406B8000
+
+## vendor split point (PD4)
+  0x0B9D16  ldrh.w     r3, [r5, #0x15]
+  0x0B9D1A  and        r3, r3, #0xc
+  0x0B9D1E  cmp        r3, #8
+
+## PD11 split site
+  0x0B9D20  bl         #0x1082c0
+
+## vendor local path (D2 gate + 0x6FC)
+  0x0B9D4E  and        r3, r3, #0x70
+  0x0B9D52  cmp        r3, #0x40
+  0x0B9D54  bne.w      #0xb9e9e
+  0x0B9D58  movs       r3, #6
+
+## vendor delivery entry
+  0x0B9EAA  ldrb       r1, [r5, #6]
+  0x0B9EAC  movs       r0, #0
+  0x0B9EAE  cmp        r1, #0x12
+  0x0B9EB0  bne.w      #0xba07e
+
+## PD11 filter cave
+  0x1082C0  ldr.w      ip, [pc, #0xac]
+  0x1082C4  ldrh.w     r3, [r5, #0x15]
+  0x1082C8  and        r3, r3, #0xc
+  0x1082CC  cmp        r3, #8
+  0x1082CE  bne.w      #0x108358
+  0x1082D2  ldrb.w     r3, [ip]
+  0x1082D6  adds       r3, #1
+  0x1082D8  strb.w     r3, [ip]
+  0x1082DC  ldrh.w     r3, [r5, #0x15]
+  0x1082E0  and        r3, r3, #0x70
+  0x1082E4  cmp        r3, #0x40
+  0x1082E6  beq.w      #0x10834c
+  0x1082EA  ldrb.w     r3, [ip, #2]
+  0x1082EE  adds       r3, #1
+  0x1082F0  strb.w     r3, [ip, #2]
+  0x1082F4  ldr.w      r1, [pc, #0x7c]
+  0x1082F8  ldrb       r1, [r1]
+  0x1082FA  cmp        r1, #0x5a
+  0x1082FC  bne.w      #0x10834a
+  0x108300  ldrb.w     r3, [r5, #0x30]
+  0x108304  and        r3, r3, #0xc
+  0x108308  cmp        r3, #0
+  0x10830A  bne.w      #0x108340
+  0x10830E  ldrb.w     r3, [r5, #0x30]
+  0x108312  and        r3, r3, #0xf0
+  0x108316  cmp        r3, #0xb0
+  0x108318  beq.w      #0x108332
+  0x10831C  cmp        r3, #0x40
+  0x10831E  beq.w      #0x108332
+  0x108322  cmp        r3, #0
+  0x108324  beq.w      #0x108332
+  0x108328  cmp        r3, #0x20
+  0x10832A  beq.w      #0x108332
+  0x10832E  b.w        #0x108340
+  0x108332  ldrb.w     r3, [ip, #3]
+  0x108336  adds       r3, #1
+  0x108338  strb.w     r3, [ip, #3]
+  0x10833C  b.w        #0x108362
+  0x108340  ldrb.w     r3, [ip, #4]
+  0x108344  adds       r3, #1
+  0x108346  strb.w     r3, [ip, #4]
+  0x10834A  bx         lr
+  0x10834C  ldrb.w     r3, [ip, #1]
+  0x108350  adds       r3, #1
+  0x108352  strb.w     r3, [ip, #1]
+  0x108356  bx         lr
+  0x108358  ldrb.w     r3, [ip, #5]
+  0x10835C  adds       r3, #1
+  0x10835E  strb.w     r3, [ip, #5]
+  0x108362  b.w        #0xb9eaa
+  0x108366  nop        
+  0x108368  nop.w      
+  0x10836C  nop.w      
+  0x108370  strh       r0, [r0, #0x1c]
+  0x108372  movs       r0, r2
+  0x108374  strh       r0, [r2, #0x1c]
+  0x108376  movs       r0, r2
+
+# counters CA 0x108380.. (phys 0x407C0380); arm CA 0x108390 (phys 0x407C0390)

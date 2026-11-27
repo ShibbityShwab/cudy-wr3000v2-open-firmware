@@ -1,0 +1,49 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD11",
+  "about": "PD11 = the FRAME-DISCRIMINATING RX delivery redirect. PD4 base + the two PD5B class-compare patches (so the live class 7 passes the two mgmt checks) + ONE 4-byte site at CA 0xB9D20 (the vendor split branch `bne.w 0xB9EAA`) replaced by `bl 0x1082C0`, plus the filter cave at CA 0x1082C0 inside the PD4 zero static-data gap. The cave re-derives the vendor split decision exactly: route bits 2-3 != 8 -> the vendor delivery entry 0xB9EAA; route == 8 -> the vendor local-management fall-through 0xB9D24, UNLESS the host has armed the filter (byte CA 0x108390 == 0x5A) AND the frame is D2-rejected (rxinfo[0x15] bits 4-6 != 0x40 = the vendor 0x6FC drop set) AND it is an 802.11 management request (MPDU FC byte 0 type=mgmt and subtype in {0x0 assoc-req, 0x2 reassoc-req, 0x4 probe-req, 0xB auth}), in which case it is handed to the vendor delivery entry. Unarmed, the image is behaviour-identical to the vendor decision (same two targets, same register state) (boot/AP-time safety: the device never sees a behavioural change until the host arms it). Six witness counters at CA 0x108380..0x108385 (C0 split-8, C1 D2-accepted, C2 D2-rejected, C3 armed redirects, C4 armed-but-excluded, C5 route != 8) record what actually traverses the split. Fail-closed: unwritable/unreadable arm cell -> C3 stays 0, no redirect.",
+  "expected": "Boot/AP: page golden:1 mask 0, AP-ENABLED + beaconing, C3/C4 = 0 (unarmed). The AP-start witness is the C0/C1/C2/C5 deltas up to AP-ENABLED: they show whether - and with which D2 class - the split-8 route carries the AP's own frames. After the host arms the cell (0x407C0390 = 0x5A, read back) and the auth stimulus fires: PASS = host g1 id13 > 0 with C3 > 0 and page golden:1 / mask 0. C2 > 0 with C3 = 0 after arming = the arm write was not observed by the device CPU (cache/visibility) or no client-request frame was in the D2-reject set; C4 > 0 = client frames reached the filter but were excluded by the subtype test; ring 0x6FC with C2 moving and C3 = 0 = the frames stayed on the vendor route.",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 498948,
+      "len": 2,
+      "source_sha16": "d4c91cf4c789c996",
+      "patched_hex": "702b",
+      "isa": "thumb",
+      "expect": "cmp r3, #0x70",
+      "about": "CPU 0xB9D04 Gmgmt#1: `cmp r3,#0x10` -> `cmp r3,#0x70` (the PD5B-MGMT compare; the live class nibble 7 must pass). Window pin d4c91cf4c789c996 (asserted)."
+    },
+    {
+      "file": 499010,
+      "len": 2,
+      "source_sha16": "48bdf18e74045282",
+      "patched_hex": "7029",
+      "isa": "thumb",
+      "expect": "cmp r1, #0x70",
+      "about": "CPU 0xB9D42 Gmgmt#2: `cmp r1,#0x10` -> `cmp r1,#0x70` (the PD5B-MGMT compare on the local path). Window pin 48bdf18e74045282 (asserted)."
+    },
+    {
+      "file": 498976,
+      "len": 4,
+      "source_sha16": "c2e5ed623f2b3cf3",
+      "patched_hex": "4ef0cefa",
+      "isa": "thumb",
+      "expect": "bl #0x1082c0",
+      "about": "CPU 0xB9D20: the vendor split branch `bne.w 0xB9EAA` -> `bl 0x1082C0` (the filter cave). The cave reproduces the vendor decision for the !=8 case (b.w 0xB9EAA) and for the unarmed/kept case (bx lr -> 0xB9D24 = the vendor fall-through). One site only; the `and #0xC` destination-mask and `cmp #8` at 0xB9D1A/0xB9D1E stay vendor bytes."
+    },
+    {
+      "file": 819904,
+      "len": 184,
+      "source_sha16": "d81bfb50e59a9abb",
+      "patched_hex": "dff8acc0b5f8153003f00c03082b40f043809cf8003001338cf80030b5f8153003f07003402b00f031809cf8023001338cf80230dff87c1009785a2940f0258095f8303003f00c03002b40f0198095f8303003f0f003b02b00f00b80402b00f00880002b00f00580202b00f0028000f007b89cf8033001338cf8033000f011b89cf8043001338cf8043070479cf8013001338cf8013070479cf8053001338cf80530b1f7a2bd00bfaff30080aff300808083100090831000",
+      "isa": "thumb",
+      "expect": "ldr.w ip, [pc, #0xac] ; ldrh.w r3, [r5, #0x15] ; and r3, r3, #0xc ; cmp r3, #8 ; bne.w #0x108358 ; ldrb.w r3, [ip] ; adds r3, #1 ; strb.w r3, [ip] ; ldrh.w r3, [r5, #0x15] ; and r3, r3, #0x70 ; cmp r3, #0x40 ; beq.w #0x10834c ; ldrb.w r3, [ip, #2] ; adds r3, #1 ; strb.w r3, [ip, #2] ; ldr.w r1, [pc, #0x7c] ; ldrb r1, [r1] ; cmp r1, #0x5a ; bne.w #0x10834a ; ldrb.w r3, [r5, #0x30] ; and r3, r3, #0xc ; cmp r3, #0 ; bne.w #0x108340 ; ldrb.w r3, [r5, #0x30] ; and r3, r3, #0xf0 ; cmp r3, #0xb0 ; beq.w #0x108332 ; cmp r3, #0x40 ; beq.w #0x108332 ; cmp r3, #0 ; beq.w #0x108332 ; cmp r3, #0x20 ; beq.w #0x108332 ; b.w #0x108340 ; ldrb.w r3, [ip, #3] ; adds r3, #1 ; strb.w r3, [ip, #3] ; b.w #0x108362 ; ldrb.w r3, [ip, #4] ; adds r3, #1 ; strb.w r3, [ip, #4] ; bx lr ; ldrb.w r3, [ip, #1] ; adds r3, #1 ; strb.w r3, [ip, #1] ; bx lr ; ldrb.w r3, [ip, #5] ; adds r3, #1 ; strb.w r3, [ip, #5] ; b.w #0xb9eaa ; nop ; nop.w ; nop.w ; strh r0, [r0, #0x1c] ; movs r0, r2 ; strh r0, [r2, #0x1c] ; movs r0, r2",
+      "about": "the PD11 filter cave at CA 0x1082C0 (the PD4 zero static-data gap; source is RAZ). Code: r12 = counter base (CA 0x108380); route = rxinfo[0x15]&0xC; !=8 -> C5++ and b.w 0xB9EAA; ==8 -> C0++; D2 = rxinfo[0x15]&0x70; ==0x40 -> C1++ and bx lr; else C2++, arm byte (CA 0x108390) == 0x5A ?, then MPDU FC byte 0 (rxinfo+0x30) type==mgmt and subtype in {0xB,0x4,0x0,0x2} -> C3++ and b.w 0xB9EAA, else C4++ and bx lr. Literal pool: 0x00108380, 0x00108390."
+    }
+  ]
+}

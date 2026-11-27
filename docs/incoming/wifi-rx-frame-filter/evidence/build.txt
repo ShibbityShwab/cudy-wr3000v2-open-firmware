@@ -1,0 +1,48 @@
+== PD11 build evidence (host-only; the artifact stays local, never committed) ==
+
+-- the cave and site assembly (OUR code; the repo toolchain, absolute link addresses)
+   $TC-as -mcpu=cortex-a9 -mthumb -o cave.o tools/pd11_cave.S
+   $TC-ld -Ttext=0x1082C0 -e 0x1082C0 -o cave.elf cave.o
+   $TC-objcopy -O binary --only-section=.text cave.elf cave.bin      # 184 B
+   $TC-as -mcpu=cortex-a9 -mthumb -o site.o tools/pd11_site.S
+   $TC-ld -Ttext=0xB9D20 -e 0xB9D20 -o site.elf site.o
+   $TC-objcopy -O binary --only-section=.text site.elf site.bin      # 4 B: bl #0x1082c0
+
+-- builder: build (base = the pinned PD4 artifact, a non-vendor base -> --allow-other-source)
+recipe PD11: 4 segment(s), 928920 B -> FIRMWARE.PD11.bin sha256 7d04e789238be474...
+   file 0x079D04 cpu 0x000B9D04  702b  (cmp r3, #0x70)
+   file 0x079D42 cpu 0x000B9D42  7029  (cmp r1, #0x70)
+   file 0x079D20 cpu 0x000B9D20  4ef0cefa  (bl #0x1082c0)
+built + verified FIRMWARE.PD11.bin -> /home/shibbityshwab/fwpatch11/FIRMWARE.PD11.bin sha256 7d04e789238be474...
+manifest: /home/shibbityshwab/fwpatch11/manifest.json (1 build(s))
+
+-- builder: verify
+VERIFY PASS: /home/shibbityshwab/fwpatch11/FIRMWARE.PD11.bin
+  sha256 7d04e789238be474e1cddf4c276c7ad0df675aea9ed203b809a78f65c75b694e (928920 B)
+
+-- builder: verify-manifest
+PASS PD11: file matches recipe chain; sha256 7d04e789238be474...
+verify-manifest: 1 build(s), 0 failure(s)
+
+-- pins
+   vendor  /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin
+7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b     FIRMWARE.bin
+   928920 B
+   base    /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1     FIRMWARE.PD4.bin
+   PD5B    /home/shibbityshwab/fwpatch/FIRMWARE.PD5B-MGMT.bin
+8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34     FIRMWARE.PD5B-MGMT.bin
+   artifact /home/shibbityshwab/fwpatch11/FIRMWARE.PD11.bin
+7d04e789238be474e1cddf4c276c7ad0df675aea9ed203b809a78f65c75b694e     FIRMWARE.PD11.bin
+   928920 B
+
+-- diff census (offset windows only; no vendor bytes printed)
+   PD11 vs PD4 : 173 bytes differ; windows: ['0x79D04+2', '0x79D42+2', '0x79D20+4', '0xC82C0+184']
+   PD11 vs PD4 : every differing byte inside a recipe window: True
+   PD11 vs PD5B: 171 bytes differ; inside the split site 3 and the cave 168
+   image header file 0x00..0x4F identical to PD4: True
+
+-- the artifact's own recipe (tracked): opensource/docs/incoming/wifi-rx-frame-filter/PD11-FILTER.recipe.json
+-- decode/KAT reproduction:
+   .provision-venv/bin/python opensource/docs/incoming/wifi-rx-frame-filter/tools/wifi_rx_frame_filter_re.py --selftest   # 181/181 PASS
+   .provision-venv/bin/python opensource/docs/incoming/wifi-rx-frame-filter/tools/wifi_rx_frame_filter_re.py --verify-artifact

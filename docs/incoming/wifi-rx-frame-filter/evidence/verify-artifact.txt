@@ -1,0 +1,4 @@
+PD11 artifact: /home/shibbityshwab/fwpatch11/FIRMWARE.PD11.bin
+  len      928920 OK
+  sha256   7d04e789238be474e1cddf4c276c7ad0df675aea9ed203b809a78f65c75b694e OK
+  rebuild  OK (PD4 + PD11 recipe == artifact)

@@ -1,0 +1,37 @@
+# PD11 fire witness pack - read-only reads, one coherent boot
+
+## W0 pins
+  fw  /lib/firmware/hi_wifi/FIRMWARE.PD11.bin sha256 7d04e789238be474e1cddf4c276c7ad0df675aea9ed203b809a78f65c75b694e (928,920 B)
+
+## W1 the arm cell (write, then READ BACK)
+  bar0read3 0x407C0390            # expect 0x00000000 (unarmed, shipped)
+  bar0write3 0x407C0390 0x0000005A   # ARM (only after AP-ENABLED + beacon)
+  bar0read3 0x407C0390            # expect 0x0000005A (host-visible)
+  bar0write3 0x407C0390 0x00000000   # DISARM (after the stimulus)
+
+## W2 the six witness counters (read the dwords; split the bytes)
+  bar0read3 0x407C0380   # C0 C1 C2 C3
+  bar0read3 0x407C0384   # C4 C5 + zero pad
+  C0 split-8 frames | C1 D2==0x40 (vendor consumes) | C2 D2!=0x40 (0x6FC drop set)
+  C3 armed redirects | C4 armed-but-excluded | C5 route != 8 (vendor delivery)
+
+## W3 AP-start witness (UNARMED): the C0/C1/C2/C5 deltas up to AP-ENABLED
+  C0 == 0 and C5 == 0  -> no frame traverses the split at AP start on this boot
+  C0 > 0, C1 > 0       -> the split-8 route carries vendor-CONSUMED frames at AP start
+  C0 > 0, C2 > 0       -> the split-8 route carries vendor-DROPPED frames at AP start
+
+## W4 the decisive reads after the armed stimulus
+  g1 id13 stats   phys 0x40831290  (pre/post delta > 0 = PASS)
+  P24 band0+0xCC0 phys 0x4082D8B0  (the frames arrived)
+  page/mask       cat $D/boot $D/status   (golden page, mask 0)
+  g1 id0x14/0x15  must NOT move on the PD11 lineage
+
+## W5 the firmware log ring (drop ids)
+  offset phys 0x407D081E (valid iff <= 0x650), count phys 0x407D0820, ring phys 0x407D01CE
+  0x6FC = the vendor D2 drop (unarmed frames stayed vendor); 0x8A5/0x822/0x49F/0x4B3 =
+  the delivery route rejected the redirected frame; 0x63A/0x660 = the vendor local
+  consumer ran (D2 == 0x40).
+
+## W6 on any fault
+  mask word phys 0x006F8008, staged frame phys 0x006F800C..+0x44 (word15 = fault PC)
+  any mask != 0 or a non-golden page -> power-cycle; roll back fw_path to PD4.
