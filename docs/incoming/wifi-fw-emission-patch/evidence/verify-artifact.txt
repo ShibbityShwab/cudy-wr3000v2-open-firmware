@@ -1,0 +1,12 @@
+PASS full-image byte-for-byte verify
+PASS sha256 pin
+PASS length 928920
+PASS site S1 interval patched bytes
+PASS site S2 drive gate patched bytes
+VERIFY PASS: /home/shibbityshwab/fwpatch5g/FIRMWARE.PD6-5G.bin (928920 B, sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1)
+PASS full-image byte-for-byte verify
+PASS sha256 pin
+PASS length 928920
+PASS site S1 interval patched bytes
+PASS site S2 drive gate patched bytes
+VERIFY PASS: /home/shibbityshwab/fwpatch5g/FIRMWARE.PD6_5G.bin (928920 B, sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1)

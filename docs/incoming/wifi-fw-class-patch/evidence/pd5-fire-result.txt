@@ -1,0 +1,12 @@
+PD5-CLASS fire result (bench, 2026-11-28, reported by the Lead - cited data, not re-fired here)
+
+  artifact loaded : FIRMWARE.PD5-CLASS.bin, sha256 36aded216a3b7c56dde34e52c468808593ec9ae2d849ced372a720b7d2491125
+  PPD5-1          : the identity template byte (phys 0x40827BD7) read 0x01  => the packer patch LANDED
+  delivery        : 0 host g1 id13 after the auth stimulus
+  page            : golden:1 / mask 0
+  AP              : beaconing
+
+Conclusion recorded in REPORT.md section 8: the init-time template stamp does NOT propagate to
+the live per-frame descriptor class - the section-1.2 [I] transform is falsified. The next
+discriminator is PD5B-MGMT (the two management class==1 compares rewritten to accept class 7),
+FIRE-RECIPE-PD5B.md.

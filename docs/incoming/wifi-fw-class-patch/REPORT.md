@@ -11,7 +11,15 @@ bytes, for bench tooling whose patched-name grammar has no `-`). **Recipe:**
 [PD5-CLASS.recipe.json](PD5-CLASS.recipe.json). **Tool:** [tools/pd5_class_patch_re.py](tools/pd5_class_patch_re.py)
 `--selftest` **84/84 PASS** (KAT; every byte/site/value below is asserted), `--static`
 **68/68 PASS** (the host-only subset). Companions: [README.md](README.md),
-[TABLES.md](TABLES.md), [FIRE-RECIPE.md](FIRE-RECIPE.md), [evidence/](evidence/).
+[TABLES.md](TABLES.md), [FIRE-RECIPE.md](FIRE-RECIPE.md),
+[FIRE-RECIPE-PD5B.md](FIRE-RECIPE-PD5B.md), [evidence/](evidence/).
+
+**STATUS 2026-11-28 (bench, after this lane's first build):** the PD5 fire executed - the
+patch landed (PPD5-1 template byte `0x01`) but the host delivery stayed **0 g1 id13** with
+page golden:1 / mask 0 and the AP beaconing, so the template→descriptor propagation [I] is
+**falsified**. This lane then built **PD5B-MGMT**, the diagnostic that rewrites the two
+management `class==1` compares to accept the live class 7 - see section 8 and
+[FIRE-RECIPE-PD5B.md](FIRE-RECIPE-PD5B.md).
 
 Bench facts are cited from the `wifi-rx-class-gate` lane (49/49) and the ledgers
 (`mem-entries.md` 2026-11-28 11:50 / 12:10 / 13:00 / 13:30 / 14:20) and are **not re-fired
@@ -332,3 +340,45 @@ armed) is in [FIRE-RECIPE.md](FIRE-RECIPE.md): it only loads a firmware file - n
 register write; rollback is the PD4 load line. Never write CA `0x400392F0`; never read the
 RC misc window (`0x4016xxxx` / host `0x10160000`-class); never write `0x400002CC` (the W3
 line is closed).
+
+## 8. PD5 fire result (negative) and PD5B-MGMT (the diagnostic)
+
+**The PD5 fire (2026-11-28, bench, the Lead):** `FIRMWARE.PD5-CLASS.bin`
+(`36aded21...1125`) loaded with `fw_path=hi_wifi/FIRMWARE.PD5-CLASS.bin`; the AP beaconed,
+page golden:1 / mask 0, **PPD5-1 read the identity template byte `0x01`** - the packer patch
+landed exactly as designed - and the auth stimulus still produced **0 host g1 id13**. The
+template stamp therefore does **not** propagate to the live per-frame descriptor class: the
+section-1.2 [I] step (the MAC deriving the descriptor class from the record the packer
+stamps) is **falsified**. The remaining in-image class source is the config word / register
+path (the MAC stamping from `u32[0x400002CC]` bits 9-12 = 7), which is why the live class
+stays 7 - the model the gate-side alternative (a) was always about. Falsifier 2 of section 6
+has fired: re-decode the descriptor class source; do not loop boots.
+
+**PD5B-MGMT - the diagnostic (artifact `8cbcb8fd...a6f34`, 928,920 B):** the lane's
+documented alternative, built on the **PD4 base** (no packer change, so the test is
+independent of the stamp-propagation question): rewrite **only** the two management
+`class==1` compares to accept the live class 7.
+
+```
+Gmgmt #1  CA 0xB9D04  file 0x79D04  `10 2b` -> `70 2b`   cmp r3,#0x10 -> cmp r3,#0x70
+Gmgmt #2  CA 0xB9D42  file 0x79D42  `10 29` -> `70 29`   cmp r1,#0x10 -> cmp r1,#0x70
+(recipe PD5B-MGMT.recipe.json, source = the PD4 pin, two non-overlapping 2-byte windows;
+ the Gclass `{0,3}` drop and every other gate instruction stay byte-identical; only two
+ bytes differ from PD4: file 0x79D04 and 0x79D42)
+```
+
+KAT `--selftest-pd5b` **68/68 PASS**: the two compare sites pre/post (capstone), the
+unchanged `and`/`beq` and the Gclass drop bytes, the complete two-site class-mask census, the
+route A == route B full-image equality, unchanged length, untouched entry words/exception
+area, only-diff-vs-PD4, full-image `--verify` PASS, `--verify-manifest` 2/2 PASS (both
+builds), tamper negatives. Pins: recipe [PD5B-MGMT.recipe.json](PD5B-MGMT.recipe.json),
+artifact `/home/shibbityshwab/fwpatch/FIRMWARE.PD5B-MGMT.bin` (twin `FIRMWARE.PD5B_MGMT.bin`),
+manifest 2 builds.
+
+**What the fire decides:** PASS (host g1 id13 > 0) proves the management class check **was**
+the last gate and the live class is 7; frames staying 0 proves the management class check is
+**not** the last gate - with the live-class probe separating "downstream of the checks"
+(class 7: S3-S6/fwd/post) from "never reached" (class 0: the Gclass `{0,3}` drop). The
+diagnostic image is **not a candidate fix** (its rewritten compares reject genuine class-1/2
+management frames); it is retired after the test and the box returns to the PD4 load line.
+Procedure: [FIRE-RECIPE-PD5B.md](FIRE-RECIPE-PD5B.md).

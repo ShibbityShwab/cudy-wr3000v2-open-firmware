@@ -1,0 +1,89 @@
+# PD6_5G build + verify transcript (host-only, lane date 2026-11-28)
+# note: the host 'date' command prints the Buddhist-Era year (2569 = 2026);
+#       the repo clock is ahead and the ledger date 2026-11-28 is authoritative.
+
+## builder --list (PD6_5G)
+PD6_5G: 5 GHz band1 beacon-emission patch on the PD4 base: (1) stop the 0x0065 VAP-start template-publish chain (CA 0x5F450) from writing u16(VAP+0x10)=0xFFFF into the per-band SMAC interval word - key the last interval write to the bench beacon interval 100 TU; (2) make the band state machine's drive block reachable from the live state[1]=2 (the ==3 gate is only reached through the firmware's internal event-0x1F sub-3 handler, which the 5 GHz AP ladder never generates) by neutralising the state[1]!=3 branch
+   recipe source: opensource/docs/incoming/wifi-fw-emission-patch/PD6-5G.recipe.json
+   file 0x01F556 cpu 0x0005F556 len 2 -> 6421 (thumb) want movs r1, #0x64
+   file 0x00C750 cpu 0x0004C750 len 2 -> 00bf (thumb) want nop
+
+## build
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --fw /home/shibbityshwab/fwpatch5g/FIRMWARE.PD4.bin --allow-other-source \
+    --out /home/shibbityshwab/fwpatch5g --recipe-file opensource/docs/incoming/wifi-fw-emission-patch/PD6-5G.recipe.json \
+    --deploy-name FIRMWARE.PD6_5G.bin --build PD6_5G
+recipe PD6_5G: 2 segment(s), 928920 B -> FIRMWARE.PD6_5G.bin sha256 6414c5c430616c31...
+   file 0x01F556 cpu 0x0005F556  6421  (movs r1, #0x64)
+   file 0x00C750 cpu 0x0004C750  00bf  (nop)
+built + verified FIRMWARE.PD6_5G.bin -> /home/shibbityshwab/fwpatch5g/FIRMWARE.PD6_5G.bin sha256 6414c5c430616c31...
+manifest: /home/shibbityshwab/fwpatch5g/manifest.json (1 build(s))
+
+## builder --verify
+VERIFY PASS: /home/shibbityshwab/fwpatch5g/FIRMWARE.PD6_5G.bin
+  sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1 (928920 B)
+  file 0x01F556 cpu 0x0005F556 6421 movs r1, #0x64
+  file 0x00C750 cpu 0x0004C750 00bf nop
+
+## builder --verify-manifest
+PASS PD6_5G: file matches recipe chain; sha256 6414c5c430616c31...
+verify-manifest: 1 build(s), 0 failure(s)
+
+## sha256sums
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  /home/shibbityshwab/fwpatch5g/FIRMWARE.PD4.bin
+6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1  /home/shibbityshwab/fwpatch5g/FIRMWARE.PD6_5G.bin
+6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1  /home/shibbityshwab/fwpatch5g/FIRMWARE.PD6-5G.bin
+
+## manifest.json
+{
+ "builds": [
+  {
+   "about": "5 GHz band1 beacon-emission patch on the PD4 base: (1) stop the 0x0065 VAP-start template-publish chain (CA 0x5F450) from writing u16(VAP+0x10)=0xFFFF into the per-band SMAC interval word - key the last interval write to the bench beacon interval 100 TU; (2) make the band state machine's drive block reachable from the live state[1]=2 (the ==3 gate is only reached through the firmware's internal event-0x1F sub-3 handler, which the 5 GHz AP ladder never generates) by neutralising the state[1]!=3 branch",
+   "chain": [
+    "PD6_5G"
+   ],
+   "deploy_name": "FIRMWARE.PD6_5G.bin",
+   "dry_run": false,
+   "expected": "the per-band SMAC interval word [u32(bandobj+0x2A8)+0x80*idx+0xC] holds 100 (0x64) after the 0x0065 instead of 0xFFFF, and the common-timer callback CA 0x4C6DC executes its band-drive block (0x4C388 cancel + 0x4ADF8 event-0x1F publish) while the band is in the live state[1]=2, instead of returning at the state[1]!=3 branch; the host-side gates G15c/G16/G17 are untouched and must still pass",
+   "out": "/home/shibbityshwab/fwpatch5g/FIRMWARE.PD6_5G.bin",
+   "out_len": 928920,
+   "out_sha256": "6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1",
+   "patch": "PD6_5G",
+   "segments": [
+    {
+     "cpu": 390486,
+     "decode": "movs r1, #0x64",
+     "expect": "movs r1, #0x64",
+     "file": 128342,
+     "isa": "thumb",
+     "len": 2,
+     "patch": "PD6_5G",
+     "patched_hex": "6421",
+     "source_sha16": "21e37e09a6134865"
+    },
+    {
+     "cpu": 313168,
+     "decode": "nop",
+     "expect": "nop",
+     "file": 51024,
+     "isa": "thumb",
+     "len": 2,
+     "patch": "PD6_5G",
+     "patched_hex": "00bf",
+     "source_sha16": "9bdf4d7fd293e379"
+    }
+   ],
+   "verified": true,
+   "warnings": []
+  }
+ ],
+ "created": "2026-11-27T07:42:51Z",
+ "note": "patched copies only; the vendor blob and these patched files stay local and are never committed",
+ "schema": "hi5622-fw-patch-manifest/1",
+ "source": {
+  "len": 928920,
+  "name": "FIRMWARE.PD4.bin",
+  "path": "/home/shibbityshwab/fwpatch5g/FIRMWARE.PD4.bin",
+  "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1"
+ },
+ "tool": "wifi-bench-tooling/1"
+}

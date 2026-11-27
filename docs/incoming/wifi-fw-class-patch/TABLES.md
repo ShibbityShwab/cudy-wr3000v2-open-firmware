@@ -35,7 +35,7 @@ programmed value. The gate semantics that must remain:
 | ---: | --- | --- | --- | --- |
 | 0 | **DROP-ALL** (log 0xA6A, free list) | - | - | never (unclassified) |
 | **1** | pass | **pass** | **pass** | **mgmt path (the vendor value)** |
-| 2 | pass | **drop** (log 0x984) | - | not a mgmt deliverable (data class) |
+| 2 | pass | **drop** (log 0x984) | - | not a mgmt deliverable (the other MAC class) |
 | 3 | **DROP-ALL** (invalid/control) | - | - | never |
 | 4..15 | pass (literal code) | **drop** | - | not producible by the vendor; live 7 lands here |
 
@@ -131,3 +131,29 @@ not be removed (it is the class-0 protection).
 | vendor programs class 1 on stock boots | [I] from vendor-stock delivery |
 | the descriptor class byte is the stamped template nibble (the transform) | [I] (falsifier: PPD5-2) |
 | the patched stamp produces a delivered mgmt frame | [U] - the fire |
+
+---
+
+## T10 - PD5B-MGMT: the diagnostic (the two gate compares only, base = PD4)
+
+Appended 2026-11-28 after the PD5 fire: the template stamp landed (PPD5-1 = 0x01) but the
+host delivery stayed 0 g1 id13 - the template→descriptor [I] propagation was falsified. PD5B
+is the lane's documented alternative, built as an independent diagnostic: the **two**
+management `class==1` compares are rewritten to accept the live class **7**, nothing else.
+
+| site | CA | file | len | source | patched | decode |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Gmgmt #1 | 0xB9D04 | 0x79D04 | 2 | `10 2b` (sha16 `d4c91cf4c789c996`) | `70 2b` | `cmp r3,#0x10` → `cmp r3,#0x70` |
+| Gmgmt #2 | 0xB9D42 | 0x79D42 | 2 | `10 29` (sha16 `48bdf18e74045282`) | `70 29` | `cmp r1,#0x10` → `cmp r1,#0x70` |
+
+| item | value |
+| --- | --- |
+| recipe | `PD5B-MGMT.recipe.json` (schema `hi5622-fw-patch-recipe/1`, source = PD4 pin, based_on null, 2 segments) |
+| **artifact** | `/home/shibbityshwab/fwpatch/FIRMWARE.PD5B-MGMT.bin` - **928,920 B, sha256 `8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34`** |
+| twin | `FIRMWARE.PD5B_MGMT.bin` - same bytes (bench-tooling grammar has no `-`) |
+| manifest | same `manifest.json`, 2 builds (PD5_CLASS + PD5B_MGMT), `--verify-manifest` 2/2 PASS |
+| only diff vs PD4 | the two compare-immediate bytes: file 0x79D04 and 0x79D42 (2 bytes total) |
+| untouched | Gclass `cmp r4,#3`/`beq`/`cbz` (drop set {0,3} stays), both `and #0xF0`, both `beq`, the whole packer (template byte stays 0x07), entry words 0x00/0x04, exception area 0x08-0x4F |
+| KAT | `--selftest-pd5b` **68/68 PASS**; full-image verify + verify-manifest + tamper negatives |
+| known cost | the rewritten compares accept class 7 only and reject genuine class-1/2 mgmt frames - **diagnostic image only, never a candidate fix** |
+| the decisive observation | host g1 id13 after the auth stimulus: > 0 = the mgmt class check WAS the last gate; 0 = it is not (decision tree in FIRE-RECIPE-PD5B.md) |

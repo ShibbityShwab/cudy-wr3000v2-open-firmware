@@ -54,6 +54,8 @@ PD4_FW = os.environ.get(
 FW_DIR = os.environ.get("HI5622_FWPATCH", "/home/shibbityshwab/fwpatch")
 ARTIFACT = os.path.join(FW_DIR, "FIRMWARE.PD5-CLASS.bin")
 ARTIFACT_ALT = os.path.join(FW_DIR, "FIRMWARE.PD5_CLASS.bin")
+ARTIFACT_PD5B = os.path.join(FW_DIR, "FIRMWARE.PD5B-MGMT.bin")
+ARTIFACT_PD5B_ALT = os.path.join(FW_DIR, "FIRMWARE.PD5B_MGMT.bin")
 MANIFEST = os.path.join(FW_DIR, "manifest.json")
 
 VENDOR_PIN = {
@@ -69,6 +71,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LANE = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(LANE))))
 RECIPE_PATH = os.path.join(LANE, "PD5-CLASS.recipe.json")
+PD5B_RECIPE_PATH = os.path.join(LANE, "PD5B-MGMT.recipe.json")
 PD4_RECIPE_PATH = os.path.normpath(os.path.join(
     REPO, "opensource", "docs", "incoming", "wifi-irq-unmask", "PD4.recipe.json"))
 BUILDER = os.path.normpath(os.path.join(
@@ -113,6 +116,16 @@ SEG_PATCHED = bytes.fromhex("d36c012300bfcb77")
 # The two gate-side compare immediates the rejected placement (a) would change.
 GATE_ALT_1 = (0xB9D04, bytes.fromhex("102b"), bytes.fromhex("702b"))  # cmp r3,#0x10 -> #0x70
 GATE_ALT_2 = (0xB9D42, bytes.fromhex("1029"), bytes.fromhex("7029"))  # cmp r1,#0x10 -> #0x70
+
+# PD5B-MGMT (diagnostic B): the two compares above ARE the patch; everything else stays.
+PD5B_SEGS = [
+    (0x79D04, bytes.fromhex("102b"), bytes.fromhex("702b"),
+     "cmp r3, #0x70", "d4c91cf4c789c996"),   # Gmgmt #1 @ CPU 0xB9D04
+    (0x79D42, bytes.fromhex("1029"), bytes.fromhex("7029"),
+     "cmp r1, #0x70", "48bdf18e74045282"),   # Gmgmt #2 @ CPU 0xB9D42
+]
+PD5B_PIN = "8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34"
+PD5B_NAME = "PD5B_MGMT"
 
 # Bench pins (read-only evidence, from the ledgers - not re-fired here).
 LIVE_CLASS_WORD = 0x00004F2E   # u32 @ phys 0x403B82CC (the corrected W3 fire)
@@ -231,6 +244,15 @@ def recipe_of(path: str) -> dict:
         return json.load(f)
 
 
+def recipe_file_args() -> list[str]:
+    """Every lane recipe (the builder must load all to verify the manifest)."""
+    args: list[str] = []
+    for path in (RECIPE_PATH, PD5B_RECIPE_PATH):
+        if os.path.isfile(path):
+            args += ["--recipe-file", path]
+    return args
+
+
 # ---------------------------------------------------------------------------
 # --decode
 # ---------------------------------------------------------------------------
@@ -269,7 +291,7 @@ def cmd_decode() -> int:
     print()
     print("## THE PATCHED WINDOW (file 0x%X, len %d)" % (SEG_FILE, SEG_LEN))
     print("  base   :", SEG_SRC.hex(), " ->", insn_str(pd4, SEG_FILE + CPU_BASE, SEG_LEN))
-    print("  patched:", SEG_PATCHED.hex(), " ->", insn_str(SEG_PATCHED, SEG_FILE + CPU_BASE, 8))
+    print("  patched:", SEG_PATCHED.hex(), " ->", insn_str_raw(SEG_PATCHED))
     if art is not None:
         print("  built  :", art[SEG_FILE:SEG_FILE + SEG_LEN].hex(), " ->",
               insn_str(art, SEG_FILE + CPU_BASE, SEG_LEN))
@@ -279,8 +301,7 @@ def cmd_decode() -> int:
     print("## SITE A alternative (NOT applied - rejected placement (a))")
     for cpu, raw, pat in [GATE_ALT_1, GATE_ALT_2]:
         print("  CA 0x%08X: %s -> %s  (%s -> %s)"
-              % (cpu, raw.hex(), pat.hex(),
-                 insn_str(raw, cpu, 2), insn_str(pat, cpu, 2)))
+              % (cpu, raw.hex(), pat.hex(), insn_str_raw(raw), insn_str_raw(pat)))
     return 0
 
 
@@ -617,7 +638,7 @@ def cmd_selftest(static_only: bool = False, verbose: bool = False) -> int:
     def run_builder(args: list[str]) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, BUILDER, "--fw", PD4_FW, "--allow-other-source",
-             "--recipe-file", RECIPE_PATH, "--no-decode"] + args,
+             "--no-decode"] + recipe_file_args() + args,
             capture_output=True, text=True)
 
     r = run_builder(["--verify", art_path, "--patch", "PD5_CLASS"])
@@ -654,9 +675,224 @@ def cmd_selftest(static_only: bool = False, verbose: bool = False) -> int:
 
 
 # ---------------------------------------------------------------------------
+# PD5B-MGMT: the diagnostic (apply the two gate compares, nothing else)
+# ---------------------------------------------------------------------------
+def cmd_decode_pd5b() -> int:
+    pd4 = read(PD4_FW)
+    art_path = ARTIFACT_PD5B if os.path.isfile(ARTIFACT_PD5B) else (
+        ARTIFACT_PD5B_ALT if os.path.isfile(ARTIFACT_PD5B_ALT) else None)
+    art = read(art_path) if art_path else None
+    print("# PD5B-MGMT decode (PD4 base, host-only; CA = file offset + 0x%X)" % CPU_BASE)
+    print("# diagnostic: rewrite ONLY the two mgmt class==1 compares to accept class 7")
+    print()
+    print("## SITE A - Gmgmt #1 (0xB9CFE-0xB9D08)")
+    for a, m, o, b in disasm(pd4, 0xB9CFE, 0x0C):
+        mark = "  <-- PATCHED" if a == 0xB9D04 else ""
+        print("    CA 0x%08X file 0x%06X  %-8s %-20s %s%s"
+              % (a, a - CPU_BASE, m, o, b.hex(), mark))
+    print()
+    print("## SITE B - Gmgmt #2 (0xB9D3C-0xB9D46)")
+    for a, m, o, b in disasm(pd4, 0xB9D3C, 0x0C):
+        mark = "  <-- PATCHED" if a == 0xB9D42 else ""
+        print("    CA 0x%08X file 0x%06X  %-8s %-20s %s%s"
+              % (a, a - CPU_BASE, m, o, b.hex(), mark))
+    print()
+    print("## THE TWO PATCHES (file window -> patched)")
+    for file, src, pat, expect, sha in PD5B_SEGS:
+        print("  file 0x%06X len %d  %s -> %s  (%s -> %s)  src sha16 %s"
+              % (file, len(pat), src.hex(), pat.hex(),
+                 insn_str_raw(src), insn_str_raw(pat), sha))
+    if art is not None:
+        for file, src, pat, expect, sha in PD5B_SEGS:
+            print("  built: %s" % art[file:file + len(pat)].hex())
+    else:
+        print("  built: (artifact not present)")
+    print()
+    print("## SAFETY - the Gclass drop set {0,3} is BYTE-IDENTICAL (not patched)")
+    for a, m, o, b in disasm(pd4, GCLASS, 6):
+        print("    CA 0x%08X file 0x%06X  %-8s %-20s %s"
+              % (a, a - CPU_BASE, m, o, b.hex()))
+    print()
+    print("## the class arithmetic (what the rewritten compare accepts)")
+    for c in (0, 1, 2, 3, 7):
+        print("  class %d -> masked 0x%02X -> patched cmp #0x70 passes: %s"
+              % (c, c << 4, (c << 4) == 0x70))
+    return 0
+
+
+def cmd_selftest_pd5b(verbose: bool = False) -> int:
+    if not has_capstone():
+        print("FAIL: capstone missing (use .provision-venv/bin/python)")
+        return 1
+    ck = Checks("PD5B-MGMT KAT")
+    vendor = read(VENDOR_FW)
+    pd4 = read(PD4_FW)
+    pd4_rec = recipe_of(PD4_RECIPE_PATH)
+    rec = recipe_of(PD5B_RECIPE_PATH)
+
+    # ---- pins / provenance ------------------------------------------------
+    ck.ck("vendor pin sha256/len", sha256(vendor) == VENDOR_PIN["sha256"]
+          and len(vendor) == VENDOR_PIN["len"])
+    ck.ck("PD4 base pin sha256/len", sha256(pd4) == PD4_PIN["sha256"]
+          and len(pd4) == PD4_PIN["len"])
+    pd4_rb = apply_recipe_source(vendor, pd4_rec, ck, "PD4 recipe")
+    ck.ck("PD4 artifact == vendor + committed PD4 recipe (byte-exact)", pd4_rb == pd4)
+
+    # ---- the recipe document ---------------------------------------------
+    ck.ck("recipe schema", rec.get("schema") == "hi5622-fw-patch-recipe/1")
+    ck.ck("recipe name %s" % PD5B_NAME, rec.get("name") == PD5B_NAME)
+    ck.ck("recipe source pins the PD4 base sha256/len",
+          rec.get("source", {}).get("sha256") == PD4_PIN["sha256"]
+          and rec.get("source", {}).get("len") == PD4_PIN["len"])
+    ck.ck("recipe based_on is null (single diagnostic delta on PD4)",
+          rec.get("based_on") is None)
+    segs = rec.get("segments") or []
+    ck.ck("recipe has exactly two segments", len(segs) == 2)
+    ok_segs = len(segs) == 2
+    for i, (file, src, pat, expect, sha) in enumerate(PD5B_SEGS):
+        seg = segs[i] if ok_segs else {}
+        ck.ck("seg%d file/len = 0x%X/%d" % (i, file, len(pat)),
+              int(seg.get("file", -1)) == file and int(seg.get("len", -1)) == len(pat))
+        ck.ck("seg%d source_sha16 matches the PD4 window" % i,
+              seg.get("source_sha16") == sha
+              and sha == sha16(pd4[file:file + len(pat)]))
+        ck.ck("seg%d patched_hex is our patch bytes" % i, seg.get("patched_hex") == pat.hex())
+        ck.ck("seg%d isa=thumb and the builder decode expectation is exact" % i,
+              seg.get("isa") == "thumb" and seg.get("expect") == expect)
+        ck.ck("seg%d outside the protected image header" % i, file >= EXCP_RECORD_END)
+        ck.ck("seg%d window bytes are the PD4 compare instruction" % i,
+              pd4[file:file + len(pat)] == src)
+    ck.ck("the two windows do not overlap", len(PD5B_SEGS) == 2
+          and PD5B_SEGS[0][0] + 2 <= PD5B_SEGS[1][0])
+    ck.ck("neither window touches the Gclass compare (0x79864) or the packer (0x7586)",
+          all(f not in (0x79864, 0x7586) for f, _, _, _, _ in PD5B_SEGS))
+
+    # ---- the two sites, pre and post -------------------------------------
+    pre1 = insn_str_raw(pd4[0x79D04:0x79D06])
+    pre2 = insn_str_raw(pd4[0x79D42:0x79D44])
+    ck.ck("pre-patch Gmgmt #1 is cmp r3,#0x10 (class 1)", pre1 == "cmp r3, #0x10")
+    ck.ck("pre-patch Gmgmt #2 is cmp r1,#0x10 (class 1)", pre2 == "cmp r1, #0x10")
+    ck.ck("post-patch Gmgmt #1 decodes to cmp r3,#0x70", insn_str_raw(PD5B_SEGS[0][2])
+          == "cmp r3, #0x70")
+    ck.ck("post-patch Gmgmt #2 decodes to cmp r1,#0x70", insn_str_raw(PD5B_SEGS[1][2])
+          == "cmp r1, #0x70")
+    ck.ck("the two patched sites are the only class==1 compare sites in the RX builder",
+          [p[1] - 0x40000 for p in class_mask_pairs(pd4, 0xB9780, 0xBA200)]
+          == [PD5B_SEGS[0][0], PD5B_SEGS[1][0]])
+    for cpu, _src, _pat in (GATE_ALT_1, GATE_ALT_2):
+        ck.ck("gate context: the `and` before the patched compare is unchanged",
+              insn_str(pd4, cpu - 4, 4) in ("and r3, r2, #0xf0", "and r1, r2, #0xf0"))
+    ck.ck("the beq after Gmgmt #1 targets 0xB9D16 (unchanged)",
+          insn_str(pd4, 0xB9D06, 2) == "beq #0xb9d16")
+    ck.ck("the beq after Gmgmt #2 targets 0xB9D4E (unchanged)",
+          insn_str(pd4, 0xB9D44, 2) == "beq #0xb9d4e")
+
+    # ---- safety: the Gclass protection is not touched ---------------------
+    ck.ck("Gclass is cmp r4,#3 ; beq DROP ; cbz r4,DROP (drop set {0,3}) - unchanged",
+          [(m, o) for _, m, o, _ in disasm(pd4, GCLASS, 6)]
+          == [("cmp", "r4, #3"), ("beq", "#0xb989a"), ("cbz", "r4, #0xb989a")])
+    for cpu, raw, _p in (GATE_ALT_1, GATE_ALT_2):
+        ck.ck("the patched compare's class arithmetic accepts 7 and rejects 1/2",
+              (7 << 4) == 0x70 and (1 << 4) != 0x70 and (2 << 4) != 0x70)
+        break
+
+    # ---- route A == route B; the image invariants -------------------------
+    pd5b_a = apply_recipe_source(pd4, rec, ck, "PD5B recipe")
+    pd5b_b = apply_recipe_source(pd4_rb, rec, ck, "PD5B recipe (route B)")
+    ck.ck("route A (PD4 + recipe) == route B (vendor + PD4recipe + recipe)", pd5b_a == pd5b_b)
+    ck.ck("PD5B image keeps the pinned length", len(pd5b_a) == REQUIRED_IMAGE_LEN)
+    ck.ck("PD5B entry words (file 0x00/0x04) untouched",
+          pd5b_a[:ENTRY_WORDS_END] == pd4[:ENTRY_WORDS_END] == vendor[:ENTRY_WORDS_END])
+    ck.ck("PD5B exception-record/header area (file 0x08-0x4F) untouched",
+          pd5b_a[ENTRY_WORDS_END:EXCP_RECORD_END] == pd4[ENTRY_WORDS_END:EXCP_RECORD_END])
+    ck.ck("PD5B differs from PD4 in exactly the two compare-immediate bytes",
+          [i for i, (a, b) in enumerate(zip(pd5b_a, pd4)) if a != b]
+          == [0x79D04, 0x79D42])
+    ck.ck("PD5B does NOT carry the PD5 packer stamp (independent diagnostic)",
+          pd5b_a[SEG_FILE:SEG_FILE + SEG_LEN] == pd4[SEG_FILE:SEG_FILE + SEG_LEN])
+    ck.ck("PD5B leaves every other gate instruction byte-identical to PD4",
+          pd5b_a[GCLASS - CPU_BASE:GCLASS - CPU_BASE + 6]
+          == pd4[GCLASS - CPU_BASE:GCLASS - CPU_BASE + 6]
+          and pd5b_a[GMGMT1 - CPU_BASE:GMGMT1 - CPU_BASE + 2]
+          == pd4[GMGMT1 - CPU_BASE:GMGMT1 - CPU_BASE + 2]
+          and pd5b_a[GMGMT1 - CPU_BASE + 8:GMGMT2 - CPU_BASE]
+          == pd4[GMGMT1 - CPU_BASE + 8:GMGMT2 - CPU_BASE])
+
+    # ---- the artifact -----------------------------------------------------
+    art_path = ARTIFACT_PD5B if os.path.isfile(ARTIFACT_PD5B) else (
+        ARTIFACT_PD5B_ALT if os.path.isfile(ARTIFACT_PD5B_ALT) else None)
+    if art_path is None:
+        ck.ck("built PD5B artifact present under %s" % FW_DIR, False,
+              "missing both FIRMWARE.PD5B-MGMT.bin and FIRMWARE.PD5B_MGMT.bin")
+        return ck.report(verbose)
+    art = read(art_path)
+    ck.ck("artifact length 928,920 B", len(art) == REQUIRED_IMAGE_LEN)
+    ck.ck("artifact == route A output (full-image, byte-exact)", art == pd5b_a)
+    ck.ck("artifact sha256 is the recorded pin %s" % PD5B_PIN[:8], sha256(art) == PD5B_PIN)
+    ck.ck("artifact entry words (file 0x00/0x04) untouched",
+          art[:ENTRY_WORDS_END] == pd4[:ENTRY_WORDS_END])
+    ck.ck("artifact exception-record area (file 0x08-0x4F) untouched",
+          art[ENTRY_WORDS_END:EXCP_RECORD_END] == pd4[ENTRY_WORDS_END:EXCP_RECORD_END])
+    ck.ck("artifact differs from PD4 in exactly the two compare-immediate bytes",
+          [i for i, (a, b) in enumerate(zip(art, pd4)) if a != b]
+          == [0x79D04, 0x79D42])
+    for file, _src, pat, expect, _sha in PD5B_SEGS:
+        ck.ck("artifact window 0x%X == patched_hex and decodes to %r" % (file, expect),
+              art[file:file + len(pat)] == pat and insn_str_raw(art[file:file + len(pat)]) == expect)
+    if os.path.isfile(ARTIFACT_PD5B) and os.path.isfile(ARTIFACT_PD5B_ALT):
+        ck.ck("FIRMWARE.PD5B-MGMT.bin == FIRMWARE.PD5B_MGMT.bin (same bytes)",
+              read(ARTIFACT_PD5B) == read(ARTIFACT_PD5B_ALT))
+    ck.ck("builder manifest present", os.path.isfile(MANIFEST))
+    if os.path.isfile(MANIFEST):
+        man = recipe_of(MANIFEST)
+        entries = [b for b in man.get("builds", []) if b.get("patch") == PD5B_NAME]
+        ck.ck("manifest has one PD5B_MGMT build with our sha256",
+              len(entries) == 1 and entries[0].get("out_sha256") == sha256(art)
+              and int(entries[0].get("out_len", -1)) == REQUIRED_IMAGE_LEN)
+        ck.ck("manifest still carries the PD5_CLASS build (both recipes load)",
+              any(b.get("patch") == "PD5_CLASS" for b in man.get("builds", [])))
+
+    # ---- the committed builder CLI: full-image verify + negatives ---------
+    def run_builder(args: list[str]) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, BUILDER, "--fw", PD4_FW, "--allow-other-source",
+             "--no-decode"] + recipe_file_args() + args,
+            capture_output=True, text=True)
+
+    r = run_builder(["--verify", art_path, "--patch", PD5B_NAME])
+    ck.ck("fw_patch_builder --verify PASS on the PD5B artifact", r.returncode == 0,
+          (r.stdout or "")[-200:] + (r.stderr or "")[-200:])
+    if os.path.isfile(MANIFEST):
+        r = run_builder(["--verify-manifest", MANIFEST])
+        ck.ck("fw_patch_builder --verify-manifest PASS (both builds)", r.returncode == 0,
+              (r.stdout or "")[-240:] + (r.stderr or "")[-240:])
+    scratch = tempfile.mkdtemp(prefix="pd5b-kat-", dir=FW_DIR)
+    try:
+        tampered = os.path.join(scratch, "FIRMWARE.PD5B_MGMT.bin")
+        data = bytearray(art)
+        data[PD5B_SEGS[0][0] + 1] ^= 0xFF
+        with open(tampered, "wb") as f:
+            f.write(data)
+        r = run_builder(["--verify", tampered, "--patch", PD5B_NAME])
+        ck.ck("tamper control: a flipped compare byte is REFUSED by the builder",
+              r.returncode != 0 and "verify-mismatch" in (r.stderr or ""),
+              (r.stderr or "")[-160:])
+        data = bytearray(art)
+        data[0] ^= 0xFF
+        with open(tampered, "wb") as f:
+            f.write(data)
+        r = run_builder(["--verify", tampered, "--patch", PD5B_NAME])
+        ck.ck("tamper control: an entry-word change is REFUSED", r.returncode != 0)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    return ck.report(verbose)
+
+
+# ---------------------------------------------------------------------------
 def main(argv: list[str]) -> int:
     if not any(a in argv for a in ("--decode", "--census", "--recipe",
-                                   "--selftest", "--static")):
+                                   "--selftest", "--static",
+                                   "--decode-pd5b", "--selftest-pd5b")):
         print(__doc__.strip().splitlines()[0])
         return 2
     verbose = "--verbose" in argv
@@ -664,6 +900,10 @@ def main(argv: list[str]) -> int:
         return cmd_selftest(static_only=True, verbose=verbose)
     if "--selftest" in argv:
         return cmd_selftest(verbose=verbose)
+    if "--selftest-pd5b" in argv:
+        return cmd_selftest_pd5b(verbose=verbose)
+    if "--decode-pd5b" in argv:
+        return cmd_decode_pd5b()
     if "--decode" in argv:
         return cmd_decode()
     if "--census" in argv:

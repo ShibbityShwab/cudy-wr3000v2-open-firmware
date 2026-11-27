@@ -1,0 +1,25 @@
+# TABLES - PD6_5G static evidence pins (CA = file + 0x40000)
+
+| item | value |
+| --- | --- |
+| vendor blob | 928,920 B sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b |
+| PD4 base | 928,920 B sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1 |
+| PD6_5G | 928,920 B sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1 |
+| S1 interval site | file 0x01F556 / CA 0x05F556: 198a -> 6421 |
+| S2 drive gate site | file 0x00C750 / CA 0x04C750: 12d1 -> 00bf |
+| 0x5F450 chain stores (G17) | CA 0x5F54A/0x5F54E/0x5F552 |
+| 0x5F450 interval call | CA 0x5F55C bl 0xF5A18 (helper CA 0x5F558) |
+| interval writer | CA 0xF5A18, word [u32(bandobj+0x2A8)+0x80*idx+0xC] |
+| interval writer callers | CA 0x5F55C, 0x8534E, 0x855E0 |
+| 0x0127 band!=0 tail | CA 0x85344..0x85352, VAP+0x10 source |
+| 0x0006 re-stage | CA 0x8558C, body value + band+0xDB8 mirror (0x855CA) |
+| common-timer callback | CA 0x4C6DC (state[1]==3 gate CA 0x4C74E/0x4C750) |
+| drive block | CA 0x4C752..0x4C774 (0x4C388 + 0x4ADF8) |
+| event 0x1F post | CA 0x4ADF8 (id byte at CA 0x4AE28) |
+| event 0x1F handler | table CA 0x10CCB4/0x10CCB8 -> CA 0x4C082 |
+| handler sub-3 | CA 0x4C24A sets state[1] = 3 |
+| state[1] writers | boot=0, 0x4B05E=2, 0x4C4DC=1, 0x4C3F2=0, 0x4C65E=0, 0x4C24A=3 |
+| boot state[0xb] | CA 0x48E84 state[0xb] = 1 (re-arm gate source) |
+| wheel action install | boot CA 0x48EE6/0x48EEE, literal 0x0004B149 |
+| protected areas | file 0x00..0x07 entry, 0x08..0x4F record, 0x50.. handler table |
+| PD4 windows | file 0x916A+4, 0xC8240+64 (untouched) |

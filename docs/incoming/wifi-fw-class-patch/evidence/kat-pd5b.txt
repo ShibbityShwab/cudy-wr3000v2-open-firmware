@@ -1,0 +1,69 @@
+PASS: vendor pin sha256/len
+PASS: PD4 base pin sha256/len
+PASS: PD4 recipe seg0 window sha16
+PASS: PD4 recipe seg0 len
+PASS: PD4 recipe seg1 window sha16
+PASS: PD4 recipe seg1 len
+PASS: PD4 artifact == vendor + committed PD4 recipe (byte-exact)
+PASS: recipe schema
+PASS: recipe name PD5B_MGMT
+PASS: recipe source pins the PD4 base sha256/len
+PASS: recipe based_on is null (single diagnostic delta on PD4)
+PASS: recipe has exactly two segments
+PASS: seg0 file/len = 0x79D04/2
+PASS: seg0 source_sha16 matches the PD4 window
+PASS: seg0 patched_hex is our patch bytes
+PASS: seg0 isa=thumb and the builder decode expectation is exact
+PASS: seg0 outside the protected image header
+PASS: seg0 window bytes are the PD4 compare instruction
+PASS: seg1 file/len = 0x79D42/2
+PASS: seg1 source_sha16 matches the PD4 window
+PASS: seg1 patched_hex is our patch bytes
+PASS: seg1 isa=thumb and the builder decode expectation is exact
+PASS: seg1 outside the protected image header
+PASS: seg1 window bytes are the PD4 compare instruction
+PASS: the two windows do not overlap
+PASS: neither window touches the Gclass compare (0x79864) or the packer (0x7586)
+PASS: pre-patch Gmgmt #1 is cmp r3,#0x10 (class 1)
+PASS: pre-patch Gmgmt #2 is cmp r1,#0x10 (class 1)
+PASS: post-patch Gmgmt #1 decodes to cmp r3,#0x70
+PASS: post-patch Gmgmt #2 decodes to cmp r1,#0x70
+PASS: the two patched sites are the only class==1 compare sites in the RX builder
+PASS: gate context: the `and` before the patched compare is unchanged
+PASS: gate context: the `and` before the patched compare is unchanged
+PASS: the beq after Gmgmt #1 targets 0xB9D16 (unchanged)
+PASS: the beq after Gmgmt #2 targets 0xB9D4E (unchanged)
+PASS: Gclass is cmp r4,#3 ; beq DROP ; cbz r4,DROP (drop set {0,3}) - unchanged
+PASS: the patched compare's class arithmetic accepts 7 and rejects 1/2
+PASS: PD5B recipe seg0 window sha16
+PASS: PD5B recipe seg0 len
+PASS: PD5B recipe seg1 window sha16
+PASS: PD5B recipe seg1 len
+PASS: PD5B recipe (route B) seg0 window sha16
+PASS: PD5B recipe (route B) seg0 len
+PASS: PD5B recipe (route B) seg1 window sha16
+PASS: PD5B recipe (route B) seg1 len
+PASS: route A (PD4 + recipe) == route B (vendor + PD4recipe + recipe)
+PASS: PD5B image keeps the pinned length
+PASS: PD5B entry words (file 0x00/0x04) untouched
+PASS: PD5B exception-record/header area (file 0x08-0x4F) untouched
+PASS: PD5B differs from PD4 in exactly the two compare-immediate bytes
+PASS: PD5B does NOT carry the PD5 packer stamp (independent diagnostic)
+PASS: PD5B leaves every other gate instruction byte-identical to PD4
+PASS: artifact length 928,920 B
+PASS: artifact == route A output (full-image, byte-exact)
+PASS: artifact sha256 is the recorded pin 8cbcb8fd
+PASS: artifact entry words (file 0x00/0x04) untouched
+PASS: artifact exception-record area (file 0x08-0x4F) untouched
+PASS: artifact differs from PD4 in exactly the two compare-immediate bytes
+PASS: artifact window 0x79D04 == patched_hex and decodes to 'cmp r3, #0x70'
+PASS: artifact window 0x79D42 == patched_hex and decodes to 'cmp r1, #0x70'
+PASS: FIRMWARE.PD5B-MGMT.bin == FIRMWARE.PD5B_MGMT.bin (same bytes)
+PASS: builder manifest present
+PASS: manifest has one PD5B_MGMT build with our sha256
+PASS: manifest still carries the PD5_CLASS build (both recipes load)
+PASS: fw_patch_builder --verify PASS on the PD5B artifact
+PASS: fw_patch_builder --verify-manifest PASS (both builds)
+PASS: tamper control: a flipped compare byte is REFUSED by the builder
+PASS: tamper control: an entry-word change is REFUSED
+PD5B-MGMT KAT: 68/68 PASS

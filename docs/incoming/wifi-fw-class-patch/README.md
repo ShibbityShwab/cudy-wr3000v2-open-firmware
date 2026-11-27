@@ -24,6 +24,14 @@ init-time path on the `type != 1` branch (our chip is type 3). The gate-side alt
 (two compare rewrites to accept 7) was rejected: it redefines a non-vendor class and would
 drop genuine class-1 frames.
 
+**STATUS 2026-11-28 (bench):** the PD5 fire executed - the packer patch landed (PPD5-1
+identity template byte `0x01`) but the host delivery stayed **0 g1 id13** (golden:1 / mask 0,
+AP beaconing): the template→descriptor propagation [I] is **falsified**. Diagnostic
+**PD5B-MGMT** was then built (the lane's documented gate-side alternative: rewrite **only**
+the two management `class==1` compares to accept the live class 7; PD4 base, one instruction
+per site) - see [FIRE-RECIPE-PD5B.md](FIRE-RECIPE-PD5B.md); KAT `--selftest-pd5b` **68/68
+PASS**. PD5B is a diagnostic, not a candidate fix (it rejects genuine class-1/2 frames).
+
 ## The patch and the artifact
 
 ```
@@ -51,10 +59,26 @@ length is unchanged; the only difference from the PD4 base is the 4 patched byte
 | --- | --- |
 | [REPORT.md](REPORT.md) | the verdict, the exact decode of both candidate sites, the placement decision + risk, the KAT, the corrections |
 | [TABLES.md](TABLES.md) | sites, class matrix, packer field map, recipe window, pins, probe conversions, the rejected alternative, grades |
-| [FIRE-RECIPE.md](FIRE-RECIPE.md) | the attended box procedure: push, the accepted 2.4 load line with `fw_path=hi_wifi/FIRMWARE.PD5-CLASS.bin`, the ladder, the probes, PASS, abort/rollback |
-| [PD5-CLASS.recipe.json](PD5-CLASS.recipe.json) | the machine-readable recipe (offsets/sha16/OUR patch bytes only) |
-| [tools/pd5_class_patch_re.py](tools/pd5_class_patch_re.py) | re-derivation + KAT (decode/census/selftest/static) |
-| [evidence/](evidence/) | `kat.txt` (84/84), `static.txt` (68/68), `decode.txt`, `census.txt`, `build-verify.txt` (regenerable) |
+| [FIRE-RECIPE.md](FIRE-RECIPE.md) | the attended PD5 box procedure: push, the accepted 2.4 load line with `fw_path=hi_wifi/FIRMWARE.PD5-CLASS.bin`, the ladder, the probes, PASS, abort/rollback |
+| [FIRE-RECIPE-PD5B.md](FIRE-RECIPE-PD5B.md) | the PD5B-MGMT diagnostic procedure: the two-compare image, the same ladder, the decisive host g1 id13 read, the decision tree, rollback |
+| [PD5-CLASS.recipe.json](PD5-CLASS.recipe.json) | the machine-readable PD5 recipe (offsets/sha16/OUR patch bytes only) |
+| [PD5B-MGMT.recipe.json](PD5B-MGMT.recipe.json) | the diagnostic PD5B recipe (two 2-byte compare windows on the PD4 base) |
+| [tools/pd5_class_patch_re.py](tools/pd5_class_patch_re.py) | re-derivation + KAT: `--decode`/`--census`/`--selftest`/`--static` (PD5) and `--decode-pd5b`/`--selftest-pd5b` (PD5B) |
+| [evidence/](evidence/) | `kat.txt` (84/84), `static.txt` (68/68), `kat-pd5b.txt` (68/68), `decode.txt`, `decode-pd5b.txt`, `census.txt`, `build-verify.txt`, `build-verify-pd5b.txt` (regenerable) |
+
+## PD5B-MGMT artifact (the diagnostic)
+
+```
+recipe  PD5B-MGMT.recipe.json   (schema hi5622-fw-patch-recipe/1, source = the PD4 pin)
+        seg0 = file 0x79D04 len 2, source sha16 d4c91cf4c789c996, '10 2b' -> '70 2b'  (cmp r3,#0x10 -> #0x70)
+        seg1 = file 0x79D42 len 2, source sha16 48bdf18e74045282, '10 29' -> '70 29'  (cmp r1,#0x10 -> #0x70)
+        (base = PD4: no packer change; Gclass {0,3} and every other gate instruction byte-identical)
+
+artifact /home/shibbityshwab/fwpatch/FIRMWARE.PD5B-MGMT.bin   928,920 B
+          sha256 8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34
+twin     /home/shibbityshwab/fwpatch/FIRMWARE.PD5B_MGMT.bin   same bytes
+manifest /home/shibbityshwab/fwpatch/manifest.json            2 builds (PD5_CLASS + PD5B_MGMT)
+```
 
 ## Regenerate
 
@@ -71,6 +95,13 @@ $PY opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py \
     --build PD5_CLASS --recipe-file $T/PD5-CLASS.recipe.json \
     --out /home/shibbityshwab/fwpatch --deploy-name FIRMWARE.PD5_CLASS.bin
 $PY $T/tools/pd5_class_patch_re.py --selftest         # 84/84 incl. the full-image verify
+
+# PD5B-MGMT (the diagnostic; base = the same pinned PD4 artifact):
+$PY opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py \
+    --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source \
+    --build PD5B_MGMT --recipe-file $T/PD5B-MGMT.recipe.json \
+    --out /home/shibbityshwab/fwpatch --deploy-name FIRMWARE.PD5B_MGMT.bin
+$PY $T/tools/pd5_class_patch_re.py --selftest-pd5b    # 68/68, full-image verify + manifest
 ```
 
 The tool opens the pinned images in place (never copies vendor bytes) and emits no firmware

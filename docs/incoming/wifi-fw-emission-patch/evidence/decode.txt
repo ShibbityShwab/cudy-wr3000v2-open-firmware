@@ -1,0 +1,78 @@
+PD6_5G decode evidence (host-only; CA = file + 0x40000)
+
+0. BASE CHAIN
+   vendor FIRMWARE.bin  sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b
+   PD4 recipe rebuild   sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1
+   PD6_5G               sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1
+
+1. S1 - THE 0x0065 TEMPLATE-PUBLISH CHAIN (CA 0x5F450), G17 store trio
+   then the firmware's LAST interval write in the fire-3 ladder:
+   CA 0x05F54A  strh.w r2, [r4, #0x4a6]
+   CA 0x05F54E  str.w r5, [r4, #0x4a0]
+   CA 0x05F552  str.w r6, [r4, #0x49c]
+   CA 0x05F556  ldrh r1, [r3, #0x10]   <-- SOURCE (reads u16(VAP+0x10)=0xFFFF)
+   CA 0x05F558  ldr.w r0, [r4, #0x4ac]
+   CA 0x05F55C  bl #0xf5a18
+   patched: ldrh r1, [r3, #0x10] -> movs r1, #0x64
+
+2. THE INTERVAL WRITER CA 0xF5A18: per-band SMAC word
+   [u32(bandobj+0x2A8) + 0x80*idx + 0xC]; callers CA 05F55C, 0x08534E, 0x0855E0
+   CA 0x0F5A1E  cmp r4, #0xf
+   CA 0x0F5A24  cmp r2, #2
+   CA 0x0F5A40  bl #0xf4f48
+   CA 0x0F5A4A  ldr.w r3, [r0, #0x2a8]
+   CA 0x0F5A4E  add.w r3, r3, r4, lsl #7
+   CA 0x0F5A54  bfi r2, r5, #0, #0x10
+   CA 0x0F5A58  str r2, [r3, #0xc]
+   ladder order (fire 3): ap_cfg(0x0127) -> 0x0006 -> 0x0065 -> 0x0242
+   the 0x0127 tail (band!=0) and the 0x0065 chain feed VAP+0x10; the
+   0x0006 re-stage feeds the message body -> the 0x0065 chain is last
+
+3. S2 - THE COMMON-TIMER CALLBACK CA 0x4C6DC (state machine drive)
+   CA 0x04C74C  ldrb r3, [r4, #1]
+   CA 0x04C74E  cmp r3, #3
+   CA 0x04C750  bne #0x4c778
+   CA 0x04C750  bne #0x4c778   <-- SOURCE (branch skips the block from live state 2)
+   CA 0x04C752  ldrb r3, [r4, #4]
+   CA 0x04C768  mov r0, r4
+   CA 0x04C76A  bl #0x4c388
+   CA 0x04C772  strb r3, [r4, #8]
+   CA 0x04C774  bl #0x4adf8
+   patched: bne #0x4c778 -> nop
+   after the block the callback reaches the state[0xb] re-arm gate:
+   CA 0x04C780  ldrb r3, [r4, #0xb]
+   CA 0x04C782  cmp r3, #1
+   CA 0x04C784  beq #0x4c7aa
+
+4. THE EVENT-0x1F CADENCE BOOTSTRAP (why the drive state 3 was missing)
+   CA 0x04AE1E  movs r1, #0x1f
+   CA 0x04AE28  strb r1, [r0, #6]   <-- event id byte 0x1F
+   dispatch table CA 0x10CCB4: key=0x1F -> handler 0x0004C083
+   CA 0x04C0EA  ldrb r3, [r6, #0xc]
+   CA 0x04C0EC  cmp r3, #3
+   CA 0x04C0EE  bne.w #0x4c344
+   CA 0x04C344  cmp r3, #2
+   CA 0x04C346  bne.w #0x4c160
+   CA 0x04C34E  bl #0x4af0c
+   CA 0x04C246  movs r3, #3   <-- state[1] = 3 (drive) on the sub-3 event
+   CA 0x04C248  mov r0, r7   <-- state[1] = 3 (drive) on the sub-3 event
+   CA 0x04C24A  strb r3, [r5, #1]   <-- state[1] = 3 (drive) on the sub-3 event
+   boot: state[0xb] = 1 (CA 0x48E84) and the wheel action 0x4B148 is
+   installed at state+0x18 (literal 0x0004B149 @CA 0x49128); the callback's
+   re-arm tail CA 0x4B120 is only reached when state[0xb] != 1
+   => band1 (live state[1]=2) never publishes event 0x1F on its own,
+      so state[1] never reaches 3 and the drive block never runs.
+
+5. THE state[1] STAGE-WRITER CENSUS (band module CA 0x4A000..0x4C800)
+   CA 0x04B05E  state[1] = 2   0x4AF0C MAC start: state[1] = 2 (started)
+   CA 0x04C4DC  state[1] = 1   0x4C3FC pre-start success: state[1] = 1
+   CA 0x04C3F2  state[1] = 0   0x4C3AC finish: state[1] = 0
+   CA 0x04C65E  state[1] = 0   0x0242 subcmd stop path: state[1] = 0
+   CA 0x04C24A  state[1] = 3   event-0x1F sub-3 handler CA 0x4C082: state[1] = 3 (drive)
+   boot: CA 0x48E9E state[1] = 0 (idle)
+
+6. RESULT
+   PD4 base sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1
+   PD6_5G   sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1
+   S1 interval file 0x01F556: 198a -> 6421 (ldrh r1, [r3, #0x10] -> movs r1, #0x64)
+   S2 drive gate file 0x00C750: 12d1 -> 00bf (bne #0x4c778 -> nop)

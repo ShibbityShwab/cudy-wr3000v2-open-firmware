@@ -89,9 +89,9 @@
 
 ## THE PATCHED WINDOW (file 0x7586, len 8)
   base   : d36cc3f34323cb77  -> ldr r3, [r2, #0x4c] ; ubfx r3, r3, #9, #4 ; strb r3, [r1, #0x1f]
-  patched: d36c012300bfcb77  -> 
+  patched: d36c012300bfcb77  -> ldr r3, [r2, #0x4c] ; movs r3, #1 ; nop ; strb r3, [r1, #0x1f]
   built  : d36c012300bfcb77  -> ldr r3, [r2, #0x4c] ; movs r3, #1 ; nop ; strb r3, [r1, #0x1f]
 
 ## SITE A alternative (NOT applied - rejected placement (a))
-  CA 0x000B9D04: 102b -> 702b  ( -> )
-  CA 0x000B9D42: 1029 -> 7029  ( -> )
+  CA 0x000B9D04: 102b -> 702b  (cmp r3, #0x10 -> cmp r3, #0x70)
+  CA 0x000B9D42: 1029 -> 7029  (cmp r1, #0x10 -> cmp r1, #0x70)

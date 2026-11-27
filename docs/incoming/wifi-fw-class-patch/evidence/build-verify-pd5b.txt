@@ -1,0 +1,38 @@
+=== BUILD PD5B_MGMT (fw_patch_builder.py --build PD5B_MGMT, base = the pinned PD4 artifact) ===
+recipe PD5B_MGMT: 2 segment(s), 928920 B -> FIRMWARE.PD5B_MGMT.bin sha256 8cbcb8fd42baecc4...
+   file 0x079D04 cpu 0x000B9D04  702b  (cmp r3, #0x70)
+   file 0x079D42 cpu 0x000B9D42  7029  (cmp r1, #0x70)
+built + verified FIRMWARE.PD5B_MGMT.bin -> /home/shibbityshwab/fwpatch/FIRMWARE.PD5B_MGMT.bin sha256 8cbcb8fd42baecc4...
+manifest: /home/shibbityshwab/fwpatch/manifest.json (2 build(s))
+
+=== VERIFY (--verify both names / --verify-manifest covering both builds) ===
+=== verify FIRMWARE.PD5B-MGMT.bin ===
+VERIFY PASS: /home/shibbityshwab/fwpatch/FIRMWARE.PD5B-MGMT.bin
+  sha256 8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34 (928920 B)
+  file 0x079D04 cpu 0x000B9D04 702b cmp r3, #0x70
+  file 0x079D42 cpu 0x000B9D42 7029 cmp r1, #0x70
+rc=0
+
+=== verify FIRMWARE.PD5B_MGMT.bin ===
+VERIFY PASS: /home/shibbityshwab/fwpatch/FIRMWARE.PD5B_MGMT.bin
+  sha256 8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34 (928920 B)
+  file 0x079D04 cpu 0x000B9D04 702b cmp r3, #0x70
+  file 0x079D42 cpu 0x000B9D42 7029 cmp r1, #0x70
+rc=0
+
+=== verify-manifest (both builds) ===
+PASS PD5B_MGMT: file matches recipe chain; sha256 8cbcb8fd42baecc4...
+PASS PD5_CLASS: file matches recipe chain; sha256 36aded216a3b7c56...
+verify-manifest: 2 build(s), 0 failure(s)
+rc=0
+
+=== ARTIFACT PINS ===
+8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34  FIRMWARE.PD5B-MGMT.bin
+8cbcb8fd42baecc40a3e135f69f41f669a66835d1416ddcb39022de66c0a6f34  FIRMWARE.PD5B_MGMT.bin
+928920 FIRMWARE.PD5B-MGMT.bin
+928920 FIRMWARE.PD5B_MGMT.bin
+
+=== MANIFEST BUILDS ===
+source FIRMWARE.PD4.bin cfe24bfb194899f3
+  PD5B_MGMT 8cbcb8fd42baecc4 928920 /home/shibbityshwab/fwpatch/FIRMWARE.PD5B_MGMT.bin
+  PD5_CLASS 36aded216a3b7c56 928920 /home/shibbityshwab/fwpatch/FIRMWARE.PD5_CLASS.bin

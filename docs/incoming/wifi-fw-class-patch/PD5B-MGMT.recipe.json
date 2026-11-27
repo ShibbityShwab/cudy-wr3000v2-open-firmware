@@ -1,0 +1,31 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD5B_MGMT",
+  "about": "PD5 diagnostic B: make the RX management delivery path accept the live class 7 the boot actually carries - the two management class==1 compares are rewritten from cmp #0x10 (class 1) to cmp #0x70 (class 7): 0xB9D04 and 0xB9D42. Base = the pinned PD4 artifact (no packer change, so the diagnostic is independent of the PD5 template-stamp question). Diagnostic image only: the rewritten checks now reject genuine class-1/2 management frames.",
+  "expected": "with PD5B loaded, a received management frame whose descriptor class nibble is 7 passes both rewritten checks; PASS = host g1 id13 > 0 after the auth stimulus with page golden:1 / mask 0. If frames stay 0, the management class==1 checks are not the last gate (see the lane's decision tree: the drop is Gclass on class 0, or S3-S6/fwd downstream).",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 498948,
+      "len": 2,
+      "source_sha16": "d4c91cf4c789c996",
+      "patched_hex": "702b",
+      "isa": "thumb",
+      "expect": "cmp r3, #0x70",
+      "about": "CPU 0xB9D04 (Gmgmt #1): cmp r3,#0x10 (class 1) -> cmp r3,#0x70 (class 7). File 0x79D04 = CA 0xB9D04 - 0x40000."
+    },
+    {
+      "file": 499010,
+      "len": 2,
+      "source_sha16": "48bdf18e74045282",
+      "patched_hex": "7029",
+      "isa": "thumb",
+      "expect": "cmp r1, #0x70",
+      "about": "CPU 0xB9D42 (Gmgmt #2): cmp r1,#0x10 (class 1) -> cmp r1,#0x70 (class 7). File 0x79D42 = CA 0xB9D42 - 0x40000."
+    }
+  ]
+}

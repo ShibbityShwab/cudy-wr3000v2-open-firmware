@@ -1,0 +1,33 @@
+# PD5B-MGMT decode (PD4 base, host-only; CA = file offset + 0x40000)
+# diagnostic: rewrite ONLY the two mgmt class==1 compares to accept class 7
+
+## SITE A - Gmgmt #1 (0xB9CFE-0xB9D08)
+    CA 0x000B9CFE file 0x079CFE  ldrb     r2, [r5, #8]         2a7a
+    CA 0x000B9D00 file 0x079D00  and      r3, r2, #0xf0        02f0f003
+    CA 0x000B9D04 file 0x079D04  cmp      r3, #0x10            102b  <-- PATCHED
+    CA 0x000B9D06 file 0x079D06  beq      #0xb9d16             06d0
+
+## SITE B - Gmgmt #2 (0xB9D3C-0xB9D46)
+    CA 0x000B9D3C file 0x079D3C  ldrb     r2, [r0, #8]         027a
+    CA 0x000B9D3E file 0x079D3E  and      r1, r2, #0xf0        02f0f001
+    CA 0x000B9D42 file 0x079D42  cmp      r1, #0x10            1029  <-- PATCHED
+    CA 0x000B9D44 file 0x079D44  beq      #0xb9d4e             03d0
+    CA 0x000B9D46 file 0x079D46  lsrs     r2, r2, #4           1209
+
+## THE TWO PATCHES (file window -> patched)
+  file 0x079D04 len 2  102b -> 702b  (cmp r3, #0x10 -> cmp r3, #0x70)  src sha16 d4c91cf4c789c996
+  file 0x079D42 len 2  1029 -> 7029  (cmp r1, #0x10 -> cmp r1, #0x70)  src sha16 48bdf18e74045282
+  built: 702b
+  built: 7029
+
+## SAFETY - the Gclass drop set {0,3} is BYTE-IDENTICAL (not patched)
+    CA 0x000B9864 file 0x079864  cmp      r4, #3               032c
+    CA 0x000B9866 file 0x079866  beq      #0xb989a             18d0
+    CA 0x000B9868 file 0x079868  cbz      r4, #0xb989a         bcb1
+
+## the class arithmetic (what the rewritten compare accepts)
+  class 0 -> masked 0x00 -> patched cmp #0x70 passes: False
+  class 1 -> masked 0x10 -> patched cmp #0x70 passes: False
+  class 2 -> masked 0x20 -> patched cmp #0x70 passes: False
+  class 3 -> masked 0x30 -> patched cmp #0x70 passes: False
+  class 7 -> masked 0x70 -> patched cmp #0x70 passes: True

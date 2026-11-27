@@ -1,0 +1,31 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD6_5G",
+  "about": "5 GHz band1 beacon-emission patch on the PD4 base: (1) stop the 0x0065 VAP-start template-publish chain (CA 0x5F450) from writing u16(VAP+0x10)=0xFFFF into the per-band SMAC interval word - key the last interval write to the bench beacon interval 100 TU; (2) make the band state machine's drive block reachable from the live state[1]=2 (the ==3 gate is only reached through the firmware's internal event-0x1F sub-3 handler, which the 5 GHz AP ladder never generates) by neutralising the state[1]!=3 branch",
+  "expected": "the per-band SMAC interval word [u32(bandobj+0x2A8)+0x80*idx+0xC] holds 100 (0x64) after the 0x0065 instead of 0xFFFF, and the common-timer callback CA 0x4C6DC executes its band-drive block (0x4C388 cancel + 0x4ADF8 event-0x1F publish) while the band is in the live state[1]=2, instead of returning at the state[1]!=3 branch; the host-side gates G15c/G16/G17 are untouched and must still pass",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 128342,
+      "len": 2,
+      "source_sha16": "21e37e09a6134865",
+      "patched_hex": "6421",
+      "isa": "thumb",
+      "expect": "movs r1, #0x64",
+      "about": "S1 interval data fix: CA 0x5F556 in the 0x0065 worker's 0x5F450 template-publish chain - replace 'ldrh r1,[r3,#0x10]' (u16(VAP+0x10), which reads 0xFFFF on the live band1 VAP record - the fire-3 artifact) with the bench beacon interval 100 TU, so the 0xF5A18 call at CA 0x5F55C writes 100 into the per-band SMAC interval word instead of 0xFFFF (the last interval write of the ap_cfg -> 0x0006 -> 0x0065 -> 0x0242 ladder)"
+    },
+    {
+      "file": 51024,
+      "len": 2,
+      "source_sha16": "9bdf4d7fd293e379",
+      "patched_hex": "00bf",
+      "isa": "thumb",
+      "expect": "nop",
+      "about": "S2 drive-gate fix: CA 0x4C750 in the per-band common-timer callback CA 0x4C6DC - the 'bne 0x4C778' taken when state[1]!=3 is neutralised (Thumb nop), so the band-drive block CA 0x4C752..0x4C774 (0x4C388 timer-node cancel + 0x4ADF8 event-0x1F publish) also runs in the live state[1]=2. Additive: state[1]=3 keeps behaving exactly as before (the block is entered unconditionally), and the pre-block gates (state[0] bit0, state[1]!=0 via 0x4BDB8, the resolver) are untouched"
+    }
+  ]
+}
