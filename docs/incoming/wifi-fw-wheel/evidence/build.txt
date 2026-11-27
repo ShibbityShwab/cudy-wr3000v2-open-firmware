@@ -1,0 +1,17 @@
+recipe PD10: 4 segment(s), 928920 B -> FIRMWARE.PD10.bin sha256 b964272250d84c62...
+   file 0x01F556 cpu 0x0005F556  6421  (movs r1, #0x64)
+   file 0x00C750 cpu 0x0004C750  00bf  (nop)
+   file 0x00C77E cpu 0x0004C77E  00bf  (nop)
+   file 0x00C784 cpu 0x0004C784  00bf  (nop)
+built + verified FIRMWARE.PD10.bin -> /home/shibbityshwab/fwpatch10/FIRMWARE.PD10.bin sha256 b964272250d84c62...
+manifest: /home/shibbityshwab/fwpatch10/manifest.json (1 build(s))
+--- verify-manifest (source = the PD4 base) ---
+PASS PD10: file matches recipe chain; sha256 b964272250d84c62...
+verify-manifest: 1 build(s), 0 failure(s)
+--- direct verify ---
+VERIFY PASS: /home/shibbityshwab/fwpatch10/FIRMWARE.PD10.bin
+  sha256 b964272250d84c62637a2f5108c3f724914824124fa4debed8e45db5c5f4ee07 (928920 B)
+  file 0x01F556 cpu 0x0005F556 6421 movs r1, #0x64
+  file 0x00C750 cpu 0x0004C750 00bf nop
+  file 0x00C77E cpu 0x0004C77E 00bf nop
+  file 0x00C784 cpu 0x0004C784 00bf nop

@@ -1,0 +1,286 @@
+# wifi-fw-wheel decode (host-only; CA = file offset + 0x40000)
+
+## the wheel re-arm path (the callback tail, CA 0x4C6DC -> 0x4B120 -> 0x41594/0x405C8)
+
+  CA 0x4C6DC  mov r3, r1                         callback CA 0x4C6DC(id, bandobj)
+  CA 0x4C6DE  push {r0, r1, r4, r5, r6, lr}      
+  CA 0x4C6E0  ldrb r1, [r1, #1]                  band byte 1
+  CA 0x4C6E2  ldrb r0, [r3]                      band byte 0
+  CA 0x4C6E4  bl #0xa4fc8                        chip = A4FC8(u8[obj], u8[obj+1]) -> 0x15CA08+0x1B68*band
+  CA 0x4C6FC  movw r6, #0x14d0                   state = chip + 0x14D0
+  CA 0x4C700  ldrb r3, [r0, r6]                  state[0]
+  CA 0x4C734  movw r3, #0x14d0                   pre-gate: state[0]
+  CA 0x4C738  ldrb r2, [r5, r3]                  state[0] again
+  CA 0x4C73E  mov r0, r4                         pre-gate: 0x4BDB8(state)
+  CA 0x4C740  bl #0x4bdb8                        state[0] bit0 AND state[1] != 0
+  CA 0x4C744  cbz r0, #0x4c7aa                   gate fails -> return
+  CA 0x4C746  tst.w r2, #0xe0                    pre-gate: state[0] bits 5..7
+  CA 0x4C74A  bne #0x4c7a0                       bits 5..7 -> the 0x4A4E4 path
+  CA 0x4C74C  ldrb r3, [r4, #1]                  state[1]
+  CA 0x4C74E  cmp r3, #3                         is the band in the firmware drive state?
+  CA 0x4C750  bne #0x4c778                       S2 site: state[1] != 3 -> skip the drive block
+  CA 0x4C752  ldrb r3, [r4, #4]                  drive block: state[4] for the log
+  CA 0x4C768  mov r0, r4                         drive block: 0x4C388(state)
+  CA 0x4C76A  bl #0x4c388                        cancel the state timer node (0x41478(state+0x10))
+  CA 0x4C76E  movs r3, #0                        S6 site: state[8] value for the event sub-type
+  CA 0x4C770  mov r0, r4                         drive block: arg = state
+  CA 0x4C772  strb r3, [r4, #8]                  state[8] = 0 (unpatched) / 1 (S6)
+  CA 0x4C774  bl #0x4adf8                        publish event 0x1F (sub-type from state[8]&1)
+  CA 0x4C778  mov r0, r5                         callback tail: 0x4AE7C(chip)
+  CA 0x4C77A  bl #0x4ae7c                        the VAP-resolver gate
+  CA 0x4C77E  cbz r0, #0x4c7aa                   no bound VAP -> return (no re-arm!)
+  CA 0x4C780  ldrb r3, [r4, #0xb]                the state[0xb] re-arm gate
+  CA 0x4C782  cmp r3, #1                         
+  CA 0x4C784  beq #0x4c7aa                       state[0xb] == 1 -> return (boot value)
+  CA 0x4C786  ldrb r3, [r4, #0xd]                tail: state[0xd] counter
+  CA 0x4C78A  adds r3, #1                        
+  CA 0x4C78C  strb r3, [r4, #0xd]                state[0xd]++ (the insert counter)
+  CA 0x4C790  ldrb r1, [r4, #5]                  tail: count = state[5]
+  CA 0x4C794  subs r1, #0xc                      count = state[5] - 12
+  CA 0x4C79C  b.w #0x4b120                       tail call: insert the next wake in the wheel
+  CA 0x4AE7C  push.w {r4, r5, r6, r7, r8, lr}    0x4AE7C(chip) -> bound VAP object or 0
+  CA 0x4AE80  ldrb r3, [r0, #0x12]               chip[0x12] must be 1
+  CA 0x4AE84  cmp r3, #1                         
+  CA 0x4AE86  bne #0x4aee8                       else log + return 0
+  CA 0x4AE8E  ldrb r3, [r5, #0x12]               vap count
+  CA 0x4AE96  ldrb r0, [r5, r6]                  vap slot id from the chip list
+  CA 0x4AEB0  bl #0x944de                        resolve the per-VAP object
+  CA 0x4AEB4  cmp r0, #1                         band match?
+  CA 0x4AEB8  ldrb r2, [r4, #0x10]               candidate object fields
+  CA 0x4AEC2  cmp r0, #1                         band match?
+  CA 0x4AED4  ldrb r3, [r4, #4]                  u8[obj+4] == 2
+  CA 0x4AEDA  ldrb r3, [r4, #0xe]                u8[obj+0xe] in 1..3
+  CA 0x4AEDE  cmp r3, #2                         
+  CA 0x4AEE2  mov r0, r4                         return the bound VAP object
+  CA 0x4AEE8  movw r2, #0x14d0                   chip[0x12] != 1 -> state[0] bit1 log
+  CA 0x4AEF2  ldrb.w r2, [r0, #0xd6d]            log datum
+  CA 0x4B120  push {r4, r5, r6, lr}              CA 0x4B120(state, count): the wheel insert wrapper
+  CA 0x4B122  mov r4, r0                         r4 = state
+  CA 0x4B126  mov r5, r1                         r5 = count
+  CA 0x4B128  bl #0x41594                        0x41594(state+0x10, count)
+  CA 0x4B12C  ldrb r3, [r4]                      log gate on state[0] bit1
+  CA 0x4B130  bpl #0x4b142                       no log path
+  CA 0x41594  push.w {r0, r1, r2, r4, r5, r6, r7, r8, sb, sl, fp, lr} 0x41594(node, count): deadline-wheel insert
+  CA 0x4159C  add.w r0, r5, #0x3f4               lock the wheel
+  CA 0x415AC  cmp.w sl, #0                       count == 0 -> refuse (-1)
+  CA 0x415B0  bne #0x415c6                       
+  CA 0x415C6  ldr.w r3, [r5, #0x3d8]             wheel head [0x117C00+0x3D8]
+  CA 0x415CA  cbnz r3, #0x415fc                  non-empty -> sorted insert
+  CA 0x415D4  strd sl, r3, [r4]                  node[0] = count, node[4] = 0
+  CA 0x415D8  ldr.w r3, [r5, #0x3d8]             read the head again
+  CA 0x415E0  movs r3, #0                        
+  CA 0x415E6  str.w r4, [r5, #0x3d8]             head = the new node (CA 0x117C00+0x3D8 = CA 0x117FD8)
+  CA 0x415EA  mov r1, r4                         arg1 = node
+  CA 0x415EE  bl #0x405c8                        arm the hardware channel
+  CA 0x405C8  push.w {r4, r5, r6, r7, r8, lr}    0x405C8(wheel_ctl, node): channel programmer
+  CA 0x405CC  cbnz r1, #0x405d6                  NULL node -> -1
+  CA 0x405CE  mov.w r0, #-1                      
+  CA 0x405D6  ldr r3, [r0, #0x10]                channel state word
+  CA 0x405F2  cmp r3, #4                         scale select
+  CA 0x405FA  mov.w r2, #0x6400                  scale 0x6400 for state >= 4 (else 0x9C40)
+  CA 0x405FE  cmp r6, #0                         channel must be bound
+  CA 0x40602  movs r1, #0xc                      12-byte channel table entries
+  CA 0x40616  cmp r5, r3                         clamp the countdown (cap 0x1A36E)
+  CA 0x40618  it hs                              
+  CA 0x4061E  muls r5, r2, r5                    countdown = delta * scale
+  CA 0x40636  str r5, [r4]                       program the hardware countdown
+  CA 0x40638  ldr r3, [r4, #8]                   channel control word
+  CA 0x40644  orr r3, r3, #1                     enable the channel
+  CA 0x4B148  push {r4, lr}                      CA 0x4B148(chip): the wheel expiry action
+  CA 0x4B14E  bl #0xa4fc8                        resolve the band object from chip
+  CA 0x4B152  cbz r0, #0x4b1aa                   no band object -> return
+  CA 0x4B154  movw r3, #0x14d0                   state = chip + 0x14D0
+  CA 0x4B16E  ldrb r3, [r4, #1]                  action requires state[1] != 0
+  CA 0x4B170  cbnz r3, #0x4b180                  
+  CA 0x4B180  ldrb r3, [r4, #8]                  state[8] tick
+  CA 0x4B186  strb r3, [r4, #8]                  state[8]++
+  CA 0x4B188  bl #0x4adf8                        publish event 0x1F: sub-3 when state[8] is odd
+  CA 0x4B18C  ldrb r1, [r4, #8]                  state[8]
+  CA 0x4B190  cmp r3, r1                         state[7] vs state[8]
+  CA 0x4B192  bls #0x4b1aa                       tick budget exhausted -> stop
+  CA 0x4B19A  ldrb r3, [r4, #6]                  odd tick: state[6]
+  CA 0x4B19E  ldrb r3, [r4, #5]                  even tick: state[5]
+  CA 0x4B1A6  subs r1, r3, r1                    next count
+  CA 0x4B1A8  b #0x4b120                         action tail re-arm
+
+## the event-0x1F producer/handler path (CA 0x4ADF8 -> 0x10CCB4 -> 0x4C082)
+
+  CA 0x4ADF8  push {r3, r4, r5, lr}              CA 0x4ADF8(state): event-0x1F publisher
+  CA 0x4AE00  bl #0x102822                       alloc the 6-dword event message
+  CA 0x4AE1A  movs r2, #2                        low-nibble prefix 2
+  CA 0x4AE1E  movs r1, #0x1f                     msg[6] = 0x1F (the event key)
+  CA 0x4AE28  strb r1, [r0, #6]                  the event key store
+  CA 0x4AE3C  ldrb r3, [r4, #2]                  msg[0xd] = state[2] (band id low)
+  CA 0x4AE40  ldrb r3, [r4, #3]                  msg[0xe] = state[3] (band id high)
+  CA 0x4AE44  ldrb r3, [r4, #8]                  msg[0xf] = state[8]
+  CA 0x4AE48  ldrb r3, [r4, #8]                  sub-type source: state[8]
+  CA 0x4AE4A  lsls r3, r3, #0x1f                 sign = state[8] & 1
+  CA 0x4AE4C  itet mi                            if odd -> 3, else 2
+  CA 0x4AE4E  movs r3, #3                        sub-type 3
+  CA 0x4AE50  strb r2, [r0, #0xc]                msg[0xc] = 2 (even tick)
+  CA 0x4AE52  strb r3, [r0, #0xc]                msg[0xc] = 3 (odd tick)
+  CA 0x4AE54  mov r0, r5                         
+  CA 0x4AE56  bl #0x102760                       post the event to the firmware dispatcher
+  CA 0x4C082  push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr} event-0x1F handler (table entry CA 0x10CCB8 -> 0x0004C083)
+  CA 0x4C088  bl #0x409ea                        look up the per-band build context from the message
+  CA 0x4C092  bl #0xa4fc8                        band object from msg[0xd]/msg[0xe]
+  CA 0x4C0AC  movw r8, #0x14d0                   state = bandobj + 0x14D0
+  CA 0x4C0EA  ldrb r3, [r6, #0xc]                sub-type = msg[0xc]
+  CA 0x4C0EC  cmp r3, #3                         
+  CA 0x4C0EE  bne.w #0x4c344                     not 3 -> the sub-2 branch
+  CA 0x4C246  movs r3, #3                        sub-3: drive state
+  CA 0x4C24A  strb r3, [r5, #1]                  state[1] = 3
+  CA 0x4C24C  bl #0x961e0                        per-slot resolve / VAP state step
+  CA 0x4C260  ldrb.w r2, [r6, #0x5c0]            the per-band beacon build state (== 2 -> busy)
+  CA 0x4C264  cmp r2, #2                         
+  CA 0x4C266  bne #0x4c286                       not busy -> build the beacon
+  CA 0x4C286  add.w sb, r6, #0x520               the beacon build record
+  CA 0x4C2B0  ldr.w r3, [r7, #0x4b0]             the per-VAP TX descriptor object
+  CA 0x4C2B8  ldr r3, [r2, #0x14]                per-slot control word
+  CA 0x4C2BA  orr r3, r3, #0x20                  arm the per-slot beacon bit
+  CA 0x4C2BE  str r3, [r2, #0x14]                the arm store
+  CA 0x4C2C4  ldrh r1, [r5, #0x34]               the per-slot TBTT interval value (state[0x34])
+  CA 0x4C2CA  ldr.w r3, [r2, #0x8c4]             the per-slot interval word
+  CA 0x4C2CE  bfi r3, r1, #0, #0x10              low16 = the interval
+  CA 0x4C2D2  str.w r3, [r2, #0x8c4]             the interval store
+  CA 0x4C2EC  movs r3, #2                        build state = 2 (busy)
+  CA 0x4C2F6  strb.w r3, [r6, #0x5c0]            the busy store
+  CA 0x4C308  bl #0xa3a00                        build the per-slot management frame
+  CA 0x4C32E  bl #0xa6f14                        submit the frame to the per-slot queue
+  CA 0x4C332  movs r3, #1                        build state = 1 (ready)
+  CA 0x4C338  movs r3, #0                        
+  CA 0x4C276  ldr.w r0, [r7, #0x4b0]             sub-3 tail: the per-VAP TX object
+  CA 0x4C27A  bl #0xbe294                        sub-3 tail: the per-band MAC/TX disable CA 0xBE294 (the sub-3 stage/reset pair)
+  CA 0x4C27E  ldr r3, [r5, #0x60]                state[0x60]: the beacon-build counter
+  CA 0x4C280  adds r3, #1                        
+  CA 0x4C282  str r3, [r5, #0x60]                state[0x60]++ (the fire observable)
+  CA 0x4C344  cmp r3, #2                         sub-2 branch
+  CA 0x4C346  bne.w #0x4c160                     not 2 -> bail
+  CA 0x4C34E  bl #0x4af0c                        sub-2: per-band MAC start (early-returns at state[1]==2)
+  CA 0x4C352  ldr.w r0, [r7, #0x4b8]             sub-2: the band object
+  CA 0x4C356  bl #0x8f71c                        sub-2: per-VAP band update
+  CA 0x4C35A  ldrb r3, [r5, #0xd]                state[0xd] bound
+  CA 0x4C366  bl #0x4b88c                        sub-2: per-VAP band update (state[0xd] <= 8)
+
+## state[0xb] (the per-band link-timing-valid flag)
+
+  CA 0x48E6E  movw sb, #0x14d0                   boot band init: sb = 0x14D0
+  CA 0x48E72  movs r2, #1                        r2 = 1 ...
+  CA 0x48E74  add.w r7, r8, sb                   r7 = chip + 0x14D0 = the band state struct
+  CA 0x48E84  strb r2, [r7, #0xb]                state[0xb] = 1 (the wheel re-arm gate is set at boot)
+  CA 0x48E86  movs r2, #0                        r2 zeroed AFTER the store
+  CA 0x48E9A  strb.w r3, [r8, sb]                state[0] = (old & 0xE2) | bit1=0
+  CA 0x48E9E  strb r2, [r7, #1]                  state[1] = 0 (not started)
+  CA 0x48EE6  ldr r1, [pc, #0x240]               action literal load (CA 0x49128)
+  CA 0x48EEE  str r1, [r3, #8]                   state+0x18 = CA 0x4B149 (the wheel expiry action)
+  CA 0x48F0A  ldr r3, [pc, #0x224]               callback literal load (CA 0x49130)
+  CA 0x48F0C  str.w r3, [sl, #0xc8c]             [slotobj+0xC8C] = CA 0x4C6DD (thumb)
+  CA 0x4BEC4  push.w {r0, r1, r2, r4, r5, r6, r7, r8, sb, sl, fp, lr} CA 0x4BEC4(chip, cfg, fp): the link-timing config
+  CA 0x4BED2  movw r2, #0x14d0                   state = chip + 0x14D0
+  CA 0x4BED6  adds r5, r0, r2                    
+  CA 0x4BED8  mov r0, r5                         0x4BDB8(state) pre-gate
+  CA 0x4BEE4  cmp.w fp, #1                       mode 1: thresholds from the config record (r1)
+  CA 0x4BF00  mov.w r4, #0x3e8                   unit 1000
+  CA 0x4BF04  ldrd r0, ip, [r1, #0x24]           config fields +0x24 / +0x28
+  CA 0x4BF08  ldr r3, [r1, #0x2c]                config +0x2c
+  CA 0x4BF0A  ldr r1, [r1, #0x30]                config +0x30
+  CA 0x4BF0C  mul r6, r4, ip                     threshold 1 = 1000*cfg[0x28]
+  CA 0x4BF10  mul r7, r4, r3                     threshold 2 = 1000*cfg[0x2c]
+  CA 0x4BF14  muls r4, r1, r4                    threshold 3 = 1000*cfg[0x30]
+  CA 0x4BF40  cmp sl, r6                         state[0x6c] <= threshold 1
+  CA 0x4BF42  strb r3, [r5, #0xb]                state[0xb] = 0 (timing valid)
+  CA 0x4BF44  strb r3, [r5, #0xc]                state[0xc] = 0
+  CA 0x4BF46  bhi #0x4bf50                       out of window -> 1
+  CA 0x4BF48  cmp sl, r7                         threshold 2
+  CA 0x4BF4A  bhi #0x4bf50                       
+  CA 0x4BF4C  cmp sl, r4                         threshold 3
+  CA 0x4BF4E  bls #0x4bf54                       inside all three -> keep 0
+  CA 0x4BF50  movs r3, #1                        
+  CA 0x4BF52  strb r3, [r5, #0xb]                state[0xb] = 1 (timing invalid)
+  CA 0x4BF8C  movs r3, #0x10                     clear the state[0xc..0xe] counters
+  CA 0x4BF90  mov r1, r3                         
+  CA 0x4BF94  strb r2, [r5, #0xd]                state[0xd] = 0
+  CA 0x4BF9E  b.w #0xc1e0c                       memset(state+0x50, 0, 0x10): the timing record is consumed
+
+## the state[5]/[6]/[7]/[0x34] producer (0x4C3FC from the 0x0242 sub-command-1)
+
+  CA 0x4C3FC  push.w {r0, r1, r4, r5, r6, r7, r8, lr} CA 0x4C3FC(chip, mode): band pre-start
+  CA 0x4C400  movw r8, #0x14d0                   state = chip + 0x14D0
+  CA 0x4C424  ldrb.w r0, [r0, #0xd6e]            channel/band resolve
+  CA 0x4C438  bl #0x4ae7c                        resolve the bound VAP
+  CA 0x4C446  ldrb r0, [r0]                      state[4] = the VAP slot id
+  CA 0x4C45E  ldrb r3, [r4, #1]                  state[1] guard (<= 1)
+  CA 0x4C49C  ldr r2, [r3, #0x10]                the VAP record's beacon interval
+  CA 0x4C4A0  ldrb r1, [r4, #6]                  state[6]
+  CA 0x4C4A4  add r3, r1                         state[5] + state[6]
+  CA 0x4C4A6  udiv r3, r2, r3                    interval / (state[5]+state[6])
+  CA 0x4C4AA  ands r3, r3, #0xff                 zero -> split evenly
+  CA 0x4C4AE  ittt eq                            
+  CA 0x4C4B0  movs r3, #1                        
+  CA 0x4C4B8  lsl.w r3, r3, #1                   state[7] = 2*ratio
+  CA 0x4C4BC  it eq                              
+  CA 0x4C4C0  strb r3, [r4, #7]                  state[7] = the wheel tick budget
+  CA 0x4C4C2  ldrb r2, [r4, #6]                  state[6]
+  CA 0x4C4DA  movs r3, #1                        pre-start succeeded
+  CA 0x4C4DC  strb r3, [r4, #1]                  state[1] = 1
+  CA 0x4C524  push {r0, r1, r4, r5, r6, lr}      the 0x0242 handler CA 0x4C524
+  CA 0x4C526  ldr.w r5, [r0, #0x4b8]             chip = u32[bandobj+0x4B8] (the live state base)
+  CA 0x4C538  cmp r3, #8                         9 sub-commands
+  CA 0x4C53C  tbb [pc, r3]                       sub-command jump table
+  CA 0x4C5BA  ldrb r3, [r4, #6]                  common tail: state[6]
+  CA 0x4C5BC  ldrb r2, [r4, #5]                  state[5]
+  CA 0x4C5C2  movs r2, #0x64                     the 100 TU constant
+  CA 0x4C5C8  lsls r2, r2, #1                    state[7] = 2*ratio
+  CA 0x4C5D4  lsls r3, r3, #0xa                  state[6] << 10
+  CA 0x4C5DC  strh r3, [r4, #0x34]               state[0x34] = min(0x7FFF, state[6]<<10) - the TBTT interval value
+  CA 0x4C5E2  ldrb r3, [r2, #2]                  sub-command 1: msg[2]
+  CA 0x4C5EA  orr r3, r3, #1                     state[0] |= 1
+  CA 0x4C5F4  bl #0x4c3fc                        the pre-start
+  CA 0x4C5FA  bl #0x4ae7c                        the VAP resolve (host-path control for the same gate)
+  CA 0x4C608  ldrb r3, [r0, #0xe]                u8[vapobj+0xe] must be 1
+  CA 0x4C60E  mov r0, r5                         
+  CA 0x4C612  bl #0x4af0c                        sub-command 1 arms the MAC start (this is how state[1] became 2)
+  CA 0x4C6C6  ldrb r3, [r2, #3]                  sub-command 7: state[5] from msg[3]
+  CA 0x4C6CC  ldrb r3, [r2, #4]                  sub-command 8: state[6] from msg[4]
+
+## the MAC start and the ISR dispatch
+
+  CA 0x4AF0C  push.w {r0, r1, r2, r4, r5, r6, r7, r8, sb, lr} CA 0x4AF0C(chip, state): per-band MAC start
+  CA 0x4AF2A  ldrb r3, [r4, #1]                  already-started guard: state[1]
+  CA 0x4AF2C  cmp r3, #2                         
+  CA 0x4AF2E  beq.w #0x4b066                     state[1] == 2 -> return
+  CA 0x4AF32  ldrb r0, [r4, #4]                  state[4] = the bound VAP slot
+  CA 0x4AF34  cmp r0, #0xff                      
+  CA 0x4AF36  beq.w #0x4b066                     no VAP -> return
+  CA 0x4B05C  movs r3, #2                        state[1] = 2 (started)
+  CA 0x4B05E  strb r3, [r4, #1]                  the only writer of state[1] = 2
+  CA 0xAEB84  ldr.w r2, [r0, #0x2a0]             ISR: status window [obj+0x2A0]
+  CA 0xAEB8A  ldr.w r3, [r2, #0xe8]              status word; bit7 (after lsls 24) = masked
+  CA 0xAEB92  ldrb.w r3, [r0, #0xcb9]            CB9 fire counter read
+  CA 0xAEB9A  strb.w r3, [r0, #0xcb9]            CB9 fire counter increment (the bench discriminator)
+  CA 0xAEB9E  ldr.w r3, [r0, #0x2bc]             event window [obj+0x2BC]
+  CA 0xAEBA6  ldr.w r6, [r3, #0x2b8]             the hardware-owned 16-slot fire bitmap
+  CA 0xAEBB0  str.w r3, [r2, #0xe4]              ack 0x80 to the mask/ack word
+  CA 0xAEBB4  uxth r6, r6                        low16 = the bitmap
+  CA 0xAEBB6  lsr.w r3, r6, r5                   per-slot bit test (r5 = 0..15)
+  CA 0xAEBB8  ssat r7, #0x1c, r5, lsl #3         bit-position support op
+  CA 0xAEBBA  lsls r3, r3, #0x1f                 sign = the slot-fired flag (bmi -> dispatch)
+  CA 0xAEC3A  add.w r3, r4, r5, lsl #2           slot = u32[obj+0x150 + 4*i]
+  CA 0xAEC3E  ldr.w r3, [r3, #0x150]             the 16-slot table entry
+  CA 0xAEC42  cmp r3, #0                         NULL slot -> log and skip
+  CA 0xAEBC8  ldrb r7, [r3, #5]                  callback id = u8[slot+5]
+  CA 0xAEBCA  ldr.w r3, [r4, #0xc8c]             the boot-installed state-machine callback
+  CA 0xAEBCE  cbz r3, #0xaebd6                   NULL callback -> skip
+  CA 0xAEBD0  mov r1, r4                         arg1 = band object
+  CA 0xAEBD2  mov r0, r7                         arg0 = slot id
+  CA 0xAEBD4  blx r3                             call CA 0x4C6DC (the band state machine)
+
+## the call census (BL/BLX only)
+
+  callers of 0x4ADF8: 0x4B188, 0x4C774
+  callers of 0x4AE7C: 0x4C438, 0x4C5FA, 0x4C77A
+  callers of 0x4BEC4: 0x5A458, 0x5B358
+  callers of 0x4AF0C: 0x4BEB0, 0x4C34E, 0x4C3EC, 0x4C612, 0x4C652
+  callers of 0x4C388: 0x4C3C8, 0x4C64A, 0x4C678, 0x4C76A, 0x86F8A
+  callers of 0xA3A00: 0x4C308, 0x63FC2, 0x64046, 0x96FC0, 0xA6FF2
+  callers of 0xA6F14: 0x4C32E, 0x96FF0, 0xA7016

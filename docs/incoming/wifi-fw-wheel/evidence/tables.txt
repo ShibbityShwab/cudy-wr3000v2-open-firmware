@@ -1,0 +1,45 @@
+# TABLES pins - asserted by tools/wifi_fw_wheel_re.py --selftest
+
+## T1 the PD10 segments (file offset, CPU address, patched bytes, decode)
+
+  S?  file 0x01F556  CA 0x5F556  6421 -> movs r1, #0x64
+  S?  file 0x00C750  CA 0x4C750  00bf -> nop
+  S?  file 0x00C77E  CA 0x4C77E  00bf -> nop
+  S?  file 0x00C784  CA 0x4C784  00bf -> nop
+
+## T2 literals
+
+  CA 0x49128 = 0x0004B149  (asserted 0x0004B149)
+  CA 0x49130 = 0x0004C6DD  (asserted 0x0004C6DD)
+  CA 0x41688 = 0x00117C00  (asserted 0x00117C00)
+  CA 0x4168C = 0x00117FD8  (asserted 0x00117FD8)
+  CA 0x40654 = 0x0010E6BC  (asserted 0x0010E6BC)
+  CA 0x40658 = 0x0001A36E  (asserted 0x0001A36E)
+  CA 0xBE330 = 0x40114500  (asserted 0x40114500)
+  CA 0xBE334 = 0x40110500  (asserted 0x40110500)
+  CA 0xBE338 = 0x4010C220  (asserted 0x4010C220)
+  CA 0xBE33C = 0x4011080C  (asserted 0x4011080C)
+  CA 0xBE340 = 0x40108214  (asserted 0x40108214)
+  event dispatch entry CA 0x10CCB4: key 0x1F -> handler 0x0004C083
+
+## T3 host probe pack (host phys = CA + 0x406B8000)
+
+  state[0xb] band1                   CA 0x15FA4B  host phys 0x40817A4B  u8    the wheel re-arm gate (boot 1; 0 = timing valid)
+  state[0xb] band0 (control)         CA 0x15DEE3  host phys 0x40815EE3  u8    the working band's flag
+  state[0xd] band1                   CA 0x15FA4D  host phys 0x40817A4D  u8    the callback-tail insert counter
+  state[0x60] band1                  CA 0x15FAA0  host phys 0x40817AA0  u32   the event-0x1F sub-3 beacon-build counter (S6 observable)
+  state[0x64] band1                  CA 0x15FAA4  host phys 0x40817AA4  u32   the MAC-start counter (CA 0x4B060)
+  state[0x34] band1                  CA 0x15FA74  host phys 0x40817A74  u16   the per-slot TBTT interval value written by sub-3
+  state+0x10 node band1              CA 0x15FA50  host phys 0x40817A50  u64   the state timer/wheel node
+  wheel head                         CA 0x117FD8  host phys 0x407CFFD8  u32   the deadline wheel head (0 or a state+0x10 node)
+  state[0x6c] band1                  CA 0x15FAAC  host phys 0x40817AAC  u32   the timing value compared by CA 0x4BEC4
+  state+0x50 timing record band1     CA 0x15FA90  host phys 0x40817A90  u64   cleared by the link-timing config
+
+## T4 artifact pins
+
+  vendor blob  928,920 B sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b
+  PD4 base     928,920 B sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1
+  PD6_5G       928,920 B sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1
+  PD10         928,920 B sha256 b964272250d84c62637a2f5108c3f724914824124fa4debed8e45db5c5f4ee07
+  PD10 vs PD4    exactly the 5 bytes at 0xC750, 0xC751, 0xC77E, 0xC77F, 0xC784, 0xC785, 0x1F556, 0x1F557
+  PD10 vs PD6_5G exactly 1 byte at 0xC77E (0x00 -> 0x01)

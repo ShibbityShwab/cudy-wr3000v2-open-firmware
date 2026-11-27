@@ -1,0 +1,6 @@
+VERIFY PASS: /home/shibbityshwab/fwpatch10/FIRMWARE.PD10.bin
+  sha256 b964272250d84c62637a2f5108c3f724914824124fa4debed8e45db5c5f4ee07 (928920 B)
+  file 0x01F556 cpu 0x5F556 6421 movs r1, #0x64
+  file 0x00C750 cpu 0x4C750 00bf nop
+  file 0x00C77E cpu 0x4C77E 00bf nop
+  file 0x00C784 cpu 0x4C784 00bf nop
