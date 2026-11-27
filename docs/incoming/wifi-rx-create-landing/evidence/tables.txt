@@ -1,0 +1,9 @@
+# TABLES data - the create-landing fix addresses
+| object | CA | phys | BAR0 | notes |
+| create-desc cell u32[0x169e90] | 0x169e90 | 0x40821e90 | 0x821e90 | the G gate; only writer 0x486a8 |
+| G arena base | 0x170e28 | 0x40828e28 | 0x828e28 | G[2] = byte[0x170e2a] = 0 |
+| arena ring (pop gate) | 0x171448 | 0x40829148 | 0x829148 | 0x170e28+0x620; FE5C0 pop / FE5EA push |
+| pool body k | 0x179758+k*0xb40 | 0x40831758+k*0xb40 | 0x831758+k*0xb40 | the builder's record |
+| body4 head (N1) | 0x17c458 | 0x40834458 | 0x834458 | live 0 -> expect 0x00000004 |
+| body18 head | 0x1861d8 | 0x4083e1d8 | 0x83e1d8 | live 0 (N9c) |
+| nibble byte k | 0x17975a+k*0xb40 | 0x4083175a+k*0xb40 | 0x83175a+k*0xb40 | u8[body+2]&0xf |

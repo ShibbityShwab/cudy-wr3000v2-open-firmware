@@ -1,0 +1,15 @@
+# board DTB / overlay crosscheck
+# image-built DTB (OpenWrt image recipe, from target/linux/hisilicon/dts/luofu-r116.dts):
+size   : 12848 bytes
+sha256 : 1c200daf8046cb154e5e6dfa990cd827348ab960da9fce13596ebfa0bb4e04b8
+  == the upstream2 historical image-build record (validation/image-build/
+     artifacts.sha256: size 12848, sha256 1c200daf8046...) - byte-identical.
+# image-built overlay DTBO:
+size   : 230 bytes
+sha256 : 8e4ab83b575dc14d9f3131dc01d1cbdccc63b38f8f8c4fa774da0d1f200b23b6
+  == the compile-v2 lane's overlay record (230 B, 8e4ab83b...) - byte-identical.
+# DTS source used by the image recipe:
+6774221ef49b10888bfb277f2c7620858a798a3cf228b1660cb483df50e6b062  target/linux/hisilicon/dts/luofu-r116.dts
+# the compile-v2 lane's kernel-dtc DTB record (12680 B, 2a5eb334...) is the same DTS
+# content through the kernel tree's dtc; the image recipe uses OpenWrt's dtc, hence
+# the different byte layout (both are the v4 DTS; cross-check above pins both ends).

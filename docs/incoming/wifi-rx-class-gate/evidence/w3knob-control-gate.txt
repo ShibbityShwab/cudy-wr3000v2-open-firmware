@@ -1,0 +1,15 @@
+# w3knob control-gate record (2569-11-27T06:54:43Z)
+control artifact (the beaconfix3 starting gate):
+  /tmp/beaconfix3-art/hi5622_wifi.ko  386308 B  68 params
+  sha256 32b1655c822642f7edc10a033ce411b639937d3ba99072b3948e295e6486fc06
+chain gates reproduced on this host (byte-exact, canonical /tmp paths):
+  a717c86d (IMAGE #3 merged base control) -> e0f3a2df (R5-merged)
+  -> e23b4fd9 (beaconfix 0001) -> 99b6677a (beaconfix 0002)
+  -> 32b1655c (beaconfix 0003 = the control)
+knob artifact:
+  /tmp/w3knob-art/hi5622_wifi.ko  388724 B  68 params (set == control)
+  sha256 0e237c620f47bd693b94e12eeb879650dc645dff29a7c3f5ad16b41de319d2ae
+  .text  cff0754577a188df69095589d85ba3b5cf1019aba03191e2fc14369f4b754b80  169312 B
+  unstripped 353c39600e04af123be12d9c360570944df716c60e07993e33407dacc7cc31c3  1507284 B
+  vermagic 6.18.60 SMP mod_unload ARMv7 p2v8  depends cfg80211  license GPL
+  warnings 0  errors 0

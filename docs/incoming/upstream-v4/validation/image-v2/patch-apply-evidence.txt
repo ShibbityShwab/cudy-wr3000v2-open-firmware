@@ -1,0 +1,19 @@
+# v2 patch application evidence (kernel tree after make -j16 world)
+# mechanism: OpenWrt main PatchDir/Default -> scripts/patch-kernel.sh per patch;
+# any apply failure aborts the build, so WORLD-RC=0 implies 31/31 applied.
+
+## identity: patches-6.18 == series/v2 + dts-series (byte parity, 31/31):
+OK=31 BAD=0 (sha256 compare of each file vs opensource/upstream/series-6.18/{series/v2,dts-series})
+
+## applied content pins:
+drivers/thermal/luofu_tvsensor.c present; probe-tail enable block spot-check:
+  397:	luofu_sensor = sensor;
+arch/arm/mach-hisilicon/{luofu.c,platsmp.c} present (patches 0001/0018)
+  build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/arch/arm/mach-hisilicon/luofu.c
+  build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/arch/arm/mach-hisilicon/platsmp.c
+arch/arm/boot/dts/hisilicon/luofu-r116.dts (DTS-0001 payload) sha256:
+  00dccd53940c161e66d35e34f2e4e982237e6dc41c45c1ea07026c21cd8072f9  build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/arch/arm/boot/dts/hisilicon/luofu-r116.dts
+DTS-0001 payload extracted from the patch == applied kernel-tree dts: byte-identical
+kernel-tree dts is the 703-line filtered form (no W23 leak); the image recipe's
+target dts is the 715-line single source (sha 6774221e, carries the bench tvsensor
+details) - the same relation the v4 README records.

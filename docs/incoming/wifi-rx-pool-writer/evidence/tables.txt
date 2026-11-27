@@ -1,0 +1,15 @@
+# TABLES data - the pool region and the non-CPU candidate address map
+| object | address | kind | fact |
+| pool body k | fw 0x119758+k*0xB40 / CA 0x179758+k*0xB40 / phys 0x40831758+k*0xB40 / BAR0 0x831758+k*0xB40 | module ctx record | 19 bodies; boot chain 0x49242 fills the table + memsets each body |
+| pool end | fw 0x126D18 / CA 0x186D18 | bound | boot chain 0x49290 |
+| grp0 dispatch table | fw 0x119438, count 0x32 (12-B rows) | runtime table | group table CA 0x10CF74; ends 0x119690 |
+| grp1/2/3 tables | fw 0x1191B8 / 0x118F08 / 0x118DB8 | runtime tables | the same group table |
+| ctx1 node 'next' | fw 0x1195A8 | inside grp0 table range | bench-cited live value |
+| desc-pool channel maps | fw 0x117B48 / 0x117AD4 | runtime tables | populator 0x1017F8 (desc-pool lane) |
+| early boot object | fw 0x117C00 | runtime object | heavily referenced by 0x40xxx init |
+| SMAC RAM attach block | fw 0x114F18..0x115100 | firmware-filled data | attach stores at 0xD2BC8/D2CA0 (smac-start lane) |
+| SMAC register blocks | 0x40042000 / 0x40062000 | device registers | status +0xE8 / ack +0xE4 read-write by the producer 0xB53A4 |
+| SMAC completion ring | band_obj+0x348 = CA 0x174F38 | bit-armed ring | dequeued by 0xB084C; armed bit 0x2000000 |
+| ETE DR staging | 0x01060440 / 0x01060330 / 0x01060220 / 0x01060110 | PKTRAM | DR records at 0x10F2B8/0x10F60C/0x10F960/0x10FCB4 |
+| ETE register window | 0x4003A000..0x4003AFFF | device registers | send words 0x4003AC00+/0x4003AC18+, fills +0x3C hardware-authored |
+| hcc group table | CA 0x10CF74 | in-image static | {grp, ptr, count} rows (B1) |

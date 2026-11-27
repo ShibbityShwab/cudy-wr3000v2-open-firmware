@@ -1,0 +1,193 @@
+diff -ruN a/hi5622_contract.h b/hi5622_contract.h
+--- a/hi5622_contract.h	2026-11-28 00:00:00.000000000 +0000
++++ b/hi5622_contract.h	2026-11-28 00:00:00.000000000 +0000
+@@ -135,6 +135,31 @@
+ #define HI5622_GATE_CECE		0x0000ceceu	/* image handler value, post-boot only [V] */
+ 
+ /* =====================================================================
++ * 4b. The W3 RX-class config word (lane wifi-rx-class-gate; the knob target)
++ *
++ * The firmware's init-time template packer variant (chip-type 3, our unit:
++ * efuse_chip_id 0x186) stamps the RX frame class byte from
++ * u32[0x400002CC] bits 9-12 (ubfx 9,4) and the fwd-flag byte from bits 1-4
++ * (ubfx 1,4) - classgate3 CORR C3, asserted by the lane's tool.  The word
++ * sits in the RC CONFIG block (0x40000280..0x40000300; the classgate pass
++ * already read 0x403B82C4 from the same block live) and is host-visible
++ * through region 3 (BAR0 = 0x3b8000 + (CA - 0x40000000) = 0x3b82cc).  It is
++ * NOT the banned RC misc window (0x4016xxxx / host 0x10160000-class) and NOT
++ * the never-write word (0x400392F0).
++ *
++ * The W3 write is the RMW (v & ~0x1E00) | 0x0200: bits 9-12 -> 1 (the
++ * mgmt-path pass value; Gclass accepts 1/2, Gmgmt requires exactly 1),
++ * bits 1-4 (the fwd-flag source) and every other field preserved.  One
++ * fire per load, write-only, verify through the D2H catalogue only.
++ * ===================================================================*/
++#define HI5622_CA_W3_CLASS_FIELD	0x400002ccu
++#define HI5622_W3_CLASS_MASK		0x00001e00u	/* bits 9-12 */
++#define HI5622_W3_CLASS_VAL		0x00000200u	/* bits 9-12 = 1 */
++#define HI5622_W3_FWD_MASK		0x0000001eu	/* bits 1-4 (read-only here) */
++#define HI5622_W3_CLASS_SHIFT		9
++#define HI5622_W3_FWD_SHIFT		1
++
++/* =====================================================================
+  * 5. Firmware upload contract (firmware-re sec 2, [V]/[V*])
+  * ===================================================================*/
+ #define HI5622_FW_PATH_DEFAULT		"hi_wifi/FIRMWARE.PD4.bin"
+diff -ruN a/hi5622_driver.h b/hi5622_driver.h
+--- a/hi5622_driver.h	2026-11-28 00:00:00.000000000 +0000
++++ b/hi5622_driver.h	2026-11-28 00:00:00.000000000 +0000
+@@ -91,6 +91,11 @@
+ 	bool			ap_stopped_hostside;	/* stop_ap_mode=0 stopped, VAP live */
+ 	size_t			fw_size;
+ 
++	/* W3 RX-class-field knob (lane wifi-rx-class-gate): the fail-closed
++	 * device-IO window write of the corrected W3 RMW.  Exactly one fire
++	 * per module load; every re-fire refuses with -EBUSY. */
++	bool			w3_class_field_used;
++
+ 	/* vendor host record g_dmac_to_hmac_read_msg[2] (0x64 B stride) */
+ 	u8			read_msg[2][HI5622_FW_REC_LEN];
+ 
+diff -ruN a/transport.c b/transport.c
+--- a/transport.c	2026-11-28 00:00:00.000000000 +0000
++++ b/transport.c	2026-11-28 00:00:00.000000000 +0000
+@@ -35,6 +35,7 @@
+ #include <linux/pci.h>
+ #include <linux/slab.h>
+ #include <linux/string.h>
++#include <linux/sysfs.h>
+ #include <linux/types.h>
+ 
+ #include "hi5622_driver.h"
+@@ -138,6 +139,17 @@
+ 		     HI5622_BAR0_CA(HI5622_CA_H2D_PENDING));
+ 	BUILD_BUG_ON(HI5622_BAR0_CA(HI5622_CA_NEVER_WRITE) ==
+ 		     HI5622_BAR0_CA(HI5622_CA_D2H_ACK));
++	/* W3 knob contract: the class-field CA is region-3, maps to BAR0
++	 * 0x3b82cc, is not the never-write word, and the RMW masks are
++	 * disjoint with the class value inside the class mask. */
++	BUILD_BUG_ON(HI5622_CA_W3_CLASS_FIELD < HI5622_IO_CA_LO ||
++		     HI5622_CA_W3_CLASS_FIELD > HI5622_IO_CA_HI);
++	BUILD_BUG_ON(HI5622_BAR0_CA(HI5622_CA_W3_CLASS_FIELD) != 0x3b82ccu);
++	BUILD_BUG_ON(HI5622_CA_W3_CLASS_FIELD == HI5622_CA_NEVER_WRITE);
++	BUILD_BUG_ON(HI5622_W3_CLASS_MASK & HI5622_W3_FWD_MASK);
++	BUILD_BUG_ON((HI5622_W3_CLASS_VAL & ~HI5622_W3_CLASS_MASK) != 0);
++	BUILD_BUG_ON((HI5622_W3_CLASS_MASK & HI5622_W3_CLASS_VAL) !=
++		     HI5622_W3_CLASS_VAL);
+ }
+ 
+ /* The single device-write helper below is intentionally not exported: every
+@@ -149,6 +161,25 @@
+ 	writel(val, ctx->bar0 + bar0_off);
+ }
+ 
++/* Range-checked device-CA write (the W3 knob's write path - the driver's own
++ * BAR0 + endpoint-iATU window mapping, never /dev/mem): refuses CAs outside
++ * the six inbound regions and the never-write word.  Returns false and
++ * prints the gate name when the write was refused (fail-closed). */
++static bool hi5622_reg_write_ca(struct hi5622_pci *ctx, u32 ca, u32 val)
++{
++	u32 off = hi5622_ca_to_bar0(ca);
++
++	if ((!off && ca != hi5622_regions[0].ca_target) ||
++	    ca == HI5622_CA_NEVER_WRITE) {
++		dev_warn(&ctx->pdev->dev,
++			 "W3-CLASS-FIELD: register write REFUSED - device CA 0x%08x is not host-visible through the six inbound regions (or is the never-write word); the write path dropped it\n",
++			 ca);
++		return false;
++	}
++	hi5622_write32(ctx, off, val);
++	return true;
++}
++
+ /* Range-checked read helpers (see hi5622_driver.h for the mapping rules). */
+ u32 hi5622_reg_read_ca(struct hi5622_pci *ctx, u32 ca)
+ {
+@@ -648,6 +679,79 @@
+ }
+ static DEVICE_ATTR_WO(gate_repair);
+ 
++/* The W3 RX-class-field knob (lane wifi-rx-class-gate, the corrected W3):
++ * reads the live u32 @ device-IO CA 0x400002CC through the driver's own
++ * region-checked read path, computes the RMW (v & ~0x1E00) | 0x0200 (bits
++ * 9-12 -> 1 = the mgmt class pass value; bits 1-4 = the fwd-flag source and
++ * every other field preserved), and writes it through the driver's own
++ * device-IO write path (the BAR0 + endpoint-iATU window mapping - never
++ * /dev/mem).  Fail-closed and bounded: only the single token "1" is
++ * accepted, the windows must be programmed, the live read must be nonzero,
++ * and exactly ONE fire is allowed per module load.  Every gate prints its
++ * name and the values; the success line prints before/after, where after is
++ * the driver's own read view. */
++static ssize_t w3_class_field_store(struct device *dev,
++				    struct device_attribute *attr,
++				    const char *buf, size_t count)
++{
++	struct hi5622_pci *ctx = pci_get_drvdata(to_pci_dev(dev));
++	u32 v, w, after, off;
++	u32 nib_before, nib_after, fwd_before;
++
++	if (!sysfs_streq(buf, "1")) {
++		dev_warn(&ctx->pdev->dev,
++			 "W3-CLASS-FIELD: REFUSED - input '%.8s' is not the single token 1 (bounded knob; nothing was written)\n",
++			 buf);
++		return -EINVAL;
++	}
++	if (!ctx->windows_programmed) {
++		dev_warn(&ctx->pdev->dev,
++			 "W3-CLASS-FIELD: REFUSED - the endpoint iATU windows are not programmed yet (windows=%d; run 'prepare' first)\n",
++			 ctx->windows_programmed);
++		return -EIO;
++	}
++	if (ctx->w3_class_field_used) {
++		dev_warn(&ctx->pdev->dev,
++			 "W3-CLASS-FIELD: REFUSED - the knob already fired once this load (once-per-load rule; w3_used=%d)\n",
++			 ctx->w3_class_field_used);
++		return -EBUSY;
++	}
++	/* The read: the driver's own region-checked device-IO read path. */
++	v = hi5622_reg_read_ca(ctx, HI5622_CA_W3_CLASS_FIELD);
++	if (!v) {
++		dev_warn(&ctx->pdev->dev,
++			 "W3-CLASS-FIELD: REFUSED - the device-IO read view @ CA 0x%08x is 0x00000000 (window anomaly; record the boot and stop)\n",
++			 HI5622_CA_W3_CLASS_FIELD);
++		return -EIO;
++	}
++	/* The mapping gate: refuse unless the CA is host-visible. */
++	off = hi5622_ca_to_bar0(HI5622_CA_W3_CLASS_FIELD);
++	if (!off) {
++		dev_warn(&ctx->pdev->dev,
++			 "W3-CLASS-FIELD: REFUSED - CA 0x%08x is not host-visible through the six inbound regions\n",
++			 HI5622_CA_W3_CLASS_FIELD);
++		return -EIO;
++	}
++	nib_before = (v >> HI5622_W3_CLASS_SHIFT) & 0xf;
++	fwd_before = (v >> HI5622_W3_FWD_SHIFT) & 0xf;
++	w = (v & ~HI5622_W3_CLASS_MASK) | HI5622_W3_CLASS_VAL;
++	/* The write: the driver's own device-IO write path (BAR0 + iATU). */
++	if (!hi5622_reg_write_ca(ctx, HI5622_CA_W3_CLASS_FIELD, w))
++		return -EIO;
++	ctx->w3_class_field_used = true;
++	/* The after: the driver's own read view (never /dev/mem). */
++	after = hi5622_reg_read_ca(ctx, HI5622_CA_W3_CLASS_FIELD);
++	nib_after = (after >> HI5622_W3_CLASS_SHIFT) & 0xf;
++	dev_info(&ctx->pdev->dev,
++		 "W3-CLASS-FIELD: before=0x%08x (class nibble %u, fwd nibble %u) rmw=0x%08x written to device-IO CA 0x%08x via BAR0 0x%x (the driver's own iATU window) after=0x%08x (class nibble %u)%s\n",
++		 v, nib_before, fwd_before, w, HI5622_CA_W3_CLASS_FIELD, off,
++		 after, nib_after,
++		 nib_after == 1 ? " (W3-CLASS-FIELD fired once; verify via the D2H catalogue + the counter ladder - never re-write)" :
++		 " - WARNING: the driver read view does not show class nibble 1 (write view != read view); record and stop, do not re-write");
++	return count;
++}
++static DEVICE_ATTR_WO(w3_class_field);
++
+ static ssize_t status_show(struct device *dev,
+ 				  struct device_attribute *attr, char *buf)
+ {
+@@ -739,6 +843,7 @@
+ 	&dev_attr_seed.attr,
+ 	&dev_attr_release.attr,
+ 	&dev_attr_gate_repair.attr,
++	&dev_attr_w3_class_field.attr,
+ 	&dev_attr_status.attr,
+ 	&dev_attr_boot.attr,
+ 	&dev_attr_dev_status.attr,

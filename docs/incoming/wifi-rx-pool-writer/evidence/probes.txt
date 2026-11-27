@@ -1,0 +1,26 @@
+# PROBES data - the discriminator pack (addresses only)
+
+## S0 boot-stage heads (the writer's stage, 19 bodies)
+u32 @ BAR0 0x831758 + k*0xB40 (k = 0..18); u32 @ BAR0 0x83175C + k*0xB40 (the missing prev word).
+
+## S1-S3 ladder stages
+S1 post-C2: re-read body4 head (BAR0 0x834458) - expect 0 (create never lands).
+S2 post-AP-plan: all 19 heads + nibble bytes u8 @ BAR0 0x83175A+k*0xB40.
+S3 stimulus: the standard auth burst; re-read after; delta = writer trigger.
+
+## S4 candidate-engine write pointers (read-only)
+SMAC completion ring object: BAR0 0x4082EF38 (band_obj+0x348, CA 0x174F38):
+  u16 depth @ +8, u16 stride @ +6, u32 base @ +0xC, entry words at base (armed bit 0x2000000).
+ETE DR0-3 send words: BAR0 0x3F2C00/0x3F2C04/0x3F2C08/0x3F2C0C (hi16 target, lo16 progress).
+ETE DR0-3 fills: BAR0 0x3F25CC/0x3F261C/0x3F266C/0x3F26BC (channel +0x3C); engine doors BAR0 0x3F27C0/0x3F27D0.
+MAC masks: BAR0 0x4C0214 (CA 0x40108214, band0) / BAR0 0x4C4220 (CA 0x4010C220, band1);
+  device-IO fold: phys = CA + 0x3B8000, BAR0 = phys - 0x40000000.
+SMAC ack/status: CA 0x400420E4/0x400420E8 -> BAR0 0x3FA0E4/0x3FA0E8.
+
+## S5 two-window readback (probe-arithmetic guard)
+head u32 @ BAR0 0x831758 AND @ BAR0 0x7D1758 (the code-window fold); they must disagree
+(0x7D1758 reads ARM code) - the 2026-11-28 destnib C1 trap, re-verified.
+
+## S6 the node-chain walk (names the writer class)
+head.next -> node -> {node.next, node.prev}: if node.prev == head for the FIRST node and
+head.prev == the LAST node, the cells are firmware-style sentinel lists (CPU writer).

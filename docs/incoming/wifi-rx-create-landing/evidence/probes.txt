@@ -1,0 +1,26 @@
+# PROBES data - the create-landing read/write pack (values only, never firmware bytes)
+
+## D1 create-desc word0 (THE discriminator)
+read u32 @ BAR0 0x821e90 (phys 0x40821e90).  0 = the G gate refuses (the lane model);
+0x00017028 = the gate is open.  [U] window note: if 0x821e90 reads garbage, try 0x881e90
+(the +0x60000 fold) and record both.
+
+## D2 arena ring (the boot-order proof)
+read u8 @ BAR0 0x829148 (count) + u32 @ BAR0 0x82914c (buffer ptr).  count = 1
+post-boot with create_desc[0] = 0 => the create task ran before the arena-init.
+
+## D3 body18 (the boot-create's own landing)
+read u32 @ BAR0 0x83e1d8.  0 = the boot create never reached FE6BC (consistent with D1=0).
+
+## W1 the precondition write (the fix)
+write u32 @ BAR0 0x821e90 = 0x00017028;  write u32 @ BAR0 0x831758+k*0xb40 = 0x0000000k
+for k = 0..4.  Both writes land BEFORE the C2 ctx_create in the ladder.
+
+## N1 corrected post-C2 read
+read u32 @ BAR0 0x834458.  EXPECT 0x00000004 = {4,0,0,0} (byte2 = 0).
+
+## N2 post-AP-plan nibble pass
+read u8 @ BAR0 0x83175a+k*0xb40 for k = 0..18.  PASS = all 0.
+
+## N5 post-stimulus re-read
+re-read the 19 heads + nibbles.  Any non-zero = the head writer re-fired (BLOCKED-DEST-NIBBLE).

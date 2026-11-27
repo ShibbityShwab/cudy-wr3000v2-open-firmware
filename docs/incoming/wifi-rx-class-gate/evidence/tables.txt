@@ -1,0 +1,111 @@
+# TABLES data - the class-nibble gate, the dest0 record, the silent drops
+
+## T1 - the builder gate matrix (re-derived, extends rxdisp2 T4)
+| # | CA | condition | on failure | counter |
+| --- | ---: | --- | --- | --- |
+| G1 | 0xb97ee | [chip+0x1a00] != 0 | log 0xa4e, return 0x8b2d | none |
+| Gsel | 0xb9816-0xb9832 | fwd flag = bit6 u8[desc-0x1f]; class nibble = u8[desc-0x1d]>>4 | prep fail log 0xa5d | none |
+| Gclass | 0xb9864-0xb9868 | nibble == 3 OR nibble == 0 -> drop-ALL | log 0xa6a, free list, 0x8b2d | none |
+| G4 | 0xb9a84 | u8[info+2] <= u16[info+0x11] | log 0x9a4 | none |
+| G5 | 0xb9a8e | u8[chip+0x5e] selects the window family | - | none |
+| G6 | 0xb9a9a/0xb9b30 | info[4] in [0x1c,0xfe] (or [0x4d,0xfe]) | logs 0x9f5/0x9ee | none |
+| Gmgmt | 0xb9cfe | class nibble (rxinfo[8]>>4) == 1 | log 0x984 | none |
+| G7 | 0xba134 | dest = 0xbc524(idx) != 0 | log 0x49f | none |
+| G8 | 0xba110 | frame_len+0x3c+0xc <= 0x680 | log 0x497 | band+0xcc5 |
+| Gpost | 0xba17a | post 0x102760 == 0 | log 0x4b3, free | none |
+
+## T2 - the dest0 record 0x171fb4 (static, written by 0x47df8-0x47e70)
+| off | value | meaning |
+| ---: | --- | --- |
+| +0x00 | 0x00000000 | the dest START index (sl from map[+0]) - 0 is the programmed value, not a defect |
+| +0x04 | 0x00103fb8 | the hcc map ([+8]=3 n_queues, [+0x10]=7 n_groups) |
+| +0x08 | 0x00171b70 | the queue array (q0) |
+| +0x0c | 0x00171e1c | the customer array (customer0) |
+| +0x10 | 0x00171f54 | the group array |
+| +0x14 | **0x00171fa8** | CORRECTED: r0=r1=r2=r3 = 0 (0x47e02-0x47e0c), so the 4th-offset path STORES instance+4*(0+0x10f) = 0x171fa8 (the group-array end) - the live classgate-pass value |
+
+## T2b - CORRECTIONS (2026-11-28 classgate pass, live)
+| item | corrected |
+| --- | --- |
+| live class config word | u32 @ phys 0x403b82c4 = **0x7298** (bits 12-15 = 7, NOT reset 0/3) - but on our chip-type 3 this word does NOT feed the class byte |
+| live template probe | u8 @ phys 0x40887bd7 = 0xff (dword 0xffffffff = the +0x60000 fold is a window MISS, not a class value) |
+| live dest0 6 words | {0, 0x103fb8, 0x171b70, 0x171e1c, 0x171f54, 0x171fa8} |
+| set bits of 0x7298 | {3,4,7,9,12,13,14} (bit 11 NOT set; the 3/4/7/11/13/14 list is a slip for 9) |
+| the class word (unread live) | u32 @ phys 0x403b82cc bits 9-12 = the class nibble on chip-type 3 - **[U] THE missing datum** |
+| W3 | REFUTED: (0x7298 & ~0xf000) \| 0x1000 = 0x1298 -> 0x403b82c4 would flip the pool flavor 3->0 (template+5) and leave the class byte untouched |
+| corrected W3 | RMW on 0x400002cc: (v & ~0x1e00) \| 0x0200 -> 0x403b82cc, write-only, never read back |
+
+## T3 - g1 routing for a nibble-0 post
+| step | value |
+| --- | --- |
+| dest record | 0x171b6c + 0x448 + 0x18*0 = 0x171fb4 |
+| group record | [dest+0x10] + 0xc*1 = 0x171f54 + 0xc = 0x171f60 |
+| item stats | [group_rec+4] + 16*13 + 8 = 0x1191b8+0xd8 (fw) = CA 0x179290 |
+| qidx | [group_rec+8] = 0 (g1 -> q0) |
+| queue | [dest+8] + 0xe4*0 = q0 = 0x171b70 |
+| notifier | [q0+0xc0] = customer0 = 0x171e1c ('HCC TX Thread', entry 0xc515f) |
+| delivery | ETE deposit -> d2h notify 6 (the working g1 id3 path) |
+
+## T4 - the class-nibble provenance chain
+| step | fact | grade |
+| --- | --- | --- |
+| builder read | u8[0x40cce(frame)-0x1d]>>4 = high nibble of rxinfo[0x13] (slotbase+0x1f) | [V] |
+| per-frame writer | none: machine census, no strb #0x1f site in the builder or any pool-node path | [V] |
+| init template | packer 0x46fc0-0x4712a: [r1+0x1f] = ubfx(u32[0x400002c4],12,4), r1 = 0x16fbb8 | [V] |
+| config register | device-IO 0x400002c4 (RC config block base 0x40000280) - firmware only READS it | [V] |
+| host-side writer | not in the vendor .ko literal census ([U]; the vendor stack programs it) | [I] |
+
+## T4b - CORRECTED provenance (chip-type 3 = our chip, efuse 0x186)
+| step | fact | grade |
+| --- | --- | --- |
+| chip-type dispatch | 0x40d60: u8[0x400002a8] in {2,0x34}->1, {5,0x85}->2, else->3; 0x470b4 cmp r0, sl(1) -> type-3 takes the 0x4752c variant | [V] |
+| main path class byte | [0x16fbb8+0x1f] = ubfx(u32[0x400002c4],12,4) (0x4710a-0x47110) - chip-type 1 ONLY | [V] |
+| variant class byte | [0x16fbb8+0x1f] = ubfx(u32[0x400002cc],9,4) (0x47586-0x4758c) - chip-type 3 = OUR chip | [V] |
+| variant fwd-flag byte | [0x16fbb8+0x1d] = ubfx(u32[0x400002cc],1,4) (0x475c4-0x475ca) | [V] |
+| pool field (ALL types) | [0x16fbb8+5] = ubfx(u32[0x400002c4],12,4) (0x46ff2-0x46ff8) = the slot's {class,flavor} byte: live 7 = {1,3} -> pool 0x102aba8/0x684 | [V] |
+| word field map (0x400002c4) | bits 0-3 -> +1; 4-7 -> +2; 8-11 -> +0x15 (ALL types) and +0x27 (type-1 only); 12-15 -> +5 (ALL types) and +0x1f (type-1 only) | [V] |
+| word field map (0x400002cc) | bit 0 -> +0x1c bit3; bits 1-4 -> +0x1d (fwd); 5-8 -> +0x1e; **9-12 -> +0x1f (CLASS)**; 13-15 -> +0x20 | [V] |
+| template head | [0x16fbb8+0] = u8(efuse_chip_id) = 0x86 (0x46f88-0x46f8a); the 0x723ce gate returns 0 iff that byte is non-zero | [V] |
+| writer census | firmware: 6 base-lit sites + 2 chip-id sites, ALL readers; ROM (16 KiB): no refs; vendor .ko: ZERO register-offset hits in its data sections (the 0x82c4/0x82cc hword hits are ELF bookkeeping); image has no 0x7298 -> the live word is the chip's own power-on value | [V] |
+
+## T8 - the live 0x7298 per-bit semantics (via the packer field map)
+| bit(s) | value | stamps | what a flip changes |
+| --- | --- | --- | --- |
+| 0-3 | 8 | [0x16fbb8+1] (slot+1) | slot header byte 1 nibble |
+| 4-7 | 9 | [0x16fbb8+2] (slot+2) | slot header byte 2 nibble |
+| 8-11 | 2 | [0x16fbb8+0x15] = rxinfo[9] (ALL types); [0x16fbb8+0x27] = rxinfo[0x1b] (type-1 only) | rxinfo field nibbles |
+| 12-15 | 7 | [0x16fbb8+5] = slot+5 = the pool {class,flavor} byte = 7 = {1,3} (ALL types); the class byte ONLY on type-1 | bit12=class, bits13-14=flavor (flavor 3 = pool 0x102aba8/0x684, the 0x680-cap pool) |
+| set bits | {3,4,7,9,12,13,14} | bit3->+1 bit3; bit4->+2 bit0; bit7->+2 bit3; bit9->rxinfo[9] bit1; bit12->pool class; bit13/14->pool flavor | bit 11 is NOT set (the ledger/mission slip) |
+
+## T5 - probe conversion table
+| item | CA / fw | phys | BAR0 |
+| --- | --- | --- | --- |
+| dest0 record (6 words) | 0x171fb4 | 0x40829fb4 | 0x829fb4 |
+| q0 record / +0x40 / +0x48 / +0xc0 | 0x171b70 | 0x40829b70 | 0x829b70 |
+| g1 group record | 0x171f60 | 0x40829f60 | 0x829f60 |
+| g1 id13 item stats | 0x179290 | 0x40831290 | 0x831290 |
+| band0 RX lists | 0x174f38 / 0x174fd8 | 0x4082cf38 / 0x4082cfd8 | 0x82cf38 / 0x82cfd8 |
+| chip0+0x5e (G5) | 0x15ca66 | 0x40814a66 | 0x814a66 |
+| P24 ladder | 0x1758b0.. | 0x4082d8b0.. | 0x82d8b0.. |
+| template class byte | fw 0x16fbb8+0x1f | **0x40827bd7** (identity; the fold 0x40887bd7 read 0xff live = window miss) | 0x827bd7 |
+| class config register | 0x400002c4 | 0x403b82c4 | 0x3b82c4 |
+
+## T5b - CORRECTED probe conversion (the classgate pass live data)
+| item | CA / fw | phys | BAR0 | live |
+| --- | --- | --- | --- | --- |
+| 0x400002c4 (template+1/+2/+5/+0x15 source) | 0x400002c4 | 0x403b82c4 | 0x3b82c4 | **0x7298** (READ WORKS - the RC CONFIG block reads are safe) |
+| **the class word (P-class-A2, DECISIVE)** | 0x400002cc | **0x403b82cc** | 0x3b82cc | **[U] unread - read first** |
+| chip-type word | 0x400002a8 | 0x403b82a8 | 0x3b82a8 | 0x186 (stock log; u8 = 0x86 -> type 3) |
+| template byte - identity | fw 0x16fbb8+0x1f | **0x40827bd7** | 0x827bd7 | [U] unread (best-effort cross-check) |
+| template byte - fold (lane's, FALSIFIED) | fw 0x16fbb8+0x60000+0x1f | 0x40887bd7 | 0x887bd7 | **0xff** (0xffffffff = unmapped) |
+
+## W3 - CORRECTED (approval-gated, write-only, never read back)
+REFUTED:  u32 0x00001298 -> phys 0x403b82c4  (= (0x7298 & ~0xf000) | 0x1000)
+          bits 12-15 of 0x400002c4 are the pool {class,flavor} field (template+5)
+          on ALL chip types - the write would flip flavor 3->0 (pool 0x102aba8/0x684
+          -> 0x1048c48/0x44) and does NOT touch the class byte on chip-type 3.
+          NEVER fire it (and never the whole-word 0x1000).
+W3 (THE class lever on our chip):  read u32 @ phys 0x403b82cc; if (v>>9)&0xf != 1:
+          write u32 (v & ~0x1e00) | 0x0200 -> phys 0x403b82cc
+          (bits 9-12 = 1 = the mgmt-pass class nibble; bits 1-4 - the fwd-flag
+          source - and all other fields preserved; write-only, never read back).

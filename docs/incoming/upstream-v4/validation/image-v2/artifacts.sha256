@@ -1,0 +1,11 @@
+# v2-form image chain - build-product hashes (genimage2 lane, host-only)
+# tree: /home/shibbityshwab/genimage-v2-target
+878593b93d128d756f3ac22055e51c3d70c1ddd4efebc768421a049b9428bf52  /home/shibbityshwab/genimage-v2-target/bin/targets/hisilicon/luofu/openwrt-hisilicon-luofu-cudy_wr3000-v2-squashfs-sysupgrade.bin
+e93b0f1bb56acd1376227ab8939fc86f5f8a68061188aa14bbf649b3920c768c  /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-kernel.bin
+927c00d4d5c9b6b5b217e02398c10a888c7fd3d5d594f5cff08ba654cdf0ee15  /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-rootfs.ubi
+711117745d854e4e902960b0840512541f2e5bbde8d494149c6afb7a826efe57  /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-fip-manifest.txt
+1c200daf8046cb154e5e6dfa990cd827348ab960da9fce13596ebfa0bb4e04b8  /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/image-luofu-r116.dtb
+8e4ab83b575dc14d9f3131dc01d1cbdccc63b38f8f8c4fa774da0d1f200b23b6  /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/image-luofu-r116-overlay.dtbo
+49117a09e712a97a54d702f529a60ea24d839c77d1d511f2d75ddffb79715f7c  /home/shibbityshwab/genimage-v2-target/bin/targets/hisilicon/luofu/config.buildinfo
+4825bdc06bdf16d695400696c49163375036babaa9ed24870ca5dfe62b598980  /home/shibbityshwab/genimage-v2-target/bin/targets/hisilicon/luofu/profiles.json
+2e9f0609029b9cc0e0c6cc0ac3eef780e338b5cb6540b57a55e3d6bf01690c45  /home/shibbityshwab/genimage-v2-target/bin/targets/hisilicon/luofu/openwrt-hisilicon-luofu-cudy_wr3000-v2.manifest

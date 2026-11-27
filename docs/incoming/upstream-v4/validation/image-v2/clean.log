@@ -1,0 +1,13 @@
+make[2]: Entering directory '/home/shibbityshwab/genimage-v2-target/scripts/config'
+make[2]: 'conf' is up to date.
+make[2]: Leaving directory '/home/shibbityshwab/genimage-v2-target/scripts/config'
+make[4]: Entering directory '/home/shibbityshwab/genimage-v2-target/target/linux'
+make[5]: Entering directory '/home/shibbityshwab/genimage-v2-target/target/linux/hisilicon'
+make[6]: Entering directory '/home/shibbityshwab/genimage-v2-target/target/linux/hisilicon/image'
+make[6]: Leaving directory '/home/shibbityshwab/genimage-v2-target/target/linux/hisilicon/image'
+make[5]: Leaving directory '/home/shibbityshwab/genimage-v2-target/target/linux/hisilicon'
+make[4]: Leaving directory '/home/shibbityshwab/genimage-v2-target/target/linux'
+time: target/linux/prereq#0.04#0.03#0.07
+ make[1] target/linux/clean
+ make[2] -C target/linux clean
+CLEAN-RC=0

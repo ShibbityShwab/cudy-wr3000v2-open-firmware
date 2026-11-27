@@ -1,0 +1,63 @@
+# PROBES data - the class-byte pack and the dest0/q0 state (addresses only)
+
+## P-class-A: CORRECTED - the 0x400002C4 word (informational; NOT the class byte)
+u32 @ phys 0x403b82c4 (BAR0 0x3b82c4).  LIVE = 0x7298.  On chip-type 3 this word
+stamps the template's +1/+2/+5/+0x15 fields ONLY: bits 12-15 = 7 = the pool
+{class,flavor} byte (flavor 3 = pool 0x102aba8/0x684) - do NOT write it.  Reading
+this register is SAFE and live-pinned: it is the RC CONFIG block
+(0x40000280-0x40000300), NOT the banned RC misc window (0x4016xxxx / host
+0x10160000-class).
+
+## P-class-A2: CORRECTED - THE class word (decisive; read first, before any write)
+u32 @ phys 0x403b82cc = u32[0x400002cc].  On our chip (efuse_chip_id 0x186 ->
+type 3) the packer variant stamps the template class byte [0x16fbb8+0x1f] from
+bits 9-12, and the fwd-flag byte [0x16fbb8+0x1d] from bits 1-4.
+class nibble = (word >> 9) & 0xf.  If != 1, the corrected W3 applies.
+
+## P-class-A3: CORRECTED - the template byte (best-effort cross-check)
+u8 @ phys 0x40827bd7 (BAR0 0x827bd7) = the IDENTITY address of
+u8[fw 0x16fbb8+0x1f] - 0x16fbb8 sits between the live-pinned identity reads
+P21 chip0+0x1a00 (CA 0x15e408, value 0x174bf0) and P20b q1+0xc0 (CA 0x171d14,
+value 0x171e84 EXACT).  The lane's folded probe 0x40887bd7 read 0xff
+(dword 0xffffffff) live = unmapped/window-miss, NOT a class value - record
+the identity byte (its LOW half = the packed class nibble; the builder reads
+the HIGH half of the SLOT byte after the MAC's stamping) but never judge the
+fix on it.  The register read P-class-A2 is authoritative.
+
+## P-class-B: the live frame node's class byte (the byte the builder reads)
+walk: head = u32[phys 0x4082cfd8] (band0+0x3e8 list; also 0x4082cf38 band0+0x348);
+if head == the list-head address itself -> empty; else node = head (0x11xxxx/0x17xxxx);
+flavor = ubfx(u8[node+5],1,3), class = u8[node+6]&0xf,
+slot_idx = u8[node+7]<<4 | u8[node+6]>>4,
+table = u32 @ phys 0x4080c848 + 4*{0x1048c48,0x1042de8,0x103b048,0x102aba8}[flavor]
+       (identity: phys = 0x40000000+0x6b8000+table), count = u16[table+4],
+stride = {0x44,0x25c,0x324,0x684}[flavor],
+slotbase = table + stride*(slot_idx - count) (fold fw-window +0x60000 -> phys),
+class byte = u8[slotbase + 0x1f]  ->  nibble = byte >> 4  (must be 1/2).
+
+## P-dest0: the dest0 record 6-word head (CORRECTED expectation)
+phys 0x40829fb4: expect 0x00000000 0x00103fb8 0x00171b70 0x00171e1c 0x00171f54
+0x00171fa8 - word5 = 0x171fa8 (instance+4*(0+0x10f), the group-array end),
+written by 0x47e64-0x47e70 because the 4th per-dest offset is 0, not 3.
+
+## P-q0: the queue-0 state
+phys 0x40829b70 +0x8 (state), +0x40 (head), +0x48 (count), +0xc0 @0x40829c30
+(notifier, expect 0x00171e1c), +0xc4 (flag).
+
+## P-g1: the group-1 record and the id13 item stats
+phys 0x40829f60: [+0] max id (40), [+4] item array (0x001191b8), [+8] qidx (0);
+item[13].stats = phys 0x40831290 - MOVES = the builder built and posted a g1 id13.
+
+## P-chip: the G5 discriminator
+u8 @ phys 0x40814a66 = u8[chip0+0x5e] (0 = probe/fbt windows, else forward windows).
+
+## P24: the counter ladder (unchanged)
+band0 +0xcc0/+0xcc1/+0xccc/+0xccd/+0xcc5/+0xcce @ phys 0x4082d8b0.. .
+
+## NEVER read: the RC misc window (0x1016xxxx host / 0x4016xxxx firmware alias).
+The RC CONFIG block (0x40000280-0x40000300) reads are safe (live-pinned).
+NOT AUTHORIZED (never fire): u32 0x1000 -> 0x403b82c4 (whole-word), and even
+the RMW 0x1298 -> 0x403b82c4 (= (0x7298 & ~0xf000) | 0x1000) - bits 12-15 of
+0x400002c4 are the pool {class,flavor} field, not the class byte on chip-type 3.
+THE corrected W3 is approval-gated, write-only, never read back:
+W3 = u32 (v & ~0x1e00) | 0x0200 -> phys 0x403b82cc, only if (v>>9)&0xf != 1.
