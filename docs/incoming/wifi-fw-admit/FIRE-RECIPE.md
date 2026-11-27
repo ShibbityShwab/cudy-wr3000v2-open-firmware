@@ -512,3 +512,105 @@ fire-1 record.
 hand-edit the PD13R image; if the P1 `vap_add post:` line shows
 `perlink=0x00000000` *and* `published=0`, the bind did not run in that boot -
 record it and stop (the next step is the create-body decode, not this pack).
+
+---
+
+## H11 - THE D1 FIRE: the create-body byte 6 + the create-continuation wait + the admission probes
+
+**What is under test:** the Lead's PD13R probe proved branch A
+(`gate3e9=0`, `ctx494=0`). [D1-VAPWAIT.md](D1-VAPWAIT.md) implements the
+host-side fix: the key-0x0064 VAP-create **body byte 6 = 2** (the firmware
+continuation copies it to `u8[mctx+0x3E9]`; the set_mac worker's `==2` branch
+is the admission-record branch) plus the bounded wait for that byte to be
+observed before the key-0x0000 frame, plus read-only admission-table/bitmap
+probes. No firmware change; the image stays the PD13R (= PD4) revert.
+
+**H11.0 pins** (in addition to H0):
+
+| item | pin |
+| --- | --- |
+| **D1 module (installed `hi5622_wifi.ko`)** | `/home/shibbityshwab/admitpatch/artifacts/hi5622_wifi.vapwait.ko` **418,488 B sha256 `0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3`**, **79** params |
+| firmware | `FIRMWARE.PD13R.bin` = PD4 `cfe24bfb...037b1` (unchanged; push/verify as H1) |
+| new knobs | `vap_add_body6=2` (the create body byte; 0 = off), `vap_wait_valid=1` (0 = off); both `0444`, default-inert |
+| rollback module | `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko` 415,996 B sha256 `2d7287df...a2fd3` (77 params) |
+
+**H11.1 deploy:** power-cycle; push the D1 module over the usual path and
+verify:
+
+```
+tools/rscp.sh /home/shibbityshwab/admitpatch/artifacts/hi5622_wifi.vapwait.ko \
+    root@192.168.1.1:/lib/modules/6.18.60/hi5622_wifi.ko
+ssh root@192.168.1.1 sha256sum /lib/modules/6.18.60/hi5622_wifi.ko \
+    /lib/firmware/hi_wifi/FIRMWARE.PD13R.bin
+    # expect 0cbc9e57... (module) and cfe24bfb... (firmware)
+```
+
+**H11.2 the load line = the H2 (F1-closed R1) line + the two D1 knobs.** The
+line already carries `vap_set_mac=1`; append `vap_add_body6=2
+vap_wait_valid=1` (do not change any other knob):
+
+```
+insmod /lib/modules/6.18.60/hi5622_wifi.ko \
+    <the exact H2 line, all 48 knobs>  vap_add_body6=2 vap_wait_valid=1
+```
+
+Knob readback (add the two):
+
+```
+for p in vap_add_body6 vap_wait_valid vap_set_mac mgmt_filter rx_parse; do
+    printf '%s=' $p; cat /sys/module/hi5622_wifi/parameters/$p; done
+    # 2 1 1 1 2
+```
+
+**H11.3 the ladder + slot zero + guard AP + client auth:** exactly H3, H3b
+(`bar0write4 0x407D0AEC 0`), H4 and H5. The D1 code adds no wire frame and no
+writes; the only behavior change is the create body byte 6 and the wait.
+
+**H11.4 THE PASS READOUT (in this order):**
+
+1. **THE WAIT LINE** - `cfg80211: vap_wait_valid: create-continuation gate
+   READY after N ms (mctx=0x... vap=0x... perlink=0x... gate3e9=2; need
+   vap!=0 && perlink!=0 && gate3e9==2)`. This proves the create-body fix
+   landed and the continuation completed before the set_mac frame.
+   (`TIMEOUT` with `gate3e9=0` means the body byte did not reach the create
+   worker - record it and stop; do not re-fire the same boot.)
+2. **THE ADMISSION RECORD** - `cfg80211: admission post-set_mac: bitmap=...
+   rows_nonzero=1 first_slot=N row=d0/d1/d2` with the row bytes
+   `+6..11 = 00 02 01 35 69 68` (e.g. `row=00000000/02000008/68693501` for
+   role 0). Then `cfg80211: admission post-ap:` must still show
+   `rows_nonzero>=1` (if it goes back to 0, the record was overwritten after
+   the plan = the candidate-D re-order case).
+3. **THE AUTH DOOR** - `rx_parse g1 id13 frame ...` with `subtype 0x0b`
+   and/or `rx_parse mgmt delivered ... subtype 0x0b`; `frame post
+   'mgmt_tx'` + `cfg80211: mgmt TX posted (subtype 0x0b ...)`; hostapd
+   `IEEE 802.11: authenticated`.
+4. **the chain-A risk line** - the `vap_set_mac post:` dmesg now reports
+   `smac band0 idx0=.../...`; with body6=2 the set_mac call takes the
+   admission-record branch and **skips the chain-A encoder calls**. Record
+   the words: if the auth still fails with the record present, the chain-A /
+   SMAC path is the next gate (the 0x0065 VAP-start worker CA 0xBD114 is the
+   vendor's other chain-A writer; our plan posts 0x0065).
+5. **safety** - as H6(f): page `0x86807FEF`/state 1/mask 0, slot 0, no
+   `vector_capture`.
+
+**H11.5 decision table:**
+
+| observation | verdict | next |
+| --- | --- | --- |
+| wait READY (gate3e9=2) + admission row + auth 0x0b + hostapd authenticated | **D1 PASS - the admission door is closed** | record; next rung R2 (`+sta_ops=1`) for the association |
+| wait READY + row post-set_mac + row 0 post-ap | the record is written and then overwritten after the plan | candidate D: re-order the set_mac step after the AP start (D2) |
+| wait READY + no row + bitmap bits set | the record branch ran but the apply/allocator failed | read the bitmap slot index vs the table row; next probe is the 0xF4744 path |
+| wait READY + no row + bitmap 0 | the set_mac worker skipped the record branch anyway | record `vap_set_mac post:` gate3e9/smac verbatim; re-open the worker decode |
+| wait TIMEOUT (gate3e9 stays 0) | the create body byte 6 did not reach the worker (key/frame decode) | record the `vap_add post:` line and the frame; do not relax the wait |
+| record + no auth delivery (counters do not move) | the record is not sufficient; the MAC RX class/route decides | next firmware lane: class word `0x403B82CC`, chain controls `0x403FA0E8`/`0xFC` |
+| any mask/exception/page anomaly | not a rung datum | power-cycle, record, no retry in the boot |
+
+**H11.6 rollback:** power-cycle; reload the combined module `2d7287df` with
+the F1-closed R1 line **without** `vap_add_body6`/`vap_wait_valid` (their
+defaults 0 = the current behavior). The firmware is unchanged (PD13R = PD4);
+no flash, no recovery cycle.
+
+**H11.7 abort rules:** as H9; additionally: never set `vap_add_body6` to a
+value other than 0 or 2 (the builder refuses any other value before a frame);
+do not combine the D1 knobs with a different plan order; one fresh boot per
+rung.

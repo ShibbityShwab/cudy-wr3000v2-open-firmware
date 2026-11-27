@@ -1,0 +1,39 @@
+PASS pin: base combined artifact 2d7287df, 415,996 B
+PASS pin: baseline rebuild of the copied combined tree == 2d7287df
+PASS pin: patched scan.c base (pre-delta) sha == the combined tree
+PASS pin: built vapwait module (stripped) 418488 B sha256 0cbc9e5702fc2c70
+PASS pin: built vapwait module (unstripped) sha256 23e3e2c3a8fc0a4e
+PASS diff: exactly the two source files touched (hi5622_scan.c + vapstart_frames.c)
+PASS diff: additions only (169 + 34 added, 0 + 0 removed)
+PASS diff: both patches apply cleanly to fresh base copies (patch -p0)
+PASS diff: the applied results are byte-identical to the patched tree files
+PASS diff: every other combined-tree file byte-identical in the work tree (only the two files changed)
+PASS pin: patched vapstart_frames.c base (pre-delta) sha == the combined tree
+PASS inert: new param declared without initializer (default 0) and read-only 0444
+PASS inert: every new runtime path gated by vap_wait_valid == 1 (3 sites)
+PASS inert: >1 refused before any frame (1 site)
+PASS inert: no frame/wire builder call added (the diff adds no hi5622_frame_post/frame build)
+PASS inert: the existing VAP-object fail-closed precheck is unchanged
+PASS wait: gate requires vap != 0 && perlink != 0 && gate3e9 == 2
+PASS wait: reads u32[mctx+0x190], u32[mctx+0x4B0], u8[mctx+0x3E9] via the mctx
+PASS wait: bounded timeout constant and observed-values log line
+PASS probe: admission table CA 0x01067260, 128 slots, bitmap CA 0x001ADA40
+PASS probe: reads the table through hi5622_reg_read_ca (region-checked PKTRAM)
+PASS probe: reads the bitmap through hi5622_fw_ram_read (FW-RAM)
+PASS probe: called after the set_mac frame and after the AP start (tags post-set_mac/post-ap)
+PASS body6: param declared without initializer (default 0), 0444
+PASS body6: only 0 and 2 accepted; every other value refuses before the body
+PASS body6: the ONLY body byte written is data[6] (the firmware's u8[mctx+0x3E9] source)
+PASS body6: default 0 keeps the frame byte-identical (the memset already writes 0 there)
+PASS build: the 0-warning / 0-error log is present
+PASS build: 79 params == baseline 77 + vap_wait_valid + vap_add_body6
+PASS build: the parameter set is exactly the baseline set + vap_wait_valid + vap_add_body6
+PASS build: vermagic unchanged (6.18.60 SMP mod_unload ARMv7 p2v8)
+PASS build: the new log strings are in the artifact
+PASS build: exported/global defined symbol set unchanged vs baseline
+PASS build: symbol present in the unstripped artifact: hi5622_scan_admission_probe
+PASS build: symbol present in the unstripped artifact: hi5622_vap_wait_valid
+PASS build: symbol present in the unstripped artifact: __param_str_vap_wait_valid
+PASS build: symbol present in the unstripped artifact: hi5622_vap_add_gate6
+PASS build: symbol present in the unstripped artifact: __param_str_vap_add_body6
+KAT vapwait (D1): 38/38 PASS

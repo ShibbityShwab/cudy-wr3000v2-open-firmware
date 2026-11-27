@@ -1,0 +1,48 @@
+# D1 vap_wait_valid + vap_add_body6 module: build + gates evidence (lane wifi-fw-admit; HOST-ONLY)
+# date: 2026-11-27T20:20:10+07:00  host: slowlaptop
+# base: the current combined tree (/home/shibbityshwab/mgmtcarrier/build/tree-combined),
+#       reproduced byte-exactly as the deployed combined artifact 2d7287df before the delta.
+
+== 1. build environment ==
+KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+CROSS=/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+STRIP=/home/shibbityshwab/openwrt-lab-upstream-target/scripts/strip-kmod.sh (NO_RENAME=1)
+
+== 2. baseline identity of the copied tree (before the D1 delta) ==
+$ make -j8 ARCH=arm ... -C $KDIR M=build/tree-vapwait modules   # 0 warnings, 0 errors
+ebb4b448f0ec40b956ad30e283e9a76ce8b78b1944ca0031753b3a67cabbf989  artifacts/hi5622_wifi.combined.baseline.unstripped.ko
+2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3  artifacts/hi5622_wifi.combined.baseline.ko
+  => == the deployed combined artifact:
+2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3  mgmtcarrier/artifacts/hi5622_wifi.combined.ko
+
+== 3. the delta (two files, additions only) ==
+cce1303fe69343cb148115f32d1f59adf17969703a38a4b65d4a5867eb7d74c1  patches/0001-vap-wait-valid.patch
+a58d2dccf890588a40fd59cd589535c8f89f96f5a62efbe1d2f7284f261b6c84  patches/0002-vap-add-body6.patch
+patches/0001-vap-wait-valid.patch: 170 lines with '+', 1 lines with '-' (incl. the +++/--- headers)
+patches/0002-vap-add-body6.patch: 35 lines with '+', 1 lines with '-' (incl. the +++/--- headers)
+files touched: hi5622_scan.c (the wait + probes) and vapstart_frames.c (the create body byte 6)
+
+== 4. patched build ==
+0 warnings, 0 errors
+
+== 5. artifacts and pins ==
+0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3  artifacts/hi5622_wifi.vapwait.ko
+23e3e2c3a8fc0a4e839f14c5632b3c63a8cad6c0922d15d1d8d2ced8cd88aed1  artifacts/hi5622_wifi.vapwait.unstripped.ko
+418488 artifacts/hi5622_wifi.vapwait.ko
+1608448 artifacts/hi5622_wifi.vapwait.unstripped.ko
+
+== 6. modinfo identity (79 params = the baseline 77 + vap_wait_valid + vap_add_body6) ==
+params: 79
+vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+parm:           vap_add_body6:uint
+parm:           vap_wait_valid:uint
+baseline params: 77
+
+== 7. device-free KAT (source gates + identity + round-trip) ==
+KAT vapwait (D1): 38/38 PASS
+
+== 8. what was NOT changed ==
+* the existing 77 parameters and their defaults; the frame builders other than the single create body byte 6;
+* the plan order; the existing VAP-object fail-closed precheck; every other wire byte;
+* the firmware: the fire uses the PD13R (=PD4) image; no firmware patch is needed;
+* the deployed combined artifact 2d7287df (untouched; the rollback module).

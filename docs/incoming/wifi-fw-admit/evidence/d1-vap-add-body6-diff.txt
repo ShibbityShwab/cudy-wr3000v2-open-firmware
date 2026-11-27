@@ -1,0 +1,50 @@
+--- build/vapstart_frames.c.combined-base	2026-11-27 20:19:46.241896610 +0700
++++ build/tree-vapwait/vapstart_frames.c	2026-11-27 20:19:50.896515134 +0700
+@@ -6,6 +6,37 @@
+  * vendor-builder decode).  No vendor byte is reproduced.
+  */
+ #include "vapstart_frames.h"
++#include <linux/module.h>
++#include <linux/moduleparam.h>
++
++/* =====================================================================
++ * lane wifi-fw-admit D1 (2026-11-29), DEFAULT-INERT (0 = the current
++ * combined-module behavior).  The key-0x0064 create worker's success
++ * continuation copies the create body byte [r7+6] into u8[mctx+0x3E9]
++ * (CA 0x44C68 ldrb / 0x44C6C strb).  The key-0x0000 set_mac worker CA
++ * 0x840B4 branches on that byte at 0x840E4:
++ *   u8[mctx+0x3E9] == 2 -> the ADMISSION-RECORD branch: re-copy the VAP
++ *        identity, build the 12-byte record and apply it via CA 0xF4744
++ *        (the unicast-admission entry) - and return;
++ *   != 2               -> the SMAC chain-A encoding branch (CA 0xBD038 /
++ *        0xBC830) and no admission record.
++ * Our builder left data[6] = 0 (the memset), so the create continuation has
++ * always written 0 and the admission-record branch has never been taken
++ * (the PD13R probe measured gate3e9=0 / ctx494=0).  The vendor's per-VAP
++ * create body carries 2 in that byte (that is the only value the record
++ * branch accepts).
++ *   vap_add_body6=0 (default) = data[6] stays 0: the frame bytes are
++ *                    byte-identical to the combined module;
++ *   vap_add_body6=2 = data[6] = 2: the create continuation sets
++ *                    [mctx+0x3E9] = 2 and the set_mac worker builds the
++ *                    admission record;
++ *   >2 (or 1) = the builder returns -EINVAL: fail closed, no frame.
++ * Same file, same key, one body byte; nothing else changes.
++ * ===================================================================== */
++static unsigned int hi5622_vap_add_gate6;
++module_param_named(vap_add_body6, hi5622_vap_add_gate6, uint, 0444);
++MODULE_PARM_DESC(vap_add_body6,
++		 "AP start: the key-0x0064 VAP-create body byte 6 (the firmware copies it to u8[mctx+0x3E9]; 2 = the set_mac admission-record branch, 0 = off default = the combined-module body, other values refused before any frame)");
+ 
+ /* ------------------------------------------------------------------ */
+ /* little-endian field helpers                                         */
+@@ -121,6 +152,9 @@
+ 	data[1] = p->parent;	/* parent module lookup gate [V] */
+ 	data[4] = p->module;	/* module/VAP index that gets created [V] */
+ 	data[0x12] = p->band;	/* band selector [I] */
++	if (hi5622_vap_add_gate6 != 0u && hi5622_vap_add_gate6 != 2u)
++		return -EINVAL;	/* fail closed: only the vendor value 2 */
++	data[6] = (u8)hi5622_vap_add_gate6;	/* -> u8[mctx+0x3E9] */
+ 	return vsf_build_cfg_event(f, VSF_KEY_VAP_ADD, data, sizeof(data),
+ 				  p->field_a, p->field_b, p->field_c, p->dst);
+ }

@@ -1,0 +1,199 @@
+--- build/hi5622_scan.c.combined-base	2026-11-27 20:17:08.249932018 +0700
++++ build/tree-vapwait/hi5622_scan.c	2026-11-27 20:17:38.391054149 +0700
+@@ -1715,6 +1715,141 @@
+ 	}
+ }
+ 
++/* =====================================================================
++ * lane wifi-fw-admit D1 (2026-11-29), DEFAULT-INERT (0 = the current
++ * combined-module behavior).  The PD13R bench probe showed the key-0x0000
++ * set_mac worker running with u8[mctx+0x3E9] == 0: the key-0x0064 create
++ * worker's success continuation (CA 0x44C6C) sets that field AFTER the
++ * per-link bind store, so the worker's 0x840E4 `cmp #2` branch is skipped
++ * and the 12-byte MAC admission record (CA 0xF4744 -> table CA 0x01067260)
++ * is never built.  This is a host-side ordering wait + read-only probe: no
++ * wire change, no firmware change.
++ *   vap_wait_valid=0 (default) = the existing bounded VAP-object wait only;
++ *                    the frame bytes, the plan order and every other
++ *                    parameter's behavior are unchanged;
++ *   vap_wait_valid=1 = before the key-0x0000 frame, bounded-wait for the
++ *                    create continuation: [mctx+0x190] != 0 &&
++ *                    [mctx+0x4B0] != 0 && u8[mctx+0x3E9] == 2; log the
++ *                    observed values (also on timeout); then post the
++ *                    set_mac; then read the MAC admission table
++ *                    (CA 0x01067260, 128 x 12 B) and its allocator bitmap
++ *                    (CA 0x001ADA40, 16 B) right after the frame and after
++ *                    the AP start (read-only evidence lines);
++ *   >1 = refused before any frame (fail closed).
++ * A timeout is evidence-grade only: it logs the observed values and the plan
++ * continues; the pre-existing VAP-object fail-closed check is unchanged.
++ * ===================================================================== */
++#define HI5622_VAP_GATE_WAIT_MS		500u	/* the create continuation is fast */
++#define HI5622_ADMISSION_TABLE_CA	0x01067260u	/* PKTRAM CA; host phys 0x4023F260 */
++#define HI5622_ADMISSION_SLOTS		128u
++#define HI5622_ADMISSION_BITMAP_CA	0x001ADA40u	/* FW-RAM; host phys 0x40865A40 */
++#define HI5622_ADMISSION_BITMAP_WORDS	4u
++
++static unsigned int hi5622_vap_wait_valid;
++module_param_named(vap_wait_valid, hi5622_vap_wait_valid, uint, 0444);
++MODULE_PARM_DESC(vap_wait_valid,
++		 "AP start: wait for the key-0x0064 create continuation before the key-0x0000 set_mac frame and read the MAC admission table + allocator bitmap (0=off default = the existing behavior, 1=wait+probe, >1 refused)");
++
++struct hi5622_vap_gate_obs {
++	u32	mctx;		/* module ctx (FW-RAM CA) */
++	u32	vap;		/* u32[mctx+0x190]  - the VAP object */
++	u32	perlink;	/* u32[mctx+0x4B0]  - the per-link context */
++	u8	gate3e9;	/* u8[mctx+0x3E9]   - must be 2 */
++	unsigned int waited_ms;
++};
++
++struct hi5622_admission_probe {
++	u32	bitmap[HI5622_ADMISSION_BITMAP_WORDS];
++	unsigned int rows_nonzero;
++	unsigned int first_slot;	/* HI5622_ADMISSION_SLOTS = none */
++	u32	first_row[3];	/* the first nonzero row: +0..3, +4..7, +8..11 */
++};
++
++static bool hi5622_scan_vap_gate_ready(const struct hi5622_vap_gate_obs *o)
++{
++	return o && o->mctx && o->vap && o->perlink && o->gate3e9 == 2u;
++}
++
++/* Bounded read-only poll for the create continuation's completion markers. */
++static bool hi5622_scan_vap_gate_wait(struct hi5622_pci *ctx, u32 timeout_ms,
++				      struct hi5622_vap_gate_obs *obs)
++{
++	u32 waited = 0, slot0, base;
++
++	if (!ctx || !obs)
++		return false;
++	memset(obs, 0, sizeof(*obs));
++	slot0 = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	obs->mctx = hi5622_beacon5g_mctx_ca(slot0, base);
++	for (;;) {
++		if (obs->mctx) {
++			obs->vap = hi5622_fw_ram_read(ctx,
++				obs->mctx + HI5622_BEACON5G_MCTX_VAP_OFF);
++			obs->perlink = hi5622_fw_ram_read(ctx,
++				obs->mctx + HI5622_BEACON5G_MCTX_LINK_OFF);
++			obs->gate3e9 = (u8)(hi5622_fw_ram_read(ctx,
++				obs->mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF) >>
++				HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT);
++		}
++		obs->waited_ms = waited;
++		if (hi5622_scan_vap_gate_ready(obs) || waited >= timeout_ms)
++			break;
++		msleep(5);
++		waited += 5;
++	}
++	obs->waited_ms = waited;
++	return hi5622_scan_vap_gate_ready(obs);
++}
++
++/* Read-only snapshot of the MAC admission table + its 128-slot allocator
++ * bitmap (the D1 evidence probe).  No write, no gate. */
++static void hi5622_scan_admission_probe(struct hi5622_pci *ctx,
++					struct hi5622_admission_probe *p)
++{
++	unsigned int n, i;
++
++	if (!ctx || !p || !ctx->windows_programmed)
++		return;
++	memset(p, 0, sizeof(*p));
++	p->first_slot = HI5622_ADMISSION_SLOTS;
++	for (i = 0; i < HI5622_ADMISSION_BITMAP_WORDS; i++)
++		p->bitmap[i] = hi5622_fw_ram_read(ctx,
++				HI5622_ADMISSION_BITMAP_CA + i * 4u);
++	for (n = 0; n < HI5622_ADMISSION_SLOTS; n++) {
++		u32 ca = HI5622_ADMISSION_TABLE_CA + n * 12u;
++		u32 d0 = hi5622_reg_read_ca(ctx, ca);
++		u32 d1 = hi5622_reg_read_ca(ctx, ca + 4u);
++		u32 d2 = hi5622_reg_read_ca(ctx, ca + 8u);
++
++		if (!d0 && !d1 && !d2)
++			continue;
++		p->rows_nonzero++;
++		if (p->first_slot == HI5622_ADMISSION_SLOTS) {
++			p->first_slot = n;
++			p->first_row[0] = d0;
++			p->first_row[1] = d1;
++			p->first_row[2] = d2;
++		}
++	}
++}
++
++static void hi5622_scan_admission_log(struct device *dev, const char *tag,
++				      const struct hi5622_admission_probe *p)
++{
++	if (!p->rows_nonzero)
++		dev_info(dev,
++			 "cfg80211: admission %s: bitmap=0x%08x 0x%08x 0x%08x 0x%08x rows_nonzero=0 (the MAC admission table 0x01067260 is EMPTY; the key-0x0000 record was not applied)\n",
++			 tag, p->bitmap[0], p->bitmap[1], p->bitmap[2],
++			 p->bitmap[3]);
++	else
++		dev_info(dev,
++			 "cfg80211: admission %s: bitmap=0x%08x 0x%08x 0x%08x 0x%08x rows_nonzero=%u first_slot=%u row=%08x/%08x/%08x (expect MAC 00 02 01 35 69 68 at row+6..+11)\n",
++			 tag, p->bitmap[0], p->bitmap[1], p->bitmap[2],
++			 p->bitmap[3], p->rows_nonzero, p->first_slot,
++			 p->first_row[0], p->first_row[1], p->first_row[2]);
++}
++
+ /* lane wifi-band1-start-send (task-206): READ-ONLY snapshot of the per-band
+  * run-state the 0x0242 worker and CA 0x4AF0C test.  The worker takes the band
+  * object from ctx+0x4B8 (the object the key-0x0064 VAP-add worker binds) and
+@@ -1942,6 +2077,22 @@
+ 	}
+ 	if (!vmp.post)
+ 		return 0;
++	if (hi5622_vap_wait_valid > 1u) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - vap_wait_valid=%u is not a valid parameter (0|1); no AP frame sent\n",
++			 hi5622_vap_wait_valid);
++		return -EINVAL;
++	}
++	if (hi5622_vap_wait_valid == 1u) {
++		struct hi5622_vap_gate_obs gobs;
++		bool ready = hi5622_scan_vap_gate_wait(ctx,
++						HI5622_VAP_GATE_WAIT_MS, &gobs);
++
++		dev_info(dev,
++			 "cfg80211: vap_wait_valid: create-continuation gate %s after %u ms (mctx=0x%08x vap=0x%08x perlink=0x%08x gate3e9=%u; need vap!=0 && perlink!=0 && gate3e9==2)\n",
++			 ready ? "READY" : "TIMEOUT", gobs.waited_ms, gobs.mctx,
++			 gobs.vap, gobs.perlink, (unsigned)gobs.gate3e9);
++	}
+ 	/* The worker CA 0x840B4 dereferences [mctx+0x190] with no NULL test:
+ 	 * wait the bounded read-only window for the VAP object the create makes
+ 	 * (the same asynchronous population the existing vap_add readback
+@@ -3400,6 +3551,16 @@
+ 					 rc);
+ 				goto out;
+ 			}
++			/* lane wifi-fw-admit D1: read-only admission-table
++			 * evidence right after the set_mac frame. */
++			if (hi5622_vap_wait_valid == 1u) {
++				struct hi5622_admission_probe aprobe;
++
++				hi5622_scan_admission_probe(c->ctx, &aprobe);
++				hi5622_scan_admission_log(wdev_dev,
++							  "post-set_mac",
++							  &aprobe);
++			}
+ 			/* lane wifi-vapmac-fire Rung 2/3: the vendor's per-VAP VAP
+ 			 * mode and FSM state syncs (keys 0x0069 / 0x0073) right
+ 			 * after the identity MAC, before every later step - the
+@@ -4280,6 +4441,14 @@
+ 		 hi5622_scan_vap_wait_valid(c->ctx, HI5622_STAB_VAP_WAIT_MS) ?
+ 			"nonzero" : "ZERO",
+ 		 HI5622_STAB_VAP_WAIT_MS);
++	/* lane wifi-fw-admit D1: read-only admission-table evidence after the
++	 * AP start (the D1 fire's second observation point). */
++	if (hi5622_vap_wait_valid == 1u) {
++		struct hi5622_admission_probe aprobe;
++
++		hi5622_scan_admission_probe(c->ctx, &aprobe);
++		hi5622_scan_admission_log(wdev_dev, "post-ap", &aprobe);
++	}
+ out:
+ 	if (rc && posted) {
+ 		c->ctx->ap_seq_dirty = true;

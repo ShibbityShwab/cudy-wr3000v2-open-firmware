@@ -283,3 +283,30 @@ must remain the published per-link pointer; only the build could change.
 
 Candidates: **A** branch gate (`0x3E9 != 2`), **B** skip gate (`0x25E`),
 **C** allocator/apply failure, **D** record applied then overwritten.
+
+### T8.6 the D1 build (post-probe) - module pins and the branch-semantics correction
+
+The PD13R probe confirmed branch A: at the set_mac post `gate3e9=0` and
+`ctx494=0`. The firmware create continuation copies the **create body byte
+`[r7+6]`** into `u8[mctx+0x3E9]` (`CA 0x44C68`/`0x44C6C`), and our VAP-add
+builder has always sent `data[6]=0` - so the set_mac `==2` branch (the
+**admission-record** branch: re-copy the identity, `CA 0xF4744`, return) is
+unreachable, and the `!=2` branch is the **SMAC chain-A encoder**
+(`0xBD038`/`0xBC830`). The earlier "`[vap+0x3E9]==2` = the chain-A branch,
+live 2" note was inverted on both counts.
+
+D1 (implemented) = two default-inert host-side knobs on the combined module:
+`vap_add_body6` (0 default; 2 = write `data[6]=2`; only 0|2, else the builder
+refuses) and `vap_wait_valid` (0 default; 1 = wait for
+`[mctx+0x190]!=0 && [mctx+0x4B0]!=0 && u8[mctx+0x3E9]==2` before the set_mac
+frame + read-only admission-table/bitmap probes after the frame and after the
+AP start).
+
+| item | pin |
+| --- | --- |
+| **D1 module** | `/home/shibbityshwab/admitpatch/artifacts/hi5622_wifi.vapwait.ko` **418,488 B sha256 `0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3`**, 79 params |
+| D1 unstripped | `.../hi5622_wifi.vapwait.unstripped.ko` 1,608,448 B sha256 `23e3e2c3a8fc0a4e839f14c5632b3c63a8cad6c0922d15d1d8d2ced8cd88aed1` |
+| baseline / rollback | `2d7287df...` 415,996 B / 77 params (unchanged) |
+| source delta | 2 files, additions only: `hi5622_scan.c` (169 lines), `vapstart_frames.c` (33 + the two includes) |
+| gates | baseline rebuild == `2d7287df`; patched build 0 warnings/0 errors; params = 77 + 2; vermagic unchanged; exported symbols unchanged; KAT **38/38** |
+| fire | FIRE-RECIPE H11: the F1-closed R1 line + `vap_add_body6=2 vap_wait_valid=1` on the PD13R/PD4 image |

@@ -45,12 +45,23 @@ storing the band object corrupts it. **The revert artifact is built:**
 gate+store and is **byte-identical to the working PD4 baseline**
 (`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`; recipe
 [PD13R-REVERT.recipe.json](PD13R-REVERT.recipe.json), manifest
-`manifest-PD13R.json`). **The next fire is a PD4-image fire** with the missing
-read-only probes (the driver `gate3e9`/`perlink` lines, the fw log ring, the
-admission table `0x4023F260`, the allocator bitmap `0x40865A40`) to separate
-the remaining candidates - see [ORDERING-ANALYSIS.md](ORDERING-ANALYSIS.md)
-and [FIRE-RECIPE.md](FIRE-RECIPE.md) H10. **Do not fire
-`FIRMWARE.PD13-ADMIT.bin` again.**
+`manifest-PD13R.json`). **The next fire is the D1 build** (see below) - the PD13R/PD4 image is
+unchanged. **Do not fire `FIRMWARE.PD13-ADMIT.bin` again.**
+
+**D1 (the Lead's PD13R probe confirmed branch A):** the probe measured
+`gate3e9=0` / `ctx494=0` at the set_mac post, and the host-side fix is now
+implemented and built: the key-0x0064 VAP-create **body byte 6 = 2** (the
+create continuation copies it to `u8[mctx+0x3E9]`, which selects the set_mac
+worker's admission-record branch) plus a bounded wait for that byte before
+the key-0x0000 frame and read-only admission-table/bitmap probes. The D1
+module is `/home/shibbityshwab/admitpatch/artifacts/hi5622_wifi.vapwait.ko`
+**418,488 B sha256 `0cbc9e5702fc2c703f7073aba4a410a54ea3673507720142f1fb3ebbfead52d3`,
+79 params** (the baseline 77 + `vap_wait_valid` + `vap_add_body6`, both
+default-inert), built from the current combined tree (which reproduces the
+deployed `2d7287df` byte-exactly before the delta), 0 warnings/0 errors,
+device-free KAT **38/38**. See [D1-VAPWAIT.md](D1-VAPWAIT.md) and
+[FIRE-RECIPE.md](FIRE-RECIPE.md) H11; the fire line adds
+`vap_add_body6=2 vap_wait_valid=1` to the F1-closed R1 line.
 
 ## Decode result (what the patch changes)
 
@@ -83,6 +94,8 @@ read `u8[0x174BF1]` = phys `0x4082CBF1`) - **the fire reads both**.
 | **PD13R revert artifact (fire this / or PD4)** | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin` 928,920 B sha256 **`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`** (= the PD4 baseline, byte-identical) |
 | PD13 lane-label twin (identical bytes) | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin` (rejected) |
 | manifests (one per source) | `/home/shibbityshwab/admitpatch/manifest.json` (PD13) and `.../manifest-PD13R.json` (PD13R), schema `hi5622-fw-patch-manifest/1` |
+| **D1 module (fire this, module side)** | `/home/shibbityshwab/admitpatch/artifacts/hi5622_wifi.vapwait.ko` **418,488 B sha256 `0cbc9e57...ad52d3`**, 79 params |
+| baseline / rollback module | `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko` 415,996 B `2d7287df...a2fd3` (77 params, unchanged) |
 | recipe | [PD13-ADMIT.recipe.json](PD13-ADMIT.recipe.json) (`hi5622-fw-patch-recipe/1`, name **`PD13`**) |
 | module for the fire (the F1-closed line) | `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko` 415,996 B sha256 `2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3` (77 params) |
 | slot zero (RAM, no flash) | host BAR0 write u32 `0` to phys `0x407D0AEC` (W-PD12C; PD13 does **not** include the durable PD12-C) |
@@ -93,6 +106,7 @@ read `u8[0x174BF1]` = phys `0x4082CBF1`) - **the fire reads both**.
 | file | what |
 | --- | --- |
 | [ORDERING-ANALYSIS.md](ORDERING-ANALYSIS.md) | **POST-FIRE**: why PD13 faulted, the `mctx` vs VAP object correction, the admission chain re-decode, the ordering analysis and the A/B/C/D candidates, the proposed driver/firmware fixes |
+| [D1-VAPWAIT.md](D1-VAPWAIT.md) | the D1 implementation: the create-body byte-6 gate, the create-continuation wait, the admission probes, the branch-semantics correction, the gates/pins and the fire acceptance |
 | [REPORT.md](REPORT.md) | the decode of CA `0x44B70-0x44BD0`, the patch decision, the effect chain, the honest limits, verification (the F3 decision is superseded by ORDERING-ANALYSIS) |
 | [TABLES.md](TABLES.md) | T1 pins, T2 the create-worker gate block, T3 the F3 windows/changed bytes, T4 the effect chain, T5 the fire reads, T6 the fire decision matrix, T7 corrections/limits |
 | [FIRE-RECIPE.md](FIRE-RECIPE.md) | the fire: the F1-closed R1 line + the PD13 image + the slot zero + the guard AP + the client auth; decisive reads; rollback (PD4) |
@@ -102,6 +116,8 @@ read `u8[0x174BF1]` = phys `0x4082CBF1`) - **the fire reads both**.
 | [evidence/build-verify.txt](evidence/build-verify.txt) | the build + full-image verify + manifest commands and output |
 | [evidence/kat.txt](evidence/kat.txt) | the host-only KAT (**53/53**) incl. provenance and all tamper/refusal negatives |
 | [evidence/revert-verify.txt](evidence/revert-verify.txt) | the PD13R revert build + verify log (byte-identical to PD4) |
+| [evidence/d1-vapwait-build.txt](evidence/d1-vapwait-build.txt) / [evidence/d1-vapwait-kat.txt](evidence/d1-vapwait-kat.txt) | the D1 module build/gates log and the 38/38 KAT |
+| [evidence/d1-vapwait-diff.txt](evidence/d1-vapwait-diff.txt) / [evidence/d1-vap-add-body6-diff.txt](evidence/d1-vap-add-body6-diff.txt) | the D1 source deltas (hi5622_scan.c and vapstart_frames.c) |
 
 ## Regenerate (host-only; `.provision-venv/bin/python`, capstone 5.0.7)
 
@@ -132,6 +148,12 @@ $PY $B --verify-manifest $ADMIT/manifest.json --recipe-file $L/PD13-ADMIT.recipe
 # 3. the KAT (pins, provenance, decode, diff census, tamper negatives) - the tool is
 #    local-only (outside the repo, same policy as the patched artifact):
 $PY /home/shibbityshwab/admitpatch/tools/kat_pd13_admit.py
+
+# 3b. the D1 module (the combined tree + the two D1 deltas; KAT + pins):
+$PY /home/shibbityshwab/admitpatch/tools/kat_vapwait.py
+#   (the full build recipe is /home/shibbityshwab/admitpatch/evidence/d1-vapwait-build.txt;
+#    source patches: /home/shibbityshwab/admitpatch/patches/0001-vap-wait-valid.patch,
+#    0002-vap-add-body6.patch)
 
 # 4. the site decode log (the human-readable dump; tool outside the repo):
 $PY /home/shibbityshwab/admitpatch/tools/decode_pd13_site.py \
