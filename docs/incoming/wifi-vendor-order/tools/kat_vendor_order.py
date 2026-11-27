@@ -55,10 +55,15 @@ SKIP = 0
 FAILED = []
 
 
+VERBOSE = False
+
+
 def check(name, ok, detail=""):
     global PASS, FAIL
     if ok:
         PASS += 1
+        if VERBOSE:
+            print("PASS %s" % name)
     else:
         FAIL += 1
         FAILED.append(name)
@@ -353,24 +358,37 @@ def decode(fw):
                 h += 1
         print("  byte stores on the getter result: %d" % h)
     if os.path.exists(FORCE_DIS):
-        print("\n== vendor host module pins (local objdump text) ==")
+        import re as _re
+        print("\n== vendor host module pins (derived from the local objdump text) ==")
+        keep = ("15b82c", "15b834", "735e0", "735e4", "00103878", "1038a0",
+                "14774c", "147748", "147988", "147998", "1479b4", "1479c0",
+                "1479f8", "147ae8", "147aec", "147af8", "0015be44", "15becc",
+                "15bf30", "15bf38", "15b788")
         for l in open(FORCE_DIS, errors="replace"):
-            if any(k in l for k in ("15b82c:", "15b834: R_ARM", "735e0:", "735e4: R_ARM",
-                                    "00103878 <", "1038a0:", "14774c:", "147748:", "147988:",
-                                    "147998:", "1479b4:", "1479c0:", "1479f8: R_ARM",
-                                    "147ae8:", "147aec:", "147af8: R_ARM",
-                                    "0015be44 <", "15becc: R_ARM", "15bf30: R_ARM",
-                                    "15bf38: R_ARM", "15b788:")):
-                print("  " + l.rstrip())
-
+            if not any(k in l for k in keep):
+                continue
+            m = _re.match(r"^\s*([0-9a-f]+):\s+[0-9a-f ]+\t(.*)$", l)
+            if m:
+                print("  CA 0x%s  %s" % (m.group(1), m.group(2).strip()))
+                continue
+            m = _re.match(r"^\s*([0-9a-f]+):\s+(R_ARM_\w+)\t(\S+)", l)
+            if m:
+                print("  site 0x%s  %s %s" % (m.group(1), m.group(2), m.group(3)))
+                continue
+            m = _re.match(r"^([0-9a-f]+) <(\S+)>:$", l.strip())
+            if m:
+                print("  symbol 0x%s %s" % (m.group(1), m.group(2)))
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fw", default=FW_DEFAULT)
     ap.add_argument("--decode", action="store_true")
+    ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
     if not os.path.exists(a.fw):
         sys.exit("firmware not found: %s" % a.fw)
+    global VERBOSE
+    VERBOSE = a.verbose
     fw = Fw(a.fw)
     if a.decode:
         decode(fw)

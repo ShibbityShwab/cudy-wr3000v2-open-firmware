@@ -382,26 +382,33 @@
   CA 0xB1EE4 caller sites: 41
   byte stores on the getter result: 0
 
-== vendor host module pins (local objdump text) ==
-     735e0:	e3a01000 	mov	r1, #0
-  			735e4: R_ARM_CALL	hmac_config_send_event
-  00103878 <wal_cfg80211_add_virtual_intf>:
-    1038a0:	e3e0000a 	mvn	r0, #10
-    147748:	e58db010 	str	fp, [sp, #16]
-    14774c:	e58d300c 	str	r3, [sp, #12]
-    147988:	e5cd3030 	strb	r3, [sp, #48]	; 0x30
-    147998:	e5cd3036 	strb	r3, [sp, #54]	; 0x36
-    1479b4:	e3a03064 	mov	r3, #100	; 0x64
-    1479c0:	e3a03018 	mov	r3, #24
-  			1479f8: R_ARM_CALL	wal_send_cfg_event
-    147ae8:	e3a0c066 	mov	ip, #102	; 0x66
-    147aec:	e1cdc2bc 	strh	ip, [sp, #44]	; 0x2c
-  			147af8: R_ARM_CALL	wal_send_cfg_event
-    15b788:	ebfffffe 	bl	0 <get_random_bytes>
-  			15b788: R_ARM_CALL	get_random_bytes
-    15b82c:	e3a01008 	mov	r1, #8
-  			15b834: R_ARM_CALL	hmac_config_set_mac_addr
-  0015be44 <hmac_config_add_vap_sync_all>:
-  			15becc: R_ARM_CALL	hmac_config_send_event
-  			15bf30: R_ARM_CALL	hmac_config_add_vap_mac_addr
-  			15bf38: R_ARM_CALL	hmac_vap_sync_add
+== vendor host module pins (derived from the local objdump text) ==
+  CA 0x735e0  mov	r1, #0
+  CA 0x735e4  bl	5717c <hmac_config_send_event>
+  site 0x735e4  R_ARM_CALL hmac_config_send_event
+  symbol 0x00103878 wal_cfg80211_add_virtual_intf
+  CA 0x1038a0  mvn	r0, #10
+  CA 0x147748  str	fp, [sp, #16]
+  CA 0x14774c  str	r3, [sp, #12]
+  CA 0x147988  strb	r3, [sp, #48]	; 0x30
+  CA 0x147998  strb	r3, [sp, #54]	; 0x36
+  CA 0x1479b4  mov	r3, #100	; 0x64
+  CA 0x1479c0  mov	r3, #24
+  CA 0x1479f8  bl	126c98 <wal_send_cfg_event>
+  site 0x1479f8  R_ARM_CALL wal_send_cfg_event
+  CA 0x147ae8  mov	ip, #102	; 0x66
+  CA 0x147aec  strh	ip, [sp, #44]	; 0x2c
+  CA 0x147af8  bl	126c98 <wal_send_cfg_event>
+  site 0x147af8  R_ARM_CALL wal_send_cfg_event
+  CA 0x15b788  bl	0 <get_random_bytes>
+  site 0x15b788  R_ARM_CALL get_random_bytes
+  CA 0x15b82c  mov	r1, #8
+  CA 0x15b834  bl	735ac <hmac_config_set_mac_addr>
+  site 0x15b834  R_ARM_CALL hmac_config_set_mac_addr
+  symbol 0x0015be44 hmac_config_add_vap_sync_all
+  CA 0x15becc  bl	5717c <hmac_config_send_event>
+  site 0x15becc  R_ARM_CALL hmac_config_send_event
+  CA 0x15bf30  bl	15b710 <hmac_config_add_vap_mac_addr>
+  site 0x15bf30  R_ARM_CALL hmac_config_add_vap_mac_addr
+  CA 0x15bf38  bl	92e4c <hmac_vap_sync_add>
+  site 0x15bf38  R_ARM_CALL hmac_vap_sync_add

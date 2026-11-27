@@ -1,2 +1,56 @@
+PASS A1 firmware sha256
+PASS A2 firmware length
+PASS A3 header maps CA 0x40000
+PASS A4 image end CA
+PASS A5 per-link host phys
+PASS A6 bank1 host phys
+PASS A7 per-VAP table host phys
+PASS A8 admission row host phys
+PASS B1 beacon build reads u8[per-link+1]
+PASS B2 byte must be <=1
+PASS B3 >1 skips the stamp
+PASS B4 per-VAP stride 0x118
+PASS B5 table base literal 0x416480
+PASS B6 index = stride*byte + base
+PASS B7 stamp at +0x116
+PASS B8 published per-link from band+0x1A00
+PASS B9 beacon identity = VAP object MAC
+PASS C1 record role = u8[per-link+1]
+PASS C2 role into record[9]
+PASS C3 record apply call
+PASS C4 per-link load in worker
+PASS C5 record gate = mode byte ==2
+PASS D1 bank init len 0x1C68
+PASS D2 bank base literal 0x174BE0
+PASS D3 zero-fill call
+PASS D4 getter bank base literal
+PASS D5 getter bank stride 0xE28
+PASS D6 getter returns bank+0x10
+PASS D7 getter state gate +9==1
+PASS D8 getter live gate +0x1D2==1
+PASS D9 boot publishes per-link at band+0x1A00
+PASS D10 boot derives D70 = min(u8[perlink+1],2)
+PASS D11 create reads the published per-link
+PASS D12 create binds mctx+0x4B0
+PASS D13 create writes the mode byte from body[6]
+PASS D14 release clears the live flag bank+0x1D2
+PASS D15 release clears +0x6D0
+PASS E1 data path uses per-link+1 as an index
+PASS E2 data path uses per-link+0 as an index
+PASS E3 data path base literal 0x173800
+PASS E4 data path base load
+PASS F1 per-link load site census non-empty
+PASS F2 no byte store to u8[per-link+0/+1] from a per-link load
+PASS F3 getter call-site census = 41
+PASS F4 no byte store on the B1EE4 per-link result
+PASS G1 create before set_mac before vap_sync_add
+PASS G2 set_mac body is 8 bytes
+PASS G3 key 0x0000 emitter
+PASS G4 set_mac MAC source = random/configured
+PASS G5 cfg80211 add_virtual_intf is a stub
+PASS G6 hipriv add sends WAL cfg cmd 0x64 len 0x18
+PASS G7 hipriv body[0] = 2 (AP type)
+PASS G8 hipriv body[6] = 0 (the firmware mode byte)
+PASS G9 hipriv cleanup uses WAL cmd 0x66 (VAP delete)
 
 kat_vendor_order: 54 PASS, 0 FAIL, 0 SKIP

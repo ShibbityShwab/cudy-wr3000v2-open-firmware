@@ -1,0 +1,88 @@
+{
+  "lane": "wifi-5g-tbtt",
+  "version": 1,
+  "date": "2026-11-30",
+  "mode": "read-only",
+  "wire_contact": false,
+  "firmware": {
+    "path": "/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin",
+    "length": 928920,
+    "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+    "ca_convention": "CA = file offset + 0x40000"
+  },
+  "host_windows": {
+    "phys = 0x40000000 + BAR0_offset": true,
+    "viewport_1": {"phys": "0x401C0000..0x401D7FFF", "device": "0x00400000", "role": "ITCM/WRAM + SMAC DTCM"},
+    "viewport_5": {"phys": "0x406B8000..0x408CFFFF", "device": "0x01200000", "role": "firmware RAM"},
+    "unmapped_warning": "CA+0x406B8000 = 0x40ACE480 for the table is outside every enabled viewport; use 0x401D6480"
+  },
+  "objects": {
+    "table_entry0": {"ca": "0x00416480", "phys": "0x401D6480", "size": 280},
+    "table_entry1": {"ca": "0x00416598", "phys": "0x401D6598", "size": 280},
+    "band0_perlink": {"ca": "0x00174BF0", "phys": "0x4082CBF0"},
+    "band1_perlink": {"ca": "0x00175A18", "phys": "0x4082DA18"}
+  },
+  "probes": [
+    {"id": "T1", "ca": "0x00416480", "phys": "0x401D6480", "width": 4, "name": "entry0 per-user ptr[0] / base word"},
+    {"id": "T2", "ca": "0x004164C8", "phys": "0x401D64C8", "width": 4, "name": "entry0 +0x48 beacon-descriptor device pointer", "expect": "non-zero after the 0x0065 VAP start"},
+    {"id": "T3a", "ca": "0x00416594", "phys": "0x401D6594", "width": 1, "name": "entry0 +0x114 state byte", "expect": "0x00 boot"},
+    {"id": "T3b", "ca": "0x00416595", "phys": "0x401D6595", "width": 1, "name": "entry0 +0x115 valid byte", "expect": "0x01"},
+    {"id": "T3c", "ca": "0x00416596", "phys": "0x401D6596", "width": 1, "name": "entry0 +0x116 interval (TU)", "expect": "0x64 after a beacon build"},
+    {"id": "T4", "ca": "0x00416598", "phys": "0x401D6598", "width": 4, "name": "entry1 per-user ptr[0] / base word"},
+    {"id": "T5", "ca": "0x004165E0", "phys": "0x401D65E0", "width": 4, "name": "entry1 +0x48 beacon-descriptor device pointer", "expect": "non-zero if the 5G VAP start ran on band1"},
+    {"id": "T6a", "ca": "0x004166AC", "phys": "0x401D66AC", "width": 1, "name": "entry1 +0x114 state byte", "expect": "0x00 boot"},
+    {"id": "T6b", "ca": "0x004166AD", "phys": "0x401D66AD", "width": 1, "name": "entry1 +0x115 valid byte", "expect": "0x01"},
+    {"id": "T6c", "ca": "0x004166AE", "phys": "0x401D66AE", "width": 1, "name": "entry1 +0x116 interval (TU)", "expect": "0x64 if the band-1 beacon build ran"},
+    {"id": "T7", "ca": "0x004164C0", "phys": "0x401D64C0", "width": 4, "name": "entry0 +0x40 TX descriptor device pointer"},
+    {"id": "T8", "ca": "0x004164C4", "phys": "0x401D64C4", "width": 4, "name": "entry0 +0x44 2nd TX descriptor device pointer"},
+    {"id": "T9", "ca": "0x004165D8", "phys": "0x401D65D8", "width": 4, "name": "entry1 +0x40 TX descriptor device pointer"},
+    {"id": "T10", "ca": "0x004165DC", "phys": "0x401D65DC", "width": 4, "name": "entry1 +0x44 2nd TX descriptor device pointer"},
+    {"id": "P1", "ca": "0x001752A0", "phys": "0x4082D2A0", "width": 4, "name": "band0 per-link +0x6B0 table entry pointer"},
+    {"id": "P2", "ca": "0x001760C8", "phys": "0x4082E0C8", "width": 4, "name": "band1 per-link +0x6B0 table entry pointer"},
+    {"id": "P3", "ca": "0x00174BF1", "phys": "0x4082CBF1", "width": 1, "name": "band0 per-link +0x1 band index", "expect": "0x00"},
+    {"id": "P4", "ca": "0x00175A19", "phys": "0x4082DA19", "width": 1, "name": "band1 per-link +0x1 band index", "expect": "0x01", "meaning": "if not 1, the beacon build stamps band0's SMAC block"},
+    {"id": "P5", "ca": "0x001752A8", "phys": "0x4082D2A8", "width": 4, "name": "band0 +0x6B8 280-B beacon record pointer (two-step)"},
+    {"id": "P6", "ca": "0x001760D0", "phys": "0x4082E0D0", "width": 4, "name": "band1 +0x6B8 280-B beacon record pointer (two-step)"},
+    {"id": "P7", "ca": "0x001752AC", "phys": "0x4082D2AC", "width": 4, "name": "band0 +0x6BC pointer to entry+0x48 slot"},
+    {"id": "P8", "ca": "0x001760D4", "phys": "0x4082E0D4", "width": 4, "name": "band1 +0x6BC pointer to entry+0x48 slot"},
+    {"id": "P9", "ca": "0x001752B0", "phys": "0x4082D2B0", "width": 4, "name": "band0 +0x6C0 92-B TX descriptor pointer"},
+    {"id": "P10", "ca": "0x001760D8", "phys": "0x4082E0D8", "width": 4, "name": "band1 +0x6C0 92-B TX descriptor pointer"},
+    {"id": "P11", "ca": "0x001752B4", "phys": "0x4082D2B4", "width": 4, "name": "band0 +0x6C4 (u16 16) / +0x6C6 (u8 primed)"},
+    {"id": "P12", "ca": "0x001760DC", "phys": "0x4082E0DC", "width": 4, "name": "band1 +0x6C4 (u16 16) / +0x6C6 (u8 primed)", "expect": "low half low byte 0x01 = beacon state staged"},
+    {"id": "P13", "ca": "0x001752B8", "phys": "0x4082D2B8", "width": 4, "name": "band0 +0x6C8 pointer to entry+0x40 slot"},
+    {"id": "P14", "ca": "0x001760E0", "phys": "0x4082E0E0", "width": 4, "name": "band1 +0x6C8 pointer to entry+0x40 slot"},
+    {"id": "P15", "ca": "0x001752C4", "phys": "0x4082D2C4", "width": 4, "name": "band0 +0x6D4/+0x6D8 tail pointers"},
+    {"id": "P16", "ca": "0x001760EC", "phys": "0x4082E0EC", "width": 4, "name": "band1 +0x6D4/+0x6D8 tail pointers"},
+    {"id": "P17", "ca": "0x001752D0", "phys": "0x4082D2D0", "width": 4, "name": "band0 +0x6E0 pointer to entry+0x44 slot"},
+    {"id": "P18", "ca": "0x001760F8", "phys": "0x4082E0F8", "width": 4, "name": "band1 +0x6E0 pointer to entry+0x44 slot"},
+    {"id": "H1", "ca": "0x00175000", "phys": "0x4082D000", "width": 4, "name": "band0 SMAC channel desc[0] valid u8/count u16"},
+    {"id": "H2", "ca": "0x00175E28", "phys": "0x4082DE28", "width": 4, "name": "band1 SMAC channel desc[0] valid u8/count u16"},
+    {"id": "H3", "ca": "0x0017500C", "phys": "0x4082D00C", "width": 4, "name": "band0 desc[0]+0xC payload pointer (table slot)"},
+    {"id": "H4", "ca": "0x00175E34", "phys": "0x4082DE34", "width": 4, "name": "band1 desc[0]+0xC payload pointer (table slot)"},
+    {"id": "C1", "ca": "0x4010E150", "phys": "0x404C6150", "width": 4, "name": "control: band-1 TRX enable (0x33 expected)"},
+    {"id": "C2", "ca": "0x4010C220", "phys": "0x404C4220", "width": 4, "name": "control: band-1 MAC/SMAC enable (0x1039)"},
+    {"id": "C3", "ca": "0x40101220", "phys": "0x404B9220", "width": 4, "name": "control: run gate P16"},
+    {"id": "C4", "ca": "0x40101208", "phys": "0x404B9208", "width": 4, "name": "control: suspend latch"}
+  ],
+  "two_step": {
+    "from": ["P5", "P6"],
+    "steps": [
+      {"offset": "0xB4", "width": 4, "name": "beacon frame device address"},
+      {"offset": "0xB8", "width": 2, "name": "beacon frame length"},
+      {"offset": "0xBA", "width": 1, "name": "record flag byte (bit7)"}
+    ]
+  },
+  "decision": [
+    {"if": "P4 != 0x01", "verdict": "5G context not on band1's per-link (or index corrupted): re-check the 0x0065 VAP-start band binding"},
+    {"if": "P4 == 0x01 and P12 low byte != 0x01", "verdict": "beacon state never staged on band1: the VAP start is the missing step"},
+    {"if": "P4 == 0x01 and P12 low byte == 0x01 and T5 == 0", "verdict": "VAP start did not publish entry+0x48 for band1: firmware path at CA 0x46714"},
+    {"if": "T5 != 0 and T6c != 0x64", "verdict": "interval stamp never ran on band1: per-band beacon build/cadence gate, not the MAC"},
+    {"if": "P4 == 0x01 and P12 low byte == 0x01 and T5 != 0 and T6c == 0x64 and no on-air beacon", "verdict": "all host-visible state healthy: the SMAC/TBTT fetch is hardware-internal - documented 5G ceiling"}
+  ],
+  "safety": {
+    "read_only": true,
+    "no_write": true,
+    "stop_on_read_fault": true,
+    "forbidden": ["RC misc window 0x10160000..0x1016FFFF", "any write to the SMAC DTCM table", "any vendor module unload"]
+  }
+}

@@ -1,0 +1,43 @@
+wifi-vendor-order - artifact pins (computed on the host, 2026-11-30 lane clock)
+==============================================================================
+
+pinned vendor firmware (read in place; never copied)
+  /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin
+  928920 bytes  sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b
+  CA = file offset + 0x40000 ; FW-RAM host phys = CA + 0x406B8000
+
+fire-base firmware (PD4 = the box's PD13R bytes)
+  /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+  928920 bytes  sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1
+
+vendor host module (the stock AP bring-up code)
+  /home/shibbityshwab/recovery-extract/lib/hisilicon/ko/hi5622v100_wifi.ko
+  3581748 bytes  sha256 22fa789a3d431f49f9c52c76c402e5740d1d14118b5e47a347f2cc247532c7d2
+
+local objdump text of that module (host-local; not tracked; the KAT reads it)
+  /home/shibbityshwab/vendorcmds/out/wifi.dr.dis
+  17261510 bytes  sha256 2a54de231f03fc2981a5427a9f689a345b8c9b58004668c87e67397cab0cb1c9
+  sections present: .text, .text.unlikely, .init.text (no data sections)
+
+fire module for the role-0 rung (role_temp_write=0)
+  /home/shibbityshwab/h2role/artifacts/hi5622_wifi.h2role.ko
+  427528 bytes  sha256 d27174c7619745682d2de9738008f155781b1ca016f5d27c03648a79e639f35c
+  81 params
+
+alternative fire module (no role window at all)
+  /home/shibbityshwab/doublemac/artifacts/hi5622_wifi.doublemac.ko
+  423896 bytes  sha256 f2d277e93537830fbe8e2e4e502f9e73b1b12ad6f3bc9c3d9fa7b071e120326b
+  80 params
+
+rejected role-1 artifacts (the beacon suppressors; do not re-fire)
+  PD14  /home/shibbityshwab/admitpatch/FIRMWARE.PD14.bin   sha256 47809ab7565ae4240be6cb62a6f9aadd228bc2b25346162e59be82d99a69d264
+  PD16  /home/shibbityshwab/beaconchain/artifacts/FIRMWARE.PD16.bin sha256 41c754845375cf199ae49e75398bb4ddb401dc6d8fbeb62ac2a648acc9368ec2
+  PD17  /home/shibbityshwab/recordapply/artifacts/FIRMWARE.PD17.bin sha256 4fa45dab7005a8ad4775322be8eb8e23fbb6ca072c4bee7cf854397de4baccb9
+
+KAT
+  opensource/docs/incoming/wifi-vendor-order/tools/kat_vendor_order.py
+  54 PASS, 0 FAIL, 0 SKIP (evidence/kat.txt)
+  decode dump: evidence/site-decode.txt (derived mnemonics only, no vendor bytes)
+
+scratch (host-local, not tracked)
+  /home/shibbityshwab/vendororder/

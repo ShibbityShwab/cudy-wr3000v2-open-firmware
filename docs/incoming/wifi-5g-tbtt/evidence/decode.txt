@@ -1,0 +1,131 @@
+# wifi-5g-tbtt decode: the SMAC per-link control block
+# CA = file + 0x40000; no firmware bytes are printed.
+
+## 1. entry A bounds the block: table = end of the 0x80-byte param block
+  00046cd4  ldr r3, [pc, #0x104]
+  00046cd6  ldr r4, [pc, #0x108]
+  00046cda  ldr r7, [pc, #0x108]
+  00046ce4  subs r7, r7, r4
+  00046d7e  bl #0xc1e0c
+  00046d82  ldr r3, [r6]
+  00046d84  str r3, [r4]
+  word(0x46DE0)=00416400 word(0x46DE4)=00416480 -> length 0x80
+
+## 2. boot init (function CA 0xD1B68): table entry template
+  000d3ae2  mov.w r8, #0x118
+  000d3ae6  ldr.w sb, [pc, #0x174]
+  000d3aea  movs r1, #0
+  000d3aec  mla r6, r8, r2, sb
+  000d3b5a  ldrb r2, [r4, #-0x3f]
+  000d3b56  bl #0xb0d96
+  000d3bc6  mla r2, r8, r2, sb
+  000d3bca  str.w r2, [r4, #0x670]
+  000d3bd0  mov.w r3, #0x118
+  000d3bdc  str.w r2, [r4, #0x67c]
+  000d3be0  strb.w r3, [r4, #0x686]
+  000d3be6  mov.w r3, #0x118
+  000d3bea  mla r2, r3, r2, sb
+  000d3bee  mov.w r3, #0x100
+  000d3bf2  strh.w r3, [r2, #0x114]
+  000d3bf6  add.w r3, r2, #0x40
+  000d3bfa  str.w r3, [r4, #0x688]
+  000d3bfe  add.w r3, r2, #0x114
+  000d3c02  addw r2, r2, #0x115
+  000d3c06  str.w r3, [r4, #0x694]
+  000d3c0a  str.w r2, [r4, #0x698]
+  000d3c10  mov.w r3, #0x118
+  000d3c14  mla r2, r3, r2, sb
+  000d3c18  adds r2, #0x44
+  000d3c1a  str.w r2, [r4, #0x6a0]
+
+## 3. per-link index byte = band index (CA 0xD1D66)
+  000d1d66  strb r3, [r4, #-0x3f]
+  000d1d6a  adds r3, #0
+  000d1d6c  it ne
+  000d1d6e  movs r3, #1
+
+## 4. beacon build stamps entry+0x116 (CA 0xA3A00)
+  000a3abe  ldrh r3, [r6, #0xc]
+  000a3ac0  lsrs r3, r3, #0xa
+  000a3b8c  ldrb r2, [r2, #1]
+  000a3b8e  cmp r2, #1
+  000a3b9e  mov.w r0, #0x118
+  000a3ba2  ldr r1, [pc, #0xa0]
+  000a3ba4  mla r2, r0, r2, r1
+  000a3ba8  strb.w r3, [r2, #0x116]
+
+## 5. VAP start stages the beacon record and entry+0x48 (CA 0x46394)
+  00046588  strh.w r3, [r6, #0x6c4]
+  00046590  str.w r7, [r6, #0x6c0]
+  00046596  str.w sb, [r6, #0x6b8]
+  0004659a  strb.w r3, [r6, #0x6c6]
+  00046708  add.w r0, sb, #0x20
+  0004670c  bl #0xee394
+  00046710  ldr.w r5, [r6, #0x6bc]
+  00046714  str r0, [r5]
+
+## 6. TX submit writes entry+0x40 / +0x44 (CA 0x980DE / 0x982F8)
+  000980de  ldr.w r8, [r6, #0x6c8]
+  000980e2  add.w r0, r7, #0x20
+  000980e6  bl #0xee394
+  0009810a  str.w r0, [r8]
+  000982f8  ldr.w r6, [r6, #0x6e0]
+  000982fc  add.w r0, r7, #0x20
+  00098300  bl #0xee394
+  00098320  str r0, [r6]
+  000b5264  add.w r0, r2, #0x20
+  000b5268  bl #0xee394
+  000b526c  ldr.w r3, [r4, #0x6b0]
+  000b5270  str.w r0, [r3, r5, lsl #2]
+
+## 7. teardown/stop clears
+  0005e984  ldrb r3, [r3, #1]
+  0005e986  ldrb r1, [r4]
+  0005e988  cmp r3, #1
+  0005e98c  cmp r1, #0xf
+  0005e990  mov.w r4, #0x118
+  0005e994  ldr r0, [pc, #0x20]
+  0005e996  mla r3, r4, r3, r0
+  0005e99a  str.w r2, [r3, r1, lsl #2]
+  00087024  ldr.w r3, [r0, #0x6bc]
+  0008702a  str r6, [r3]
+  0008705c  strb.w r6, [r5, #0x6c6]
+  000d4776  ldr.w r3, [r4, #0x6c8]
+  000d4780  str r6, [r3]
+  000d4782  ldr.w r3, [r4, #0x6d8]
+  000d478a  strb r2, [r3]
+  000d47dc  ldr.w r3, [r4, #0x6e0]
+  000d47e2  movs r2, #0
+  000d47e4  str r2, [r3]
+
+## 8. device-address translator CA 0xEE394
+  000ee394  bic r3, r0, #0x100000
+  000ee398  add.w r3, r3, #-0x1000000
+  000ee39c  cmp.w r3, #0xe0000
+  000ee3a2  sub.w r3, r0, #0x400000
+  000ee3a6  cmp.w r3, #0xc000
+  000ee3ac  add.w r0, r0, #0x1000000
+  000ee3b2  sub.w r3, r0, #0x410000
+  000ee3b6  cmp.w r3, #0x8000
+  000ee3bc  sub.w r3, r0, #0x40000
+  000ee3c0  cmp.w r3, #0x180000
+  000ee3c6  add.w r0, r0, #0x1200000
+  translate(0x174BF0)=0x1374bf0 translate(0x416480)=0x1416480 translate(0x01067260)=0x2067260
+
+## 9. the nine SMAC message-channel descriptors (CA 0xB0D96)
+  000b0d96  push {r3, r4, r5, r6, r7, lr}
+  000b0d9c  mla r0, r4, r1, r0
+  000b0daa  add.w r0, r0, #0x410
+  000b0db4  mla r3, r4, r5, r6
+  000b0db8  strh.w r2, [r3, #0x416]
+  000b0dc0  strb.w r2, [r3, #0x410]
+  000b0dc4  str.w r7, [r3, #0x41c]
+  000b0dd6  str.w r1, [r3, #0x420]
+  000b0de4  str.w r2, [r3, #0x424]
+  000b0dee  strh.w r2, [r3, #0x414]
+  000b213e  ldr.w r0, [r3, #0x420]
+  000b2142  strh.w r1, [r3, #0x418]
+  000b214a  str r1, [r0]
+  000b214c  ldr.w r0, [r3, #0x424]
+  000b2150  ldrh.w r4, [r3, #0x418]
+  000b2154  str r4, [r0]

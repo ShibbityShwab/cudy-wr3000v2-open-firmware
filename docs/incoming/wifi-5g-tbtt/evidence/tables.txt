@@ -1,0 +1,56 @@
+# per-link control block: table CA 0x00416480, 2 entries x 0x118
+# index = u8[per-link+1] (band index: band0 -> 0, band1 -> 1)
+
+offset           width     role / writer / pointer
++0x000..+0x03F   16 x u32  per-user device pointers; written by CA 0xB524C (entry[4*u8[mctx]] = translate(obj+0x20)); cleared by CA 0x5E958
++0x040           u32       TX descriptor device pointer (CA 0x9810A); slot ptr at perlink+0x6C8; cleared by CA 0xD4780
++0x044           u32       2nd TX descriptor device pointer (CA 0x98320); slot ptr at perlink+0x6E0; cleared by CA 0xD47E4
++0x048           u32       BEACON descriptor device pointer = translate(record+0x20); written by VAP start CA 0x46714; slot ptr at perlink+0x6BC; cleared by CA 0x8702A
++0x04C..+0x0AB   7 x 0x10  SMAC message payload slots (channel idx 0..6)
++0x0AC..+0x0FB   -         no descriptor wired by the boot init
++0x0FC           u32       SMAC message payload slot (channel idx 8)
++0x100           u32       SMAC message payload slot (channel idx 9)
++0x104..+0x113   -         no descriptor wired by the boot init
++0x114           u8        state byte; boot writes u16 0x0100 so +0x114 = 0; checked == 1 by CA 0x5307E
++0x115           u8        boot writes 1 (high byte of 0x0100); also set 1 by CA 0xD478A (stop) and CA 0x5308A
++0x116           u8        beacon/TBTT interval in TU; stamped by beacon build CA 0xA3BA8 = u16[bandstate+0x34]>>10 (100 TU = 0x64)
++0x117           u8        unreferenced
+
+# the nine message-channel descriptors (base band object+0x410+0x28*idx;
+# descriptor-relative offsets; CA 0xB0D96 memset(0x28) + CA 0xB0DB8..0xB0DEE)
+offset   width  role
++0x00    u8     valid = 1 (store at CA 0xB0DC0)
++0x04    u16    count = 4 (idx != 8) / 1 (idx 8)
++0x06    u16    payload stride = 4
++0x08    u16    advanced count (flush)
++0x0A    u16    advanced count (flush)
++0x0C    u32    payload pointer = table entry + {4C..AC,FC,100}
++0x10    u32    ack device address = [bandobj+0x2A4]+100+idx*64
++0x14    u32    ring device address = [bandobj+0x2B8]+(idx+9)*4
++0x18    u32    0
++0x1C    u32    0
+
+# host windows (BAR0 offset X -> phys 0x40000000+X)
+phys                   device target          role
+40000000..401bffff  00000000          
+401c0000..401d7fff  00400000          
+401d8000..403b7fff  01000000          
+403b8000..404d7fff  40000000          
+404d8000..406b7fff  02000000          
+406b8000..408cffff  01200000          
+
+# derived host addresses
+  entry0 base        CA 0x00416480 -> phys 0x401d6480
+  entry1 base        CA 0x00416598 -> phys 0x401d6598
+  table end          CA 0x004166b0 -> phys 0x401d66b0
+  entry0 +0x48       phys 0x401d64c8
+  entry1 +0x48       phys 0x401d65e0
+  entry0 +0x114..117 phys 0x401d6594
+  entry1 +0x114..117 phys 0x401d66ac
+  band0 per-link+1   phys 0x4082cbf1
+  band1 per-link+1   phys 0x4082da19
+  band0 per-link+0x6C6 phys 0x4082d2b6
+  band1 per-link+0x6C6 phys 0x4082e0de
+
+# WRONG address (the record-apply lane's formula for this object):
+  CA+0x406B8000 = 0x40ace480 -> outside every enabled BAR0 viewport

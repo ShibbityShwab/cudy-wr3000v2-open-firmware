@@ -1,0 +1,55 @@
+# wifi-5g-tbtt probe pack - READ-ONLY (bar0read4 / bar0read1)
+# one fresh 5G-AP boot: sample before the AP start, after AP-ENABLED,
+# and one beacon interval later. no write; stop on a read fault;
+# never touch the RC misc window 0x10160000..0x1016FFFF.
+
+T1   entry0 base word (per-user ptr 0)    0x401d6480  u32
+T2   entry0 +0x48 beacon desc dev ptr     0x401d64c8  u32
+T3a  entry0 +0x114 state byte             0x401d6594  u8
+T3b  entry0 +0x115 valid byte             0x401d6595  u8
+T3c  entry0 +0x116 interval TU            0x401d6596  u8
+T4   entry1 base word (per-user ptr 0)    0x401d6598  u32
+T5   entry1 +0x48 beacon desc dev ptr     0x401d65e0  u32
+T6a  entry1 +0x114 state byte             0x401d66ac  u8
+T6b  entry1 +0x115 valid byte             0x401d66ad  u8
+T6c  entry1 +0x116 interval TU            0x401d66ae  u8
+T7   entry0 +0x40 TX desc dev ptr         0x401d64c0  u32
+T8   entry0 +0x44 2nd TX desc dev ptr     0x401d64c4  u32
+T9   entry1 +0x40 TX desc dev ptr         0x401d65d8  u32
+T10  entry1 +0x44 2nd TX desc dev ptr     0x401d65dc  u32
+P1   band0 per-link+0x6B0 entry ptr       0x4082d2a0  u32
+P2   band1 per-link+0x6B0 entry ptr       0x4082e0c8  u32
+P3   band0 per-link+0x1 index byte        0x4082cbf1  u8
+P4   band1 per-link+0x1 index byte        0x4082da19  u8
+P5   band0 +0x6B8 beacon record ptr       0x4082d2a8  u32
+P6   band1 +0x6B8 beacon record ptr       0x4082e0d0  u32
+P7   band0 +0x6BC entry+0x48 slot         0x4082d2ac  u32
+P8   band1 +0x6BC entry+0x48 slot         0x4082e0d4  u32
+P9   band0 +0x6C0 92-B TX desc ptr        0x4082d2b0  u32
+P10  band1 +0x6C0 92-B TX desc ptr        0x4082e0d8  u32
+P11  band0 +0x6C4 u16 / +0x6C6 valid      0x4082d2b4  u32
+P12  band1 +0x6C4 u16 / +0x6C6 valid      0x4082e0dc  u32
+P13  band0 +0x6C8 entry+0x40 slot         0x4082d2b8  u32
+P14  band1 +0x6C8 entry+0x40 slot         0x4082e0e0  u32
+P15  band0 +0x6D4/+0x6D8 tail ptrs        0x4082d2c4  u32
+P16  band1 +0x6D4/+0x6D8 tail ptrs        0x4082e0ec  u32
+P17  band0 +0x6E0 entry+0x44 slot         0x4082d2d0  u32
+P18  band1 +0x6E0 entry+0x44 slot         0x4082e0f8  u32
+H1   band0 desc[0] valid u8/count u16     0x4082d000  u32
+H2   band1 desc[0] valid u8/count u16     0x4082de28  u32
+H3   band0 desc[0]+0xC payload ptr        0x4082d00c  u32
+H4   band1 desc[0]+0xC payload ptr        0x4082de34  u32
+C1   control: band-1 TRX enable 0x4010E150 0x404c6150  u32
+C2   control: band-1 MAC enable 0x4010C220 0x404c4220  u32
+C3   control: run gate 0x40101220 (P16)   0x404b9220  u32
+C4   control: suspend latch 0x40101208    0x404b9208  u32
+
+# two-step reads (after P5/P6): record+0xB4 = u32 device address of
+# the staged beacon frame, record+0xB8 = u16 length; record+0xBA bit7.
+#
+# decision:
+#  P4 reads 1 (band1 -> entry 1) else the SMAC block was misindexed;
+#  P12 low half = 1 (per-link beacon state primed);
+#  T6c reads 0x64 (100 TU interval stamped) and T5 != 0 (beacon desc);
+#  if all four hold while the on-air scan still sees no band-1 beacon,
+#  the fetch is SMAC-internal - the documented hardware ceiling.

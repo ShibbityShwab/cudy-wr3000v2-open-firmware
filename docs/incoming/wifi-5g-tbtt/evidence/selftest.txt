@@ -1,0 +1,109 @@
+PASS P1 file length 928,920
+PASS P2 sha256 == pinned vendor image
+PASS P3 capstone 5.0.7 available
+PASS G1 table entry 0 host phys = 0x401D6480
+PASS G2 table entry 1 host phys = 0x401D6598
+PASS G3 table end host phys = 0x401D66B0
+PASS G4 table phys inside BAR0 viewport 1 (0x401C0000..0x401D7FFF)
+PASS G5 FW-RAM formula would name 0x40ACE480
+PASS G6 0x40ACE480 is outside every enabled BAR0 viewport
+PASS G7 DTCM window phys base 0x401D0000 = CA 0x410000
+PASS G8 band0 per-link host phys 0x4082CBF0
+PASS G9 band1 per-link host phys 0x4082DA18
+PASS L1 word(0x46DE4) == 0x00416480
+PASS L2 word(0x5E9B8) == 0x00416480
+PASS L3 word(0xA3C44) == 0x00416480
+PASS L4 word(0xD3C5C) == 0x00416480
+PASS L5 exactly four image words equal 0x00416480
+PASS L6 the four homes are the four pinned pools
+PASS L7 no literal 0x01416480 (SMAC device view) anywhere
+PASS L8 no literal 0x01416598 (entry 1, SMAC device view) anywhere
+PASS L9 secondary-core ITCM names the table nowhere
+PASS L10 secondary-core DTCM names the table nowhere
+PASS A1 word(0x46DE0) == 0x00416400
+PASS A2 0x46CD6 decodes 'ldr r4, [pc, #0x108]'
+PASS A3 0x46CDA decodes 'ldr r7, [pc, #0x108]'
+PASS A4 0x46CE4 decodes 'subs r7, r7, r4'
+PASS A5 the memset length is 0x416480-0x416400 = 0x80
+PASS A6 0x46D7E is the memset of the 0x80-byte param block
+PASS A7 0x46D84 stores the host parameter word into 0x416400
+PASS B1 0xD3AE2 decodes 'mov.w r8, #0x118'
+PASS B2 0xD3AE6 loads the table base literal
+PASS B3 0xD3AEC computes entry = base + 0x118*idx
+PASS B4 0xD3B5A reads the per-link index byte u8[r4-0x3f]
+PASS B5 0xD3BEA recomputes the entry for the tail fields
+PASS B6 0xD3BEE loads the tail constant 0x100
+PASS B7 0xD3BF2 writes entry+0x114 = 0x0100
+PASS B8 0xD3BCA stores the entry pointer at perlink+0x6B0
+PASS B9 0xD3BDC stores entry+0x48 at perlink+0x6BC
+PASS B10 0xD3BE0 clears the beacon-state byte perlink+0x6C6
+PASS B11 0xD3BFA stores entry+0x40 at perlink+0x6C8
+PASS B12 0xD3C06 stores the entry+0x114 pointer at perlink+0x6D4
+PASS B13 0xD3C0A stores the entry+0x115 pointer at perlink+0x6D8
+PASS B14 0xD3C1A stores entry+0x44 at perlink+0x6E0
+PASS B15 0xD3BFA/0xD3BF6 pin entry+0x40 (add.w r3, r2, #0x40)
+PASS B16 0xD3BFE pins the entry+0x114 byte address
+PASS B17 0xD3C02 pins the entry+0x115 byte address
+PASS B18 nine descriptor-register calls to CA 0xB0D96
+PASS B19 init is gated on >1 band instance (0xD1B82 cmp #1 / bls return)
+PASS B20 per-band loop: 0xD3F42/0xD3F44/0xD3F4A walk r7 < band count
+PASS B21 the nine payload offsets are 4C..AC,FC,100 (index 7 skipped)
+PASS C1 0xD1D66 writes bandobj+1 (strb r3,[r4,#-0x3f])
+PASS C2 0xD1D6A/0xD1D6E clamp the index to 0/1
+PASS C3 band0 per-link index byte phys = 0x4082CBF1
+PASS C4 band1 per-link index byte phys = 0x4082DA19
+PASS D1 0xA3B8C reads the per-link index byte
+PASS D2 0xA3B9E loads the table stride 0x118
+PASS D3 0xA3BA2 loads the table base literal
+PASS D4 0xA3BA4 computes entry = base + 0x118*index
+PASS D5 0xA3BA8 stamps entry+0x116 with the interval
+PASS D6 interval source u16[state+0x34] (0xA3ABE ldrh r3,[r6,#0xc])
+PASS D7 interval = u16[state+0x34] >> 10 (0xA3AC0)
+PASS D8 100 TU = 102400 us >> 10 = 0x64
+PASS E1 0xA3B8E compares the index with 1
+PASS E2 table entry 1 = entry 0 + 0x118
+PASS F1 0x5E984 loads the per-link index byte
+PASS F2 0x5E986 loads u8[mctx] (the per-user slot index)
+PASS F3 0x5E988/0x5E98C bound index<=1 and slot<=0xF
+PASS F4 0x5E990 loads the stride 0x118
+PASS F5 0x5E996 computes entry = base + 0x118*index
+PASS F6 0x5E99A clears entry[slot] (str.w r2,[r3,r1,lsl #2])
+PASS V1 0x46588 sets perlink+0x6C4 = 16
+PASS V2 0x46596 stores the 280-byte record at perlink+0x6B8
+PASS V3 0x4659A sets perlink+0x6C6 = 1 (beacon state exists)
+PASS V4 0x46708 translates the staged beacon descriptor
+PASS V5 0x4670C calls the device-address translator
+PASS V6 0x46710 loads the entry+0x48 pointer slot
+PASS V7 0x46714 stores the beacon device address into entry+0x48
+PASS V8 0x980E6 translates the TX descriptor for entry+0x40
+PASS V9 0x980DE loads the entry+0x40 pointer slot
+PASS V10 0x9810A stores the TX descriptor device address
+PASS V11 0x982F8 loads the entry+0x44 pointer slot
+PASS V12 0x98320 stores the second TX descriptor device address
+PASS V13 0xB526C loads perlink+0x6B0 (entry base pointer)
+PASS V14 0xB5270 stores the per-user device ptr entry+4*idx
+PASS V15 0x87024-0x8705C clears entry+0x48 and the per-link state
+PASS W1 0xD4776 loads perlink+0x6C8 (entry+0x40 slot)
+PASS W2 0xD4780 clears entry+0x40 contents
+PASS W3 0xD4782 loads perlink+0x6D8 (entry+0x115 slot)
+PASS W4 0xD478A writes entry+0x115 = 1
+PASS W5 0xD47DC loads perlink+0x6E0 (entry+0x44 slot)
+PASS W6 0xD47E4 clears entry+0x44 contents
+PASS T1 0xEE394 masks bit 20
+PASS T2 TCM/wram branch adds 0x1000000 (0xEE3AC)
+PASS T3 FW-RAM branch adds 0x1200000 (0xEE3C6)
+PASS T4 translate(0x174BF0) == 0x1374BF0 (FW-RAM device view)
+PASS T5 translate(0x416480) == 0x01416480 (SMAC DTCM device view)
+PASS T6 translate(0x01067260) == 0x02067260 (PKTRAM device view)
+PASS Q1 0xB0D9C indexes the 0x28-byte channel array
+PASS Q2 0xB0DAA adds the 0x410 array base
+PASS Q3 0xB0DC0 sets the descriptor valid byte +0x410 = 1
+PASS Q4 0xB0DC4 stores the payload pointer at +0x41C
+PASS Q5 0xB0DD6 stores the ack device address at +0x420
+PASS Q6 0xB0DE4 stores the ring device address at +0x424
+PASS Q7 0xB213E/0xB214A flush writes to the ack register
+PASS Q8 0xB214C/0xB2154 flush writes to the ring word
+PASS Q9 the 9-channel descriptor table starts at bandobj+0x410
+PASS Q10 band1 descriptor array phys = 0x4082DE28
+
+107/107 PASS
