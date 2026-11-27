@@ -7,6 +7,13 @@ from the pinned image here (KAT 53/53 + [evidence/site-decode.txt](evidence/site
 **[V\*]** = Lead/bench datum from the ledger and the fire evidence,
 **[I]** = inference, **[U]** = needs a device read.
 
+> **POST-FIRE UPDATE (fire attempt 1): PD13 faulted at the AP start and is
+> REJECTED.** The F3 decision and the `[vap+0x4B0]` story below are superseded
+> by [ORDERING-ANALYSIS.md](ORDERING-ANALYSIS.md) and TABLES T8: the field is
+> the module-context per-link pointer (`[mctx+0x4B0]`, live `0x00174BF0`), the
+> set_mac gate passes, and the next fire uses the revert artifact
+> `FIRMWARE.PD13R.bin` (= the PD4 image) with a read-only probe pack.
+
 ## 0. The answer
 
 The create worker's `[vap+0x4B0]` store at CA `0x44BBC` is reachable only

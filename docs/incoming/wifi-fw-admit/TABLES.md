@@ -140,7 +140,7 @@ the band-VAP list count / template gates (`0x44BFE` / `0x44C0C`);
 `0x44A12` / `0x44A2E` / `0x44A56`). The set_mac worker's skip is **`0x25E`**
 (CA `0x8414C`).
 
-## T6 - the fire decision matrix (one fresh boot per row)
+## T6 - the fire decision matrix (one fresh boot per row) - superseded for the next fire by T8
 
 | observation | meaning | next |
 | --- | --- | --- |
@@ -153,7 +153,7 @@ the band-VAP list count / template gates (`0x44BFE` / `0x44C0C`);
 | the mgmt filter line absent | the R1 line's `mgmt_filter=1` path did not program | re-roll the boot with the R1 line; do not read the auth result |
 | any mask != 0 / exception / page anomaly | not a rung datum | power-cycle immediately, record, no retry in the boot |
 
-## T7 - corrections and honest limits
+## T7 - corrections and honest limits (the F3 decision itself is superseded by T8/ORDERING-ANALYSIS)
 
 1. **The G-d fall-through is not the store [V].** `cbnz r3, 0x44BBC` takes
    the bind when the published word is nonzero; the fall-through `0x44B7E` is
@@ -195,3 +195,91 @@ the band-VAP list count / template gates (`0x44BFE` / `0x44C0C`);
 7. **PD13 does not repair G-c or the create helper [V].** Those are the
    fail-closed boundaries: if the band object does not resolve, no bind; if
    the create helper returns nonzero, the block is never reached.
+
+---
+
+## T8 - POST-FIRE CORRECTIONS (fire attempt 1: PD13 rejected; the object/ordering re-decode)
+
+**The fire (Lead, attempt 1).** PD13 was the only change from the working
+baseline; the AP start faulted: page `0xC42302E9/0x0/0x1B9000/0x1B9F38`, mask
+**`0x04000018`** (low halfword = SVC `0x08` + data abort `0x10`; high halfword
+= the `0x0400` software marker), golden:0; the admission table was never
+reached (no AP start). **PD13 is REJECTED and must not be fired again**; the
+pinned record stays in `manifest.json` for the fire-1 history.
+
+**The revert.** `FIRMWARE.PD13R.bin` = the original gate+store restored,
+**byte-identical to PD4** (928,920 B sha256
+`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`; recipe
+[PD13R-REVERT.recipe.json](PD13R-REVERT.recipe.json); manifest
+`manifest-PD13R.json`; [evidence/revert-verify.txt](evidence/revert-verify.txt)).
+
+### T8.1 why PD13 faulted - `[mctx+0x4B0]` is a per-link POINTER, not a role word
+
+| consumer | what it does with `[mctx+0x4B0]` | source |
+| --- | --- | --- |
+| event callbacks CA `0x745E0` / `0x7469C` | `r4 = [ctx+0x4B0]`; per-user/per-VAP offsets from `[r4]` / `[r4+1]` with strides `0xFC0`/`0x7E0`; writes at `r4+0xDF8..` / `r4+0xDE0..` | `../wifi-hcc-link/REPORT.md` sec 5.3 |
+| channel worker `0x0124` | bails on `module+0x4B0 == 0` before storing its body | driver comment, `hi5622_scan.c` |
+| VAP-start worker `0x0065` | needs `module+0x4B0` as the per-link record | sibling lanes |
+| data-path helper CA `0xA52C0` | guards on `[obj+0x4B0]`, then `0xDA6DC` / `0x88AFC` | `../wifi-hcc-link/REPORT.md` |
+
+Storing `bandobj` (`0x0015CA08`) there makes the per-link path index into and
+write inside the band object -> the observed SVC+data abort. The store VALUE
+must remain the published per-link pointer; only the build could change.
+
+### T8.2 the object correction: the field is on the module ctx (mctx), not the VAP
+
+| fact | value | source |
+| --- | --- | --- |
+| driver defines | `MCTX_VAP_OFF 0x190`, `MCTX_LINK_OFF 0x4B0`, `MCTX_BAND_OBJ_OFF 0x4B8` | `hi5622_beacon5g.h` 103-106 (`mgmtcarrier/build/tree-combined`) |
+| live readback (fire dmesg) | `vap_add post: ctx=0x00119758 perlink=0x00174bf0 vap=0x01010f18 bandobject=0x0015ca08 published=0x00174bf0` | `build/evidence-bench-gates/2026-11-29-auth-filter-fire.txt` (the C-2 record) |
+| => the bind stored | `[mctx+0x4B0] = 0x00174BF0` (nonzero) | the driver's own readback |
+| => the set_mac gate `0x8414A` | **PASSES**; the `0x25E` skip inference was based on the wrong object | T8.3 |
+| host-readable windows (driver contract) | PKTRAM region CA `0x01000000` at BAR0 `0x1D8000`: VAP CA `0x01010F18` -> phys **`0x402E8F18`**, admission table CA `0x01067260` -> phys **`0x4023F260`** | `hi5622_contract.h`, `transport.c` region table |
+| `hi5622_reg_read_ca()` | the region-checked reader the driver uses for the VAP MAC (`vap_set_mac` probe) - so the VAP/PKTRAM reads are valid (the "out-of-window" claim is refuted) | `hi5622_scan.c` probe |
+
+### T8.3 the admission chain, re-decoded (the real preconditions)
+
+| step | CA | detail |
+| --- | ---: | --- |
+| set_mac worker entry | `0x840B4` | `r5 = mctx`, `r4` = the 6-byte MAC |
+| identity write | `0x840C2-0x840DC` | MAC -> the VAP object at `*[mctx+0x190]` |
+| **branch gate** | `0x840DE-0x840E4` | `ldrb [mctx+0x3E9]; cmp #2; bne 0x8416A` - **no record if `0x3E9 != 2`** |
+| record build | `0x840E6-0x84146` | 0x16-byte stack record; `+8`=1 (VAP marker), `+9` = role |
+| nonzero gate | `0x84116` / `0x8414A` | `ldr r0,[mctx+0x4B0]; cbnz` (passes live) |
+| skip | `0x8414C-0x84158` | `0x25E` log; return |
+| apply | `0x84164` -> `0xF4744` | role `u8[r0+1]`, slot alloc `0xB073A`, 12-byte row |
+| allocator | `0xB073A` | scans the 16-byte bitmap (128 slots) at CA **`0x001ADA40`** = FW-RAM phys **`0x40865A40`**; `0x8B2D` = no free slot |
+| table | `0xF4772` literal `0x01067260` | 12-byte rows at phys **`0x4023F260`**; **one code writer only** (no firmware clear path in the image) |
+| `[mctx+0x3E9]` writer | create continuation CA `0x44C6C` | from the create body byte `[r7+6]`, AFTER the bind store |
+
+### T8.4 the create-vs-set_mac ordering (host + firmware facts)
+
+* host: `hi5622_frame_post()` keeps one frame in flight and waits for the
+  previous announce consumption (`out[0]`); the plan order is `vap_add ->
+  readback -> vap_set_mac -> ...` (`hi5622_scan.c` ~3350-3400).
+* firmware: the mailbox dispatcher (`CA 0xC18AC`) **acks at the top of its
+  loop (clears `out[0]`, writes the ack), then calls the handler** that runs
+  the message worker (`../wifi-h2d-catalog/REPORT.md` sec 3). So the host's
+  "consumed" is **not** a worker-completion ack; the H2D SR frames are then
+  processed by the message worker in ring order.
+* the set_mac worker's real dependency is `[mctx+0x3E9]==2` (written late in
+  the create continuation); `[mctx+0x4B0]` is written earlier (the bind
+  store). Neither was captured at set_mac time in any fire.
+* the driver's readback already saw `perlink=0x00174BF0` after the vap_add
+  post (before the set_mac post) => the bind store had landed; the open
+  question is the continuation's `0x3E9` store and the allocator/table write.
+
+### T8.5 the next fire's probe addresses (read-only; full pack in FIRE-RECIPE H10)
+
+| probe | phys | meaning |
+| --- | ---: | --- |
+| admission table rows | `0x4023F260 + 12*n` | the record `00 02 01 35 69 68` at +6..11, or all zero |
+| allocator bitmap | `0x40865A40` (4 dwords) | free slots = 0; set bits = the apply ran |
+| `[mctx+0x4B0]` | `0x406B8000 + mctx + 0x4B0` | the per-link pointer (expect `0x00174BF0`-class) |
+| `[mctx+0x3E8]` u32 | `0x406B8000 + mctx + 0x3E8` | byte1 = `gate3e9` (candidate A) |
+| `[mctx+0x190]` / `[mctx+0x4B8]` | `+0x190` / `+0x4B8` | the VAP / band-object CAs |
+| fw log ring | L-off `0x407D081E`, L-cnt `0x407D0820`, ring `0x407D01CE..` | `0x25E` (skip), `0x2CC`/`0x1F9` (create), apply/allocator ids |
+| driver dmesg | - | `vap_add post:` perlink/bandobject; `vap_set_mac post:` **gate3e9**/ctx494/fw_mac |
+
+Candidates: **A** branch gate (`0x3E9 != 2`), **B** skip gate (`0x25E`),
+**C** allocator/apply failure, **D** record applied then overwritten.

@@ -1,0 +1,39 @@
+# PD13R (REVERT of PD13) build + verify log - lane wifi-fw-admit, HOST-ONLY
+# date: 2026-11-27T20:03:36+07:00
+# What: PD13 faulted at the AP start (bench attempt 1). PD13R restores the ORIGINAL
+# gate+store; the output must be byte-identical to the working PD4 baseline.
+# PD13 and PD13R live in separate manifests because the builder manifest is one-source.
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --build PD13R --recipe-file opensource/docs/incoming/wifi-fw-admit/PD13R-REVERT.recipe.json \
+      --fw /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin --allow-other-source \
+      --deploy-name FIRMWARE.PD13R.bin --out /home/shibbityshwab/admitpatch --manifest-out /home/shibbityshwab/admitpatch/manifest-PD13R.json
+recipe PD13R: 2 segment(s), 928920 B -> FIRMWARE.PD13R.bin sha256 cfe24bfb194899f3...
+   file 0x004B7C cpu 0x00044B7C  f3b9  (cbnz r3, #0x44bbc)
+   file 0x004BBC cpu 0x00044BBC  c4f8b034  (str.w r3, [r4, #0x4b0])
+built + verified FIRMWARE.PD13R.bin -> /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin sha256 cfe24bfb194899f3...
+manifest: /home/shibbityshwab/admitpatch/manifest-PD13R.json (1 build(s))
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin --patch PD13R --recipe-file opensource/docs/incoming/wifi-fw-admit/PD13R-REVERT.recipe.json \
+      --fw /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin --allow-other-source
+VERIFY PASS: /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin
+  sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1 (928920 B)
+  file 0x004B7C cpu 0x00044B7C f3b9 cbnz r3, #0x44bbc
+  file 0x004BBC cpu 0x00044BBC c4f8b034 str.w r3, [r4, #0x4b0]
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify-manifest /home/shibbityshwab/admitpatch/manifest-PD13R.json --recipe-file opensource/docs/incoming/wifi-fw-admit/PD13R-REVERT.recipe.json \
+      --fw /home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin --allow-other-source
+PASS PD13R: file matches recipe chain; sha256 cfe24bfb194899f3...
+verify-manifest: 1 build(s), 0 failure(s)
+
+$ .provision-venv/bin/python opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py --verify-manifest /home/shibbityshwab/admitpatch/manifest.json --recipe-file opensource/docs/incoming/wifi-fw-admit/PD13-ADMIT.recipe.json \
+      --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source   # the PD13 entry stays pinned
+PASS PD13: file matches recipe chain; sha256 d08d8c5e0db45c48...
+verify-manifest: 1 build(s), 0 failure(s)
+
+$ sha256sum /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+
+PD13R == PD4 byte-for-byte: True | len 928920 928920
+PD13R differs from PD13 (reverted bytes): 3
+=> the revert artifact is the working PD4 image; PD13 is superseded/rejected.

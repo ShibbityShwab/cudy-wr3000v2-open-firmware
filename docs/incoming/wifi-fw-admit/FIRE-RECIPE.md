@@ -383,3 +383,132 @@ the lane's `evidence/` gets the analysis copy. `/tmp` is not evidence.
    boot.
 6. UART is READ-ONLY; capture with `tools/uart-capture.sh` to an absolute
    path.
+
+---
+
+## H10 - THE REVERT FIRE + the ordering/apply probe pack (supersedes H5-H7 for the next fire)
+
+**PD13 is REJECTED.** Fire attempt 1 faulted during the AP start (page
+`0xC42302E9/0x0/0x1B9000/0x1B9F38`, mask **`0x04000018`** = SVC + data abort,
+golden:0) - PD13 was the only change. Do **not** fire `FIRMWARE.PD13-ADMIT.bin`
+again. The revert artifact is **`FIRMWARE.PD13R.bin`**, which restores the
+ORIGINAL gate+store and is **byte-identical to the working PD4 baseline**
+(928,920 B sha256 **`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`**;
+recipe [PD13R-REVERT.recipe.json](PD13R-REVERT.recipe.json), manifest
+`/home/shibbityshwab/admitpatch/manifest-PD13R.json`; evidence
+[evidence/revert-verify.txt](evidence/revert-verify.txt)). Firing
+`FIRMWARE.PD4.bin` directly is equivalent.
+
+**This fire changes NO firmware behavior.** Its purpose is to capture the four
+read-only data sets that the Case-C/C-2 fires never captured, and thereby
+select candidate A/B/C/D of [ORDERING-ANALYSIS.md](ORDERING-ANALYSIS.md) sec 5.
+See that file for why PD13 faulted ([mctx+0x4B0] is the module-context
+per-link pointer, consumed by the per-link data/event path) and why the
+`[vap+0x4B0]`/`0x25E` story was based on the wrong object.
+
+**H10.0 pins** (in addition to H0): the module is unchanged
+(`2d7287df...`, 415,996 B, 77 params); the firmware under test is
+`FIRMWARE.PD13R.bin` = `cfe24bfb...` *or* `FIRMWARE.PD4.bin` (identical bytes);
+`fw_path=hi_wifi/FIRMWARE.PD13R.bin` (push it under that name) or
+`fw_path=hi_wifi/FIRMWARE.PD4.bin`. The slot zero (W-PD12C, `bar0write4
+0x407D0AEC 0`) is still mandatory (PD13R = PD4, no durable PD12-C).
+
+**H10.1 the fire:** H1 (deploy), H2 (the F1-closed R1 line, `fw_path` swapped),
+H3 (ladder + golden page + slot zero), H4 (guard AP) exactly as above. Then do
+NOT need the client auth for the root-cause data, but run it anyway (H5) and
+record the outcome - it must be the case-C baseline (auth dropped, table
+empty).
+
+**H10.2 THE PROBE PACK (read-only; capture verbatim).**
+
+**P1 - the driver's own dmesg lines (they carry the gate values):**
+
+```
+dmesg | grep -E "start_ap beacon_static=1 plan|vap_add post:|vap_set_mac post:|bcn_interval post:|AP-ENABLED|mgmt RX filter"
+```
+
+* `vap_add post:` - record `ctx=`, `perlink=` (= `[mctx+0x4B0]`), `vap=`,
+  `bandobject=`, `bandlist_count=`, `published=`. `perlink` nonzero proves the
+  bind ran; it is the value the set_mac gate reads.
+* `vap_set_mac post:` - record **`gate3e9=`** (u8 `[mctx+0x3E9]`),
+  `ctx494=`, `fw_mac=`, `smac band0/band1`. **`gate3e9` at this point is the
+  candidate-A discriminator** (`0x840E4` branch).
+
+**P2 - the firmware log ring** (the L-ring convention; see
+`../wifi-rx-post-class/TABLES.md` T4 and `../wifi-rx-fault/PROBES.md` P-F7):
+
+```
+bar0read2 0x407D081E      # u16 write offset, valid iff <= 0x650
+bar0read1 0x407D0820      # u8 record count
+# dump the ring 0x407D01CE .. 0x407D081E (0x650 B) and scan the record ids:
+#   0x25E  set_mac skip ([mctx+0x4B0]==0 at the worker)          -> candidate B
+#   0x2CC / 0x1F9  create G-c/G-d fail / create helper refused    -> create never completed
+#   0x235 / 0x2E4  the create post-store published-word zero
+#   0x0Fxx-class  any 0xF4744/0xB073A apply/allocator failure id -> candidate C
+```
+
+If the ring cannot be read (window miss), record that and rely on P3/P4.
+
+**P3 - the admission table** (PKTRAM host phys `0x4023F260`, 12-byte rows,
+128 slots). Read it **twice**: right after the dmesg `vap_set_mac post:` line
+appears (or immediately after the guard's `apstart-guard start` returns) and
+again after the client attempt:
+
+```
+for n in 0 1 2 3 4 5 6 7; do
+    printf 'n=%s +0..3 ' $n; bar0read4 $((0x4023F260 + 12*n))
+    printf 'n=%s +4..7 ' $n; bar0read4 $((0x4023F260 + 12*n + 4))
+    printf 'n=%s +8..11 ' $n; bar0read4 $((0x4023F260 + 12*n + 8))
+done
+```
+
+Expected on the reverted baseline: all zero (case-C). A row with
+`+6..11 = 00 02 01 35 69 68` would mean the record IS applied and then
+lost/overwritten (candidate D) - note WHEN it disappears.
+
+**P4 - the allocator bitmap** (CA `0x001ADA40` = FW-RAM host phys
+**`0x40865A40`**, 16 B = 128 slots, bit set = used):
+
+```
+bar0read4 0x40865A40
+bar0read4 0x40865A44
+bar0read4 0x40865A48
+bar0read4 0x40865A4C
+```
+
+Expected: all free (`0x00000000`) if 0xF4744 never ran; any set bits mean slots
+were allocated (the apply ran - candidate C/D). Correlate the set-bit index
+with the table row index (bit = slot).
+
+**P5 - the mctx fields directly** (compute from the `ctx=` printed in P1;
+FW-RAM mapping: host phys = `0x40000000 + 0x6B8000 + CA`):
+
+```
+# with MCTX = the dmesg ctx value (e.g. 0x00119758):
+bar0read4 $((0x406B8000 + MCTX + 0x4B0))   # the per-link pointer (expect 0x00174BF0-class, nonzero)
+bar0read4 $((0x406B8000 + MCTX + 0x190))   # the VAP object CA (expect 0x01010F18-class)
+bar0read4 $((0x406B8000 + MCTX + 0x4B8))   # the band object CA (expect 0x0015CA08-class)
+bar0read4 $((0x406B8000 + MCTX + 0x3E8))   # the u32 holding [mctx+0x3E9] (byte1 = gate3e9)
+```
+
+**P6 - safety** as H6(f): page/state/mask golden, slot 0, no
+`vector_capture`.
+
+**H10.3 the decision** (TABLES T6/T8 + ORDERING-ANALYSIS sec 5):
+
+| P2/P3/P4 observation | candidate | next artifact |
+| --- | --- | --- |
+| ring has `0x25E`, `gate3e9 == 2`, bitmap free, table zero | B (skip fired despite the readback) | driver wait on `[mctx+0x4B0]`+`[mctx+0x3E9]` (D1.2) |
+| ring has no `0x25E`, `gate3e9 != 2` (or a create `0x1F9`/`0x2CC`) | A (create incomplete/refused) | driver wait on `[mctx+0x3E9]==2` (D1.2) |
+| bitmap has set bits, table zero | C (allocator ran/apply ran but row gone) | D1.1 probe + the PKTRAM-overwrite investigation |
+| table row appears then disappears (P3 twice) | D (record written then overwritten) | driver plan re-order (D2) |
+| table row present + auth delivered | **unexpected on the reverted baseline** - the F1 line's behavior changed with no firmware delta; record and re-check | - |
+
+**H10.4 rollback:** none needed - PD13R is the PD4 image; a power-cycle
+returns to the baseline. The PD13 artifact stays pinned only as the rejected
+fire-1 record.
+
+**H10.5 abort rules:** as H9. Additionally: do not re-fire PD13; do not
+hand-edit the PD13R image; if the P1 `vap_add post:` line shows
+`perlink=0x00000000` *and* `published=0`, the bind did not run in that boot -
+record it and stop (the next step is the create-body decode, not this pack).

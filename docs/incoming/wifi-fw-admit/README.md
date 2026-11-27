@@ -35,10 +35,22 @@ target of the G-d `cbnz` *is* the bind block, its fall-through is the `0x2CC`
 error/log path - a NOP there would never reach the store; the patch is an
 unconditional branch instead.
 
-**Status: BUILT + VERIFIED, NOT FIRED.** The fire (PD13 image + the F1-closed
-R1 line + the W-PD12C slot zero + the guard AP + the client auth) is the
-Lead's; PASS = the admission-table entry `00 02 01 35 69 68` at +6..11 and
-the client's auth (subtype `0x0b`) delivered + hostapd answering.
+**Status: PD13 WAS FIRED AND REJECTED (fire attempt 1 faulted).** PD13 was the
+only change and the AP start died with a SVC+data abort (mask `0x04000018`,
+page `0xC42302E9/0x0/0x1B9000/0x1B9F38`, golden:0, admission table never
+reached). The store target was wrong: `[mctx+0x4B0]` is the module-context
+**per-link pointer** consumed by the firmware per-link data/event path, so
+storing the band object corrupts it. **The revert artifact is built:**
+`/home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin` restores the ORIGINAL
+gate+store and is **byte-identical to the working PD4 baseline**
+(`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`; recipe
+[PD13R-REVERT.recipe.json](PD13R-REVERT.recipe.json), manifest
+`manifest-PD13R.json`). **The next fire is a PD4-image fire** with the missing
+read-only probes (the driver `gate3e9`/`perlink` lines, the fw log ring, the
+admission table `0x4023F260`, the allocator bitmap `0x40865A40`) to separate
+the remaining candidates - see [ORDERING-ANALYSIS.md](ORDERING-ANALYSIS.md)
+and [FIRE-RECIPE.md](FIRE-RECIPE.md) H10. **Do not fire
+`FIRMWARE.PD13-ADMIT.bin` again.**
 
 ## Decode result (what the patch changes)
 
@@ -67,9 +79,10 @@ read `u8[0x174BF1]` = phys `0x4082CBF1`) - **the fire reads both**.
 | --- | --- |
 | pinned vendor image (build input provenance) | `/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin` 928,920 B sha256 `7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b` |
 | **base artifact (recipe source)** | `/home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin` 928,920 B sha256 **`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`** |
-| **PD13 artifact** | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin` 928,920 B sha256 **`d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408`** |
-| PD13 lane-label twin (identical bytes) | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin` |
-| manifest | `/home/shibbityshwab/admitpatch/manifest.json` (`hi5622-fw-patch-manifest/1`, tool `wifi-bench-tooling/1`) |
+| **PD13 artifact - REJECTED, DO NOT FIRE** | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13ADMIT.bin` 928,920 B sha256 `d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408` (faulted at the AP start; kept as the fire-1 record) |
+| **PD13R revert artifact (fire this / or PD4)** | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin` 928,920 B sha256 **`cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1`** (= the PD4 baseline, byte-identical) |
+| PD13 lane-label twin (identical bytes) | `/home/shibbityshwab/admitpatch/FIRMWARE.PD13-ADMIT.bin` (rejected) |
+| manifests (one per source) | `/home/shibbityshwab/admitpatch/manifest.json` (PD13) and `.../manifest-PD13R.json` (PD13R), schema `hi5622-fw-patch-manifest/1` |
 | recipe | [PD13-ADMIT.recipe.json](PD13-ADMIT.recipe.json) (`hi5622-fw-patch-recipe/1`, name **`PD13`**) |
 | module for the fire (the F1-closed line) | `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko` 415,996 B sha256 `2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3` (77 params) |
 | slot zero (RAM, no flash) | host BAR0 write u32 `0` to phys `0x407D0AEC` (W-PD12C; PD13 does **not** include the durable PD12-C) |
@@ -79,13 +92,16 @@ read `u8[0x174BF1]` = phys `0x4082CBF1`) - **the fire reads both**.
 
 | file | what |
 | --- | --- |
-| [REPORT.md](REPORT.md) | the decode of CA `0x44B70-0x44BD0`, the patch decision, the effect chain, the honest limits, verification |
+| [ORDERING-ANALYSIS.md](ORDERING-ANALYSIS.md) | **POST-FIRE**: why PD13 faulted, the `mctx` vs VAP object correction, the admission chain re-decode, the ordering analysis and the A/B/C/D candidates, the proposed driver/firmware fixes |
+| [REPORT.md](REPORT.md) | the decode of CA `0x44B70-0x44BD0`, the patch decision, the effect chain, the honest limits, verification (the F3 decision is superseded by ORDERING-ANALYSIS) |
 | [TABLES.md](TABLES.md) | T1 pins, T2 the create-worker gate block, T3 the F3 windows/changed bytes, T4 the effect chain, T5 the fire reads, T6 the fire decision matrix, T7 corrections/limits |
 | [FIRE-RECIPE.md](FIRE-RECIPE.md) | the fire: the F1-closed R1 line + the PD13 image + the slot zero + the guard AP + the client auth; decisive reads; rollback (PD4) |
-| [PD13-ADMIT.recipe.json](PD13-ADMIT.recipe.json) | the patch recipe (PD4-base source pin, 2 windows, sha16 + OUR patch bytes + capstone expect) |
+| [PD13-ADMIT.recipe.json](PD13-ADMIT.recipe.json) | the F3 patch recipe (rejected; PD4-base source pin, 2 windows, sha16 + OUR patch bytes + capstone expect) |
+| [PD13R-REVERT.recipe.json](PD13R-REVERT.recipe.json) | the revert recipe (PD13 source pin, restores the original gate+store; output = the PD4 image) |
 | [evidence/site-decode.txt](evidence/site-decode.txt) | the capstone decode of the base and the patched block, the 3-byte diff census, untouched areas |
 | [evidence/build-verify.txt](evidence/build-verify.txt) | the build + full-image verify + manifest commands and output |
 | [evidence/kat.txt](evidence/kat.txt) | the host-only KAT (**53/53**) incl. provenance and all tamper/refusal negatives |
+| [evidence/revert-verify.txt](evidence/revert-verify.txt) | the PD13R revert build + verify log (byte-identical to PD4) |
 
 ## Regenerate (host-only; `.provision-venv/bin/python`, capstone 5.0.7)
 
@@ -100,6 +116,11 @@ $PY $B --build PD13 --recipe-file $L/PD13-ADMIT.recipe.json \
     --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin \
     --allow-other-source --deploy-name FIRMWARE.PD13ADMIT.bin --out $ADMIT
 cp -p $ADMIT/FIRMWARE.PD13ADMIT.bin $ADMIT/FIRMWARE.PD13-ADMIT.bin   # the lane-label twin
+
+# 1b. the revert artifact (restore the original gate+store; output == PD4 bytes)
+$PY $B --build PD13R --recipe-file $L/PD13R-REVERT.recipe.json \
+    --fw $ADMIT/FIRMWARE.PD13ADMIT.bin --allow-other-source \
+    --deploy-name FIRMWARE.PD13R.bin --out $ADMIT --manifest-out $ADMIT/manifest-PD13R.json
 
 # 2. full-image verify + manifest
 $PY $B --verify $ADMIT/FIRMWARE.PD13ADMIT.bin --patch PD13 \

@@ -1,0 +1,31 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD13R",
+  "about": "REVERT of PD13 (F3 REJECTED: the bench fire faulted during the AP start - mask 0x04000018, page 0xC42302E9/0/0x1B9000/0x1B9F38, golden:0). PD13 stored the BAND OBJECT into [mctx+0x4B0], but that word is the module context's PER-LINK pointer, consumed by the firmware per-link data/event path (CA 0x745E0/0x7469C: r4 = [ctx+0x4B0], per-user/per-VAP offsets derived from [r4]/[r4+1] with strides 0xFC0/0x7E0, descriptor writes at r4+0xDF8.. / r4+0xDE0..). Substituting the band object makes those paths index and write into the band object -> the observed SVC+data abort. This recipe restores the ORIGINAL gate and store byte-for-byte, so the rebuilt image is byte-identical to the working PD4 baseline (sha256 cfe24bfb...). Its purpose: the sanctioned revert artifact for the next fire, and the manifest record that PD13 is superseded.",
+  "expected": "Not a new behavior: the output is byte-identical to the PD4 baseline (sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1). The AP start returns to the case-C behavior (admission table empty, no fault) and the ordering/wipe probes of FIRE-RECIPE H10 become the only change under test.",
+  "source": {
+    "sha256": "d08d8c5e0db45c488a2cee47f4b5b4d4996e81f6ba03f6d9774e594ca80a4408",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 19324,
+      "len": 2,
+      "source_sha16": "40fea5ac68678fa2",
+      "patched_hex": "f3b9",
+      "isa": "thumb",
+      "expect": "cbnz r3, #0x44bbc",
+      "about": "CA 0x44B7C (file 0x4B7C): restore the ORIGINAL G-d gate `cbnz r3, #0x44BBC` (PD13's `b #0x44BBC` reverted)."
+    },
+    {
+      "file": 19388,
+      "len": 4,
+      "source_sha16": "6f047e19b51485a3",
+      "patched_hex": "c4f8b034",
+      "isa": "thumb",
+      "expect": "str.w r3, [r4, #0x4b0]",
+      "about": "CA 0x44BBC (file 0x4BBC): restore the ORIGINAL store `str.w r3, [r4, #0x4b0]` (the published per-link pointer; PD13's `str.w r0` reverted)."
+    }
+  ]
+}
