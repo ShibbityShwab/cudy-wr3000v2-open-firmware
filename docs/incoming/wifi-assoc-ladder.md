@@ -42,3 +42,25 @@ starts ONE hostapd with `-f /var/log/hostapd-ap.log`. Any manual AP start must d
   solved; the 2.4 path is the live one.
 - Safety: no rmmod, one hostapd (the guard), the slot zero is a RAM write (a reboot clears
   it), rollback = power-cycle + the plain PD4 line.
+
+## R3 FIXTURES (the DHCP server on the box)
+
+The box has `/usr/sbin/dnsmasq`. After the R2 assoc succeeds, give the AP subnet an address
+and run dnsmasq on wlan0 (a foreground instance, one daemon):
+
+    ip addr add 10.77.0.1/24 dev wlan0
+    /usr/sbin/dnsmasq --no-daemon --interface=wlan0 --except-interface=lo \
+        --dhcp-range=10.77.0.10,10.77.0.99,255.255.255.0,2m \
+        --dhcp-option=3,10.77.0.1 --dhcp-option=6,10.77.0.1 \
+        --log-queries --log-dhcp --port=0      # no DNS listener; DHCP only
+
+--port=0 disables DNS (only the DHCP service matters for the association proof); the DHCP log
+lines (`DHCPDISCOVER`/`DHCPOFFER`/`DHCPREQUEST`/`DHCPACK`) are the R3 PASS evidence. The
+client's lease + the `iw dev wlan0 link` are the final "live client" markers.
+
+**The AP->client data TX is the remaining driver piece**: the mgmt carrier is proven (g0 id6);
+the DATA path needs the TXQ/descriptor publish (the dp-air lane's dp_tx_frame is POST-ONLY and
+the MAC consumer does not advance rptr - see EV-278 in EVIDENCE-INDEX.md). R3 therefore has two
+halves: (a) the client's DHCP REQUEST must reach the host (the rx_parse data path, netif_rx),
+(b) the DHCPOFFER must go out (the data TX path, the MAC TXQ). If (b) stalls, the DHCP evidence
+still proves (a) and the exact TX rptr stall is the next decode.
