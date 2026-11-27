@@ -2,8 +2,8 @@ make: Entering directory '/home/shibbityshwab/openwrt-lab-upstream-target/build_
 make[1]: Entering directory '/home/shibbityshwab/vapmacfire/build/tree'
   CC [M]  main.o
   CC [M]  transport.o
-  CC [M]  ete.o
   CC [M]  d2h.o
+  CC [M]  ete.o
   CC [M]  hcc.o
   CC [M]  service.o
   CC [M]  hcc_core.o
@@ -39,6 +39,7 @@ make[1]: Entering directory '/home/shibbityshwab/vapmacfire/build/tree'
   CC [M]  hi5622_vap_start_g0.o
   CC [M]  hi5622_vap_set_mac.o
   CC [M]  hi5622_vap_fsm.o
+  CC [M]  hi5622_chan_txcali.o
   CC [M]  hi5622_he_caps.o
   CC [M]  hi5622_key_frames.o
   CC [M]  hi5622_keys.o

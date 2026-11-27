@@ -30,8 +30,8 @@ stock sends and our ladder never did, and the key-0x0065 FSM-mode correction:
 
 | artifact | value |
 | --- | --- |
-| installed `hi5622_wifi.ko` | **402,872 B** sha256 **`6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828`** |
-| params | **73** = the beaconfix3 68 + `ctx_create_band` + `vap_set_mac` + `set_mode_event` + `vap_state_syn` + `vap_start_fsm_mode` |
+| installed `hi5622_wifi.ko` | **407,112 B** sha256 **`e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124`** |
+| params | **75** = the beaconfix3 68 + `ctx_create_band` + `vap_set_mac` + `set_mode_event` + `vap_state_syn` + `vap_start_fsm_mode` + `chan_tx_cali` + `plan_chan_first` |
 | vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
 | build | 0 warnings, 0 errors (`tools/build-vapmacfire.sh`); a clean-tree rebuild reproduces the exact artifact |
 | device-free gates | this lane 148/148; the sibling 2.4 + ctx_create_band regression 76/76 |
@@ -50,6 +50,8 @@ a boot? If yes, the next step is the same boot's auth stimulus and `g1 id13`.
 | `vap_state_syn` | 0 (default) / 1..7 | the key-0x0073 vap_state_syn 29-B frame, state = that value; **state 1 is the AP (type-2) up branch** of the worker (0x84A04), 4/7 are the stock's other observed states |
 | `set_mode_event` | 0 (default) / 1 / 5 / 6 / 10 | the key-0x0069 set_mode_event 32-B frame; 1 = derive the wireless mode from the beacon IEs (255->10 HE, 191->6 VHT, 45->5 HT), 5/6/10 = explicit mode |
 | `vap_start_fsm_mode` | 0 (default) / 1 / 5 / 6 / 10 | the key-0x0065 body[1] FSM argument: 0 keeps the historic byte 1; 1/5/6/10 carry the wireless mode **so the VAP start does not clobber a `set_mode_event` mode back to 1** |
+| `chan_tx_cali` (turn 3) | 0 (default) / 1 | the key-0x07E8 chan_tx_cali_sync 29-B frame (body = the AP band), posted once **right after the key-0x0124 channel step** - the stock sends it per channel (n=17) and our plan never did |
+| `plan_chan_first` (turn 3) | 0 (default) / 1 | hoists the key-0x0124 channel step (with its chan_tx_cali companion) to directly after the VAP create/identity steps - the stock's start_ap posts the channel message FIRST |
 
 The two new frames go **right after the key-0x0000 set_mac_addr step** (the
 vendor's create -> set_mac -> mode -> state order). With all knobs at 0 the
@@ -60,10 +62,10 @@ wire bytes are exactly the previous artifact's.
     tools/bench-link.sh                     # PASS
     tools/recovery-card.sh                  # READY (UDP 69, recovery.bin)
     sha256sum /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko
-        # expect 6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828
-    stat -c %s /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko   # 402872
-    modinfo /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko | grep -c '^parm:'   # 73
-    sh opensource/docs/incoming/wifi-vapmac-fire/tools/kat-vapmacfire.sh  # 46/46
+        # expect e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124
+    stat -c %s /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko   # 407112
+    modinfo /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko | grep -c '^parm:'   # 75
+    sh opensource/docs/incoming/wifi-vapmac-fire/tools/kat-vapmacfire.sh  # 50/50
 
 STOP if any pin differs (wrong build). A fresh power-cycle before the load is
 required (`hi5622.main.autoload=0`; if `/proc/modules` lists `hi5622_wifi`,
@@ -79,9 +81,10 @@ probe script:
     tools/rscp.sh opensource/docs/incoming/wifi-vapmac-fire/tools/vapmac-probe.sh \
         root@192.168.1.1:/root/vapmac-probe.sh
     ssh root@192.168.1.1 sha256sum /lib/modules/6.18.60/hi5622_wifi.ko
-        # expect 6d39436f...395828
+        # expect e63ebb62...844124
 
-**THE FIRE LINE = the previous (passed) load line + `vap_state_syn=1`:**
+**THE FIRE LINE = the previous (passed) load line + `chan_tx_cali=1`** (turn 3,
+single variable; the full ladder is in H3):
 
     insmod /lib/modules/6.18.60/cfg80211.ko       # if not already loaded
     insmod /lib/modules/6.18.60/hi5622_wifi.ko \
@@ -97,13 +100,13 @@ probe script:
         mgmt_tx=0 mgmt_rx=0 sta_ops=0 eapol_rx=0 sta_user_del=0 data_tx=0 \
         data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 \
         cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 \
-        allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 vap_state_syn=1
+        allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1
 
-Verify the seven knobs that this fire depends on:
+Verify the eight knobs that this fire depends on:
 
-    for p in beacon_static vap_start_g0 band_start band_start_fallback ctx_create_band vap_set_mac vap_state_syn; do
+    for p in beacon_static vap_start_g0 band_start band_start_fallback ctx_create_band vap_set_mac chan_tx_cali plan_chan_first; do
         printf '%s=' $p; cat /sys/module/hi5622_wifi/parameters/$p; done
-        # 1 1 1 0 1 1 1
+        # 1 1 1 0 1 1 1 0
 
 Then the proven boot ladder on endpoint 0000 ONLY (prepare/upload/verify/seed/
 hcc_arm/hcc_loop/release, release **0x5A5A only**), then **the interface add
@@ -133,15 +136,17 @@ STOP if `ok != 2`, any gate refuses, or page/state/mask is not golden.
 **Expected dmesg, in THIS order** (the plan is now 12 steps; the only new lines
 are the `vap_state_syn` pair - everything else is the fix fire's contract):
 
-    cfg80211: start_ap beacon_static=1 plan (12 steps): vap_add vap_set_mac vap_state_syn desc_table dfs_mode ap_chan ap_ssid ap_cfg bcn_interval vap_start_g0 band_start ap_vap_start
+    cfg80211: start_ap beacon_static=1 plan (12 steps): vap_add vap_set_mac desc_table dfs_mode ap_chan chan_tx_cali ap_ssid ap_cfg bcn_interval vap_start_g0 band_start ap_vap_start
     cfg80211: vap_add post: index=0 band=0 ctx=0x00119758 ... vap=0x01010f18 bandobject=0x0015ca08 bandlist_count=1 published=0x... (bound, band VAP list count=1 ...)
     frame post 'vap_set_mac': g0 id1 total 36 B in SR0 slot N ... coalesced announce consumed after N polls; ... posted N/32
     cfg80211: vap_set_mac: posted g0 id1 key 0x0000 body <AP MAC> (36 B, field B=0, ...) - the vendor's post-create identity message, before every later VAP message
     cfg80211: vap_set_mac post: vap=0x01010f18 fw_mac=<AP MAC> ctx494=0x... gate3e9=N smac band0 idx0=0x.../0x... band1=0x.../0x... (match - ...)
-    frame post 'vap_state_syn': g0 id1 total 29 B in SR0 slot N ...
-    cfg80211: vap_state_syn: posted g0 id1 key 0x0073 body {1} (29 B, field B=0) - the vendor's per-VAP FSM state sync (state 1 = the AP-up branch of the worker), right after the mode step
-    cfg80211: vap_state_syn post: mctx[0x0e]=1 mctx[0x0f]=N (state landed at mctx+0x0E; the later key-0x0065 VAP start sets mctx[0x0E]=1 again by design)
-    frame post 'desc_table' ... / 'dfs_mode' ... / 'ap_chan' ...
+    frame post 'desc_table' ... / 'dfs_mode' ...
+    frame post 'ap_chan' ... (32 B, band=0 channel=6)
+    cfg80211: start_ap beacon_static frame N/N 'ap_chan' posted (32 B, band=0 channel=6) - vendor order ...
+    frame post 'chan_tx_cali': g0 id1 total 29 B in SR0 slot N ...
+    cfg80211: chan_tx_cali: posted g0 id1 key 0x07E8 body {0} (29 B, field B=0) - the vendor's per-channel TX calibration sync (worker CA 0x429B0 writes bandobj+0x1D), right after the 0x0124 channel step
+    cfg80211: chan_tx_cali post: bandobject=0x... bandobj[0x1D]=0 (the TX-calibration band byte landed)
     frame post 'ap_ssid' / 'ap_cfg'
     cfg80211: start_ap beacon_static: ap_cfg staged - G15c poll: band+0xdb8=0x00000064 == beacon_interval 100 ... (G15c pass ...)
         # OR the self-heal pair (still exactly ONE 0x0006)
@@ -176,31 +181,42 @@ host/observer, not from the box):
 If the beacon appears but `g1 id13` stays 0, the fire has still fixed the
 emission class - record it and hand the delivery residual to the RX line.
 
-## H3 - the Rung 2/3 decision table (one variable per fresh boot)
+## H3 - the turn-3 decision table (one variable per fresh boot)
 
-Fire the base line (H1) with **exactly one** of these changes per boot, in this
-order; each rung answers one decode question. Never combine two rungs.
+Every rung is the passed fix-fire load line (H1) with **exactly one** thing
+changed. The first pass is single-variable attribution; the combination rungs
+come after a rung that moves the emission.
+
+**Ladder A - single variable (attribution):**
 
 | rung | load-line change | what it tests |
 | --- | --- | --- |
-| **R2/3-a (the Lead's first fire)** | `vap_state_syn=1` | the AP-up FSM state notice (worker 0x84A04, the only state branch for a type-2 VAP) |
-| R2/3-b | `vap_state_syn=4` | the stock's state-4 transition (for an AP type-2 it only sends the per-chip message) |
-| R2/3-c | `vap_state_syn=7` | the stock's state-7 transition (same) |
-| R2/3-d | `set_mode_event=1` + `vap_start_fsm_mode=1` | the derived wireless mode (expected 10/HE for the open-ax 2.4 config) both in the 0x0069 frame and in the 0x0065 body[1], so the VAP start does not clobber it |
-| R2/3-e | `vap_start_fsm_mode=1` alone | **the minimal decode correction**: the 0x0065 body[1] carries the mode instead of the historic 1 (the cheapest single-variable test of the FSM-mode hypothesis) |
-| R2/3-f | `set_mode_event=10` + `vap_start_fsm_mode=10` | the explicit HE mode, bypassing the IE derivation if R2/3-d's derivation is refused |
-| R2/3-g | `set_mode_event=1` alone | isolation control: the 0x0069 mode is written but the 0x0065 will overwrite it with 1 (expected inert if the clobber analysis is right) |
+| **A1 (the Lead's first fire)** | `chan_tx_cali=1` | the per-channel TX calibration sync the stock sends 17x and our plan never did (worker CA 0x429B0 writes `bandobj+0x1D`) |
+| A2 | `plan_chan_first=1` | the stock's start_ap order: the key-0x0124 channel message FIRST (before the SSID/AP config/VAP start), instead of after desc_table/dfs_mode |
+| A3 | `vap_start_fsm_mode=1` | the key-0x0065 `body[1]` carries the derived wireless mode (10/HE expected) instead of the historic 1 - the minimal FSM-mode correction |
+| A4 | `vap_state_syn=1` | the AP-up FSM state notice (already available since turn 2, kept for completeness) |
+| A5 | `set_mode_event=1` + `vap_start_fsm_mode=1` | the explicit 0x0069 mode event with the same mode in the VAP start (the clobber-proof pair) |
 
-The decoded reason `vap_start_fsm_mode` exists: the key-0x0065 worker passes its
-`body[1]` to the same VAP FSM CA 0xD4048 that the 0x0069 worker calls, and the
-FSM stores the argument at `mctx+0x0F` - so a mode posted earlier is replaced
-by the VAP start's byte unless the VAP start carries the same mode. The vendor
-emitter sends `vap+0x0F` in both frames; we send the historic 1.
+**Ladder B - combinations (after a ladder-A rung shows a partial move):**
 
-The one-time `vap_start_fsm_mode` acceptance note: with the knob at 0 the
-artifact is byte-identical to the class-C build's 0x0065 frame; with 1/5/6/10
-it writes the wireless mode - a single byte, no structural change, and the
-G1..G17 gates are untouched.
+| rung | load-line change | what it tests |
+| --- | --- | --- |
+| B1 | `chan_tx_cali=1 plan_chan_first=1` | the stock's channel-first order with its calibration companion |
+| B2 | `chan_tx_cali=1 plan_chan_first=1 vap_start_fsm_mode=1` | the full TX-side vendor order + FSM mode |
+| B3 | B2 + `vap_state_syn=1` | adds the AP-up state notice |
+
+With `plan_chan_first=1` the plan line reads `vap_add vap_set_mac ap_chan
+chan_tx_cali desc_table dfs_mode ap_ssid ap_cfg bcn_interval
+vap_start_g0 band_start ap_vap_start`; with the default order the channel step
+(and its cali companion) stays right after `dfs_mode`. Note that with
+`plan_chan_first=1` and `desc_table=1 dfs_mode=1` the two 5G-only extra frames
+post **after** the channel message; for a 2.4 start they are inert, and the
+minimal variant (`desc_table=0 dfs_mode=0`) is the fallback if the order
+change produces a gate refusal.
+
+Both turn-3 knobs are byte-identical to the previous artifact when 0. A bad
+value (or `plan_chan_first` without `beacon_static=1`) refuses the AP start
+**before any frame**.
 
 ## H4 - the read-only probe pack (run after the AP start; no writes, one boot)
 
@@ -217,6 +233,7 @@ Run the deployed script on the box; it needs the committed
 | P3 | SMAC chain-A idx0: band0 IO `0x403FA0EC/0x403FA0F4`, band1 `0x4041A0EC/0x4041A0F4` | nonzero iff A2 == 2 |
 | P4 | host AP netdev MAC | the frame body value |
 | P5 | host scan BSSID for the SSID | **the PASS datum**: the BSSID exists on a beaconing boot |
+| P7 (new) | the TX-calibration band byte `u8[bandobj+0x1D]` (the word at firmware RAM `0x40814A24` for the bench band0 object `0x0015CA08`) | the AP band (0) once `chan_tx_cali=1` posted, i.e. the key-0x07E8 worker ran |
 | P6 (new) | the FSM words: the `u32` at firmware RAM **`0x407D1764`** (`mctx+0x0C`: byte2 = `mctx[0x0E]` state, byte3 = `mctx[0x0F]` FSM mode) and the `u32` at **`0x407D1768`** (`mctx+0x10`: byte1 = `mctx[0x11]` band, byte2 = `mctx[0x12]` cfg) | `mctx[0x0E]` = 1 after the event; `mctx[0x0F]` = the FSM argument (the mode if `vap_start_fsm_mode` is on, else 1) |
 
 The dmesg line checks: exactly one `vap_set_mac` line, exactly one
@@ -230,7 +247,9 @@ The dmesg line checks: exactly one `vap_set_mac` line, exactly one
 | --- | --- | --- |
 | the AP beacons (host scan sees the SSID) + the dmesg contract | the FSM mode/state notice closed the CLASS C gap | rotate the same rung on 2 more fresh boots; then run the auth stimulus and read `g1 id13`; if 3/3 beacon, the emission class is closed |
 | beacon yes, `g1 id13` still 0 | emission fixed, delivery still blocked | keep the module/rung; hand the delivery residual to the RX line (PD9/PD11 route gates) |
-| no beacon, all dmesg lines present, page golden | this state value did not move the emission class | next rung from H3 (state 4 -> 7 -> the mode rungs) |
+| no beacon, all dmesg lines present, page golden | this rung did not move the emission class | next rung from H3 (ladder A, then the combinations) |
+| no beacon + `chan_tx_cali post: ... bandobj[0x1D]` shows the wrong byte / a zero bandobject | the 0x07E8 worker did not land (band-object or dispatch issue) | record the pack; next = the CA 0x429B0/0xBCDC4 path, not another key |
+| `plan_chan_first=1` boot with a channel-activation refusal (`5GHz channel activation` / G8) | the hoisted channel post ran before something the old order provided | clean negative: capture; retry the same rung with the minimal 2.4 line (`desc_table=0 dfs_mode=0`) |
 | no beacon + `vap_state_syn post: ... state did NOT land at mctx+0x0E` | the 0x0073 worker did not run (dispatch or VAP-object issue) | record the pack; next = the CA 0x84920 dispatch, not another state |
 | no beacon + `vap_set_mode post: ... mode did NOT land at mctx+0x0F` | the 0x0069 worker did not run | record; the next decode is the FSM/CA 0x839B4 dispatch |
 | `set_mode_event=1` refused (`-ENOENT`, "the wireless mode cannot be derived") | the beacon template carries no HT/VHT/HE IE | use an explicit `set_mode_event=5/6/10` (R2/3-f) |

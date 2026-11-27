@@ -18,6 +18,9 @@ D. Rung 2/3 FSM words (mctx=0x00119758):
    D2 u32[mctx+0x10] = 0x00000000  (mctx[0x11] band = 0, mctx[0x12] cfg = 0)
    D3 verdict: mctx[0x0E]=1 (1 = started after the event; the 0x0065 sets it to 1 again) / mctx[0x0F]=10 (the FSM argument: the wireless mode when vap_start_fsm_mode is on, else 1)
 
+E. turn-3 TX-cali band byte (P7): bandobject=0x0015ca08 u32[+0x1C]=0x00000000
+   E1 u8[bandobj+0x1D] = 0  (written by the key-0x07E8 worker CA 0x429B0; expect the AP band 0 when chan_tx_cali=1 posted)
+
 C. P3 SMAC device-chain-A per-chain MAC registers (idx0):
    C1 band0 0x400420EC/0x400420F4 = 0x945d5f06 / 0x00000000
    C2 band1 0x400620EC/0x400620F4 = 0x00000000 / 0x00000000

@@ -23,19 +23,21 @@ PASS K2m delta1 hi5622_vap_fsm.c
 PASS K2n delta1 hi5622_vap_fsm.h
 PASS K2o delta1 hi5622_vap_start_g0.c
 PASS K2p delta1 hi5622_vap_start_g0.h
-PASS K2q delta1 Kbuild
-PASS K2r the round-tripped tree == the build tree
+PASS K2q delta1 hi5622_chan_txcali.c
+PASS K2r delta1 hi5622_chan_txcali.h
+PASS K2s delta1 Kbuild
+PASS K2t the round-tripped tree == the build tree
 == K3: artifact pins ==
-PASS K3a size 402872
+PASS K3a size 407112
 PASS K3b sha256
-PASS K3c 73 params
+PASS K3c 75 params
 PASS K3d vermagic
 PASS K3e depends cfg80211
-PASS K3f all five new parameters present
+PASS K3f all seven new parameters present
 == K4: the parameter set is the base 68 + exactly the two new knobs ==
 PASS K4a base 68 parameters
-PASS K4b combined 73 parameters
-PASS K4c exactly the five new parameters
+PASS K4b combined 75 parameters
+PASS K4c exactly the seven new parameters
 PASS K4d no historic parameter removed or changed
 == K5: witness strings inside the artifact ==
 PASS K5a the bench line
@@ -47,7 +49,9 @@ PASS K5f the 2.4 arm classifier
 PASS K5g the Rung 2/3 bench lines
 PASS K5h the Rung 2/3 post-read + refusal lines
 PASS K5i the 0x0065 FSM-mode override line
+PASS K5j the turn-3 chan_tx_cali lines
+PASS K5k the turn-3 plan_chan_first refusal text
 == K6: device-free gate selftests against the combined sources ==
-PASS K6a 148 checks 0 failures (this lane)
+PASS K6a 177 checks 0 failures (this lane)
 PASS K6b 76 checks 0 failures (the sibling 2.4 extension + ctx_create_band regression)
-== KAT summary: 46 PASS, 0 FAIL ==
+== KAT summary: 50 PASS, 0 FAIL ==

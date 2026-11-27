@@ -1,16 +1,265 @@
+diff -ruN a/hi5622_chan_txcali.c b/hi5622_chan_txcali.c
+--- a/hi5622_chan_txcali.c
++++ b/hi5622_chan_txcali.c
+@@ -0,0 +1,121 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * hi5622_chan_txcali.c - H2D g0-id1 key 0x07E8 chan_tx_cali_sync frame
++ * builder and the fail-closed AP-start gate (see the header for the decode).
++ * ORIGINAL clean-room code (lane wifi-vapmac-fire, 2026-11-28 turn 3).  This
++ * file only synthesizes the host-built protocol bytes and refuses malformed
++ * requests; it never touches the device.
++ */
++#include "hi5622_chan_txcali.h"
++
++#ifdef __KERNEL__
++#include <linux/kernel.h>
++#include <linux/string.h>
++#else
++#include <stdio.h>
++#include <string.h>
++#endif
++
++static void txc_put16(u8 *p, u16 v)
++{
++	p[0] = (u8)(v & 0xffu);
++	p[1] = (u8)((v >> 8) & 0xffu);
++}
++
++/* The shared 12-byte HCC header + the inherited 8-byte preamble, key and
++ * length of one g0-id1 config-event frame (the same bytes as the sibling
++ * 0x0000/0x0065/0x00F7/0x0073 frames). */
++static void txc_header(u8 *b, u8 module)
++{
++	b[0] = 0x00u;				/* group 0 */
++	b[1] = 0x01u;				/* alloc nibble 1, dst 0 */
++	b[2] = (u8)HI5622_CHAN_TXCALI_FA;
++	b[3] = module;				/* field B = the module/ctx index */
++	txc_put16(b + 4, (u16)HI5622_CHAN_TXCALI_TOTAL_FIELD);
++	txc_put16(b + 6, (u16)HI5622_CHAN_TXCALI_ID);
++	b[8] = 0x00u;				/* fc */
++	b[9] = 0x00u;				/* dst */
++	txc_put16(b + 10, (u16)HI5622_CHAN_TXCALI_TAG);
++	b[HI5622_CHAN_TXCALI_TOKEN_BYTE_OFF] = (u8)HI5622_CHAN_TXCALI_TOKEN_BYTE;
++	txc_put16(b + HI5622_CHAN_TXCALI_KEY_OFF, (u16)HI5622_CHAN_TXCALI_KEY);
++	txc_put16(b + HI5622_CHAN_TXCALI_LEN_OFF,
++		  (u16)HI5622_CHAN_TXCALI_BODY_LEN);
++}
++
++int hi5622_chan_txcali_plan(unsigned int chan_tx_cali,
++			    unsigned int beacon_static, unsigned int band,
++			    unsigned int module,
++			    struct hi5622_chan_txcali_plan *out)
++{
++	if (!out)
++		return -EINVAL;
++	memset(out, 0, sizeof(*out));
++	if (chan_tx_cali > HI5622_CHAN_TXCALI_PARM_MAX)
++		return -EINVAL;
++	if (band > 1u)
++		return -EINVAL;
++	if (module > HI5622_CHAN_TXCALI_MODULE_MAX)
++		return -EINVAL;
++	/* The step exists only in the beacon_static vendor order (the only
++	 * ladder with a slot after the key-0x0124 channel step); refuse an
++	 * explicit request without it instead of silently dropping it. */
++	if (chan_tx_cali == HI5622_CHAN_TXCALI_PARM_MAX && beacon_static != 1u)
++		return -EINVAL;
++	out->module = (u8)(module & 0xffu);
++	out->band = (u8)(band & 0xffu);
++	out->post = (chan_tx_cali == HI5622_CHAN_TXCALI_PARM_MAX);
++	return 0;
++}
++
++int hi5622_chan_txcali_build(u8 *wire, size_t cap, size_t *out_len,
++			     const struct hi5622_chan_txcali_plan *plan)
++{
++	u8 *b;
++
++	if (!wire || !out_len || !plan)
++		return -EINVAL;
++	if (!plan->post)
++		return -EINVAL;		/* never build an unrequested frame */
++	if (plan->band > 1u)
++		return -EINVAL;
++	if (plan->module > HI5622_CHAN_TXCALI_MODULE_MAX)
++		return -EINVAL;
++	if (cap < HI5622_CHAN_TXCALI_WIRE_LEN)
++		return -ENOSPC;
++
++	b = wire;
++	memset(b, 0, HI5622_CHAN_TXCALI_WIRE_LEN);
++	txc_header(b, plan->module);
++	/* body {band}: the worker CA 0x429B0 stores body[0] at
++	 * bandobj+0x1D (the TX-calibration band selector). */
++	b[HI5622_CHAN_TXCALI_BODY_OFF] = plan->band;
++	/* The inherited 4-byte 0xFF tail every working g0-id1 frame carries;
++	 * the body is 1 byte, so the frame is 12+8+2+2+1+4 = 29 B. */
++	memset(b + HI5622_CHAN_TXCALI_BODY_OFF + HI5622_CHAN_TXCALI_BODY_LEN,
++	       0xff, 4);
++	*out_len = HI5622_CHAN_TXCALI_WIRE_LEN;
++	return 0;
++}
++
++int hi5622_chan_txcali_status_line(unsigned int chan_tx_cali, int last_rc,
++				   unsigned int posted, unsigned int refused,
++				   char *buf, size_t len)
++{
++	const char *mode;
++	int n;
++
++	if (!buf || !len)
++		return -EINVAL;
++	if (chan_tx_cali == 0u)
++		mode = "off";
++	else if (chan_tx_cali == HI5622_CHAN_TXCALI_PARM_MAX)
++		mode = "post";
++	else
++		mode = "invalid";
++	n = snprintf(buf, len,
++		     "chan_tx_cali: param=%u (%s) last_rc=%d posted=%u refused=%u\n",
++		     chan_tx_cali, mode, last_rc, posted, refused);
++	if (n < 0)
++		return n;
++	return (int)((size_t)n < len ? (size_t)n : len - 1);
++}
+diff -ruN a/hi5622_chan_txcali.h b/hi5622_chan_txcali.h
+--- a/hi5622_chan_txcali.h
++++ b/hi5622_chan_txcali.h
+@@ -0,0 +1,119 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * hi5622_chan_txcali.h - H2D g0-id1 config-event key 0x07E8
++ * (chan_tx_cali_sync) for the Hi5622V100 clean-room full-MAC driver
++ * (Cudy WR3000 v2.0, Linux 6.18).
++ *
++ * ORIGINAL clean-room code (lane wifi-vapmac-fire, 2026-11-28 turn 3).  The
++ * facts are the committed decodes of ../wifi-vendor-cmds (TABLES T1: key
++ * 0x07E8, 1-byte body = the band, worker CA 0x429B0, the stock sends it PER
++ * CHANNEL - n=17 in the 104 s capture, from hmac_chan_start_bss / channel
++ * switch / DFS) and ../wifi-5g-smac-keys (TABLES T2: the worker stores
++ * body[0] at the band object's +0x1D and calls CA 0xBCDC4), re-derived from
++ * the pinned worker body for this lane:
++ *
++ *   worker CA 0x429B0: resolve the band object via CA 0xBCDC4(ctx[0])
++ *   (a NULL return only logs and returns 100 - no fault), then
++ *   `body[0] -> bandobj+0x1D` (the TX calibration band selector).
++ *
++ * Frame: 12-B HCC header | 8-B inherited preamble | key u16 | len u16 |
++ * body(1) | 4 x FF tail = 29 bytes (hdr total field 0x001D), the same shape
++ * as the fired 0x01F7 dfs_mode frame.
++ *
++ * OUR LADDER NEVER POSTED IT: the stock sends it per channel (n=17) and our
++ * plan sends it never, so the per-band TX calibration sync the vendor's
++ * channel-start path performs is missing on every boot - a candidate for the
++ * CLASS C "arm 0xF, no emission" state after the identity fix landed.
++ *
++ * Fail-closed module parameter (owned by hi5622_scan.c):
++ *   chan_tx_cali=0 (default)  no 0x07E8 frame - the wire bytes stay exactly
++ *                             those of the previous artifact;
++ *   chan_tx_cali=1            post ONE 29-B frame with body = the AP's band
++ *                             (0 for 2.4 GHz), immediately AFTER the key-0x0124
++ *                             channel step (post + activation wait + gates),
++ *                             i.e. before the AP config and the VAP start;
++ *   chan_tx_cali>1            refused (-EINVAL) before any frame.
++ *
++ * Pure C99: the same code compiles in the kernel module and in the lane's
++ * device-free host selftest (../tools/vapmacfire_gates_selftest.c).
++ */
++#ifndef HI5622_CHAN_TXCALI_H
++#define HI5622_CHAN_TXCALI_H
++
++#ifdef __KERNEL__
++#include <linux/errno.h>
++#include <linux/types.h>
++#else
++#include <errno.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef HI5622_HOST_TYPES_DEFINED
++#define HI5622_HOST_TYPES_DEFINED
++typedef uint8_t  u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++typedef int8_t   s8;
++typedef int16_t  s16;	/* the shared host type set (frames_api/h2d_frames) */
++typedef int32_t  s32;
++typedef uint64_t u64;
++#endif
++#endif
++
++/* ---- fail-closed module parameter contract ---------------------------- */
++#define HI5622_CHAN_TXCALI_PARM_MAX	1u
++
++/* ---- frame geometry [V] (the g0-id1 config-event carrier) -------------- */
++#define HI5622_CHAN_TXCALI_HDR_LEN	12u
++#define HI5622_CHAN_TXCALI_TOKEN_OFF	12u
++#define HI5622_CHAN_TXCALI_TOKEN_BYTE_OFF 16u
++#define HI5622_CHAN_TXCALI_TOKEN_BYTE	0x01u
++#define HI5622_CHAN_TXCALI_KEY_OFF	20u
++#define HI5622_CHAN_TXCALI_LEN_OFF	22u
++#define HI5622_CHAN_TXCALI_BODY_OFF	24u
++#define HI5622_CHAN_TXCALI_BODY_LEN	1u	/* {band} */
++#define HI5622_CHAN_TXCALI_WIRE_LEN	29u	/* 12+8+2+2+1+4 */
++#define HI5622_CHAN_TXCALI_TOTAL_FIELD	0x001du
++#define HI5622_CHAN_TXCALI_NODE_WORD1	0x001d6d2bu
++#define HI5622_CHAN_TXCALI_TAG		0x5a5au
++#define HI5622_CHAN_TXCALI_ID		1u
++#define HI5622_CHAN_TXCALI_FA		0x00u
++#define HI5622_CHAN_TXCALI_KEY		0x07e8u	/* worker CA 0x429B0 */
++#define HI5622_CHAN_TXCALI_MODULE_MAX	0x12u
++
++/* ---- firmware object the worker writes [V] ---------------------------- */
++#define HI5622_CHAN_TXCALI_BANDOBJ_OFF	0x1du	/* u8[bandobj+0x1D] = body[0] */
++#define HI5622_CHAN_TXCALI_BANDOBJ_WORD_OFF 0x1cu	/* the u32 holding that byte */
++
++/* ---- fail-closed decision --------------------------------------------- */
++struct hi5622_chan_txcali_plan {
++	bool	post;	/* true = build + post the frame */
++	u8	module;	/* hdr[3] = the VAP/module selector */
++	u8	band;	/* body[0] = the band (0 = 2.4 GHz, 1 = 5 GHz) */
++};
++
++/* Fill *out with the chan_tx_cali decision.
++ *  - 0 on success; post = true for chan_tx_cali == 1;
++ *  - -EINVAL for NULL out, chan_tx_cali > 1, band > 1, a module outside the
++ *    module table, or chan_tx_cali == 1 without the beacon_static vendor
++ *    order (the step has no slot in the legacy ladder). */
++int hi5622_chan_txcali_plan(unsigned int chan_tx_cali,
++			    unsigned int beacon_static, unsigned int band,
++			    unsigned int module,
++			    struct hi5622_chan_txcali_plan *out);
++
++/* Build the complete 29-byte HCC wire frame into wire/cap.
++ * Refuses (-EINVAL) NULL/bad arguments, an unarmed plan, a band > 1 and a
++ * module outside the table; -ENOSPC when cap < HI5622_CHAN_TXCALI_WIRE_LEN. */
++int hi5622_chan_txcali_build(u8 *wire, size_t cap, size_t *out_len,
++			     const struct hi5622_chan_txcali_plan *plan);
++
++/* One read-only sysfs status line (appended to cfg80211_status):
++ *   chan_tx_cali: param=N (off|post|invalid) last_rc=R posted=P refused=F
++ * Returns the length, clamped like the sibling status lines. */
++int hi5622_chan_txcali_status_line(unsigned int chan_tx_cali, int last_rc,
++				   unsigned int posted, unsigned int refused,
++				   char *buf, size_t len);
++
++#endif /* HI5622_CHAN_TXCALI_H */
 diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 --- a/hi5622_scan.c
 +++ b/hi5622_scan.c
-@@ -45,6 +45,8 @@
+@@ -45,6 +45,9 @@
  #include "hi5622_band_start.h"
  #include "hi5622_dfs_mode.h"
  #include "hi5622_vap_start_g0.h"
 +#include "hi5622_vap_set_mac.h"
 +#include "hi5622_vap_fsm.h"
++#include "hi5622_chan_txcali.h"
  
  /* =====================================================================
   * helpers
-@@ -249,6 +251,89 @@
+@@ -249,6 +252,117 @@
  static unsigned int hi5622_vap_start_g0_posts;
  static unsigned int hi5622_vap_start_g0_refusals;
  
@@ -86,6 +335,34 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 +static unsigned int hi5622_vap_fsm_posts;
 +static unsigned int hi5622_vap_fsm_refusals;
 +
++/* lane wifi-vapmac-fire turn 3 (2026-11-28), FAIL-CLOSED default 0.  Two more
++ * vendor-diff items on the TX side (../wifi-vendor-cmds TABLES T1/T2):
++ *   key 0x07E8 chan_tx_cali_sync (worker CA 0x429B0, 1-B body = the band, the
++ *   stock sends it PER CHANNEL - n=17 in the capture, from hmac_chan_start_bss
++ *   / channel switch).  Our plan never posted it.
++ *   The ORDER diff: the stock's start_ap posts the key-0x0124 channel message
++ *   FIRST (channel -> SSID -> auth -> AP config -> start_vap); our plan posts
++ *   ap_chan after desc_table/dfs_mode.
++ *   chan_tx_cali=0 (default) = no 0x07E8 frame; =1 = post ONE 29-B frame with
++ *      body = the AP band, right after the key-0x0124 channel step (post +
++ *      activation wait + gates), before the AP config/VAP start; >1 refused.
++ *   plan_chan_first=0 (default) = the long-standing plan order; =1 = hoist the
++ *      ap_chan step (and its chan_tx_cali companion) to directly after the VAP
++ *      create/identity steps - the stock's FIRST start_ap message; >1 refused.
++ * With both at 0 the wire bytes stay exactly those of the previous artifact. */
++static unsigned int hi5622_chan_tx_cali;
++module_param_named(chan_tx_cali, hi5622_chan_tx_cali, uint, 0444);
++MODULE_PARM_DESC(chan_tx_cali,
++		 "AP start: H2D g0-id1 key 0x07E8 chan_tx_cali_sync send (0=off default, 1=post one 29-byte frame with body=the AP band right after the key-0x0124 channel step, >1 refused)");
++static unsigned int hi5622_plan_chan_first;
++module_param_named(plan_chan_first, hi5622_plan_chan_first, uint, 0444);
++MODULE_PARM_DESC(plan_chan_first,
++		 "AP start plan order: 0=default (ap_chan after desc_table/dfs_mode), 1=hoist the ap_chan step (with chan_tx_cali) to directly after the VAP create/identity steps (the stock's FIRST start_ap message), >1 refused");
++/* Read-only outcome for the sysfs status line (never a wire input). */
++static int hi5622_chan_txcali_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_chan_txcali_posts;
++static unsigned int hi5622_chan_txcali_refusals;
++
 +/* The parameter value set the two Rung 2/3 knobs accept (0 = off is handled
 + * by the callers; a non-zero value is a set_mode_event mode or a
 + * vap_start_fsm_mode mode).  Pure. */
@@ -100,7 +377,7 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
  /* scan-complete lane (task-123): the bench measured the firmware returning 6
   * of the 13 requested per-channel results within the wifi-scan-ap lane's 5 s
   * bound (~830 ms/channel, ledger 2026-11-26 14:00), so a 13-channel request
-@@ -1687,6 +1772,400 @@
+@@ -1687,6 +1801,400 @@
  		 verdict);
  }
  
@@ -501,7 +778,192 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
  /* Human-readable guard verdict for the band_start dmesg evidence line. */
  static const char *hi5622_band_start_guard_name(
  		const struct hi5622_band_start_state *st)
-@@ -2503,6 +2982,61 @@
+@@ -2283,6 +2791,184 @@
+ 	return 0;
+ }
+ 
++/* lane wifi-vapmac-fire turn 3 (2026-11-28): the key-0x0124 channel-config
++ * step, extracted so plan_chan_first can hoist it to the stock's FIRST
++ * start_ap position instead of after desc_table/dfs_mode.  It also posts the
++ * key-0x07E8 chan_tx_cali_sync when chan_tx_cali=1: the stock sends that per
++ * channel (n=17, hmac_chan_start_bss) and the missing TX-calibration sync is
++ * a candidate for the CLASS C "MAC armed, no emission" state.  Returns 0 when
++ * the step committed, negative - the caller aborts before any AP frame. */
++static int hi5622_scan_post_ap_chan_step(struct hi5622_cfg80211 *c,
++					 const struct hi5622_frame_ops *ops,
++					 struct hi5622_ap_start_params *p,
++					 u8 *wire, unsigned int plan_n,
++					 unsigned int *posted)
++{
++	struct device *wdev_dev = wiphy_dev(c->wiphy);
++	struct hi5622_chan_cfg_params cp;
++	struct hi5622_chan_txcali_plan txc;
++	struct hi5622_vap_fsm_probe chan_probe;
++	u32 txc_out0 = 0;
++	size_t len = 0;
++	int rc;
++
++	memset(&cp, 0, sizeof(cp));
++	cp.band = p->band;
++	cp.channel = (u8)p->channel;
++	cp.vap_id = p->vap_id;
++	cp.module = p->module;
++	cp.dst = 0u;
++	cp.seq = 3u;
++	len = 0;
++	rc = ops->build_chan_cfg(wire, HI5622_FRAME_MAX_TOTAL, &len,
++				 &cp);
++	if (rc) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap beacon_static: channel-config builder refused (%d) - sequence aborted\n",
++			 rc);
++		rc = rc < 0 ? rc : -EIO;
++		return rc;
++	}
++	rc = hi5622_frame_post(c->ctx, wire, len, "ap_chan", NULL);
++	if (rc) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap beacon_static: channel-config frame not posted (%d) - sequence aborted\n",
++			 rc);
++		return rc;
++	}
++	(*posted)++;
++	dev_info(wdev_dev,
++		 "cfg80211: start_ap beacon_static frame %u/%u 'ap_chan' posted (%zu B, band=%u channel=%u) - vendor order: the firmware module channel context is programmed BEFORE the AP config\n",
++		 *posted, plan_n, len, p->band, p->channel);
++	{
++		/* lane wifi-5ghz-beacon (task-175): vendor-synchronous channel
++		 * activation.  The vendor waits for the firmware's 0x0124
++		 * channel-config response before the AP frames; our ladder only
++		 * drains the H2D announce.  Fail closed on an invalid parameter
++		 * and on a wait timeout (no AP frame is sent against an
++		 * unprogrammed 5 GHz RF path). */
++		struct hi5622_beacon5g_plan b5;
++		int prc = hi5622_beacon5g_plan(
++			hi5622_ap_chan_wait_ms, hi5622_beacon_static, p->band,
++			hi5622_fw_ram_read(c->ctx,
++				HI5622_STAB_MODULE_TABLE_SLOT0_CPU),
++			hi5622_fw_ram_read(c->ctx,
++				HI5622_STAB_MODULE_TABLE_BASE_CPU), &b5);
++
++		if (prc) {
++			dev_warn(wdev_dev,
++				 "cfg80211: start_ap beacon_static REFUSED - ap_chan_wait_ms=%u is not a valid channel-activation parameter (%d); no AP frame sent\n",
++				 hi5622_ap_chan_wait_ms, prc);
++			rc = prc;
++			return rc;
++		}
++		if (b5.wait_ms) {
++			u32 waited = 0, chrd = 0;
++			bool ready = false;
++
++			if (!b5.mctx) {
++				dev_warn(wdev_dev,
++					 "cfg80211: 5GHz channel activation: module table unresolved - sleeping %u ms blind (readback unavailable), continuing\n",
++					 b5.wait_ms);
++				msleep(b5.wait_ms);
++			} else {
++				dev_info(wdev_dev,
++					 "cfg80211: 5GHz channel activation: waiting up to %u ms for the firmware module channel context (ctx 0x%08x, channel=%u band=%u)\n",
++					 b5.wait_ms, b5.mctx,
++					 (unsigned)p->channel, (unsigned)p->band);
++				while (waited < b5.wait_ms) {
++					chrd = hi5622_fw_ram_read(c->ctx,
++						 b5.mctx + HI5622_BEACON5G_MCTX_CHAN_OFF);
++					ready = hi5622_beacon5g_chan_ctx_ready(chrd,
++							 p->band, p->channel);
++					if (ready)
++						break;
++					msleep(HI5622_BEACON5G_WAIT_POLL_MS);
++					waited += HI5622_BEACON5G_WAIT_POLL_MS;
++				}
++				if (!ready) {
++					dev_warn(wdev_dev,
++						 "cfg80211: start_ap beacon_static REFUSED - the firmware module channel context did not report channel=%u band=%u valid after %u ms (ctx 0x%08x word=0x%08x); the 5GHz channel/RF was not programmed - no AP frame sent, power-cycle\n",
++						 (unsigned)p->channel,
++						 (unsigned)p->band, waited,
++						 b5.mctx, chrd);
++					rc = -EIO;
++					return rc;
++				}
++				dev_info(wdev_dev,
++					 "cfg80211: 5GHz channel activation: firmware channel context programmed after %u ms (word=0x%08x)\n",
++					 waited, chrd);
++			}
++		}
++		hi5622_scan_beacon5g_gates(c->ctx, wdev_dev);
++	}
++
++	/* lane wifi-vapmac-fire turn 3: the key-0x07E8 chan_tx_cali_sync, one
++	 * post with body = the AP's band, right after the channel step (the
++	 * stock's per-channel TX calibration sync). */
++	rc = hi5622_chan_txcali_plan(hi5622_chan_tx_cali, hi5622_beacon_static,
++				     (unsigned)p->band,
++				     (unsigned)hi5622_vap_add_index, &txc);
++	if (rc) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap beacon_static REFUSED - chan_tx_cali=%u is not a valid parameter (%d); no AP frame sent\n",
++			 hi5622_chan_tx_cali, rc);
++		hi5622_chan_txcali_refusals++;
++		return rc;
++	}
++	if (!txc.post)
++		return 0;
++	len = 0;
++	rc = hi5622_chan_txcali_build(wire, HI5622_FRAME_MAX_TOTAL, &len, &txc);
++	if (rc) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap beacon_static: chan_tx_cali builder refused (%d) - sequence aborted, no AP frame sent\n",
++			 rc);
++		hi5622_chan_txcali_refusals++;
++		return rc;
++	}
++	rc = hi5622_frame_post(c->ctx, wire, len, "chan_tx_cali", &txc_out0);
++	hi5622_chan_txcali_last_rc = rc;
++	if (rc) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap beacon_static: chan_tx_cali frame (g0 id1 key 0x07E8) not posted (%d) - sequence aborted\n",
++			 rc);
++		hi5622_chan_txcali_refusals++;
++		return rc;
++	}
++	hi5622_chan_txcali_posts++;
++	(*posted)++;
++	/* THE BENCH LINE (lane wifi-vapmac-fire turn 3). */
++	dev_info(wdev_dev,
++		 "cfg80211: chan_tx_cali: posted g0 id1 key 0x07E8 body {%u} (%zu B, field B=%u) - the vendor's per-channel TX calibration sync (worker CA 0x429B0 writes bandobj+0x1D), right after the 0x0124 channel step\n",
++		 (unsigned)txc.band, len, (unsigned)txc.module);
++	/* Evidence-only post-read: the worker stores body[0] at bandobj+0x1D
++	 * (the u32 at bandobj+0x1C, byte 1). */
++	msleep(10);
++	memset(&chan_probe, 0, sizeof(chan_probe));
++	hi5622_scan_vap_fsm_probe(c->ctx, &chan_probe);
++	{
++		u32 slot = hi5622_fw_ram_read(c->ctx,
++				HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++		u32 base = hi5622_fw_ram_read(c->ctx,
++				HI5622_STAB_MODULE_TABLE_BASE_CPU);
++		u32 mctx = hi5622_beacon5g_mctx_ca(slot, base);
++		u32 bandobj = mctx ? hi5622_fw_ram_read(c->ctx,
++				mctx + HI5622_BEACON5G_MCTX_BAND_OBJ_OFF) : 0u;
++		u32 word = bandobj ? hi5622_fw_ram_read(c->ctx,
++				bandobj + HI5622_CHAN_TXCALI_BANDOBJ_WORD_OFF) : 0u;
++		u8 cali = (u8)((word >> 8) & 0xffu);
++
++		dev_info(wdev_dev,
++			 "cfg80211: chan_tx_cali post: bandobject=0x%08x bandobj[0x1D]=%u (%s)\n",
++			 bandobj, (unsigned)cali,
++			 word && cali == txc.band ?
++			 "the TX-calibration band byte landed" :
++			 "the band byte did not land (or the band object is absent)");
++	}
++	return 0;
++}
++
+ int hi5622_scan_op_start_ap(struct wiphy *wiphy, struct net_device *dev,
+ 			    struct cfg80211_ap_settings *settings)
+ {
+@@ -2503,6 +3189,94 @@
  		rc = -EINVAL;
  		goto out;
  	}
@@ -560,10 +1022,57 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 +		rc = -EINVAL;
 +		goto out;
 +	}
++	/* lane wifi-vapmac-fire turn 3 (2026-11-28): FAIL-CLOSED parameter
++	 * gates for the key-0x07E8 chan_tx_cali send and the plan_chan_first
++	 * order change.  Runs BEFORE any frame (no partial ladder). */
++	if (hi5622_chan_tx_cali > HI5622_CHAN_TXCALI_PARM_MAX) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - chan_tx_cali=%u is not a valid parameter (0=off, 1=post); no frame sent\n",
++			 hi5622_chan_tx_cali);
++		hi5622_chan_txcali_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_chan_tx_cali != 0u && !hi5622_beacon_static) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - chan_tx_cali=%u needs the beacon_static=1 vendor order (the step exists only in that AP-start ladder); no frame sent\n",
++			 hi5622_chan_tx_cali);
++		hi5622_chan_txcali_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_plan_chan_first > 1u) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - plan_chan_first=%u is not a valid order parameter (0=default, 1=hoist the channel step); no frame sent\n",
++			 hi5622_plan_chan_first);
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_plan_chan_first != 0u && !hi5622_beacon_static) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - plan_chan_first=%u needs the beacon_static=1 vendor order; no frame sent\n",
++			 hi5622_plan_chan_first);
++		rc = -EINVAL;
++		goto out;
++	}
  	/* lane wifi-beacon-state-0065: hoist the 0x0065 plan decision (pure,
  	 * parametric - no device read) BEFORE any frame.  The G15c gate and
  	 * the single-post rule consume it. */
-@@ -2551,8 +3085,10 @@
+@@ -2541,18 +3315,25 @@
+ 			 valid ? "nonzero" : "ZERO", HI5622_STAB_VAP_WAIT_MS);
+ 	}
+ 	if (hi5622_beacon_static) {
+-		struct hi5622_chan_cfg_params cp;
+ 		u8 plan[HI5622_BEACON_STEP_MAX];
+ 		unsigned int plan_n, i;
+ 		bool readback_ok;
++		/* lane wifi-vapmac-fire turn 3: the channel step runs once - early
++		 * (plan_chan_first=1, right after the identity steps and before
++		 * desc_table) or at its long-standing position. */
++		bool chan_done = false;
+ 
+ 		/* The plan is the pure ordering contract (host-tested) and is
+ 		 * logged so the bench reads the intended rung from dmesg. */
  		plan_n = hi5622_beacon_plan(1u, hi5622_beacon_vap_start,
  					    hi5622_vap_start_g0,
  					    hi5622_desc_table, hi5622_dfs_mode,
@@ -572,11 +1081,13 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 +					    hi5622_band_start, hi5622_vap_set_mac,
 +					    hi5622_vap_set_mode,
 +					    hi5622_vap_state_syn,
++					    hi5622_chan_tx_cali,
++					    hi5622_plan_chan_first,
 +					    plan, HI5622_BEACON_STEP_MAX);
  		dev_info(wdev_dev,
  			 "cfg80211: start_ap beacon_static=1 plan (%u steps):", plan_n);
  		for (i = 0; i < plan_n; i++)
-@@ -2596,6 +3132,53 @@
+@@ -2596,6 +3377,53 @@
  			hi5622_scan_vap_add_readback(c->ctx, wdev_dev,
  						     (u8)hi5622_vap_add_index,
  						     p->band);
@@ -630,7 +1141,129 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
  		} else {
  			dev_info(wdev_dev,
  				 "cfg80211: start_ap beacon_static: %s - no structural user_add (latch already set)\n",
-@@ -3081,6 +3664,43 @@
+@@ -2659,6 +3487,17 @@
+ 			 HI5622_STAB_VAP_WAIT_MS,
+ 			 base_was_posted && !restart_plain
+ 				 ? "pre-existing latch" : "fresh base post");
++		/* lane wifi-vapmac-fire turn 3: plan_chan_first hoists the
++		 * key-0x0124 channel step (with chan_tx_cali) to the stock's
++		 * FIRST start_ap position, directly after the VAP create and
++		 * identity steps and before the desc_table/dfs_mode extras. */
++		if (hi5622_plan_chan_first != 0u) {
++			rc = hi5622_scan_post_ap_chan_step(c, ops, p, wire,
++							   plan_n, &posted);
++			if (rc)
++				goto out;
++			chan_done = true;
++		}
+ 		/* lane wifi-desc-table-send (task-188): the H2D 0x00F7
+ 		 * descriptor-table install.  Placement contract (sibling
+ 		 * wifi-fw-desc-table FIRE-RECIPE R2/R3): AFTER the VAP base
+@@ -2839,95 +3678,15 @@
+ 				}
+ 			}
+ 		}
+-		memset(&cp, 0, sizeof(cp));
+-		cp.band = p->band;
+-		cp.channel = (u8)p->channel;
+-		cp.vap_id = p->vap_id;
+-		cp.module = p->module;
+-		cp.dst = 0u;
+-		cp.seq = 3u;
+-		len = 0;
+-		rc = ops->build_chan_cfg(wire, HI5622_FRAME_MAX_TOTAL, &len,
+-					 &cp);
+-		if (rc) {
+-			dev_warn(wdev_dev,
+-				 "cfg80211: start_ap beacon_static: channel-config builder refused (%d) - sequence aborted\n",
+-				 rc);
+-			rc = rc < 0 ? rc : -EIO;
+-			goto out;
+-		}
+-		rc = hi5622_frame_post(c->ctx, wire, len, "ap_chan", NULL);
+-		if (rc) {
+-			dev_warn(wdev_dev,
+-				 "cfg80211: start_ap beacon_static: channel-config frame not posted (%d) - sequence aborted\n",
+-				 rc);
+-			goto out;
+-		}
+-		posted++;
+-		dev_info(wdev_dev,
+-			 "cfg80211: start_ap beacon_static frame %u/%u 'ap_chan' posted (%zu B, band=%u channel=%u) - vendor order: the firmware module channel context is programmed BEFORE the AP config\n",
+-			 posted, plan_n, len, p->band, p->channel);
+-		{
+-			/* lane wifi-5ghz-beacon (task-175): vendor-synchronous channel
+-			 * activation.  The vendor waits for the firmware's 0x0124
+-			 * channel-config response before the AP frames; our ladder only
+-			 * drains the H2D announce.  Fail closed on an invalid parameter
+-			 * and on a wait timeout (no AP frame is sent against an
+-			 * unprogrammed 5 GHz RF path). */
+-			struct hi5622_beacon5g_plan b5;
+-			int prc = hi5622_beacon5g_plan(
+-				hi5622_ap_chan_wait_ms, hi5622_beacon_static, p->band,
+-				hi5622_fw_ram_read(c->ctx,
+-					HI5622_STAB_MODULE_TABLE_SLOT0_CPU),
+-				hi5622_fw_ram_read(c->ctx,
+-					HI5622_STAB_MODULE_TABLE_BASE_CPU), &b5);
+-
+-			if (prc) {
+-				dev_warn(wdev_dev,
+-					 "cfg80211: start_ap beacon_static REFUSED - ap_chan_wait_ms=%u is not a valid channel-activation parameter (%d); no AP frame sent\n",
+-					 hi5622_ap_chan_wait_ms, prc);
+-				rc = prc;
++		/* lane wifi-vapmac-fire turn 3: the key-0x0124 channel step (with
++		 * its optional key-0x07E8 chan_tx_cali companion) at the default
++		 * position; plan_chan_first already posted it above. */
++		if (!chan_done) {
++			rc = hi5622_scan_post_ap_chan_step(c, ops, p, wire,
++							   plan_n, &posted);
++			if (rc)
+ 				goto out;
+-			}
+-			if (b5.wait_ms) {
+-				u32 waited = 0, chrd = 0;
+-				bool ready = false;
+-
+-				if (!b5.mctx) {
+-					dev_warn(wdev_dev,
+-						 "cfg80211: 5GHz channel activation: module table unresolved - sleeping %u ms blind (readback unavailable), continuing\n",
+-						 b5.wait_ms);
+-					msleep(b5.wait_ms);
+-				} else {
+-					dev_info(wdev_dev,
+-						 "cfg80211: 5GHz channel activation: waiting up to %u ms for the firmware module channel context (ctx 0x%08x, channel=%u band=%u)\n",
+-						 b5.wait_ms, b5.mctx,
+-						 (unsigned)p->channel, (unsigned)p->band);
+-					while (waited < b5.wait_ms) {
+-						chrd = hi5622_fw_ram_read(c->ctx,
+-							 b5.mctx + HI5622_BEACON5G_MCTX_CHAN_OFF);
+-						ready = hi5622_beacon5g_chan_ctx_ready(chrd,
+-								 p->band, p->channel);
+-						if (ready)
+-							break;
+-						msleep(HI5622_BEACON5G_WAIT_POLL_MS);
+-						waited += HI5622_BEACON5G_WAIT_POLL_MS;
+-					}
+-					if (!ready) {
+-						dev_warn(wdev_dev,
+-							 "cfg80211: start_ap beacon_static REFUSED - the firmware module channel context did not report channel=%u band=%u valid after %u ms (ctx 0x%08x word=0x%08x); the 5GHz channel/RF was not programmed - no AP frame sent, power-cycle\n",
+-							 (unsigned)p->channel,
+-							 (unsigned)p->band, waited,
+-							 b5.mctx, chrd);
+-						rc = -EIO;
+-						goto out;
+-					}
+-					dev_info(wdev_dev,
+-						 "cfg80211: 5GHz channel activation: firmware channel context programmed after %u ms (word=0x%08x)\n",
+-						 waited, chrd);
+-				}
+-			}
+-			hi5622_scan_beacon5g_gates(c->ctx, wdev_dev);
++			chan_done = true;
+ 		}
+ 		/* R5 (lane wifi-band1-start-send-5, task-213): the AP config
+ 		 * sequence - the SSID frame and the AP-config frame (0x0127,
+@@ -3081,6 +3840,43 @@
  						 "cfg80211: vap_start_g0: restart after host-side stop - the 0x0065 VAP start is NOT re-posted\n");
  					vap_start_g0_ok = true;
  				} else {
@@ -674,7 +1307,7 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
  					len = 0;
  					vgrc = hi5622_vap_start_g0_build(wire,
  						HI5622_FRAME_MAX_TOTAL, &len, &vgp);
-@@ -3868,6 +4488,32 @@
+@@ -3868,6 +4664,42 @@
  	if (ret > 0)
  		pos += (size_t)ret;
  	if (pos >= len)
@@ -704,13 +1337,23 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 +	if (ret > 0)
 +		pos += (size_t)ret;
 +	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-vapmac-fire turn 3: the key-0x07E8 chan_tx_cali outcome. */
++	ret = hi5622_chan_txcali_status_line(hi5622_chan_tx_cali,
++					     hi5622_chan_txcali_last_rc,
++					     hi5622_chan_txcali_posts,
++					     hi5622_chan_txcali_refusals,
++					     buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
++	if (pos >= len)
  		return (int)(len - 1);
  	mutex_lock(&s->lock);
  	ret = hi5622_scan_status_line(&s->model, buf + pos, len - pos);
 diff -ruN a/hi5622_scan_logic.c b/hi5622_scan_logic.c
 --- a/hi5622_scan_logic.c
 +++ b/hi5622_scan_logic.c
-@@ -728,7 +728,10 @@
+@@ -728,7 +728,12 @@
  unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
  				unsigned int vap_start_g0,
  				unsigned int desc_table, unsigned int dfs_mode,
@@ -718,11 +1361,13 @@ diff -ruN a/hi5622_scan_logic.c b/hi5622_scan_logic.c
 +				unsigned int band_start,
 +				unsigned int vap_set_mac,
 +				unsigned int set_mode_event,
-+				unsigned int vap_state_syn, u8 *out,
++				unsigned int vap_state_syn,
++				unsigned int chan_tx_cali,
++				unsigned int plan_chan_first, u8 *out,
  				unsigned int max)
  {
  	unsigned int n = 0;
-@@ -737,6 +740,27 @@
+@@ -737,6 +742,39 @@
  		return 0;
  	if (n < max)
  		out[n++] = HI5622_BEACON_STEP_VAP_ADD;
@@ -747,23 +1392,51 @@ diff -ruN a/hi5622_scan_logic.c b/hi5622_scan_logic.c
 +		out[n++] = HI5622_BEACON_STEP_VAP_SET_MODE;
 +	if (vap_state_syn != 0u && n < max)
 +		out[n++] = HI5622_BEACON_STEP_VAP_STATE_SYN;
++	/* lane wifi-vapmac-fire turn 3: the stock's start_ap posts the
++	 * key-0x0124 channel message FIRST (before the SSID/AP config/VAP
++	 * start); plan_chan_first hoists the channel step - and its key-0x07E8
++	 * chan_tx_cali companion - to directly after the VAP create/identity
++	 * steps.  The default keeps the long-standing placement after
++	 * desc_table/dfs_mode. */
++	if (plan_chan_first == 1u) {
++		if (n < max)
++			out[n++] = HI5622_BEACON_STEP_CHAN;
++		if (chan_tx_cali == 1u && n < max)
++			out[n++] = HI5622_BEACON_STEP_CHAN_TX_CALI;
++	}
  	/* The H2D 0x00F7 descriptor table must be installed after the VAP base
  	 * bound the module band object (0x0064) and before the 0x0124 channel
  	 * post: the band-1 RF programme evaluates the armed record at 0x0124
-@@ -808,6 +832,9 @@
+@@ -757,8 +795,12 @@
+ 	 * [mctx+0x190]+0x10 word read (R4 fire: G8 refused with mctx[0x11]=0
+ 	 * when the 0x0065 ran first).  It also runs the band-1 RF programme
+ 	 * record the 0x00F7/0x01F7 steps armed. */
+-	if (n < max)
+-		out[n++] = HI5622_BEACON_STEP_CHAN;
++	if (plan_chan_first != 1u) {
++		if (n < max)
++			out[n++] = HI5622_BEACON_STEP_CHAN;
++		if (chan_tx_cali == 1u && n < max)
++			out[n++] = HI5622_BEACON_STEP_CHAN_TX_CALI;
++	}
+ 	/* R5 (lane wifi-band1-start-send-5, task-213): the AP config frames -
+ 	 * the SSID frame and the 0x0127 AP-config frame that carries the
+ 	 * beacon interval, the DTIM period and the beacon template IE slots -
+@@ -808,6 +850,10 @@
  {
  	switch (step) {
  	case HI5622_BEACON_STEP_VAP_ADD:	return "vap_add";
 +	case HI5622_BEACON_STEP_VAP_SET_MAC:	return "vap_set_mac";
 +	case HI5622_BEACON_STEP_VAP_SET_MODE:	return "vap_set_mode";
 +	case HI5622_BEACON_STEP_VAP_STATE_SYN:	return "vap_state_syn";
++	case HI5622_BEACON_STEP_CHAN_TX_CALI:	return "chan_tx_cali";
  	case HI5622_BEACON_STEP_VAP_START_G0:	return "vap_start_g0";
  	case HI5622_BEACON_STEP_DESC_TABLE:	return "desc_table";
  	case HI5622_BEACON_STEP_DFS_MODE:	return "dfs_mode";
 diff -ruN a/hi5622_scan_logic.h b/hi5622_scan_logic.h
 --- a/hi5622_scan_logic.h
 +++ b/hi5622_scan_logic.h
-@@ -351,7 +351,30 @@
+@@ -351,7 +351,34 @@
  	 * on every AP ctx plus band+0xDB8; the 0x0065 ladder's G15 consumes
  	 * it, so it follows the vap_start_g0 step condition. */
  	HI5622_BEACON_STEP_BCN_INTERVAL = 10,	/* H2D 0x0006 interval re-stage */
@@ -791,11 +1464,15 @@ diff -ruN a/hi5622_scan_logic.h b/hi5622_scan_logic.h
 +	 * the beacon_static vendor order. */
 +	HI5622_BEACON_STEP_VAP_SET_MODE = 12,	/* H2D 0x0069 set_mode_event */
 +	HI5622_BEACON_STEP_VAP_STATE_SYN = 13,	/* H2D 0x0073 vap_state_syn */
-+	HI5622_BEACON_STEP_MAX = 14,
++	/* lane wifi-vapmac-fire turn 3 (2026-11-28): the per-channel TX
++	 * calibration sync the stock sends (n=17, hmac_chan_start_bss), posted
++	 * right after the key-0x0124 channel step. */
++	HI5622_BEACON_STEP_CHAN_TX_CALI = 14,	/* H2D 0x07E8 chan_tx_cali */
++	HI5622_BEACON_STEP_MAX = 15,
  };
  
  /* Fill out[] with the ordered plan; returns the number of steps.  enabled=0
-@@ -368,16 +391,29 @@
+@@ -368,16 +395,39 @@
   * built.  band_start=0 (default) drops the 0x0242 step; exactly 1 inserts it
   * after the AP config frames (and after the 0x0065 step when requested) and
   * before the trailing ap_vap_start step; any other value is refused by the
@@ -810,7 +1487,15 @@ diff -ruN a/hi5622_scan_logic.h b/hi5622_scan_logic.h
 + * derive the mode, 5/6/10 = an explicit mode; validated and refused
 + * fail-closed by the kernel layer) inserts it directly after the set_mac_addr
 + * step.  vap_state_syn=0 (default) drops the key-0x0073 vap_state_syn step;
-+ * 1..7 inserts it directly after the mode step. */
++ * 1..7 inserts it directly after the mode step.  chan_tx_cali=0 (default)
++ * drops the key-0x07E8 chan_tx_cali_sync step; exactly 1 inserts it directly
++ * after the ap_chan step.  plan_chan_first=0 (default) keeps the ap_chan step
++ * at its long-standing position (after desc_table/dfs_mode); exactly 1 hoists
++ * it (with its chan_tx_cali companion) to the front, directly after the VAP
++ * create/identity steps - the stock's start_ap posts the key-0x0124 channel
++ * message FIRST.  Both values are fail-closed (validated by the kernel layer
++ * before this plan is built). */
++
  unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
  				unsigned int vap_start_g0,
  				unsigned int desc_table, unsigned int dfs_mode,
@@ -818,7 +1503,9 @@ diff -ruN a/hi5622_scan_logic.h b/hi5622_scan_logic.h
 +				unsigned int band_start,
 +				unsigned int vap_set_mac,
 +				unsigned int set_mode_event,
-+				unsigned int vap_state_syn, u8 *out,
++				unsigned int vap_state_syn,
++				unsigned int chan_tx_cali,
++				unsigned int plan_chan_first, u8 *out,
  				unsigned int max);
  
 -/* Stable step name ("vap_add"/"vap_start_g0"/"desc_table"/"dfs_mode"/
@@ -1748,7 +2435,7 @@ diff -ruN a/Kbuild b/Kbuild
  		 hi5622_desc_table.o hi5622_band_start.o hi5622_dfs_mode.o \
 -		 hi5622_vap_start_g0.o hi5622_he_caps.o \
 +		 hi5622_vap_start_g0.o hi5622_vap_set_mac.o hi5622_vap_fsm.o \
-+		 hi5622_he_caps.o \
++		 hi5622_chan_txcali.o hi5622_he_caps.o \
  		 hi5622_key_frames.o hi5622_keys.o \
  		 hi5622_sta_logic.o hi5622_sta_frames.o hi5622_sta.o \
  		 hi5622_sta_ops_logic.o hi5622_sta_ops.o \

@@ -98,6 +98,20 @@ echo "   D1 u32[mctx+0x0C] = $fsm0c  (mctx[0x0E] state = $(byte "$fsm0c" 2), mct
 echo "   D2 u32[mctx+0x10] = $fsm10  (mctx[0x11] band = $(byte "$fsm10" 1), mctx[0x12] cfg = $(byte "$fsm10" 2))"
 echo "   D3 verdict: mctx[0x0E]=$(byte "$fsm0c" 2) (1 = started after the event; the 0x0065 sets it to 1 again) / mctx[0x0F]=$(byte "$fsm0c" 3) (the FSM argument: the wireless mode when vap_start_fsm_mode is on, else 1)"
 
+# ------------------------------------- turn-3 TX-calibration band byte (P7)
+mband=$(dword "$(fw $((MCTX + 0x4B8)))")   # the band object pointer
+if [ "$mband" = "READFAULT" ] || [ $(( $(num "$mband") )) -eq 0 ]; then
+	btxc=""
+	echo
+	echo "E. turn-3 TX-cali band byte (P7): band object UNRESOLVED (mctx+0x4B8 zero)"
+else
+	btxcw=$(dword "$(fw $(( $(num "$mband") + 0x1C )))")   # +0x1D is byte1
+	btxc=$(byte "$btxcw" 1)
+	echo
+	echo "E. turn-3 TX-cali band byte (P7): bandobject=$mband u32[+0x1C]=$btxcw"
+	echo "   E1 u8[bandobj+0x1D] = $btxc  (written by the key-0x07E8 worker CA 0x429B0; expect the AP band 0 when chan_tx_cali=1 posted)"
+fi
+
 # ---------------------------------------------------------- SMAC chain A
 s0ec=$(dword "$(io $((0x400420EC - 0x40000000)))")
 s0f4=$(dword "$(io $((0x400420F4 - 0x40000000)))")

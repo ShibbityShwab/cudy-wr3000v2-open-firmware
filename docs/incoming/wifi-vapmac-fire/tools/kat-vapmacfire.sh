@@ -7,14 +7,15 @@
 #   K2. the two committed patches round-trip on the base tree and reproduce
 #       every patched-file pin (delta 0 = the sibling series, delta 1 = this
 #       lane's steps: the key-0x0000 identity post, the Rung 2/3 key-0x0069 /
-#       key-0x0073 posts and the key-0x0065 FSM-mode override);
+#       key-0x0073 posts, the key-0x0065 FSM-mode override and the turn-3
+#       key-0x07E8 chan_tx_cali post + plan_chan_first order change);
 #   K3. the built artifact pins (size / sha256 / 70 params / vermagic);
-#   K4. the parameter set is exactly the beaconfix3 68 + ctx_create_band +
-#       vap_set_mac + set_mode_event + vap_state_syn + vap_start_fsm_mode
-#       (no other parameter added or changed);
+#   K4. the parameter set is exactly the beaconfix3 68 + the seven lane knobs
+#       (ctx_create_band, vap_set_mac, set_mode_event, vap_state_syn,
+#       vap_start_fsm_mode, chan_tx_cali, plan_chan_first);
 #   K5. the witness strings inside the artifact (the new bench lines, the
 #       2.4 extension lines and the ctx_create_band knob reached the .ko);
-#   K6. the device-free gate selftests: this lane's 148 checks + the sibling
+#   K6. the device-free gate selftests: this lane's 177 checks + the sibling
 #       lane's 76 checks, both compiled against the REAL combined sources.
 # Exit 0 = all sections pass.
 set -eu
@@ -54,36 +55,38 @@ ck "K2e delta0 h2d_send.c"           "[ \"\$(sha '$KAT/tree/h2d_send.c')\" = 368
 ck "K2f delta0 h2d_send_logic.c"     "[ \"\$(sha '$KAT/tree/h2d_send_logic.c')\" = f4e36d503dc9aa33963126e85428314305437eab11f8c8fe106c2ea2f608c982 ]"
 ck "K2g delta0 h2d_send_logic.h"     "[ \"\$(sha '$KAT/tree/h2d_send_logic.h')\" = ee9b209893d7618f094a3e7dbf1ea611d5da3e5f776587311d0402b5294d717d ]"
 ( cd "$KAT/tree" && patch -p1 -s < "$LANE/patches/0001-vapmacfire.patch" ) || { echo "FAIL delta 1 apply"; fail=$((fail+1)); }
-ck "K2h delta1 hi5622_scan.c"        "[ \"\$(sha '$KAT/tree/hi5622_scan.c')\" = 40074f27e1b8ce1e5a4bef5cbb13a8f80d36d85f5bf4a9dea84ff8373b04a591 ]"
-ck "K2i delta1 hi5622_scan_logic.c"  "[ \"\$(sha '$KAT/tree/hi5622_scan_logic.c')\" = 8295d91d449d87f57cf0763d4f0bf5703051e7392889280dbf45c20db1c6c6a5 ]"
-ck "K2j delta1 hi5622_scan_logic.h"  "[ \"\$(sha '$KAT/tree/hi5622_scan_logic.h')\" = 3799f59eb4fa813d360c355d8486172472686a7f9ea35ac00e834c2b9dedd6cc ]"
+ck "K2h delta1 hi5622_scan.c"        "[ \"\$(sha '$KAT/tree/hi5622_scan.c')\" = 92a56be73dd62e79eff3843515c04f6296d6ee63d065d66d85e08cc9126537e6 ]"
+ck "K2i delta1 hi5622_scan_logic.c"  "[ \"\$(sha '$KAT/tree/hi5622_scan_logic.c')\" = 74a74f0f87e9b448a4a046931835b057fbd89dce8dc93897129ecb52d548914a ]"
+ck "K2j delta1 hi5622_scan_logic.h"  "[ \"\$(sha '$KAT/tree/hi5622_scan_logic.h')\" = df084eff2950162aa9f33fa74a4839eda0bb681678c0bd9f948f9dd62bb4dee4 ]"
 ck "K2k delta1 hi5622_vap_set_mac.c" "[ \"\$(sha '$KAT/tree/hi5622_vap_set_mac.c')\" = ea58de9248a5d3d3c77170757e269c6704ff1e03a4b9f751228566a9c5c628ce ]"
 ck "K2l delta1 hi5622_vap_set_mac.h" "[ \"\$(sha '$KAT/tree/hi5622_vap_set_mac.h')\" = 0256280849eccebc62eb7cd5b3ec96511e537325e4757a2b3a8cfd05af8731b8 ]"
 ck "K2m delta1 hi5622_vap_fsm.c"     "[ \"\$(sha '$KAT/tree/hi5622_vap_fsm.c')\" = 382d6a5bf2290197758119846320907afc90504a15fa1b77cfbf43bdbd0d2fee ]"
 ck "K2n delta1 hi5622_vap_fsm.h"     "[ \"\$(sha '$KAT/tree/hi5622_vap_fsm.h')\" = 497f060f1aac9aaad3c7782fbe51eed282fcce6e385de5030e210c7c33545146 ]"
 ck "K2o delta1 hi5622_vap_start_g0.c" "[ \"\$(sha '$KAT/tree/hi5622_vap_start_g0.c')\" = 81ce2f1bb6c0d7f21fa1db4a1489593b6dd03cc2b1ec68b9f85831ead26d709a ]"
 ck "K2p delta1 hi5622_vap_start_g0.h" "[ \"\$(sha '$KAT/tree/hi5622_vap_start_g0.h')\" = 02cb50290907afff88834d74e4c9179e176f79b75cb22b33736500ca72e16db2 ]"
-ck "K2q delta1 Kbuild"               "[ \"\$(sha '$KAT/tree/Kbuild')\" = d89fbde2d6f5a9421e1c67c664310c13198fb8a6342b94c19accfa68b91de24a ]"
-ck "K2r the round-tripped tree == the build tree" \
-	'[ "$(cd "$KAT/tree" && sha256sum hi5622_scan.c hi5622_scan_logic.c hi5622_scan_logic.h hi5622_vap_set_mac.c hi5622_vap_set_mac.h hi5622_vap_fsm.c hi5622_vap_fsm.h hi5622_vap_start_g0.c hi5622_vap_start_g0.h Kbuild h2d_send.c h2d_send_logic.c h2d_send_logic.h | sort)" = "$(cd "$WORK" && sha256sum hi5622_scan.c hi5622_scan_logic.c hi5622_scan_logic.h hi5622_vap_set_mac.c hi5622_vap_set_mac.h hi5622_vap_fsm.c hi5622_vap_fsm.h hi5622_vap_start_g0.c hi5622_vap_start_g0.h Kbuild h2d_send.c h2d_send_logic.c h2d_send_logic.h | sort)" ]'
+ck "K2q delta1 hi5622_chan_txcali.c" "[ \"\$(sha '$KAT/tree/hi5622_chan_txcali.c')\" = 4854f58adb6f3a43543896c391eea51f17ad4ffa85bd9f637e098be709d8e381 ]"
+ck "K2r delta1 hi5622_chan_txcali.h" "[ \"\$(sha '$KAT/tree/hi5622_chan_txcali.h')\" = 21c84af5ca526c7d7c7e7e3fcd0099c9a8b522770d6b8ec2ef5c7cf522dc3794 ]"
+ck "K2s delta1 Kbuild"               "[ \"\$(sha '$KAT/tree/Kbuild')\" = a28e88d74f9265cc2eb44d1ff528d7fcc83660a378a7bdc72feaaf399e31ab25 ]"
+ck "K2t the round-tripped tree == the build tree" \
+	'[ "$(cd "$KAT/tree" && sha256sum hi5622_scan.c hi5622_scan_logic.c hi5622_scan_logic.h hi5622_vap_set_mac.c hi5622_vap_set_mac.h hi5622_vap_fsm.c hi5622_vap_fsm.h hi5622_chan_txcali.c hi5622_chan_txcali.h hi5622_vap_start_g0.c hi5622_vap_start_g0.h Kbuild h2d_send.c h2d_send_logic.c h2d_send_logic.h | sort)" = "$(cd "$WORK" && sha256sum hi5622_scan.c hi5622_scan_logic.c hi5622_scan_logic.h hi5622_vap_set_mac.c hi5622_vap_set_mac.h hi5622_vap_fsm.c hi5622_vap_fsm.h hi5622_chan_txcali.c hi5622_chan_txcali.h hi5622_vap_start_g0.c hi5622_vap_start_g0.h Kbuild h2d_send.c h2d_send_logic.c h2d_send_logic.h | sort)" ]'
 
 echo "== K3: artifact pins =="
-ck "K3a size 402872"  "[ \"\$(stat -c %s '$ART/hi5622_wifi.ko')\" = 402872 ]"
-ck "K3b sha256"       "[ \"\$(sha '$ART/hi5622_wifi.ko')\" = 6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828 ]"
-ck "K3c 73 params"    "[ \"\$(modinfo '$ART/hi5622_wifi.ko' | grep -c '^parm:')\" = 73 ]"
+ck "K3a size 407112"  "[ \"\$(stat -c %s '$ART/hi5622_wifi.ko')\" = 407112 ]"
+ck "K3b sha256"       "[ \"\$(sha '$ART/hi5622_wifi.ko')\" = e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124 ]"
+ck "K3c 75 params"    "[ \"\$(modinfo '$ART/hi5622_wifi.ko' | grep -c '^parm:')\" = 75 ]"
 ck "K3d vermagic"     "modinfo -F vermagic '$ART/hi5622_wifi.ko' | grep -q '^6.18.60 SMP mod_unload ARMv7 p2v8'"
 ck "K3e depends cfg80211" "modinfo -F depends '$ART/hi5622_wifi.ko' | grep -q cfg80211"
-ck "K3f all five new parameters present" \
-	'modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *vap_set_mac:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *ctx_create_band:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *set_mode_event:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *vap_state_syn:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *vap_start_fsm_mode:"'
+ck "K3f all seven new parameters present" \
+	'modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *vap_set_mac:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *ctx_create_band:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *set_mode_event:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *vap_state_syn:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *vap_start_fsm_mode:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *chan_tx_cali:" && modinfo "$ART/hi5622_wifi.ko" | grep -q "^parm: *plan_chan_first:"'
 
 echo "== K4: the parameter set is the base 68 + exactly the two new knobs =="
 grep -rho "module_param_named([a-z0-9_]*, [a-z0-9_]*" "$BASE"/*.c | sed 's/.*, //' | sort > "$KAT/parms.base" || true
 grep -rho "module_param_named([a-z0-9_]*, [a-z0-9_]*" "$WORK"/*.c | sed 's/.*, //' | sort > "$KAT/parms.new" || true
 diff "$KAT/parms.base" "$KAT/parms.new" > "$KAT/parms.diff" || true
 ck "K4a base 68 parameters" "[ \"\$(grep -c . '$KAT/parms.base')\" = 68 ]"
-ck "K4b combined 73 parameters" "[ \"\$(grep -c . '$KAT/parms.new')\" = 73 ]"
-ck "K4c exactly the five new parameters" \
-	'[ "$(grep -c "^> " "$KAT/parms.diff")" = 5 ] && grep -q "^> hi5622_h2d_ctx_band$" "$KAT/parms.diff" && grep -q "^> hi5622_vap_set_mac$" "$KAT/parms.diff" && grep -q "^> hi5622_vap_set_mode$" "$KAT/parms.diff" && grep -q "^> hi5622_vap_state_syn$" "$KAT/parms.diff" && grep -q "^> hi5622_vap_start_fsm_mode$" "$KAT/parms.diff"'
+ck "K4b combined 75 parameters" "[ \"\$(grep -c . '$KAT/parms.new')\" = 75 ]"
+ck "K4c exactly the seven new parameters" \
+	'[ "$(grep -c "^> " "$KAT/parms.diff")" = 7 ] && grep -q "^> hi5622_h2d_ctx_band$" "$KAT/parms.diff" && grep -q "^> hi5622_vap_set_mac$" "$KAT/parms.diff" && grep -q "^> hi5622_vap_set_mode$" "$KAT/parms.diff" && grep -q "^> hi5622_vap_state_syn$" "$KAT/parms.diff" && grep -q "^> hi5622_vap_start_fsm_mode$" "$KAT/parms.diff" && grep -q "^> hi5622_chan_tx_cali$" "$KAT/parms.diff" && grep -q "^> hi5622_plan_chan_first$" "$KAT/parms.diff"'
 ck "K4d no historic parameter removed or changed" "[ \"\$(grep -c '^< ' '$KAT/parms.diff')\" = 0 ]"
 
 echo "== K5: witness strings inside the artifact =="
@@ -99,15 +102,19 @@ ck "K5g the Rung 2/3 bench lines" \
 ck "K5h the Rung 2/3 post-read + refusal lines" \
 	'grep -q "vap_set_mode post: mctx" "$KAT/strings.txt" && grep -q "vap_state_syn post: mctx" "$KAT/strings.txt" && grep -q "vap_set_mode REFUSED" "$KAT/strings.txt" && grep -q "vap_state_syn REFUSED" "$KAT/strings.txt"'
 ck "K5i the 0x0065 FSM-mode override line" 'grep -q "survives this VAP start instead of the historic byte 1" "$KAT/strings.txt"'
+ck "K5j the turn-3 chan_tx_cali lines" \
+	'grep -q "chan_tx_cali: posted g0 id1 key 0x07E8 body" "$KAT/strings.txt" && grep -q "chan_tx_cali post: bandobject=" "$KAT/strings.txt" && grep -q "chan_tx_cali frame (g0 id1 key 0x07E8) not posted" "$KAT/strings.txt"'
+ck "K5k the turn-3 plan_chan_first refusal text" 'grep -q "plan_chan_first=%u is not a valid order parameter" "$KAT/strings.txt"'
 
 echo "== K6: device-free gate selftests against the combined sources =="
 cc -std=c99 -Wall -Wextra -I"$WORK" \
 	"$LANE/tools/vapmacfire_gates_selftest.c" \
 	"$WORK/hi5622_vap_set_mac.c" "$WORK/hi5622_vap_fsm.c" \
+	"$WORK/hi5622_chan_txcali.c" \
 	"$WORK/hi5622_vap_start_g0.c" "$WORK/hi5622_scan_logic.c" \
 	-o "$KAT/vapmacfire_gates_selftest" || { echo "FAIL vapmac selftest compile"; fail=$((fail+1)); }
 "$KAT/vapmacfire_gates_selftest" > "$KAT/vapmacfire_gates_selftest.txt" || { echo "FAIL vapmac selftest run"; fail=$((fail+1)); }
-ck "K6a 148 checks 0 failures (this lane)" 'grep -q "148 checks, 0 failures" "$KAT/vapmacfire_gates_selftest.txt"'
+ck "K6a 177 checks 0 failures (this lane)" 'grep -q "177 checks, 0 failures" "$KAT/vapmacfire_gates_selftest.txt"'
 cc -std=c99 -Wall -Wextra -I"$WORK" \
 	"$SIB/tools/beaconvar2g_gates_selftest.c" \
 	"$WORK/hi5622_vap_start_g0.c" "$WORK/hi5622_band_start.c" \

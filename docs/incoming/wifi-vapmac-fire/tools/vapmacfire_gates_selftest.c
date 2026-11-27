@@ -39,6 +39,7 @@
 
 #include "hi5622_vap_set_mac.h"
 #include "hi5622_vap_fsm.h"
+#include "hi5622_chan_txcali.h"
 #include "hi5622_vap_start_g0.h"
 #include "hi5622_scan_logic.h"
 
@@ -213,7 +214,7 @@ static void test_plan_order(void)
 {
 	u8 plan[HI5622_BEACON_STEP_MAX];
 	unsigned int n, i;
-	/* the beaconvar2g base order (vap_set_mac off) */
+	/* the beaconvar2g base order (all lane knobs off) */
 	static const u8 base_order[10] = {
 		HI5622_BEACON_STEP_VAP_ADD,
 		HI5622_BEACON_STEP_DESC_TABLE,
@@ -228,14 +229,14 @@ static void test_plan_order(void)
 	};
 
 	memset(plan, 0, sizeof(plan));
-	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 0u, plan,
-			       HI5622_BEACON_STEP_MAX);
-	CK(n == 10u, "vap_set_mac=0: the plan stays the beaconvar2g 10 steps");
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u, 0u,
+			       plan, HI5622_BEACON_STEP_MAX);
+	CK(n == 10u, "all knobs off: the plan stays the beaconvar2g 10 steps");
 	CK(!memcmp(plan, base_order, sizeof(base_order)),
-	   "vap_set_mac=0: the order is byte-identical to the beaconvar2g base");
+	   "all knobs off: the order is byte-identical to the beaconvar2g base");
 
-	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, plan,
-			       HI5622_BEACON_STEP_MAX);
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u,
+			       plan, HI5622_BEACON_STEP_MAX);
 	CK(n == 11u, "vap_set_mac=1: 11 steps");
 	CK(plan[0] == HI5622_BEACON_STEP_VAP_ADD, "step 1 = vap_add");
 	CK(plan[1] == HI5622_BEACON_STEP_VAP_SET_MAC,
@@ -248,8 +249,8 @@ static void test_plan_order(void)
 
 	/* the vendor order for the 2.4 GHz clean ladder as well (band is not a
 	 * plan input: the step is band-generic) */
-	n = hi5622_beacon_plan(1u, 1u, 1u, 0u, 0u, 1u, 1u, 0u, 0u, plan,
-			       HI5622_BEACON_STEP_MAX);
+	n = hi5622_beacon_plan(1u, 1u, 1u, 0u, 0u, 1u, 1u, 0u, 0u, 0u, 0u,
+			       plan, HI5622_BEACON_STEP_MAX);
 	CK(n == 9u, "2.4 clean ladder: 9 steps");
 	CK(plan[0] == HI5622_BEACON_STEP_VAP_ADD &&
 	   plan[1] == HI5622_BEACON_STEP_VAP_SET_MAC &&
@@ -257,11 +258,12 @@ static void test_plan_order(void)
 	   "2.4 clean ladder: vap_add -> vap_set_mac -> ap_chan");
 
 	/* enabled=0 returns 0 (the legacy path is unchanged) */
-	CK(hi5622_beacon_plan(0u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, plan,
+	CK(hi5622_beacon_plan(0u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u, plan,
 			      HI5622_BEACON_STEP_MAX) == 0u,
 	   "enabled=0: no plan");
 	/* a short buffer is filled only up to max, never overflowed */
-	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, plan, 2u);
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u,
+			       plan, 2u);
 	CK(n == 2u && plan[1] == HI5622_BEACON_STEP_VAP_SET_MAC,
 	   "max=2 keeps the first two steps (no overflow)");
 }
@@ -479,8 +481,8 @@ static void test_plan_order_r23(void)
 	u8 plan[HI5622_BEACON_STEP_MAX];
 	unsigned int n;
 
-	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, plan,
-			       HI5622_BEACON_STEP_MAX);
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u,
+			       plan, HI5622_BEACON_STEP_MAX);
 	CK(n == 13u, "vap_set_mac+set_mode+state_syn: 13 steps");
 	CK(plan[0] == HI5622_BEACON_STEP_VAP_ADD &&
 	   plan[1] == HI5622_BEACON_STEP_VAP_SET_MAC &&
@@ -494,17 +496,134 @@ static void test_plan_order_r23(void)
 		   "vap_state_syn"), "state_syn step name");
 
 	/* each step is independent and off by default */
-	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, plan,
-			       HI5622_BEACON_STEP_MAX);
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u,
+			       plan, HI5622_BEACON_STEP_MAX);
 	CK(n == 11u && plan[1] == HI5622_BEACON_STEP_VAP_SET_MAC &&
 	   plan[2] == HI5622_BEACON_STEP_DESC_TABLE,
 	   "mode/state off: the 11-step vapmacfire plan");
-	n = hi5622_beacon_plan(1u, 1u, 1u, 0u, 0u, 0u, 0u, 0u, 4u, plan,
-			       HI5622_BEACON_STEP_MAX);
+	n = hi5622_beacon_plan(1u, 1u, 1u, 0u, 0u, 0u, 0u, 0u, 4u, 0u, 0u,
+			       plan, HI5622_BEACON_STEP_MAX);
 	CK(n == 8u && plan[0] == HI5622_BEACON_STEP_VAP_ADD &&
 	   plan[1] == HI5622_BEACON_STEP_VAP_STATE_SYN &&
 	   plan[2] == HI5622_BEACON_STEP_CHAN,
 	   "state_syn alone lands directly after vap_add (its slot is the vendor's), the rest of the plan unchanged");
+}
+
+/* ---- turn 3: the key-0x07E8 chan_tx_cali_sync frame ------------------- */
+static void test_chan_txcali(void)
+{
+	struct hi5622_chan_txcali_plan p;
+	/* the committed decode: 29 B, hdr total 0x1d, key 0x07E8, len 1,
+	 * body {0} (the 2.4 GHz band), tail 4 x ff */
+	static const u8 t5_frame[29] = {
+		0x00, 0x01, 0x00, 0x00, 0x1d, 0x00, 0x01, 0x00,
+		0x00, 0x00, 0x5a, 0x5a,
+		0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+		0xe8, 0x07, 0x01, 0x00,
+		0x00,
+		0xff, 0xff, 0xff, 0xff,
+	};
+	u8 wire[HI5622_CHAN_TXCALI_WIRE_LEN];
+	size_t len = 0;
+	char buf[192];
+	int n;
+
+	CK(HI5622_CHAN_TXCALI_WIRE_LEN == 29u, "0x07E8 wire length 29");
+	CK(HI5622_CHAN_TXCALI_KEY == 0x07e8u, "0x07E8 key");
+	CK(HI5622_CHAN_TXCALI_TOTAL_FIELD == 0x001du, "0x07E8 total 0x1d");
+	CK(HI5622_CHAN_TXCALI_BODY_LEN == 1u, "0x07E8 body 1 = {band}");
+
+	memset(&p, 0, sizeof(p));
+	CK(hi5622_chan_txcali_plan(1u, 1u, 0u, 0u, &p) == 0,
+	   "chan_tx_cali plan ok");
+	CK(p.post && p.band == 0u && p.module == 0u, "plan bytes");
+	CK(hi5622_chan_txcali_build(wire, sizeof(wire), &len, &p) == 0,
+	   "0x07E8 build ok");
+	CK(len == 29u, "0x07E8 built length 29");
+	CK(!memcmp(wire, t5_frame, sizeof(t5_frame)),
+	   "the built 0x07E8 frame equals the committed decode byte for byte");
+
+	/* band 1 + module selector */
+	memset(&p, 0, sizeof(p));
+	CK(hi5622_chan_txcali_plan(1u, 1u, 1u, 0x05u, &p) == 0, "band 1 plan");
+	CK(hi5622_chan_txcali_build(wire, sizeof(wire), &len, &p) == 0,
+	   "build band 1");
+	CK(wire[3] == 0x05u && wire[24] == 1u, "hdr[3] + body = {1}");
+
+	/* fail-closed rules */
+	CK(hi5622_chan_txcali_plan(0u, 1u, 0u, 0u, &p) == 0 && !p.post,
+	   "chan_tx_cali=0: no frame");
+	CK(hi5622_chan_txcali_plan(2u, 1u, 0u, 0u, &p) == -EINVAL,
+	   "chan_tx_cali=2: refused");
+	CK(hi5622_chan_txcali_plan(1u, 0u, 0u, 0u, &p) == -EINVAL,
+	   "chan_tx_cali=1 without beacon_static: refused");
+	CK(hi5622_chan_txcali_plan(1u, 1u, 2u, 0u, &p) == -EINVAL,
+	   "band 2 refused");
+	CK(hi5622_chan_txcali_plan(1u, 1u, 0u, 0x13u, &p) == -EINVAL,
+	   "module 0x13 refused");
+	memset(&p, 0, sizeof(p));
+	CK(hi5622_chan_txcali_plan(1u, 1u, 0u, 0u, &p) == 0, "plan again");
+	CK(hi5622_chan_txcali_build(wire, 8u, &len, &p) == -ENOSPC,
+	   "short buffer refused");
+
+	n = hi5622_chan_txcali_status_line(1u, 0, 1u, 0u, buf, sizeof(buf));
+	CK(n > 0 && strstr(buf, "chan_tx_cali: param=1 (post)") != NULL,
+	   "chan_tx_cali status line");
+	CK(hi5622_chan_txcali_status_line(0u, 0, 0u, 0u, NULL, 0u) == -EINVAL,
+	   "chan_tx_cali status NULL refused");
+}
+
+/* ---- turn 3: the plan_chan_first order (the stock's channel FIRST) --- */
+static void test_plan_chan_first(void)
+{
+	u8 plan[HI5622_BEACON_STEP_MAX];
+	unsigned int n;
+
+	/* the passed fire line's knobs + chan_tx_cali, default order */
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 1u, 0u,
+			       plan, HI5622_BEACON_STEP_MAX);
+	CK(n == 12u, "chan_tx_cali on, default order: 12 steps");
+	CK(plan[2] == HI5622_BEACON_STEP_DESC_TABLE &&
+	   plan[3] == HI5622_BEACON_STEP_DFS_MODE &&
+	   plan[4] == HI5622_BEACON_STEP_CHAN &&
+	   plan[5] == HI5622_BEACON_STEP_CHAN_TX_CALI,
+	   "default order: ... desc_table dfs_mode ap_chan chan_tx_cali ...");
+
+	/* plan_chan_first=1: the channel step (and its cali) hoisted */
+	memset(plan, 0, sizeof(plan));
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 1u, 1u,
+			       plan, HI5622_BEACON_STEP_MAX);
+	CK(n == 12u, "plan_chan_first on: 12 steps");
+	CK(plan[0] == HI5622_BEACON_STEP_VAP_ADD &&
+	   plan[1] == HI5622_BEACON_STEP_VAP_SET_MAC &&
+	   plan[2] == HI5622_BEACON_STEP_CHAN &&
+	   plan[3] == HI5622_BEACON_STEP_CHAN_TX_CALI &&
+	   plan[4] == HI5622_BEACON_STEP_DESC_TABLE &&
+	   plan[5] == HI5622_BEACON_STEP_DFS_MODE,
+	   "hoisted order: vap_add -> vap_set_mac -> ap_chan -> chan_tx_cali -> desc_table -> dfs_mode");
+	CK(plan[6] == HI5622_BEACON_STEP_SSID &&
+	   plan[7] == HI5622_BEACON_STEP_AP_CFG,
+	   "the AP config frames follow the extras");
+
+	/* plan_chan_first on, chan_tx_cali off */
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 0u, 0u, 0u, 1u,
+			       plan, HI5622_BEACON_STEP_MAX);
+	CK(n == 11u && plan[2] == HI5622_BEACON_STEP_CHAN &&
+	   plan[3] == HI5622_BEACON_STEP_DESC_TABLE,
+	   "plan_chan_first without chan_tx_cali: 11 steps, no cali step");
+
+	/* plan_chan_first on with the Rung 2/3 steps: channel after them */
+	n = hi5622_beacon_plan(1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 4u, 1u, 1u,
+			       plan, HI5622_BEACON_STEP_MAX);
+	CK(n == 14u && plan[0] == HI5622_BEACON_STEP_VAP_ADD &&
+	   plan[1] == HI5622_BEACON_STEP_VAP_SET_MAC &&
+	   plan[2] == HI5622_BEACON_STEP_VAP_SET_MODE &&
+	   plan[3] == HI5622_BEACON_STEP_VAP_STATE_SYN &&
+	   plan[4] == HI5622_BEACON_STEP_CHAN &&
+	   plan[5] == HI5622_BEACON_STEP_CHAN_TX_CALI,
+	   "everything on + plan_chan_first: the channel step follows the identity/mode/state block");
+	CK(!strcmp(hi5622_beacon_step_name(HI5622_BEACON_STEP_CHAN_TX_CALI),
+		   "chan_tx_cali"), "chan_tx_cali step name");
 }
 
 int main(void)
@@ -521,6 +640,8 @@ int main(void)
 	test_mode_derive();
 	test_fsm_gates();
 	test_plan_order_r23();
+	test_chan_txcali();
+	test_plan_chan_first();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
 }

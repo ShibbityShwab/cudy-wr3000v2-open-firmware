@@ -105,20 +105,20 @@ derived values.
 
 | item | value |
 | --- | --- |
-| **installed module (turn 2, Rung 2/3)** | **402,872 B sha256 `6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828`** (`/home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko`, local, never committed) |
-| superseded (turn 1, the CLASS C fix build) | 393,344 B sha256 `7dbb7e29...08090f42` - same wire bytes with all turn-2 knobs at 0 |
-| unstripped `.ko` | 1,551,192 B sha256 `246cbbdd0450c9abd264b16f9047d884a38a7ad1afc48d73524b34a22cca5c2b` |
-| `.text` | 173,584 B sha256 `ee9307e3012cd7cf9f269384c788fa8c2fe8ba57f31755461d3f4f8014b7bc29` |
-| params | **73** = the beaconfix3 68 + `ctx_create_band` (the sibling's C2 band fix) + `vap_set_mac` + `set_mode_event` + `vap_state_syn` + `vap_start_fsm_mode`; no historic parameter changed (KAT K4) |
+| **installed module (turn 3)** | **407,112 B sha256 `e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124`** (`/home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko`, local, never committed) |
+| superseded | turn 2: 402,872 B `6d39436f...`; turn 1 (the CLASS C fix build): 393,344 B `7dbb7e29...` - wire-identical with the newer lane knobs at 0 |
+| unstripped `.ko` | 1,564,920 B sha256 `6954e70363a85d277717e09caf5eb85bb7a46badf291013367558ac3383e90be` |
+| `.text` | 172,884 B sha256 `b1b3ad9f1f2a9b11a2f31a708b7c0d3bb81995aaf9ba65ae740c45e4fd4ed0f6` |
+| params | **75** = the beaconfix3 68 + `ctx_create_band` (the sibling's C2 band fix) + `vap_set_mac` + `set_mode_event` + `vap_state_syn` + `vap_start_fsm_mode` + `chan_tx_cali` + `plan_chan_first`; no historic parameter changed (KAT K4) |
 | vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
 | build | 0 warnings, 0 errors (`tools/build-vapmacfire.sh`); a clean-tree rebuild reproduces the exact artifact |
-| device-free gates | this lane 148/148; the sibling 2.4 extension + ctx_create_band regression 76/76 |
-| KAT | 46/46 (`tools/kat-vapmacfire.sh`) |
-| patches | `0000-beaconvar-series-snapshot.patch` (434 lines, sha256 `f1fbf86f1afa1bc5a25830cdf9aac6d585edd7d3ee2f95b74259f9b85d3ba613`) = the committed wifi-beacon-variance series (22 hunks / 7 files); `0001-vapmacfire.patch` (1754 lines, sha256 `50a28b5c463fdf84196a9f5b591ccc70cd210d9f58856872b96cf268d540086f`) = this lane's steps (10 files) |
+| device-free gates | this lane 177/177; the sibling 2.4 extension + ctx_create_band regression 76/76 |
+| KAT | 50/50 (`tools/kat-vapmacfire.sh`) |
+| patches | `0000-beaconvar-series-snapshot.patch` (434 lines, sha256 `f1fbf86f1afa1bc5a25830cdf9aac6d585edd7d3ee2f95b74259f9b85d3ba613`) = the committed wifi-beacon-variance series (22 hunks / 7 files); `0001-vapmacfire.patch` (2441 lines, sha256 `983434ede550ba937b5b2821128920a016489b2bd0a1450d1248ef06504e6f57`) = this lane's steps (12 files) |
 | delta-0 provenance | firepack base + `0000-...patch` in this build env reproduces the sibling's own artifact **byte-exactly**: 387,980 B sha256 `1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59` |
 | base tree | `/home/shibbityshwab/firepack/_basetrees/beaconfix3-build` (pinned: `hi5622_scan.c` `6500e7b5...`, `hi5622_vap_start_g0.c` `a4165e7a...`, `.h` `ecb22567...`, `hi5622_band_start.c` `71019718...`, `h2d_send.c` `adb2bf18...`, `h2d_send_logic.c` `2226688e...`, `.h` `d87d237e...`) |
 | delta-0 output pins | `hi5622_scan.c` `f5ad9801...`, `hi5622_vap_start_g0.c` `40525020...`, `.h` `13ea88c4...`, `hi5622_band_start.c` `ad38e51a...`, `h2d_send.c` `3681df1a...`, `h2d_send_logic.c` `f4e36d50...`, `.h` `ee9b2098...` |
-| delta-1 output pins | `hi5622_scan.c` `40074f27...`, `hi5622_scan_logic.c` `8295d91d...`, `.h` `3799f59e...`, `hi5622_vap_set_mac.c` `ea58de92...`, `.h` `02562808...`, `hi5622_vap_fsm.c` `382d6a5b...`, `.h` `497f060f...`, `hi5622_vap_start_g0.c` `81ce2f1b...`, `.h` `02cb5029...`, `Kbuild` `d89fbde2...` |
+| delta-1 output pins | `hi5622_scan.c` `92a56be7...`, `hi5622_scan_logic.c` `74a74f0f...`, `.h` `df084eff...`, `hi5622_vap_set_mac.c` `ea58de92...`, `.h` `02562808...`, `hi5622_vap_fsm.c` `382d6a5b...`, `.h` `497f060f...`, `hi5622_chan_txcali.c` `4854f58a...`, `.h` `21c84af5...`, `hi5622_vap_start_g0.c` `81ce2f1b...`, `.h` `02cb5029...`, `Kbuild` `a28e88d7...` |
 | build env | OpenWrt 6.18.60 kernel tree + gcc-14.4.0 musl-eabi cross + OpenWrt `strip-kmod.sh` (`NO_RENAME=1`, `CROSS` exported), KDIR `/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60` |
 
 ## T6 - the fire's dmesg contract (what the bench reads)
@@ -237,3 +237,45 @@ stays the turn-1 11 steps, and with `vap_set_mac` off too it is the sibling
 | `vap_set_mode post: mctx[0x0e]=... mctx[0x0f]=... mctx[0x11]=... mctx[0x12]=... (mode landed ...)` | the mode write check |
 | `vap_start_g0 body[1] FSM argument = the wireless mode N ...` | the clobber correction is active |
 | `vap_fsm: set_mode=... state_syn=1 (post) ... posted=1` (sysfs) | the knob/outcome status |
+
+## T14 - the key-0x07E8 chan_tx_cali_sync frame (29 B)
+
+Same carrier: `HCC header 12 | preamble 8 | key 0x07E8 | len 1 | body 1 |
+tail ff ff ff ff`, total = 28 + 1 = 29 (the 0x01F7/0x0073 shape). The stock
+sends it PER CHANNEL (n=17 in the 104 s capture, from `hmac_chan_start_bss` /
+channel switch / DFS) - our plan never posted it.
+
+| off | size | value | note |
+| ---: | ---: | --- | --- |
+| 4 | 2 | `0x001d` | total = 29 |
+| 6 | 2 | `0x0001` | config-event id |
+| 10 | 2 | `0x5a5a` | tag |
+| 20 | 2 | `0x07e8` | key |
+| 22 | 2 | `0x0001` | body length |
+| 24 | 1 | band | **body[0]**: the band (0 = 2.4 GHz) - worker CA 0x429B0 stores it at `bandobj+0x1D` |
+| 25..28 | 4 | `ff ff ff ff` | inherited tail |
+
+Worker CA 0x429B0 [V]: resolves the band object via CA `0xBCDC4(ctx[0])`
+(a NULL return only logs and returns 100 - no fault), then
+`body[0] -> bandobj+0x1D` (the TX-calibration band selector).
+
+## T15 - the turn-3 plan order and the two new knobs
+
+* **`chan_tx_cali`**: 0 (default) = no 0x07E8 frame; 1 = one 29-B frame with
+  body = the AP band, posted immediately after the key-0x0124 channel step
+  (post + activation wait + gates), before the AP config/VAP start; >1 refused
+  before any frame; requires `beacon_static=1`.
+* **`plan_chan_first`**: 0 (default) = the long-standing order (`ap_chan` after
+  `desc_table`/`dfs_mode`); 1 = hoist the channel step (with its
+  `chan_tx_cali` companion) to directly after the VAP create/identity steps -
+  the stock's start_ap posts `0x0124` FIRST; >1 refused before any frame;
+  requires `beacon_static=1`.
+* The execution follows the plan: the channel step is extracted into one
+  helper and called early (hoisted) or at the default position, never twice.
+  With `plan_chan_first=1` the plan line reads `vap_add vap_set_mac [mode]
+  [state] ap_chan chan_tx_cali desc_table dfs_mode ap_ssid ap_cfg
+  bcn_interval vap_start_g0 band_start ap_vap_start`.
+* The turn-3 dmesg additions: `frame post 'chan_tx_cali': g0 id1 total 29 B
+  ...`, `chan_tx_cali: posted g0 id1 key 0x07E8 body {band} ...`,
+  `chan_tx_cali post: bandobject=0x... bandobj[0x1D]=N (...)`, the sysfs
+  `chan_tx_cali: param=... posted=...`, and the plan line above.

@@ -1,27 +1,27 @@
-== wifi-vapmac-fire pins (turn 2, Rung 2/3) ==
+== wifi-vapmac-fire pins (turn 3) ==
 
 -- installed artifact --
-size=402872
-6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828  /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko
+size=407112
+e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124  /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko
 
--- unstripped --
-size=1551192
-246cbbdd0450c9abd264b16f9047d884a38a7ad1afc48d73524b34a22cca5c2b  /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.unstripped.ko
+-- unstripped + .text --
+size=1564920
+6954e70363a85d277717e09caf5eb85bb7a46badf291013367558ac3383e90be  /home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.unstripped.ko
 
 -- params --
-73
+75
 6.18.60 SMP mod_unload ARMv7 p2v8 
-cfg80211
 
 -- lane patches --
 f1fbf86f1afa1bc5a25830cdf9aac6d585edd7d3ee2f95b74259f9b85d3ba613  patches/0000-beaconvar-series-snapshot.patch
-50a28b5c463fdf84196a9f5b591ccc70cd210d9f58856872b96cf268d540086f  patches/0001-vapmacfire.patch
-  434 patches/0000-beaconvar-series-snapshot.patch
- 1754 patches/0001-vapmacfire.patch
- 2188 total
+983434ede550ba937b5b2821128920a016489b2bd0a1450d1248ef06504e6f57  patches/0001-vapmacfire.patch
+   434 patches/0000-beaconvar-series-snapshot.patch
+  2441 patches/0001-vapmacfire.patch
+  2875 total
+
+-- superseded --
+turn 2: 402872 / 6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828
+turn 1: 393344 / 7dbb7e2969bec2015ba0d7bcb0ba665f54831d4b8ed5c8b12aa3773b08090f42
 
 -- delta-0 provenance (unchanged) --
-firepack base + patches/0000-beaconvar-series-snapshot.patch reproduces 387980 / 1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59 (the sibling pin, byte-exact)
-
--- turn-1 (CLASS C fix build, superseded) --
-393344 / 7dbb7e2969bec2015ba0d7bcb0ba665f54831d4b8ed5c8b12aa3773b08090f42
+firepack base + 0000 snapshot reproduces 387980 / 1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59

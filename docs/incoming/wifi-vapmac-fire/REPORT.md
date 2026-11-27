@@ -307,7 +307,7 @@ selftest (32 B / 29 B tables), and the new parameters are the only ones the
 parameter-set check adds (KAT K4: the 68 base + `ctx_create_band` +
 `vap_set_mac` + the three new knobs = 73).
 
-### 7.4 Turn-2 pins (supersede section 4's)
+### 7.4 Turn-2 pins (superseded by section 8.4's turn-3 pins)
 
 | item | value |
 | --- | --- |
@@ -337,3 +337,81 @@ the 2.4 AP beacons on the host scan, then the same boot's auth stimulus and
 * The state-4/7 rungs are expected to be weaker for an AP (the type-1 branches
   are not reachable); they are kept because the stock sends them and the
   in-boot per-chip message still fires.
+
+---
+
+## 8. Turn 3 - the TX-side vendor diffs: the per-channel calibration sync and the channel-FIRST order
+
+### 8.1 Why these two
+
+The fix fire's RX markers all pass (section 7.1) and the arm is `0x402... 0xF`,
+yet the 2.4 AP does not beacon - CLASS C. The emission is the only remaining
+gate. Two `../wifi-vendor-cmds` differences sit on the TX side:
+
+1. **`g0 id1 key 0x07E8 chan_tx_cali_sync`** (worker CA `0x429B0`, 1-byte body =
+   the band; the stock sends it **per channel**, n=17 in the 104 s capture,
+   from `hmac_chan_start_bss` / channel switch / DFS). Our plan never sent it.
+   Re-read from the pinned worker for this lane: CA `0x429B0` resolves the band
+   object via CA `0xBCDC4(ctx[0])` (a NULL only logs and returns 100 - no
+   fault), then stores `body[0]` at **`bandobj+0x1D`** (the TX-calibration band
+   selector). Posting it once after the channel step is the missing per-boot
+   calibration sync.
+2. **The ORDER diff**: the stock's `start_ap` posts `0x0124` (channel) FIRST,
+   before SSID/auth/AP config/start_vap; our plan posted `ap_chan` after
+   `desc_table`/`dfs_mode`. The stock order may be what the calibration and
+   the emission path expect.
+
+### 8.2 What the turn-3 artifact adds
+
+| knob | values | posts |
+| --- | --- | --- |
+| `chan_tx_cali` | 0 (default) / 1 | the 29-B key-0x07E8 frame (body = the AP band) once, immediately after the key-0x0124 channel step |
+| `plan_chan_first` | 0 (default) / 1 | hoists the channel step (with its cali companion) to directly after the VAP create/identity steps - the stock's FIRST `start_ap` message |
+
+Both are fail-closed (invalid value, or `plan_chan_first`/`chan_tx_cali`
+without `beacon_static=1`, refuses the AP start **before any frame**), and with
+both at 0 the wire bytes are exactly the turn-2 artifact's. The channel step
+was extracted into one helper so the hoisted and default positions cannot
+double-post. The plan with `chan_tx_cali=1` is 12 steps: `vap_add vap_set_mac
+desc_table dfs_mode ap_chan chan_tx_cali ap_ssid ap_cfg bcn_interval
+vap_start_g0 band_start ap_vap_start`; with `plan_chan_first=1` the channel and
+its cali step move to positions 3-4 (after `vap_set_mac`).
+
+### 8.3 What was verified
+
+* the 0x07E8 frame is byte-equal to the decode (29-B table in the lane
+  selftest) and its plan/parameter rules are fail-closed;
+* the plan order checks cover both orders (hoisted and default) and the
+  interaction with the Rung 2/3 steps;
+* KAT **50/50** (the two new parameters are the only parameter-set additions:
+  the 68 base + 7 lane knobs = 75); this lane's gate test **177/177**; the
+  sibling 2.4 + ctx_create_band regression **76/76**;
+* the clean-tree build reproduces the pinned artifact exactly.
+
+### 8.4 Turn-3 pins (supersede section 7.4's)
+
+| item | value |
+| --- | --- |
+| installed module | **407,112 B sha256 `e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124`** |
+| params | **75** |
+| patches | `0001-vapmacfire.patch` 2441 lines sha256 `983434ede550ba937b5b2821128920a016489b2bd0a1450d1248ef06504e6f57` (12 files); delta 0 unchanged |
+| KAT / gates | 50/50; 177/177 + 76/76 |
+| build | 0 warnings / 0 errors; a clean-tree rebuild reproduces the artifact |
+
+The fire ladder is in [FIRE-RECIPE.md](FIRE-RECIPE.md) H3: ladder A is
+single-variable (`chan_tx_cali=1`, then `plan_chan_first=1`, then
+`vap_start_fsm_mode=1`, ...), ladder B the combinations. PASS per rung = the
+host observer scan sees `cudy-ap-test-he`; then the auth stimulus and
+`g1 id13`.
+
+### 8.5 Honest limits (turn 3)
+
+* No device contact: the 0x07E8 frame and the hoisted order are host-verified
+  only. The fire decides.
+* `plan_chan_first=1` deliberately reverses the desc_table/dfs_mode-before-
+  channel rationale (those two are 5G-only extras); for a 2.4 start they are
+  inert, but the minimal variant (`desc_table=0 dfs_mode=0`) is the fallback if
+  the hoisted boot produces a channel-activation or G8 refusal.
+* Whether the per-boot calibration sync is what the emission path needs is [I]
+  until a `chan_tx_cali post: ... bandobj[0x1D]=<band> (landed)` line and a
+  beacon are seen in one boot.
