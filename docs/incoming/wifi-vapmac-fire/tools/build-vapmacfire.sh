@@ -17,7 +17,10 @@
 #               REPORT.md "concurrency"); every output pin below is the
 #               sibling build script's own pin, so the content is that series,
 #               not a variant.  Its own patch sha256 was a4f8f9ee...3258.
-#   delta 1   : patches/0001-vapmacfire.patch - this lane's key-0x0000 step.
+#   delta 1   : patches/0001-vapmacfire.patch - this lane's steps: the
+#               key-0x0000 set_mac_addr identity post, the Rung 2/3
+#               key-0x0069 set_mode_event and key-0x0073 vap_state_syn posts,
+#               and the key-0x0065 body[1] FSM-mode override.
 #   build env : the firepack REBUILD.md toolchain (OpenWrt 6.18.60 kernel
 #               tree + gcc-14.4.0 musl-eabi cross; OpenWrt strip-kmod.sh with
 #               NO_RENAME=1 and CROSS exported; the first root that has BOTH
@@ -103,17 +106,25 @@ rsync -a --exclude '*.o' --exclude '*.ko' --exclude '*.mod' \
 ( cd "$WORK" && patch -p1 -s < "$LANE/patches/0001-vapmacfire.patch" ) || \
 	die "the lane delta did not apply to the beaconvar tree"
 # delta 1 must reproduce this lane's patched-file pins (byte-exact)
-[ "$(sha "$WORK/hi5622_scan.c")" = c74783a990ba1ee516a0534a1da546200dba30c6100541084c68b0eefd069201 ] || \
+[ "$(sha "$WORK/hi5622_scan.c")" = 40074f27e1b8ce1e5a4bef5cbb13a8f80d36d85f5bf4a9dea84ff8373b04a591 ] || \
 	die "patched hi5622_scan.c drifted"
-[ "$(sha "$WORK/hi5622_scan_logic.c")" = 696a194d2bdb9ba64988bbc98417ad67d57fa61d756797ef3191eda8c3a584ab ] || \
+[ "$(sha "$WORK/hi5622_scan_logic.c")" = 8295d91d449d87f57cf0763d4f0bf5703051e7392889280dbf45c20db1c6c6a5 ] || \
 	die "patched hi5622_scan_logic.c drifted"
-[ "$(sha "$WORK/hi5622_scan_logic.h")" = 945ffe1afba8e24c369dce025528f52add70422cd7730f886379889f6b895c0d ] || \
+[ "$(sha "$WORK/hi5622_scan_logic.h")" = 3799f59eb4fa813d360c355d8486172472686a7f9ea35ac00e834c2b9dedd6cc ] || \
 	die "patched hi5622_scan_logic.h drifted"
 [ "$(sha "$WORK/hi5622_vap_set_mac.c")" = ea58de9248a5d3d3c77170757e269c6704ff1e03a4b9f751228566a9c5c628ce ] || \
 	die "new hi5622_vap_set_mac.c drifted"
 [ "$(sha "$WORK/hi5622_vap_set_mac.h")" = 0256280849eccebc62eb7cd5b3ec96511e537325e4757a2b3a8cfd05af8731b8 ] || \
 	die "new hi5622_vap_set_mac.h drifted"
-[ "$(sha "$WORK/Kbuild")" = 98bca5336d8cfd26f946ac241bb78eba8066e7e32c9c6e720559c34c8ea788d7 ] || \
+[ "$(sha "$WORK/hi5622_vap_fsm.c")" = 382d6a5bf2290197758119846320907afc90504a15fa1b77cfbf43bdbd0d2fee ] || \
+	die "new hi5622_vap_fsm.c drifted"
+[ "$(sha "$WORK/hi5622_vap_fsm.h")" = 497f060f1aac9aaad3c7782fbe51eed282fcce6e385de5030e210c7c33545146 ] || \
+	die "new hi5622_vap_fsm.h drifted"
+[ "$(sha "$WORK/hi5622_vap_start_g0.c")" = 81ce2f1bb6c0d7f21fa1db4a1489593b6dd03cc2b1ec68b9f85831ead26d709a ] || \
+	die "patched hi5622_vap_start_g0.c drifted (the 0x0065 body[1] state field)"
+[ "$(sha "$WORK/hi5622_vap_start_g0.h")" = 02cb50290907afff88834d74e4c9179e176f79b75cb22b33736500ca72e16db2 ] || \
+	die "patched hi5622_vap_start_g0.h drifted (the 0x0065 plan state field)"
+[ "$(sha "$WORK/Kbuild")" = d89fbde2d6f5a9421e1c67c664310c13198fb8a6342b94c19accfa68b91de24a ] || \
 	die "patched Kbuild drifted"
 
 # ---- 2. build ------------------------------------------------------------
@@ -136,10 +147,10 @@ NO_RENAME=1 sh "$STRIP" "$ART/hi5622_wifi.ko" || die "strip-kmod.sh failed"
 size=$(stat -c %s "$ART/hi5622_wifi.ko")
 parms=$(modinfo "$ART/hi5622_wifi.ko" | grep -c '^parm:')
 vm=$(modinfo -F vermagic "$ART/hi5622_wifi.ko")
-[ "$parms" = 70 ] || die "parameter count drifted: $parms != 70 (68 beaconfix3 + ctx_create_band + vap_set_mac)"
-[ "$size" = 393344 ] || die "size drifted: $size != 393344"
+[ "$parms" = 73 ] || die "parameter count drifted: $parms != 73 (68 beaconfix3 + ctx_create_band + vap_set_mac + set_mode_event + vap_state_syn + vap_start_fsm_mode)"
+[ "$size" = 402872 ] || die "size drifted: $size != 402872"
 [ "$vm" = "6.18.60 SMP mod_unload ARMv7 p2v8 " ] || die "vermagic drifted: $vm"
-[ "$(sha "$ART/hi5622_wifi.ko")" = 7dbb7e2969bec2015ba0d7bcb0ba665f54831d4b8ed5c8b12aa3773b08090f42 ] || \
+[ "$(sha "$ART/hi5622_wifi.ko")" = 6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828 ] || \
 	die "whole-file sha drifted (the source pins above are exact; this gate is the final environment identity)"
 echo "artifact: $ART/hi5622_wifi.ko"
 echo "  size    : $size"

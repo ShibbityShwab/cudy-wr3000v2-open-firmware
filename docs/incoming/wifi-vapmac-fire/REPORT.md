@@ -179,7 +179,7 @@ band0 chain-A words at `0x403DA0EC/0x403DA0F4` and band1 at
 off. This lane's probe and dmesg use the derived addresses; the discrepancy is
 recorded in [TABLES.md](TABLES.md) T4.
 
-## 4. Build and verification (host-only)
+## 4. Build and verification (host-only, turn 1 - the artifact pins below were SUPERSEDED by the turn-2 Rung 2/3 build in section 7)
 
 | check | result |
 | --- | --- |
@@ -231,7 +231,7 @@ All build products live under `/home/shibbityshwab/vapmacfire/` (never `/tmp`).
 | --- | --- |
 | [README.md](README.md) | the lane overview, deliverables, reproduction, safety |
 | [TABLES.md](TABLES.md) | the 36-B frame geometry, the firmware consumers, the driver step, the probe pack with address derivations, the pins, the dmesg contract, the unknowns |
-| [FIRE-RECIPE.md](FIRE-RECIPE.md) | deploy, the clean load line, the ladder + C2 + hostapd, the expected dmesg, PASS (`g1 id13 > 0` + `count=1 entry0=0`), the probe pack, the verdict/abort rules |
+| [FIRE-RECIPE.md](FIRE-RECIPE.md) | deploy, the load line (`vap_state_syn=1`), the ladder + C2 + hostapd, the expected dmesg, PASS (the 2.4 AP beacons, then `g1 id13 > 0`), the Rung 2/3 decision table, the probe pack, the verdict/abort rules |
 | [patches/0000-beaconvar-series-snapshot.patch](patches/0000-beaconvar-series-snapshot.patch) | the committed wifi-beacon-variance series as a lane-local snapshot (22 hunks / 7 files) |
 | [patches/0001-vapmacfire.patch](patches/0001-vapmacfire.patch) | this lane's delta (6 files: new builder, plan, step, parameter, status line) |
 | [tools/build-vapmacfire.sh](tools/build-vapmacfire.sh) | reproducible host build from the firepack base + the two patches |
@@ -239,3 +239,101 @@ All build products live under `/home/shibbityshwab/vapmacfire/` (never `/tmp`).
 | [tools/vapmacfire_gates_selftest.c](tools/vapmacfire_gates_selftest.c) | the device-free gate test (81 checks) against the real sources |
 | [tools/vapmac-probe.sh](tools/vapmac-probe.sh) | the box-side READ-ONLY P1/P2/P3 probe (busybox sh + `/root/hi5622-bar0read`) |
 | evidence/ | pins, KAT/selftest output, the build log, the delta-0 reproduction, the mock probe run |
+
+---
+
+## 7. Turn 2 - the fix fire's CLASS C boot and the Rung 2/3 extension
+
+### 7.1 The fix fire result [V\*]
+
+The Lead fired the turn-1 artifact (`7dbb7e29...`, `ctx_create_band=1
+vap_set_mac=1`). **The RX markers all passed**: `count=1 entry0=0` in the
+`vap_start_g0 pre` line, the `vap_set_mac` line posted, G15c/G16/G17 pass, the
+band-0 MAC arm `0x40108214 = 0xF`. **The VAP identity fix works.** The 2.4 GHz
+AP did not beacon on that boot (host scan = 0), so the client could not
+authenticate and the delivery measurement (`g1 id13`) was blocked. The boot is
+**CLASS C** of the wifi-beacon-variance classifier: the per-link beacon state
+exists, the MAC is armed, every host-side step completed, nothing is emitted.
+
+### 7.2 What the next decode found
+
+The vendor sends two more per-VAP config events our plan never did (committed
+counts: `0x0069` n=7, `0x0073` n=4). This lane re-read both firmware workers
+from the pinned image + the vendor emitters from the local module (addresses
+only; no vendor byte is reproduced):
+
+* **`0x0069 set_mode_event`** (worker CA `0x839B4`, body 4 B `{mode, band,
+  cfg, pad}`): `body[0]` -> `mctx+0x0F` and the VAP-FSM argument of CA
+  `0xD4048`; `body[1]` -> `mctx+0x11` and `bandobj+0x19B1`; `body[2]` ->
+  `mctx+0x12`/`mctx+0x1D`; `body[3]` is never read. Mode > 4 (5 = HT, 6 = VHT,
+  10 = HE - the SAME wireless-mode enum the key-0x0127 AP-config body carries
+  at `[0x8E]`, which the ap_cfg worker itself feeds to the FSM at CA `0x84EE2`)
+  runs the large VAP-start path (25 calls including the RF programme CA
+  `0x40684`); modes 6/10 + band 0 also set `mctx+0x18D` bit 2.
+* **`0x0073 vap_state_syn`** (worker CA `0x84920`, body 1 B `{state}`): stores
+  `mctx+0x0E`; for a create type 2 (AP) **state 1 is the dedicated AP-up path**
+  (`0x84A04`: optional `0x61E14` + the per-chip message CA `0xB1E60` with arg
+  1); the type-1 (STA) branches state 4 -> band start CA `0x971D8` / state 7 ->
+  `0x97008` are **not reachable from an AP context** - so the useful AP rung is
+  **state 1**, with 4/7 kept as the stock's other observed states.
+* **THE CLOBBER**: the key-0x0065 emitter sends `vap+0x0F` as `body[1]` (vendor
+  CA `0x15AF88`) and the key-0x0069 emitter sends the same field as `body[0]`
+  (vendor CA `0x15B040`); both workers pass it to the same FSM CA `0xD4048`,
+  which stores it at `mctx+0x0F`. Our key-0x0065 has always sent `body[1] = 1`,
+  so a mode posted before the VAP start is **overwritten by our own VAP start**
+  - a `set_mode_event` rung alone would be inert. Hence the third knob:
+  `vap_start_fsm_mode` (default 0 = the historic byte, byte-identical;
+  1/5/6/10 = carry the wireless mode in the 0x0065 `body[1]`), which is what
+  the stock does.
+
+### 7.3 What the turn-2 artifact adds
+
+| knob | values | posts |
+| --- | --- | --- |
+| `vap_state_syn` | 0 (default) / 1..7 | the 29-B key-0x0073 frame right after the identity step (`1` = the AP-up branch) |
+| `set_mode_event` | 0 (default) / 1 (derive) / 5/6/10 (explicit) | the 32-B key-0x0069 frame with the wireless mode (derived from the beacon IEs: 255->10, 191->6, 45->5; no derivation -> refuse -ENOENT, never guess) |
+| `vap_start_fsm_mode` | 0 (default) / 1 (derive) / 5/6/10 | the key-0x0065 `body[1]` FSM argument = the wireless mode (survives the VAP start) |
+
+The plan with all on is 13 steps: `vap_add vap_set_mac vap_set_mode
+vap_state_syn desc_table dfs_mode ap_chan ap_ssid ap_cfg bcn_interval
+vap_start_g0 band_start ap_vap_start`. All three are fail-closed: an invalid
+value or a missing prerequisite (beacon_static, or `vap_start_g0=1` for the
+0x0065 knob) refuses the AP start **before any frame**; with the knobs at 0
+the wire bytes are exactly the turn-1 build's. Both new post-reads
+(`mctx+0x0E`/`0x0F`/`0x11`/`0x12`) are evidence-only.
+
+The new frames are byte-compared against the committed decode in the lane
+selftest (32 B / 29 B tables), and the new parameters are the only ones the
+parameter-set check adds (KAT K4: the 68 base + `ctx_create_band` +
+`vap_set_mac` + the three new knobs = 73).
+
+### 7.4 Turn-2 pins (supersede section 4's)
+
+| item | value |
+| --- | --- |
+| installed module | **402,872 B sha256 `6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828`** |
+| params | **73** |
+| patches | `0001-vapmacfire.patch` 1754 lines sha256 `50a28b5c463fdf84196a9f5b591ccc70cd210d9f58856872b96cf268d540086f` (10 files); delta 0 unchanged (`f1fbf86f...`) |
+| KAT | 46/46 (K2 17 patch round-trips, K3 artifact pins, K4 exactly five new parameters, K5 eleven witness strings, K6 both selftests) |
+| device-free selftests | this lane **148/148** (was 81); the sibling regression **76/76** |
+| build | 0 warnings / 0 errors; a clean-tree rebuild reproduces the artifact |
+
+The Rung 2/3 fire ladder is in [FIRE-RECIPE.md](FIRE-RECIPE.md) H3 (one
+variable per fresh boot; the Lead's next fire is `vap_state_syn=1`; the PASS is
+the 2.4 AP beacons on the host scan, then the same boot's auth stimulus and
+`g1 id13`).
+
+### 7.5 Honest limits (turn 2)
+
+* No device contact: the two new frames and the 0x0065 byte are host-verified
+  only. The fire decides.
+* The mode value the stock sends in `0x0069` is the wireless-mode enum at
+  `vap+0x0F`; the bench's open-ax 2.4 config should derive 10 (HE). The rung
+  ladder covers the alternatives (5/6/10, and the derive-vs-explicit split).
+* The clobber analysis is instruction-level [V] from the pinned image and the
+  vendor emitters; its consequence (a pre-0x0065 mode being overwritten) is
+  [I] until a `vap_set_mode post: mode landed` line and a `vap_start_g0`
+  post-read are seen in one boot.
+* The state-4/7 rungs are expected to be weaker for an AP (the type-1 branches
+  are not reachable); they are kept because the stock sends them and the
+  in-boot per-chip message still fires.

@@ -1,0 +1,26 @@
+== vapmac-fire probe (READ-ONLY): the key-0x0000 VAP-identity pack ==
+boot:  / state  / mask 
+module sha: 
+module knobs: vap_set_mac= ctx_create_band=
+P4 host AP netdev MAC (wlan0): 6e:79:e6:1f:fa:54
+
+A. module ctx 0x119758:
+   A1 u32[mctx+0x190] VAP pointer = 0x01010f18  (0 = the 0x0064 create did not bind; the 0x0000 worker would fault)
+   A2 u8[mctx+0x3E9]            = 2  (2 = the SMAC device-chain-A MAC branch is enabled)
+   A3 u32[mctx+0x494] first word = 0x0000991e  (the 0x0065 VAP-start MAC copy; zero before the VAP start)
+
+B. VAP record CA 0x01010f18 (PKTRAM window):
+   B1 P1 VAP body MAC  = 06:5f:5d:94:1e:99   [u32 0x945d5f06 / 0x0000991e]
+        -> differs from the host AP netdev MAC: the key-0x0000 write did NOT land (or the worker skipped this record)
+
+D. Rung 2/3 FSM words (mctx=0x00119758):
+   D1 u32[mctx+0x0C] = 0x0a010000  (mctx[0x0E] state = 1, mctx[0x0F] FSM argument = 10)
+   D2 u32[mctx+0x10] = 0x00000000  (mctx[0x11] band = 0, mctx[0x12] cfg = 0)
+   D3 verdict: mctx[0x0E]=1 (1 = started after the event; the 0x0065 sets it to 1 again) / mctx[0x0F]=10 (the FSM argument: the wireless mode when vap_start_fsm_mode is on, else 1)
+
+C. P3 SMAC device-chain-A per-chain MAC registers (idx0):
+   C1 band0 0x400420EC/0x400420F4 = 0x945d5f06 / 0x00000000
+   C2 band1 0x400620EC/0x400620F4 = 0x00000000 / 0x00000000
+   C3 verdict: band0 written / band1 zero (a zero pair + A2 != 2 is the decoded conditional: the chain-A branch did not run)
+
+PROBE RESULT: all reads completed (read-only; nothing was written)

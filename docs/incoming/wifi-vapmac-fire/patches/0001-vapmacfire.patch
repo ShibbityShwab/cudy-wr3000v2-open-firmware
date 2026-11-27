@@ -1,15 +1,16 @@
 diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 --- a/hi5622_scan.c
 +++ b/hi5622_scan.c
-@@ -45,6 +45,7 @@
+@@ -45,6 +45,8 @@
  #include "hi5622_band_start.h"
  #include "hi5622_dfs_mode.h"
  #include "hi5622_vap_start_g0.h"
 +#include "hi5622_vap_set_mac.h"
++#include "hi5622_vap_fsm.h"
  
  /* =====================================================================
   * helpers
-@@ -249,6 +250,36 @@
+@@ -249,6 +251,89 @@
  static unsigned int hi5622_vap_start_g0_posts;
  static unsigned int hi5622_vap_start_g0_refusals;
  
@@ -43,10 +44,63 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 +static unsigned int hi5622_vap_set_mac_posts;
 +static unsigned int hi5622_vap_set_mac_refusals;
 +
++/* lane wifi-vapmac-fire Rung 2/3 (2026-11-28), FAIL-CLOSED default 0.  The
++ * stock sends two more per-VAP g0-id1 config events our ladder never posted
++ * (../wifi-vendor-cmds TABLES T1/T3: stock n=7 and n=4; ../wifi-5g-smac-keys
++ * TABLES T2: the worker effects; re-derived from the pinned workers for this
++ * lane, see hi5622_vap_fsm.h):
++ *   0x0069 set_mode_event: body {mode, band, cfg} -> mctx+0x0F/+0x11/+0x12 and
++ *      the VAP FSM argument of CA 0xD4048; mode > 4 runs the large VAP-start
++ *      path (incl. the RF programme CA 0x40684).  The mode is the same
++ *      wireless-mode enum the key-0x0127 AP-config body carries at [0x8E]
++ *      (10 = HE, 6 = VHT, 5 = HT); the ap_cfg worker already calls the FSM
++ *      with that byte, and our 0x0065 VAP start then clobbers mctx+0x0F with
++ *      its own body[1] (historically 1) - see vap_start_fsm_mode below.
++ *   0x0073 vap_state_syn: body {state} -> mctx+0x0E; for an AP (create type 2)
++ *      state 1 takes the dedicated AP-up path (0x84A04).
++ *   set_mode_event=0 (default) = no 0x0069 frame; =1 = post with the mode
++ *      DERIVED from the beacon IEs (255 -> 10, 191 -> 6, 45 -> 5; refuse
++ *      -ENOENT when none is present - never guess); =5|6|10 = post with that
++ *      explicit mode; any other value refused before any frame.
++ *   vap_state_syn=0 (default) = no 0x0073 frame; =1..7 = post that VAP FSM
++ *      state (1 = the AP-up branch, 4 and 7 the stock's other observed
++ *      states); any other value refused before any frame.
++ *   vap_start_fsm_mode=0 (default) = the key-0x0065 body[1] stays the
++ *      historic 1 (byte-identical to the vapmacfire base); =1 = derive the
++ *      wireless mode and carry it in the 0x0065 body[1] (so the VAP start
++ *      does not clobber the mode back to 1); =5|6|10 = that explicit mode. */
++static unsigned int hi5622_vap_set_mode;
++module_param_named(set_mode_event, hi5622_vap_set_mode, uint, 0444);
++MODULE_PARM_DESC(set_mode_event,
++		 "AP start: H2D g0-id1 key 0x0069 set_mode_event send (0=off default, 1=derive the wireless mode from the beacon IEs and post the 32-byte frame right after the set_mac_addr step, 5/6/10=post with that explicit mode (HT/VHT/HE), other values refused)");
++static unsigned int hi5622_vap_state_syn;
++module_param_named(vap_state_syn, hi5622_vap_state_syn, uint, 0444);
++MODULE_PARM_DESC(vap_state_syn,
++		 "AP start: H2D g0-id1 key 0x0073 vap_state_syn send (0=off default, 1..7=post the 29-byte frame with that VAP FSM state right after the mode step; 1 is the AP-up branch, 4/7 the stock's other observed states; >7 refused)");
++static unsigned int hi5622_vap_start_fsm_mode;
++module_param_named(vap_start_fsm_mode, hi5622_vap_start_fsm_mode, uint, 0444);
++MODULE_PARM_DESC(vap_start_fsm_mode,
++		 "AP start: the key-0x0065 body[1] VAP-FSM argument (0=off default = the historic byte 1; 1=carry the wireless mode derived from the beacon IEs; 5/6/10=carry that explicit mode; requires vap_start_g0=1, other values refused)");
++/* Read-only outcome for the sysfs status line (never a wire input). */
++static int hi5622_vap_fsm_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_vap_fsm_posts;
++static unsigned int hi5622_vap_fsm_refusals;
++
++/* The parameter value set the two Rung 2/3 knobs accept (0 = off is handled
++ * by the callers; a non-zero value is a set_mode_event mode or a
++ * vap_start_fsm_mode mode).  Pure. */
++static bool hi5622_vap_set_mode_parm_valid(unsigned int v)
++{
++	return v == HI5622_VAP_SET_MODE_DERIVE ||
++	       v == HI5622_VAP_FSM_MODE_HT ||
++	       v == HI5622_VAP_FSM_MODE_VHT ||
++	       v == HI5622_VAP_FSM_MODE_HE;
++}
++
  /* scan-complete lane (task-123): the bench measured the firmware returning 6
   * of the 13 requested per-channel results within the wifi-scan-ap lane's 5 s
   * bound (~830 ms/channel, ledger 2026-11-26 14:00), so a 13-channel request
-@@ -1687,6 +1718,200 @@
+@@ -1687,6 +1772,400 @@
  		 verdict);
  }
  
@@ -244,21 +298,285 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 +	return 0;
 +}
 +
++/* lane wifi-vapmac-fire Rung 2/3: READ-ONLY snapshot of the firmware fields
++ * the key-0x0069 / key-0x0073 workers write (and the key-0x0065 VAP start
++ * overwrites): u8[mctx+0x0E] (the state), u8[mctx+0x0F] (the VAP-FSM argument
++ * stored by CA 0xD4048), u8[mctx+0x11] (the band) and u8[mctx+0x12] (the cfg
++ * field).  mctx+0x190 is the VAP object both workers dereference.  Log-only
++ * evidence; never a wire input. */
++struct hi5622_vap_fsm_probe {
++	u32	mctx;
++	u32	vap_object;
++	u8	state_0e;
++	u8	mode_0f;
++	u8	band_11;
++	u8	field_12;
++};
++
++static void hi5622_scan_vap_fsm_probe(struct hi5622_pci *ctx,
++				      struct hi5622_vap_fsm_probe *p)
++{
++	u32 slot, base, w0c, w10;
++
++	if (!p)
++		return;
++	memset(p, 0, sizeof(*p));
++	if (!ctx || !ctx->windows_programmed)
++		return;
++	slot = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	p->mctx = hi5622_beacon5g_mctx_ca(slot, base);
++	if (!p->mctx)
++		return;
++	w0c = hi5622_fw_ram_read(ctx, p->mctx + 0x0cu);
++	w10 = hi5622_fw_ram_read(ctx, p->mctx + 0x10u);
++	p->state_0e = (u8)((w0c >> 16) & 0xffu);
++	p->mode_0f = (u8)((w0c >> 24) & 0xffu);
++	p->band_11 = (u8)((w10 >> 8) & 0xffu);
++	p->field_12 = (u8)((w10 >> 16) & 0xffu);
++	p->vap_object = hi5622_fw_ram_read(ctx,
++			p->mctx + HI5622_VAP_FSM_MCTX_VAP_OFF);
++}
++
++/* The key-0x0069 set_mode_event step (lane wifi-vapmac-fire Rung 2/3): the
++ * vendor's per-VAP mode sync, posted right after the key-0x0000 set_mac_addr
++ * step.  Fail-closed: no frame without the beacon_static ladder, a valid
++ * parameter and a live firmware VAP object; the derived mode is never guessed
++ * (a beacon with no HT/VHT/HE element refuses -ENOENT).  Returns 0 when the
++ * frame was posted or the step is off; a negative errno aborts the AP start
++ * before any AP frame. */
++static int hi5622_scan_post_vap_set_mode(struct hi5622_pci *ctx,
++					 struct device *dev,
++					 const u8 *ies, size_t ies_len,
++					 unsigned int module, unsigned int band,
++					 unsigned int plan_n, u8 *wire,
++					 unsigned int *posted)
++{
++	struct hi5622_vap_set_mode_plan vmp;
++	struct hi5622_vap_fsm_probe pr;
++	u8 derived = HI5622_VAP_FSM_MODE_NONE;
++	u32 out0 = 0;
++	size_t len = 0;
++	int rc;
++
++	if (hi5622_vap_set_mode == HI5622_VAP_SET_MODE_DERIVE)
++		derived = hi5622_vap_fsm_mode_from_ies(ies, ies_len);
++	rc = hi5622_vap_set_mode_plan(hi5622_vap_set_mode,
++				      hi5622_beacon_static, band, module,
++				      derived, &vmp);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - set_mode_event=%u is not a valid parameter / the wireless mode cannot be derived from the beacon IEs (%d); no frame sent, no AP frame sent\n",
++			 hi5622_vap_set_mode, rc);
++		hi5622_vap_fsm_refusals++;
++		return rc;
++	}
++	if (!vmp.post)
++		return 0;
++	(void)hi5622_scan_vap_wait_valid(ctx, HI5622_VAP_SET_MAC_WAIT_MS);
++	memset(&pr, 0, sizeof(pr));
++	hi5622_scan_vap_fsm_probe(ctx, &pr);
++	rc = hi5622_vap_fsm_precheck(pr.vap_object);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: vap_set_mode REFUSED (%d) - the firmware VAP object u32[mctx+0x190] is still zero after %u ms (mctx=0x%08x); the key-0x0069 worker would run against no VAP - no frame sent\n",
++			 rc, HI5622_VAP_SET_MAC_WAIT_MS, pr.mctx);
++		hi5622_vap_fsm_refusals++;
++		return rc;
++	}
++	len = 0;
++	rc = hi5622_vap_set_mode_build(wire, HI5622_FRAME_MAX_TOTAL, &len, &vmp);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_set_mode builder refused (%d) - sequence aborted, no AP frame sent\n",
++			 rc);
++		hi5622_vap_fsm_refusals++;
++		return rc;
++	}
++	rc = hi5622_frame_post(ctx, wire, len, "vap_set_mode", &out0);
++	hi5622_vap_fsm_last_rc = rc;
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_set_mode frame (g0 id1 key 0x0069) not posted (%d) - sequence aborted\n",
++			 rc);
++		hi5622_vap_fsm_refusals++;
++		return rc;
++	}
++	hi5622_vap_fsm_posts++;
++	(*posted)++;
++	/* THE BENCH LINE (lane wifi-vapmac-fire Rung 2/3). */
++	dev_info(dev,
++		 "cfg80211: vap_set_mode: posted g0 id1 key 0x0069 body {%u,%u,0,0} (%zu B, field B=%u) - the vendor's per-VAP mode sync (the VAP FSM CA 0xD4048 gets the mode; >4 runs the large start path), right after the set_mac_addr step\n",
++		 (unsigned)vmp.mode, (unsigned)vmp.band, len,
++		 (unsigned)vmp.module);
++	/* Evidence-only post-read: the worker stores body[0] at mctx+0x0F (via
++	 * the FSM) and body[1] at mctx+0x11. */
++	msleep(10);
++	hi5622_scan_vap_fsm_probe(ctx, &pr);
++	dev_info(dev,
++		 "cfg80211: vap_set_mode post: mctx[0x0e]=%u mctx[0x0f]=%u mctx[0x11]=%u mctx[0x12]=%u (%s); the key-0x0065 VAP start will pass its own body[1] to the same FSM - see vap_start_fsm_mode\n",
++		 (unsigned)pr.state_0e, (unsigned)pr.mode_0f,
++		 (unsigned)pr.band_11, (unsigned)pr.field_12,
++		 pr.mode_0f == vmp.mode ?
++		 "mode landed at mctx+0x0F" : "mode did NOT land at mctx+0x0F");
++	return 0;
++}
++
++/* The key-0x0073 vap_state_syn step (lane wifi-vapmac-fire Rung 2/3): the
++ * vendor's per-VAP VAP FSM state sync, posted right after the mode step.
++ * Fail-closed like the mode step; the state is never guessed (0 is off). */
++static int hi5622_scan_post_vap_state_syn(struct hi5622_pci *ctx,
++					  struct device *dev,
++					  unsigned int module,
++					  unsigned int plan_n, u8 *wire,
++					  unsigned int *posted)
++{
++	struct hi5622_vap_state_syn_plan vsp;
++	struct hi5622_vap_fsm_probe pr;
++	u32 out0 = 0;
++	size_t len = 0;
++	int rc;
++
++	rc = hi5622_vap_state_syn_plan(hi5622_vap_state_syn,
++				       hi5622_beacon_static, module, &vsp);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - vap_state_syn=%u is not a valid parameter (%d); no frame sent, no AP frame sent\n",
++			 hi5622_vap_state_syn, rc);
++		hi5622_vap_fsm_refusals++;
++		return rc;
++	}
++	if (!vsp.post)
++		return 0;
++	(void)hi5622_scan_vap_wait_valid(ctx, HI5622_VAP_SET_MAC_WAIT_MS);
++	memset(&pr, 0, sizeof(pr));
++	hi5622_scan_vap_fsm_probe(ctx, &pr);
++	rc = hi5622_vap_fsm_precheck(pr.vap_object);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: vap_state_syn REFUSED (%d) - the firmware VAP object u32[mctx+0x190] is still zero after %u ms (mctx=0x%08x); no frame sent\n",
++			 rc, HI5622_VAP_SET_MAC_WAIT_MS, pr.mctx);
++		hi5622_vap_fsm_refusals++;
++		return rc;
++	}
++	len = 0;
++	rc = hi5622_vap_state_syn_build(wire, HI5622_FRAME_MAX_TOTAL, &len,
++					&vsp);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_state_syn builder refused (%d) - sequence aborted, no AP frame sent\n",
++			 rc);
++		hi5622_vap_fsm_refusals++;
++		return rc;
++	}
++	rc = hi5622_frame_post(ctx, wire, len, "vap_state_syn", &out0);
++	hi5622_vap_fsm_last_rc = rc;
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_state_syn frame (g0 id1 key 0x0073) not posted (%d) - sequence aborted\n",
++			 rc);
++		hi5622_vap_fsm_refusals++;
++		return rc;
++	}
++	hi5622_vap_fsm_posts++;
++	(*posted)++;
++	/* THE BENCH LINE (lane wifi-vapmac-fire Rung 2/3). */
++	dev_info(dev,
++		 "cfg80211: vap_state_syn: posted g0 id1 key 0x0073 body {%u} (%zu B, field B=%u) - the vendor's per-VAP FSM state sync (%s), right after the mode step\n",
++		 (unsigned)vsp.state, len, (unsigned)vsp.module,
++		 vsp.state == HI5622_VAP_STATE_SYN_AP_UP ?
++		 "state 1 = the AP-up branch of the worker" :
++		 "a non-AP-up state of the worker");
++	/* Evidence-only post-read: the worker stores body[0] at mctx+0x0E. */
++	msleep(10);
++	hi5622_scan_vap_fsm_probe(ctx, &pr);
++	dev_info(dev,
++		 "cfg80211: vap_state_syn post: mctx[0x0e]=%u mctx[0x0f]=%u (%s; the later key-0x0065 VAP start sets mctx[0x0E]=1 again by design)\n",
++		 (unsigned)pr.state_0e, (unsigned)pr.mode_0f,
++		 pr.state_0e == vsp.state ?
++		 "state landed at mctx+0x0E" : "state did NOT land at mctx+0x0E");
++	return 0;
++}
++
  /* Human-readable guard verdict for the band_start dmesg evidence line. */
  static const char *hi5622_band_start_guard_name(
  		const struct hi5622_band_start_state *st)
-@@ -2551,8 +2776,8 @@
+@@ -2503,6 +2982,61 @@
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
++	/* lane wifi-vapmac-fire Rung 2/3 (2026-11-28): FAIL-CLOSED parameter
++	 * gates for the key-0x0069 set_mode_event and key-0x0073 vap_state_syn
++	 * sends, and for the key-0x0065 body[1] FSM-mode override.  Runs BEFORE
++	 * any frame (no partial ladder on a bad parameter). */
++	if (hi5622_vap_set_mode != 0u &&
++	    !hi5622_vap_set_mode_parm_valid(hi5622_vap_set_mode)) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - set_mode_event=%u is not a valid parameter (0=off, 1=derive, 5/6/10=explicit mode); no frame sent\n",
++			 hi5622_vap_set_mode);
++		hi5622_vap_fsm_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_vap_set_mode != 0u && !hi5622_beacon_static) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - set_mode_event=%u needs the beacon_static=1 vendor order (the step exists only in that AP-start ladder); no frame sent\n",
++			 hi5622_vap_set_mode);
++		hi5622_vap_fsm_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_vap_state_syn > HI5622_VAP_STATE_SYN_STATE_MAX) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_state_syn=%u is not a valid VAP FSM state (0=off, 1..7=post); no frame sent\n",
++			 hi5622_vap_state_syn);
++		hi5622_vap_fsm_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_vap_state_syn != 0u && !hi5622_beacon_static) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_state_syn=%u needs the beacon_static=1 vendor order; no frame sent\n",
++			 hi5622_vap_state_syn);
++		hi5622_vap_fsm_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_vap_start_fsm_mode != 0u &&
++	    !hi5622_vap_set_mode_parm_valid(hi5622_vap_start_fsm_mode)) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_start_fsm_mode=%u is not a valid parameter (0=off, 1=derive, 5/6/10=explicit mode); no frame sent\n",
++			 hi5622_vap_start_fsm_mode);
++		hi5622_vap_fsm_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_vap_start_fsm_mode != 0u &&
++	    hi5622_vap_start_g0 != HI5622_VAP_START_G0_PARM_MAX) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_start_fsm_mode=%u needs vap_start_g0=1 (the 0x0065 frame carries the mode; without the 0x0065 there is no FSM call to correct); no frame sent\n",
++			 hi5622_vap_start_fsm_mode);
++		hi5622_vap_fsm_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
+ 	/* lane wifi-beacon-state-0065: hoist the 0x0065 plan decision (pure,
+ 	 * parametric - no device read) BEFORE any frame.  The G15c gate and
+ 	 * the single-post rule consume it. */
+@@ -2551,8 +3085,10 @@
  		plan_n = hi5622_beacon_plan(1u, hi5622_beacon_vap_start,
  					    hi5622_vap_start_g0,
  					    hi5622_desc_table, hi5622_dfs_mode,
 -					    hi5622_band_start, plan,
 -					    HI5622_BEACON_STEP_MAX);
 +					    hi5622_band_start, hi5622_vap_set_mac,
++					    hi5622_vap_set_mode,
++					    hi5622_vap_state_syn,
 +					    plan, HI5622_BEACON_STEP_MAX);
  		dev_info(wdev_dev,
  			 "cfg80211: start_ap beacon_static=1 plan (%u steps):", plan_n);
  		for (i = 0; i < plan_n; i++)
-@@ -2596,6 +2821,29 @@
+@@ -2596,6 +3132,53 @@
  			hi5622_scan_vap_add_readback(c->ctx, wdev_dev,
  						     (u8)hi5622_vap_add_index,
  						     p->band);
@@ -285,10 +603,78 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 +					 rc);
 +				goto out;
 +			}
++			/* lane wifi-vapmac-fire Rung 2/3: the vendor's per-VAP VAP
++			 * mode and FSM state syncs (keys 0x0069 / 0x0073) right
++			 * after the identity MAC, before every later step - the
++			 * vendor's create -> set_mac -> mode -> state order. */
++			rc = hi5622_scan_post_vap_set_mode(
++				c->ctx, wdev_dev, p->tail, p->tail_len,
++				(unsigned)hi5622_vap_add_index,
++				(unsigned)p->band, plan_n, wire, &posted);
++			if (rc) {
++				dev_warn(wdev_dev,
++					 "cfg80211: start_ap beacon_static: VAP set-mode step refused (%d) - sequence aborted, no AP frame sent\n",
++					 rc);
++				goto out;
++			}
++			rc = hi5622_scan_post_vap_state_syn(
++				c->ctx, wdev_dev,
++				(unsigned)hi5622_vap_add_index,
++				plan_n, wire, &posted);
++			if (rc) {
++				dev_warn(wdev_dev,
++					 "cfg80211: start_ap beacon_static: VAP state-syn step refused (%d) - sequence aborted, no AP frame sent\n",
++					 rc);
++				goto out;
++			}
  		} else {
  			dev_info(wdev_dev,
  				 "cfg80211: start_ap beacon_static: %s - no structural user_add (latch already set)\n",
-@@ -3868,6 +4116,19 @@
+@@ -3081,6 +3664,43 @@
+ 						 "cfg80211: vap_start_g0: restart after host-side stop - the 0x0065 VAP start is NOT re-posted\n");
+ 					vap_start_g0_ok = true;
+ 				} else {
++					/* lane wifi-vapmac-fire Rung 2/3: the
++					 * key-0x0065 body[1] is the argument the
++					 * firmware passes to the VAP FSM CA 0xD4048
++					 * (the vendor emitter 0x15AF88 sends
++					 * vap+0x0F, the same field the key-0x0069
++					 * mode event sends).  The historic byte is 1;
++					 * with vap_start_fsm_mode=1/5/6/10 carry the
++					 * wireless mode so a set_mode_event posted
++					 * earlier is not clobbered back to 1. */
++					if (hi5622_vap_start_fsm_mode != 0u) {
++						u8 vg_fsm_mode =
++							HI5622_VAP_FSM_MODE_NONE;
++
++						if (hi5622_vap_start_fsm_mode ==
++						    HI5622_VAP_SET_MODE_DERIVE)
++							vg_fsm_mode =
++							 hi5622_vap_fsm_mode_from_ies(
++								p->tail,
++								p->tail_len);
++						else
++							vg_fsm_mode =
++							 (u8)hi5622_vap_start_fsm_mode;
++						if (!vg_fsm_mode) {
++							dev_warn(wdev_dev,
++								 "cfg80211: vap_start_g0 REFUSED - vap_start_fsm_mode=%u is derive but the beacon IEs carry no HT/VHT/HE element (%s); no 0x0065 frame sent\n",
++								 hi5622_vap_start_fsm_mode,
++								 hi5622_vap_fsm_verdict(vg_fsm_mode));
++							hi5622_vap_fsm_refusals++;
++							rc = -ENOENT;
++							goto out;
++						}
++						vgp.state = vg_fsm_mode;
++						dev_info(wdev_dev,
++							 "cfg80211: vap_start_g0 body[1] FSM argument = the wireless mode %u (vap_start_fsm_mode=%u) - it survives this VAP start instead of the historic byte 1\n",
++							 (unsigned)vg_fsm_mode,
++							 hi5622_vap_start_fsm_mode);
++					}
+ 					len = 0;
+ 					vgrc = hi5622_vap_start_g0_build(wire,
+ 						HI5622_FRAME_MAX_TOTAL, &len, &vgp);
+@@ -3868,6 +4488,32 @@
  	if (ret > 0)
  		pos += (size_t)ret;
  	if (pos >= len)
@@ -305,23 +691,38 @@ diff -ruN a/hi5622_scan.c b/hi5622_scan.c
 +	if (ret > 0)
 +		pos += (size_t)ret;
 +	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-vapmac-fire Rung 2/3: the key-0x0069 / key-0x0073
++	 * mode/state syncs and the key-0x0065 FSM-mode override (read-only;
++	 * the frames are posted from start_ap, never from here). */
++	ret = hi5622_vap_fsm_status_line(hi5622_vap_set_mode,
++					 hi5622_vap_state_syn,
++					 hi5622_vap_fsm_last_rc,
++					 hi5622_vap_fsm_posts,
++					 hi5622_vap_fsm_refusals,
++					 buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
++	if (pos >= len)
  		return (int)(len - 1);
  	mutex_lock(&s->lock);
  	ret = hi5622_scan_status_line(&s->model, buf + pos, len - pos);
 diff -ruN a/hi5622_scan_logic.c b/hi5622_scan_logic.c
 --- a/hi5622_scan_logic.c
 +++ b/hi5622_scan_logic.c
-@@ -728,7 +728,8 @@
+@@ -728,7 +728,10 @@
  unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
  				unsigned int vap_start_g0,
  				unsigned int desc_table, unsigned int dfs_mode,
 -				unsigned int band_start, u8 *out,
 +				unsigned int band_start,
-+				unsigned int vap_set_mac, u8 *out,
++				unsigned int vap_set_mac,
++				unsigned int set_mode_event,
++				unsigned int vap_state_syn, u8 *out,
  				unsigned int max)
  {
  	unsigned int n = 0;
-@@ -737,6 +738,17 @@
+@@ -737,6 +740,27 @@
  		return 0;
  	if (n < max)
  		out[n++] = HI5622_BEACON_STEP_VAP_ADD;
@@ -336,21 +737,33 @@ diff -ruN a/hi5622_scan_logic.c b/hi5622_scan_logic.c
 +	 * vap_set_mac parameter is exactly 1. */
 +	if (vap_set_mac == 1u && n < max)
 +		out[n++] = HI5622_BEACON_STEP_VAP_SET_MAC;
++	/* lane wifi-vapmac-fire Rung 2/3: the vendor's per-VAP VAP mode and
++	 * state syncs (keys 0x0069 / 0x0073) follow the identity MAC in the
++	 * vendor's create -> set_mac -> mode -> state order.  Their values are
++	 * multi-valued (mode 1/5/6/10, state 1..7) and validated fail-closed by
++	 * the kernel layer before this plan is built; the plan only decides
++	 * presence. */
++	if (set_mode_event != 0u && n < max)
++		out[n++] = HI5622_BEACON_STEP_VAP_SET_MODE;
++	if (vap_state_syn != 0u && n < max)
++		out[n++] = HI5622_BEACON_STEP_VAP_STATE_SYN;
  	/* The H2D 0x00F7 descriptor table must be installed after the VAP base
  	 * bound the module band object (0x0064) and before the 0x0124 channel
  	 * post: the band-1 RF programme evaluates the armed record at 0x0124
-@@ -808,6 +820,7 @@
+@@ -808,6 +832,9 @@
  {
  	switch (step) {
  	case HI5622_BEACON_STEP_VAP_ADD:	return "vap_add";
 +	case HI5622_BEACON_STEP_VAP_SET_MAC:	return "vap_set_mac";
++	case HI5622_BEACON_STEP_VAP_SET_MODE:	return "vap_set_mode";
++	case HI5622_BEACON_STEP_VAP_STATE_SYN:	return "vap_state_syn";
  	case HI5622_BEACON_STEP_VAP_START_G0:	return "vap_start_g0";
  	case HI5622_BEACON_STEP_DESC_TABLE:	return "desc_table";
  	case HI5622_BEACON_STEP_DFS_MODE:	return "dfs_mode";
 diff -ruN a/hi5622_scan_logic.h b/hi5622_scan_logic.h
 --- a/hi5622_scan_logic.h
 +++ b/hi5622_scan_logic.h
-@@ -351,7 +351,18 @@
+@@ -351,7 +351,30 @@
  	 * on every AP ctx plus band+0xDB8; the 0x0065 ladder's G15 consumes
  	 * it, so it follows the vap_start_g0 step condition. */
  	HI5622_BEACON_STEP_BCN_INTERVAL = 10,	/* H2D 0x0006 interval re-stage */
@@ -366,11 +779,23 @@ diff -ruN a/hi5622_scan_logic.h b/hi5622_scan_logic.h
 +	 * It is present only when the fail-closed vap_set_mac parameter is
 +	 * exactly 1, and only in the beacon_static vendor order. */
 +	HI5622_BEACON_STEP_VAP_SET_MAC = 11,	/* H2D 0x0000 set_mac_addr */
-+	HI5622_BEACON_STEP_MAX = 12,
++	/* lane wifi-vapmac-fire Rung 2/3 (2026-11-28): the vendor's per-VAP VAP
++	 * mode/state syncs, both g0-id1 config events posted by the stock and
++	 * both missing from our ladder.  hi5622_vap_fsm.h has the decode:
++	 *   0x0069 set_mode_event: body {mode, band, cfg} -> mctx+0x0F/+0x11/+0x12
++	 *          and the VAP FSM argument of CA 0xD4048 (mode > 4 runs the
++	 *          large VAP-start path incl. the RF programme CA 0x40684);
++	 *   0x0073 vap_state_syn: body {state} -> mctx+0x0E; for an AP (type 2)
++	 *          state 1 takes the dedicated AP-up path (0x84A04).
++	 * Both are present only for a non-zero fail-closed parameter and only in
++	 * the beacon_static vendor order. */
++	HI5622_BEACON_STEP_VAP_SET_MODE = 12,	/* H2D 0x0069 set_mode_event */
++	HI5622_BEACON_STEP_VAP_STATE_SYN = 13,	/* H2D 0x0073 vap_state_syn */
++	HI5622_BEACON_STEP_MAX = 14,
  };
  
  /* Fill out[] with the ordered plan; returns the number of steps.  enabled=0
-@@ -368,16 +379,22 @@
+@@ -368,16 +391,29 @@
   * built.  band_start=0 (default) drops the 0x0242 step; exactly 1 inserts it
   * after the AP config frames (and after the 0x0065 step when requested) and
   * before the trailing ap_vap_start step; any other value is refused by the
@@ -380,25 +805,524 @@ diff -ruN a/hi5622_scan_logic.h b/hi5622_scan_logic.h
 + * key-0x0064 vap_add step (the vendor's create-then-MAC order: the worker
 + * writes into the firmware VAP object the create makes) and before every
 + * later step, only with the beacon_static vendor order; any other value is
-+ * refused by the kernel layer before this plan is built. */
++ * refused by the kernel layer before this plan is built.  set_mode_event=0
++ * (default) drops the key-0x0069 set_mode_event step; a non-zero value (1 =
++ * derive the mode, 5/6/10 = an explicit mode; validated and refused
++ * fail-closed by the kernel layer) inserts it directly after the set_mac_addr
++ * step.  vap_state_syn=0 (default) drops the key-0x0073 vap_state_syn step;
++ * 1..7 inserts it directly after the mode step. */
  unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
  				unsigned int vap_start_g0,
  				unsigned int desc_table, unsigned int dfs_mode,
 -				unsigned int band_start, u8 *out,
 +				unsigned int band_start,
-+				unsigned int vap_set_mac, u8 *out,
++				unsigned int vap_set_mac,
++				unsigned int set_mode_event,
++				unsigned int vap_state_syn, u8 *out,
  				unsigned int max);
  
 -/* Stable step name ("vap_add"/"vap_start_g0"/"desc_table"/"dfs_mode"/
 - * "band_start"/"ap_chan"/"ap_ssid"/"ap_cfg"/"ap_vap_start"; "none" for
 - * unknown). */
-+/* Stable step name ("vap_add"/"vap_set_mac"/"vap_start_g0"/"desc_table"/
-+ * "dfs_mode"/"band_start"/"ap_chan"/"ap_ssid"/"ap_cfg"/"ap_vap_start";
-+ * "none" for unknown). */
++/* Stable step name ("vap_add"/"vap_set_mac"/"vap_set_mode"/"vap_state_syn"/
++ * "vap_start_g0"/"desc_table"/"dfs_mode"/"band_start"/"ap_chan"/"ap_ssid"/
++ * "ap_cfg"/"ap_vap_start"; "none" for unknown). */
  const char *hi5622_beacon_step_name(u8 step);
  
  #endif /* HI5622_SCAN_LOGIC_H */
 \ No newline at end of file
+diff -ruN a/hi5622_vap_fsm.c b/hi5622_vap_fsm.c
+--- a/hi5622_vap_fsm.c
++++ b/hi5622_vap_fsm.c
+@@ -0,0 +1,259 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * hi5622_vap_fsm.c - H2D g0-id1 key 0x0069 (set_mode_event) and key 0x0073
++ * (vap_state_syn) frame builders and the fail-closed AP-start gates (see the
++ * header for the decode).  ORIGINAL clean-room code (lane wifi-vapmac-fire,
++ * 2026-11-28).  This file only synthesizes the host-built protocol bytes,
++ * refuses malformed requests and evaluates pure decisions; it never touches
++ * the device.
++ */
++#include "hi5622_vap_fsm.h"
++
++#ifdef __KERNEL__
++#include <linux/kernel.h>
++#include <linux/string.h>
++#else
++#include <stdio.h>
++#include <string.h>
++#endif
++
++static void fsm_put16(u8 *p, u16 v)
++{
++	p[0] = (u8)(v & 0xffu);
++	p[1] = (u8)((v >> 8) & 0xffu);
++}
++
++/* The shared 12-byte HCC header + the inherited 8-byte preamble, key and
++ * length of one g0-id1 config-event frame (the same bytes as the sibling
++ * 0x0000/0x0065/0x00F7 frames; the vendor builds them through
++ * hmac_config_send_event's shared header path). */
++static void fsm_header(u8 *b, u16 total, u16 key, u16 len, u8 module)
++{
++	b[0] = 0x00u;				/* group 0 */
++	b[1] = 0x01u;				/* alloc nibble 1, dst 0 */
++	b[2] = (u8)HI5622_VAP_FSM_FA;
++	b[3] = module;				/* field B = the module/ctx index */
++	fsm_put16(b + 4, total);
++	fsm_put16(b + 6, (u16)HI5622_VAP_FSM_ID);
++	b[8] = 0x00u;				/* fc */
++	b[9] = 0x00u;				/* dst */
++	fsm_put16(b + 10, (u16)HI5622_VAP_FSM_TAG);
++	b[HI5622_VAP_FSM_TOKEN_BYTE_OFF] = (u8)HI5622_VAP_FSM_TOKEN_BYTE;
++	fsm_put16(b + HI5622_VAP_FSM_KEY_OFF, key);
++	fsm_put16(b + HI5622_VAP_FSM_LEN_OFF, len);
++}
++
++static bool fsm_mode_explicit_ok(unsigned int mode)
++{
++	return mode == HI5622_VAP_FSM_MODE_HT ||
++	       mode == HI5622_VAP_FSM_MODE_VHT ||
++	       mode == HI5622_VAP_FSM_MODE_HE;
++}
++
++int hi5622_vap_set_mode_plan(unsigned int set_mode_event,
++			     unsigned int beacon_static, unsigned int band,
++			     unsigned int module, unsigned int derived_mode,
++			     struct hi5622_vap_set_mode_plan *out)
++{
++	if (!out)
++		return -EINVAL;
++	memset(out, 0, sizeof(*out));
++	if (band > 1u)
++		return -EINVAL;
++	if (module > HI5622_VAP_FSM_MODULE_MAX)
++		return -EINVAL;
++	if (set_mode_event != 0u && set_mode_event != HI5622_VAP_SET_MODE_DERIVE &&
++	    !fsm_mode_explicit_ok(set_mode_event))
++		return -EINVAL;
++	/* The step exists only in the beacon_static vendor order. */
++	if (set_mode_event != 0u && beacon_static != 1u)
++		return -EINVAL;
++	if (set_mode_event == 0u)
++		return 0;
++	if (set_mode_event == HI5622_VAP_SET_MODE_DERIVE) {
++		if (!fsm_mode_explicit_ok(derived_mode))
++			return -ENOENT;	/* never guess a mode */
++		out->mode = (u8)derived_mode;
++	} else {
++		out->mode = (u8)set_mode_event;
++	}
++	out->module = (u8)(module & 0xffu);
++	out->band = (u8)(band & 0xffu);
++	out->cfg = (u8)HI5622_VAP_SET_MODE_CFG;
++	out->post = true;
++	return 0;
++}
++
++int hi5622_vap_set_mode_build(u8 *wire, size_t cap, size_t *out_len,
++			      const struct hi5622_vap_set_mode_plan *plan)
++{
++	u8 *b;
++
++	if (!wire || !out_len || !plan)
++		return -EINVAL;
++	if (!plan->post)
++		return -EINVAL;		/* never build an unrequested frame */
++	if (!fsm_mode_explicit_ok(plan->mode))	/* modes 5/6/10 only */
++		return -EINVAL;
++	if (plan->band > 1u)
++		return -EINVAL;
++	if (cap < HI5622_VAP_SET_MODE_WIRE_LEN)
++		return -ENOSPC;
++
++	b = wire;
++	memset(b, 0, HI5622_VAP_SET_MODE_WIRE_LEN);
++	fsm_header(b, (u16)HI5622_VAP_SET_MODE_TOTAL_FIELD,
++		   (u16)HI5622_VAP_SET_MODE_KEY,
++		   (u16)HI5622_VAP_SET_MODE_BODY_LEN, plan->module);
++	/* body: {mode, band, cfg, 00} - the worker reads body[0..2] only. */
++	b[HI5622_VAP_FSM_BODY_OFF + 0u] = plan->mode;
++	b[HI5622_VAP_FSM_BODY_OFF + 1u] = plan->band;
++	b[HI5622_VAP_FSM_BODY_OFF + 2u] = plan->cfg;
++	b[HI5622_VAP_FSM_BODY_OFF + 3u] = 0x00u;
++	/* The inherited 4-byte 0xFF tail every working g0-id1 frame carries. */
++	memset(b + HI5622_VAP_FSM_BODY_OFF + HI5622_VAP_SET_MODE_BODY_LEN,
++	       0xff, 4);
++	*out_len = HI5622_VAP_SET_MODE_WIRE_LEN;
++	return 0;
++}
++
++int hi5622_vap_state_syn_plan(unsigned int vap_state_syn,
++			      unsigned int beacon_static, unsigned int module,
++			      struct hi5622_vap_state_syn_plan *out)
++{
++	if (!out)
++		return -EINVAL;
++	memset(out, 0, sizeof(*out));
++	if (vap_state_syn > HI5622_VAP_STATE_SYN_STATE_MAX)
++		return -EINVAL;
++	if (module > HI5622_VAP_FSM_MODULE_MAX)
++		return -EINVAL;
++	if (vap_state_syn != 0u && beacon_static != 1u)
++		return -EINVAL;
++	if (vap_state_syn == 0u)
++		return 0;
++	out->module = (u8)(module & 0xffu);
++	out->state = (u8)vap_state_syn;
++	out->post = true;
++	return 0;
++}
++
++int hi5622_vap_state_syn_build(u8 *wire, size_t cap, size_t *out_len,
++			       const struct hi5622_vap_state_syn_plan *plan)
++{
++	u8 *b;
++
++	if (!wire || !out_len || !plan)
++		return -EINVAL;
++	if (!plan->post)
++		return -EINVAL;
++	if (plan->state == 0u ||
++	    plan->state > HI5622_VAP_STATE_SYN_STATE_MAX)
++		return -EINVAL;
++	if (cap < HI5622_VAP_STATE_SYN_WIRE_LEN)
++		return -ENOSPC;
++
++	b = wire;
++	memset(b, 0, HI5622_VAP_STATE_SYN_WIRE_LEN);
++	fsm_header(b, (u16)HI5622_VAP_STATE_SYN_TOTAL_FIELD,
++		   (u16)HI5622_VAP_STATE_SYN_KEY,
++		   (u16)HI5622_VAP_STATE_SYN_BODY_LEN, plan->module);
++	/* body: {state}. */
++	b[HI5622_VAP_FSM_BODY_OFF] = plan->state;
++	/* The inherited 4-byte 0xFF tail: body is 1 byte, so it starts at
++	 * hdr+24+1 and the frame is 12+8+2+2+1+4 = 29 B. */
++	memset(b + HI5622_VAP_FSM_BODY_OFF + HI5622_VAP_STATE_SYN_BODY_LEN,
++	       0xff, 4);
++	*out_len = HI5622_VAP_STATE_SYN_WIRE_LEN;
++	return 0;
++}
++
++u8 hi5622_vap_fsm_mode_from_ies(const u8 *ies, size_t len)
++{
++	size_t i = 0;
++	bool ht = false, vht = false, ext = false;
++
++	if (!ies)
++		return HI5622_VAP_FSM_MODE_NONE;
++	while (i + 2u <= len) {
++		u8 eid = ies[i];
++		size_t elen = ies[i + 1u];
++
++		if (i + 2u + elen > len)
++			break;		/* truncated element: stop the walk */
++		if (eid == HI5622_VAP_FSM_IE_EXT)
++			ext = true;
++		else if (eid == HI5622_VAP_FSM_IE_VHT)
++			vht = true;
++		else if (eid == HI5622_VAP_FSM_IE_HT)
++			ht = true;
++		i += 2u + elen;
++	}
++	/* The hi5622_ap_frames.c precedence: extension (HE) wins over VHT over
++	 * HT; a legacy beacon has no mode element to derive from. */
++	if (ext)
++		return HI5622_VAP_FSM_MODE_HE;
++	if (vht)
++		return HI5622_VAP_FSM_MODE_VHT;
++	if (ht)
++		return HI5622_VAP_FSM_MODE_HT;
++	return HI5622_VAP_FSM_MODE_NONE;
++}
++
++const char *hi5622_vap_fsm_verdict(u8 mode)
++{
++	switch (mode) {
++	case HI5622_VAP_FSM_MODE_NONE:
++		return "not derivable (no HE/VHT/HT element in the beacon IEs)";
++	case HI5622_VAP_FSM_MODE_HE:
++		return "HE (10)";
++	case HI5622_VAP_FSM_MODE_VHT:
++		return "VHT (6)";
++	case HI5622_VAP_FSM_MODE_HT:
++		return "HT (5)";
++	default:
++		return "mode N";
++	}
++}
++
++int hi5622_vap_fsm_precheck(u32 vap_object)
++{
++	/* Both workers resolve the VAP object (mctx+0x190) / band object
++	 * (mctx+0x4B8) before any store; a zero VAP object must not be posted
++	 * to. */
++	return vap_object ? 0 : -EFAULT;
++}
++
++int hi5622_vap_fsm_status_line(unsigned int set_mode_event,
++			       unsigned int vap_state_syn, int last_rc,
++			       unsigned int posted, unsigned int refused,
++			       char *buf, size_t len)
++{
++	const char *mode_s;
++	const char *state_s;
++	int n;
++
++	if (!buf || !len)
++		return -EINVAL;
++	if (set_mode_event == 0u)
++		mode_s = "off";
++	else if (set_mode_event == HI5622_VAP_SET_MODE_DERIVE)
++		mode_s = "derive";
++	else if (fsm_mode_explicit_ok(set_mode_event))
++		mode_s = "post";
++	else
++		mode_s = "invalid";
++	if (vap_state_syn == 0u)
++		state_s = "off";
++	else if (vap_state_syn <= HI5622_VAP_STATE_SYN_STATE_MAX)
++		state_s = "post";
++	else
++		state_s = "invalid";
++	n = snprintf(buf, len,
++		     "vap_fsm: set_mode=%u (%s) state_syn=%u (%s) last_rc=%d posted=%u refused=%u\n",
++		     set_mode_event, mode_s, vap_state_syn, state_s, last_rc,
++		     posted, refused);
++	if (n < 0)
++		return n;
++	return (int)((size_t)n < len ? (size_t)n : len - 1);
++}
+diff -ruN a/hi5622_vap_fsm.h b/hi5622_vap_fsm.h
+--- a/hi5622_vap_fsm.h
++++ b/hi5622_vap_fsm.h
+@@ -0,0 +1,225 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * hi5622_vap_fsm.h - H2D g0-id1 config-event key 0x0069 (set_mode_event) and
++ * key 0x0073 (vap_state_syn) for the Hi5622V100 clean-room full-MAC driver
++ * (Cudy WR3000 v2.0, Linux 6.18).
++ *
++ * ORIGINAL clean-room code (lane wifi-vapmac-fire, 2026-11-28, the Rung 2/3
++ * extension after the key-0x0000 set_mac_addr fire).  The facts are the
++ * committed decodes of ../wifi-vendor-cmds (TABLES T1/T3/T7: the vendor sends
++ * both keys per VAP; stock n=7 / n=4) and ../wifi-5g-smac-keys (TABLES T2:
++ * the worker effects), re-derived byte-exactly from the pinned firmware
++ * worker bodies for this lane:
++ *
++ *   key 0x0069 worker CA 0x839B4 (hmac_set_mode_event, vendor CA 0x15B040):
++ *     body = {mode, band, cfg, pad}; len 4.
++ *       body[0] -> mctx+0x0F  AND the VAP-FSM argument of CA 0xD4048
++ *                         (the FSM stores it at mctx+0x0F; the same step the
++ *                          key-0x0065 worker calls with body[1]);
++ *       body[1] -> mctx+0x11  AND bandobj+0x19B1 (the mode>4 start branch);
++ *       body[2] -> mctx+0x12  AND mctx+0x1D;
++ *       body[3] is never read (the vendor emitter leaves it 0).
++ *     mode > 4 runs the large VAP-start path (25 calls incl. 0x7D718,
++ *     0x5FA6C, 0xA4DB0, 0xF5C54 and the RF programme CA 0x40684); modes 5/6/10
++ *     are the HT/VHT/HE values of the SAME wireless-mode enum the key-0x0127
++ *     AP-config body carries at [0x8E] (the ap_cfg worker CA 0x84DA4 itself
++ *     calls the FSM with that byte at 0x84EE2), so the host already knows the
++ *     value: 10 = HE, 6 = VHT, 5 = HT, 1/2 = legacy.
++ *
++ *   key 0x0073 worker CA 0x84920 (hmac_config_vap_state_syn):
++ *     body = {state}; len 1.
++ *       stores state -> mctx+0x0E, then per create type:
++ *         type 2 (AP): state 1 takes the dedicated AP-up path (0x84A04:
++ *                      optional 0x61E14 + the per-chip message CA 0xB1E60 with
++ *                      arg 1 + log 0xB28); every other state only sends the
++ *                      per-chip message with the state as the arg;
++ *         type 1 (STA): state 4 calls band start CA 0x971D8 (0x8498E), state 7
++ *                      calls 0x97008, state 1 calls 0x4F214/0x4E4DC; those
++ *                      three branches are NOT reachable from an AP (type 2)
++ *                      context.  The stock sends n=4, the observed states 1/4/7.
++ *
++ * THE CLOBBER FINDING (why this lane adds a third knob).  The key-0x0065
++ * worker CA 0x46394 calls the same FSM CA 0xD4048 with its body[1] (vendor
++ * emitter 0x15AF88: body[1] = vap+0x0F, the same field the 0x0069 emitter
++ * reads), and the firmware FSM stores that argument at mctx+0x0F.  Our
++ * key-0x0065 frame has always carried body[1] = 1 (the "state/up" reading),
++ * so a `set_mode_event` posted BEFORE the 0x0065 VAP start is overwritten by
++ * the VAP start's own FSM call - the mode would never survive to the band
++ * start.  `vap_start_fsm_mode` (default 0 = the historic byte 1, byte-
++ * identical) lets one boot carry the same mode in the 0x0065 body[1], which
++ * is what the stock does (the vendor's vap+0x0F is the mode at start time).
++ *
++ * Fail-closed module parameters (owned by hi5622_scan.c):
++ *   set_mode_event=0 (default) no 0x0069 frame - the wire bytes stay exactly
++ *                    those of the vapmacfire base;
++ *   set_mode_event=1 post the 32-B frame with body[0] = the wireless mode
++ *                    derived from the beacon IEs (255 -> 10, 191 -> 6, 45 -> 5;
++ *                    refuse when none is present - never guess a mode);
++ *   set_mode_event=5|6|10 post the frame with that explicit mode value;
++ *   set_mode_event>other refused (-EINVAL) before any frame.
++ *   vap_state_syn=0 (default) no 0x0073 frame;
++ *   vap_state_syn=1..7 post the 29-B frame with that VAP FSM state (1 = the
++ *                    AP-up branch; 4/7 are the stock's other observed states);
++ *   vap_state_syn>7 refused (-EINVAL) before any frame.
++ *   vap_start_fsm_mode=0 (default) the key-0x0065 body[1] stays 1 (historic);
++ *   vap_start_fsm_mode=1 the 0x0065 body[1] = the derived wireless mode;
++ *   vap_start_fsm_mode=5|6|10 the 0x0065 body[1] = that explicit mode;
++ *   vap_start_fsm_mode>other refused (-EINVAL) before any frame.
++ *
++ * Pure C99: the same code compiles in the kernel module and in the lane's
++ * device-free host selftest (../tools/vapmacfire_gates_selftest.c).
++ */
++#ifndef HI5622_VAP_FSM_H
++#define HI5622_VAP_FSM_H
++
++#ifdef __KERNEL__
++#include <linux/errno.h>
++#include <linux/types.h>
++#else
++#include <errno.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef HI5622_HOST_TYPES_DEFINED
++#define HI5622_HOST_TYPES_DEFINED
++typedef uint8_t  u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++typedef int8_t   s8;
++typedef int16_t  s16;	/* the shared host type set (frames_api/h2d_frames) */
++typedef int32_t  s32;
++typedef uint64_t u64;
++#endif
++#endif
++
++/* ---- the inherited g0-id1 config-event carrier ------------------------- */
++#define HI5622_VAP_FSM_FA		0x00u
++#define HI5622_VAP_FSM_ID		1u
++#define HI5622_VAP_FSM_TAG		0x5a5au
++#define HI5622_VAP_FSM_HDR_LEN		12u
++#define HI5622_VAP_FSM_TOKEN_OFF	12u
++#define HI5622_VAP_FSM_TOKEN_BYTE_OFF	16u
++#define HI5622_VAP_FSM_TOKEN_BYTE	0x01u
++#define HI5622_VAP_FSM_KEY_OFF		20u
++#define HI5622_VAP_FSM_LEN_OFF		22u
++#define HI5622_VAP_FSM_BODY_OFF		24u
++#define HI5622_VAP_FSM_MODULE_MAX	0x12u	/* module-table index bound [V] */
++
++/* ---- key 0x0069 set_mode_event [V] ------------------------------------ */
++#define HI5622_VAP_SET_MODE_KEY		0x0069u	/* worker CA 0x839B4 */
++#define HI5622_VAP_SET_MODE_BODY_LEN	4u	/* {mode, band, cfg, pad 0} */
++#define HI5622_VAP_SET_MODE_WIRE_LEN	32u	/* 12+8+2+2+4+4 */
++#define HI5622_VAP_SET_MODE_TOTAL_FIELD	0x0020u
++#define HI5622_VAP_SET_MODE_NODE_WORD1	0x00206d2bu
++#define HI5622_VAP_SET_MODE_CFG		0u	/* body[2]: the vap+0x12 field (0 = AP) */
++#define HI5622_VAP_SET_MODE_DERIVE	1u	/* the parameter value: derive the mode */
++/* The SAME wireless-mode enum the key-0x0127 AP-config body carries at [0x8E]
++ * (hi5622_ap_frames.c: extension element -> 10, VHT -> 6, HT -> 5, legacy
++ * 1/2).  The ap_cfg worker itself calls the VAP FSM with that byte [V]. */
++#define HI5622_VAP_FSM_MODE_NONE	0u	/* not derivable - never posted */
++#define HI5622_VAP_FSM_MODE_HT		5u
++#define HI5622_VAP_FSM_MODE_VHT		6u
++#define HI5622_VAP_FSM_MODE_HE		10u
++/* The explicit `set_mode_event` / `vap_start_fsm_mode` values (the parameter
++ * accepts exactly 0, 1 and these three). */
++#define HI5622_VAP_FSM_MODE_EXPLICIT_MAX 10u
++/* Beacon IE ids the derivation walks (the same elements hi5622_ap_frames.c
++ * uses: HAF_IE_EXT 255, HAF_IE_VHT_CAP 191, HAF_IE_HT_CAP 45). */
++#define HI5622_VAP_FSM_IE_HT		45u
++#define HI5622_VAP_FSM_IE_VHT		191u
++#define HI5622_VAP_FSM_IE_EXT		255u
++
++/* ---- key 0x0073 vap_state_syn [V] ------------------------------------- */
++#define HI5622_VAP_STATE_SYN_KEY	0x0073u	/* worker CA 0x84920 */
++#define HI5622_VAP_STATE_SYN_BODY_LEN	1u	/* {state} */
++#define HI5622_VAP_STATE_SYN_WIRE_LEN	29u	/* 12+8+2+2+1+4 */
++#define HI5622_VAP_STATE_SYN_TOTAL_FIELD 0x001du
++#define HI5622_VAP_STATE_SYN_NODE_WORD1	0x001d6d2bu
++#define HI5622_VAP_STATE_SYN_STATE_MAX	7u	/* the FSM state range the stock uses */
++#define HI5622_VAP_STATE_SYN_AP_UP	1u	/* the AP (type 2) up branch, 0x84A04 [V] */
++
++/* ---- firmware offsets the read-only post-reads use [V] ---------------- */
++#define HI5622_VAP_FSM_MCTX_STATE_OFF	0x0eu	/* u8[mctx+0x0E]: the 0x0073 store */
++#define HI5622_VAP_FSM_MCTX_MODE_OFF	0x0fu	/* u8[mctx+0x0F]: the FSM argument */
++#define HI5622_VAP_FSM_MCTX_BAND_OFF	0x11u	/* u8[mctx+0x11]: the band */
++#define HI5622_VAP_FSM_MCTX_FIELD_OFF	0x12u	/* u8[mctx+0x12]: the cfg field */
++#define HI5622_VAP_FSM_MCTX_VAP_OFF	0x190u	/* u32[mctx+0x190]: the VAP object (precheck) */
++
++/* ---- fail-closed decisions -------------------------------------------- */
++/* What one AP start must do with the key-0x0069 frame. */
++struct hi5622_vap_set_mode_plan {
++	bool	post;	/* true = build + post the frame */
++	u8	module;	/* hdr[3]: the VAP/module selector (vap_add_index) */
++	u8	mode;	/* body[0]: the wireless mode (5/6/10) */
++	u8	band;	/* body[1]: the band (0 = 2.4 GHz, 1 = 5 GHz) */
++	u8	cfg;	/* body[2]: the vap+0x12 field (0 for an AP) */
++};
++
++/* What one AP start must do with the key-0x0073 frame. */
++struct hi5622_vap_state_syn_plan {
++	bool	post;	/* true = build + post the frame */
++	u8	module;	/* hdr[3]: the VAP/module selector (vap_add_index) */
++	u8	state;	/* body[0]: the new VAP FSM state (1..7) */
++};
++
++/* Fill *out with the set_mode decision.
++ *  - 0 on success; post = true for set_mode_event != 0;
++ *  - -EINVAL for NULL out, a parameter that is not 0/1/5/6/10, band > 1, a
++ *    module outside the module table, or a non-zero parameter without the
++ *    beacon_static vendor order;
++ *  - -ENOENT when set_mode_event == 1 (derive) and derived_mode is 0: the
++ *    beacon IEs carry no HT/VHT/HE element, so the mode cannot be derived -
++ *    fail closed rather than guess (use an explicit 5/6/10 instead). */
++int hi5622_vap_set_mode_plan(unsigned int set_mode_event,
++			     unsigned int beacon_static, unsigned int band,
++			     unsigned int module, unsigned int derived_mode,
++			     struct hi5622_vap_set_mode_plan *out);
++
++/* Build the complete 32-byte HCC wire frame into wire/cap.
++ * Refuses (-EINVAL) NULL/bad arguments, an unarmed plan, a mode that is not
++ * 5/6/10, a band > 1; -ENOSPC when cap < HI5622_VAP_SET_MODE_WIRE_LEN.
++ * The caller posts through hi5622_frame_post() (the only wire path). */
++int hi5622_vap_set_mode_build(u8 *wire, size_t cap, size_t *out_len,
++			      const struct hi5622_vap_set_mode_plan *plan);
++
++/* Fill *out with the vap_state_syn decision.
++ *  - 0 on success; post = true for vap_state_syn != 0;
++ *  - -EINVAL for NULL out, vap_state_syn > 7, a module outside the module
++ *    table, or a non-zero parameter without the beacon_static vendor order. */
++int hi5622_vap_state_syn_plan(unsigned int vap_state_syn,
++			      unsigned int beacon_static, unsigned int module,
++			      struct hi5622_vap_state_syn_plan *out);
++
++/* Build the complete 29-byte HCC wire frame into wire/cap.
++ * Refuses (-EINVAL) NULL/bad arguments, an unarmed plan, a state outside
++ * 1..7; -ENOSPC when cap < HI5622_VAP_STATE_SYN_WIRE_LEN. */
++int hi5622_vap_state_syn_build(u8 *wire, size_t cap, size_t *out_len,
++			       const struct hi5622_vap_state_syn_plan *plan);
++
++/* Derive the wireless-mode value (5/6/10) from a beacon IE blob: walks the
++ * element chain (IE id, length, payload) and returns HI5622_VAP_FSM_MODE_HE
++ * when an extension element (255) is present, else VHT when 191 is present,
++ * else HT when 45 is present, else 0 (not derivable).  A malformed length
++ * byte ends the walk (bounds-safe, never reads past len).  Pure. */
++u8 hi5622_vap_fsm_mode_from_ies(const u8 *ies, size_t len);
++
++/* Human-readable verdict of a derived mode value, for the dmesg evidence
++ * lines: "not derivable (no HE/VHT/HT element in the beacon IEs)", "HE (10)",
++ * "VHT (6)", "HT (5)" or "mode N".  Pure. */
++const char *hi5622_vap_fsm_verdict(u8 mode);
++
++/* The key-0x0069/0x0073 workers resolve/dereference the VAP object
++ * (mctx+0x190) and the band object (mctx+0x4B8) with no NULL tests; posting
++ * against a zero VAP object must be refused.  -EFAULT when zero. */
++int hi5622_vap_fsm_precheck(u32 vap_object);
++
++/* One read-only sysfs status line (appended to cfg80211_status):
++ *   vap_fsm: set_mode=%u (%s) state_syn=%u (%s) last_rc=%d posted=%u refused=%u
++ * The mode/state strings are "off", "derive"/"state N" or "invalid". */
++int hi5622_vap_fsm_status_line(unsigned int set_mode_event,
++			       unsigned int vap_state_syn, int last_rc,
++			       unsigned int posted, unsigned int refused,
++			       char *buf, size_t len);
++
++#endif /* HI5622_VAP_FSM_H */
 diff -ruN a/hi5622_vap_set_mac.c b/hi5622_vap_set_mac.c
 --- a/hi5622_vap_set_mac.c
 +++ b/hi5622_vap_set_mac.c
@@ -775,15 +1699,56 @@ diff -ruN a/hi5622_vap_set_mac.h b/hi5622_vap_set_mac.h
 +				   char *buf, size_t len);
 +
 +#endif /* HI5622_VAP_SET_MAC_H */
+diff -ruN a/hi5622_vap_start_g0.c b/hi5622_vap_start_g0.c
+--- a/hi5622_vap_start_g0.c
++++ b/hi5622_vap_start_g0.c
+@@ -41,6 +41,10 @@
+ 		return -EINVAL;
+ 	out->module = (u8)(module & 0xffu);
+ 	out->band = (u8)(band & 0xffu);
++	/* The historic body[1] = 1.  The lane wifi-vapmac-fire Rung 2/3 caller
++	 * may override it with the wireless mode (the vendor sends vap+0x0F
++	 * here, the same field the key-0x0069 emitter sends). */
++	out->state = (u8)HI5622_VAP_START_G0_STATE;
+ 	/* wifi-beacon-variance (the 2.4 GHz extension): the 0x0065 worker is
+ 	 * band-symmetric - it resolves the band object from u32(ctx+0x4B8) and
+ 	 * creates the per-link beacon state at u32(ctx+0x4B0) for band 0 and
+@@ -99,7 +103,7 @@
+ 	 * was band-1 only, which would have clobbered mctx[0x11] on a 2.4 GHz
+ 	 * start. */
+ 	b[HI5622_VAP_START_G0_BODY_OFF + 0u] = (u8)HI5622_VAP_START_G0_ARG;
+-	b[HI5622_VAP_START_G0_BODY_OFF + 1u] = (u8)HI5622_VAP_START_G0_STATE;
++	b[HI5622_VAP_START_G0_BODY_OFF + 1u] = plan->state;
+ 	b[HI5622_VAP_START_G0_BODY_OFF + 2u] = plan->band;
+ 	b[HI5622_VAP_START_G0_BODY_OFF + 3u] = (u8)HI5622_VAP_START_G0_FIELD;
+ 	vg_put16(b + HI5622_VAP_START_G0_BODY_OFF + 4u,
+diff -ruN a/hi5622_vap_start_g0.h b/hi5622_vap_start_g0.h
+--- a/hi5622_vap_start_g0.h
++++ b/hi5622_vap_start_g0.h
+@@ -247,6 +247,13 @@
+ 	u8	module;	/* field B = the AP-start module/context index */
+ 	u8	band;	/* body[2] = the band the 0x0065 worker writes to
+ 			 * mctx+0x11 (0 = 2.4 GHz, 1 = 5 GHz) */
++	/* body[1] = the argument the worker passes to the VAP FSM CA 0xD4048
++	 * (the vendor emitter 0x15AF88 sends vap+0x0F here).  The plan default
++	 * is HI5622_VAP_START_G0_STATE (1, the historic byte); the lane
++	 * wifi-vapmac-fire Rung 2/3 extension can override it with the
++	 * wireless mode (5/6/10) so the mode is not clobbered to 1 by the VAP
++	 * start - see hi5622_vap_fsm.h. */
++	u8	state;	/* body[1] = the FSM mode/state argument (default 1) */
+ };
+ 
+ /* Fill *out with the VAP-start decision.
 diff -ruN a/Kbuild b/Kbuild
 --- a/Kbuild
 +++ b/Kbuild
-@@ -35,7 +35,7 @@
+@@ -35,7 +35,8 @@
  		 vapstart_frames.o hi5622_ap_frames.o \
  		 hi5622_band_cfg.o hi5622_band5g.o hi5622_vapmsg5g.o hi5622_beacon5g.o \
  		 hi5622_desc_table.o hi5622_band_start.o hi5622_dfs_mode.o \
 -		 hi5622_vap_start_g0.o hi5622_he_caps.o \
-+		 hi5622_vap_start_g0.o hi5622_vap_set_mac.o hi5622_he_caps.o \
++		 hi5622_vap_start_g0.o hi5622_vap_set_mac.o hi5622_vap_fsm.o \
++		 hi5622_he_caps.o \
  		 hi5622_key_frames.o hi5622_keys.o \
  		 hi5622_sta_logic.o hi5622_sta_frames.o hi5622_sta.o \
  		 hi5622_sta_ops_logic.o hi5622_sta_ops.o \

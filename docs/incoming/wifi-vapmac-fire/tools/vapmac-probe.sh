@@ -89,6 +89,15 @@ else
 	fi
 fi
 
+# ------------------------------------------------- FSM state/mode words (Rung 2/3)
+fsm0c=$(dword "$(fw $((MCTX + 0x0C)))")   # +0x0E state (byte2) / +0x0F FSM mode (byte3)
+fsm10=$(dword "$(fw $((MCTX + 0x10)))")   # +0x11 band (byte1) / +0x12 cfg (byte2)
+echo
+echo "D. Rung 2/3 FSM words (mctx=$MCTX):"
+echo "   D1 u32[mctx+0x0C] = $fsm0c  (mctx[0x0E] state = $(byte "$fsm0c" 2), mctx[0x0F] FSM argument = $(byte "$fsm0c" 3))"
+echo "   D2 u32[mctx+0x10] = $fsm10  (mctx[0x11] band = $(byte "$fsm10" 1), mctx[0x12] cfg = $(byte "$fsm10" 2))"
+echo "   D3 verdict: mctx[0x0E]=$(byte "$fsm0c" 2) (1 = started after the event; the 0x0065 sets it to 1 again) / mctx[0x0F]=$(byte "$fsm0c" 3) (the FSM argument: the wireless mode when vap_start_fsm_mode is on, else 1)"
+
 # ---------------------------------------------------------- SMAC chain A
 s0ec=$(dword "$(io $((0x400420EC - 0x40000000)))")
 s0f4=$(dword "$(io $((0x400420F4 - 0x40000000)))")

@@ -1,5 +1,5 @@
-== device-free selftest: this lane (combined tree) ==
-81 checks, 0 failures
+== device-free selftest: this lane (turn 2, combined tree) ==
+148 checks, 0 failures
 
 == device-free selftest: sibling wifi-beacon-variance regression (combined tree) ==
 beaconvar2g gates selftest: 76 checks, 0 failures

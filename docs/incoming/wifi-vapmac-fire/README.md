@@ -14,13 +14,18 @@ MAC); its firmware worker CA `0x840B4` writes the VAP identity
 VAP-start worker (CA `0xBD114` -> `mctx+0x494`) consume. Our beacon_static
 ladder posts the create but never the MAC, so the firmware VAP identity is
 written by nobody - the most plausible reason the F1 client frames resolve to
-no VAP and die before delivery. This lane builds the **combined module** that
-posts the missing 36-byte frame right after the create, on a fail-closed
-`vap_set_mac` parameter, on top of the wifi-beacon-variance series (its
+no VAP and die before delivery. **The fix fire confirmed it**: with the
+identity post the RX markers all passed (`count=1 entry0=0`, G15c/G16/G17,
+the band-0 MAC arm `0x40108214 = 0xF`), but the 2.4 AP did not beacon - a
+CLASS C boot - so this lane's turn 2 adds the two per-VAP VAP-mode/FSM-state
+messages the stock also sends and we never did (`0x0069 set_mode_event`,
+`0x0073 vap_state_syn`), plus the key-0x0065 `body[1]` FSM-mode correction
+that stops our own VAP start from clobbering a posted mode back to 1. The
+module is the combined build on top of the wifi-beacon-variance series (its
 `ctx_create_band` C2 band fix is required for the 2.4 GHz start to pass its
-own `count=1` gates). It ships the reproducible build, the artifact pins, the
-device-free gate tests, a clean source patch, and the read-only probe pack the
-fire's PASS is read against.
+own `count=1` gates), with the reproducible build, the pin set, the
+device-free gate tests, the clean source patches and the read-only probe pack
+the fire's PASS is read against.
 
 ## Deliverables
 
@@ -28,12 +33,12 @@ fire's PASS is read against.
 | --- | --- |
 | [REPORT.md](REPORT.md) | the answer, the decode basis, the combined-build decision + concurrency note, the driver step, the build/verification evidence, the honest limits |
 | [TABLES.md](TABLES.md) | the 36-B frame geometry, the firmware consumers, the step contract, the probe pack with the region-address derivations (and the two sibling-table address corrections), the pins, the dmesg contract |
-| [FIRE-RECIPE.md](FIRE-RECIPE.md) | deploy, the clean 2.4 load line (`ctx_create_band=1 vap_set_mac=1`), the ladder + C2 + hostapd, expected dmesg, PASS = host `g1 id13 > 0` + `count=1 entry0=0`, the probe pack, the verdict/abort rules |
+| [FIRE-RECIPE.md](FIRE-RECIPE.md) | deploy, the clean 2.4 load line (`ctx_create_band=1 vap_set_mac=1 vap_state_syn=1`), the ladder + C2 + hostapd, expected dmesg, PASS = the 2.4 AP beacons (host scan) then `g1 id13 > 0`, the Rung 2/3 decision table, the probe pack, the verdict/abort rules |
 | [patches/0000-beaconvar-series-snapshot.patch](patches/0000-beaconvar-series-snapshot.patch) | the committed wifi-beacon-variance series (22 hunks / 7 files) as a lane-local snapshot: it reproduces the sibling's artifact `1bcf0758...` byte-exactly |
-| [patches/0001-vapmacfire.patch](patches/0001-vapmacfire.patch) | this lane's delta: the key-0x0000 builder, the plan step, the parameter, the post-read evidence |
+| [patches/0001-vapmacfire.patch](patches/0001-vapmacfire.patch) | this lane's delta (10 files): the key-0x0000 identity post, the Rung 2/3 key-0x0069 set_mode_event and key-0x0073 vap_state_syn posts, the key-0x0065 body[1] FSM-mode field, the plan steps and the post-read evidence |
 | [tools/build-vapmacfire.sh](tools/build-vapmacfire.sh) | the reproducible host build (firepack beaconfix3 base + the two patches + the OpenWrt strip) |
 | [tools/kat-vapmacfire.sh](tools/kat-vapmacfire.sh) | the artifact KAT: **39/39** |
-| [tools/vapmacfire_gates_selftest.c](tools/vapmacfire_gates_selftest.c) | the device-free gate test: **81 checks, 0 failures** against the real patched sources |
+| [tools/vapmacfire_gates_selftest.c](tools/vapmacfire_gates_selftest.c) | the device-free gate test: **148 checks, 0 failures** against the real patched sources |
 | [tools/vapmac-probe.sh](tools/vapmac-probe.sh) | the box-side READ-ONLY P1/P2/P3 probe (busybox sh + `/root/hi5622-bar0read`) |
 | [evidence/](evidence/) | pins, KAT/selftest output, the build log, the delta-0 reproduction, the mock probe run |
 
@@ -41,20 +46,21 @@ fire's PASS is read against.
 
 | item | value |
 | --- | --- |
-| `hi5622_wifi.ko` (combined, installed form) | **393,344 B** sha256 **`7dbb7e2969bec2015ba0d7bcb0ba665f54831d4b8ed5c8b12aa3773b08090f42`** (local artifact, `/home/shibbityshwab/vapmacfire/artifacts/`; never committed) |
-| `.ko` unstripped | 1,526,620 B sha256 `1e306ae067e85a4e1434adc86f208fb4e8c6c8d868ad357ece5163f76b8f4c85` |
-| params | **70** = the beaconfix3 68 + `ctx_create_band` + `vap_set_mac` |
+| `hi5622_wifi.ko` (combined, installed form, **turn 2**) | **402,872 B** sha256 **`6d39436f483154ebd08c16252b14cb4b24964df53d2715fca409086e6a395828`** (local artifact, `/home/shibbityshwab/vapmacfire/artifacts/`; never committed) |
+| superseded turn-1 build (the CLASS C fix build) | 393,344 B sha256 `7dbb7e29...08090f42` - same wire bytes with all turn-2 knobs at 0 |
+| `.ko` unstripped | 1,551,192 B sha256 `246cbbdd0450c9abd264b16f9047d884a38a7ad1afc48d73524b34a22cca5c2b` |
+| params | **73** = the beaconfix3 68 + `ctx_create_band` + `vap_set_mac` + `set_mode_event` + `vap_state_syn` + `vap_start_fsm_mode` |
 | vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
-| build | 0 warnings, 0 errors |
-| device-free gates | 81/81 (this lane) + 76/76 (the sibling 2.4 + ctx_create_band regression, against the combined sources) |
-| KAT | 39/39 |
+| build | 0 warnings, 0 errors; a clean-tree rebuild reproduces the exact artifact |
+| device-free gates | 148/148 (this lane) + 76/76 (the sibling 2.4 + ctx_create_band regression) |
+| KAT | 46/46 |
 | provenance | firepack base + the series snapshot reproduces the sibling artifact `1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59` (387,980 B) byte-exactly |
 
 ## Reproduce (host-only)
 
     cd opensource/docs/incoming
     sh wifi-vapmac-fire/tools/build-vapmacfire.sh   # rebuild + re-pin
-    sh wifi-vapmac-fire/tools/kat-vapmacfire.sh     # 39/39
+    sh wifi-vapmac-fire/tools/kat-vapmacfire.sh     # 46/46
 
 The artifact and every build product live under
 `/home/shibbityshwab/vapmacfire/` (never `/tmp`).
