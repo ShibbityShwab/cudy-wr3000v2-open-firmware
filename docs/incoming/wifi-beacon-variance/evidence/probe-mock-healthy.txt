@@ -1,0 +1,66 @@
+== beaconvar-2g probe (READ-ONLY): the 2.4 GHz boot classifier ==
+boot:  / state 
+module sha: 
+
+A. module ctx (mctx=0x00119758):
+   A1 mctx+0x04 type word      = 0x00000002   (type byte = 2, expect 2 = AP)
+   A2 mctx+0x0C word           = 0x00010000   (mctx[0x0E] G12 byte = 1, expect 1 after the 0x0065)
+   A3 mctx+0x10 chan word      = 0x05000006   (channel=6 band=0 field=0 valid=5; band byte expect 0 = 2.4 GHz)
+   A4 mctx+0x190 VAP pointer   = 0x01010f18  (expect 0x01010f18; nonzero = the 0x0064 VAP add ran)
+   A5 mctx+0x4B0 per-link      = 0x00174bf0 (G16 PRE: MUST be nonzero and equal u32(bandobj+0x1A00))
+   A6 mctx+0x4B4 bank          = 0x0015ca08
+   A7 mctx+0x4B8 band object   = 0x0015ca08 (expect 0x0015ca08 = band0; 0x0015e570 = band1!)
+   A8 mctx+0x440 b440 word     = 0x00000001 (b440 byte = 1; G9 band-1 RF-enable, evidence for band0)
+   A9 mctx+0x4A0/0x49C/0x4A6   = 0x0104fd90 / 0x0104fea8 / 0x00000000 (G17: all zero = template never published)
+   A10 mctx+0x4AC helper       = 0x010067a8 (expect 0x010067a8)
+
+B. band object 0x15ca08:
+   B1 publish u32(bandobj+0x1A00) = 0x00174bf0  (G4/G16: MUST equal the per-link A5; 0 = the 0x0064 bind did not run)
+   B2 VAP-list count byte +0x12   = 1  (G2: expect 1)
+   B3 state+0x14D0 word           = 0x00000200  (state[0]=0 state[1]=2 state[2]=0 state[3]=0; state[1]==2 = CA 0x4AF0C armed)
+   B4 state[4] (+0x14D4 byte0)    = 0  (0x00 = the 0x4C3FC pre-start bound this VAP; 0xFF = it never ran)
+   B5 counter +0x64               = 1  (1 after the 0x0242 green_ap arm)
+   B6 interval mirror +0xDB8      = 0x00000064  (G15c: written only by the vendor key-0x0006 worker; 100 = 0x64)
+   B7 band-id +0xD6E              = 0  (G10: 0 = the 0x4C3FC band-id gate passes)
+   B8 band-up +0xEC8              = 1  (G11: 1 = normal)
+   B9 SMAC status window +0x2A0   = 0x40042000
+   B10 device-word base +0x2A8    = 0x400b2000
+   B11 CB9 timer counter (+0xCB9) = 9  (wrapping byte: sample twice -> the fire rate)
+   B12 +0xCC2 event counter       = 1
+
+C. per-link 0x174bf0 (the 0x0065 beacon state):
+   C1 +0x6B8 frame buffer     = 0x00177770  (G16 post: MUST be nonzero)
+   C2 +0x6C0 descriptor       = 0x00178880  (G16 post: MUST be nonzero)
+   C3 +0x6C4/+0x6C6 word      = 0x00010010  (+0x6C4 = 16 expect 16; +0x6C6 = 1 expect 1)
+   C4 +0x6BC aux              = 0x01004390
+   C5 +0x11D band byte        = 0  (0 = the 2.4 GHz link)
+   C6 +0x2B8 per-slot record   = 0x00179990
+   C7 +0xC00 record +0x6B8/6C6 = 0x00000000 / 0  (the R5 fire's P14c compare record)
+
+D. band arm words (device IO, read-only):
+   D1 0x40108214 band0 MAC enable  = 0x0000000f    (expect 0x0000000f after the CA 0x4AF0C arm)
+   D2 0x4011080C band0 MAC-start   = 0x00000001 (bit0 = 1)
+   D3 0x4010820C band0 TRX config  = 0x7f804280    (CA 0x9F628 PHY config word)
+   D4 0x40108228 band0 self-test   = 0x00000f00   (low12 expect 0xF00)
+   D5 0x4011051C/20 reset pulse    = 0x000000ff/0x000000ff (expect 0xFF/0xFF)
+   D6 0x4010C220 band1 control     = 0x00001039   (0x1039 = healthy; band1 reference)
+   D7 0x40114548 band1 MAC block   = 0x00006101   (0x6101 = init-table value; band1 reference)
+   D8 0x4010E150 band1 TRX enable  = 0x00000033    (0x33 = enabled; band1 reference)
+   D9 0x40101220 run word          = 0x0000000f      (bit1 = band0 resume; bit0 = band1)
+   D10 0x40101208 suspend word     = 0x00000000     (2.4G bits 2/8 clear)
+
+E. on-air check (run from the HOST, not the box):  iw dev <OBS> scan freq 2437 | grep -c cudy-ap-test
+   record the BSS count; the box cannot prove its own emission.
+
+== F. VERDICT (the 2.4 boot classifier) ==
+   F1 per-link/beacon-state: EXISTS  (+0x6C6 = 1, expect 1)
+   F2 pre-start bound-VAP (state[4]): 0 = BOUND
+   F3 MAC start marker (state[1]): 2  (2 = CA 0x4AF0C ran)
+   F4 band0 MAC enable 0x40108214: 0x0000000f (0xF = armed)
+   F5 run word 0x40101220 bit1:   1  (1 = band0 resumed)
+   F6 band0 TRX 0x4010820C:        0x7f804280
+   => CLASS C (state + arm + interval mirror all present, no beacon on air): the residual is the firmware emission path (the SMAC beacon-update/TRX/descriptor gates of wifi-fw-macair) - capture the F-pack and hand to the emission lane.
+
+If the host scan DID see the BSS, record this boot as a BEACONING datum and stop - the
+classifier is for the non-beaconing boots. If it did not, this F-pack is the variance datum.
+== probe complete (read-only; 0 read fault(s)) ==

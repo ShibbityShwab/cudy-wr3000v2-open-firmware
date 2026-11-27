@@ -1,0 +1,270 @@
+{
+  "lane": "wifi-beacon-variance",
+  "kind": "read-only 2.4 GHz boot classifier",
+  "runner": "tools/beaconvar-2g-probe.sh (busybox sh + /root/hi5622-bar0read)",
+  "read_only": true,
+  "address_model": {
+    "firmware_ram_host_phys": "0x406B8000 + CPU_CA",
+    "device_io_host_phys": "0x403B8000 + CPU_CA (absolute 0x40xxxxxx)",
+    "mctx_ca": "0x00119758",
+    "band0_bandobj_ca": "0x0015CA08",
+    "band1_bandobj_ca": "0x0015E570"
+  },
+  "packs": {
+    "A_module_ctx": [
+      {
+        "id": "A1",
+        "field": "mctx+0x04 type byte0",
+        "host_phys": "0x407D175C",
+        "expect": "2 = AP"
+      },
+      {
+        "id": "A2",
+        "field": "mctx+0x0E (byte2 of +0x0C dword)",
+        "host_phys": "0x407D1764",
+        "expect": "1 after the 0x0065 (G12)"
+      },
+      {
+        "id": "A3",
+        "field": "mctx+0x10 chan/band/field/valid",
+        "host_phys": "0x407D1768",
+        "expect": "band byte1 = 0 (2.4 GHz); EDCA boot 0x05000006"
+      },
+      {
+        "id": "A4",
+        "field": "mctx+0x190 VAP pointer",
+        "host_phys": "0x407D18E8",
+        "expect": "0x01010F18 (stable)"
+      },
+      {
+        "id": "A5",
+        "field": "mctx+0x4B0 per-link",
+        "host_phys": "0x407D1C08",
+        "expect": "nonzero; == u32(bandobj+0x1A00)"
+      },
+      {
+        "id": "A6",
+        "field": "mctx+0x4B4 bank",
+        "host_phys": "0x407D1C0C",
+        "expect": "== the published per-link"
+      },
+      {
+        "id": "A7",
+        "field": "mctx+0x4B8 band object",
+        "host_phys": "0x407D1C10",
+        "expect": "0x0015CA08 band0 / 0x0015E570 band1"
+      },
+      {
+        "id": "A8",
+        "field": "mctx+0x440 b440",
+        "host_phys": "0x407D1B98",
+        "expect": "1 = band-1 RF enabled (G9; evidence for band0)"
+      },
+      {
+        "id": "A9",
+        "field": "mctx+0x49C/+0x4A0/+0x4A6/+0x4F7 template slots",
+        "host_phys": "0x407D1BF4/0x407D1BF8/0x407D1BFC/0x407D1C4C",
+        "expect": "G17: all zero = template never published"
+      },
+      {
+        "id": "A10",
+        "field": "mctx+0x4AC start helper",
+        "host_phys": "0x407D1C04",
+        "expect": "0x010067A8"
+      }
+    ],
+    "B_band_object": [
+      {
+        "id": "B1",
+        "field": "bandobj+0x1A00 publish word",
+        "host_phys": "0x40816408",
+        "expect": "nonzero and == A5 (G4/G16)"
+      },
+      {
+        "id": "B2",
+        "field": "bandobj+0x12 count byte (byte2)",
+        "host_phys": "0x40814A1A",
+        "expect": "1"
+      },
+      {
+        "id": "B3",
+        "field": "bandobj+0x14D0 state[0..3]",
+        "host_phys": "0x40815ED8",
+        "expect": "state[1]=2 = the CA 0x4AF0C arm ran"
+      },
+      {
+        "id": "B4",
+        "field": "bandobj+0x14D4 state[4] byte0",
+        "host_phys": "0x40815EDC",
+        "expect": "0x00 = the 0x4C3FC pre-start bound the VAP; 0xFF = never ran"
+      },
+      {
+        "id": "B5",
+        "field": "bandobj+0x64 counter byte0",
+        "host_phys": "0x40814A6C",
+        "expect": "1 after the 0x0242 arm"
+      },
+      {
+        "id": "B6",
+        "field": "bandobj+0xDB8 interval mirror",
+        "host_phys": "0x408157C0",
+        "expect": "100 (0x64) = the vendor 0x0006 worker wrote it (G15c)"
+      },
+      {
+        "id": "B7",
+        "field": "bandobj+0xD6E band-id byte2",
+        "host_phys": "0x40815776",
+        "expect": "0 = the 0x581C8 gate passes (G10)"
+      },
+      {
+        "id": "B8",
+        "field": "bandobj+0xEC8 band-up byte0",
+        "host_phys": "0x408158D0",
+        "expect": "1 = normal (G11)"
+      },
+      {
+        "id": "B9",
+        "field": "bandobj+0x2A0 SMAC status window ptr",
+        "host_phys": "0x40814CA8",
+        "expect": "0x40042000 band0 / 0x40062000 band1"
+      },
+      {
+        "id": "B10",
+        "field": "bandobj+0x2A8 device-word base ptr",
+        "host_phys": "0x40814CB0",
+        "expect": "the 0xF5A18 base"
+      },
+      {
+        "id": "B11",
+        "field": "bandobj+0xCB9 common-timer counter byte1",
+        "host_phys": "0x408156C0",
+        "expect": "wrapping byte; two samples give the fire rate"
+      },
+      {
+        "id": "B12",
+        "field": "bandobj+0xCC2 event counter byte2",
+        "host_phys": "0x408156CA",
+        "expect": "the event-processor counter"
+      }
+    ],
+    "C_per_link": [
+      {
+        "id": "C1",
+        "field": "perlink+0x6B8 frame buffer",
+        "host_phys": "0x4082D2A8",
+        "expect": "nonzero (G16 post)"
+      },
+      {
+        "id": "C2",
+        "field": "perlink+0x6C0 descriptor",
+        "host_phys": "0x4082D2B0",
+        "expect": "nonzero (G16 post)"
+      },
+      {
+        "id": "C3",
+        "field": "perlink+0x6C4 u16 / +0x6C6 u8",
+        "host_phys": "0x4082D2B4",
+        "expect": "u16 = 16, u8 = 1 (the beacon state exists)"
+      },
+      {
+        "id": "C4",
+        "field": "perlink+0x6BC aux",
+        "host_phys": "0x4082D2AC",
+        "expect": "the 0xEE394 publish"
+      },
+      {
+        "id": "C5",
+        "field": "perlink+0x11D band byte1",
+        "host_phys": "0x4082CD0C",
+        "expect": "0 = the 2.4 link"
+      },
+      {
+        "id": "C6",
+        "field": "perlink+0x2B8 per-slot arm record",
+        "host_phys": "0x4082CEA8",
+        "expect": "the sub-3 stage pointer"
+      },
+      {
+        "id": "C7",
+        "field": "perlink+0xC00+0x6B8 record",
+        "host_phys": "0x4082DEA8",
+        "expect": "the R5 fire's P14c compare record (empty on a fresh boot)"
+      }
+    ],
+    "D_band_arm": [
+      {
+        "id": "D1",
+        "field": "0x40108214 band0 MAC enable",
+        "host_phys": "0x404C0214",
+        "expect": "0x0000000F after the CA 0x4AF0C arm"
+      },
+      {
+        "id": "D2",
+        "field": "0x4011080C band0 MAC-start",
+        "host_phys": "0x404C880C",
+        "expect": "bit0 = 1"
+      },
+      {
+        "id": "D3",
+        "field": "0x4010820C band0 TRX config",
+        "host_phys": "0x404C020C",
+        "expect": "the CA 0x9F628 PHY config word ([U])"
+      },
+      {
+        "id": "D4",
+        "field": "0x40108228 band0 self-test",
+        "host_phys": "0x404C0228",
+        "expect": "low12 = 0xF00"
+      },
+      {
+        "id": "D5",
+        "field": "0x4011051C/0x40110520 reset-pulse readbacks",
+        "host_phys": "0x404C851C/0x404C8520",
+        "expect": "0xFF/0xFF"
+      },
+      {
+        "id": "D6",
+        "field": "0x4010C220 band1 control",
+        "host_phys": "0x404C4220",
+        "expect": "0x1039 = healthy"
+      },
+      {
+        "id": "D7",
+        "field": "0x40114548 band1 MAC block",
+        "host_phys": "0x404CC548",
+        "expect": "0x6101 = the init-table value"
+      },
+      {
+        "id": "D8",
+        "field": "0x4010E150/54/58 band1 TRX",
+        "host_phys": "0x404C6150/54/58",
+        "expect": "0x33/0xFF/0xFF = enabled"
+      },
+      {
+        "id": "D9",
+        "field": "0x40101220 run word",
+        "host_phys": "0x404B9220",
+        "expect": "bit1 = band0 resume; the createland pass read 0x0b"
+      },
+      {
+        "id": "D10",
+        "field": "0x40101208 suspend word",
+        "host_phys": "0x404B9208",
+        "expect": "2.4 GHz bits 2/8 clear"
+      }
+    ],
+    "E_on_air": {
+      "runner": "host",
+      "command": "iw dev <OBS> scan freq 2437 | grep -c cudy-ap-test-he",
+      "note": "the box cannot prove its own emission"
+    },
+    "F_verdict": {
+      "class_B": "A5 = 0 or C3 +0x6C6 = 0 -> the beacon state is absent; the beaconvar2g G16 gates refuse the start with the values",
+      "class_A": "state present but B3 state[1] != 2 or D1 != 0x0F -> the band-0 MAC arm never ran; the beaconvar2g module posts the vendor 0x0242 green_ap",
+      "class_C": "state present + armed + B6 = 100 and no BSS -> the residual is the firmware emission path (wifi-fw-macair B1-B4)",
+      "beaconing": "the host scan sees the BSS -> a beaconing datum; fire the RX line"
+    }
+  },
+  "guard": "read-only: bar0read is O_RDONLY/PROT_READ; never write CA 0x400392F0; never read the RC misc window 0x10161000..0x1016ffff",
+  "host_side_validation": "tools/beaconvar-2g-probe.sh run against evidence/mock-reader.sh: healthy -> class C, class-B mock -> class B (no device)"
+}

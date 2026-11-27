@@ -1,0 +1,28 @@
+== K1: firepack beaconfix3 base-tree pins ==
+PASS K1a base hi5622_scan.c
+PASS K1b base hi5622_vap_start_g0.c
+PASS K1c base hi5622_vap_start_g0.h
+PASS K1d base hi5622_band_start.c
+PASS K1e pristine copy matches
+== K2: the patch round-trips on the base tree ==
+PASS K2a patched scan.c pin
+PASS K2b patched vsg.c pin
+PASS K2c patched vsg.h pin
+PASS K2d patched bs.c pin
+PASS K2e apply script == patch
+== K3: artifact pins ==
+PASS K3a size 387472
+PASS K3b sha256
+PASS K3c 68 params
+PASS K3d vermagic
+PASS K3e depends cfg80211
+== K4: witness strings inside the artifact ==
+PASS K4a 2g band-arm classifier
+PASS K4b G16 band-generic text
+PASS K4c gated 0x0065 off text
+PASS K4d G12 line
+== K5: no new/removed module parameter ==
+PASS K5a parameter set unchanged
+== K6: device-free gate selftest against the patched sources ==
+PASS K6a 62 checks 0 failures
+== KAT summary: 21 PASS, 0 FAIL ==

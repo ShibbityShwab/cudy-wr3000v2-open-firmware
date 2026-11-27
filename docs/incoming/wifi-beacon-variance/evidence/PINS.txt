@@ -1,0 +1,35 @@
+# wifi-beacon-variance pins (host clock 2026-11-27; the repo ledger clock runs ahead)
+
+## artifact
+88efb005b13165c366f8c4a8c5ce71c37558f1ed4098812dd299825acb475060  beaconvar/artifacts/hi5622_wifi.ko
+54a9d9abfcb574b639b73589a70896ba2547121f761d90e2c8860083e408de8c  beaconvar/artifacts/hi5622_wifi.unstripped.ko
+beaconvar/artifacts/hi5622_wifi.ko 387472 bytes
+beaconvar/artifacts/hi5622_wifi.unstripped.ko 1505740 bytes
+params: 68
+vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+
+## .text
+ce14e853b72d317cbeca2fdf3b6134033b37902d5759be26b2d2e6eadb5a2e32  beaconvar/build/text.bin
+169040 bytes
+
+## patch (4 source files, no binary hunks)
+561076181f8a90b915ea2308e65f725d07083031cdf7e15d36947003aeb2fca5  Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-beacon-variance/patches/0001-beaconvar-2g.patch
+
+## patched files
+f5ad980133fbff8e460eb67467db48f257256d335e064b8a546388efed91a8c8  beaconvar/build/tree/hi5622_scan.c
+40525020672b42dab7d82c707bd3f1c1359876faeafc3f721b7477914ed2c6b9  beaconvar/build/tree/hi5622_vap_start_g0.c
+13ea88c4f937442ea52374bde71eee34341b57a9a5eff6827b070e63711af44a  beaconvar/build/tree/hi5622_vap_start_g0.h
+ad38e51af4ebf7ecdda530a49444e1d54fad05fbd6e4a93747ccbc0d310374b1  beaconvar/build/tree/hi5622_band_start.c
+
+## pristine base (firepack beaconfix3)
+6500e7b5a21d5b94f76e3b37047fcd5b085e2da06b021172e5663506512e467b  beaconvar/build/tree.pristine/hi5622_scan.c
+a4165e7aa0be97821ada1bb32949f67a467bc7d587afd4531faf0b42c63bb011  beaconvar/build/tree.pristine/hi5622_vap_start_g0.c
+ecb22567a7026a4d87cb9c26d039e27fb4893c5386dde8bd8c579030aa614dd3  beaconvar/build/tree.pristine/hi5622_vap_start_g0.h
+71019718aec88ebc305b0eed6a4288db27e0b826c5ab8b9da11a064ef0baa57c  beaconvar/build/tree.pristine/hi5622_band_start.c
+
+## tools
+869e115156329f49e57b3c7bd3f691134d1e3a96747974c9e831fb802de8f1b5  Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-beacon-variance/tools/apply-beaconvar2g.py
+2df9762de1a0c2bae8859801468f781475fd3259c3e9efedc0e4f098fe0f345f  Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-beacon-variance/tools/build-beaconvar2g.sh
+10916ffc9bce7a23409e8bebc91dd364f2cd45ed48cbacbee05b342f3fab785c  Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-beacon-variance/tools/kat-beaconvar2g.sh
+9b30b7e4b069e44868e542472ec4568d0d6b5009ab8711316bf04a3c75f6209d  Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar2g_gates_selftest.c
+826a40d8bf07e9dae0438a6a2cdf06fbf73d2ab53300f2b3a91ac1ae93be6e08  Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
