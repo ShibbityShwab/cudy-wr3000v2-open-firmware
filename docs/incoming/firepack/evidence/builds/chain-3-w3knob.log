@@ -1,0 +1,42 @@
+control gate: cached beaconfix3 control 32b1655c re-verified
+control gate: 32b1655c reproduced (the beaconfix3 starting gate)
+== L1-L6'. the EXISTING beaconfix3 suite (623 checks) on the knob tree ==
+== L1. R5 C selftest, ADAPTED to the 10-step plan (297 checks) ==
+vap_start_g0_selftest: 297 checks, 0 failures
+
+== L2. R5 Python order test (110 checks, 0003 tree, verbatim) ==
+r5_order_frame_test: 110 checks, 0 failures
+
+== L3''. merged-lineage extras, adapted to the beaconfix3 pins (37 checks) ==
+beaconfix3_merged_extra_test: 37 checks, 0 failures
+
+== L4. the EXISTING 0001 gate-model selftest, verbatim (43 checks) ==
+beaconfix_gates_selftest: 43 checks, 0 failures
+
+== L5''. the 0003 source-contract test ==
+beaconfix3_source_test: 87 checks, 0 failures
+
+== L6'. NEW G15c/G19c corrected-gate model selftest ==
+beaconfix3_gates_selftest: 49 checks, 0 failures
+
+run-beaconfix3-host-tests: ALL LAYERS PASS
+
+== L7. NEW w3knob model + source-contract test ==
+w3knob_model_test: 1977 checks, 0 failures
+
+run-w3knob-host-tests: ALL LAYERS PASS
+# build-w3knob.sh summary (2569-11-27T07:24:33Z)
+KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+CROSS=/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+control gate : 32b1655c (the beaconfix3 artifact reproduced)
+patch        : 0004-w3-class-field.patch (the fail-closed W3 knob; no new param)
+installed    : 0e237c620f47bd693b94e12eeb879650dc645dff29a7c3f5ad16b41de319d2ae  388724 B  68 params (set == control)
+  vermagic   : 6.18.60 SMP mod_unload ARMv7 p2v8 
+  .text      : cff0754577a188df69095589d85ba3b5cf1019aba03191e2fc14369f4b754b80  169312 B
+unstripped   : 353c39600e04af123be12d9c360570944df716c60e07993e33407dacc7cc31c3  1507284 B
+warnings     : 0   errors: 0
+build-w3knob: PASS
+  control gate : 32b1655c reproduced (starting gate)
+  patch        : the fail-closed W3 window-write knob (0x400002CC RMW via the driver's own BAR0/iATU)
+  installed    : 0e237c620f47bd693b94e12eeb879650dc645dff29a7c3f5ad16b41de319d2ae  388724 B  68 params
+  .text        : cff0754577a188df69095589d85ba3b5cf1019aba03191e2fc14369f4b754b80  169312 B

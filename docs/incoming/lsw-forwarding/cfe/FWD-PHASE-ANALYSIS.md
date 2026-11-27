@@ -2,7 +2,7 @@
 
 Setup: stock vendor 5.10, second adapter in host netns 'wan' (192.168.50.1/24, dnsmasq DHCP + HTTP
 server), root netns LAN 192.168.10.44, route 192.168.50.0/24 via 192.168.10.1; box WAN got
-192.168.50.115/24; true forwarded traffic generated: ping -I 192.168.10.44 192.168.50.1 (5/5) and
+192.168.50.100/24; true forwarded traffic generated: ping -I 192.168.10.44 192.168.50.1 (5/5) and
 curl --interface 192.168.10.44 http://192.168.50.1:8080/ (200) - LAN -> box -> WAN NAT.
 
 Inputs in build/evidence-bench-gates/cfe-stock/ (sha256 in FWD.SHA256SUMS): fwd-carveout-a.bin
@@ -46,23 +46,23 @@ is the one referenced by the new l3intf rows (below). Exact add/del enum names r
 Hardware layout decoded from l3intf_write@0x2bec (key: sip, byte-swapped MAC, flag byte;
 data: tagact_id + mtu/ppp/ttl flags):
 
-    l3intf[1] key=00000000 731c64ab 0dd4 02..  -> sip=0.0.0.0, mac=d4:0d:ab:64:1c:73, flags=0x02
+    l3intf[1] key=00000000 01000000 0002 02..  -> sip=0.0.0.0, mac=02:00:00:00:00:01, flags=0x02
               data=00000002 dc0d0c00...        -> tagact_id=2, mtu=1500 (0x5dc), bit18/19 set,
                                                  value 0x000c0ddc, statis_idx=0
-    l3intf[2] key=7332a8c0 741c64ab 0dd4 03..  -> sip=192.168.50.115, mac=d4:0d:ab:64:1c:74, flags=0x03
+    l3intf[2] key=6432a8c0 02000000 0002 03..  -> sip=192.168.50.100, mac=02:00:00:00:00:02, flags=0x03
               data=00000002 dc0d0c00...        -> tagact_id=2, mtu=1500, same flags
 
 So the vendor wrote two L3 interfaces (the box LAN-side MAC ...:73 and WAN-side MAC ...:74; the WAN
-one carries the DHCP address 192.168.50.115), both with MTU 1500 and both referencing the new
+one carries the DHCP address 192.168.50.100), both with MTU 1500 and both referencing the new
 tagact entry 2. This is the first real hardware-table value set from stock and validates the
 key/data split decoded from l3intf_write (sip in the key, MAC byte-swapped, tagact id in data
 byte 3, mtu in data word 1 low 11 bits).
 
 ### nhp (pub+0x59000, 16 B rows) - next-hop/neighbour table
-    nhp[1] = 2c0aa8c0 5817634c e000 b303 0010 1000
-             ip=192.168.10.44, mac=00:e0:4c:63:17:58 (LAN host), hw flags words 0x03b3/0x0010/0x1000
-    nhp[2] = 00000000 1402684c e000 c203 0020 1000
-             ip=0.0.0.0, mac=00:e0:4c:68:02:14 (second/WAN host NIC), hw words 0x03c2/0x0020/0x1000
+    nhp[1] = 2c0aa8c0 0a000000 0002 b303 0010 1000
+             ip=192.168.10.44, mac=02:00:00:00:00:0a (LAN host), hw flags words 0x03b3/0x0010/0x1000
+    nhp[2] = 00000000 0b000000 0002 c203 0020 1000
+             ip=0.0.0.0, mac=02:00:00:00:00:0b (second/WAN host NIC), hw words 0x03c2/0x0020/0x1000
 
 Layout from nhp_write@0x2d2c: +0..3 next-hop IP, +4..9 MAC (same byte-swapped encoding as l3intf),
 +10..11 flags (0x100 marker + port/vport fields), +12..13 flags, +14..15 flags. These are the

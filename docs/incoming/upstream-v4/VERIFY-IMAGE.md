@@ -37,10 +37,10 @@ container carries the `NOT FLASHABLE-UNTIL-INSTALLED` marker).
 ## Setup (exact commands)
 
 ```sh
-SRC=/home/shibbityshwab/openwrt-lab-upstream-target   # historical L0 image build clone
-V2=/home/shibbityshwab/openwrt-lab-v2image             # v2-form target assembly
+SRC=~/openwrt-lab-upstream-target   # historical L0 image build clone
+V2=~/openwrt-lab-v2image             # v2-form target assembly
 SKEL=$REPO/opensource/target-skeleton
-DST=/home/shibbityshwab/genimage-v2-target
+DST=~/genimage-v2-target
 
 # 1. btrfs reflink copy of the warm lab tree (15 s; keeps the full staging_dir:
 #    OpenWrt GCC 14.4.0 toolchain, host tools, packages, complete dl/ - no network)
@@ -179,5 +179,5 @@ pre-existing and unchanged by this lane).
 
 Nothing was committed or pushed; no device was touched; no vendor bytes or
 secrets were handled; no network was used.  The scratch tree stays at
-`/home/shibbityshwab/genimage-v2-target/` (10 GB reflink + ~2 GB new build
+`~/genimage-v2-target/` (10 GB reflink + ~2 GB new build
 data) and regenerates with the setup commands above.

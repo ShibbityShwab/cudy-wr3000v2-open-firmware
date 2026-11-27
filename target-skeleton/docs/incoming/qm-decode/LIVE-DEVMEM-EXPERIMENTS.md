@@ -33,7 +33,7 @@ Run the same read loop on ours (SSH) and on stock (telnet devmem) while
 Deliverable of Phase A: the list of words/pages that are non-zero on stock with
 traffic and zero (or different) on ours. Counters are known (W14/W15: the
 0x1b6/0x1d1/0x1f1/0xcb/0xf9 class + dfx-only offsets) and are ignored. Any MAC
-bytes (00:e0:4c:63:17:58 host, box MAC) or port/VLAN shaped words are the target.
+bytes (02:00:00:00:00:0a host, box MAC) or port/VLAN shaped words are the target.
 
 ### Phase B - candidate writes on ours (mirror stays on; rollback = restore captured words)
 

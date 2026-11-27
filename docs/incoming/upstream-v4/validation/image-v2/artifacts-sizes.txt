@@ -1,7 +1,7 @@
 # build-product sizes
-6256959 /home/shibbityshwab/genimage-v2-target/bin/targets/hisilicon/luofu/openwrt-hisilicon-luofu-cudy_wr3000-v2-squashfs-sysupgrade.bin
-3357814 /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-kernel.bin
-2883584 /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-rootfs.ubi
-945 /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-fip-manifest.txt
-12848 /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/image-luofu-r116.dtb
-230 /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/image-luofu-r116-overlay.dtbo
+6256959 ~/genimage-v2-target/bin/targets/hisilicon/luofu/openwrt-hisilicon-luofu-cudy_wr3000-v2-squashfs-sysupgrade.bin
+3357814 ~/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-kernel.bin
+2883584 ~/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-rootfs.ubi
+945 ~/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-fip-manifest.txt
+12848 ~/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/image-luofu-r116.dtb
+230 ~/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/image-luofu-r116-overlay.dtbo

@@ -1,0 +1,22 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD5_CLASS",
+  "about": "RX class gate, firmware side: force the chip-type-3 template packer's class-nibble store (variant 0x4758C, template record fw 0x16FBB8 +0x1F) to 1 - the value the vendor host stack programs into 0x400002CC bits 9-12 on a stock boot - instead of the live chip power-on default (class nibble 7). Gate semantics (Gclass drop {0,3}, mgmt ==1) stay untouched. SOURCE = the PD4 artifact (sha256 cfe24bfb..., 928,920 B), not the vendor blob: this recipe is the single delta on top of the bench's deployed PD4 image. Route B in the lane tool re-derives PD4 from the pinned vendor blob first and asserts the same output.",
+  "expected": "after the PD5 boot: u8[fw 0x16FBB8+0x1F] = 0x01 (init stamp) instead of 0x07; every received frame's descriptor class nibble = 1 (the class the RX builder accepts); host g1 id13 > 0 with page golden:1 / mask 0 on the auth stimulus",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 30086,
+      "len": 8,
+      "source_sha16": "7a8f44e15d238458",
+      "patched_hex": "d36c012300bfcb77",
+      "isa": "thumb",
+      "expect": "ldr r3, [r2, #0x4c] ; movs r3, #1 ; nop ; strb r3, [r1, #0x1f]",
+      "about": "CPU 0x47586-0x4758D (chip-type-3 packer variant): the 4 B ubfx r3,r3,#9,#4 (raw c3f34323) is replaced by movs r3,#1 ; nop (0123 00bf), so the following strb r3,[r1,#0x1f] stores 1 into the RX template class byte at fw 0x16FBB8+0x1F. File 0x7586 = CPU 0x47586 - 0x40000; the window is far above the protected image header (file 0x00-0x4F) and does not overlap the PD4 segments (0x916A, 0xC8240)."
+    }
+  ]
+}

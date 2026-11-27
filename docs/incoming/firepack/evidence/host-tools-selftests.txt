@@ -1,0 +1,21 @@
+# firepack host-tool selftests - re-run during the 2026-11-28 rebuild
+
+All device-free. The lane build scripts run their own suites; the two lanes whose
+build scripts do not run a host suite were run by this lane and their output saved in
+`builds/`.
+
+| lane | suite | result | where |
+| --- | --- | --- | --- |
+| wifi-beacon-fix-0065 | beaconfix3 host suite (L1-L6) | 623 checks, 0 failures (297 C + 110 Python + 37 merged-extras + 43 gates + 87 source + 49 G15c/G19c) | `builds/chain-3-w3knob.log` |
+| wifi-rx-class-gate | w3knob model + source contract | 1977 checks, 0 failures (RMW algebra, refuse ladder, source contract) | `builds/chain-3-w3knob.log` |
+| dfs160b | DFS/160 portable model selftest | 269/269 PASS | `builds/dfs-2-160b.log` |
+| wifi-5g-dfs-relax | C contract + Python RELAX + sibling ORDER regression | 84/84 + 46/46 + 101/101 + 55/55 + 46/46 PASS | `builds/dfs-1-relax.log` |
+| monitor2 | monitor selftest (policy matrix, radiotap vectors) | 34 checks, 0 failures | `builds/monitor2-host-selftest.txt` |
+| wifi-rc-impl-2 | rc2 frame + C2-order + matrix | 37 + 25 + 76 checks, 0 failures | `builds/rc2-build.log` |
+| wifi-ax-twt-impl | TWT model + plan-order + independent Python xcheck | 54/54 + 12/12 + 62/62 PASS | `builds/twt-host-selftest.txt` |
+| wifi-ba-tx-impl | BA TX core (standalone + with the driver H2D gate) + Python contract | 211 + 225 + 99 checks, 0 failures | `builds/ba-tx-build.log` |
+| wifi-ba-agg | BA skeleton selftest | 183 checks, 0 failures | `builds/ba-skeleton-host-selftest.txt` |
+| app-ie-image3 | app-IE host KAT (byte-exact stock frame) | 55 checks, 0 failures | `builds/app-ie-build.log` |
+
+Every module build itself: **0 warnings, 0 errors**, `vermagic 6.18.60 SMP mod_unload
+ARMv7 p2v8`, `depends cfg80211`, license GPL.

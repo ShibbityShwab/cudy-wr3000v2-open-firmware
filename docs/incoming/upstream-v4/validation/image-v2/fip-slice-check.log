@@ -1,5 +1,5 @@
 FIP slice check: PASS (measurable constraints only)
-  file:            /home/shibbityshwab/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-kernel.bin
+  file:            ~/genimage-v2-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/cudy_wr3000-v2-kernel.bin
   slice size:      3357814 B (kernel slot limit 8650752 B)
   uImage:          magic ok, name='Linux-6.18.60', ih_size=3344608 (0x3308e0)
   uImage load/ep:  0x80608000 / 0x80608000

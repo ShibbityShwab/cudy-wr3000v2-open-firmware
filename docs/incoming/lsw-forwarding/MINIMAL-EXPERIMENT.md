@@ -147,7 +147,7 @@ The target is now the unicast-to-CPU / bridge-MAC state, not a generic classifie
    - tag action table, 64 entries (0x124D4000 + idx*16);
    - L2 window with traffic: 0x12180000+0x0..0x400, +0x40000..0x40400 and the other candidate
      pages (0x8000/0x10000/0x18000/0x20000/0x60000/0x70000), then search for the box MAC
-     (bdinfo) and host MAC (00:e0:4c:63:17:58) bytes;
+     (bdinfo) and host MAC (02:00:00:00:00:0a) bytes;
    - OPP 0x12400000+0x0..0x400 (foreground: CPU-copy/forward maps; capture the full first 1 KiB,
      not only the mirror registers);
    - PA 0x12080000+0x0..0x400 (the PA block's default/unknown-unicast and to-CPU settings);

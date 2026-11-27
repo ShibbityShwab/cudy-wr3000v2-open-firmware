@@ -40,7 +40,7 @@ What is proven about the 0x25 class:
 
 - The frames are valid Ethernet frames. With accepterr=1 the same class was delivered to eth2 and
   the kernel answered the ARP request on the wire (first-traffic run, 2026-11-20 15:30: RXERR
-  ACCEPTED status=37 port=11 len=60 -> netdev -> ARP reply d4:0d:ab:... -> host). A corrupt frame
+  ACCEPTED status=37 port=11 len=60 -> netdev -> ARP reply 02:00:00:... -> host). A corrupt frame
   cannot produce that.
 - The payload is not hidden behind a tag we would need to strip: vlan=0 on the completion, and
   the frame parsed as a plain Ethernet ARP. The vendor's CPU-tag/IFC action is therefore not

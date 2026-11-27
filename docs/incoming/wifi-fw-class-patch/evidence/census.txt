@@ -1,0 +1,37 @@
+# PD5-CLASS census (PD4 base; CA = file + 0x40000)
+
+## template record literal 0x16FBB8: every dword reference in the image
+  literal @CA 0x000471A0 (file 0x0071A0)
+  literal @CA 0x000723E4 (file 0x0323E4)
+
+## RC-config block 0x40000280: every dword reference (base of the packer r2)
+  literal @CA 0x00040D84 (file 0x000D84)
+  literal @CA 0x00040DE8 (file 0x000DE8)
+  literal @CA 0x00041374 (file 0x001374)
+  literal @CA 0x00045918 (file 0x005918)
+  literal @CA 0x0004719C (file 0x00719C)
+  literal @CA 0x0004761C (file 0x00761C)
+
+## 0x400002CC / 0x400002C4 / 0x400002C8 / 0x400002D0 / 0x400002D4 literals
+  0x400002C4: none
+  0x400002C8: none
+  0x400002CC: none
+  0x400002D0: none
+  0x400002D4: none
+  (the class word is addressed as [r2,#0x4c] with r2 = 0x40000280 from 0x46F84; no absolute literal exists)
+
+## class-mask compare pairs (and #0xf0 ; cmp #0x10) in the RX builder 0xB9780-0xBA200
+  CA 0x000B9D00 and ... ; CA 0x000B9D04 cmp ...
+  CA 0x000B9D3E and ... ; CA 0x000B9D42 cmp ...
+
+## PD4 vs vendor byte differences (the PD4 base is vendor + 2 segments)
+  differing bytes: 59 at ['0x916a', '0x916b', '0x916c', '0x916d', '0xc8240', '0xc8241', '0xc8242', '0xc8243', '...']
+
+## our patch window vs PD4 (must be exactly the class-stamp instruction)
+  window source : d36cc3f34323cb77
+  window patched: d36c012300bfcb77
+  changed bytes : ['0x7588', '0x7589', '0x758a', '0x758b']
+
+## live pins (bench, cited not re-fired)
+  u32[0x400002CC] = 0x00004F2E -> class nibble (>>9)&0xF = 7, fwd source (>>1)&0xF = 7
+  template class byte: fw 0x16FBD7 -> identity phys 0x40827BD7 (BAR0 0x827BD7); the +0x60000 fold 0x40887BD7 read 0xff live (window miss)

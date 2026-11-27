@@ -28,8 +28,8 @@ With a second USB-Ethernet adapter on eth0 and the bench adapter on eth2, raw AF
 | broadcast | eth2 -> eth0 | PASS |
 
 Bridge FDB after the run (brctl showmacs br-lan):
-- 00:e0:4c:63:17:58 (bench adapter) on port 1 (eth2)
-- 00:e0:4c:68:02:14 (second adapter) on port 3 (eth0)
+- 02:00:00:00:00:0a (bench adapter) on port 1 (eth2)
+- 02:00:00:00:00:0b (second adapter) on port 3 (eth0)
 - br-lan local MAC on port 1
 Counters advanced both ways (eth0 rx 588/tx 367, eth2 rx 378/tx 319 at capture).
 Evidence: lan2lan-l2b.txt, lan2lan-fdb2.txt (the first run lan2lan-l2.txt showed the reverse
@@ -59,8 +59,8 @@ The same marker-filtered AF_PACKET test was repeated with the second adapter mov
 second from the right (eth1/port 10):
 - broadcast eth1->eth2 PASS, unicast eth1->eth2 PASS,
 - unicast eth2->eth1 PASS, broadcast eth2->eth1 PASS.
-Bridge FDB: bench adapter MAC 00:e0:4c:63:17:58 on port 1 (eth2), second adapter MAC
-00:e0:4c:68:02:14 on port 2 (eth1); counters advanced both ways (eth2 rx 421/tx 359,
+Bridge FDB: bench adapter MAC 02:00:00:00:00:0a on port 1 (eth2), second adapter MAC
+02:00:00:00:00:0b on port 2 (eth1); counters advanced both ways (eth2 rx 421/tx 359,
 eth1 rx 265/tx 228). Evidence: lan2lan-eth1.txt, lan2lan-eth1-fdb.txt.
 
 ## WAN L3 validation (eth3 / leftmost jack) - PASS
@@ -68,9 +68,9 @@ eth1 rx 265/tx 228). Evidence: lan2lan-eth1.txt, lan2lan-eth1-fdb.txt.
 With the bench adapter on eth2 (management) and the second adapter on the leftmost jack (eth3/WAN),
 a host DHCP server (dnsmasq on 192.168.50.1/24) served the WAN interface:
 
-- box udhcpc: "broadcasting select for 192.168.50.115, server 192.168.50.1",
-  "lease of 192.168.50.115 obtained from 192.168.50.1, lease time 3600";
-- box eth3: inet 192.168.50.115/24 brd 192.168.50.255, UP, default via 192.168.50.1 dev eth3;
+- box udhcpc: "broadcasting select for 192.168.50.100, server 192.168.50.1",
+  "lease of 192.168.50.100 obtained from 192.168.50.1, lease time 3600";
+- box eth3: inet 192.168.50.100/24 brd 192.168.50.255, UP, default via 192.168.50.1 dev eth3;
 - box -> host gateway 192.168.50.1: 5/5 ping 0% loss; host -> box WAN IP: 4/4 ping 0% loss.
 
 So the WAN port has a complete native L2/L3 path (delivery to CPU, DHCP client, routing, ICMP in

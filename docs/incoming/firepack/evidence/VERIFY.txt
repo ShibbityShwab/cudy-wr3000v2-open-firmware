@@ -1,0 +1,21 @@
+PASS     w3knob                       hi5622_wifi.ko                 388724 B 68 params
+PASS     beaconfix3                   hi5622_wifi.ko                 386308 B 68 params
+PASS     dfs160b                      hi5622_wifi.ko                 383020 B 68 params
+PASS     monitor2                     hi5622_wifi.ko                1471772 B 65 params
+PASS     ba-tx                        hi5622_wifi.ko                 406168 B 66 params
+PASS     ba-skeleton                  hi5622_wifi.ko                 359992 B 58 params
+PASS     rc2                          hi5622_wifi.activity.ko        401884 B 67 params
+PASS     twt                          hi5622_wifi.installed.ko       362540 B 65 params
+PASS     app-ie                       hi5622_wifi.ko                 364516 B 66 params
+PASS     image3-a717c86d              hi5622_wifi.ko                 358544 B 64 params
+PASS     r5-24f7221b                  hi5622_wifi.ko                 383240 B 65 params
+PASS     r5merged-e0f3a2df            hi5622_wifi.ko                 376556 B 68 params
+PASS     beaconfix-e23b4fd9           hi5622_wifi.ko                 381972 B 68 params
+PASS     beaconfix2-99b6677a          hi5622_wifi.ko                 385484 B 68 params
+PASS     dfs-set-1b47f0da             hi5622_wifi.ko                 391388 B 66 params
+PASS     dfs-order-a5ec150c           hi5622_wifi.ko                 391408 B 66 params
+PASS     dfs-relax-6c50d796           hi5622_wifi.ko                 392868 B 66 params
+PASS     5ghz-ready-13366151          hi5622_wifi.ko                 351008 B 57 params
+
+verify: 18/18 match, 0 drift/missing
+verify: PASS - every fire artifact and control matches its pin (host side).

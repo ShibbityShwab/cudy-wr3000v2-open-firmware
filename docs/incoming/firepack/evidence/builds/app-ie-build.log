@@ -1,0 +1,10 @@
+stock-rebuilt (23 B): 00 01 00 04 17 00 20 00 00 00 5a 5a 00 00 00 00 04 00 00 00 00 00 00
+app_ie selftest: 55 checks, 0 failures
+build-app-ie-image3: PASS
+  base      : IMAGE #3 merged module tree (a717c86d source)
+  installed : 2a2fff3508bdbffad4a23d04c31c17ef91f7ce46ae190fdae090119bcb6263e2  364516 B  66 params
+  .text     : c1ad137974b6866bbc7cdc1971288ade203bf9dfcca6421b73343ef3d50b9417  163052 B
+  unstripped: 43a1ef000cddcb8a76ee5525d64393e173a2b76919ea604d0b6c8e4271f520a7  1461464 B
+  work tree : /tmp/app-ie-image3/build  (installed sha is pinned for WORK=/tmp/app-ie-image3/build: module
+  strings embed the build path; another WORK gives another file hash but
+  the same .text hash.)

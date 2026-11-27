@@ -12,3 +12,7 @@ lab/**/modules.order
 # Python build artifacts
 __pycache__/
 *.pyc
+
+# Compiled DTS build products (never commit binaries; the .dts/.dtso sources stay tracked)
+*.dtb
+*.dtbo

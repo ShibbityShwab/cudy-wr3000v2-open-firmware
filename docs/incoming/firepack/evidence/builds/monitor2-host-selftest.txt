@@ -1,0 +1,4 @@
+== host compile ==
+== run ==
+monitor_selftest: 34 checks, 0 failures
+PASS: monitor host selftest

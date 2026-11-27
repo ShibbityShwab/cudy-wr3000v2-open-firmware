@@ -22,7 +22,7 @@ Decoder: analyze-cfe-dump.py with the flat our-side layout:
   python3 analyze-cfe-dump.py --dir build/evidence-bench-gates/cfe-ours \
       --windows-dir build/evidence-bench-gates/cfe-ours/windows \
       --carveout build/evidence-bench-gates/cfe-ours/ddr-carveout.bin \
-      --host-mac 00:e0:4c:63:17:58 --host-ip 192.168.1.88 --box-ip 192.168.1.1
+      --host-mac 02:00:00:00:00:0a --host-ip 192.168.1.88 --box-ip 192.168.1.1
   -> build/evidence-bench-gates/cfe-ours/cfe-analysis.md (7.7 KB) + cfe-analysis.json
 
 ## 1. What the dump validated
@@ -96,7 +96,7 @@ arena plus **stale data from the previous stock session**:
 - the first ~0x20000 is ARM-code-like bytes (stale kernel/boot image);
 - repeated 0x400/0x100-stride blocks contain the **stock-session host IP 192.168.10.44**
   (0xc0a80a2c little endian inside block payloads) and the byte-reversed bench host MAC
-  (00:e0:4c:63:17:58 -> 58:17:63:4c:e0:00) at +0x54 of a 0x100-ish block in 1023 pages
+  (02:00:00:00:00:0a -> 0a:00:00:00:00:02) at +0x54 of a 0x100-ish block in 1023 pages
   (2730 occurrences);
 - our traffic/counters are also present (ICMP-class native punt happened on this image).
 This is not a static CFE table dump; it is a mix of live queue cells and traffic payloads.

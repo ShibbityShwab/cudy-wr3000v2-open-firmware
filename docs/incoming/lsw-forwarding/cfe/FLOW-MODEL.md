@@ -111,7 +111,7 @@ the block is powered; the stock dump request reads them with dd.
 ## 3b. Real vendor write set (forwarded LAN->WAN NAT stock phase)
 
 The first populated hardware tables from stock are now decoded (FWD-PHASE-ANALYSIS.md):
-- l3intf key/data entries 1,2: sip 0 and 192.168.50.115, MACs d4:0d:ab:64:1c:73/:74, tagact_id 2,
+- l3intf key/data entries 1,2: sip 0 and 192.168.50.100, MACs 02:00:00:00:00:01/02:00:00:00:00:02, tagact_id 2,
   mtu 1500, data word 0x000c0ddc;
 - nhp entries 1,2: next-hop IP/MAC pairs for the LAN host and the WAN peer/gateway;
 - tagact entry 2 (w0=0, w1=0x0000b000, selector 3), referenced by both l3intf rows.

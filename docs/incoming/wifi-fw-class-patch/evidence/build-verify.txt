@@ -1,0 +1,37 @@
+=== BUILD (fw_patch_builder.py --build PD5_CLASS, base = the pinned PD4 artifact) ===
+recipe PD5_CLASS: 1 segment(s), 928920 B -> FIRMWARE.PD5_CLASS.bin sha256 36aded216a3b7c56...
+   file 0x007586 cpu 0x00047586  d36c012300bfcb77  (ldr r3, [r2, #0x4c] ; movs r3, #1 ; nop ; strb r3, [r1, #0x1f])
+built + verified FIRMWARE.PD5_CLASS.bin -> /home/shibbityshwab/fwpatch/FIRMWARE.PD5_CLASS.bin sha256 36aded216a3b7c56...
+manifest: /home/shibbityshwab/fwpatch/manifest.json (1 build(s))
+
+=== VERIFY (fw_patch_builder.py --verify / --verify-manifest) ===
+=== verify FIRMWARE.PD5-CLASS.bin ===
+VERIFY PASS: /home/shibbityshwab/fwpatch/FIRMWARE.PD5-CLASS.bin
+  sha256 36aded216a3b7c56dde34e52c468808593ec9ae2d849ced372a720b7d2491125 (928920 B)
+  file 0x007586 cpu 0x00047586 d36c012300bfcb77 ldr r3, [r2, #0x4c] ; movs r3, #1 ; nop ; strb r3, [r1, #0x1f]
+rc=0
+
+=== verify FIRMWARE.PD5_CLASS.bin ===
+VERIFY PASS: /home/shibbityshwab/fwpatch/FIRMWARE.PD5_CLASS.bin
+  sha256 36aded216a3b7c56dde34e52c468808593ec9ae2d849ced372a720b7d2491125 (928920 B)
+  file 0x007586 cpu 0x00047586 d36c012300bfcb77 ldr r3, [r2, #0x4c] ; movs r3, #1 ; nop ; strb r3, [r1, #0x1f]
+rc=0
+
+=== verify-manifest ===
+PASS PD5_CLASS: file matches recipe chain; sha256 36aded216a3b7c56...
+verify-manifest: 1 build(s), 0 failure(s)
+rc=0
+
+=== ARTIFACT PINS ===
+36aded216a3b7c56dde34e52c468808593ec9ae2d849ced372a720b7d2491125  FIRMWARE.PD5-CLASS.bin
+36aded216a3b7c56dde34e52c468808593ec9ae2d849ced372a720b7d2491125  FIRMWARE.PD5_CLASS.bin
+36aded216a3b7c56dde34e52c468808593ec9ae2d849ced372a720b7d2491125  FIRMWARE.PD5-CLASS.bin
+928920 FIRMWARE.PD5-CLASS.bin
+928920 FIRMWARE.PD5_CLASS.bin
+
+=== BASE PIN (PD4, local rescue copy) ===
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+928920 /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin
+
+=== VENDOR PIN ===
+7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b  /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin

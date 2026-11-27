@@ -65,7 +65,7 @@ for off in 0x0 0x8000 0x10000 0x18000 0x20000 0x40000 0x60000 0x70000; do
 done
 ~~~
 
-Search the capture for MAC-shaped words: the host NIC MAC (00:e0:4c:63:17:58 in the recorded
+Search the capture for MAC-shaped words: the host NIC MAC (02:00:00:00:00:0a in the recorded
 bench) and the box bdinfo MAC (parent BENCH-FACTS / bdinfo). A byte-swapped or 16-bit-swapped
 match counts. Decision: if hidden L2 entries exist, record offset/value and add them to the N1
 replay candidate list; if nothing changes with traffic, hardware learning is either disabled or
@@ -240,7 +240,7 @@ How to use the results:
    entries directly.
 2. IFC banks 0/1 on stock with traffic (entries beyond the eight defaults).
 3. L2 window on stock with traffic: search for the box MAC (bdinfo) and host MAC
-   (00:e0:4c:63:17:58), both byte orders; record offsets/values.
+   (02:00:00:00:00:0a), both byte orders; record offsets/values.
 4. OPP/PA with traffic: compare the full first 1 KiB, not only the mirror words.
 5. Only then design a write set. Tag-action replay is demoted until a tagged CPU delivery is
    actually observed.

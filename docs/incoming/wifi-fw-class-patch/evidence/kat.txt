@@ -1,0 +1,85 @@
+PASS: vendor pin sha256/len
+PASS: PD4 base pin sha256/len
+PASS: image length is the pinned 928,920 B
+PASS: PD4 recipe seg0 window sha16
+PASS: PD4 recipe seg0 len
+PASS: PD4 recipe seg1 window sha16
+PASS: PD4 recipe seg1 len
+PASS: PD4 artifact == vendor + committed PD4 recipe (byte-exact)
+PASS: recipe schema
+PASS: recipe name PD5_CLASS
+PASS: recipe source pins the PD4 base sha256/len
+PASS: recipe based_on is null (single delta on the PD4 artifact)
+PASS: recipe has exactly one segment
+PASS: segment file/len = 0x7586/8
+PASS: segment source_sha16 matches the PD4 window
+PASS: segment patched_hex is our 8 patch bytes
+PASS: segment isa=thumb and the builder decode expectation is exact
+PASS: segment outside the image header 0x00-0x50
+PASS: PD4 recipe does not touch the image header either
+PASS: Gclass is cmp r4,#3 ; beq DROP ; cbz r4,DROP (drop set {0,3})
+PASS: Gclass drop target is the shared drop block 0xB989A
+PASS: class nibble = high nibble of the descriptor byte at slot+0x1F
+PASS: the live class 7 is NOT in Gclass's drop set {0,3} (7 passes Gclass)
+PASS: normalization places the class nibble in rxinfo[8] bits 4-7
+PASS: exactly TWO class==1 checks in the mgmt delivery path (0xB9CFE + 0xB9D3C)
+PASS: Gmgmt #1 = ldrb rxinfo[8] ; and #0xf0 ; cmp #0x10 ; beq PASS
+PASS: Gmgmt #2 = the same class==1 check (the second site)
+PASS: the live class 7 fails BOTH mgmt ==1 checks (7 != 1)
+PASS: Gmgmt #1 drop log id 0x984, Gmgmt #2 drop log id 0x6ED (from the call sites)
+PASS: alternative (a) raw compare at 0xB9D04 is cmp #0x10
+PASS: alternative (a) hypothetical bytes at 0xB9D04 decode to cmp #0x70
+PASS: alternative (a) raw compare at 0xB9D42 is cmp #0x10
+PASS: alternative (a) hypothetical bytes at 0xB9D42 decode to cmp #0x70
+PASS: recipe does NOT contain the gate alternative bytes
+PASS: packer head: ldr r2 = [pc,#0x214] ; ldr r1 = [pc,#0x218]
+PASS: packer r2 literal = RC-config block 0x40000280, r1 literal = template 0x16FBB8
+PASS: template record literal is referenced by exactly two code sites (packer + sanity gate)
+PASS: 0x723CE sanity gate reads u8[0x16FBB8] (record byte 0)
+PASS: the dispatch constant sl = 1 (mov.w sl,#1 at 0x46EC8, the type-1 value)
+PASS: no other sl writer between the constant and the dispatch (sl stays 1)
+PASS: chip-type dispatch: bl 0x40D60 ; cmp r0,sl ; bne.w 0x4752C (variant)
+PASS: type dispatch returns 3 for efuse u8 0x86 (not 2/0x34/5/0x85 -> type 3)
+PASS: our chip's type-1 tail class pair (0x4710A/0x47110) is not executed on the variant path
+PASS: variant class load is [r2,#0x4c] = u32[0x400002CC] (r2 = 0x40000280)
+PASS: variant class extract is ubfx r3,r3,#9,#4
+PASS: variant class store is strb r3,[r1,#0x1f] = template record +0x1F
+PASS: variant tail re-joins the packer at 0x47124
+PASS: no r1/r2 writer in the executed variant/dispatch path (template ptr stable)
+PASS: template record +0x1F = rxinfo[0x13] (0x1F == 0xC + 0x13)
+PASS: template class byte conversions: identity 0x40827BD7 / falsified fold 0x40887BD7
+PASS: patch window source bytes are the PD4 template code
+PASS: pre-patch decode
+PASS: post-patch decode
+PASS: the patched instruction `movs r3,#1` stores 1 (the vendor-programmed class)
+PASS: the patched 4-byte middle is exactly two 16-bit Thumb instructions (alignment kept)
+PASS: stamping 1 puts the vendor-programmed class value 1 into the template byte
+PASS: only the 4 bytes of the ubfx change; ldr/strb bytes stay identical
+PASS: PD5 recipe seg0 window sha16
+PASS: PD5 recipe seg0 len
+PASS: PD5 recipe (route B) seg0 window sha16
+PASS: PD5 recipe (route B) seg0 len
+PASS: route A (PD4 + recipe) == route B (vendor + PD4recipe + recipe)
+PASS: PD5 image keeps the pinned length
+PASS: PD5 entry words (file 0x00/0x04) untouched
+PASS: PD5 exception-record/header area (file 0x08-0x4F) untouched
+PASS: PD5 differs from PD4 only inside the 8-byte recipe window
+PASS: PD5 leaves every gate instruction byte-identical to PD4
+PASS: PD5's only in-image change is the class-stamp store value
+PASS: artifact length 928,920 B
+PASS: artifact == route A output (full-image, byte-exact)
+PASS: artifact sha256 is the recorded pin 36aded21...1125
+PASS: artifact entry words (file 0x00/0x04) untouched
+PASS: artifact exception-record area (file 0x08-0x4F) untouched
+PASS: artifact differs from PD4 in exactly the 4 patched bytes
+PASS: artifact window bytes == recipe patched_hex
+PASS: artifact patched window disassembles to movs r3,#1 ; nop
+PASS: FIRMWARE.PD5-CLASS.bin == FIRMWARE.PD5_CLASS.bin (same sha256)
+PASS: builder manifest present
+PASS: manifest has one PD5_CLASS build with our sha256
+PASS: manifest source is the pinned PD4 base
+PASS: fw_patch_builder --verify PASS on the artifact
+PASS: fw_patch_builder --verify-manifest PASS
+PASS: tamper control: a flipped patch byte is REFUSED by the builder
+PASS: tamper control: an entry-word change is REFUSED
+PD5-CLASS KAT: 84/84 PASS

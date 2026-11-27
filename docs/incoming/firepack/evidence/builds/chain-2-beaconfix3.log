@@ -1,0 +1,17 @@
+control gate: cached beaconfix2 control 99b6677a re-verified
+control gate: 99b6677a reproduced (the beaconfix2 starting gate)
+# build-beaconfix3.sh summary (2569-11-27T07:24:27Z)
+KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+CROSS=/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+control gate : 99b6677a (the beaconfix2 artifact reproduced)
+patch        : 0003-beaconfix-015f328-gate.patch (G15c/G19c corrected gates; no new param)
+installed    : 32b1655c822642f7edc10a033ce411b639937d3ba99072b3948e295e6486fc06  386308 B  68 params (set == control)
+  vermagic   : 6.18.60 SMP mod_unload ARMv7 p2v8 
+  .text      : 8254ed43ef8a6f7c3c8fae05eb3bd5dc47b8b9e72598113f5fb6840f1f57897b  168640 B
+unstripped   : 4af2daad82b0fda682842c8ab0a13d7a60d7172a6944b25deaa063a0f2378133  1502584 B
+warnings     : 0   errors: 0
+build-beaconfix3: PASS
+  control gate : 99b6677a reproduced (starting gate)
+  patch        : G15c/G19c corrected gates (0x15F328; VAP evidence-only)
+  installed    : 32b1655c822642f7edc10a033ce411b639937d3ba99072b3948e295e6486fc06  386308 B  68 params
+  .text        : 8254ed43ef8a6f7c3c8fae05eb3bd5dc47b8b9e72598113f5fb6840f1f57897b  168640 B
