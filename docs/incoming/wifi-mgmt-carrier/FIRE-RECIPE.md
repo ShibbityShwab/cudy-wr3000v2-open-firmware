@@ -20,31 +20,35 @@ flash. **Never post key 0x0065 twice** and **exactly one key-0x0006 per boot**
 
 | artifact | value |
 | --- | --- |
-| installed `hi5622_wifi.ko` (this fire) | **414,136 B** sha256 **`bbe3e0914112f1d63c94af3da0d4281083535e1337a4c52e28837d3d74ebb1c0`** |
-| params | **76** = the F1-closed 75 + `rx_parse`; **no base parameter changed** (`mgmt_tx`/`mgmt_rx`/`rx_parse` default 0) |
+| installed `hi5622_wifi.ko` (this fire) | **415,996 B** sha256 **`2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3`** |
+| params | **77** = the F1-closed 75 + `mgmt_filter` + `rx_parse`; **no base parameter changed** (`mgmt_tx`/`mgmt_rx`/`rx_parse`/`mgmt_filter` default 0) |
 | vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
 | build | 0 warnings, 0 errors (`sh tools/build-combined.sh`); a clean-tree rebuild reproduces the artifact; **no patch conflicts** (the two lane deltas are file-disjoint) |
-| device-free gates | **147/147** (this lane) + **68/68** (the sibling `wifi-rx-payload2` parse) - `sh tools/kat-combined.sh` -> **33/33** |
-| composition | F1-closed `e63ebb62...444124` (base + wifi-vapmac-fire deltas) + this lane's mgmt delta `d68756e5...` + the sibling's rx-parse delta `84d0b48b...` (`patches/COMBINED.md`) |
-| single-lane fallback (unchanged) | `artifacts/hi5622_wifi.ko` 409,708 B `4bbe0adb...` (75 params, no `rx_parse`) |
+| device-free gates | **174/174** (this lane) + **68/68** (the sibling `wifi-rx-payload2` parse) - `sh tools/kat-combined.sh` -> **36/36** |
+| composition | F1-closed `e63ebb62...444124` (base + wifi-vapmac-fire deltas) + this lane's mgmt delta `1a7d4a4d...` (9 files) + the sibling's rx-parse delta `84d0b48b...` (`patches/COMBINED.md`) |
+| single-lane fallback | `artifacts/hi5622_wifi.ko` 411,568 B `cba8b73c...` (76 params = 75 + `mgmt_filter`, no `rx_parse`) |
 
 The source base is the F1-closed `wifi-vapmac-fire` tree (the correct carrier
 is already integrated there - see REPORT sec 1) plus **two file-disjoint lane
 deltas**: this lane's mgmt-TX/RX delta and the sibling `wifi-rx-payload2`
-lane's g1 id13 decoded-frame parse (`rx_parse`). **The question:** with
-`mgmt_tx=1` (hostapd's response posted as a **raw HCC g0 id 6** control
-message with the frame inline) and **`rx_parse=2`** (the client's frames
-decoded and handed to `cfg80211_rx_mgmt`; `mgmt_rx=0` keeps this lane's legacy
-count-only path off so there is **no double delivery**), does the client
-complete **AUTH** (R1) and **ASSOC** (R2, with `sta_ops=1`)? The F1 closes
-the RX transport; this fire closes the **response**.
+lane's g1 id13 decoded-frame parse (`rx_parse`), plus **this revision's
+management-frame RX filter programming** (`mgmt_filter`). **The question (the
+turn-2 bench gate):** the probe exchange already works at scale, but the
+unicast pre-association auth frames were never delivered (broadcast probes
+pass, unicast auth filtered). With **`mgmt_filter=1`** the driver translates
+hostapd's cfg80211 registrations into the vendor device filter (g0 id1 key
+`0x02EA`, u16 subtype bitmap; see TABLES T8), with `mgmt_tx=1` (the auth
+response posted as the **raw HCC g0 id 6** control message) and
+**`rx_parse=2`** (`mgmt_rx=0` keeps this lane's legacy count-only path off so
+there is **no double delivery**): **do the auth frames arrive** and does the
+client complete **AUTH** (R1) and **ASSOC** (R2, with `sta_ops=1`)?
 
 **Rungs (single variable per fresh boot):**
 
 | rung | load-line delta vs the F1-closed line | tests |
 | --- | --- | --- |
-| **R0** control | none (`mgmt_tx=0 mgmt_rx=0 rx_parse=0`) | the combined artifact is inert at the compiled default: the F1-closed behavior, no mgmt TX/RX lines |
-| **R1** carrier | `mgmt_tx=1 mgmt_rx=0 rx_parse=2` | the bidirectional mgmt path: client frame -> `rx_parse` -> `cfg80211_rx_mgmt`; our auth response -> `himg_build_hcc_mgmt_tx` -> the wire; hostapd logs the client authenticated |
+| **R0** control | none (`mgmt_tx=0 mgmt_rx=0 rx_parse=0 mgmt_filter=0`) | the combined artifact is inert at the compiled default: the F1-closed behavior, no mgmt TX/RX lines, no filter post |
+| **R1** carrier | `mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1` | **the filter programming unblocks the unicast auth RX**, the client frame -> `rx_parse` -> `cfg80211_rx_mgmt`; our auth response -> `himg_build_hcc_mgmt_tx` -> the wire; hostapd logs the client authenticated |
 | **R2** association | R1 + `sta_ops=1` | hostapd's `.add_station` -> the per-STA firmware context -> the assoc response -> `AP-STA-CONNECTED` |
 | **R3** (optional, not needed for PASS) | R2 + `eapol_rx=1 data_tx=1`, WPA2 fixture | the 4-way handshake (the WPA2 line is a later lane's rung; do not mix it into R1/R2) |
 
@@ -53,11 +57,11 @@ the RX transport; this fire closes the **response**.
     tools/bench-link.sh                      # PASS
     tools/recovery-card.sh                   # READY (UDP 69, recovery.bin)
     sha256sum /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko
-        # expect bbe3e0914112f1d63c94af3da0d4281083535e1337a4c52e28837d3d74ebb1c0
-    stat -c %s /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko   # 414136
+        # expect 2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3
+    stat -c %s /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko   # 415996
     modinfo /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko | grep -c '^parm:'   # 76
     modinfo -p /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.combined.ko | grep rx_parse   # rx_parse: (uint)
-    sh opensource/docs/incoming/wifi-mgmt-carrier/tools/kat-combined.sh    # 33/33 + 147/147 + 68/68
+    sh opensource/docs/incoming/wifi-mgmt-carrier/tools/kat-combined.sh    # 36/36 + 174/174 + 68/68
     tools/fire-preflight.sh                  # PASS; STATUS.md names the delivery plan
 
 **No-double-delivery rule (built in):** `mgmt_rx` and `rx_parse` are separate
@@ -81,7 +85,7 @@ read-only checker:
     tools/rscp.sh opensource/docs/incoming/wifi-mgmt-carrier/tools/mgmtfire-check.sh \
         root@192.168.1.1:/root/mgmtfire-check.sh
     ssh root@192.168.1.1 sha256sum /lib/modules/6.18.60/hi5622_wifi.ko
-        # expect bbe3e091...ebb1c0 (COMBINED); the rscp above keeps the combined name
+        # expect 2d7287df...a2fd3 (COMBINED); the rscp above keeps the combined name
         # so the box's /lib/modules/6.18.60/hi5622_wifi.ko is the combined artifact
 
 **THE FIRE LINE = the F1-closed turn-4 line, with the mgmt/parse knobs set**
@@ -93,7 +97,7 @@ other knob:
     insmod /lib/modules/6.18.60/cfg80211.ko       # if not already loaded
     insmod /lib/modules/6.18.60/hi5622_wifi.ko \
         fw_path=hi_wifi/FIRMWARE.PD4.bin wifi_block_path=hi_wifi/wifi_block.bin \
-        allow_frames=32 frame_gap_ms=100 h2d_send_budget=10 \
+        allow_frames=64 frame_gap_ms=100 h2d_send_budget=10 \
         vap_start_first=1 vap_start_mode=1 vap_start_module=0 \
         vap_add_index=0 vap_start_g0=1 scan_dwell_ms=60 \
         hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 \
@@ -101,7 +105,7 @@ other knob:
         wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 \
         scan_band_cfg=0 band5g=1 vap5g=1 ap_chan_wait_ms=300 desc_table=1 \
         dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=0 \
-        mgmt_tx=1 mgmt_rx=0 rx_parse=2 sta_ops=0 eapol_rx=0 sta_user_del=0 data_tx=0 \
+        mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1 sta_ops=0 eapol_rx=0 sta_user_del=0 data_tx=0 \
         data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 \
         cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 \
         allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 \
@@ -109,22 +113,26 @@ other knob:
 
 Per-rung load lines:
 
-* **R0**: `mgmt_tx=0 mgmt_rx=0 rx_parse=0 sta_ops=0` (the F1-closed line verbatim);
-* **R1**: `mgmt_tx=1 mgmt_rx=0 rx_parse=2 sta_ops=0`;
-* **R2**: `mgmt_tx=1 mgmt_rx=0 rx_parse=2 sta_ops=1`.
+* **R0**: `mgmt_tx=0 mgmt_rx=0 rx_parse=0 mgmt_filter=0 sta_ops=0` (the F1-closed line verbatim);
+* **R1**: `mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1 sta_ops=0`;
+* **R2**: `mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1 sta_ops=1`.
 
-`mgmt_tx=1` **needs the remaining `allow_frames` budget** (the AP plan posts
-~13 frames; each hostapd response is one more post). If dmesg shows
-`frame post 'mgmt_tx': REFUSED (per-load frame budget exhausted)`, the rung is
-a clean negative - record it, power-cycle, and re-run the same rung with
-`allow_frames=64` (the **only** sanctioned line edit, documented as such).
+`mgmt_tx=1` **and `mgmt_filter=1` need the remaining `allow_frames` budget**:
+the AP plan posts ~13 frames, each hostapd management-frame registration
+change posts one 32-byte filter frame (hostapd registers ~7 subtypes, so ~6-7
+posts) and each hostapd response is one more. **Raise `allow_frames=64` on
+all non-R0 rungs** (the only sanctioned line edit vs the F1-closed line,
+documented as such) - with 32 the budget can exhaust mid-rung after the
+filter posts, and a `frame post ... REFUSED (per-load frame budget exhausted)`
+line is a clean negative that must be re-rolled, not retried.
 
 Verify the knobs:
 
-    for p in mgmt_tx mgmt_rx rx_parse sta_ops ctx_create_band vap_set_mac \
-             chan_tx_cali set_mode_event vap_start_fsm_mode vap_state_syn; do
+    for p in mgmt_tx mgmt_rx rx_parse mgmt_filter sta_ops ctx_create_band \
+             vap_set_mac chan_tx_cali set_mode_event vap_start_fsm_mode vap_state_syn; do
         printf '%s=' $p; cat /sys/module/hi5622_wifi/parameters/$p; done
-        # R1: 1 0 2 0 1 1 1 1 1 1 ; R2: 1 0 2 1 1 1 1 1 1 1 ; R0: 0 0 0 0 1 1 1 1 1 1
+        # R1: 1 0 2 1 0 1 1 1 1 1 1 ; R2: 1 0 2 1 1 1 1 1 1 1 1
+        # R0: 0 0 0 0 0 1 1 1 1 1 1
 
 Then the **inherited boot ladder on endpoint 0000 ONLY**
 (prepare/upload/verify/seed/hcc_arm/hcc_loop/release, release **0x5A5A
@@ -220,11 +228,19 @@ Then read:
 
     sh /root/mgmtfire-check.sh post          # dmesg markers + counters + verdict
     cat /sys/bus/pci/devices/0000:00:00.0/cfg80211_status | grep '^mgmt:'
-    dmesg | grep -E "rx_parse|frame post 'mgmt_tx'|mgmt TX posted|sta_ops"
+    dmesg | grep -E "mgmt RX filter|rx_parse|frame post 'mgmt_tx'|mgmt TX posted|sta_ops"
     grep -E "IEEE 802.11: authenticated|IEEE 802.11: associated|AP-STA-CONNECTED|Could not add STA|association failed" /tmp/hostapd-mgmt.log
 
 ### PASS - R1 (the corrected carrier is bidirectional)
 
+0. **THE FILTER (the turn-2 gate):** `cfg80211: mgmt RX filter programmed
+   (g0 id1 key 0x02EA bitmap 0x....` with the `auth` label in the subtype list
+   (hostapd's registration union, expect `0x3C15`-class: assoc/reassoc/
+   probe-req/disassoc/auth/deauth/action), `cfg80211_status` `filter_posts >= 1`
+   and `filter_bitmap=0x....`; the post itself appears as
+   `frame post 'mgmt_filter': g0 id1 total 32 B ...`. If the marker is absent
+   or says `mgmt RX filter ... NOT programmed`, the rung cannot deliver auth -
+   record the line and stop.
 1. **RX (the sibling `rx_parse` path - `mgmt_rx=0` is intentional):**
    `hi5622: rx_parse g1 id13 frame total=... frame_len=... ch=6 ... addr1=...
    addr2=...` (the decoded client frame) **and**
@@ -271,6 +287,8 @@ is the next lane's decode input.
 | R1: `rx_parse mgmt delivered` >= 1 and `mgmt TX posted` >= 1 and hostapd authenticated | **the corrected carrier works; AUTH PASS** | run R2 |
 | R1: `rx_parse g1 id13 frame` present, `mgmt delivered` == 0, `not consumed` > 0 | cfg80211 got the frame but hostapd had no registration yet (timing) - or the frame was addressed elsewhere | record; check the hostapd log and the observer BSSID; do not re-fire blindly |
 | R1: `rx_parse g1 id13 refused reason=...` | the parse gate closed on the real bytes; the reason + the raw hex are in the line | record verbatim - that is the next decode input, not a reason to relax a gate |
+| R1: no `mgmt RX filter programmed` line | the filter post was refused (lane not ACTIVE / budget / gate) - hostapd's registration succeeded host-side but the firmware filter stays 0, so unicast auth will not be delivered | read the `mgmt RX filter ... NOT programmed` line; if it is a budget refusal, re-roll with `allow_frames=64`; if the lane was not ACTIVE the fire order is wrong (C2 must precede hostapd) |
+| R1: filter programmed, but still no `rx_parse` line for the auth (only probes) | the device filter is not sufficient for the unicast auth path | record; the next suspects are the MAC RX address filter and the pre-association user lookup (REPORT sec 3b.4) - do not re-fire the same rung |
 | R1: no `rx_parse` line at all | no id-13 frame reached the receive hook on this boot | re-roll the boot once (beacon/plan variance), capture `dmesg | grep 'D2H DIRECT'`; if still 0, the next step is the hcc.c/d2h.c call-site on the box |
 | R1: `rx_parse mgmt delivered` >= 1, `mgmt TX posted` == 0, hostapd authenticated but no response attempt logged | hostapd received the frame but did not reply (check its log: SA/BSSID/element checks) | record the hostapd log; do not re-fire the same rung |
 | R1: `frame post 'mgmt_tx'` present but `mgmt TX posted` missing | the post gate refused the wire (validator/budget/lane) - read the REFUSED reason in dmesg | if budget -> re-roll with `allow_frames=64`; any other refusal = a clean negative, record |
@@ -306,7 +324,8 @@ to relax a gate in the same boot.
 * the complete hostapd log (`/tmp/hostapd-mgmt.log`) - the AUTH/ASSOC lines
   are the PASS datum;
 * dmesg: the plan lines, `count=1 entry0=0`, `vap_set_mac`, `G15c/G16/G17`,
-  `AP-ENABLED`, then the mgmt lines (`rx_parse g1 id13 frame`, `rx_parse mgmt
+  `AP-ENABLED`, then the filter line (`cfg80211: mgmt RX filter programmed
+  (g0 id1 key 0x02EA bitmap 0x....)`) and the mgmt lines (`rx_parse g1 id13 frame`, `rx_parse mgmt
   delivered` / `not consumed` / `refused reason=`, `frame post 'mgmt_tx'`,
   `mgmt TX posted`, `sta_ops`);
 * `cat $D/cfg80211_status | grep '^mgmt:'` (the counter line, verbatim);
@@ -321,12 +340,12 @@ evidence.
 ## H8 - rollback
 
 * **Params only:** power-cycle, reload the combined module with
-  `mgmt_tx=0 mgmt_rx=0 rx_parse=0` (the F1-closed behavior). The slot-zero
+  `mgmt_tx=0 mgmt_rx=0 rx_parse=0 mgmt_filter=0` (the F1-closed behavior). The slot-zero
   write is RAM and is gone after the power cycle; no firmware/module revert
   is needed.
 * **Single-lane module fallback:** push
   `/home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.ko` (sha256
-  `4bbe0adb...cfb5d`, 409,708 B, 75 params, no `rx_parse`) and load the
+  `cba8b73c...96dbf`, 411,568 B, 76 params, no `rx_parse`) and load the
   single-lane line (`mgmt_tx=1 mgmt_rx=1`).
 * **Exact F1-closed artifact:** push
   `/home/shibbityshwab/vapmacfire/artifacts/hi5622_wifi.ko` (sha256

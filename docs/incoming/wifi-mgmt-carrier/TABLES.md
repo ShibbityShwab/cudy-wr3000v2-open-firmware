@@ -155,14 +155,44 @@ mgmt: tx=%u rx=%u posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%
 | `mgmt_tx` | 0 | **1** | **1** |
 | `mgmt_rx` | 0 | **0** (this lane's RX path off - the sibling `rx_parse` is the only delivery path) | **0** |
 | `rx_parse` (combined artifact only) | 0 | **2** | **2** |
+| `mgmt_filter` (this lane) | 0 | **1** | **1** |
 | `sta_ops` | 0 | 0 | **1** |
 | `eapol_rx` / `data_tx` | 0 / 0 | 0 / 0 | 0 / 0 (open AP; the WPA2 4-way is the optional R3) |
 | everything else | the F1-closed turn-4 line verbatim (75 knobs live, 14-step plan, `ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1`, ch6 open AP) | same | same |
 
 The single-lane artifact (no `rx_parse`) uses `mgmt_tx=1 mgmt_rx=1` instead;
 the two RX delivery paths must never be enabled together (double
-`cfg80211_rx_mgmt`). The combined artifact has 76 params (75 + `rx_parse`);
+`cfg80211_rx_mgmt`). The combined artifact has 77 params (75 + `rx_parse`);
 the single-lane has 75. Defaults are 0 on every knob.
+
+---
+
+## T8 - the management-frame RX filter: g0 id1 key 0x02EA [V]
+
+| item | value |
+| --- | --- |
+| vendor host sender | `hmac_config_set_mgmt_frame_filters` @`0x57B8C`: stores `vap+0x180 |= bits`, then `hmac_config_send_event(vap, 0x02EA, 4, body)` -> `hcc_msg_tx` (device H2D) |
+| WAL/ioctl entry | `wal_cfg80211_set_mgmt_frame_filter` @`0x128040` (cmd 0x02EA, 4 B via `wal_cfg80211_start_req`), reached from `wal_ioctl_set_mgmt_frame_filters` @`0x108624`; the cfg80211 `.mgmt_frame_register` (`wal_cfg80211_mgmt_frame_register` @`0x104634`) is a log-only stub |
+| device message | HCC **g0 / id 1** config event, key `0x02EA`, 4-byte body; 32-byte wire (below) |
+| firmware worker | Table A (CA `0x10C23C`) key `0x02EA` -> CA `0x49E54` (committed `wifi-datapath/tables/firmware-config-keys.md` row 60): `ldr r3,[body]; ldrh r2,[vap+0x188]; orrs; strh` |
+| firmware consumer | CA `0x918EC` in the host-list enqueue routine (CA `0x914CC`, called from the RX delivery entry `0xBA092`): management frames only (`tst fc0,#0xc` == 0), `bit = (u16[vap+0x188] >> (fc0>>4)) & 1`, set -> mark `rxinfo[5]` bit5 |
+| bitmap convention | **bit N = 802.11 management subtype N; set = the host wants it** - the same convention cfg80211 builds for `update_mgmt_frame_registrations` (`BIT(frame_type >> 4)` in `cfg80211_mgmt_registrations_update`) |
+| hostapd AP union (example) | assoc 0x0, reassoc 0x2, probe-req 0x4, disassoc 0xa, auth 0xb, deauth 0xc, action 0xd -> **0x3C15** |
+
+32-byte wire (asserted in the gates; our builder, key 0x02EA, bitmap 0x3C15):
+
+```
+00 01 00 00 20 00 01 00 00 00 5a 5a   <- HCC header: g0, alloc 1, total 32, id 1, tag
+00 00 00 00 00 00 00 00               <- 8-byte token (zero: generic vendor builder)
+ea 02 04 00                           <- key 0x02EA at wire+20, length 4 at wire+22
+15 3c 00 00                           <- body: u16 bitmap LE at wire+24 + pad
+00 00 00 00                           <- tail (hcc_msg_alloc-zeroed; not consumed)
+```
+
+The firmware dispatch (CA `0x43D58`) reads the key at wire+20, the length at
+wire+22 and the body at wire+24; the frame passes the same
+`h2d_frame_decode(H2D_VF_TRANSPORT|FIRMWARE|HANDLER)` validator as every other
+provider frame (g0 id1 has a firmware handler).
 
 ---
 
@@ -170,21 +200,21 @@ the single-lane has 75. Defaults are 0 on every knob.
 
 | item | value |
 | --- | --- |
-| **`hi5622_wifi.combined.ko`** (the FIRE artifact; + `wifi-rx-payload2` rx-parse delta) | **414,136 B** sha256 **`bbe3e0914112f1d63c94af3da0d4281083535e1337a4c52e28837d3d74ebb1c0`** |
-| `.combined` unstripped | 1,594,904 B sha256 `fbdddd053e9e55dbc79e1a515fd906593668fa01736f15523885c1a0d1882d90` |
-| combined params / vermagic | **76** (75 + `rx_parse`; no base parameter changed) / `6.18.60 SMP mod_unload ARMv7 p2v8` |
-| combined parsed-file pins | this lane's 8 + the sibling's 6 (hcc.c `3df68b47...`, Kbuild `6f3c36b4...`, `hi5622_rx_parse*.{c,h}` = `wifi-rx-payload2/src`) |
-| combined gates / KAT | 147/147 (this lane) + 68/68 (sibling) / **33/33** (`tools/kat-combined.sh`) |
+| **`hi5622_wifi.combined.ko`** (the FIRE artifact; + `wifi-rx-payload2` rx-parse delta) | **415,996 B** sha256 **`2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3`** |
+| `.combined` unstripped | 1,599,152 B sha256 `a9392ad68631c6eb8fd6ee8e59f20a572ac6e9a0a4e6e79cbe0221714dbe1527` (path-dependent) |
+| combined params / vermagic | **77** (75 + `mgmt_filter` + `rx_parse`; no base parameter changed) / `6.18.60 SMP mod_unload ARMv7 p2v8` |
+| combined parsed-file pins | this lane's 9 + the sibling's 6 (hcc.c `3df68b47...`, Kbuild `6f3c36b4...`, `hi5622_rx_parse*.{c,h}` = `wifi-rx-payload2/src`) |
+| combined gates / KAT | 174/174 (this lane) + 68/68 (sibling) / **36/36** (`tools/kat-combined.sh`) |
 | combined composition | `patches/COMBINED.md`; squashed record `patches/0002-combined-vs-f1-closed.patch` sha256 `3b1076423c5e969bacaec599b18cf118930f87e1145b66f1d8bf8d31b5f93716` (14 files) |
-| `hi5622_wifi.ko` (single-lane) | 409,708 B sha256 `4bbe0adb531492fa083abd3416263bc9b6f1be131b2b0a5bf4636d2cc17cfb5d` |
-| `.ko` unstripped | 1,571,840 B sha256 `feebcba58f7bdd7136033bf563608ed41b5eb9fadcf026554cd52b40d597bcbd` (path-dependent) |
-| params / vermagic | 75 / `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
+| `hi5622_wifi.ko` (single-lane) | 411,568 B sha256 `cba8b73cb9e92c5d58b05a7e07743e55e551cbe76e3b7026587ff47893096dbf` |
+| `.ko` unstripped | 1,576,084 B sha256 `e5ee1f5dc336195775901332390347ddefa342522bc5b30c28262df5e539421f` (path-dependent) |
+| params / vermagic | 76 (75 + `mgmt_filter`) / `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
 | imported cfg80211 symbols | 8 total, includes `cfg80211_rx_mgmt_ext`, `cfg80211_mgmt_tx_status_ext` |
-| defined (unstripped) | `hi5622_mgmt_op_tx`, `hi5622_mgmt_deliver`, `hi5622_mgmt_status`, `himg_build_hcc_mgmt_tx`, `himg_parse_rx_mgmt`, `himg_parse_rx_mgmt_relaxed` |
-| lane patch | `patches/0001-mgmt-carrier-association.patch` sha256 `d68756e530ab9c39beb7366015367a0cf413cddd27425562875b2454e888c9cd`, 8 files, 23 hunks |
+| defined (unstripped) | `hi5622_mgmt_op_tx`, `hi5622_mgmt_op_update_regs`, `hi5622_mgmt_deliver`, `hi5622_mgmt_status`, `himg_build_hcc_mgmt_tx`, `himg_build_mgmt_filter`, `himg_parse_rx_mgmt`, `himg_parse_rx_mgmt_relaxed` |
+| lane patch | `patches/0001-mgmt-carrier-association.patch` sha256 `1a7d4a4d15bc408c1346f770dbc4ec5cbb04493b422559a3a8f0152b8b7011cb`, 9 files, 26 hunks |
 | base tree | `/home/shibbityshwab/firepack/_basetrees/beaconfix3-build` |
 | deltas 0/1 | `../wifi-vapmac-fire/patches/0000-beaconvar-series-snapshot.patch` (`f1fbf86f...`), `0001-vapmacfire.patch` (`983434ed...`) |
 | **baseline identity** | base + deltas 0/1 (no lane patch) => F1-closed `e63ebb62...444124`, 407,112 B, 75 params (rebuilt on this host) |
 | **carrier provenance** | pre-patch `hi5622_mgmt_logic.c` = `bc30bea1...` = `../wifi-sibling-gpl/src/hi5622_mgmt_logic.c`; `.h` = `05e7efc9...` = the sibling's |
-| device-free gates | 147 checks / 0 failures (real `hi5622_mgmt_logic.c` + `h2d_frames.c`) |
-| KAT | single-lane 29/29; combined 33/33 |
+| device-free gates | 174 checks / 0 failures (real `hi5622_mgmt_logic.c` + `h2d_frames.c`) |
+| KAT | single-lane 34/34; combined 36/36 |

@@ -1,0 +1,59 @@
+== WIFI-MGMT-CARRIER: THE MANAGEMENT-FRAME RX FILTER DECODE (turn-2 bench gate) ==
+(host-only; lane date 2026-11-29 per the repo ledger clock; no vendor byte reproduced)
+
+THE BENCH SIGNATURE (Lead, 2026-11-29): the probe exchange works at scale (4x D2H g1 id13 probe
+req -> hostapd -> 4x probe responses transmitted, zero faults) but the client's AUTH frames are
+never delivered: hostapd logs 'send auth ... try 1/3..3/3' / 'authentication timed out' and the
+box's g1 id13 count stays at the 4 probes (no subtype 0x0b).  Broadcast probes pass, unicast auth
+to the AP MAC is filtered.
+
+THE DECODE (vendor module 2.5.x, local; addresses are file-relative ARM CAs):
+  vendor host sender   hmac_config_set_mgmt_frame_filters @0x57B8C
+                       ORs the requested bitmap into vap+0x180, then
+                       hmac_config_send_event(vap, key=0x02EA, len=4, body) -> hcc_msg_tx
+  WAL/ioctl entry      wal_cfg80211_set_mgmt_frame_filter @0x128040 (WAL req cmd 0x02EA, 4 B)
+                       reached from wal_ioctl_set_mgmt_frame_filters @0x108624
+  vendor cfg80211 op   wal_cfg80211_mgmt_frame_register @0x104634 is a LOG-ONLY STUB
+                       (the filter is set through the private ioctl, not the cfg80211 op)
+  device message       HCC group 0 / id 1 config event, key 0x02EA, 4-byte body
+  firmware worker      Table A (CA 0x10C23C) row key 0x02EA -> CA 0x49E54: ORs the body
+                       u32 into the VAP object +0x188 (ldr/ldrh/orr/strh)
+  firmware consumer    CA 0x918EC, inside the host-list enqueue routine CA 0x914CC called from
+                       the RX delivery entry CA 0xBA092 (PD11 T2): management frames only;
+                       bit = (u16[vap+0x188] >> (fc0>>4)) & 1; set -> marks rxinfo[5] bit5
+  bitmap convention    bit N = 802.11 management subtype N; set = the host wants that subtype
+                       == cfg80211's own update_mgmt_frame_registrations convention
+                       (cfg80211_mgmt_registrations_update: mask = BIT(frame_type >> 4))
+
+THE HOSTAPD AP REGISTRATION UNION: assoc 0x0, reassoc 0x2, probe-req 0x4, disassoc 0xa,
+auth 0xb, deauth 0xc, action 0xd -> bitmap 0x3C15 (the gates assert this value).
+
+THE IMPLEMENTATION (this lane):
+  cfg80211_ops.update_mgmt_frame_registrations = hi5622_mgmt_op_update_regs
+  portable builder himg_build_mgmt_filter(): 32-byte g0 id1 key 0x02EA frame
+     00 01 00 00 20 00 01 00 00 00 5a 5a  (hdr: g0 alloc1 total32 id1 tag)
+     00*8                                  (token, zero: generic vendor builder)
+     ea 02 04 00                           (key 0x02EA, len 4 at wire+22)
+     bb bb 00 00                           (u16 bitmap LE at wire+24 + pad)
+     00*4                                  (tail; hcc_msg_alloc-zeroed)
+  gated by the NEW mgmt_filter param: 0 = compiled default (no device write, H2D-inert),
+  1 = enabled; dedupes the bitmap (one post per real change); a refused post leaves the
+  cache unset so the next registration change retries; counters in cfg80211_status.
+
+GATES: the 32-byte wire is asserted field-for-field and must pass the exact frame-post
+validator (h2d_frame_decode TRANSPORT|FIRMWARE|HANDLER); see evidence/gates-selftest.txt.
+
+NO FIRMWARE PATCH IS NEEDED for this mechanism: it is a host->device config message the
+firmware already implements (this is the alternative outcome the Lead asked about - the
+luofu analog of the sibling SET_RX_FILTER is a g0 id1 config key, not a WAL/VAP-state message,
+which is why the sibling-gpl T2 scan missed it).
+
+HONEST RESIDUALS:
+  1. The filter is additive in the firmware (OR, never cleared) - un-registration cannot be
+     un-done; harmless for AP use.
+  2. The probe paradox: probes were delivered on the bench with filter 0, so the filter bit is
+     either not the only host-delivery gate for those frames or another default path exists.
+     The fire decides whether the bitmap unblocks unicast auth.  If it does not, the next
+     suspects are (i) the MAC RX address filter (vendor mac_res_* MAC-resource bitmap manager,
+     mac_res_set_mac_bitmap @0x30070; no decoded device-message caller yet) and (ii) the
+     pre-association per-user lookup.

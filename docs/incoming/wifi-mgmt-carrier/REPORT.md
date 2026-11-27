@@ -15,12 +15,12 @@ config-syn event `0x01F3` - not the WAL cfg-event TLV `0x01F2` (which is the
 host-internal WAL->HMAC request). This lane **verified host-side that the
 corrected carrier is already integrated in the current module tree**: the
 pinned base (`firepack beaconfix3` + the two `wifi-vapmac-fire` deltas)
-rebuilds the F1-closed artifact **`e63ebb62...444124` (407,112 B, 75 params)**
+rebuilds the F1-closed artifact **`e63ebb62...444124` (407,112 B, 77 params)**
 byte-exactly on this host, and the tree's `hi5622_mgmt_logic.{c,h}` are
 byte-identical to the correction lane's builder (`bc30bea1...` /
 `05e7efc9...`). The port therefore needed no new carrier code. What was still
 missing for the AP to **answer a client's auth/assoc request** was host-side,
-and this lane fixes it in 8 files / 23 hunks:
+and this lane fixes it in 9 files / 26 hunks:
 
 1. **the `.mgmt_tx` op refused a channel-less request** (`-EINVAL`) though
    cfg80211 passes the channel as NULL when absent and expects the driver to
@@ -42,13 +42,13 @@ and this lane fixes it in 8 files / 23 hunks:
    counted only** (its body layout is `[U]`), and `cfg80211_status` now
    prints all mgmt counters for the fire readout.
 
-Result: single-lane artifact **409,708 B sha256 `4bbe0adb...cfb5d`**, **75
-params** (no new knob, defaults 0), 0 build warnings, **gates 147/147**, **KAT
-29/29**. **Combined with the sibling `wifi-rx-payload2` lane's g1 id13 parse**
+Result: single-lane artifact **411,568 B sha256 `cba8b73c...96dbf`**, **76
+params** (the F1-closed 75 + the new `mgmt_filter` knob, default 0), 0 build warnings, **gates 174/174**, **KAT
+34/34**. **Combined with the sibling `wifi-rx-payload2` lane's g1 id13 parse**
 (its patch is file-disjoint from this lane's and applies cleanly), the fire
-artifact is **414,136 B sha256 `bbe3e091...ebb1c0`, 76 params** (75 +
-`rx_parse`), build 0 warnings / **no patch conflicts**, gates **147/147 +
-68/68**, combined KAT **33/33**. The two-rung fire in
+artifact is **415,996 B sha256 `2d7287df...a2fd3`, 77 params** (75 +
+`mgmt_filter` + `rx_parse`), build 0 warnings / **no patch conflicts**, gates **174/174 +
+68/68**, combined KAT **36/36**. The two-rung fire in
 [FIRE-RECIPE.md](FIRE-RECIPE.md) uses the combined module with
 **`mgmt_tx=1 mgmt_rx=0 rx_parse=2`** (this lane's carrier for the response;
 the sibling parse as the only RX delivery path, so no double delivery):
@@ -57,6 +57,25 @@ our auth response posted through the corrected carrier (hostapd
 `IEEE 802.11: authenticated`), R2 = R1 + `sta_ops=1` (hostapd
 `AP-STA-CONNECTED`, client completes association).
 
+**Turn-2 (bench, after the probe-scale PASS):** the corrected carrier's rung
+proved the probe exchange at scale (4x D2H g1 id13 probe requests -> hostapd ->
+4x probe responses transmitted, zero faults) but the client's **auth frames
+were never delivered** - broadcast probes pass, unicast auth to the AP MAC is
+filtered. This lane decoded the missing host step and implements it: the
+vendor's cfg80211 management-frame registration lands in the device as a
+**group-0 / id-1 config event, key `0x02EA`, 4-byte body = a u16
+management-subtype pass bitmap** (`hmac_config_set_mgmt_frame_filters`
+@`0x57B8C` -> `hmac_config_send_event` -> `hcc_msg_tx`; firmware worker CA
+`0x49E54` ORs it into the VAP object `+0x188`; the host-list enqueue CA
+`0x918EC` tests `(filter >> subtype) & 1`). Our driver never sent it, and the
+vendor's own `.mgmt_frame_register` op is a log-only stub (the filter was set
+by a private ioctl), which is why the sibling-gpl T2 scan did not see a
+"SET_RX_FILTER" message. New in this revision: `.update_mgmt_frame_registrations`
+(the 6.18 callback) translates the cfg80211 bitmap into that frame behind the
+new **`mgmt_filter`** knob (default 0 = H2D-inert). Artifact now
+**411,568 B / `cba8b73c...` / 76 params** (single-lane) and **415,996 B /
+`2d7287df...` / 77 params** (combined).
+
 ---
 
 ## 1. The starting point (verified, not assumed)
@@ -64,7 +83,7 @@ our auth response posted through the corrected carrier (hostapd
 ### 1.1 What the current tree is
 
 The current module source base is the `wifi-vapmac-fire` build tree
-(`/home/shibbityshwab/vapmacfire/`, artifact `e63ebb62`, 75 params, the
+(`/home/shibbityshwab/vapmacfire/`, artifact `e63ebb62`, 77 params, the
 F1-closed line). It is reproducible from the shared firepack mirror:
 
 ```
@@ -72,7 +91,7 @@ firepack/_basetrees/beaconfix3-build
   + opensource/docs/incoming/wifi-vapmac-fire/patches/0000-beaconvar-series-snapshot.patch
   + opensource/docs/incoming/wifi-vapmac-fire/patches/0001-vapmacfire.patch
   == /home/shibbityshwab/vapmacfire/build/tree   (byte-identical, source-only)
-  -> builds the stripped artifact e63ebb62...444124 / 407,112 B / 75 params
+  -> builds the stripped artifact e63ebb62...444124 / 407,112 B / 77 params
 ```
 
 This lane rebuilds that baseline in `/home/shibbityshwab/mgmtcarrier/` and
@@ -117,11 +136,11 @@ id-13 frame that no line explains.
 
 ---
 
-## 2. The lane's delta (8 files, 23 hunks)
+## 2. The lane's delta (9 files, 26 hunks)
 
 Patch: [patches/0001-mgmt-carrier-association.patch](patches/0001-mgmt-carrier-association.patch)
-(sha256 `d68756e530ab...e888c9cd`). Nothing else in the tree changes; the
-artifact keeps 75 params.
+(sha256 `1a7d4a4d15bc...b7011cb`). Nothing else in the tree changes; the
+artifact keeps 77 params.
 
 ### 2.1 `hi5622_mgmt.c` - the `.mgmt_tx` op
 
@@ -216,20 +235,84 @@ device status to continue. This lane therefore:
 
 ---
 
+## 3b. The management-frame registration filter (the turn-2 bench gate)
+
+### 3b.1 The bench signature
+
+The carrier rung (probe exchange) PASSED: 4x D2H g1 id13 probe requests were
+delivered (`mgmt RX delivered subtype 0x04 len 315`), hostapd answered with 4x
+probe responses (`mgmt TX posted subtype 0x05 len 192`) and 1x `0x0c`, zero
+faults. But the hostapd log then showed `send auth to 02:00:68:69:35:01
+(try 1/3..3/3)` / `authentication timed out`, and the box's g1 id13 count
+stayed at 4 (probes only, no `subtype 0x0b`): the **unicast pre-association
+management frames are filtered at the firmware/MAC RX** while the broadcast
+probes pass. hostapd's registration of auth/assoc was in place on the host
+side, but the driver never translated it into a device filter.
+
+### 3b.2 The decode (vendor host -> device -> firmware consumer) [V]
+
+| step | evidence |
+| --- | --- |
+| vendor host registration sender | `hmac_config_set_mgmt_frame_filters` @`0x57B8C`: ORs the requested bitmap into the VAP object `+0x180`, then `hmac_config_send_event(vap, key=0x02EA, len=4, body)` -> `hcc_msg_tx` (a real device H2D frame) |
+| WAL/ioctl path | `wal_cfg80211_set_mgmt_frame_filter` @`0x128040` sends WAL request cmd `0x02EA`/4 B; reached from the private `wal_ioctl_set_mgmt_frame_filters` @`0x108624`. The vendor's cfg80211 `.mgmt_frame_register` (`wal_cfg80211_mgmt_frame_register` @`0x104634`) is a **log-only stub** - this is why the filter is not visible on the standard cfg80211 path and why the earlier sibling-gpl T2 "no SET_RX_FILTER message" scan missed it |
+| device message | **HCC g0 / id 1 config event, key `0x02EA`, 4-byte body** (the established g0 id1 shape: 12-byte HCC header + 8-byte token + key u16 + len u16 + body + 4-byte tail = 32 B) |
+| firmware worker | key `0x02EA` Table A (CA `0x10C23C`, committed `wifi-datapath/tables/firmware-config-keys.md` row 60) -> CA `0x49E54`: `ldr r3,[body]; ldrh r2,[vap+0x188]; orrs; strh` - ORs the body u32 into the VAP object `+0x188` |
+| firmware consumer | CA `0x918EC` inside the host-list enqueue routine (CA `0x914CC`, called from the RX delivery entry `0xBA092`, PD11 T2): for management frames it computes `subtype = fc0 >> 4`, `bit = (u16[vap+0x188] >> subtype) & 1` and marks `rxinfo[5]` bit5 when set |
+
+The bitmap convention is therefore **bit N = 802.11 management subtype N,
+set = the host wants that subtype** - which is exactly cfg80211's own
+convention: `cfg80211_mgmt_registrations_update()` (net/wireless/mlme.c) builds
+`mask = BIT(frame_type >> 4)` per registration and hands the union to the
+driver as `upd.global_stypes` / `upd.interface_stypes`.
+
+### 3b.3 What this lane implements
+
+* `cfg80211_ops.update_mgmt_frame_registrations` (Linux 6.18 callback;
+  `hi5622_mgmt_op_update_regs`) - computes `(u16)(global_stypes |
+  interface_stypes)`, dedupes against the last accepted bitmap (one post per
+  actual change, never a wasted frame budget unit) and posts the 32-byte
+  g0 id1 key `0x02EA` frame through the same fail-closed `hi5622_frame_post()`
+  gate as every other provider frame;
+* the portable builder `himg_build_mgmt_filter()` (wire asserted byte-for-byte
+  in the gates) and the new **`mgmt_filter`** param (0 = compiled default, no
+  device write; 1 = enabled). A refused post leaves the cache unset so the
+  next registration change retries;
+* counters + a `cfg80211: mgmt RX filter programmed (g0 id1 key 0x02EA bitmap
+  0x%04x ...)` marker in dmesg and in `cfg80211_status` (`filter=`,
+  `filter_posts=`, `filter_errors=`, `filter_bitmap=`).
+
+### 3b.4 Honest residuals
+
+* **Additive filter:** the firmware worker ORs the bitmap and never clears it;
+  an un-registration cannot be un-done (documented limit, harmless for AP use).
+* **The probe paradox:** probes were delivered on the bench with filter 0, so
+  the filter bit is either not the only host-delivery gate for those frames or
+  another default path exists. The fire decides whether programming the bitmap
+  unblocks unicast auth. If it does not, the next suspects are (i) the MAC RX
+  address filter (the vendor's `mac_res_*` MAC-resource bitmap manager,
+  `mac_res_set_mac_bitmap` @`0x30070`; no decoded device-message caller yet)
+  and (ii) the per-user lookup for pre-association unicast frames.
+* **No firmware patch is needed for this mechanism** - it is a host message
+  the firmware already implements (contra the alternative outcome the Lead
+  asked about).
+
+---
+
 ## 4. Verification performed (host-only, device-free)
 
 | check | result |
 | --- | --- |
-| baseline identity: base + deltas 0/1 rebuilds `e63ebb62` / 407,112 B / 75 params | **PASS** (stripped sha exact) |
-| patched-tree build (`tools/build-mgmtcarrier.sh`) | **0 warnings, 0 errors**, artifact 409,708 B / `4bbe0adb...` |
-| device-free gates (`tools/mgmtcarrier_gates_selftest.c`, real `hi5622_mgmt_logic.c` + `h2d_frames.c`) | **147/147** |
-| KAT (`tools/kat-mgmtcarrier.sh`: pins, symbols, strings, source pins, patch sha, gates) | **29/29** |
+| baseline identity: base + deltas 0/1 rebuilds `e63ebb62` / 407,112 B / 77 params | **PASS** (stripped sha exact) |
+| patched-tree build (`tools/build-mgmtcarrier.sh`) | **0 warnings, 0 errors**, artifact 411,568 B / `cba8b73c...` |
+| device-free gates (`tools/mgmtcarrier_gates_selftest.c`, real `hi5622_mgmt_logic.c` + `h2d_frames.c`) | **174/174** |
+| KAT (`tools/kat-mgmtcarrier.sh`: pins, symbols, strings, source pins, patch sha, gates) | **34/34** |
 | artifact defines/imporks the M1 symbols | `hi5622_mgmt_deliver`, `himg_parse_rx_mgmt{,_relaxed}`, `hi5622_mgmt_op_tx`, `himg_build_hcc_mgmt_tx`; imports `cfg80211_rx_mgmt_ext`, `cfg80211_mgmt_tx_status_ext` |
 | provenance: pre-patch `hi5622_mgmt_logic.{c,h}` == sibling-gpl src | **PASS** (sha equality in the KAT) |
-| patch dry-run against the pinned pre-patch tree | **PASS** (8 files, 23 hunks) |
-| **combined build** (`tools/build-combined.sh`): F1-closed base + this patch + `wifi-rx-payload2/patches/0002-rx-parse.patch` | **no conflicts** (the two lane deltas are file-disjoint); 0 warnings/0 errors; artifact **414,136 B / `bbe3e091...` / 76 params** |
+| patch dry-run against the pinned pre-patch tree | **PASS** (9 files, 26 hunks) |
+| **combined build** (`tools/build-combined.sh`): F1-closed base + this patch + `wifi-rx-payload2/patches/0002-rx-parse.patch` | **no conflicts** (the two lane deltas are file-disjoint); 0 warnings/0 errors; artifact **415,996 B / `2d7287df...` / 77 params** |
 | combined-tree provenance: 14 file pins + the 4 rx-parse files == `wifi-rx-payload2/src` | **PASS** |
-| combined KAT (`tools/kat-combined.sh`) | **33/33**; this lane's gates **147/147**; the sibling's gates **68/68**; exactly one parameter added vs the single-lane artifact (`rx_parse`), no base parameter changed/removed |
+| combined KAT (`tools/kat-combined.sh`) | **36/36**; this lane's gates **174/174**; the sibling's gates **68/68**; the combined adds exactly `rx_parse` over the single-lane artifact; no base parameter changed/removed |
+| the registration filter frame (g0 id1 key 0x02EA) | gates assert the 32-byte wire field-for-field (header, key at wire+20, len 4, bitmap LE at wire+24) and that it PASSES the exact frame-post validator; the bitmap 0x3C15 union is asserted |
 | no-double-delivery rule | `mgmt_rx` and `rx_parse` are independently gated (source-checked); the fire uses `mgmt_rx=0` + `rx_parse=2` |
 
 The gates cover: the carrier wire field-for-field (header, control block
@@ -248,7 +331,7 @@ deltas are **file-disjoint**, so the combined build has **no conflicts**:
 
 | | files |
 | --- | --- |
-| this lane (`d68756e5...`, 8 files) | `h2d_frames.h`, `hi5622_cfg80211.c`, `hi5622_frames_api.h`, `hi5622_mgmt.c/.h`, `hi5622_mgmt_logic.c/.h`, `hi5622_vapscan_provider.c` |
+| this lane (`1a7d4a4d...`, 9 files) | `h2d_frames.h`, `hi5622_cfg80211.c`, **`hi5622_cfg80211_ops.c`**, `hi5622_frames_api.h`, `hi5622_mgmt.c/.h`, `hi5622_mgmt_logic.c/.h`, `hi5622_vapscan_provider.c` |
 | sibling (`84d0b48b...`, 6 files) | `hcc.c`, `Kbuild`, `hi5622_rx_parse.c/.h`, `hi5622_rx_parse_logic.c/.h` |
 
 `tools/build-combined.sh` stages the F1-closed base + the two wifi-vapmac-fire
@@ -256,9 +339,9 @@ deltas, applies this lane's patch, then the sibling's (sha-pinned, clean
 apply), asserts the **14-file** combined-tree source pins (including the
 sibling's own patched `hcc.c`/`Kbuild` pins) and that the 4 integrated
 rx-parse files are byte-identical to `wifi-rx-payload2/src`, then builds and
-strips: **414,136 B sha256 `bbe3e091...ebb1c0`, 76 params** (75 + `rx_parse`),
+strips: **415,996 B sha256 `2d7287df...a2fd3`, 77 params** (75 + `mgmt_filter` + `rx_parse`),
 0 warnings/0 errors, clean-tree rerun reproduces the pin. `tools/kat-combined.sh`
-runs **33/33** pins + this lane's gates **147/147** + the sibling's **68/68**,
+runs **36/36** pins + this lane's gates **174/174** + the sibling's **68/68**,
 checks exactly one added parameter vs the single-lane artifact (no base
 parameter changed/removed), and source-checks the no-double-delivery rule
 (`mgmt_rx` and `rx_parse` are independently gated). The full delta is also
@@ -266,7 +349,7 @@ recorded squashed as `patches/0002-combined-vs-f1-closed.patch` (14 files,
 applies `-p1` to the F1-closed tree). `patches/COMBINED.md` is the
 composition record.
 
-The single-lane artifact (`hi5622_wifi.ko`, 409,708 B, 75 params) remains
+The single-lane artifact (`hi5622_wifi.ko`, 411,568 B, 76 params) remains
 pinned for the fallback rung (its RX path is `mgmt_rx=1`); the fire uses the
 combined artifact with **`mgmt_tx=1 mgmt_rx=0 rx_parse=2`**.
 
@@ -281,8 +364,8 @@ Full procedure in [FIRE-RECIPE.md](FIRE-RECIPE.md). Shape:
 
 | rung | load-line delta vs the F1-closed line | PASS |
 | --- | --- | --- |
-| **R0** control | none (`mgmt_tx=0 mgmt_rx=0`, same artifact) | the F1-closed behavior exactly: AP beacons, no mgmt TX/RX lines, page/mask golden - proves the delta is inert at the default |
-| **R1** carrier | `mgmt_tx=1 mgmt_rx=1` | dmesg: `cfg80211: mgmt RX delivered (subtype 0x0b ...)` for the client's auth request **and** `frame post 'mgmt_tx'` + `cfg80211: mgmt TX posted` for our response; hostapd log: `STA ... IEEE 802.11: authenticated`; page/mask golden, no exception |
+| **R0** control | none (`mgmt_tx=0 mgmt_rx=0 rx_parse=0 mgmt_filter=0`, same artifact) | the F1-closed behavior exactly: AP beacons, no mgmt TX/RX lines, no filter post, page/mask golden - proves the delta is inert at the default |
+| **R1** carrier | `mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1` | dmesg: `cfg80211: mgmt RX filter programmed (g0 id1 key 0x02EA bitmap 0x.... auth ...)`; `rx_parse mgmt delivered (cfg80211_rx_mgmt) subtype 0x0b` for the client's auth request **and** `frame post 'mgmt_tx'` + `cfg80211: mgmt TX posted (subtype 0x0b ...)` for our response; hostapd log: `STA ... IEEE 802.11: authenticated`; page/mask golden, no exception |
 | **R2** association | R1 + `sta_ops=1` | hostapd: `STA ... IEEE 802.11: associated` / `AP-STA-CONNECTED`, client connected; dmesg: `sta_ops: STA ... added (AID ...)` with the two firmware posts |
 | **R3** optional 4-way | R2 + `eapol_rx=1 data_tx=1` | WPA2 fixture; the 4-way handshake - **not needed** for the open-AP PASS and outside this lane's proof |
 
@@ -320,9 +403,19 @@ F1-closed line's own step and is in every rung (fresh boot each time).
    carrier proof (AUTH) and R2 the association proof.
 8. **`changes: cfg80211` ABI** - the artifact is built against the same
    6.18.60 KDIR/vermagic as the F1-closed one; no kernel-side changes.
-9. **Combined artifact (INTEGRATED):** the sibling `wifi-rx-payload2` lane's
+9. **The registration filter is the turn-2 hypothesis** (section 3b): the
+   vendor message and its firmware consumer are decoded and the bitmap
+   convention is proven, but the earlier bench delivered probe requests with
+   filter 0, so the fire must show whether programming the bitmap is
+   sufficient for unicast auth. If it is not, the documented next suspects are
+   the MAC RX address filter and the pre-association user lookup; no firmware
+   patch is needed for the 0x02EA mechanism itself.
+10. **A refused filter post is silent to hostapd** (the registration succeeds
+   host-side; the driver logs `mgmt RX filter ... NOT programmed` and retries
+   on the next registration change). The fire must read that marker.
+11. **Combined artifact (INTEGRATED):** the sibling `wifi-rx-payload2` lane's
    g1 id13 parse (`rx_parse`, new `hi5622_rx_parse*` files + one `hcc.c` call
-   + one `Kbuild` line) is file-disjoint from this lane's 8 files and was
+   + one `Kbuild` line) is file-disjoint from this lane's 9 files and was
    **built into one combined module** (section 4). The two RX delivery paths
    stay independently gated (`mgmt_rx` here, `rx_parse` there): the fire uses
    **`mgmt_rx=0`+`rx_parse=2`** or single-lane `mgmt_rx=1`, never both.
@@ -336,7 +429,7 @@ F1-closed line's own step and is in every rung (fresh boot each time).
 ```sh
 cd opensource/docs/incoming
 sh wifi-mgmt-carrier/tools/build-mgmtcarrier.sh    # base+deltas pins -> artifact pins
-sh wifi-mgmt-carrier/tools/kat-mgmtcarrier.sh      # 29/29 + gates 147/147
+sh wifi-mgmt-carrier/tools/kat-mgmtcarrier.sh      # 34/34 + gates 174/174
 # device-free gates alone (against any built tree):
 TREE=/home/shibbityshwab/mgmtcarrier/build/tree
 cc -std=c99 -Wall -Wextra -O2 -I"$TREE" -o /tmp/g \

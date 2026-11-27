@@ -8,14 +8,14 @@
 | # | delta | sha256 | files |
 | ---: | --- | --- | --- |
 | base | `/home/shibbityshwab/firepack/_basetrees/beaconfix3-build` | - | the F1-closed source |
-| 0/1 | `../wifi-vapmac-fire/patches/0000-beaconvar-series-snapshot.patch` + `0001-vapmacfire.patch` | `f1fbf86f...` / `983434ed...` | base + these two rebuilds the F1-closed artifact `e63ebb62...444124` (407,112 B, 75 params) |
-| 2 | `patches/0001-mgmt-carrier-association.patch` (this lane) | `d68756e5...` | 8 files: h2d_frames.h, hi5622_cfg80211.c, hi5622_frames_api.h, hi5622_mgmt.c/.h, hi5622_mgmt_logic.c/.h, hi5622_vapscan_provider.c |
+| 0/1 | `../wifi-vapmac-fire/patches/0000-beaconvar-series-snapshot.patch` + `0001-vapmacfire.patch` | `f1fbf86f...` / `983434ed...` | base + these two rebuilds the F1-closed artifact `e63ebb62...444124` (407,112 B, 77 params) |
+| 2 | `patches/0001-mgmt-carrier-association.patch` (this lane) | `1a7d4a4d...` | 9 files: h2d_frames.h, hi5622_cfg80211.c, **hi5622_cfg80211_ops.c**, hi5622_frames_api.h, hi5622_mgmt.c/.h, hi5622_mgmt_logic.c/.h, hi5622_vapscan_provider.c (TX carrier + RX filter programming) |
 | 3 | `../wifi-rx-payload2/patches/0002-rx-parse.patch` (sibling lane) | `84d0b48b...` | 6 files: hcc.c, Kbuild, hi5622_rx_parse.c/.h, hi5622_rx_parse_logic.c/.h |
 
 **No conflicts:** the two lane deltas are **file-disjoint** (the sibling patch
 touches `hcc.c`/`Kbuild` + 4 new files; this lane touches 8 other files), and
 `build-combined.sh` applies both cleanly in the order this lane -> sibling.
-The combined-tree source pins (14 files) are asserted in the build script and
+The combined-tree source pins (15 files) are asserted in the build script and
 the KAT; the 4 integrated rx-parse files are byte-identical to
 `../wifi-rx-payload2/src/`.
 
@@ -23,14 +23,14 @@ the KAT; the 4 integrated rx-parse files are byte-identical to
 
 | item | value |
 | --- | --- |
-| `hi5622_wifi.combined.ko` (installed form) | **414,136 B** sha256 **`bbe3e0914112f1d63c94af3da0d4281083535e1337a4c52e28837d3d74ebb1c0`** |
-| unstripped | 1,594,904 B sha256 `fbdddd053e9e55dbc79e1a515fd906593668fa01736f15523885c1a0d1882d90` |
-| params | **76** = the F1-closed 75 + `rx_parse`; **no base parameter changed/removed** (KAT-checked against the single-lane artifact) |
+| `hi5622_wifi.combined.ko` (installed form) | **415,996 B** sha256 **`2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3`** |
+| unstripped | 1,599,152 B sha256 `a9392ad68631c6eb8fd6ee8e59f20a572ac6e9a0a4e6e79cbe0221714dbe1527` |
+| params | **77** = the F1-closed 75 + `mgmt_filter` + `rx_parse`; **no base parameter changed/removed** (KAT-checked against the single-lane artifact) |
 | vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8`, depends cfg80211 |
 | build | 0 warnings, 0 errors; clean-tree rerun reproduces the pin |
-| gates | this lane **147/147** + the sibling's **68/68** (both run in `tools/kat-combined.sh`) |
-| KAT | **33/33** |
-| single-lane artifact (unchanged) | `artifacts/hi5622_wifi.ko` 409,708 B `4bbe0adb...` (this lane only, 75 params) |
+| gates | this lane **174/174** + the sibling's **68/68** (both run in `tools/kat-combined.sh`) |
+| KAT | **36/36** |
+| single-lane artifact (unchanged) | `artifacts/hi5622_wifi.ko` 411,568 B `cba8b73c...` (this lane only, 76 params) |
 
 ## The knob rule (no double delivery)
 
@@ -44,12 +44,12 @@ sibling parse as the ONLY frame->`cfg80211_rx_mgmt` path.
 
     cd opensource/docs/incoming
     sh wifi-mgmt-carrier/tools/build-combined.sh    # -> artifacts/hi5622_wifi.combined.ko
-    sh wifi-mgmt-carrier/tools/kat-combined.sh      # 33/33 + 147/147 + 68/68
+    sh wifi-mgmt-carrier/tools/kat-combined.sh      # 36/36 + 174/174 + 68/68
 
 ## The squashed record
 
 `patches/0002-combined-vs-f1-closed.patch` (sha256
-`3b1076423c5e969bacaec599b18cf118930f87e1145b66f1d8bf8d31b5f93716`, 14 files)
+`969f03de0a8c740129d2cfd416b6b16e201a3f494bef1ac3fc5744cee5ac9a7c`, 15 files)
 is the **record** of the full delta F1-closed source -> combined tree; it
 applies with `patch -p1` to the F1-closed tree (dry-run checked). It is not
 used by the build (the build applies the two original lane patches by sha, so

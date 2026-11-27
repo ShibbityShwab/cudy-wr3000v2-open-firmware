@@ -1,4 +1,4 @@
 == wifi-mgmt-carrier KAT ==
 -- gates selftest (real hi5622_mgmt_logic.c + h2d_frames.c) --
-mgmtcarrier gates: 147 checks, 0 failure(s)
-== KAT: 29 pass, 0 fail ==
+mgmtcarrier gates: 174 checks, 0 failure(s)
+== KAT: 34 pass, 0 fail ==

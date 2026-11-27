@@ -70,15 +70,20 @@ esac
 MTX=$(cat /sys/module/hi5622_wifi/parameters/mgmt_tx 2>/dev/null || echo "?")
 MRX=$(cat /sys/module/hi5622_wifi/parameters/mgmt_rx 2>/dev/null || echo "?")
 RXP=$(cat /sys/module/hi5622_wifi/parameters/rx_parse 2>/dev/null || echo "-")
+MFL=$(cat /sys/module/hi5622_wifi/parameters/mgmt_filter 2>/dev/null || echo "-")
 STX=$(cat /sys/module/hi5622_wifi/parameters/sta_ops 2>/dev/null || echo "?")
-say "knobs: mgmt_tx=$MTX mgmt_rx=$MRX rx_parse=$RXP sta_ops=$STX"
+say "knobs: mgmt_tx=$MTX mgmt_rx=$MRX rx_parse=$RXP mgmt_filter=$MFL sta_ops=$STX"
 MODE=unknown
 if [ "$MTX/$MRX/$RXP" = "1/0/2" ]; then
 	MODE=combined
-	mark knobs "PASS (combined line: mgmt_tx=1 mgmt_rx=0 rx_parse=2 - the TX carrier + the rx_parse delivery, no double delivery)"
+	if [ "$MFL" = "1" ]; then
+		mark knobs "PASS (combined line + filter: mgmt_tx=1 mgmt_rx=0 rx_parse=2 mgmt_filter=1)"
+	else
+		mark knobs "PASS(partial) - combined line but mgmt_filter=$MFL: the unicast auth RX filter is NOT programmed (turn-2 gate)"
+	fi
 elif [ "$MTX/$MRX" = "1/1" ]; then
 	MODE=single
-	mark knobs "PASS (single-lane line: mgmt_tx=1 mgmt_rx=1)"
+	mark knobs "PASS (single-lane line: mgmt_tx=1 mgmt_rx=1 mgmt_filter=$MFL)"
 elif [ "$MTX/$MRX" = "0/0" ] && [ "$RXP" = "0" -o "$RXP" = "-" ]; then
 	MODE=control
 	mark knobs "PASS (R0 control: mgmt_tx=0 mgmt_rx=0, the F1-closed default)"
@@ -104,6 +109,11 @@ else
 	mark ap-enabled "UNKNOWN - read the hostapd log for 'AP-ENABLED'"
 fi
 
+FLTPOST=$(dmesg | grep -c "mgmt RX filter programmed")
+FLTERR=$(dmesg | grep -c "mgmt RX filter 0x")
+say "filter: programmed_lines=$FLTPOST failed_lines=$FLTERR (cfg80211_status filter_posts)"
+ST=$(cat /sys/bus/pci/devices/0000:00:00.0/cfg80211_status 2>/dev/null | grep -E '^mgmt: ' | head -1)
+say "-- cfg80211_status: ${ST:-<no mgmt line>}"
 if [ "$MODE" = "combined" ]; then
 	RXDEC=$(dmesg | grep -c "rx_parse g1 id13 frame total=")
 	RXDEL=$(dmesg | grep -c "rx_parse mgmt delivered (cfg80211_rx_mgmt)")
@@ -138,6 +148,7 @@ else
 			mark verdict-post "R0 NOT INERT (rx=$RXDEL tx=$TXOP) - record, do not treat as a datum"
 		fi
 	else
+		need "filter programmed (g0 id1 key 0x02EA)" "$FLTPOST" 1
 		need "RX delivery (client frame -> cfg80211)" "$RXDEL" 1
 		need "TX carrier (auth response posted)" "$TXOP" 1
 	fi

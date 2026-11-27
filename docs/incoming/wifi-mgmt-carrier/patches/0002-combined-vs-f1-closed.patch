@@ -1,6 +1,6 @@
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/h2d_frames.h tree-combined/h2d_frames.h
 --- base-ref/h2d_frames.h	2026-11-27 13:36:04.371332755 +0700
-+++ tree-combined/h2d_frames.h	2026-11-27 18:44:57.658145825 +0700
++++ tree-combined/h2d_frames.h	2026-11-27 19:17:17.998943990 +0700
 @@ -102,10 +102,13 @@
   * decoded 108-byte body (hi5622_sta_frames.h); .disconnect reuses the
   * existing 0x00d0/16 carrier above. */
@@ -21,7 +21,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  #define H2D_CA_MBOX_PENDING	0x40039010u	/* out[0]: H2D pending bitmap [V] */
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hcc.c tree-combined/hcc.c
 --- base-ref/hcc.c	2026-11-27 13:36:04.375332788 +0700
-+++ tree-combined/hcc.c	2026-11-27 18:44:57.661548010 +0700
++++ tree-combined/hcc.c	2026-11-27 19:17:18.002141905 +0700
 @@ -36,6 +36,7 @@
  #include "hi5622_hcc.h"
  #include "hi5622_scan.h"
@@ -43,7 +43,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  				    hcc_kernel_now_ms());
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_cfg80211.c tree-combined/hi5622_cfg80211.c
 --- base-ref/hi5622_cfg80211.c	2026-11-27 13:39:00.789768145 +0700
-+++ tree-combined/hi5622_cfg80211.c	2026-11-27 18:44:57.658428146 +0700
++++ tree-combined/hi5622_cfg80211.c	2026-11-27 19:17:17.999141883 +0700
 @@ -941,6 +941,16 @@
  		if (m > 0)
  			n += m;
@@ -61,9 +61,27 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	if (n < 4096) {
  		int m = hi5622_data_tx_status(c, tmp + n, 4096 - (size_t)n);
  
+diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_cfg80211_ops.c tree-combined/hi5622_cfg80211_ops.c
+--- base-ref/hi5622_cfg80211_ops.c	2026-11-27 13:36:26.406051735 +0700
++++ tree-combined/hi5622_cfg80211_ops.c	2026-11-27 19:17:17.999716605 +0700
+@@ -537,6 +537,14 @@
+ 	/* Needed so cfg80211 accepts hostapd's AP-mode management-frame
+ 	 * subscriptions; fails closed (see above). */
+ 	.mgmt_tx		= hi5622_cfg11_mgmt_tx,
++	/* wifi-mgmt-carrier lane: cfg80211 reports the registered management
++	 * frame subtypes here; the driver translates the bitmap into the vendor
++	 * device RX-filter message (g0 id1 key 0x02EA) behind mgmt_filter=1.
++	 * Without the op hostapd still registers, but the firmware never learns
++	 * that the unicast pre-association subtypes (auth/assoc) must be
++	 * delivered to the host - the bench's "probes pass, auth filtered"
++	 * signature (2026-11-29). */
++	.update_mgmt_frame_registrations = hi5622_mgmt_op_update_regs,
+ 	/* cfg80211 WARN pairing for .connect (core.c wiphy_new_nm). */
+ 	.disconnect		= hi5622_cfg11_disconnect,
+ 	/* Host-side-accepted SET_BEACON (see above; no firmware write yet). */
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_frames_api.h tree-combined/hi5622_frames_api.h
 --- base-ref/hi5622_frames_api.h	2026-11-27 13:36:15.371652428 +0700
-+++ tree-combined/hi5622_frames_api.h	2026-11-27 18:44:57.658754190 +0700
++++ tree-combined/hi5622_frames_api.h	2026-11-27 19:17:17.999919337 +0700
 @@ -103,11 +103,13 @@
  #define HI5622_FRAME_CAP_KEY_ADD	(1u << 12)	/* cmd 0x0078 builder */
  #define HI5622_FRAME_CAP_KEY_DEL	(1u << 13)	/* cmd 0x007A builder */
@@ -129,7 +147,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  };
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_mgmt.c tree-combined/hi5622_mgmt.c
 --- base-ref/hi5622_mgmt.c	2026-11-27 13:36:15.371753008 +0700
-+++ tree-combined/hi5622_mgmt.c	2026-11-27 18:44:57.659011114 +0700
++++ tree-combined/hi5622_mgmt.c	2026-11-27 19:17:18.000105156 +0700
 @@ -3,21 +3,33 @@
   * hi5622_mgmt.c - kernel-side management-frame TX/RX glue (Hi5622V100
   * clean-room driver, Cudy WR3000 v2.0).
@@ -171,7 +189,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
   */
  #include <linux/dma-mapping.h>
  #include <linux/errno.h>
-@@ -43,7 +55,7 @@
+@@ -43,12 +55,20 @@
  static unsigned int hi5622_mgmt_tx;
  module_param_named(mgmt_tx, hi5622_mgmt_tx, uint, 0644);
  MODULE_PARM_DESC(mgmt_tx,
@@ -180,7 +198,20 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  /* Management-frame RX decode/delivery.  Default 0 = count only. */
  static unsigned int hi5622_mgmt_rx;
  module_param_named(mgmt_rx, hi5622_mgmt_rx, uint, 0644);
-@@ -61,11 +73,15 @@
+ MODULE_PARM_DESC(mgmt_rx,
+ 		 "D2H mgmt RX: 0=count only (fail-closed default), 1=decode group1 id13 and deliver to cfg80211_rx_mgmt for the AP wdev");
++/* Management-frame RX filter programming (wifi-mgmt-carrier association rung).
++ * Default 0 keeps the module byte-inert on the H2D lane: the cfg80211
++ * registration callback caches nothing and writes no device message until the
++ * attended ladder enables it. */
++static unsigned int hi5622_mgmt_filter;
++module_param_named(mgmt_filter, hi5622_mgmt_filter, uint, 0644);
++MODULE_PARM_DESC(mgmt_filter,
++		 "mgmt-frame RX filter: 0=no device write (fail-closed default), 1=translate cfg80211 mgmt-frame registrations into the vendor g0 id1 key 0x02EA frame (u16 subtype pass bitmap; firmware programs the VAP RX mgmt filter)");
+ 
+ /* One driver instance is the bench model; a second probe is refused rather
+  * than silently sharing the buffer/counters. */
+@@ -61,11 +81,19 @@
  	u32		tx_posts;
  	u32		tx_refused;
  	u32		tx_errors;
@@ -194,10 +225,14 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	u32		rx_no_wdev;
 +	u32		rx_freq_fallback;	/* channel unknown -> AP chandef */
 +	u32		rx_diag;		/* diagnostic dumps emitted */
++	u32		filter_posts;		/* key-0x02EA frames posted */
++	u32		filter_errors;		/* build/post refusals */
++	u32		filter_last_bitmap;	/* last bitmap accepted by the gate */
++	bool		filter_valid;
  };
  
  static struct hi5622_mgmt_state mgmt_state = {
-@@ -76,7 +92,29 @@
+@@ -76,7 +104,29 @@
   * INLINE in the HCC g0 id 6 control message, so no device-visible host-DRAM
   * frame address is needed and no coherent buffer is allocated.  The old WAL
   * 0x01F2 descriptor carrier (which needed the vendor 2G/2G VMSPLIT identity)
@@ -228,7 +263,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  
  /* cfg80211_ops.mgmt_tx.  Fail-closed order: parameter sanity -> param gate ->
   * AP-only policy -> provider capability -> build -> post gate.  Nothing is
-@@ -92,6 +130,7 @@
+@@ -92,6 +142,7 @@
  	u8 wire[HIMG_MGMT_TX_MAX_TOTAL];
  	size_t wire_len = 0;
  	u64 ck = 0;
@@ -236,7 +271,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	bool ack = false;
  	int rc;
  
-@@ -112,17 +151,29 @@
+@@ -112,17 +163,29 @@
  		return -EOPNOTSUPP;
  	if (!wdev->wiphy || wdev->wiphy != wiphy)
  		return -EINVAL;
@@ -271,7 +306,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	mutex_lock(&mgmt_state.lock);
  	ops = hi5622_frame_ops_get();
  	if (!ops || !(ops->caps & HI5622_FRAME_CAP_MGMT_TX) ||
-@@ -142,7 +193,7 @@
+@@ -142,7 +205,7 @@
  	memcpy(peer, params->buf + 4, sizeof(peer));
  	st = hsop_sta_find(&c->sta_table, peer);
  	memset(&p, 0, sizeof(p));
@@ -280,7 +315,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	p.cookie_idx = 0u;
  	p.len = (u16)params->len;
  	p.seq = ++mgmt_state.seq;
-@@ -152,7 +203,10 @@
+@@ -152,7 +215,10 @@
  	p.cookie = (u16)(p.seq & 0x0fu);
  	p.user_id = st ? st->aid : 0u;
  	p.vap_id = 0u;		/* single AP VAP */
@@ -292,7 +327,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	p.hdr2 = 0u;
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
-@@ -170,15 +224,66 @@
+@@ -170,15 +236,140 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
@@ -314,6 +349,80 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	return rc;
  }
  
++/* cfg80211_ops.update_mgmt_frame_registrations (Linux 6.18).  The callback is
++ * invoked from cfg80211's registration work (sleepable) with the bitmaps
++ * `BIT(frame_type >> 4)` over every registration of the wiphy
++ * (global_stypes) and of this wdev (interface_stypes) - cfg80211's own
++ * convention is bit N = 802.11 management subtype N, which is exactly the
++ * vendor device filter's convention (see hi5622_mgmt_logic.h section 2c).
++ * Fail-closed: without mgmt_filter=1 nothing is built or posted; a failed
++ * post leaves the cache unset so the next registration change retries. */
++void hi5622_mgmt_op_update_regs(struct wiphy *wiphy, struct wireless_dev *wdev,
++				struct mgmt_frame_regs *upd)
++{
++	struct hi5622_cfg80211 *c;
++	u8 wire[HIMG_MGMT_FILTER_WIRE_LEN];
++	size_t wire_len = 0;
++	u16 bitmap;
++	int rc = 0;
++
++	if (!wiphy || !wdev || !upd)
++		return;
++	if (!hi5622_mgmt_filter)
++		return;		/* compiled default: no device write */
++	if (hi5622_mgmt_filter > 1u)
++		return;
++	if (wdev->iftype != NL80211_IFTYPE_AP)
++		return;
++	c = wiphy_priv(wiphy);
++	if (!c || !c->ctx)
++		return;
++	/* The device has one VAP: program the union of the wiphy-wide and the
++	 * interface registrations.  The vendor filter is additive (the firmware
++	 * ORs it into the VAP object and never clears), so a later
++	 * un-registration cannot be un-done - documented limit. */
++	bitmap = (u16)(upd->global_stypes | upd->interface_stypes);
++	if (!bitmap)
++		return;		/* nothing registered yet */
++	if (mgmt_state.filter_valid && bitmap == (u16)mgmt_state.filter_last_bitmap)
++		return;		/* unchanged: never spend a post */
++	mutex_lock(&mgmt_state.lock);
++	if (mgmt_state.filter_valid &&
++	    bitmap == (u16)mgmt_state.filter_last_bitmap) {
++		mutex_unlock(&mgmt_state.lock);
++		return;
++	}
++	rc = himg_build_mgmt_filter(wire, sizeof(wire), &wire_len, bitmap);
++	if (rc) {
++		mgmt_state.filter_errors++;
++		mutex_unlock(&mgmt_state.lock);
++		return;
++	}
++	rc = hi5622_frame_post(c->ctx, wire, wire_len, "mgmt_filter", NULL);
++	if (!rc) {
++		mgmt_state.filter_posts++;
++		mgmt_state.filter_last_bitmap = bitmap;
++		mgmt_state.filter_valid = true;
++	} else {
++		mgmt_state.filter_errors++;
++	}
++	mutex_unlock(&mgmt_state.lock);
++	if (!rc) {
++		dev_info(&c->ctx->pdev->dev,
++			 "cfg80211: mgmt RX filter programmed (g0 id1 key 0x02EA bitmap 0x%04x = subtypes%s%s%s%s - the firmware VAP RX mgmt filter; posted %u/%u)\n",
++			 bitmap,
++			 (bitmap & BIT(0)) ? " assoc" : "",
++			 (bitmap & BIT(2)) ? " reassoc" : "",
++			 (bitmap & BIT(4)) ? " probe-req" : "",
++			 (bitmap & BIT(11)) ? " auth" : "",
++			 mgmt_state.filter_posts, mgmt_state.filter_errors);
++	} else {
++		dev_warn(&c->ctx->pdev->dev,
++			 "cfg80211: mgmt RX filter 0x%04x NOT programmed (%d) - the registration stays cached; retries on the next registration change\n",
++			 bitmap, rc);
++	}
++}
++
 +/* One diagnostic dump when a structurally plausible group-1 id-13 frame is
 + * refused by BOTH decoders: the raw HCC header and RX-info prefix are what a
 + * later lane needs to correct the offsets (the M1 fire 2026-11-29 was silent
@@ -360,7 +469,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  /* Device->host delivery (both receive paths).  Runs in the HCC service
   * thread: trylock only, bounded reads, no retry. */
  void hi5622_mgmt_deliver(struct hi5622_pci *ctx, const u8 *hdr,
-@@ -187,16 +292,41 @@
+@@ -187,16 +378,41 @@
  	struct himg_rx_frame rx;
  	struct hi5622_cfg80211 *c;
  	struct wireless_dev *wdev = NULL;
@@ -404,7 +513,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	}
  	mgmt_state.rx_events++;
  	if (!hi5622_mgmt_rx)
-@@ -220,20 +350,48 @@
+@@ -220,20 +436,51 @@
  		mutex_unlock(&c->lock);
  		return;
  	}
@@ -442,8 +551,11 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
 +	if (!buf || !len)
 +		return -EINVAL;
 +	return scnprintf(buf, len,
-+			 "mgmt: tx=%u rx=%u posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u\n",
-+			 hi5622_mgmt_tx, hi5622_mgmt_rx,
++			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u\n",
++			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
++			 mgmt_state.filter_posts, mgmt_state.filter_errors,
++			 (unsigned int)(mgmt_state.filter_valid ?
++					mgmt_state.filter_last_bitmap : 0u),
 +			 mgmt_state.tx_posts, mgmt_state.tx_refused,
 +			 mgmt_state.tx_errors, mgmt_state.tx_status_events,
 +			 mgmt_state.rx_events, mgmt_state.rx_delivered,
@@ -457,7 +569,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  	void *buf;
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_mgmt.h tree-combined/hi5622_mgmt.h
 --- base-ref/hi5622_mgmt.h	2026-11-27 13:36:04.389580250 +0700
-+++ tree-combined/hi5622_mgmt.h	2026-11-27 18:44:57.659271384 +0700
++++ tree-combined/hi5622_mgmt.h	2026-11-27 19:17:18.000362932 +0700
 @@ -3,21 +3,38 @@
   * hi5622_mgmt.h - kernel-side management-frame TX/RX glue (Hi5622V100
   * clean-room driver, Cudy WR3000 v2.0).
@@ -508,7 +620,27 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
   */
  #ifndef _HI5622_MGMT_H
  #define _HI5622_MGMT_H
-@@ -39,6 +56,9 @@
+@@ -28,17 +45,29 @@
+ struct wiphy;
+ struct wireless_dev;
+ struct cfg80211_mgmt_tx_params;
++struct mgmt_frame_regs;
+ 
+ /* cfg80211_ops.mgmt_tx implementation (wired from hi5622_cfg80211_ops.c). */
+ int hi5622_mgmt_op_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
+ 		      struct cfg80211_mgmt_tx_params *params, u64 *cookie);
+ 
++/* cfg80211_ops.update_mgmt_frame_registrations (Linux 6.18 management-frame
++ * registration callback): translate the registered management-subtype bitmap
++ * into the vendor device filter message (g0 id1 key 0x02EA, see
++ * hi5622_mgmt_logic.h section 2c) behind the mgmt_filter knob (default 0 =
++ * no device write, byte-inert). */
++void hi5622_mgmt_op_update_regs(struct wiphy *wiphy, struct wireless_dev *wdev,
++				struct mgmt_frame_regs *upd);
++
+ /* Device->host delivery hook, called by hi5622_hcc_deliver() for EVERY frame
+  * on both receive paths.  Filters group/id itself, never blocks the service
+  * thread (trylock), never writes a device register. */
  void hi5622_mgmt_deliver(struct hi5622_pci *ctx, const u8 *hdr,
  			 const u8 *payload, u32 avail, u32 wire_len);
  
@@ -520,8 +652,60 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_mgmt_logic.c tree-combined/hi5622_mgmt_logic.c
 --- base-ref/hi5622_mgmt_logic.c	2026-11-27 13:36:15.371610940 +0700
-+++ tree-combined/hi5622_mgmt_logic.c	2026-11-27 18:44:57.659396139 +0700
-@@ -288,3 +288,70 @@
++++ tree-combined/hi5622_mgmt_logic.c	2026-11-27 19:17:18.000451358 +0700
+@@ -209,6 +209,51 @@
+ }
+ 
+ /* ------------------------------------------------------------------ */
++/* 2c. management-frame RX FILTER programming (g0 id1 key 0x02EA)      */
++/* ------------------------------------------------------------------ */
++/* Vendor sender: hmac_config_set_mgmt_frame_filters @0x57B8C ORs the
++ * registered frame-type bitmap into the VAP object and forwards the same u32
++ * to the device through hmac_config_send_event(key 0x02EA) -> hcc_msg_tx.
++ * The firmware worker (CA 0x49E54) ORs it into the VAP object +0x188; the
++ * host-list enqueue (CA 0x918EC) tests `(filter >> subtype) & 1` for
++ * management frames.  See hi5622_mgmt_logic.h section 2c. */
++int himg_build_mgmt_filter(himg_u8 *wire, size_t cap, size_t *out_len,
++			   himg_u16 bitmap)
++{
++	size_t total = (size_t)HIMG_MGMT_FILTER_WIRE_LEN;
++	himg_u8 *b;
++
++	if (!wire || !out_len)
++		return -EINVAL;
++	if (total > cap)
++		return -ENOSPC;
++
++	memset(wire, 0, total);
++	b = wire;
++	/* 12-byte HCC header, the g0 id1 config-event shape: group 0, alloc
++	 * nibble 1 (dst 0), VAP id 0, total, id 1, fc 0, dst 0, tag 0x5a5a. */
++	b[0] = 0u;
++	b[1] = HIMG_ALLOC_NIBBLE;
++	b[2] = 0u;		/* VAP object byte 1 (single AP VAP) */
++	b[3] = 0u;		/* VAP id 0 */
++	hg_put16(b + 4, (himg_u16)total);
++	hg_put16(b + 6, 1u);	/* g0 id1 = config-event family [V] */
++	b[8] = 0u;
++	b[9] = 0u;
++	hg_put16(b + 10, HIMG_HCC_TAG);
++	/* 8-byte token stays zero (the generic vendor builder does not fill it
++	 * for this sender; the firmware dispatch reads only the header/key/len
++	 * and the body), then key + length + body. */
++	hg_put16(b + 20, HIMG_CFG_ID_MGMT_FILTER);
++	hg_put16(b + 22, (himg_u16)HIMG_MGMT_FILTER_BODY_LEN);
++	hg_put16(b + 24, bitmap);	/* the u16 subtype pass bitmap */
++	/* b[26..27] pad and b[28..31] tail stay zero (hcc_msg_alloc-zeroed in
++	 * the vendor builder; not consumed by the firmware worker). */
++	*out_len = total;
++	return 0;
++}
++
++/* ------------------------------------------------------------------ */
+ /* 3. 802.11 management-frame sanity                                  */
+ /* ------------------------------------------------------------------ */
+ int himg_mgmt_frame_ok(const himg_u8 *frame, size_t len)
+@@ -288,3 +333,70 @@
  	out->subtype = (himg_u8)(fc0 >> 4);
  	return 0;
  }
@@ -594,8 +778,8 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
 +}
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_mgmt_logic.h tree-combined/hi5622_mgmt_logic.h
 --- base-ref/hi5622_mgmt_logic.h	2026-11-27 13:36:15.371549073 +0700
-+++ tree-combined/hi5622_mgmt_logic.h	2026-11-27 18:44:57.659569345 +0700
-@@ -129,6 +129,26 @@
++++ tree-combined/hi5622_mgmt_logic.h	2026-11-27 19:17:18.000663407 +0700
+@@ -129,6 +129,57 @@
  #define HIMG_RX_INFO_RSSI	39u	/* s8, 100+raw clamped by vendor [V] */
  
  /* ===================================================================
@@ -619,10 +803,54 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
 +#define HIMG_SYN_MIN_PAYLOAD	(HIMG_SYN_OFF + 2u)
 +
 +/* ===================================================================
++ * 2c. Management-frame RX FILTER programming (g0 id1 key 0x02EA) [V]
++ *
++ * The vendor host's cfg80211 management-frame registration lands in
++ * hmac_config_set_mgmt_frame_filters(): it ORs the requested frame-type
++ * bitmap into the VAP object (+0x180 host side) and forwards the SAME u32 to
++ * the device as a group-0 / id-1 config event with key 0x02EA
++ * (vendor 2.5.x: hmac_config_set_mgmt_frame_filters @0x57B8C ->
++ * hmac_config_send_event -> hcc_msg_tx; the WAL registration request
++ * wal_cfg80211_set_mgmt_frame_filter sends cmd 0x2EA with a 4-byte body).
++ *
++ * The firmware worker for key 0x02EA (CA 0x49E54, firmware config-key Table A
++ * in wifi-datapath/tables/firmware-config-keys.md) ORs the body u32 into the
++ * VAP object at +0x188.  The firmware's host-list enqueue for management
++ * frames (CA 0x918EC inside the 0x914CC routine called from the RX delivery
++ * entry 0xBA092) then tests `(filter >> subtype) & 1` and marks the frame
++ * for the host when the bit is set.  So the u16 filter is a
++ * **bit-per-802.11-management-subtype pass bitmap** (bit N = subtype N) -
++ * exactly the bitmap cfg80211's .update_mgmt_frame_registrations callback
++ * reports (cfg80211 computes `BIT(frame_type >> 4)` per registration).
++ *
++ * The frame is the established g0 id1 config shape: 12-byte HCC header +
++ * 8-byte token + key u16 + len u16 + 4-byte body {u16 bitmap; u16 pad} +
++ * 4-byte tail = 32 bytes.  The firmware dispatch reads key at wire+20,
++ * length at wire+22 (u8) and the body at wire+24 (so the layout matches).
++ * =================================================================== */
++#define HIMG_CFG_ID_MGMT_FILTER	0x02eau	/* firmware config key [V] */
++#define HIMG_MGMT_FILTER_BODY_LEN	4u
++#define HIMG_MGMT_FILTER_WIRE_LEN	32u
++#define HIMG_MGMT_FILTER_TAIL_LEN	4u
++
++/* ===================================================================
   * 3. Neutral parameter/result structs
   * =================================================================== */
  struct himg_tx_desc {
-@@ -200,4 +220,22 @@
+@@ -187,6 +238,12 @@
+ int himg_build_hcc_mgmt_tx(himg_u8 *wire, size_t cap, size_t *out_len,
+ 			   const struct himg_tx_params *p);
+ 
++/* Build the g0 id1 key 0x02EA management-frame filter programming frame.
++ * bitmap = the u16 management-subtype pass bitmap (bit N = subtype N).
++ * 0 = built; -EINVAL/-ENOSPC on refusal. */
++int himg_build_mgmt_filter(himg_u8 *wire, size_t cap, size_t *out_len,
++			   himg_u16 bitmap);
++
+ /* 802.11 management-frame sanity (protocol 0, type management, sane length).
+  * 0 = acceptable to hand to the TX carrier. */
+ int himg_mgmt_frame_ok(const himg_u8 *frame, size_t len);
+@@ -200,4 +257,22 @@
  		       himg_u32 avail, himg_u32 wire_len,
  		       struct himg_rx_frame *out);
  
@@ -647,7 +875,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  #endif /* _HI5622_MGMT_LOGIC_H */
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_rx_parse.c tree-combined/hi5622_rx_parse.c
 --- base-ref/hi5622_rx_parse.c	1970-01-01 07:00:00.000000000 +0700
-+++ tree-combined/hi5622_rx_parse.c	2026-11-27 18:44:57.661875818 +0700
++++ tree-combined/hi5622_rx_parse.c	2026-11-27 19:17:18.002574095 +0700
 @@ -0,0 +1,183 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
@@ -834,7 +1062,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
 +}
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_rx_parse.h tree-combined/hi5622_rx_parse.h
 --- base-ref/hi5622_rx_parse.h	1970-01-01 07:00:00.000000000 +0700
-+++ tree-combined/hi5622_rx_parse.h	2026-11-27 18:44:57.661943335 +0700
++++ tree-combined/hi5622_rx_parse.h	2026-11-27 19:17:18.002630722 +0700
 @@ -0,0 +1,37 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +/*
@@ -875,7 +1103,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
 +#endif /* _HI5622_RX_PARSE_H */
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_rx_parse_logic.c tree-combined/hi5622_rx_parse_logic.c
 --- base-ref/hi5622_rx_parse_logic.c	1970-01-01 07:00:00.000000000 +0700
-+++ tree-combined/hi5622_rx_parse_logic.c	2026-11-27 18:44:57.662008768 +0700
++++ tree-combined/hi5622_rx_parse_logic.c	2026-11-27 19:17:18.002706615 +0700
 @@ -0,0 +1,148 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
@@ -1027,7 +1255,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
 +}
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_rx_parse_logic.h tree-combined/hi5622_rx_parse_logic.h
 --- base-ref/hi5622_rx_parse_logic.h	1970-01-01 07:00:00.000000000 +0700
-+++ tree-combined/hi5622_rx_parse_logic.h	2026-11-27 18:44:57.662080894 +0700
++++ tree-combined/hi5622_rx_parse_logic.h	2026-11-27 19:17:18.002783369 +0700
 @@ -0,0 +1,132 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +/*
@@ -1163,7 +1391,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
 +#endif /* _HI5622_RX_PARSE_LOGIC_H */
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/hi5622_vapscan_provider.c tree-combined/hi5622_vapscan_provider.c
 --- base-ref/hi5622_vapscan_provider.c	2026-11-27 13:39:29.368905904 +0700
-+++ tree-combined/hi5622_vapscan_provider.c	2026-11-27 18:44:57.659763400 +0700
++++ tree-combined/hi5622_vapscan_provider.c	2026-11-27 19:17:18.000873363 +0700
 @@ -550,15 +550,17 @@
  }
  
@@ -1192,7 +1420,7 @@ diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd'
  {
 diff -ruN '--exclude=*.o' '--exclude=*.ko' '--exclude=*.mod*' '--exclude=.*.cmd' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=build.log' base-ref/Kbuild tree-combined/Kbuild
 --- base-ref/Kbuild	2026-11-27 18:33:47.525874203 +0700
-+++ tree-combined/Kbuild	2026-11-27 18:44:57.662193145 +0700
++++ tree-combined/Kbuild	2026-11-27 19:17:18.002831920 +0700
 @@ -41,6 +41,7 @@
  		 hi5622_sta_logic.o hi5622_sta_frames.o hi5622_sta.o \
  		 hi5622_sta_ops_logic.o hi5622_sta_ops.o \

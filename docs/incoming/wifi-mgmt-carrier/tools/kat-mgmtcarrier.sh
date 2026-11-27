@@ -33,14 +33,15 @@ echo "== wifi-mgmt-carrier KAT =="
 [ -f "$KO" ] || { echo "FAIL: artifact $KO missing" >&2; exit 1; }
 
 # 1. artifact identity (the fire recipe's pins)
-ckeq "artifact size 409708" 409708 "$(stat -c %s "$KO")"
+ckeq "artifact size 411568" 411568 "$(stat -c %s "$KO")"
 ckeq "artifact sha256" \
-  4bbe0adb531492fa083abd3416263bc9b6f1be131b2b0a5bf4636d2cc17cfb5d \
+  cba8b73cb9e92c5d58b05a7e07743e55e551cbe76e3b7026587ff47893096dbf \
   "$(sha256sum "$KO" | cut -d' ' -f1)"
-ckeq "params 75" 75 "$(modinfo "$KO" | grep -c '^parm:')"
+ckeq "params 76" 76 "$(modinfo "$KO" | grep -c '^parm:')"
 ckeq "vermagic" "6.18.60 SMP mod_unload ARMv7 p2v8 " "$(modinfo -F vermagic "$KO")"
 ckeq "mgmt_tx param present" 1 "$(modinfo "$KO" | grep -c '^parm:[[:space:]]*mgmt_tx:')"
 ckeq "mgmt_rx param present" 1 "$(modinfo "$KO" | grep -c '^parm:[[:space:]]*mgmt_rx:')"
+ckeq "mgmt_filter param present" 1 "$(modinfo "$KO" | grep -c '^parm:[[:space:]]*mgmt_filter:')"
 
 # 2. the compiled carrier + the cfg80211 imports (the M1 fire was silent while
 #    the handler was in doubt - these three checks settle it on the artifact)
@@ -56,29 +57,37 @@ ckeq "defines hi5622_mgmt_status" 1 \
   "$(nm "$ART/hi5622_wifi.unstripped.ko" | grep -c ' T hi5622_mgmt_status')"
 ckeq "defines hi5622_mgmt_op_tx" 1 \
   "$(nm "$ART/hi5622_wifi.unstripped.ko" | grep -c ' T hi5622_mgmt_op_tx')"
+ckeq "defines hi5622_mgmt_op_update_regs" 1 \
+  "$(nm "$ART/hi5622_wifi.unstripped.ko" | grep -c ' T hi5622_mgmt_op_update_regs')"
+ckeq "defines himg_build_mgmt_filter" 1 \
+  "$(nm "$ART/hi5622_wifi.unstripped.ko" | grep -c ' T himg_build_mgmt_filter')"
 
 # 3. the diagnostic strings a fire reads (the post/status/lenient contract)
 for s in \
 	"corrected g0 id6 carrier" \
 	"mgmt TX completion event observed" \
 	"mgmt RX delivered by the lenient transport-length decode" \
-	"mgmt: tx=%u rx=%u posts=%u"; do
+	"mgmt: tx=%u rx=%u filter=%u" \
+	"mgmt RX filter programmed (g0 id1 key 0x02EA"; do
 	ckeq "string: $s" 1 "$(strings -a "$KO" | grep -cF "$s")"
 done
 
 # 4. source pins of the built tree (post-patch)
 ckeq "tree hi5622_mgmt.c" \
-  54ef8c94c3fa45614c703210c01676d25cb26c5bc8d254dd61adfa51afb0f2fa \
+  81e9332667c96a92bd9a8273983e9b366b93607b5ad3b4553daf12f3ec84ed35 \
   "$(sha256sum "$TREE/hi5622_mgmt.c" | cut -d' ' -f1)"
 ckeq "tree hi5622_mgmt_logic.c" \
-  e997434e9de8b984749e95597af84581372d8a5b3a73bb173fc64bb7be4e2fa5 \
+  409f307ddf4d16d3fd9e65d20ee3d2d839c2c152fed407c0362534d5e96a06bc \
   "$(sha256sum "$TREE/hi5622_mgmt_logic.c" | cut -d' ' -f1)"
 ckeq "tree hi5622_mgmt_logic.h" \
-  636e49c12bbbfa93c49187cc0f719277ad1c320f990549e7eeb3d6426ed3847d \
+  86c70d96e830b27eeb3a875e7a23b587719c62140028465b6c96998ac748b418 \
   "$(sha256sum "$TREE/hi5622_mgmt_logic.h" | cut -d' ' -f1)"
 ckeq "tree hi5622_cfg80211.c" \
   65a87ead0befabccc144fe8cd3a398e8f5692446612fe281d34bb9d5871bdbc7 \
   "$(sha256sum "$TREE/hi5622_cfg80211.c" | cut -d' ' -f1)"
+ckeq "tree hi5622_cfg80211_ops.c" \
+  04a284f2c2e3a65cf627894bd2e4393eeaf443bbd0992c07e94d0678428e2645 \
+  "$(sha256sum "$TREE/hi5622_cfg80211_ops.c" | cut -d' ' -f1)"
 ckeq "tree hi5622_frames_api.h" \
   41ae9e9fe81e4e11eea75cdaec77eff974b255a9c28f8e45f26293d170e4626f \
   "$(sha256sum "$TREE/hi5622_frames_api.h" | cut -d' ' -f1)"
@@ -89,16 +98,16 @@ ckeq "tree h2d_frames.h" \
   643a556a1a9afeea00607f28f870663479925d08afaf62bf2d6ff801a12b63fa \
   "$(sha256sum "$TREE/h2d_frames.h" | cut -d' ' -f1)"
 ckeq "tree hi5622_mgmt.h" \
-  4d512ad047b98691ac7ab0b229d4b8377d2875b4001c0bf99869059a9e6da75e \
+  e720b7598d5db53997af64058dcb41f231300b8b6e0f9cc8a0518b412f97ee06 \
   "$(sha256sum "$TREE/hi5622_mgmt.h" | cut -d' ' -f1)"
 
 # 5. provenance: this lane's patch is the only delta from the F1-closed source
 ckeq "lane patch sha256" \
-  d68756e530ab9c39beb7366015367a0cf413cddd27425562875b2454e888c9cd \
+  1a7d4a4d15bc408c1346f770dbc4ec5cbb04493b422559a3a8f0152b8b7011cb \
   "$(sha256sum "$LANE/patches/0001-mgmt-carrier-association.patch" | cut -d' ' -f1)"
-ckeq "patch touches 8 files" 8 \
+ckeq "patch touches 9 files" 9 \
   "$(grep -c '^--- a/' "$LANE/patches/0001-mgmt-carrier-association.patch")"
-ckeq "patch hunk count" 23 \
+ckeq "patch hunk count" 26 \
   "$(grep -c '^@@' "$LANE/patches/0001-mgmt-carrier-association.patch")"
 
 # 6. the device-free gate selftest against the REAL built sources
@@ -114,7 +123,7 @@ if $CC -std=c99 -Wall -Wextra -O2 -I"$TREE" \
 	*"0 failure(s)"*) pass=$((pass + 1)) ;;
 	*) fail=$((fail + 1)); echo "FAIL: gates selftest reported failures" >&2 ;;
 	esac
-	ckeq "gates check count 147" 147 \
+	ckeq "gates check count 174" 174 \
 	  "$(printf '%s' "$out" | sed -n 's/.*: \([0-9]*\) checks.*/\1/p')"
 else
 	fail=$((fail + 1))

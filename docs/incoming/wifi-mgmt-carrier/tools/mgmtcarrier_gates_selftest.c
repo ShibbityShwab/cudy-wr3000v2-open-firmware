@@ -469,6 +469,70 @@ static void test_relaxed_rx(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* G. the management-frame RX filter frame (g0 id1 key 0x02EA)        */
+/* ------------------------------------------------------------------ */
+/* Vendor decode: hmac_config_set_mgmt_frame_filters @0x57B8C ->
+ * hmac_config_send_event(0x02EA) -> hcc_msg_tx; firmware worker CA 0x49E54
+ * ORs the body u32 into the VAP object +0x188; the host-list enqueue CA 0x918EC
+ * tests (filter >> subtype) & 1.  The portable builder must emit the g0 id1
+ * config shape with the u16 bitmap. */
+static void test_mgmt_filter(void)
+{
+	u8 wire[HIMG_MGMT_FILTER_WIRE_LEN];
+	size_t len = 0;
+	struct h2d_frame f;
+	enum h2d_err err;
+	u16 bm = (u16)((1u << 0) | (1u << 2) | (1u << 4) | (1u << 10) |
+		       (1u << 11) | (1u << 12) | (1u << 13));	/* hostapd AP union */
+
+	CK(HIMG_CFG_ID_MGMT_FILTER == 0x02eau, "filter key 0x02EA");
+	CK(HIMG_MGMT_FILTER_WIRE_LEN == 32u, "filter frame 32 B");
+	CK(HIMG_MGMT_FILTER_BODY_LEN == 4u, "filter body 4 B");
+	CK(bm == 0x3c15u, "registration bitmap = 0x3C15 (assoc/reassoc/probe/"
+	   "disassoc/auth/deauth/action)");
+	CK(himg_build_mgmt_filter(wire, sizeof(wire), &len, bm) == 0,
+	   "filter frame builds");
+	CK(len == 32u, "filter total 32");
+	CK(wire[0] == 0x00u, "filter hdr[0] group 0");
+	CK(wire[1] == 0x01u, "filter hdr[1] alloc 1 dst 0");
+	CK(wire[2] == 0x00u && wire[3] == 0x00u, "filter hdr[2..3] vap 0");
+	CK(wire[4] == 0x20u && wire[5] == 0x00u, "filter total field 0x0020");
+	CK(wire[6] == 0x01u && wire[7] == 0x00u, "filter hdr[6..7] = g0 id1");
+	CK(wire[8] == 0x00u && wire[9] == 0x00u, "filter fc/dst 0");
+	CK(wire[10] == 0x5au && wire[11] == 0x5au, "filter tag 0x5a5a");
+	CK(wire[20] == 0xeau && wire[21] == 0x02u, "filter key at wire+20");
+	CK(wire[22] == 0x04u && wire[23] == 0x00u, "filter len 4 at wire+22");
+	CK(wire[24] == 0x15u && wire[25] == 0x3cu, "filter bitmap LE at wire+24");
+	CK(wire[26] == 0x00u && wire[27] == 0x00u, "filter pad zero");
+	CK(wire[28] == 0u && wire[29] == 0u && wire[30] == 0u &&
+	   wire[31] == 0u, "filter tail zero (vendor hcc_msg_alloc shape)");
+	CK(memcmp(wire + 12, "\0\0\0\0\0\0\0\0", 8) == 0,
+	   "filter token zero");
+	/* the exact frame must pass the frame-post validator (like the mgmt-TX
+	 * carrier) - g0 id1 has a firmware handler and is the config family */
+	err = H2D_OK;
+	CK(h2d_frame_decode(wire, len, &f,
+			    H2D_VF_TRANSPORT | H2D_VF_FIRMWARE | H2D_VF_HANDLER,
+			    &err) == 0,
+	   "filter frame passes the frame-post validator (%s)",
+	   h2d_strerror(err));
+	CK(f.group == H2D_GROUP_CHIP && f.id == 1u, "filter validator g0 id1");
+	CK(f.payload_len == 20u, "filter validator payload 20 (token 8+key+len+body+tail)");
+	/* refusals */
+	CK(himg_build_mgmt_filter(NULL, 32u, &len, bm) == -EINVAL,
+	   "filter refuses NULL wire");
+	CK(himg_build_mgmt_filter(wire, sizeof(wire), NULL, bm) == -EINVAL,
+	   "filter refuses NULL out_len");
+	CK(himg_build_mgmt_filter(wire, 16u, &len, bm) == -ENOSPC,
+	   "filter refuses a short buffer");
+	/* the bitmap is the full u16 space (subtypes 0..15) */
+	CK(himg_build_mgmt_filter(wire, sizeof(wire), &len, 0xffffu) == 0 &&
+	   wire[24] == 0xffu && wire[25] == 0xffu, "filter accepts 0xFFFF");
+	CK(himg_build_mgmt_filter(wire, sizeof(wire), &len, 0x0000u) == 0 &&
+	   wire[24] == 0x00u, "filter accepts 0x0000");
+}
+
+/* ------------------------------------------------------------------ */
 /* F. a realistic probe response (the other hostapd AP TX subtype)     */
 /* ------------------------------------------------------------------ */
 static void test_probe_response(void)
@@ -496,6 +560,7 @@ int main(void)
 	test_h2d_validator();
 	test_strict_rx();
 	test_relaxed_rx();
+	test_mgmt_filter();
 	test_probe_response();
 	printf("mgmtcarrier gates: %d checks, %d failure(s)\n", checks,
 	       failures);

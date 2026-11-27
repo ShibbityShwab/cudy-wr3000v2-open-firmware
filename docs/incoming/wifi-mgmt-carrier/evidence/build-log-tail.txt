@@ -7,11 +7,11 @@ hi5622_mgmt.h       a8562036f81537beb2f596706c8105f6725cdf768a3bea010c154f24d220
 Kbuild              a28e88d74f9265cc2eb44d1ff528d7fcc83660a378a7bdc72feaaf399e31ab25
 baseline artifact: 407112 B / e63ebb6226ed41db153be8e32abb3a315cff5559bce2ad76f074774418844124 (rebuilt, see evidence/build-identity.txt)
 pre-patch tree == the F1-closed / current module source (pins OK)
-lane delta applied (8 files, pins OK)
+lane delta applied (9 files, pins OK)
 build: 0 warnings, 0 errors
 artifact: /home/shibbityshwab/mgmtcarrier/artifacts/hi5622_wifi.ko
-  size    : 409708
-  sha256  : 4bbe0adb531492fa083abd3416263bc9b6f1be131b2b0a5bf4636d2cc17cfb5d
-  params  : 75
+  size    : 411568
+  sha256  : cba8b73cb9e92c5d58b05a7e07743e55e551cbe76e3b7026587ff47893096dbf
+  params  : 76
   vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
 baseline identity: base + deltas 0/1 (pre-patch) rebuilds e63ebb62...444124 / 407,112 B (the F1-closed artifact).

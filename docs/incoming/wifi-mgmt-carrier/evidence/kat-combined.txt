@@ -1,0 +1,6 @@
+== wifi-mgmt-carrier / wifi-rx-payload2 COMBINED KAT ==
+-- this lane's gates (hi5622_mgmt_logic.c + h2d_frames.c) --
+mgmtcarrier gates: 174 checks, 0 failure(s)
+-- sibling gates (wifi-rx-payload2/src/hi5622_rx_parse_logic.c) --
+68 checks, 0 failures
+== COMBINED KAT: 36 pass, 0 fail ==

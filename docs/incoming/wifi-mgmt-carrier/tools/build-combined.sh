@@ -17,7 +17,7 @@
 #   delta 3   : ../wifi-rx-payload2/patches/0002-rx-parse.patch    (sibling)
 #
 # Output: artifacts/hi5622_wifi.combined.ko (+ .unstripped.ko)
-# The single-lane artifact (artifacts/hi5622_wifi.ko, 409,708 B / 4bbe0adb...)
+# The single-lane artifact (artifacts/hi5622_wifi.ko, 411,568 B / cba8b73c...)
 # is produced by tools/build-mgmtcarrier.sh and is NOT overwritten here.
 set -eu
 set +u
@@ -72,7 +72,7 @@ pin "delta 0"  "$SIB/patches/0000-beaconvar-series-snapshot.patch" \
 pin "delta 1"  "$SIB/patches/0001-vapmacfire.patch" \
 	983434ede550ba937b5b2821128920a016489b2bd0a1450d1248ef06504e6f57
 pin "delta 2 (mgmt-carrier)" "$LANE/patches/0001-mgmt-carrier-association.patch" \
-	d68756e530ab9c39beb7366015367a0cf413cddd27425562875b2454e888c9cd
+	1a7d4a4d15bc408c1346f770dbc4ec5cbb04493b422559a3a8f0152b8b7011cb
 pin "delta 3 (rx-parse)" "$RXL/patches/0002-rx-parse.patch" \
 	84d0b48bf82fd7e13f924adcb022e3bb464bd014c315d8fcc03d98e50b0a887d
 
@@ -102,11 +102,12 @@ echo "all four deltas applied cleanly (0 conflicts; the lane deltas touch disjoi
 pins="
 643a556a1a9afeea00607f28f870663479925d08afaf62bf2d6ff801a12b63fa h2d_frames.h
 65a87ead0befabccc144fe8cd3a398e8f5692446612fe281d34bb9d5871bdbc7 hi5622_cfg80211.c
+04a284f2c2e3a65cf627894bd2e4393eeaf443bbd0992c07e94d0678428e2645 hi5622_cfg80211_ops.c
 41ae9e9fe81e4e11eea75cdaec77eff974b255a9c28f8e45f26293d170e4626f hi5622_frames_api.h
-54ef8c94c3fa45614c703210c01676d25cb26c5bc8d254dd61adfa51afb0f2fa hi5622_mgmt.c
-4d512ad047b98691ac7ab0b229d4b8377d2875b4001c0bf99869059a9e6da75e hi5622_mgmt.h
-e997434e9de8b984749e95597af84581372d8a5b3a73bb173fc64bb7be4e2fa5 hi5622_mgmt_logic.c
-636e49c12bbbfa93c49187cc0f719277ad1c320f990549e7eeb3d6426ed3847d hi5622_mgmt_logic.h
+81e9332667c96a92bd9a8273983e9b366b93607b5ad3b4553daf12f3ec84ed35 hi5622_mgmt.c
+e720b7598d5db53997af64058dcb41f231300b8b6e0f9cc8a0518b412f97ee06 hi5622_mgmt.h
+409f307ddf4d16d3fd9e65d20ee3d2d839c2c152fed407c0362534d5e96a06bc hi5622_mgmt_logic.c
+86c70d96e830b27eeb3a875e7a23b587719c62140028465b6c96998ac748b418 hi5622_mgmt_logic.h
 9a207e76fb2dc523ceccb0b15206b255b9a75a38d502433a1f2b92811f45367e hi5622_vapscan_provider.c
 3df68b47d557ea6d6cfe9a4dc5ae805c3ce8e50be71a5f1cb2c1ac3965c92089 hcc.c
 6f3c36b4952941ed69c363a2959c41f42d8c486f47275bde66362588e1a8f1e6 Kbuild
@@ -149,15 +150,15 @@ NO_RENAME=1 sh "$STRIP" "$ART/hi5622_wifi.combined.ko" || die "strip-kmod.sh fai
 size=$(stat -c %s "$ART/hi5622_wifi.combined.ko")
 parms=$(modinfo "$ART/hi5622_wifi.combined.ko" | grep -c '^parm:')
 vm=$(modinfo -F vermagic "$ART/hi5622_wifi.combined.ko")
-[ "$parms" = 76 ] || die "parameter count drifted: $parms != 76 (75 F1-closed + rx_parse)"
-[ "$size" = 414136 ] || die "size drifted: $size != 414136"
+[ "$parms" = 77 ] || die "parameter count drifted: $parms != 77 (75 F1-closed + mgmt_filter + rx_parse)"
+[ "$size" = 415996 ] || die "size drifted: $size != 415996"
 [ "$vm" = "6.18.60 SMP mod_unload ARMv7 p2v8 " ] || die "vermagic drifted: $vm"
 [ "$(sha "$ART/hi5622_wifi.combined.ko")" = \
-  bbe3e0914112f1d63c94af3da0d4281083535e1337a4c52e28837d3d74ebb1c0 ] || \
+  2d7287df256c1d2bae93aeab7c1ef572b8fa003a2a135e562a880fc1894a2fd3 ] || \
 	die "whole-file sha drifted (source pins are exact; this gate is the final environment identity)"
 echo "combined artifact: $ART/hi5622_wifi.combined.ko"
 echo "  size    : $size"
 echo "  sha256  : $(sha "$ART/hi5622_wifi.combined.ko")"
 echo "  params  : $parms"
 echo "  vermagic: $vm"
-echo "composition: F1-closed e63ebb62 (base+deltas 0/1) + mgmt-carrier d68756e5 + rx-parse 84d0b48b"
+echo "composition: F1-closed e63ebb62 (base+deltas 0/1) + mgmt-carrier 1a7d4a4d + rx-parse 84d0b48b"
