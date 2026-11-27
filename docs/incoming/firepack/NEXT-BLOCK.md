@@ -37,3 +37,19 @@ TRX triplet `0x33`); the residual is the SMAC hard-MAC TBTT/descriptor fetch
 
 Reload the base firmware line (`fw_path=hi_wifi/FIRMWARE.PD4.bin`) and power-cycle; restore
 the module from the firepack. No flash, no partition writes.
+
+## Phase 0 (NEW, supersedes the older order) - THE FIX FIRE (the combined module)
+
+Deployed: `/lib/modules/6.18.60/hi5622_wifi.ko` sha `7dbb7e29...0f42` (393,344 B, 70 params =
+beaconfix3 68 + `ctx_create_band` + `vap_set_mac`). The load line = the PD5B R5 line with
+`fw_path=hi_wifi/FIRMWARE.PD4.bin` + **`ctx_create_band=1 vap_set_mac=1`**, interface before C2,
+C2 TYPE 1, ch6 hostapd, the auth stimulus.
+
+PASS markers: the `vap_start_g0 pre` line shows **`count=1 entry0=0`** (not `count=2 entry0=4`),
+exactly one `cfg80211: vap_set_mac: posted g0 id1 key 0x0000 body <wlan0 MAC>` line, AP-ENABLED,
+the host scan sees `cudy-ap-test-he`, and after the auth burst **host `g1 id13 > 0`** with page
+`0x86807FEF`/state 1/mask 0. That is the F1 closure (the live client's frames on our stack).
+
+If the pre line still shows `count=2 entry0=4` the C2 band didn't take; if `vap_set_mac` is
+missing the param didn't apply; if the scan is empty the beacon variance applies (fall back to
+Phases 1-3). Rollback: restore the previous module from the firepack and the PD4 firmware line.
