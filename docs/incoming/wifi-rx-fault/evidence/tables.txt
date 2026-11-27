@@ -1,0 +1,85 @@
+T1 - CA -> host address conversions
+  mask+marker u32          CA 0x00040008  BAR0 0x6f8008  phys 0x406f8008
+  frame w0                 CA 0x0004000c  BAR0 0x6f800c  phys 0x406f800c
+  frame w15 = PC           CA 0x00040048  BAR0 0x6f8048  phys 0x406f8048
+  frame w16 = SPSR         CA 0x0004004c  BAR0 0x6f804c  phys 0x406f804c
+  crash dump block0        CA 0x010db800  BAR0 0x2b3800  phys 0x402b3800
+  crash dump block1        CA 0x010dd800  BAR0 0x2b5800  phys 0x402b5800
+  crash dump block2        CA 0x010de428  BAR0 0x2b6428  phys 0x402b6428
+  park/release gate        CA 0x4000010c  BAR0 0x3b810c  phys 0x403b810c
+  out[1] announce          CA 0x40039014  BAR0 0x3f1014  phys 0x403f1014
+  log ring base            CA 0x001181ce  BAR0 0x7d01ce  phys 0x407d01ce
+  band0 +0xCC0 (P24 ladder) CA 0x001758b0  BAR0 0x82d8b0  phys 0x4082d8b0
+
+T2 - candidate fault sites (RX frame path)
+  deliberate store-to-0 traps (fault address 0, the trap register is 0):
+    0x000b2ce2  list-unlink empty-list trap in 0xB2C5C (count at +0x5A8 == 0)
+    0x000bf5cc  list-slot exhaustion trap in the 0xBExx heap/list cluster
+    0x000bfa8a  list-node trap in the 0xBExx cluster
+    0x000bfaf6  ring/queue trap in the 0xBExx cluster
+    0x000c19d2  BUG stub 0 (0xC19D0)
+    0x000c19d8  BUG stub 1 (0xC19D6)
+    0x000c19de  BUG stub 2 (0xC19DC)
+    0x000c19ee  panic-with-mask store (0xC19E2)
+    0x000c7002  event-id bounds trap in 0xC6FF4 (id not in 0x10..0x5F)
+  unchecked helper-return derefs (fault address from the frame registers):
+    0x000b9820  ldrb r7, [r0, #-0x1f]        after bl 0x40cce  r0==0 -> 0xFFFFFFE1
+    0x000b982a  ldrb r4, [r0, #-0x1d]        after bl 0x40cce  r0==0 -> 0xFFFFFFE3
+    0x000b98fe  ldrh r3, [r0, #-0xc]         after bl 0x40cce  r0==0 -> 0xFFFFFFF4
+    0x000b9c74  ldrb r1, [r0]                after bl 0x409ea  r0==0 -> 0x0
+    0x000b9eec  ldrb r3, [r0]                after bl 0x40cce  r0==0 -> 0x0
+    0x000ba3d8  ldr r1, [r0, #-0x4]          after bl 0x8d2b8  r0==0 -> 0xFFFFFFFC
+    0x000ba44a  ldrb r1, [r0]                after bl 0x409ea  r0==0 -> 0x0
+    0x000bd6c6  ldrb r2, [r0, #9]            after bl 0x40cba  r0==0 -> 0x9
+    0x000bd6e0  ldrb r2, [r3]                after bl 0x8cff8  [sp,#4]==0 -> 0x0
+    0x000bd704  ldrb r3, [r0, #6]            after bl 0x409ea  r0==0 -> 0x6
+
+T3 - log-id vocabulary of the frame path (log id at ring record +0x0E)
+    0xa89 first at 000b9788
+    0xa94 first at 000b97b6
+    0xa4e first at 000b97fc
+    0xa5d first at 000b9844
+    0xa65 first at 000b988e
+    0xa6a first at 000b989c
+    0x9cb first at 000b98bc
+    0x9d9 first at 000b98e2
+    0xa1e first at 000b98c8
+    0x846 first at 000b9ebc
+    0x84e first at 000b9ed0
+    0x85c first at 000b9f20
+    0x6e5 first at 000b9d2c
+    0x6ed first at 000b9d48
+    0x984 first at 000b9d08
+    0x68e first at 000b9d82
+    0x686 first at 000b9d6c
+    0x62f first at 000b9e2e
+    0x629 first at 000b9dee
+    0x6fc first at 000b9ea2
+    0x63a first at 000b9e8e
+    0x882 first at 000b9f9c
+    0x8a5 first at 000ba088
+    0x8bb first at 000ba1dc
+    0x7c2 first at 000ba262
+    0x761 first at 000ba492
+    0x78e first at 000ba3ea
+    0x748 first at 000ba414
+    0x8c8 first at 000ba272
+    0x822 first at 000ba078
+    0x80f first at 000b9ff8
+    0x818 first at 000ba032
+    0x819 first at 000ba03e
+    0x821 first at 000ba06c
+    0x86e first at 000b9fd0
+
+T4 - the deliberate-BUG path behind the turn-4 record (mask 0x04000010, w15=0xC19D8)
+  event id 0x22 (CPU0) / 0x23 (CPU1) -> dispatcher CA 000c2efc (table CA 0017d430)
+  -> channel-expiry ISR CA 00046938 (registered by CA 000bedd8, enabled by 0xC6FF4)
+  -> slot CA 0x00118aec (BAR0 0x7d0aec) = the stamped BUG stub 0x000c19d7
+  -> BUG stub CA 0xC19D6: store-to-0 at CA 0xC19D8 -> data abort (mask 0x10; the udf is unreachable)
+  the only slot writer: CA 0x00047d02 (boot prelude), literal pool word CA 0x00047de8
+  the record signature: w15 0xC19D8, w14 0xC2F4D, w8=w7 0x22, w5 0x46939, w4 0x17D398, w2 0x40101250
+
+T5 - the fixes
+  W-PD12C  host window write u32 0 -> BAR0 0x7d0aec (CA 0x00118aec) after the golden gate, before the AP
+  PD12-C   fw patch: file 0x07de8 (CA 0x00047de8) 000c19d7 -> 00000000 (slot stamped 0 = no-service)
+  PD12-A   HELD (the 0xB2CE2 list trap was not the turn-4 faulting site)

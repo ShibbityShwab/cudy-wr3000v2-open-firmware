@@ -415,3 +415,145 @@ host observer scan sees `cudy-ap-test-he`; then the auth stimulus and
 * Whether the per-boot calibration sync is what the emission path needs is [I]
   until a `chan_tx_cali post: ... bandobj[0x1D]=<band> (landed)` line and a
   beacon are seen in one boot.
+
+---
+
+## 9. Turn 4 - the post-beacon decode: did the key-0x0000 MAC land, and why does RX fault?
+
+**The bench datum [V\*]:** with the turn-3 module + `chan_tx_cali=1` the 2.4 AP
+beacons (host scan sees `cudy-ap-test-he`) and **48 client frames arrive**
+(P24 `0x30303030` vs 11 before). The firmware then faults while processing the
+frames: mask `0x04000010`, `g1 id13 = 0`. The Lead's `vap_set_mac post:` line
+reported `fw_mac=06:05:04:03:02:01`, `ctx494=0x00000000`, `gate3e9=0`,
+`smac band0 idx0=0x00000200/0x00000000`, `band1=0x00000605/0x00000000`.
+
+### 9.1 The key-0x0000 message DID land - the readback line is misleading
+
+Re-derived from the pinned firmware for this turn:
+
+* the key-0x0069/0x0000 worker **CA 0x840B4** is exactly as decoded: it
+  copies `body[0..5]` into `[ctx+0x190]+0..5` (`0x840C2-0x840DC`), then either
+  the `[ctx+0x3E9]==2` per-chip path (`0x840E6-0x84168`) or the chain-A path
+  **CA 0xBD038(helper=[ctx+0x4AC], body)** (`0x8416A-0x8416E`) plus, for a
+  create type 2, **CA 0xBC830(helper, body)** (`0x84172-0x8417C`).
+* the chain-A writer **CA 0xBD038** encodes the body MAC as:
+  `[chain + idx*0x80 + 0xEC] = rev16(u16(body[0..1]))` and
+  `[chain + idx*0x80 + 0xF0] = rev16(u16(body[2..3]))<<16 | body[4]<<8 | body[5]`.
+  For the posted body `02:00:68:69:35:01` that is `+0xEC = 0x00000200` and
+  `+0xF0 = 0x68693501`.
+* **the Lead's line shows band0 `+0xEC = 0x00000200`** - exactly the firmware's
+  encoding of our posted MAC. The worker therefore ran and consumed our body;
+  the frame geometry, routing and dispatch are correct.
+* `ctx494 = 0` and `gate3e9 = 0` are **expected** at the set_mac post-read:
+  `ctx+0x494` is only written later by the key-0x0065 VAP start (CA 0xBD114,
+  worker 0x4640E), and `gate3e9 == 2` is the *conditional* SMAC per-chip branch,
+  not a success flag.
+* the two chain words our probe used to read were `+0xEC` and `+0xF4`; the
+  second word is at **`+0xF0`** (`+0xF4` belongs to the *other* writer CA
+  0xBC830, which the type-2 second call only writes when its helper guard
+  passes - so a 0 at `+0xF4` is not evidence of anything). The probe now reads
+  `+0xEC/+0xF0/+0xF4` for both bands (P3b), so the landing can be re-checked.
+
+**Vendor-vs-ours comparison (no difference in the message).** The vendor's own
+`hmac_config_send_event` builds the config-event header as: group 0, id 1,
+`hdr[1] = (vap[2]<<4)|1` (dst nibble = the vap's byte 2), `hdr[2] = vap[1]`,
+**`hdr[3] = vap[0]`** (the VAP/module selector), then the 8-byte token, key at
+payload+8 (= wire +20), length at +10 (= wire +22), body at +12 (= wire +24) -
+**byte-for-byte the layout we post** (vendor CA 0x57090/0x5717C; the
+`hmac_config_set_mac_addr` caller CA 0x735AC passes key 0, len 8, data and
+additionally requires the host-side `vap+0x18C != 0` state byte, a host struct
+flag, not a wire field). So the lead's candidate (a) (different group/hdr[3])
+is **refuted**: there is no vendor routing difference to fix.
+
+**Where the factory MAC `06:05:04:03:02:01` comes from [V].** The VAP-create
+worker CA 0x449E4 binds the band object, then at CA **0x44BCA** copies the new
+VAP's MAC from **`bandobj+0x1E..0x23`** into `[ctx+0x190]+0..5`, adding the
+created module index to byte 5 at CA 0x44BF0-0x44BF6. The band object's MAC
+field is the *identity source of truth*; the key-0x0000 worker does **not**
+update it. `06:05:04:03:02:01` is the same address the stock AP advertised in
+earlier lanes (`../wifi-assoc-e2e`: "AP BSSID 06:05:04:03:02:01") - the unit's
+factory/stock MAC, i.e. the band-object value.
+
+**Why the record *readback* can still show the factory MAC.** The worker's
+program order stores the record MAC (0x840C2) **before** the chain-A write
+(0x8416A), so a coherent read at that point must show our MAC. The chain-A
+registers are device MMIO (always fresh); the VAP record lives in **PKTRAM
+(device CA 0x0101xxxx)**, which the firmware caches - and the firmware's own
+crash path explicitly **flushes caches over CA 0x01000000..0x01060000 before
+publishing values to the host** (`../wifi-rom-flow` sec 2.3, CA 0xC2EE4). A
+host readback of a just-written PKTRAM field can therefore be stale until the
+firmware evicts/flushes. Two further facts fit: `ctx494` (a firmware-RAM field,
+written by the *later* 0x0065) is 0, and the record read was taken ~10 ms
+after the post.
+
+**Decisive checks for the Lead (no rebuild needed):** (1) the **beacon BSSID**
+from the host scan - the firmware built the beacon from its own (possibly
+cached) record; if the BSSID is `02:00:68:69:35:01`, the write landed and the
+readback was stale; if it is `06:05:04:03:02:01`, the record really reverted;
+(2) re-read the record with the box probe **after** the AP start (P1) - a
+settled read; (3) read the full chain pair with the updated probe (P3b): a
+band0 `+0xF0 = 0x68693501` is the second half of our MAC.
+
+### 9.2 The RX failure: an UNDEF, and the crash frame is the decisive datum
+
+Mask `0x04000010` decomposes per the firmware's own vector bitmap
+(`../wifi-rom-flow` sec 2.3: the crash path ORs `1<<vector`; vector 1 data
+abort, 2 prefetch, 3 svc, 4 undef): **bit 4 = undef** plus the marker bit 26.
+An undef means the firmware executed an invalid address - the classic
+NULL/bad function-pointer or corrupted-return signature, not a plain bad data
+access. The firmware's crash path stages a host-visible record (read-only):
+
+| object | CA | host phys (region 0 alias) | meaning |
+| --- | --- | --- | --- |
+| vector mask | 0x400008 | 0x40040008 | `0x04000010` = undef + marker |
+| context frame | 0x40000C..0x40004C (17 words) | 0x4004000C..0x4004004C | r0..r12, sp, lr, **lr_exc** (word 15), spsr (word 16) |
+
+The fault PC is `lr_exc - 8` (the undef thunk subtracts 8, per
+`../wifi-fw-ready-gate` sec 10). The lane's box probe now prints all 17 words
+and the candidate PC (P8). **That single read identifies the faulting site** -
+without it the fault is a guess.
+
+What can already be said about the RX path [V]: the frame-processing code in
+the 0xB8000-0xBA800 region does NULL-check its indirect calls
+(`cbz r3` before every `blx r3` at CA 0xB81EC/0xB820C/0xB8256), so a plain
+unchecked call in that region is unlikely; an undef there would more likely be
+a corrupted pointer/return (queue or buffer state) or a call through a
+*structure field* that our host-side bring-up left zero. The bench image has
+faulted in this class on arriving frames since the F1 line began ("the receive
+path faults the device on arriving frames, mask 0x04000010 class" -
+`../wifi-re-report` TABLES T46.2) - so this is the pre-existing RX ceiling, now
+unmasked because the beacon finally solicits client traffic.
+
+### 9.3 The one-boot fire (existing artifact `e63ebb62...`, no rebuild)
+
+The per-VAP **mode/state phase** is already built into the fired artifact
+(`set_mode_event`, `vap_start_fsm_mode`, `vap_state_syn`) but has never been
+fired. Hypothesis: the RX path's per-VAP lookup/state depends on the FSM
+mode/state that our plan leaves at the key-0x0065's legacy byte 1 (or unset),
+so its structure/table entry is not the one the vendor's flow prepares. The
+fire adds the whole vendor mode+state phase as ONE rung (it is one vendor
+semantic step, all knobs are fail-closed and wire-identical when 0):
+
+```
+<turn-3 line> + set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1
+```
+
+and captures, in the same boot: the host scan **BSSID**, the box probe (P1/P3b/
+P7/P8), and the dmesg. PASS for this rung = no `0x04000010` fault after the
+auth stimulus and `g1 id13 > 0`; a fault with the crash frame captured is
+still a full datum (the PC names the site).
+
+If the fault persists with the mode/state phase, the next decode is driven by
+the crash PC, not by more H2D guesses.
+
+### 9.4 Honest limits (turn 4)
+
+* No device contact: all of 9.1/9.2 is static decode plus the Lead's single
+  fire line. The beacon-BSSID check and the crash frame are the two datum the
+  bench must add; both are read-only.
+* The readback-staleness explanation is [I] (it fits every value: fresh MMIO
+  vs cached PKTRAM); it is refuted if the beacon BSSID / a late P1 read show
+  the factory MAC.
+* The undef root cause is [U] until `lr_exc-8` is read; the mode/state rung is
+  a reasoned candidate (the vendor sends both messages in its VAP-add path;
+  our ladder never did), not a proven fix.

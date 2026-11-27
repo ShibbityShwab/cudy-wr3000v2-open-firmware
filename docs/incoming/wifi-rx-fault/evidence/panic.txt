@@ -1,0 +1,49 @@
+=== the turn-4 record: mask 0x04000010 is a DELIBERATE BUG() dispatch
+record: w15 = CA 0xC19D8 (the `str r3,[r3]` of BUG stub #1 at 0xC19D6); tail-called
+        from the channel-expiry ISR 0x46938 through the one-shot service slot.
+
+1) the ISR CA 0x46938 (event id 0x22 on CPU0; registered by CA 0xBEDD8, enabled by 0xC6FF4):
+     push       {r4, lr}
+     bl         #0xc2098
+     ldr        r3, [pc, #0x24]
+     add.w      r0, r3, r0, lsl #3
+     ldr        r0, [r0, #4]
+     bl         #0xc6db8
+     ldr        r2, [pc, #0x1c]
+     ldr        r3, [r2]
+     bic        r3, r3, #0x20
+     str        r3, [r2]
+     ldr        r3, [pc, #0x14]
+     ldr.w      r3, [r3, #0xeec]
+     cbz        r3, #0x46962
+     pop.w      {r4, lr}
+     bx         r3
+     pop        {r4, pc}
+     ldrsh      r4, [r3, r7]
+     movs       r0, r2
+     asrs       r0, r2, #9
+     ands       r0, r2
+   [0x4696C] = 0x00117c00  (the global message object; slot = object + 0xEEC = CA 0x00118aec)
+   [0x46968] = 0x40101250  (the source status word the ISR clears, bit5)
+
+2) the one-shot slot CA 0x118AEC (BAR0 0x7d0aec, host phys 0x407d0aec):
+     CA 0x00118aec  channel-expiry / wheel service slot (the turn-4 fault)  stamped 000c19d7
+     CA 0x001808dc  late-prelude one-shot slot A                    stamped 000c19e3
+     CA 0x0017d42c  reset / FIQ dispatch slot (0x17D398+0x94)       stamped 000c19d1
+   the ONLY image writer: CA 0x47D02 `str.w r3,[r4,#0xeec]` inside the boot prelude block
+   (gated at 0x47CF0-0x47CF4 by the 0xBC1DC(0,5) dispatch result); the literal it stores is
+   the pool word CA 0x47DE8 = 0x000C19D7. No image code ever installs a real service there.
+
+3) the dispatcher CA 0xC2EFC: event word [0x4016010C] & 0x3FF -> id 0x22; handler =
+   [0x17D430 + 0x22*4] = 0x46939; `blx r5` at CA 0xC2F4A (return address 0xC2F4D = record w14).
+
+4) the staged frame signature (turn-4 record): w15=0xC19D8, w14=0xC2F4D, w8=w7=0x22,
+   w5=0x46939, w4=0x17D398, w2=0x40101250, w0=w1=w3=0, SPSR=0x60000133 (SVC, Thumb).
+   r6/r9-r11 (w6/w9/w10/w11) were clobbered by the ISR's non-preserving callees - not a signature.
+
+5) the fix (provable-safe, two equivalent forms):
+   W-PD12C (no flash): write u32 0 to BAR0 0x7d0aec (slot = 0 -> the ISR's own `cbz` no-service
+           return path, after `bl 0xC6DB8` and the source clear, i.e. the IRQ is fully acked).
+   PD12-C  (durable): patch the pool word CA 0x00047de8 (file 0x07de8) from 0x000C19D7 to 0
+           - the boot prelude then stamps the slot with 0; single reference, no other effect.
+   PD12-A (the 0xB2CE2 list trap) is HELD: it was not the turn-4 faulting site.

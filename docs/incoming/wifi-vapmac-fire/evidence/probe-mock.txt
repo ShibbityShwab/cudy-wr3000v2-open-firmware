@@ -2,7 +2,7 @@
 boot:  / state  / mask 
 module sha: 
 module knobs: vap_set_mac= ctx_create_band=
-P4 host AP netdev MAC (wlan0): 6e:79:e6:1f:fa:54
+P4 host AP netdev MAC (wlan0): f2:8e:d5:c0:f3:de
 
 A. module ctx 0x119758:
    A1 u32[mctx+0x190] VAP pointer = 0x01010f18  (0 = the 0x0064 create did not bind; the 0x0000 worker would fault)
@@ -22,8 +22,31 @@ E. turn-3 TX-cali band byte (P7): bandobject=0x0015ca08 u32[+0x1C]=0x00000000
    E1 u8[bandobj+0x1D] = 0  (written by the key-0x07E8 worker CA 0x429B0; expect the AP band 0 when chan_tx_cali=1 posted)
 
 C. P3 SMAC device-chain-A per-chain MAC registers (idx0):
-   C1 band0 0x400420EC/0x400420F4 = 0x945d5f06 / 0x00000000
-   C2 band1 0x400620EC/0x400620F4 = 0x00000000 / 0x00000000
-   C3 verdict: band0 written / band1 zero (a zero pair + A2 != 2 is the decoded conditional: the chain-A branch did not run)
+   C1 band0 0x400420EC/0x400420F0/0x400420F4 = 0x00000200 / 0x68693501 / 0x00000000
+   C2 band1 0x400620EC/0x400620F0/0x400620F4 = 0x00000605 / 0x04030201 / 0x00000000
+   C4 P3b decode: for a posted MAC o0 o1 o2 o3 o4 o5 the key-0x0000 writer makes
+       +0xEC = rev16(o0|o1<<8) and +0xF0 = rev16(o2|o3<<8)<<16 | o4<<8 | o5;
+       e.g. body 02:00:68:69:35:01 -> +0xEC = 0x00000200, +0xF0 = 0x68693501
+   C3 verdict: band0 written / band1 written (a zero pair + A2 != 2 is the decoded conditional: the chain-A branch did not run)
+
+F. exception/crash record (P8):
+   F0 mask CA 0x400008 = 0x04000010  (bit4 = undef; 0x04000010 = undef + marker)
+   F1 frame[0] r0 = 0x11111111
+   F1 frame[1] r1 = 0x22222222
+   F1 frame[2] r2 = 0x33333333
+   F1 frame[3] r3 = 0x44444444
+   F1 frame[4] r4 = 0x55555555
+   F1 frame[5] r5 = 0x66666666
+   F1 frame[6] r6 = 0x77777777
+   F1 frame[7] r7 = 0x88888888
+   F1 frame[8] r8 = 0x99999999
+   F1 frame[9] r9 = 0xaaaaaaaa
+   F1 frame[10] r10 = 0xbbbbbbbb
+   F1 frame[11] r11 = 0xcccccccc
+   F1 frame[12] r12 = 0xdddddddd
+   F1 frame[13] sp = 0x00001000
+   F1 frame[14] lr = 0x00000341
+   F1 frame[15] lr_exc(fault PC ~ val-8) = 0x0000b98d
+   F1 frame[16] spsr = 0x60000013
 
 PROBE RESULT: all reads completed (read-only; nothing was written)

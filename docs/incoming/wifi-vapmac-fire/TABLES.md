@@ -279,3 +279,34 @@ Worker CA 0x429B0 [V]: resolves the band object via CA `0xBCDC4(ctx[0])`
   ...`, `chan_tx_cali: posted g0 id1 key 0x07E8 body {band} ...`,
   `chan_tx_cali post: bandobject=0x... bandobj[0x1D]=N (...)`, the sysfs
   `chan_tx_cali: param=... posted=...`, and the plan line above.
+
+## T16 - the key-0x0000 landing: the firmware worker and the identity source
+
+Re-derived from the pinned firmware for turn 4 (addresses/offsets only):
+
+| site | code | effect |
+| ---: | --- | --- |
+| CA 0x840B4 (`0x840C2-0x840DC`) | `ldr r3,[ctx+0x190]`; six `ldrb body[i]` / `strb r3[i]` | the VAP record MAC = body[0..5] |
+| CA 0x840DE-0x84168 | `ldrb [ctx+0x3E9]; cmp #2` | ==2 -> build the 22-B per-chip msg to CA 0xF4744; else the chain-A branch |
+| CA 0x8416A-0x8416E | `r0=[ctx+0x4AC]; r1=body; bl 0xBD038` | chain-A write (both types) |
+| CA 0x84172-0x8417C | `ldrb [ctx+4]; cmp #2; bl 0xBC830` | the second chain slot for a type-2 VAP |
+| CA 0xBD038 | `[chain+idx*0x80+0xEC] = rev16(u16 body[0..1])`; `[+0xF0] = rev16(u16 body[2..3])<<16 | body[4]<<8 | body[5]` | the per-chain MAC encode (idx from helper[2], guard helper[3] != 5) |
+| CA 0xBC830 | same pattern at `+0xF4`/`+0xF8` | the second chain slot |
+| CA 0x449E4 create worker, CA 0x44BCA | `[ctx+0x190][i] = bandobj[0x1E+i]` (i=0..5); at CA 0x44BF0 `byte5 += u8[ctx]` (the module index) | **the factory MAC's origin: the band object's +0x1E..0x23 field** - the VAP identity source of truth; the 0x0000 worker does not update it |
+| CA 0x57090/0x5717C (vendor host) | group 0, id 1, `hdr[3] = vap[0]`, `hdr[2] = vap[1]`, dst = `vap[2]`, then token(8) | key(2) | len(2) | body | the vendor's own config-event header builder - identical to ours |
+
+Expected chain-A words for a posted MAC `o0 o1 o2 o3 o4 o5`:
+`+0xEC = rev16(o0 | o1<<8)`, `+0xF0 = rev16(o2 | o3<<8)<<16 | o4<<8 | o5`.
+For `02:00:68:69:35:01`: `+0xEC = 0x00000200`, `+0xF0 = 0x68693501`.
+
+## T17 - the crash record (vector mask + 17-word frame)
+
+| object | CA | host phys (region 0 alias) | width | content |
+| --- | ---: | --- | ---: | --- |
+| vector mask | 0x400008 | 0x40040008 | u16/u32 | `1<<vector`: 1 data abort, 2 prefetch, 3 svc, 4 undef; observed `0x04000010` = **undef (bit 4) + marker (bit 26)** |
+| context frame | 0x40000C..0x40004C | 0x4004000C..0x4004004C | 17 words | r0..r12, sp, lr, **lr_exc** (word 15, CA 0x400048), spsr (word 16) |
+
+The fault PC is `lr_exc - 8` for an undef (the thunk subtracts 8). The box
+probe's P8 prints the mask and all 17 words. The firmware's crash path is also
+the only path that flushes the caches over CA 0x01000000..0x01060000 before
+publishing to the host - relevant to the PKTRAM readback question (T16).

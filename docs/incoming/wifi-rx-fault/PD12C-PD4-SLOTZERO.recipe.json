@@ -1,0 +1,22 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD12C_PD4",
+  "about": "PD12-C = the one-shot-slot fix for the turn-4 record (mask 0x04000010, w15 = 0xC19D8). The boot prelude block CA 0x47CE4-0x47D08 disarms the three one-shot dispatch hooks by stamping them with BUG stubs: CA 0x17D42C <- 0xC19D1, CA 0x1808DC <- 0xC19E3, and the channel-expiry/WHEEL service slot [0x117C00+0xEEC] = CA 0x118AEC <- 0xC19D7. The image never installs a real service into that slot (its only writer is the prelude store at CA 0x47D02), so when a channel-expiry event (dispatcher id 0x22 on CPU0 / 0x23 on CPU1) fires, the handler CA 0x46938 tail-calls the slot with `cbz r3 ; pop ; bx r3` (LR stays the dispatcher return 0xC2F4D) and lands in BUG stub 0xC19D6: `movs r3,#0 ; str r3,[r3]` -> data abort at CA 0xC19D8 (mask bit 0x10; the following udf #0xff is unreachable because the exception handler never resumes). PD12-C patches the literal pool word CA 0x47DE8 (file 0x7DE8) that the prelude loads for that store: 0x000C19D7 -> 0x00000000. The prelude then stamps the slot with 0 and the ISR takes its OWN no-service path (`cbz r3` at CA 0x4695A -> `pop {r4,pc}`), after it has already called 0xC6DB8(id) and cleared the source bit5 of CA 0x40101250: the IRQ is fully acked and any later channel-expiry event is a clean no-op instead of a fatal BUG. The word is loaded at exactly one site (CA 0x47CFE) and the literal 0x000C19D7 occurs only here, so no other path changes; the other two one-shot slots keep their BUG stubs. The durable firmware twin of the host-window write W-PD12C (write u32 0 to BAR0 0x7D0AEC after the golden gate). Pinned to the deployed PD4 artifact. Not a delivery fix: it removes the panic so the RX path and the counters can be observed; PD12-A (the 0xB2CE2 list trap) is HELD - it was not the turn-4 faulting site.",
+  "expected": "Fire the A1 line with this image (or the same image plus the W-PD12C window write before the AP plan). PASS-A: the one-shot slot CA 0x118AEC reads 0; the exception record stays empty (mask 0) across the AP start and the client burst; the driver's dmesg shows no vector_capture; band0+0xCC1/+0xCCC/+0xCCD keep counting. PASS-B: the RX path is now observable - the client frames reach the builder and the g1 id13 / log-ring reads name the next gate (if any). If mask 0x04000010 still appears, w15 names a different site: re-target the fix, do not retry.",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 32232,
+      "len": 4,
+      "source_sha16": "eb5eff64a2a381c3",
+      "patched_hex": "00000000",
+      "isa": "thumb",
+      "expect": "movs r0, r0 ; movs r0, r0",
+      "about": "CPU 0x47DE8 (file 0x7DE8 = CA 0x47DE8 - 0x40000): the 0x000C19D7 literal the prelude loads at CA 0x47CFE and stores to the one-shot slot at CA 0x47D02; patched to 0x00000000 (data word, not code) -> the slot is stamped 0."
+    }
+  ]
+}

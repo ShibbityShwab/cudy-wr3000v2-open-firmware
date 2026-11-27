@@ -1,0 +1,63 @@
+=== the exception machinery (pinned image, CA = file + 0x40000)
+image-header handler slots (CA 0x40050..0x40063):
+  00040050 -> stub 00103140
+  00040054 -> stub 00103114
+  00040058 -> stub 001030e8
+  0004005c -> stub 001030bc
+  00040060 -> stub 00103090
+stub -> ARM veneer -> Thumb thunk -> common handler 0xC6E14:
+  stub 00103090 (id1) -> veneer 00103b48 -> thunk 000c6fea  fixup=-4
+  stub 001030bc (id2) -> veneer 00103b40 -> thunk 000c6fe0  fixup=-4
+  stub 001030e8 (id3) -> veneer 00103b70 -> thunk 000c6fd6  fixup=-4
+  stub 00103114 (id4) -> veneer 00103b68 -> thunk 000c6fc8  fixup=-8
+
+the staged record (what a read-only probe fetches):
+  CA 0x40008 u16 exception-seen mask (OR of 1<<id), CA 0x4000A u16 marker
+  CA 0x4000C..0x4004F  17 words:
+    w0  CA 0x4000c  r0     host phys 0x406f800c
+    w1  CA 0x40010  r1     host phys 0x406f8010
+    w2  CA 0x40014  r2     host phys 0x406f8014
+    w3  CA 0x40018  r3     host phys 0x406f8018
+    w4  CA 0x4001c  r4     host phys 0x406f801c
+    w5  CA 0x40020  r5     host phys 0x406f8020
+    w6  CA 0x40024  r6     host phys 0x406f8024
+    w7  CA 0x40028  r7     host phys 0x406f8028
+    w8  CA 0x4002c  r8     host phys 0x406f802c
+    w9  CA 0x40030  r9     host phys 0x406f8030
+    w10 CA 0x40034  r10    host phys 0x406f8034
+    w11 CA 0x40038  r11    host phys 0x406f8038
+    w12 CA 0x4003c  r12    host phys 0x406f803c
+    w13 CA 0x40040 SVC SP   host phys 0x406f8040
+    w14 CA 0x40044 SVC LR   host phys 0x406f8044
+    w15 CA 0x40048 PC       host phys 0x406f8048  (LR-8 for id4 = exact faulting PC)
+    w16 CA 0x4004c SPSR     host phys 0x406f804c  (low 5 bits: 0x13 SVC, 0x12 IRQ, 0x17 ABT)
+
+mask bits:
+  0x02  undefined instruction (id1, stub 0x103090)
+  0x04  prefetch abort (id2, stub 0x1030BC)
+  0x08  SVC (id3, stub 0x1030E8)
+  0x10  DATA ABORT (id4, stub 0x103114) - the only -8 LR fixup
+  0x04000000 (upper halfword 0x0400) = software marker; the two image writers:
+    CA 0x000404fe  ORs 0x400 into [0x4000A] (returns normally)
+    CA 0x000c19e2  ORs u16[*r0] into [0x4000A], then store-to-0 + udf
+
+crash dump (written on EVERY exception, overwritten by the next one):
+  rec0 CA 0x010db800 len 0x2000 <- src CA 0x001bd000 ; host phys 0x402b3800 (BAR0 0x2b3800)
+  rec1 CA 0x010dd800 len 0x0c28 <- src CA 0x4003a000 ; host phys 0x402b5800 (BAR0 0x2b5800)
+  rec2 CA 0x010de428 len 0x0d5c <- src CA 0x40039000 ; host phys 0x402b6428 (BAR0 0x2b6428)
+  end bound CA 0x010dffff
+
+deliberate store-to-0 traps (the family that yields mask 0x10 with no 0x02):
+  CA 0x000b2ce2  list-unlink empty-list trap in 0xB2C5C (count at +0x5A8 == 0)
+  CA 0x000bf5cc  list-slot exhaustion trap in the 0xBExx heap/list cluster
+  CA 0x000bfa8a  list-node trap in the 0xBExx cluster
+  CA 0x000bfaf6  ring/queue trap in the 0xBExx cluster
+  CA 0x000c19d2  BUG stub 0 (0xC19D0)
+  CA 0x000c19d8  BUG stub 1 (0xC19D6)
+  CA 0x000c19de  BUG stub 2 (0xC19DC)
+  CA 0x000c19ee  panic-with-mask store (0xC19E2)
+  CA 0x000c7002  event-id bounds trap in 0xC6FF4 (id not in 0x10..0x5F)
+
+park/release: the handler announces out[1]=4, dumps, parks on
+  CA 0x4000010C == 0xcece (host writes it), then tail-calls 0xFDF72 and
+  NEVER resumes the faulting instruction (the frame record is preserved).

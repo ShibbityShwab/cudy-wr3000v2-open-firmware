@@ -1,0 +1,73 @@
+=== P-F1..P-F8 read-only probe pack (Lead fires; no writes)
+
+P-F1 exception record (READ FIRST, after the burst; one boot):
+  bar0read4 0x406f8008        # mask u32: low16 exception bits, high16 marker
+  bar0read4 0x406f800c x17    # w0..w16 (w15 = faulting PC for a data abort)
+  decode: mask 0x10 -> data abort -> PC = w15 exactly; w16&0x1F mode;
+          w14 = SVC LR (the faulting function's caller); w13 = SVC SP
+
+P-F2 crash dump (the LAST exception only; block0 = boot-log arena copy):
+  bar0read4 0x402b3800  # rec0 src CA 0x001bd000 len 0x2000
+  bar0read4 0x402b5800  # rec1 src CA 0x4003a000 len 0xc28
+  bar0read4 0x402b6428  # rec2 src CA 0x40039000 len 0xd5c
+  rec0 (0x2000 B): the boot-log arena copy (NOT the call chain - see REPORT sec.4)
+  rec1 (0xC28 B): CA 0x4003A000 host-interface block as of the fault
+  rec2 (0xD5C B): CA 0x40039000 mailbox block as of the fault
+
+P-F3 the SVC call chain (best effort; from w13):
+  bar0read4 <0x406b8000 + (w13 & ~3)> x32   # live SVC stack window
+
+P-F4 path-state counters (same boot, pre/post):
+  bar0read4 0x4082d8b0   # band0+0xCC0 dword: +CC0 producer, +CC1 descriptor,
+                     #                      +CC2/C3 SMAC event u16
+  bar0read1 0x4082d8b5   # +0xCC5 G8 cap drops
+  bar0read1 0x4082d8bc   # +0xCCC forward-prep failures
+  bar0read1 0x4082d8bd   # +0xCCD report-alloc failures
+  bar0read1 0x4082d8be   # +0xCCE producer alloc failures
+
+P-F5 the frame-path state words (band0/chip0 objects, rxdisp2 P12/P21):
+  bar0read4 0x40814a08   # chip0 word0 (CA 0x15CA08; the builder's band object)
+  bar0read4 0x40816408   # [chip0+0x1A00] = band0 object pointer (P21, expect 0x174BF0)
+  bar0read1 0x40814a1a   # chip0+0x12 = user/vap list count (the 0xB9EFA loop)
+  bar0read1 0x40814a08 x16  # chip0+0x00.. list ids (the 0xB9F0E loop index)
+  bar0read4 0x4082cbf0   # band0 word0 (CA 0x174BF0, P12)
+  bar0read4 0x40828e28   # G = user-manager object (ctx table at G+0x630)
+  bar0read4 0x40829458 x19  # G+0x630+id*4: user/vap ctx pointers
+  bar0read4 0x407d1758   # ctx body base 0x119758 + k*0xB40 (k=0..18)
+  bar0read4 0x407d18e8   # ctx0+0x190: 0 => the create never landed (the PD4 field-B rule)
+
+P-F6 VAP identity (the ledger's known mismatch; phys from the vapmac probe):
+  bar0read4 0x403DA0EC / 0x403DA0F4   # SMAC band0 chain-A MAC words (expect FFFFFFFF sentinel)
+  bar0read4 0x403FA0EC / 0x403FA0F4   # SMAC band1 chain-A MAC words (expect 06050403/0201xxxx)
+  driver (read-only): cat the VAP-MAC readback attr; expect 06:05:04:03:02:01 on the current image
+
+P-F7 firmware log ring (names the gate/log that fired last):
+  bar0read2 0x407D081E   # u16 write offset (valid iff <= 0x650)
+  bar0read1 0x407D0820   # u8 record count
+  bar0read4 0x407D01CE x404  # records: u16 magic 0x17E at +0, u16 LOG ID at +0xE
+
+P-F8 driver-side read-only truth (dmesg, no device writes):
+  dmesg | grep -cE 'vector_capture data=0x00000010'   # number of exceptions
+  dmesg | grep -E 'cece_write|vector_capture'         # fault tick vs the burst
+  cat the hcc_events / rd_catalog attrs (g1 id13, id0x14/0x15 counts)
+
+P-G  the deliberate-BUG path (the turn-4 record: mask 0x04000010, w15 = 0xC19D8)
+  G-1 the one-shot slots (expect 0xC19D7 / 0xC19E3 / 0xC19D1 on the stock boot):
+      bar0read4 0x407d0aec  (BAR0 0x7d0aec, CA 0x00118aec)
+      bar0read4 0x408388dc  (BAR0 0x8388dc, CA 0x001808dc)
+      bar0read4 0x4083542c  (BAR0 0x83542c, CA 0x0017d42c)
+  G-2 the ISR source + the per-CPU event blocks (region 3: BAR0 = 0x3B8000+(CA-0x40000000)):
+      bar0read4 0x404b9250  # CA 0x40101250 status; bit5 = the channel-expiry source the ISR clears
+      bar0read4 0x404bb000 x8  # CA 0x40103000 CPU0 block (+0 control, +4 index, +0xC 0x76, +0x14 id)
+      bar0read4 0x404bc000 x8  # CA 0x40104000 CPU1 block
+      read all three before the AP plan, after the AP start and after the burst (the bit5 edge names the expiry)
+  G-3 the wheel state (the service the slot should have held):
+      bar0read4 0x407cffd8  # CA 0x117FD8 = [0x117C00+0x3D8] wheel head
+      bar0read4 0x407cfe70  # CA 0x117C00+0x270..0x27C: the queue list heads
+  G-4 the prelude gate target (why the slots were stamped):
+      bar0read4 0x40828e08  # CA 0x170E08 -> +0x10 -> +0x24 = the callback 0xBC1DC(0,5) dispatches
+  G-5 the record (P-F1) after the burst: w15 = 0xC19D8 and w8 = the event id reproduce this
+      exact chain; with W-PD12C/PD12-C the record must stay empty (mask 0) through the burst.
+
+decode rule: dmesg vector_capture count == 1 -> a single fault (tail/AP phase);
+             count > 1 -> the fault is per-frame (the RX thread is restarted each time).

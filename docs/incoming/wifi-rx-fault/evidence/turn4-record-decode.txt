@@ -1,0 +1,20 @@
+mask 0x04000010 : bits 0x10  marker 0x0400
+vector        : data abort
+kind          : deliberate BUG() strike (panic stub CA 0xc19d6)
+faulting PC   : CA 0x000c19d8 (file 0x819d8)
+instruction   : str r3, [r3]  (2 B)
+base register : r3 = 0x00000000   fault address ~= 0x00000000
+function hint : nearest prologue CA 0x000c1980 [I]
+trap match    : BUG stub 1 (0xC19D6)
+SPSR mode     : 0x13
+caller (w14)  : CA 0x000c2f4d
+SVC SP (w13)  : CA 0x001bcc90 -> stack read host phys 0x40874c90
+signature: MATCH - w4=0x17d398 (dispatcher object), w5=0x46939 (ISR),
+           w2=0x40101250 (the source the ISR cleared), w8=0x22 (event id)
+chain: event 0x22 -> dispatcher CA 000c2efc (handler table 0017d430 + id*4)
+       -> handler CA 00046939 = the channel-expiry ISR CA 00046938
+       -> ldr r3,[CA 00117c00 + 0xEEC] ; cbz ; pop ; bx r3 (tail call: LR stays 0x000c2f4d)
+       -> slot CA 0x00118aec holds the stamped BUG stub 0x000c19d7 (writer: boot prelude CA 00047d02)
+       -> BUG: `str r3,[r3]` at CA 0xC19D8 = a data abort (mask 0x10); the udf never runs
+fix: W-PD12C host write 0 -> BAR0 0x7d0aec / phys 0x407d0aec after the golden gate, before the AP plan,
+     or PD12-C firmware: the pool word CA 0x00047de8 = 0 (same effect, durable)

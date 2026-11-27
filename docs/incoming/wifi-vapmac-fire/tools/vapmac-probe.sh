@@ -113,15 +113,54 @@ else
 fi
 
 # ---------------------------------------------------------- SMAC chain A
+# The key-0x0000 worker's chain-A writer CA 0xBD038 writes TWO words per
+# chain slot: [base+idx*0x80+0xEC] = rev16(MAC[0..1]) and
+# [base+idx*0x80+0xF0] = rev16(MAC[2..3])<<16 | MAC[4]<<8 | MAC[5].
+# The second word is at +0xF0 (NOT +0xF4 - that is the 0xBC830 slot, which the
+# type-2 second call only writes when its helper guard passes).
 s0ec=$(dword "$(io $((0x400420EC - 0x40000000)))")
+s0f0=$(dword "$(io $((0x400420F0 - 0x40000000)))")
 s0f4=$(dword "$(io $((0x400420F4 - 0x40000000)))")
 s1ec=$(dword "$(io $((0x400620EC - 0x40000000)))")
+s1f0=$(dword "$(io $((0x400620F0 - 0x40000000)))")
 s1f4=$(dword "$(io $((0x400620F4 - 0x40000000)))")
 echo
 echo "C. P3 SMAC device-chain-A per-chain MAC registers (idx0):"
-echo "   C1 band0 0x400420EC/0x400420F4 = $s0ec / $s0f4"
-echo "   C2 band1 0x400620EC/0x400620F4 = $s1ec / $s1f4"
+echo "   C1 band0 0x400420EC/0x400420F0/0x400420F4 = $s0ec / $s0f0 / $s0f4"
+echo "   C2 band1 0x400620EC/0x400620F0/0x400620F4 = $s1ec / $s1f0 / $s1f4"
+echo "   C4 P3b decode: for a posted MAC o0 o1 o2 o3 o4 o5 the key-0x0000 writer makes"
+echo "       +0xEC = rev16(o0|o1<<8) and +0xF0 = rev16(o2|o3<<8)<<16 | o4<<8 | o5;"
+echo "       e.g. body 02:00:68:69:35:01 -> +0xEC = 0x00000200, +0xF0 = 0x68693501"
 echo "   C3 verdict: $([ "$s0ec" = "0x00000000" ] && echo "band0 zero" || echo "band0 written") / $([ "$s1ec" = "0x00000000" ] && echo "band1 zero" || echo "band1 written") (a zero pair + A2 != 2 is the decoded conditional: the chain-A branch did not run)"
+
+# ----------------------------------- exception / crash record (P8, Rung RX)
+# The firmware's crash path stages a host-visible record: the vector mask at
+# CA 0x400008 and a 17-word context frame at CA 0x40000C..0x40004C (region-0
+# alias: host phys = 0x40000000 + CA).  Frame layout [V, wifi-fw-ready-gate
+# sec 10]: r0..r12, sp, lr, lr_exc, spsr.  An UNDEF (mask bit4) means the
+# firmware executed a bad address; the faulting return is frame word 15
+# (lr_exc, CA 0x400048) and the fault PC is lr_exc-8.
+EXMASK=$(dword 0x40040008)
+echo
+echo "F. exception/crash record (P8):"
+echo "   F0 mask CA 0x400008 = $EXMASK  (bit4 = undef; 0x04000010 = undef + marker)"
+if [ "$EXMASK" = "0x00000000" ] || [ "$EXMASK" = "READFAULT" ]; then
+	echo "   F1 no exception recorded in this boot"
+else
+	set -- $("$R" 0x4004000c 0x40040010 0x40040014 0x40040018 0x4004001c \
+		    0x40040020 0x40040024 0x40040028 0x4004002c 0x40040030 \
+		    0x40040034 0x40040038 0x4004003c 0x40040040 0x40040044 \
+		    0x40040048 0x4004004c 2>/dev/null)
+	i=0
+	for w in $*; do
+		case $i in
+		13) nm="sp" ;; 14) nm="lr" ;; 15) nm="lr_exc(fault PC ~ val-8)" ;; 16) nm="spsr" ;;
+		*) nm="r$i" ;;
+		esac
+		echo "   F1 frame[$i] $nm = $w"
+		i=$((i + 1))
+	done
+fi
 
 echo
 if [ "$probe_fail" != 0 ]; then

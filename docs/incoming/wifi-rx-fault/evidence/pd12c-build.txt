@@ -1,0 +1,15 @@
+== PD12-C build (host-only, committed builder; artifacts stay in /tmp) ==
+-- stock-base recipe --
+recipe PD12C: 1 segment(s), 928920 B -> FIRMWARE.PD12C.bin sha256 2b7d814ee1b12536...
+   file 0x007DE8 cpu 0x00047DE8  00000000  (movs r0, r0 ; movs r0, r0)
+built + verified FIRMWARE.PD12C.bin -> /tmp/hi5622-pd12c/FIRMWARE.PD12C.bin sha256 2b7d814ee1b12536...
+manifest: /tmp/hi5622-pd12c/manifest.json (1 build(s))
+-- PD4-base recipe --
+recipe PD12C_PD4: 1 segment(s), 928920 B -> FIRMWARE.PD12C_PD4.bin sha256 50fb7ab78b2d0f9b...
+   file 0x007DE8 cpu 0x00047DE8  00000000  (movs r0, r0 ; movs r0, r0)
+built + verified FIRMWARE.PD12C_PD4.bin -> /tmp/hi5622-pd12c-pd4/FIRMWARE.PD12C_PD4.bin sha256 50fb7ab78b2d0f9b...
+manifest: /tmp/hi5622-pd12c-pd4/manifest.json (1 build(s))
+-- diff census (must be exactly 4 bytes at file 0x7DE8) --
+PD12-C stock-base artifact sha256: 2b7d814ee1b1253625b7bd5d57e8fe30dae9a6a165c217fe061b70b72f99739b
+diff: 3 bytes at ['0x7de8', '0x7de9', '0x7dea'] d7190c00 -> 00000000
+-- PD12-A status: HELD (the turn-4 record shows the fault at 0xC19D8, not 0xB2CE2) --

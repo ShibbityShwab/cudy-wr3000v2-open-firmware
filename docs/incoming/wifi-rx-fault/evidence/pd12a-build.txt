@@ -1,0 +1,15 @@
+== PD12-A build (host-only, committed builder; artifact stays in /tmp) ==
+-- stock-base recipe --
+recipe PD12A: 1 segment(s), 928920 B -> FIRMWARE.PD12A.bin sha256 ea054ef61e2ce23b...
+   file 0x072CE2 cpu 0x000B2CE2  fbe7  (b #0xb2cdc)
+built + verified FIRMWARE.PD12A.bin -> /tmp/hi5622-pd12a/FIRMWARE.PD12A.bin sha256 ea054ef61e2ce23b...
+manifest: /tmp/hi5622-pd12a/manifest.json (1 build(s))
+-- PD4-base recipe (--fw FIRMWARE.PD4.bin --allow-other-source --deploy-name) --
+recipe PD12A_PD4: 1 segment(s), 928920 B -> FIRMWARE.PD12A_PD4.bin sha256 d5da62b49dac19fe...
+   file 0x072CE2 cpu 0x000B2CE2  fbe7  (b #0xb2cdc)
+built + verified FIRMWARE.PD12A_PD4.bin -> /tmp/hi5622-pd12a-pd4/FIRMWARE.PD12A_PD4.bin sha256 d5da62b49dac19fe...
+manifest: /tmp/hi5622-pd12a-pd4/manifest.json (1 build(s))
+-- diff census vs the pinned stock image (must be exactly 2 bytes at file 0x72CE2) --
+stock-base artifact sha256: ea054ef61e2ce23b1713afbbf856fa77369d7e552aeb77b4a88e4ccaf6d1b66e
+diff: 2 bytes at ['0x72ce2', '0x72ce3']
+-- PD12-A: HELD by the turn-4 record (w15 = 0xC19D8, not 0xB2CE2); kept for a future 0xB2CE2 record --

@@ -1,0 +1,22 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD12A",
+  "about": "HELD (not the turn-4 faulting site). PD12-A = the list-trap safety/diagnostic patch. CA 0xB2CE2 in the list-unlink function 0xB2C5C is `str r3,[r3]` (r3 = 0) followed by `udf #0xff`: a deliberate store-to-0 invariant trap that fires when the unlink count at [list+0x5A8] reaches 0 (empty-list underflow / double unlink). On the RX frame path the consumer 0xBA1C8 calls 0xB2C5C per received frame (0xBA3E0) and already has a failure contract: a non-zero return (0x8B2D) is logged, bumps band+0xCCC and re-arms the frame (0xBA3E6-0xBA406). The patch replaces the TWO trap bytes with `b.n 0xB2CDC`, the function's existing 'log + return error' arm (movw r0,#0x8b2d; b.n 0xB2C7E). Effect: if the list invariant breaks, the frame is dropped through the documented error path instead of taking a data abort that abandons the RX context (and historically left mask 0x04000010 in the exception record). The trap arm is unreachable unless the invariant breaks, so a normal boot is behaviourally unchanged; this is a safety/diagnostic patch, not a delivery fix - it lets the counters/log ring name the remaining gate. The same 4-byte source window is present byte-identical in FIRMWARE.PD4.bin, so the recipe can be based on either deployed image (the window sha16 check enforces it).",
+  "expected": "Fire the current fix line with this image. PASS-A (safety): with the client burst that previously produced mask 0x04000010, the exception record stays empty (mask 0x04000000-only or 0; the crash frame at phys 0x406F800C is stale), band0+0xCCC increments once per struck frame, and the driver's dmesg shows no vector_capture. PASS-B (diagnostic): the counters/log ring then name the remaining RX gate (0xCC5/0xCCC/0xCCD/0xCCE and the log ids in TABLES T3 of wifi-rx-fault). If w15 in the record points at any other T6-A trap, retarget the same recipe to that trap (all have the same store-to-0 + udf shape).",
+  "source": {
+    "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 470242,
+      "len": 2,
+      "source_sha16": "9f3ae4fb2a8f0c44",
+      "patched_hex": "fbe7",
+      "isa": "thumb",
+      "expect": "b #0xb2cdc",
+      "about": "CPU 0xB2CE2 (file 0x72CE2 = CA 0xB2CE2 - 0x40000): the list trap's `str r3,[r3]` (bytes 1b 60) -> `fb e7` = b.n to 0xB2CDC (the movw r0,#0x8b2d; b.n 0xB2C7E error arm). Delta = 0xB2CDC - (0xB2CE2+4) = -10, imm11 = 0x7FB. The following udf #0xff (and the trailing bytes) stay byte-identical but unreachable."
+    }
+  ]
+}
