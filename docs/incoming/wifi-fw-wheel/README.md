@@ -22,7 +22,7 @@ three parts: the pre-gates, the `state[1]==3` **drive block** CA
 sub-type 2), and the **shared tail** CA `0x4C778..0x4C79C`. The tail calls the
 VAP resolver CA `0x4AE7C` and **exits at CA `0x4C77E` when it returns 0**; it
 then tests `state[0xb]` and **exits at CA `0x4C784` when the flag is 1**; only
-after both exisits does it bump `state[0xd]` and call CA `0x4B120` -> CA
+after both exits does it bump `state[0xd]` and call CA `0x4B120` -> CA
 `0x41594` (insert the state node at `state+0x10` into the deadline wheel, head
 `CA 0x117FD8` in wheel `CA 0x117C00`) -> CA `0x405C8` (arm the hardware
 channel). **S2 only opens the drive block; the re-arm is this tail and S2 does

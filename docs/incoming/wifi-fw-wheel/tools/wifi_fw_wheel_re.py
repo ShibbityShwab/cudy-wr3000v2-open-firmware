@@ -186,7 +186,7 @@ CALLBACK_SITES = [
     (0x4C752, "ldrb r3, [r4, #4]", "drive block: state[4] for the log"),
     (0x4C768, "mov r0, r4", "drive block: 0x4C388(state)"),
     (0x4C76A, "bl #0x4c388", "cancel the state timer node (0x41478(state+0x10))"),
-    (0x4C76E, "movs r3, #0", "S6 site: state[8] value for the event sub-type"),
+    (0x4C76E, "movs r3, #0", "the event sub-type source; NOT patched (S6 rejected)"),
     (0x4C770, "mov r0, r4", "drive block: arg = state"),
     (0x4C772, "strb r3, [r4, #8]", "state[8] = 0 (unpatched) / 1 (S6)"),
     (0x4C774, "bl #0x4adf8", "publish event 0x1F (sub-type from state[8]&1)"),
@@ -461,7 +461,7 @@ PROBES = [
     ("state[0xb] band1", STATE_BAND1 + 0xB, "u8", "the wheel re-arm gate (boot 1; 0 = timing valid)"),
     ("state[0xb] band0 (control)", STATE_BAND0 + 0xB, "u8", "the working band's flag"),
     ("state[0xd] band1", STATE_BAND1 + 0xD, "u8", "the callback-tail insert counter"),
-    ("state[0x60] band1", STATE_BAND1 + 0x60, "u32", "the event-0x1F sub-3 beacon-build counter (S6 observable)"),
+    ("state[0x60] band1", STATE_BAND1 + 0x60, "u32", "the event-0x1F sub-3 beacon-build counter (the S5 fire observable)"),
     ("state[0x64] band1", STATE_BAND1 + 0x64, "u32", "the MAC-start counter (CA 0x4B060)"),
     ("state[0x34] band1", STATE_BAND1 + 0x34, "u16", "the per-slot TBTT interval value written by sub-3"),
     ("state+0x10 node band1", STATE_BAND1 + 0x10, "u64", "the state timer/wheel node"),
@@ -700,8 +700,18 @@ def verify(blob: bytes, vendor: bytes, pd4: bytes, pd6: bytes, artifact: bytes |
     k.eq("0x4BEC4 clears the timing record (memset)", decode_at(vendor, 0x4BF9E), "b.w #0xc1e0c")
     k.eq("state[0xd]++ (callback tail insert counter)", decode_at(vendor, 0x4C78C), "strb r3, [r4, #0xd]")
     k.eq("state[0x60]++ (sub-3 beacon-build counter)", decode_at(vendor, 0x4C282), "str r3, [r5, #0x60]")
-    k.eq("state[0x60] sole writer in the band module",
-         [a for a in (0x4C282,) if decode_at(vendor, a) == "str r3, [r5, #0x60]"], [0x4C282])
+    # real census: the only non-stack store at disp 0x60 in the band module is
+    # the sub-3 beacon-build counter increment
+    st60 = []
+    if md is not None:
+        for insn in md.disasm(vendor[0xA000:0xC800], 0x4A000):
+            if insn.mnemonic not in ("str", "strb", "strh"):
+                continue
+            ops = insn.operands
+            if len(ops) == 2 and ops[0].type == ARM_OP_REG and ops[1].type == ARM_OP_MEM \
+                    and ops[1].mem.disp == 0x60 and insn.reg_name(ops[1].mem.base) != "sp":
+                st60.append(insn.address)
+    k.eq("state[0x60] sole writer in the band module", st60, [0x4C282])
 
     # ---- the probe pack --------------------------------------------------
     k.eq("probe count", len(PROBES), 10)
@@ -781,9 +791,9 @@ def cmd_tables(args: argparse.Namespace) -> int:
     print("  PD4 base     928,920 B sha256 %s" % PD4_SHA256)
     print("  PD6_5G       928,920 B sha256 %s" % PD6_SHA256)
     print("  PD10         928,920 B sha256 %s" % PD10_SHA256)
-    print("  PD10 vs PD4    exactly the 5 bytes at %s" %
+    print("  PD10 vs PD4    exactly the 8 bytes at %s" %
           ", ".join("0x%X" % x for x in PD10_DIFF_OFFSETS))
-    print("  PD10 vs PD6_5G exactly 1 byte at 0x%X (0x00 -> 0x01)" % PD10_VS_PD6_DIFF[0])
+    print("  PD10 vs PD6_5G exactly the 4 bytes at %s" % ", ".join("0x%X" % x for x in PD10_VS_PD6_DIFF))
     return 0
 
 

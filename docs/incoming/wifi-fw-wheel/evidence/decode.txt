@@ -22,7 +22,7 @@
   CA 0x4C752  ldrb r3, [r4, #4]                  drive block: state[4] for the log
   CA 0x4C768  mov r0, r4                         drive block: 0x4C388(state)
   CA 0x4C76A  bl #0x4c388                        cancel the state timer node (0x41478(state+0x10))
-  CA 0x4C76E  movs r3, #0                        S6 site: state[8] value for the event sub-type
+  CA 0x4C76E  movs r3, #0                        the event sub-type source; NOT patched (S6 rejected)
   CA 0x4C770  mov r0, r4                         drive block: arg = state
   CA 0x4C772  strb r3, [r4, #8]                  state[8] = 0 (unpatched) / 1 (S6)
   CA 0x4C774  bl #0x4adf8                        publish event 0x1F (sub-type from state[8]&1)

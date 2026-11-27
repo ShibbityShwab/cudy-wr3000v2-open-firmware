@@ -27,7 +27,7 @@
   state[0xb] band1                   CA 0x15FA4B  host phys 0x40817A4B  u8    the wheel re-arm gate (boot 1; 0 = timing valid)
   state[0xb] band0 (control)         CA 0x15DEE3  host phys 0x40815EE3  u8    the working band's flag
   state[0xd] band1                   CA 0x15FA4D  host phys 0x40817A4D  u8    the callback-tail insert counter
-  state[0x60] band1                  CA 0x15FAA0  host phys 0x40817AA0  u32   the event-0x1F sub-3 beacon-build counter (S6 observable)
+  state[0x60] band1                  CA 0x15FAA0  host phys 0x40817AA0  u32   the event-0x1F sub-3 beacon-build counter (the S5 fire observable)
   state[0x64] band1                  CA 0x15FAA4  host phys 0x40817AA4  u32   the MAC-start counter (CA 0x4B060)
   state[0x34] band1                  CA 0x15FA74  host phys 0x40817A74  u16   the per-slot TBTT interval value written by sub-3
   state+0x10 node band1              CA 0x15FA50  host phys 0x40817A50  u64   the state timer/wheel node
@@ -41,5 +41,5 @@
   PD4 base     928,920 B sha256 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1
   PD6_5G       928,920 B sha256 6414c5c430616c312178cacdafc05f25aa997c0e78343f15ef1a0c16b0feacc1
   PD10         928,920 B sha256 b964272250d84c62637a2f5108c3f724914824124fa4debed8e45db5c5f4ee07
-  PD10 vs PD4    exactly the 5 bytes at 0xC750, 0xC751, 0xC77E, 0xC77F, 0xC784, 0xC785, 0x1F556, 0x1F557
-  PD10 vs PD6_5G exactly 1 byte at 0xC77E (0x00 -> 0x01)
+  PD10 vs PD4    exactly the 8 bytes at 0xC750, 0xC751, 0xC77E, 0xC77F, 0xC784, 0xC785, 0x1F556, 0x1F557
+  PD10 vs PD6_5G exactly the 4 bytes at 0xC77E, 0xC77F, 0xC784, 0xC785
