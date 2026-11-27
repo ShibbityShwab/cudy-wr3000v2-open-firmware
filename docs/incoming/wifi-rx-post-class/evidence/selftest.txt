@@ -1,51 +1,55 @@
-ok  01/49  pin: image size/sha256 and the CA->file mapping
-ok  02/49  pin: the builder 0xB9780 has exactly ONE caller, the decoder 0xBA48A
-ok  03/49  Gclass: 0xB9864 cmp #3 / beq / cbz -> the drop-all target 0xB989A
-ok  04/49  Gclass drop: log id 0xA6A, free list 0xC510A, return 0x8B2D, NO counter
-ok  05/49  Gclass: class 7 is NOT in the literal drop set {0,3}
-ok  06/49  class home: 0x40CCE(node) = slotbase+0x3C, 0x40CBA(node) = slotbase+0xC
-ok  07/49  class home: the descriptor read sits at CA 0xB982A; its byte = slotbase+0x1F
-ok  08/49  Gmgmt#1 0xB9CFE..0xB9D16: class nibble == 1 else log 0x984
-ok  09/49  Gmgmt#2 0xB9D3C..0xB9D4E: the second class nibble == 1, else log 0x6ED
-ok  10/49  class-mask census: exactly two 'and #0xF0 ; cmp #0x10' pairs in the post builder
-ok  11/49  mgmt drop tail: log 0xA2E + return 0x8B2D + free node (0xB98D2), no counter
-ok  12/49  split: rxinfo[0x15]&0xC == 8 -> local mgmt path; != 8 -> 0xB9EAA (module route)
-ok  13/49  local path gate D2: rxinfo[0x15]&0x70 == 0x40 else log 0x6FC
-ok  14/49  local path: module lookup 0x961AE(rxinfo[6]) + 0xD6A1E(rxinfo[0x13]); drops 0x686/0x68E
-ok  15/49  local path end: 0xBD6B8/0xBD738 consume the frame and the item is freed
-ok  16/49  host route: module != 0x12 -> 0xBA07E 0xFE578(0, rxinfo[6]) -> 0x914CC enqueue
-ok  17/49  drain: 0xB986C/0xB987A -> the per-frame loop 0xBA0A0 when the host list is non-empty
-ok  18/49  per-frame loop: pop 0x1024EA, 0x409EA/0x40CBA, frame_len, dest 0xBC524
-ok  19/49  per-frame G8: frame_len+0x3C+0xC <= 0x680 else log 0x497 + band+0xCC5++
-ok  20/49  per-frame G7: dest == 0 -> log 0x49F; else build the g1 id13 header
-ok  21/49  g1 id13 build: dest bytes 0xBA15C-0xBA172, MPDU copy 0x4BDCE, post 0x102760
-ok  22/49  post 0x102760: hdr[9] = hdr[1]>>4; dest rec 0x171B6C+0x448+0x18*hdr[9]
-ok  23/49  post: group resolver 0x102744, item[id].stats++, queue 0x1024CE
-ok  24/49  post: lock, list_add_tail to q0+0x40, notifier = q0+0xC0, NULL -> return 0 SILENTLY
-ok  25/49  post failure tail: log 0x189 + return 0x8B2D
-ok  26/49  delivery: q0/customer0 'HCC TX Thread' record + entry, q0+0xC0 = customer0
-ok  27/49  census: no store covers slotbase+0x1F in any RX frame-path region
-ok  28/49  the decoder's covering store is the g2/id2 report build: hdr[6]=2, src ldrsh[desc+0x96]
-ok  29/49  template route (PD5): the packer's class field is ubfx(u32[0x400002CC],9,4)
-ok  30/49  normalization preserves the class nibble into rxinfo[8] (the pass-through)
-ok  31/49  branch A correction: the consumption-side patch windows and their sizes
-ok  32/49  log ring: base 0x1181CE, cap 0x650, write offset u16 @ 0x11881E, count @ 0x118820
-ok  33/49  log record: magic u16 0x17E at +0, LOG ID u16 at +0xE, argument u32 at +0x14
-ok  34/49  probe conversions: identity window phys = CA + 0x406B8000 (bench-pinned pins)
-ok  35/49  branch A/B: the log-id vocabulary that names the exact drop
-ok  36/49  branch A: if the live class is 7, PD5B opens #1 and the frame reaches the split
-ok  37/49  branch B: for a class-0 frame the Gclass drop fires before every named post gate
-ok  38/49  T1 descriptor map: +0x1D fwd bit6, +0x1E, +0x1F class, +0x2A dest bits, +0x2E -> rxinfo[4]
-ok  39/49  reachability: 0xB9EAA only from the split; 0xB9D3C only from the local path
-ok  40/49  P24 counter sources: decoder +0xCC1 @0xBA240, +0xCCC @0xBA3FC, +0xCCD @0xBA41E
-ok  41/49  module-18 loop: 0x581C8 search + the sp+0x60 enqueue at 0xB9F8E-0xB9F92
-ok  42/49  alternate route: the split == 8 branch posts g1 id 0x14 / 0x15 via 0xBD738 -> 0x102760
-ok  43/49  PD8 recipe: schema, PD4 source pin, and the three exact segments
-ok  44/49  PD8 logic: the 0xC mask domain excludes 0xF -> the diverter is dead, delivery intact
-ok  45/49  PD8 artifact: pins + 3-byte diff vs PD4 + 1-byte diff vs PD5B + untouched gates
-ok  46/49  PD9 recipe: 11 segments, PD4 pin, every source window identical in the pinned blob
-ok  47/49  PD9 cave: the 8 stage entries, the tail-call body, the callee table, 8 zero counters
-ok  48/49  PD9 sites: each patched site still calls exactly its original callee (behaviour identity)
-ok  49/49  PD9 artifact: pins, the 11 windows vs PD4 / 9 vs the fired PD5B, untouched gates
+ok  01/53  pin: image size/sha256 and the CA->file mapping
+ok  02/53  pin: the builder 0xB9780 has exactly ONE caller, the decoder 0xBA48A
+ok  03/53  Gclass: 0xB9864 cmp #3 / beq / cbz -> the drop-all target 0xB989A
+ok  04/53  Gclass drop: log id 0xA6A, free list 0xC510A, return 0x8B2D, NO counter
+ok  05/53  Gclass: class 7 is NOT in the literal drop set {0,3}
+ok  06/53  class home: 0x40CCE(node) = slotbase+0x3C, 0x40CBA(node) = slotbase+0xC
+ok  07/53  class home: the descriptor read sits at CA 0xB982A; its byte = slotbase+0x1F
+ok  08/53  Gmgmt#1 0xB9CFE..0xB9D16: class nibble == 1 else log 0x984
+ok  09/53  Gmgmt#2 0xB9D3C..0xB9D4E: the second class nibble == 1, else log 0x6ED
+ok  10/53  class-mask census: exactly two 'and #0xF0 ; cmp #0x10' pairs in the post builder
+ok  11/53  mgmt drop tail: log 0xA2E + return 0x8B2D + free node (0xB98D2), no counter
+ok  12/53  split: rxinfo[0x15]&0xC == 8 -> local mgmt path; != 8 -> 0xB9EAA (module route)
+ok  13/53  local path gate D2: rxinfo[0x15]&0x70 == 0x40 else log 0x6FC
+ok  14/53  local path: module lookup 0x961AE(rxinfo[6]) + 0xD6A1E(rxinfo[0x13]); drops 0x686/0x68E
+ok  15/53  local path end: 0xBD6B8/0xBD738 consume the frame and the item is freed
+ok  16/53  host route: module != 0x12 -> 0xBA07E 0xFE578(0, rxinfo[6]) -> 0x914CC enqueue
+ok  17/53  drain: 0xB986C/0xB987A -> the per-frame loop 0xBA0A0 when the host list is non-empty
+ok  18/53  per-frame loop: pop 0x1024EA, 0x409EA/0x40CBA, frame_len, dest 0xBC524
+ok  19/53  per-frame G8: frame_len+0x3C+0xC <= 0x680 else log 0x497 + band+0xCC5++
+ok  20/53  per-frame G7: dest == 0 -> log 0x49F; else build the g1 id13 header
+ok  21/53  g1 id13 build: dest bytes 0xBA15C-0xBA172, MPDU copy 0x4BDCE, post 0x102760
+ok  22/53  post 0x102760: hdr[9] = hdr[1]>>4; dest rec 0x171B6C+0x448+0x18*hdr[9]
+ok  23/53  post: group resolver 0x102744, item[id].stats++, queue 0x1024CE
+ok  24/53  post: lock, list_add_tail to q0+0x40, notifier = q0+0xC0, NULL -> return 0 SILENTLY
+ok  25/53  post failure tail: log 0x189 + return 0x8B2D
+ok  26/53  delivery: q0/customer0 'HCC TX Thread' record + entry, q0+0xC0 = customer0
+ok  27/53  census: no store covers slotbase+0x1F in any RX frame-path region
+ok  28/53  the decoder's covering store is the g2/id2 report build: hdr[6]=2, src ldrsh[desc+0x96]
+ok  29/53  template route (PD5): the packer's class field is ubfx(u32[0x400002CC],9,4)
+ok  30/53  normalization preserves the class nibble into rxinfo[8] (the pass-through)
+ok  31/53  branch A correction: the consumption-side patch windows and their sizes
+ok  32/53  log ring: base 0x1181CE, cap 0x650, write offset u16 @ 0x11881E, count @ 0x118820
+ok  33/53  log record: magic u16 0x17E at +0, LOG ID u16 at +0xE, argument u32 at +0x14
+ok  34/53  probe conversions: identity window phys = CA + 0x406B8000 (bench-pinned pins)
+ok  35/53  branch A/B: the log-id vocabulary that names the exact drop
+ok  36/53  branch A: if the live class is 7, PD5B opens #1 and the frame reaches the split
+ok  37/53  branch B: for a class-0 frame the Gclass drop fires before every named post gate
+ok  38/53  T1 descriptor map: +0x1D fwd bit6, +0x1E, +0x1F class, +0x2A dest bits, +0x2E -> rxinfo[4]
+ok  39/53  reachability: 0xB9EAA only from the split; 0xB9D3C only from the local path
+ok  40/53  P24 counter sources: decoder +0xCC1 @0xBA240, +0xCCC @0xBA3FC, +0xCCD @0xBA41E
+ok  41/53  module-18 loop: 0x581C8 search + the sp+0x60 enqueue at 0xB9F8E-0xB9F92
+ok  42/53  alternate route: the split == 8 branch posts g1 id 0x14 / 0x15 via 0xBD738 -> 0x102760
+ok  43/53  PD8 recipe: schema, PD4 source pin, and the three exact segments
+ok  44/53  PD8 logic: the 0xC mask domain excludes 0xF -> the diverter is dead, delivery intact
+ok  45/53  PD8 artifact: pins + 3-byte diff vs PD4 + 1-byte diff vs PD5B + untouched gates
+ok  46/53  PD9 recipe: 11 segments, PD4 pin, every source window identical in the pinned blob
+ok  47/53  PD9 cave: the 8 stage entries, the tail-call body, the callee table, 8 zero counters
+ok  48/53  PD9 sites: each patched site still calls exactly its original callee (behaviour identity)
+ok  49/53  PD9 artifact: pins, the 11 windows vs PD4 / 9 vs the fired PD5B, untouched gates
+ok  50/53  PD5C order proof: Gclass (0xB9864) precedes the normalization (0xB99CC) it must open
+ok  51/53  PD5C recipe: 12 segments, PD4 pin, no PD5B compare, the class caves + the funnel
+ok  52/53  PD5C class caves: arm-gated - unarmed replicates the vendor, armed opens Gclass/stamps 1
+ok  53/53  PD5C artifact: pins, the 12 windows, no PD5B compare, the split untouched
 
-SELFTEST: 49/49 PASS
+SELFTEST: 53/53 PASS

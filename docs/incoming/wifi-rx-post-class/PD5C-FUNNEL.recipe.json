@@ -1,0 +1,121 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD5C",
+  "about": "PD5C = the consumption-side class fix, correctly ordered. The live class the boot carries is 0/3 (the PD9/PD11 witness counters never fired, so the frames never reached the split): the Gclass gate at CA 0xB9864 drops them before the normalization, so a stamp at CA 0xB99CC alone can never run. PD5C therefore makes two arm-gated edits: (1) CA 0xB9864 (Gclass) -> a cave that, while UNARMED, replicates the vendor {0,3} drop byte-for-byte, and while ARMED accepts every class; (2) CA 0xB99CC (the per-frame class->rxinfo[8] normalization) -> a cave that, while UNARMED, replicates the vendor pass-through, and while ARMED stamps the class nibble to 1 (the vendor management class) so both Gmgmt compares pass naturally. No PD5B compare is patched. The PD9 delivery-funnel counters are carried along (8 stage counters at CA 0x108318) so the same boot is decisive even on a negative. The arm cell at CA 0x108390 (phys 0x407C0390) starts 0: the image boots and runs exactly like PD4 until the host arms it after the AP is up.",
+  "expected": "arm the cell after AP-ENABLED, then run the auth burst: with the arm, the class-0/3 frames pass Gclass and are stamped class 1, so the vendor mgmt checks pass and the frames reach the delivery route. PASS = host g1 id13 > 0 with page golden:1 / mask 0. If not, the funnel counters show the delivery stage reached (S0..S7).",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": 497764,
+      "len": 6,
+      "source_sha16": "27c33c94faac1fb0",
+      "patched_hex": "4ef06cbd00bf",
+      "isa": "thumb",
+      "expect": "b.w #0x108340 ; nop",
+      "about": "CPU 0xB9864 (Gclass): the vendor cmp/beq/cbz window -> b.w the arm-gated class cave. Unarmed the cave replicates the vendor {0,3} drop exactly; armed it accepts every class."
+    },
+    {
+      "file": 498124,
+      "len": 10,
+      "source_sha16": "8e0224bb3db9bf33",
+      "patched_hex": "4ef0d0bc00bf00bf00bf",
+      "isa": "thumb",
+      "expect": "b.w #0x108370 ; nop ; nop ; nop",
+      "about": "CPU 0xB99CC (the per-frame class->rxinfo[8] normalization): the vendor ldrb/lsrs/bfi window -> b.w the arm-gated stamp cave. Unarmed it replicates the vendor pass-through exactly; armed it stamps the class nibble to 1."
+    },
+    {
+      "file": 499838,
+      "len": 4,
+      "source_sha16": "1ef0a669d3e03a46",
+      "patched_hex": "4ef01ff9",
+      "isa": "thumb",
+      "expect": "bl #0x1082c0",
+      "about": "CPU 0xBA07E delivery-funnel stage S0 (delivery route reached (module-context resolution)): bl #0xFE578 -> bl #0x1082C0; the cave tail-calls the original callee with the original args/stack/lr (behaviour identity)."
+    },
+    {
+      "file": 499858,
+      "len": 4,
+      "source_sha16": "af709519e729b6ca",
+      "patched_hex": "4ef017f9",
+      "isa": "thumb",
+      "expect": "bl #0x1082c4",
+      "about": "CPU 0xBA092 delivery-funnel stage S1 (ctx gate passed (host-list enqueue)): bl #0x914CC -> bl #0x1082C4; the cave tail-calls the original callee with the original args/stack/lr (behaviour identity)."
+    },
+    {
+      "file": 499904,
+      "len": 4,
+      "source_sha16": "5495f551248e7131",
+      "patched_hex": "4ef002f9",
+      "isa": "thumb",
+      "expect": "bl #0x1082c8",
+      "about": "CPU 0xBA0C0 delivery-funnel stage S2 (enqueue passed (per-frame loop pop)): bl #0x1024EA -> bl #0x1082C8; the cave tail-calls the original callee with the original args/stack/lr (behaviour identity)."
+    },
+    {
+      "file": 499932,
+      "len": 4,
+      "source_sha16": "3b9a564367feaf2d",
+      "patched_hex": "4ef0f6f8",
+      "isa": "thumb",
+      "expect": "bl #0x1082cc",
+      "about": "CPU 0xBA0DC delivery-funnel stage S3 (per-frame rxinfo-NULL drop (log 0x48C)): bl #0x42C28 -> bl #0x1082CC; the cave tail-calls the original callee with the original args/stack/lr (behaviour identity)."
+    },
+    {
+      "file": 500000,
+      "len": 4,
+      "source_sha16": "5d3355424322032b",
+      "patched_hex": "4ef0d6f8",
+      "isa": "thumb",
+      "expect": "bl #0x1082d0",
+      "about": "CPU 0xBA120 delivery-funnel stage S4 (G8 len-cap drop (log 0x497)): bl #0x41F90 -> bl #0x1082D0; the cave tail-calls the original callee with the original args/stack/lr (behaviour identity)."
+    },
+    {
+      "file": 500030,
+      "len": 4,
+      "source_sha16": "56ebe104e57a9ea7",
+      "patched_hex": "4ef0c9f8",
+      "isa": "thumb",
+      "expect": "bl #0x1082d4",
+      "about": "CPU 0xBA13E delivery-funnel stage S5 (G7 dest-resolver drop (log 0x49F)): bl #0x41F90 -> bl #0x1082D4; the cave tail-calls the original callee with the original args/stack/lr (behaviour identity)."
+    },
+    {
+      "file": 500090,
+      "len": 4,
+      "source_sha16": "a45763d7c2a356e1",
+      "patched_hex": "4ef0adf8",
+      "isa": "thumb",
+      "expect": "bl #0x1082d8",
+      "about": "CPU 0xBA17A delivery-funnel stage S6 (g1 id13 post reached): bl #0x102760 -> bl #0x1082D8; the cave tail-calls the original callee with the original args/stack/lr (behaviour identity)."
+    },
+    {
+      "file": 500102,
+      "len": 4,
+      "source_sha16": "68a0adec1e4d51a9",
+      "patched_hex": "4ef0a9f8",
+      "isa": "thumb",
+      "expect": "bl #0x1082dc",
+      "about": "CPU 0xBA186 delivery-funnel stage S7 (post failed (log 0x4B3)): bl #0x1024E6 -> bl #0x1082DC; the cave tail-calls the original callee with the original args/stack/lr (behaviour identity)."
+    },
+    {
+      "file": 819904,
+      "len": 96,
+      "source_sha16": "2ea9ab9198d16380",
+      "patched_hex": "00230de001230be0022309e0032307e0042305e0052303e0062301e00723ffe703b40da0c15c0131c15403a151f823100b4603bc184700bf79e50f00cd140900eb241000292c0400911f0400911f040061271000e72410000000000000000000",
+      "isa": "thumb",
+      "expect": "movs r3, #0 ; b #0x1082e0 ; movs r3, #1 ; b #0x1082e0 ; movs r3, #2 ; b #0x1082e0 ; movs r3, #3 ; b #0x1082e0 ; movs r3, #4 ; b #0x1082e0 ; movs r3, #5 ; b #0x1082e0 ; movs r3, #6 ; b #0x1082e0 ; movs r3, #7 ; b #0x1082e0 ; push {r0, r1} ; adr r0, #0x34 ; ldrb r1, [r0, r3] ; adds r1, #1 ; strb r1, [r0, r3] ; adr r1, #0xc ; ldr.w r1, [r1, r3, lsl #2] ; mov r3, r1 ; pop {r0, r1} ; bx r3 ; nop ; b #0x107dee ; movs r7, r1 ; asrs r5, r1, #0x13 ; movs r1, r1 ; movs r4, #0xeb ; movs r0, r2 ; cmp r4, #0x29 ; movs r4, r0 ; subs r1, r2, #6 ; movs r4, r0 ; subs r1, r2, #6 ; movs r4, r0 ; movs r7, #0x61 ; movs r0, r2 ; movs r4, #0xe7 ; movs r0, r2 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0",
+      "about": "the funnel counters cave (PD9): 8 stage entries + the tail-call body + the callee table + 8 zero counters at CA 0x108318."
+    },
+    {
+      "file": 820032,
+      "len": 96,
+      "source_sha16": "2ea9ab9198d16380",
+      "patched_hex": "064b1b78002b01d000f004b8032c03d0002c01d0b1f789bab1f79fba908310000000000000000000000000000000000003461d3b1a781209044b1b78002b18bf012262f30711b1f726bb00009083100000000000000000000000000000000000",
+      "isa": "thumb",
+      "expect": "ldr r3, [pc, #0x18] ; ldrb r3, [r3] ; cmp r3, #0 ; beq #0x10834c ; b.w #0x108354 ; cmp r4, #3 ; beq #0x108358 ; cmp r4, #0 ; beq #0x108358 ; b.w #0xb986a ; b.w #0xb989a ; strh r0, [r2, #0x1c] ; movs r0, r2 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; mov r3, r0 ; subs r3, #0x1d ; ldrb r2, [r3] ; lsrs r2, r2, #4 ; ldr r3, [pc, #0x10] ; ldrb r3, [r3] ; cmp r3, #0 ; it ne ; movne r2, #1 ; bfi r1, r2, #4, #4 ; b.w #0xb99d6 ; movs r0, r0 ; strh r0, [r2, #0x1c] ; movs r0, r2 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0 ; movs r0, r0",
+      "about": "the class caves + the arm cell: cave 1 (Gclass, arm-gated open), cave 2 (the class-1 stamp, arm-gated), literal pools and the arm cell at CA 0x108390 (host writes 0x5A to arm)."
+    }
+  ]
+}

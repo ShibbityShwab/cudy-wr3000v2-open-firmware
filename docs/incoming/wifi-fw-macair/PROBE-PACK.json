@@ -1,0 +1,146 @@
+{
+  "schema": "hi5622-fw-probe-pack/1",
+  "name": "MACAIR-M",
+  "lane": "wifi-fw-macair",
+  "date": "2026-11-28",
+  "about": "The read-only probe pack for the 5 GHz MAC on-air emission gate. It names the last unprobed band-1 TX-enable state (the SMAC enable/disable-TRX processor's band-1 write of 0x4010E150=0x33, 0x4010E154=0xFF, 0x4010E158=0xFF) and the supporting self-test/build/message-path words. No firmware patch is applied by the fire; the only write is the explicitly approval-gated W-M1 triplet.",
+  "firmware": {
+    "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+    "len": 928920,
+    "ca_convention": "CA = file offset + 0x40000"
+  },
+  "fire_image": {
+    "path": "/home/shibbityshwab/fwpatch10/FIRMWARE.PD10.bin",
+    "sha256": "b964272250d84c62637a2f5108c3f724914824124fa4debed8e45db5c5f4ee07",
+    "len": 928920
+  },
+  "conventions": {
+    "device_io_phys": "0x40000000 + 0x3B8000 + (CA - 0x40000000)",
+    "firmware_ram_phys": "0x40000000 + CA + 0x6B8000",
+    "device_io_example": "0x4010C220 -> 0x404C4220",
+    "ram_example": "0x15FA40 -> 0x40817A40",
+    "read_only": true,
+    "bar0read": "/root/hi5622-bar0read (PROT_READ only)"
+  },
+  "tiers": [
+    {
+      "id": "M1",
+      "title": "THE NAMED GATE: the band-1 TRX enable triplet (+ band-0 controls)",
+      "decisive": true,
+      "probes": [
+        {"name": "M1.txr1_word", "space": "device", "ca": "0x4010e150", "phys": "0x404c6150", "width": 4, "expect": "0x00000033", "why": "band-1 TRX enable word; 0x33 = the enable/disable-TRX SMAC handler CA 0xE8520 ran its band-1-enable branch (CA 0xE85E6..0xE85F2)"},
+        {"name": "M1.txr1_a", "space": "device", "ca": "0x4010e154", "phys": "0x404c6154", "width": 4, "expect": "0x000000ff", "why": "band-1 TRX enable word 2 (same branch)"},
+        {"name": "M1.txr1_b", "space": "device", "ca": "0x4010e158", "phys": "0x404c6158", "width": 4, "expect": "0x000000ff", "why": "band-1 TRX enable word 3 ([0x4010E154 + 4])"},
+        {"name": "M1.band0_trx_cfg", "space": "device", "ca": "0x4010820c", "phys": "0x404c020c", "width": 4, "expect": "nonzero band-0 control", "why": "band-0 TRX config word (PHY config CA 0x9F628); the working 2.4 GHz control"},
+        {"name": "M1.band0_selftest_a", "space": "device", "ca": "0x40108228", "phys": "0x404c0228", "width": 4, "expect": "low12 == 0xf00", "why": "band-0 self-test readback (CA 0xD973C checks it)"},
+        {"name": "M1.band0_selftest_b", "space": "device", "ca": "0x4010822c", "phys": "0x404c022c", "width": 4, "expect": "low12 == 0xf00", "why": "band-0 self-test readback #2"}
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "the band-1 self-test readbacks and the MAC block status",
+      "probes": [
+        {"name": "M2.band1_selftest_a", "space": "device", "ca": "0x4010c238", "phys": "0x404c4238", "width": 4, "expect": "0x00001039", "why": "the band-1 self-test readback the boot function CA 0xD9604 checks (CA 0xD9658)"},
+        {"name": "M2.band1_selftest_b", "space": "device", "ca": "0x4010c23c", "phys": "0x404c423c", "width": 4, "expect": "0x00000039", "why": "the second self-test readback (CA 0xD9670)"},
+        {"name": "M2.band1_macblock_mode", "space": "device", "ca": "0x40114548", "phys": "0x404cc548", "width": 4, "expect": "0x00006101", "why": "the vendor MAC init table CA 0x105770 value (band marker 0x6000) - a correct per-band value, NOT the gate"},
+        {"name": "M2.band1_macblock_mode2", "space": "device", "ca": "0x4011454c", "phys": "0x404cc54c", "width": 4, "expect": "0x00006101", "why": "the same init-table value for 0x54C"},
+        {"name": "M2.band1_macblock_status", "space": "device", "ca": "0x4011451c", "phys": "0x404cc51c", "width": 4, "expect": "0x000000ff", "why": "the band-1 MAC pulse CA 0xD968C readback"},
+        {"name": "M2.band1_macblock_status2", "space": "device", "ca": "0x40114520", "phys": "0x404cc520", "width": 4, "expect": "0x000000ff", "why": "the band-1 MAC pulse readback #2"},
+        {"name": "M2.band0_macblock_status", "space": "device", "ca": "0x4011051c", "phys": "0x404c851c", "width": 4, "expect": "0x000000ff", "why": "band-0 MAC pulse readback (control)"},
+        {"name": "M2.band0_macblock_status2", "space": "device", "ca": "0x40110520", "phys": "0x404c8520", "width": 4, "expect": "0x000000ff", "why": "band-0 MAC pulse readback #2 (control)"}
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "the known gates, re-read in the same boot (controls)",
+      "probes": [
+        {"name": "M3.run_gate", "space": "device", "ca": "0x40101220", "phys": "0x404b9220", "width": 4, "expect": "0x0000000b", "why": "P16; bit0 = band1 run, bit1 = band0 run"},
+        {"name": "M3.suspend_gate", "space": "device", "ca": "0x40101208", "phys": "0x404b9208", "width": 4, "expect": "5 GHz latch bits 0x1|0x4 clear", "why": "the four beacon_tx resume/suspend processors (static table entries 3..6) write it; a better resume proof than P16 (the MAC start also sets P16 bit0)"},
+        {"name": "M3.band1_smac_enable", "space": "device", "ca": "0x4010c220", "phys": "0x404c4220", "width": 4, "expect": "0x00001039", "why": "P1; exactly the band-1 self-test's final write value"},
+        {"name": "M3.band0_smac_enable", "space": "device", "ca": "0x40108214", "phys": "0x404c0214", "width": 4, "expect": "0x0000000f", "why": "the band-0 MAC enable (control)"}
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "the live per-link beacon chain (two-step; read the pointers first)",
+      "probes": [
+        {"name": "M4.band0_perlink_ptr", "space": "ram", "ca": "0x15e408", "phys": "0x40816408", "width": 4, "expect": "the band-0 per-link CA (nonzero)", "why": "u32(band0 bandobj 0x15CA08 + 0x1A00)"},
+        {"name": "M4.band1_perlink_ptr", "space": "ram", "ca": "0x15ff70", "phys": "0x40817f70", "width": 4, "expect": "the band-1 per-link CA (nonzero; beaconfire3 saw 0x00175A18)", "why": "u32(band1 bandobj 0x15E570 + 0x1A00); the 0065 lane's G16"},
+        {"name": "M4.band0_state", "space": "ram", "ca": "0x15ded8", "phys": "0x40815ed8", "width": 4, "expect": "state[0..3]", "why": "band0 state = chip + 0x14D0 (control)"},
+        {"name": "M4.band1_state", "space": "ram", "ca": "0x15fa40", "phys": "0x40817a40", "width": 4, "expect": "state[0..3]", "why": "band1 state = chip + 0x14D0"}
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "the SMAC-message delivery path and the dispatcher",
+      "probes": [
+        {"name": "M5.wheel_ee4", "space": "ram", "ca": "0x118ae4", "phys": "0x407d0ae4", "width": 4, "expect": "0x000461b7", "why": "the mailbox ISR completion callback (installed at CA 0x471FC)"},
+        {"name": "M5.wheel_ee8", "space": "ram", "ca": "0x118ae8", "phys": "0x407d0ae8", "width": 4, "expect": "0x000467d9", "why": "the mailbox SMAC-message dispatcher (installed at CA 0x471F2)"},
+        {"name": "M5.static_msg_entry2", "space": "ram", "ca": "0x10b0e4", "phys": "0x407c30e4", "width": 4, "expect": "0x000e8521", "why": "the static SMAC processor table CA 0x10B0DC entry 2 = enable/disable TRX (CA 0xE8520)"},
+        {"name": "M5.ram_msg_entry2", "space": "ram", "ca": "0x180844", "phys": "0x40838844", "width": 4, "expect": "0x000e8521 if the dispatcher table is installed", "why": "the RAM handler table CA 0x18083C entry 2 read by CA 0x467D8"}
+      ]
+    }
+  ],
+  "two_step_chain": {
+    "P0": {"expr": "u32(0x40816408)", "space": "ram", "about": "band-0 per-link CA"},
+    "P1": {"expr": "u32(0x40817f70)", "space": "ram", "about": "band-1 per-link CA"},
+    "fields": [
+      {"off": "0x2b8", "name": "slot", "expect": "the per-slot arm record pointer (print it; if it is a device address do not dereference through the RAM window)", "why": "the sub-3 arm writes [slot+0x14] bit5 and [slot+0x8C4] low16"},
+      {"off": "0x11d", "name": "band", "expect": "0 / 1", "why": "the band selector every band-branching function reads"},
+      {"off": "0x125", "name": "submit_flag", "expect": "0 after a successful CA 0xF5E74", "why": "cleared at CA 0xF5EDC"},
+      {"off": "0x6b8", "name": "beacon_frame", "expect": "nonzero (beaconfire3: 0x0101D188)", "why": "the staged beacon frame buffer / device address"},
+      {"off": "0x6bc", "name": "beacon_aux", "expect": "nonzero", "why": "the aux object (CA 0xEE394 translation)"},
+      {"off": "0x6c0", "name": "beacon_descriptor", "expect": "nonzero (beaconfire3: 0x01006744)", "why": "the 92-byte beacon descriptor / device address"},
+      {"off": "0x6c4", "name": "beacon_len", "expect": "16", "why": "written by the 0x0065 VAP start CA 0x46588"},
+      {"off": "0x6c6", "name": "beacon_state", "expect": "1", "why": "written by the 0x0065 VAP start CA 0x4659A: the beacon state exists"}
+    ]
+  },
+  "build_state_discriminator": {
+    "about": "state[0x60] advances on the busy path too, so it is not proof of a build. The build-return log ids and the (runtime) ctx build-state word are the instrument.",
+    "log_ids": {
+      "0x103": "sub-3 took the already-busy skip (ctx+0x5C0 == 2): the build did NOT run",
+      "0x11c": "the build succeeded and the submit is being made",
+      "0x370": "the builder enqueue failed (frame freed, no submit)",
+      "0x12d": "the SMAC command post CA 0xF5E74 failed",
+      "0x0f2": "the mailbox channel path rejected the command",
+      "0x0ff": "the mailbox lock wait failed"
+    },
+    "ctx_build_state": {
+      "off": "0x5c0",
+      "expect": "1 after a successful build/submit; 2 = busy; the record pointer comes from CA 0x409EA(msg) at runtime",
+      "grade": "U (only readable if the capture exposes the record pointer)"
+    }
+  },
+  "decision": {
+    "M1_open": "0x404C6150 == 0x33 and 0x54 == 0xff and 0x58 == 0xff -> the TRX gate is open; the residual is the SMAC hard-MAC TBTT/descriptor fetch (next lane: the per-link descriptor contents, M4's +0x6B8/+0x6BC/+0x6C0 vs band 0)",
+    "M1_closed": "anything else -> the enable/disable-TRX message never ran for band 1; the gate is named; the approval-gated W-M1 write test is the cheap confirmation",
+    "M2_fail": "0x4010C238 != 0x1039 or 0x4010C23C != 0x39 -> the band-1 SMAC block did not pass its self-test on this boot (the boot function would log 0x2FE/0x305): a boot-init lane, no host fix",
+    "M4_fail": "band1 +0x6C6 != 1 or the per-link pointer mismatches the VAP start -> the beacon state is not staged: a 0x0065 lane",
+    "M5_fail": "the wheel callbacks are not 0x461b7/0x467d9 -> the SMAC message path is not installed on this boot: record, hand to the SMAC-message lane",
+    "build_busy": "the capture shows 0x103 repeating -> the build never runs; no M1 interpretation on that boot"
+  },
+  "write_test": {
+    "id": "W-M1",
+    "approval_gated": true,
+    "run_only_if": "M1.txr1_word is not 0x33, the page is golden:1 and the mask is 0, and the Lead approves a write",
+    "about": "the cheap confirmation that the band-1 TRX enable is the gate; a host region-3 write with read-back, no firmware change",
+    "writes": [
+      {"phys": "0x404c6150", "value": "0x00000033"},
+      {"phys": "0x404c6154", "value": "0x000000ff"},
+      {"phys": "0x404c6158", "value": "0x000000ff"}
+    ],
+    "mechanism": "the approved region-3 write mechanism of the classgate W3 fires (/dev/mem alias or the driver's own iATU window), one 32-bit word at a time, with a read-back after each; a write that does not read back is a valid negative (the register is host-unwritable, like the class field)",
+    "after": "re-run the M6 scan (channel 40, P13): beacon appears -> the gate is confirmed and the host has a workaround; no beacon -> the SMAC still gates (the SMAC-TBTT lane)",
+    "abort": "a page/mask anomaly, a read-back mismatch, the AP dropping, or the box not answering -> power-cycle immediately; never write any other register",
+    "persistence": "none (a power-cycle resets it)"
+  },
+  "safety": {
+    "read_only_default": true,
+    "recovery_armed_first": true,
+    "uart_read_only": true,
+    "never_write": ["CA 0x400392f0", "any register other than the W-M1 triplet"],
+    "never_read": ["the RC misc window 0x10161000..0x1016ffff"],
+    "page_mask_anomaly": "power-cycle (no retries)",
+    "one_boot_per_tuple": true
+  }
+}

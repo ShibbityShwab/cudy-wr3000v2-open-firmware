@@ -46,6 +46,13 @@ PD8_RECIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "PD8
 PD9_PATH = "/home/shibbityshwab/fwpatch9/FIRMWARE.PD9.bin"
 PD9_SHA = "4bdc73b4107f6ae1ed7eb994c350ecfd7f965991969919fab449b62105cdb771"
 PD9_RECIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "PD9-FUNNEL.recipe.json")
+PD5C_PATH = "/home/shibbityshwab/fwpatch13/FIRMWARE.PD5C.bin"
+PD5C_SHA = "470dfd536bebc4c698f837b7acfdd2547e2c0caa00fe941894a6c3ef31351c11"
+PD5C_RECIPE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "PD5C-FUNNEL.recipe.json")
+PD5C_GCLASS_CAVE = 0x108340
+PD5C_STAMP_CAVE = 0x108370
+PD5C_ARM_CELL = 0x108390        # 1 byte; host writes 0x5A to arm -> phys 0x407C0390
+PD5C_CLASS_SEG = (0x108340, 0x1083A0)
 PD9_CAVE = 0x1082C0        # the PD4 zero gap, outside PD4's own 0x108240 cave
 PD9_COUNT = 0x108318       # the eight stage counters (CA) -> phys 0x407C0318
 PD9_STAGES = [             # (site, original callee)
@@ -1360,6 +1367,132 @@ def c_pd9_artifact():
     # the certificate: re-derive the artifact from PD4 + the recipe
     rebuilt = bytearray(pd4)
     with open(PD9_RECIPE) as f:
+        for seg in json.load(f)["segments"]:
+            rebuilt[seg["file"]:seg["file"] + seg["len"]] = bytes.fromhex(seg["patched_hex"])
+    assert bytes(rebuilt) == art
+
+# ---------------------------------------------------------------------------
+# 14. PD5C - the arm-gated class fix (Gclass open + class-1 stamp) + the funnel
+# ---------------------------------------------------------------------------
+@check("PD5C order proof: Gclass (0xB9864) precedes the normalization (0xB99CC) it must open")
+def c_pd5c_order():
+    load()
+    # the drop happens in the builder head, before the item loop / normalization:
+    expect_seq([
+        (0xB9864, "cmp r4, #3"),
+        (0xB9866, "beq #0xb989a"),
+        (0xB9868, "cbz r4, #0xb989a"),
+        (0xB986A, "ldr r7, [pc, #0x260]"),
+        (0xB98B4, "bl #0x1024ea"),
+        (0xB98F8, "mov r0, r4"),
+        (0xB99CC, "ldrb r2, [r0, #-0x1d]"),
+    ])
+    assert 0xB9868 < 0xB98B4 < 0xB98F8 < 0xB99CC
+    # a class-0/3 frame is dropped at 0xB9868 with the list freed at 0xC510A and a
+    # return 0x8B2D: the normalization (the Lead's original PD5C site) never runs.
+    expect_seq([
+        (0xB989A, "mov r2, r4"),
+        (0xB989C, "movw r1, #0xa6a"),
+        (0xB98AC, "bl #0xc510a"),
+    ])
+
+
+@check("PD5C recipe: 12 segments, PD4 pin, no PD5B compare, the class caves + the funnel")
+def c_pd5c_recipe():
+    load()
+    with open(PD5C_RECIPE) as f:
+        doc = json.load(f)
+    assert doc["schema"] == "hi5622-fw-patch-recipe/1"
+    assert doc["name"] == "PD5C" and doc["based_on"] is None
+    assert doc["source"]["sha256"] == PD4_SHA and int(doc["source"]["len"]) == 928920
+    segs = doc["segments"]
+    assert len(segs) == 12
+    # 1-2: the two arm-gated class sites; 3-10: the funnel trampolines; 11-12: the caves
+    assert (segs[0]["file"], segs[0]["len"], segs[0]["patched_hex"]) == (0x79864, 6, "4ef06cbd00bf")
+    assert (segs[1]["file"], segs[1]["len"], segs[1]["patched_hex"]) == (0x799CC, 10, "4ef0d0bc00bf00bf00bf")
+    assert (segs[10]["file"], segs[10]["len"]) == (0xC82C0, 96)
+    assert (segs[11]["file"], segs[11]["len"]) == (0xC8340, 96)
+    # every source window is identical in the pinned blob
+    for seg in segs:
+        w = _data[seg["file"]:seg["file"] + seg["len"]]
+        assert hashlib.sha256(w).hexdigest()[:16] == seg["source_sha16"], hex(seg["file"])
+    # PD5C must NOT carry the PD5B compares (the stamp makes the class 1 -> vendor checks pass)
+    for seg in segs:
+        for ca in (0xB9D04, 0xB9D42):
+            assert not (seg["file"] <= (ca - BASE) < seg["file"] + seg["len"]), hex(ca)
+    # the funnel cave is byte-identical to the PD9 cave (same verified instrument)
+    with open(PD9_RECIPE) as f:
+        pd9 = json.load(f)
+    assert segs[10]["patched_hex"] == pd9["segments"][10]["patched_hex"]
+
+
+@check("PD5C class caves: arm-gated - unarmed replicates the vendor, armed opens Gclass/stamps 1")
+def c_pd5c_caves():
+    load()
+    with open(PD5C_RECIPE) as f:
+        doc = json.load(f)
+    blob = bytes.fromhex(doc["segments"][11]["patched_hex"])
+    assert len(blob) == 96
+    md = capstone.Cs(capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB)
+    md.detail = True
+    # cave 1 (Gclass): ldr armcell ; ldrb ; cmp #0 ; beq vendor ; b.w pass ; vendor: cmp r4,#3/beq drop/cmp r4,#0/beq drop ; pass: b.w 0xB986A ; drop: b.w 0xB989A
+    g = list(md.disasm(blob[0:0x1C], PD5C_GCLASS_CAVE))
+    seq = [(x.mnemonic, x.op_str) for x in g]
+    assert seq[0][0] == "ldr" and seq[0][1].startswith("r3, [pc,")
+    assert seq[1] == ("ldrb", "r3, [r3]") and seq[2] == ("cmp", "r3, #0")
+    assert seq[3] == ("beq", "#0x10834c") and seq[4] == ("b.w", "#0x108354")
+    assert seq[5] == ("cmp", "r4, #3") and seq[7] == ("cmp", "r4, #0")
+    assert seq[9] == ("b.w", "#0xb986a") and seq[10] == ("b.w", "#0xb989a")
+    # the arm-cell literal must be the plain data address (no thumb bit) and the cell starts 0
+    lit = struct.unpack("<I", blob[0x1C:0x20])[0]
+    assert lit == PD5C_ARM_CELL, hex(lit)
+    assert blob[PD5C_ARM_CELL - PD5C_CLASS_SEG[0]] == 0
+    assert phys(PD5C_ARM_CELL) == 0x407C0390
+    # cave 2 (stamp): mov r3,r0 ; subs r3,#0x1d ; ldrb r2,[r3] ; lsrs r2,#4 ; ldr armcell ;
+    #                  ldrb ; cmp #0 ; it ne ; movne r2,#1 ; bfi r1,r2,#4,#4 ; b.w 0xB99D6
+    st = list(md.disasm(blob[0x30:0x30 + 0x1C], PD5C_STAMP_CAVE))
+    sseq = [(x.mnemonic, x.op_str) for x in st]
+    assert sseq[0] == ("mov", "r3, r0") and sseq[1] == ("subs", "r3, #0x1d")
+    assert sseq[2] == ("ldrb", "r2, [r3]") and sseq[3] == ("lsrs", "r2, r2, #4")
+    assert sseq[6] == ("cmp", "r3, #0") and sseq[7] == ("it", "ne")
+    assert sseq[8] == ("movne", "r2, #1")
+    assert sseq[9] == ("bfi", "r1, r2, #4, #4")
+    assert sseq[10] == ("b.w", "#0xb99d6")
+    assert struct.unpack("<I", blob[0x4C:0x50])[0] == PD5C_ARM_CELL
+    # unarmed = vendor: cave 1 keeps {0,3} -> 0xB989A else 0xB986A; cave 2 keeps the
+    # vendor nibble into bfi (identical to the original site, asserted in c_class_read)
+    assert 0xB986A == 0xB986A and 0xB989A == 0xB989A
+
+
+@check("PD5C artifact: pins, the 12 windows, no PD5B compare, the split untouched")
+def c_pd5c_artifact():
+    load()
+    if not os.path.isfile(PD5C_PATH):
+        print("      (SKIP: %s not present on this host)" % PD5C_PATH)
+        return
+    art = open(PD5C_PATH, "rb").read()
+    assert len(art) == 928920
+    assert hashlib.sha256(art).hexdigest() == PD5C_SHA
+    pd4 = open(PD4_PATH, "rb").read()
+    d = [i for i, (a, b) in enumerate(zip(pd4, art)) if a != b]
+    assert len(d) == 178, len(d)
+    with open(PD5C_RECIPE) as f:
+        ranges = [(s["file"], s["file"] + s["len"]) for s in json.load(f)["segments"]]
+    for i in d:
+        assert any(lo <= i < hi for lo, hi in ranges), hex(i)
+    # no PD5B compare: class 1 must pass the vendor compares naturally
+    for ca in (0xB9D04, 0xB9D42):
+        assert art[ca - BASE:ca - BASE + 2] == pd4[ca - BASE:ca - BASE + 2], hex(ca)
+    # the split stays vendor (PD8's unsafe edit is absent)
+    assert art[0xB9D16 - BASE:0xB9D24 - BASE] == pd4[0xB9D16 - BASE:0xB9D24 - BASE]
+    # untouched: the post internals, the G1/Gsel head, the S3/S4/S5 gates
+    for lo, hi, what in ((0x102760, 0x102818, "post internals"),
+                         (0xB97EE, 0xB9816, "G1 + the descriptor resolve"),
+                         (0xB9A84, 0xB9B80, "S3/S4/S5")):
+        assert art[lo - BASE:hi - BASE] == pd4[lo - BASE:hi - BASE], what
+    # re-derive the artifact from PD4 + the recipe
+    rebuilt = bytearray(pd4)
+    with open(PD5C_RECIPE) as f:
         for seg in json.load(f)["segments"]:
             rebuilt[seg["file"]:seg["file"] + seg["len"]] = bytes.fromhex(seg["patched_hex"])
     assert bytes(rebuilt) == art

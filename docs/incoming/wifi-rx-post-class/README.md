@@ -31,6 +31,19 @@ and tail-calling the original callee - **no re-routing, so the image behaves lik
 stable PD5B**. Counters at CA 0x108318 / phys 0x407C0318. Fire:
 [FIRE-RECIPE-PD9.md](FIRE-RECIPE-PD9.md).
 
+**PD11 result: the cave never ran** (the witness counters stayed 0 with the arm cell
+armed and the AP beaconing) → the frames never reach the split, and the class check at
+`0xB98B4`... is not it either: the only drop in front of the item path is **Gclass at
+`0xB9864`, the class-0/3 drop** - so the **live class is 0/3**, not the register-decoded
+7. **PD5C** is the corrected class fix ([PD5C-FUNNEL.recipe.json](PD5C-FUNNEL.recipe.json),
+artifact `/home/shibbityshwab/fwpatch13/FIRMWARE.PD5C.bin`, 928,920 B, sha256
+`470dfd536bebc4c698f837b7acfdd2547e2c0caa00fe941894a6c3ef31351c11`): the proposed
+`0xB99CC` stamp **is downstream of Gclass**, so PD5C (a) opens Gclass and (b) stamps the
+class to 1, **both behind a host-written arm cell at CA `0x108390` (phys
+`0x407C0390`)** - unarmed the image is behaviourally PD4 (zero boot risk, the PD8
+lesson), and it still carries the PD9 delivery-funnel counters so the same boot is
+decisive on a negative. Fire: [FIRE-RECIPE-PD5C.md](FIRE-RECIPE-PD5C.md).
+
 **Correction that matters for the PD5B readout:** the split-8 branch is **not a sink** -
 it posts the alternate host report **g1 id0x14 (20) / id0x15 (21)** via `0xBD738`. So a
 PD5B boot with "0 g1 id13" may still have delivered id20/21 reports; check those in the
@@ -80,9 +93,12 @@ which names the exact gate that fired.
 * **[FIRE-RECIPE-PD9.md](FIRE-RECIPE-PD9.md)** + **[PD9-FUNNEL.recipe.json](PD9-FUNNEL.recipe.json)**
   - the delivery-funnel instrument (8 stage counters, no control-flow change), with the
   artifact pins, the safety argument and the fire/decision tables.
-* **[evidence/](evidence/)** - `selftest.txt` (49/49 PASS), `gates.txt`, `probes.txt`,
-  `tables.txt`, `patches.txt`, `pd8-build.txt`, `pd9-build.txt` (builder
-  build/verify/manifest + pins + diff census).
+* **[FIRE-RECIPE-PD5C.md](FIRE-RECIPE-PD5C.md)** + **[PD5C-FUNNEL.recipe.json](PD5C-FUNNEL.recipe.json)**
+  - the corrected class fix: arm-gated Gclass open + arm-gated class-1 stamp + the PD9
+  funnel, with the artifact pins, the arm-cell address and the fire/decision tables.
+* **[evidence/](evidence/)** - `selftest.txt` (53/53 PASS), `gates.txt`, `probes.txt`,
+  `tables.txt`, `patches.txt`, `pd8-build.txt`, `pd9-build.txt`, `pd5c-build.txt`
+  (builder build/verify/manifest + pins + diff census).
 
 ## 3. Regenerate
 

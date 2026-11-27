@@ -1,0 +1,24 @@
+# PD5C build/verify evidence (host-only; offsets, hashes, decodes)
+
+## builder --build
+recipe PD5C: 12 segment(s), 928920 B -> FIRMWARE.PD5C.bin sha256 470dfd536bebc4c6...
+built + verified FIRMWARE.PD5C.bin -> /home/shibbityshwab/fwpatch13/FIRMWARE.PD5C.bin sha256 470dfd536bebc4c6...
+manifest: /home/shibbityshwab/fwpatch13/manifest.json (1 build(s))
+
+## builder --verify
+VERIFY PASS: /home/shibbityshwab/fwpatch13/FIRMWARE.PD5C.bin
+  sha256 470dfd536bebc4c698f837b7acfdd2547e2c0caa00fe941894a6c3ef31351c11 (928920 B)
+
+## builder --verify-manifest (PD4 base)
+PASS PD5C: file matches recipe chain; sha256 470dfd536bebc4c6...
+verify-manifest: 1 build(s), 0 failure(s)
+
+## artifact pins
+470dfd536bebc4c698f837b7acfdd2547e2c0caa00fe941894a6c3ef31351c11  /home/shibbityshwab/fwpatch13/FIRMWARE.PD5C.bin
+928920 bytes
+
+## diff census (windows)
+PD5C vs PD4 | differing bytes 178 | windows [('0x79864', '0x7986a'), ('0x799cc', '0x799d6'), ('0x7a07e', '0x7a07f'), ('0x7a080', '0x7a082'), ('0x7a092', '0x7a096'), ('0x7a0c0', '0x7a0c1'), ('0x7a0c2', '0x7a0c4'), ('0x7a0dc', '0x7a0e0'), ('0x7a120', '0x7a124'), ('0x7a13e', '0x7a142'), ('0x7a17a', '0x7a17b'), ('0x7a17c', '0x7a17e'), ('0x7a186', '0x7a187'), ('0x7a188', '0x7a18a'), ('0xc82c1', '0xc82f6'), ('0xc82f7', '0xc82fb'), ('0xc82fc', '0xc82ff'), ('0xc8300', '0xc8303'), ('0xc8304', '0xc8307'), ('0xc8308', '0xc830b'), ('0xc830c', '0xc830f'), ('0xc8310', '0xc8313'), ('0xc8314', '0xc8317'), ('0xc8340', '0xc8344'), ('0xc8345', '0xc8348'), ('0xc8349', '0xc8350'), ('0xc8351', '0xc835f'), ('0xc8370', '0xc837c'), ('0xc837d', '0xc838a'), ('0xc838c', '0xc838f')]
+recipe windows: 0x79864(6) 0x799CC(10) 8x4-at-the-trampolines 0xC82C0..0xC831F 0xC8340..0xC839F
+PD4   cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1
+PD5C  470dfd536bebc4c698f837b7acfdd2547e2c0caa00fe941894a6c3ef31351c11

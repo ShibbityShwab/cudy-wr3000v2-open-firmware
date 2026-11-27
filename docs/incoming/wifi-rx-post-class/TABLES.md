@@ -175,3 +175,21 @@ argument at +0x14, level 0x7E at +0x18; the wrapper `0x41F90` passes len 0x19.
 | safety | no re-routing, no new branch targets outside the cave, the counters live in the PD4 zero gap; the failure mode is a boot regression, not a data-path change |
 | evidence | `evidence/pd9-build.txt` |
 
+## T9 - PD5C, the arm-gated class fix + the funnel (recipe + artifact pins)
+
+| item | value |
+| --- | --- |
+| recipe (tracked) | `PD5C-FUNNEL.recipe.json`, name `PD5C`, 12 segments, base PD4 `cfe24bfb...3037b1` |
+| seg 1 | CA `0xB9864` (Gclass): 6 B -> `b.w` the arm-gated cave (`0x108340`) + nop; unarmed replicates the vendor `{0,3}` drop, armed accepts every class |
+| seg 2 | CA `0xB99CC` (the class->rxinfo[8] normalization): 10 B -> `b.w` the stamp cave (`0x108370`) + 3 nop; unarmed replicates the vendor pass-through, armed stamps the nibble to 1 |
+| segs 3-10 | the PD9 delivery-funnel trampolines (behaviour-preserving) |
+| seg 11 | the PD9 funnel cave CA `0x1082C0` (counters CA `0x108318` / phys `0x407C0318`) |
+| seg 12 | the class caves + literals + the arm cell: CA `0x108340..0x10839F`; the arm cell is CA `0x108390` / **phys `0x407C0390`** (1 byte, starts 0, host writes `0x5A`) |
+| mechanism (corrected) | **Gclass at `0xB9864` is upstream of the proposed stamp at `0xB99CC`** (0xB9868 < 0xB98B4 < 0xB98F8 < 0xB99CC), so the stamp alone can never run on a class-0/3 frame - PD5C opens Gclass first |
+| no PD5B compare | the stamp makes the class 1, so the vendor `class==1` compares pass naturally (KAT-asserted: `0xB9D04`/`0xB9D42` byte-identical to PD4) |
+| the split | untouched (`0xB9D16..0xB9D24` byte-identical to PD4 - PD8's unsafe edit is absent) |
+| artifact | `/home/shibbityshwab/fwpatch13/FIRMWARE.PD5C.bin`, **928,920 B, sha256 `470dfd536bebc4c698f837b7acfdd2547e2c0caa00fe941894a6c3ef31351c11`** |
+| manifest | `/home/shibbityshwab/fwpatch13/manifest.json`; `--verify` PASS; `--verify-manifest --fw PD4` PASS |
+| diff vs PD4 | 178 bytes inside the 12 recipe windows |
+| evidence | `evidence/pd5c-build.txt` |
+
