@@ -23,6 +23,17 @@ dnsmasq on wlan0 (`/usr/sbin/dnsmasq --interface=wlan0 --dhcp-range=... --no-dae
 the AP->client data TX = the driver's data path (the `data_tx` knob; the dp-air TXQ work).
 PASS = the client gets a DHCP lease (the live client) - the reach-the-client goal.
 
+## THE WPAD CONFLICT (2026-11-29 - found while debugging the AP start)
+
+The stock image runs its own **wpad service** (`/etc/init.d/wpad` -> the ujail hostapd
+`-s -g /var/run/hostapd/global`), which procd **respawns** and which holds the wiphy's
+global hostapd state and `/var/run/hostapd/global`. A manual AP start fights it: the
+symptoms are `pidof hostapd` = 2-3 instances, an empty `-f` log, and the hostapd's
+`Unable to setup interface` / `AP-DISABLED` (the driver's AP start refused). A reboot does
+NOT clear it (wpad starts at boot). `tools/apstart-guard.sh` now stops the service first
+(`/etc/init.d/wpad stop` + `wifi down`), verifies zero instances, then recreates wlan0 and
+starts ONE hostapd with `-f /var/log/hostapd-ap.log`. Any manual AP start must do the same.
+
 ## Notes
 
 - The open network (the current hostapd conf `key_mgmt=NONE`) skips the WPA 4-way; the
