@@ -99,7 +99,7 @@ B=opensource/docs/incoming/wifi-bench-tooling/tools/fw_patch_builder.py
 OUT=/home/shibbityshwab/macrxadmit/artifacts
 $PY $B --build PD18 --recipe-file opensource/docs/incoming/wifi-macrx-admit/PD18-PAIRB.recipe.json \
    --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source \
-   --deploy-name FIRMWARE.PD18.bin --out $OUT --manifest-out $OUT/manifest-PD18.json
+   --deploy-name FIRMWARE.PD18-PAIRB.bin --out $OUT --manifest-out $OUT/manifest-PD18.json
 $PY $B --verify $OUT/FIRMWARE.PD18.bin --patch PD18 \
    --recipe-file opensource/docs/incoming/wifi-macrx-admit/PD18-PAIRB.recipe.json \
    --fw /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin --allow-other-source

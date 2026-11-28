@@ -74,3 +74,7 @@ The pinned firmware and the PD4 base stay local and uncommitted (`HI5622_FW` /
 `HI5622_PD4` override). The tool never writes an image into a git repository
 and never emits vendor firmware bytes: it prints addresses, mnemonics and OUR
 patch bytes only.
+
+> **NAME COLLISION WARNING (2026-11-28 audit):** TWO different images were built as
+> "PD18". This lane's PD18 is **PD18-STAGE (the armed G2 cave)** - deploy it as `FIRMWARE.PD18-STAGE.bin`, never as a
+> bare `FIRMWARE.PD18.bin` (the other PD18 is the sibling lane's `PD18-PAIRB (the 2-byte chain-A)`).

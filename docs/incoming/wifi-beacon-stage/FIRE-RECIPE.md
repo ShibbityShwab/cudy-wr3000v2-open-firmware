@@ -14,7 +14,7 @@ tty, no blind flash. `STATUS.md` names the delivery plan before any write.
 
 | item | value |
 | --- | --- |
-| firmware | `/home/shibbityshwab/beaconstage/FIRMWARE.PD18.bin` |
+| firmware | `/home/shibbityshwab/beaconstage/FIRMWARE.PD18-STAGE.bin` |
 | sha256 / len | `ef42c9ed08961522abf65941b09bec3d69aa5ca65646598bf7a961e585441a1d` / 928,920 B |
 | base | PD4 (`cfe24bfb…037b1`) |
 | recipe | [PD18.recipe.json](PD18.recipe.json) (2 segments: the hook + the cave) |

@@ -117,3 +117,7 @@ addresses/mnemonics/values only.
 * Safety: read-only loads in the pack; the only write is the documented pair-B
   u32 store (and the Lead-owned alternatives). Never write CA `0x400392F0`;
   never read the RC misc window `0x10160000..0x1016FFFF`.
+
+> **NAME COLLISION WARNING (2026-11-28 audit):** TWO different images were built as
+> "PD18". This lane's PD18 is **PD18-PAIRB (the 2-byte chain-A)** - deploy it as `FIRMWARE.PD18-PAIRB.bin`, never as a
+> bare `FIRMWARE.PD18.bin` (the other PD18 is the sibling lane's `PD18-STAGE (the armed G2 cave)`).
