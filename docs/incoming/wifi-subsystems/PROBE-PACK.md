@@ -14,8 +14,9 @@ python3 opensource/docs/incoming/wifi-subsystems/tools/readback_pack.py --rc --b
 ```
 
 (`bar0read3 <phys>` is the existing on-box helper; `phys = CA + 0x406B8000`. The output lists
-the CA and the expected field at each address. Negative values in the comments are not bytes
-of a vendor artefact - they are field expectations.)
+the CA and the expected field at each address. The comments are field expectations, not vendor
+bytes. The same lines are in `tools/onbox-probe.sh` (`sh onbox-probe.sh ba|rc|rc-user`) for
+copy-paste on the box.)
 
 ---
 

@@ -31,6 +31,7 @@ neither has the same "one decode unlocks an artefact" leverage.
 | [PROBE-PACK.md](PROBE-PACK.md) | the as-fired probe pack for both rungs (preconditions, exact commands, expected readback, PASS/STOP) |
 | [tools/fw_tables.py](tools/fw_tables.py) | the decode tool: enumerates every host dispatch table, the RC cfg-id map, the ar-descriptor map, and the readback address map; `--selftest` pins 42 anchors |
 | [tools/readback_pack.py](tools/readback_pack.py) | emits the `bar0read3` readback lines for a boot (BA + RC state) from the pinned firmware |
+| [tools/onbox-probe.sh](tools/onbox-probe.sh) | the same readback as a runnable on-box fragment (`ba` / `rc` / `rc-user`) |
 | [tools/DumpAt.java](tools/DumpAt.java) | Ghidra postScript that creates Thumb functions at an explicit address list and decompiles them (the raw-dump workflow that produces the evidence) |
 | [tools/fw-addrs.txt](tools/fw-addrs.txt) | the address list the script was run with (all g0 handlers + helpers) |
 | [evidence/](evidence/) | tool outputs: the full dispatch tables, the RC handler/ar-knob map, the readback map |

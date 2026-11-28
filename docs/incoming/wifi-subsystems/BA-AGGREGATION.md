@@ -139,7 +139,7 @@ hdr[7] = 0; hdr[8] = 0
 hdr[1] = hdr[1] & 0x0F | saved[1] & 0xF0       # copy the chip nibble
 hdr[2] = saved[2]; hdr[3] = saved[3]
 hdr[0xD0] = 1
-0x102760(m)                                    # send; on failure 0xBEFF8 free + log
+0x102760(m)                                    # send; on error 0x102820 free + log
 ```
 
 Consequences for the fire path:

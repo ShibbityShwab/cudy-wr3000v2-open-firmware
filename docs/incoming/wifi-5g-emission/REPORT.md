@@ -13,7 +13,7 @@ Firmware address convention: **CA = file offset + 0x40000** of the pinned
 `FIRMWARE.bin` (928,920 B, sha256 `7fc87e20…311b`);
 firmware RAM host phys = `0x40000000 + CA + 0x6B8000`;
 SMAC DTCM host phys = `0x401C0000 + (CA - 0x400000)`;
-device IO host phys = `0xCA + 0x3B8000`.
+device IO host phys = `CA + 0x3B8000`.
 
 Companion lanes cited, not re-derived: [`../wifi-two-cycle/`](../wifi-two-cycle/REPORT.md)
 (the staging fix and its fire recipe), [`../wifi-fw-wheel/`](../wifi-fw-wheel/REPORT.md)
@@ -251,7 +251,7 @@ builder supports caves (PD18 precedent). Exact design in
 [FIRE-RECIPE.md](FIRE-RECIPE.md) §5; it is the fallback if the Lead wants the
 fired firmware unchanged.
 
-### Fix 4 (driver param; a half-fix): re-post the 0x0069 after the staging
+### Fix 3 (driver param; a half-fix): re-post the 0x0069 after the staging
 
 The key-0x0069 worker already posts the SMAC beacon-update command
 (CA `0x83A4E`, with the live per-link). A new fail-closed parameter in the
@@ -261,7 +261,7 @@ staging. This covers the command ordering only: it does not write the `+0x116`
 stamp and does not arm the per-slot words, so it is strictly weaker than
 Fix 1/2 and should not be the first rung.
 
-### Fix 3 (host write; diagnostic only): the interval stamp
+### Fix 4 (host write; diagnostic only): the interval stamp
 
 `bar0write 0x401D66AE = <u8[0x401D6596] read on a beaconing 2.4 GHz boot>`
 - one reversible byte. It tests whether the per-entry stamp alone gates the

@@ -57,7 +57,7 @@ BA/RC-relevant keys:
 | g0 0x0A subtype 2 | 44 B | `+0x02` obj key, `+0x07` TID, `+0x14` clear flag (0) | `0x5FEC0` clear: `+0x12`=0, `+0x05`=0, credit word = 0 |
 | g0 0x0B start | 20 B | `+0x00`=0, `+0x01` TID, `+0x02` u16 seq, `+0x04` u16 obj key, `+0x06` flow/force flag | `0x95188`: role, credit guard, `+0x1A`=seq, `+0x10`=min(BAW), bind table/records |
 | g0 0x0B end | 20 B | `+0x00`=1, `+0x01` TID, `+0x04` u16 obj key | `u16(obj+(tid+8)*0x20+6)=0`, `u8(obj+tid*0x20+0xF1)=0` |
-| g0 0x1C notify | 32 B | **nothing** (header only: `hdr[1].hi`, `hdr[2]`, `hdr[3]`) | alloc 0xCC, internal MAC-core msg id 0x0B, `hdr[0]`=2, `hdr[0xD0]`=1, send 0x102760 |
+| g0 0x1C notify | 32 B | **nothing** (header only: `hdr[1].hi`, `hdr[2]`, `hdr[3]`) | alloc 0xCC, internal MAC-core msg id 0x0B, `hdr[0]`=2, `hdr[0xD0]`=1, send 0x102760 (error -> 0x102820 free + log) |
 
 ### T2.2 The per-TID slot context at `obj + 0xEC + slot*0x20`
 

@@ -40,11 +40,16 @@ One fresh boot per sample set; a page/state/mask anomaly is not a datum.
 
 ## R1 - deploy (the two pins; verify BEFORE the fresh boot)
 
+Deploy exactly as [`../wifi-two-cycle/FIRE-RECIPE.md`](../wifi-two-cycle/FIRE-RECIPE.md)
+R1 does (same scp target, the bench link checked by MAC), with these two files:
+
+    # firmware: the PD10 image -> the fw_path file the load line names
     scp /home/shibbityshwab/fwpatch10/FIRMWARE.PD10.bin \
-        root@192.168.1.1:/lib/firmware/hi_wifi/FIRMWARE.PD10.bin
+        <box>:/lib/firmware/hi_wifi/FIRMWARE.PD10.bin
+    # module: the two-cycle artifact -> the configured module path
     scp /home/shibbityshwab/twocycle/artifacts/hi5622_wifi.twocycle.ko \
-        root@192.168.1.1:/lib/modules/6.18.60/hi5622_wifi.ko
-    ssh root@192.168.1.1 'sha256sum /lib/firmware/hi_wifi/FIRMWARE.PD10.bin \
+        <box>:/lib/modules/6.18.60/hi5622_wifi.ko
+    ssh <box> 'sha256sum /lib/firmware/hi_wifi/FIRMWARE.PD10.bin \
         /lib/modules/6.18.60/hi5622_wifi.ko'
     # b964272250d84c62637a2f5108c3f724914824124fa4debed8e45db5c5f4ee07  FIRMWARE.PD10.bin
     # 320cba6c7dd556edd198cf9ede88e630c4619993210ee7938c7863180d4110ac  hi5622_wifi.ko
@@ -167,7 +172,7 @@ TABLES; the builder supports caves - the PD18 precedent):
   staging; gate 6 (the band table byte) is live `<= 1` on the staged boot
   (verify with T0 in R4 before arming).
 
-## Fix 3 (host-write diagnostic; not a substitute) - the interval stamp
+## Fix 4 (host-write diagnostic; not a substitute) - the interval stamp
 
 Only after R4, and only as a discriminating one-byte RMW (revert afterwards):
 
