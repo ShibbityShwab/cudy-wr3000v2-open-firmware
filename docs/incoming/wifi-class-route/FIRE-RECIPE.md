@@ -59,7 +59,7 @@ Auth stimulus = the host as client, forced: `wpa_supplicant ap_scan=0`, `bssid 0
 | P10 | record size / staged flag | 0x4082D2B4 | u32 | `0x00010010` (size 0x10, staged 1) |
 | **P11** | **admission pool (16 × 12 B)** | **0x4023F260** | 192 B | the AP MAC’s entry: `+4..5` = `0x0009` (VALID, band0), `+6..11` = encoded MAC |
 | **P12** | **hash bucket for hash 0x109** | **0x4023EE84** (`0x4023EA60 + 0x109*4`) | u32 | **== the P11 entry address** (`0x4023F260 + 12*slot`) |
-| P13 | slot bitmap | 0x40863A40 | u16 | bit(s) set for the used slots |
+| P13 | slot bitmap | 0x40865A40 | u16 | bit(s) set for the used slots |
 | P14 | role table entry for role 0 | 0x4023C260 | 0x50 B | read-only datum (role 0 is stock; entry may be empty) |
 | P15 | VAP band binding | 0x4082CBF1 (`SMACobj+1`) | u8 | 0 on a band-0 AP boot; 1 = the SP-15 suppressor state |
 | P16 | mctx: `+0x4B0` band obj ptr | 0x407D1C08 | u32 | non-zero |
@@ -129,7 +129,7 @@ same window class as the proven `0x403FA0EC` host write.
 #    (the SMAC group-reverse encoding of 02:00:68:69:35:01); slot = i
 SAVE[0..191] = read 0x4023F260 .. 0x4023F31F        (pool)
 SAVE_BUCKET  = read 0x4023EE84                      (bucket[0x109])
-SAVE_BITMAP  = read 0x40863A40                      (u16)
+SAVE_BITMAP  = read 0x40865A40                      (u16)
 # 2) make the entry valid for band 0 with the packed MAC (entry layout: +0 next,
 #    +4..5 flags u16, +6..7 mac[0..1] u16, +8..11 mac[2..5] u32)
 write u32 (0x4023F260 + 12*slot)          = 0           # next = chain end
@@ -138,7 +138,7 @@ write u16 (0x4023F260 + 12*slot + 6)      = 0x0200      # mac[0..1] encoded (00 
 write u32 (0x4023F260 + 12*slot + 8)      = 0x68693501  # mac[2..5] encoded (01 35 69 68)
 # 3) link the bucket and mark the slot
 write u32 0x4023EE84 = 0x4023F260 + 12*slot
-write u16 0x40863A40 = SAVE_BITMAP | (1 << slot)
+write u16 0x40865A40 = SAVE_BITMAP | (1 << slot)
 # 4) re-stimulate, re-read P8/P9/P11/P12. If PASS -> done. If not -> restore SAVE* and continue.
 ```
 
@@ -202,24 +202,26 @@ Pre-registered from the round-86/87 live checks (read-only; no fire, no writes).
    = `02 00 68 69 35 01`. The old P14 address `0x401E93AC` is a different (PKTRAM) object and
    reads 0; that is **not** a gap. Update the pack: P14 -> `0x407D1BEC`; keep `0x401E93AC` as a
    datum only.
-3. **Do not trust the driver's chain/identity post-read dmesg lines as evidence.** On the
+4. **Do not trust the driver's chain/identity post-read dmesg lines as evidence.** On the
    round-86 boot the driver logged `fw_mac=06:05:04:03:02:01`, `smac band0 idx0=
    0x00000200/0x00000000`, `band1=0x00000605`, while direct `bar0read3` reads show the correct
    BSSID at `VAP+0` (`0x401E8F18`), `mctx+0x494`, and both chain pairs
    (`0x403FA0EC/F0 = 0x200/0x68693501`). The driver's probe window is missing the +0x3B8000
    device->host translation; `06:05:04:03:02:01` is the selftest sentinel. The fire's evidence
    MUST come from `bar0read3` (or a corrected driver probe), not from those lines.
-4. **Baseline to compare against (round-86 boot, AP up, idle):** P0 `0xc6000002` (bit2 clear),
+5. **Baseline to compare against (round-86 boot, AP up, idle):** P0 `0xc6000002` (bit2 clear),
    P1 `0x80`, P2/P3 `0xf3bd027b`/`0x02`, P4/P5 `0x200`/`0x68693501` both pairs, P6 `0x40438800=0`,
    P7 `0x403FC054=0x14000809`, P8/P9 `0x19`/`0x19` idle, P10 `0x00010010`, P11 row0
    `0/0x02000009/0x68693501`, P12 `0x01067260`, P13 `0x0001`, P15 `0`, P16 `0x00174BF0`,
    P17 `0x0015CA08`, P18 `0` (restored), P19 `0`, P20 `0x01010F18`.
-5. **NEW PRECONDITION — prove the client actually transmits the auth.** No lane has ever
+6. **NEW PRECONDITION — prove the client actually transmits the auth.** No lane has ever
    captured the client's unicast auth on air; every "the box dropped it" reading assumes it.
    Before the stimulus, capture with a second observer (the laptop's monitor interface or a
    phone sniffer) and require one frame with `DA=02:00:68:69:35:01`, `SA=<client>`, subtype
    `0x0b`. If absent, the fire is INVALID (the client never put it on air) — do not spend the
-   boot and do not conclude anything about the box.
-6. The M1/M2 decision and Phase 6 W1/W2 stay as written; W1 must search the pool with the same
+   boot and do not conclude anything about the box. The observer tool is
+   [tools/auth-sniff.py](tools/auth-sniff.py) (run it on the laptop in monitor mode; it exits 0
+   only on a captured AUTH to our BSSID and prints the client's SA).
+7. The M1/M2 decision and Phase 6 W1/W2 stay as written; W1 must search the pool with the same
    group-reverse encoding the driver's admission readback prints (`02000009` / `68693501`), and
    must run after the AP is up.
