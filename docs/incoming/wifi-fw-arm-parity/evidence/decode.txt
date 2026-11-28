@@ -57,6 +57,55 @@ pinned sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b
   CA 0x04B044  022b       cmp     r3, #2
   CA 0x04B046  05d1       bne     #0xb054
 
+== submit CA 0xA6F14 (the three deeper callees) ==
+  CA 0x0A6F14  f8b5       push    {r3, r4, r5, r6, r7, lr}
+  CA 0x0A6F16  1446       mov     r4, r2
+  CA 0x0A6F18  1f46       mov     r7, r3
+  CA 0x0A6F1A  0646       mov     r6, r0
+  CA 0x0A6F1C  18b1       cbz     r0, #0x66f26
+  CA 0x0A6F1E  11b1       cbz     r1, #0x66f26
+  CA 0x0A6F20  0ab1       cbz     r2, #0x66f26
+  CA 0x0A6F22  536b       ldr     r3, [r2, #0x34]
+  CA 0x0A6F24  2bb9       cbnz    r3, #0x66f32
+  CA 0x0A6F26  bde8f840   pop.w   {r3, r4, r5, r6, r7, lr}
+  CA 0x0A6F2A  b521       movs    r1, #0xb5
+  CA 0x0A6F2C  1448       ldr     r0, [pc, #0x50]
+  CA 0x0A6F2E  9bf77bbe   b.w     #0x2c28
+  CA 0x0A6F32  92f83200   ldrb.w  r0, [r2, #0x32]
+  CA 0x0A6F36  eff73af9   bl      #0x561ae
+  CA 0x0A6F3A  58b9       cbnz    r0, #0x66f54
+  CA 0x0A6F3C  94f83220   ldrb.w  r2, [r4, #0x32]
+  CA 0x0A6F40  1048       ldr     r0, [pc, #0x40]
+  CA 0x0A6F42  1306       lsls    r3, r2, #0x18
+  CA 0x0A6F44  03f07063   and     r3, r3, #0xf000000
+  CA 0x0A6F48  1843       orrs    r0, r3
+  CA 0x0A6F4A  bde8f840   pop.w   {r3, r4, r5, r6, r7, lr}
+  CA 0x0A6F4E  bc21       movs    r1, #0xbc
+  CA 0x0A6F50  9bf71eb8   b.w     #0x1f90
+  CA 0x0A6F54  012f       cmp     r7, #1
+  CA 0x0A6F56  656b       ldr     r5, [r4, #0x34]
+  CA 0x0A6F58  02d1       bne     #0x66f60
+  CA 0x0A6F5A  2846       mov     r0, r5
+  CA 0x0A6F5C  d6f7dcfb   bl      #0x3d718
+  CA 0x0A6F60  2846       mov     r0, r5
+  CA 0x0A6F62  09f075fe   bl      #0x70c50
+  CA 0x0A6F66  211d       adds    r1, r4, #4
+  CA 0x0A6F68  3046       mov     r0, r6
+  CA 0x0A6F6A  fcf76ffe   bl      #0x63c4c
+  CA 0x0A6F6E  3046       mov     r0, r6
+  CA 0x0A6F70  a16b       ldr     r1, [r4, #0x38]
+  CA 0x0A6F72  12f06dfa   bl      #0x79450
+  CA 0x0A6F76  2846       mov     r0, r5
+  CA 0x0A6F78  bde8f840   pop.w   {r3, r4, r5, r6, r7, lr}
+  CA 0x0A6F7C  0bf0b6b8   b.w     #0x720ec
+  CA 0x0A6F80  200d       lsrs    r0, r4, #0x14
+  CA 0x0A6F82  7a10       asrs    r2, r7, #1
+  CA 0x0A6F84  200d       lsrs    r0, r4, #0x14
+  CA 0x0A6F86  3810       asrs    r0, r7, #0x20
+  CA 0x0A6F88  2de9f743   push.w  {r0, r1, r2, r4, r5, r6, r7, r8, sb, lr}
+  CA 0x0A6F8C  0646       mov     r6, r0
+  CA 0x0A6F8E  1446       mov     r4, r2
+
 The parity: sub-3 sets [slot+0x14] bit5 and [slot+0x8c4] low16, then disables the
 band MAC; sub-2's MAC start re-enables the band MAC and clears exactly those two
 slot words.  A base-firmware boot therefore has no armed+enabled overlap at a TBTT.

@@ -5,7 +5,10 @@ of the pinned local firmware + the PD4 base, a device-free KAT, a candidate patc
 a read-only live snapshot. No device writes, no fire. **The Lead fires** with
 [FIRE-RECIPE.md](FIRE-RECIPE.md).
 
-**Companions:** `../wifi-fw-wheel` (the sub-3/sub-2 handler decode, this lane adds the
+**[REPORT.md](REPORT.md) - round 131: the CA 0xA6F14 submit chain's three deeper callees decoded
+(CA 0xB0C50 status/event dispatch, CA 0xA3C4C per-slot update, CA 0xB9450 the 10-per-AC-queue
+flush: a software-queue drain, no device write), the per-AC queue probe it yields, and the
+start-burst timing model.** **Companions:** `../wifi-fw-wheel` (the sub-3/sub-2 handler decode, this lane adds the
 missing parity), `../wifi-fw-macair` (the TX scheduler chain), `../wifi-fw-beacon-tx`
 (the per-link beacon state), `../wifi-fw-emission-patch` (the PD4 patch-builder pattern).
 

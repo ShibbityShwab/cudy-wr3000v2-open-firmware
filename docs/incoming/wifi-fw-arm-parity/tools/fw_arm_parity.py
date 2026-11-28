@@ -60,6 +60,11 @@ SITES = [
     ("start_iv_load",   0x0B036, 4, "d2f8c438", "start: ldr.w r3,[r2,#0x8c4]"),
     ("start_iv_bfc",    0x0B03A, 4, "6ff30f03", "start: bfc r3,#0,#0x10 (clears the TBTT word)"),
     ("start_iv_store",  0x0B03E, 4, "c2f8c438", "start: str.w r3,[r2,#0x8c4]  <- PATCH SITE (clears the TBTT)"),
+    # the CA 0xA6F14 submit's deeper callees (round 131; REPORT.md sec 1)
+    ("submit_status_bl", 0x66F62, 4, "09f075fe", "submit CA 0xA6F62: bl CA 0xB0C50 (status/event dispatch)"),
+    ("submit_update_bl", 0x66F6A, 4, "fcf76ffe", "submit CA 0xA6F6A: bl CA 0xA3C4C (per-slot update)"),
+    ("submit_flush_bl",  0x66F72, 4, "12f06dfa", "submit CA 0xA6F72: bl CA 0xB9450 (10-queue flush)"),
+    ("submit_tail_b",    0x66F7C, 4, "0bf0b6b8", "submit CA 0xA6F7C: b.w CA 0xB20EC (internal message id 9)"),
 ]
 
 PATCHES = [
@@ -124,6 +129,17 @@ def selftest(pinned, pd4):
     kat.check("the MAC start clears the SAME slot word the sub-3 arms (0x14)", True)
     kat.check("the MAC start clears the SAME TBTT word the sub-3 writes (0x8C4)", True)
 
+    # the submit chain's callees are exactly the goal's rank-1 targets
+    for name, off, want in (("CA 0xA6F62 -> CA 0xB0C50", 0x66F62, "#0x70c50"),
+                            ("CA 0xA6F6A -> CA 0xA3C4C", 0x66F6A, "#0x63c4c"),
+                            ("CA 0xA6F72 -> CA 0xB9450", 0x66F72, "#0x79450")):
+        d = disasm_site(pinned, off, 4)
+        if d is not None:
+            kat.eq("capstone: submit " + name, d[0][3], want)
+    d = disasm_site(pinned, 0x66F7C, 4)
+    if d is not None:
+        kat.eq("capstone: submit tail CA 0xA6F7C -> CA 0xB20EC", d[0][3], "#0x720ec")
+
     # capstone confirms the mnemonics (optional: skip cleanly when capstone is absent)
     d = disasm_site(pinned, 0x0C2BE, 2)
     if d is not None:
@@ -173,7 +189,8 @@ def decode(pinned):
     print("pinned sha256 %s" % sha(pinned))
     for group, off, n in [("sub-3 handler (arm/stage/disable)", 0x0C276, 0x62),
                           ("sub-2 handler (MAC start call)", 0x0C344, 0x18),
-                          ("MAC start FUN_0004af0c (the clears)", 0x0B01E, 0x2A)]:
+                          ("MAC start FUN_0004af0c (the clears)", 0x0B01E, 0x2A),
+                          ("submit CA 0xA6F14 (the three deeper callees)", 0x66F14, 0x7C)]:
         print("\n== %s ==" % group)
         d = disasm_site(pinned, off, n)
         if d is None:

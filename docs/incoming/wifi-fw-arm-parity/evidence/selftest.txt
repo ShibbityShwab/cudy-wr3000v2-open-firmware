@@ -28,21 +28,33 @@ PASS   27  start_iv_bfc bytes at file 0x0B03A (CA 0x04B03A)
 PASS   28  start_iv_bfc window matches PD4
 PASS   29  start_iv_store bytes at file 0x0B03E (CA 0x04B03E)
 PASS   30  start_iv_store window matches PD4
-PASS   31  sub-3 arms the slot (orr #0x20 at CA 0x4C2BA)
-PASS   32  sub-2 calls the MAC start (CA 0x4C34E -> 0x4AF0C)
-PASS   33  sub-3 calls the MAC/TX disable (CA 0x4C27A -> 0xBE294)
-PASS   34  the MAC start clears the SAME slot word the sub-3 arms (0x14)
-PASS   35  the MAC start clears the SAME TBTT word the sub-3 writes (0x8C4)
-PASS   36  capstone: CA 0x4C2BE mnemonic
-PASS   37  capstone: CA 0x4C2BE operand
-PASS   38  capstone: CA 0x4B028 mnemonic
-PASS   39  capstone: CA 0x4B02C mnemonic
-PASS   40  capstone: CA 0x4B03E mnemonic
-PASS   41  the patch changes exactly 6 bytes
-PASS   42  the changed file offsets
-PASS   43  the sub-3 arm store is untouched
-PASS   44  the sub-2 start call is untouched
-PASS   45  patched CA 0x4B02C is a nop
-PASS   46  patched CA 0x4B03E is a nop.w
+PASS   31  submit_status_bl bytes at file 0x66F62 (CA 0x0A6F62)
+PASS   32  submit_status_bl window matches PD4
+PASS   33  submit_update_bl bytes at file 0x66F6A (CA 0x0A6F6A)
+PASS   34  submit_update_bl window matches PD4
+PASS   35  submit_flush_bl bytes at file 0x66F72 (CA 0x0A6F72)
+PASS   36  submit_flush_bl window matches PD4
+PASS   37  submit_tail_b bytes at file 0x66F7C (CA 0x0A6F7C)
+PASS   38  submit_tail_b window matches PD4
+PASS   39  sub-3 arms the slot (orr #0x20 at CA 0x4C2BA)
+PASS   40  sub-2 calls the MAC start (CA 0x4C34E -> 0x4AF0C)
+PASS   41  sub-3 calls the MAC/TX disable (CA 0x4C27A -> 0xBE294)
+PASS   42  the MAC start clears the SAME slot word the sub-3 arms (0x14)
+PASS   43  the MAC start clears the SAME TBTT word the sub-3 writes (0x8C4)
+PASS   44  capstone: submit CA 0xA6F62 -> CA 0xB0C50
+PASS   45  capstone: submit CA 0xA6F6A -> CA 0xA3C4C
+PASS   46  capstone: submit CA 0xA6F72 -> CA 0xB9450
+PASS   47  capstone: submit tail CA 0xA6F7C -> CA 0xB20EC
+PASS   48  capstone: CA 0x4C2BE mnemonic
+PASS   49  capstone: CA 0x4C2BE operand
+PASS   50  capstone: CA 0x4B028 mnemonic
+PASS   51  capstone: CA 0x4B02C mnemonic
+PASS   52  capstone: CA 0x4B03E mnemonic
+PASS   53  the patch changes exactly 6 bytes
+PASS   54  the changed file offsets
+PASS   55  the sub-3 arm store is untouched
+PASS   56  the sub-2 start call is untouched
+PASS   57  patched CA 0x4B02C is a nop
+PASS   58  patched CA 0x4B03E is a nop.w
 
-46/46 PASS
+58/58 PASS

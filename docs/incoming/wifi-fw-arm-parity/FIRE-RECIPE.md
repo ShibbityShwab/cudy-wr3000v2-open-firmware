@@ -40,7 +40,11 @@ of the box script to keep the tuple minimal.
 
 PASS = **both**: the ch6 capture shows our BSSID beyond the ~9 s start burst, and the
 sampler has at least one row with `slot_arm bit5 set` **and** `band0_enable & 0xF ==
-0xF`. Then the parity was the gate; the next work is sustaining the beacon (the wheel
+0xF`. The **per-AC queue sampler** (`/root/q-sample.csv`, the 10 pending counts at the
+CA 0xB9450 flush) is the second discriminator (REPORT.md §2):
+all-zero rows => the sub-3 frame never reached a per-AC queue (the submit drops in the
+builder/scheduler); any non-zero => the queue holds the frame and the flush/drain (or the
+MAC TX engine) is the gate. Then the parity was the gate; the next work is sustaining the beacon (the wheel
 cadence) and then the client association chain.
 
 | capture | sampler | verdict / next |
