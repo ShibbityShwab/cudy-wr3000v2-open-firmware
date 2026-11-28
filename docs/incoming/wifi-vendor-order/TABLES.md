@@ -97,7 +97,8 @@ The stock sends no `0x0242`/`0x01F7`/`0x0006`, no double `0x0065`, no
 | **V1 (decisive)** | the doublemac/H2 module `role_temp_write=0 set_mac_twice=1` + `vap_add_body6=0 vap_wait_valid=1`, PD4, **no host role write**, `mgmt_tx=1 mgmt_filter=1` + fixed `rx_parse=2` (or `mgmt_rx=1 rx_parse=0`) | row `+4..5 = 0x0009` + MAC `00 02 01 35 69 68`; `u8[0x4082CBF1]=0`; chain-A set; beacon on air; auth subtype `0x0b` delivered; hostapd `authenticated` | **the circularity is dead** -> R2 association / the next rung |
 | V1- | beacon on air + record, auth still absent | the frame arrives? read P24 + `g1 id13` subtype | if frames arrive but the parser refuses: the parse channel check; if no frames: the RX route/split-8 line (PD9/PD8B finding) |
 | V2 | V1 with `rx_parse=0 mgmt_rx=1` (the legacy delivery, R1-proven) | same as V1 | separates parser from RX route |
-| NEVER | H14 role write / PD14 `movs r3,#1` / PD16 / PD17 `role=1` | - | these are the beacon suppressors; do not re-run them |
+| NEVER | H14 role write / PD14 `movs r3,#1` / PD16 / the **armed** PD17 role-1 cell | - | these are the beacon suppressors; do not re-run them |
+| CANDIDATE (unfired) | **PD17-ROLERESTORE** (`4fa45dab...`, 106/106) - the ARM-GATED role restore that follows the record apply (unarmed = PD4-identical) | fire only after the KAT + the arm-cell protocol; the *unarmed* boot is the safety witness | see `../wifi-fw-record-apply/README.md` + `../wifi-fw-record-apply/FIRE-RECIPE.md` |
 
 ## T7 - artifact pins
 

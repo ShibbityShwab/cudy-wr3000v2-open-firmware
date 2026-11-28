@@ -1,0 +1,885 @@
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -49,6 +49,7 @@
+ #include "hi5622_vap_set_mac.h"
+ #include "hi5622_vap_fsm.h"
+ #include "hi5622_chan_txcali.h"
++#include "vapstart_frames.h"
+ 
+ /* =====================================================================
+  * helpers
+@@ -404,6 +405,48 @@
+ static unsigned int hi5622_bind_cycle_writes;		/* device writes done */
+ static unsigned int hi5622_bind_cycle_noops;		/* already bound */
+ static unsigned int hi5622_bind_cycle_refusals;
++
++/* =====================================================================
++ * lane wifi-setmac-order (2026-11-28), DEFAULT-INERT (0 = the wifi-two-cycle
++ * artifact's behavior exactly: one key-0x0000 frame, no device write, no
++ * dmesg line).
++ *
++ * THE RUNG.  The key-0x0000 set_mac worker CA 0x840B4's `cmp #2` branch
++ * builds the 12-byte unicast-admission record and applies it through
++ * CA 0xF4744 only when u8[mctx+0x3E9] == 2 AND u32[mctx+0x4B0] != 0 (lane
++ * wifi-class-route REPORT sec 3.1).  The two-cycle ladder posts the identity
++ * frame at plan step 2, BEFORE its bind_cycle step completes
++ * u32[mctx+0x4B0] on the create-first order (the create's own conditional
++ * bind is skipped when the band publish word is not yet live), so the
++ * worker's record branch refuses the CA 0xF4744 call (fw log 0x25E).  This
++ * step repeats the SAME 36-byte frame AFTER the bind_cycle (the bind has
++ * just stored u32[mctx+0x4B0] = u32[bandobj+0x1A00] != 0 and
++ * u32[mctx+0x4B8] = bandobj) with the create-mode byte opened to 2 through
++ * the existing gated firmware-RAM RMW, so the firmware's own writer
++ * CA 0xF4744 allocates the PKTRAM pool slot and links the entry into the
++ * bucket chain.  The mode byte is restored to 0 BEFORE the 0x0065 (a
++ * persistent 2 is the proven beacon suppressor, lane wifi-fw-admit D1; the
++ * H2 fire proved the temporary window + restore).  No host write ever
++ * touches the admission table.
++ *
++ * Fail-closed: no frame without the two live gate words (u32[mctx+0x4B0]!
++ * =0 and u32[mctx+0x4B8] == the band object) and a resolvable module
++ * context/VAP object; every readback of the mode window is verified, and a
++ * restore that does not land aborts the AP start before the 0x0065.
++ * set_mac_post_bind=1 needs vap_set_mac=1, beacon_static=1, vap_two_cycle=1,
++ * vap_add_body6=0 and set_mac_twice=0 (one record writer per boot);
++ * everything else is refused before any frame.  The step is DEFAULT-INERT.
++ * ===================================================================== */
++#define HI5622_SET_MAC_POST_BIND_WAIT_MS	200u
++static unsigned int hi5622_set_mac_post_bind;
++module_param_named(set_mac_post_bind, hi5622_set_mac_post_bind, uint, 0444);
++MODULE_PARM_DESC(set_mac_post_bind,
++		 "AP start (requires vap_two_cycle=1, vap_set_mac=1, beacon_static=1, vap_add_body6=0, set_mac_twice=0): re-post the key-0x0000 set_mac AFTER the bind_cycle with the temporary create-mode byte u8[mctx+0x3E9]=2, so the firmware's own unicast-admission writer CA 0xF4744 runs with u32[mctx+0x4B0]!=0; the byte is restored to 0 before the 0x0065 (0=off default = the wifi-two-cycle artifact exactly; >1 refused)");
++static int hi5622_set_mac_post_bind_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_set_mac_post_bind_posts;	/* record post count */
++static unsigned int hi5622_set_mac_post_bind_records;	/* record applied */
++static unsigned int hi5622_set_mac_post_bind_refusals;
++
+ static int hi5622_chan_txcali_last_rc = -ENODATA;	/* never attempted */
+ static unsigned int hi5622_chan_txcali_posts;
+ static unsigned int hi5622_chan_txcali_refusals;
+@@ -2688,6 +2731,269 @@
+ 	return 0;
+ }
+ 
++/* =====================================================================
++ * lane wifi-setmac-order (2026-11-28): the post-bind key-0x0000 set_mac.
++ * See the parameter comment above and hi5622_vap_set_mac.h for the decode.
++ * Runs directly AFTER the bind_cycle step and immediately BEFORE the
++ * 0x0065, only on a fresh create in this call (a pre-existing VAP base or a
++ * host-side restart has no new record to make; the caller logs the skip).
++ * Returns 0 on success (including a negative record after the bounded wait,
++ * which is evidence), a negative errno to abort the AP start.
++ * =================================================================== */
++static int hi5622_scan_post_set_mac_post_bind(struct hi5622_pci *ctx,
++					      struct device *dev,
++					      const u8 *mac,
++					      unsigned int module,
++					      unsigned int band,
++					      unsigned int plan_n,
++					      u8 *wire, unsigned int *posted)
++{
++	struct hi5622_vap_set_mac_post_bind_plan pbp;
++	struct hi5622_vap_set_mac_plan vmp;
++	struct hi5622_admission_probe ap;
++	u32 slot, base, mctx, bandobj, vap_object, mode_word, role_word;
++	u32 b4b0, b4b8, published, word, readback, out0 = 0, waited;
++	u32 bucket_ca, bucket, entry_ca, exp_lo, exp_hi, exp_flags;
++	unsigned int mode3e9, role, gate;
++	size_t len = 0;
++	bool record, row_ok, link_ok;
++	int rc, prc;
++
++	if (!ctx || !dev || !mac || !wire || !posted)
++		return -EINVAL;
++	if (module > HI5622_VAP_SET_MAC_MODULE_MAX ||
++	    band > HI5622_BIND_CYCLE_BAND_MAX)
++		return -EINVAL;
++	/* The runtime module context exactly as the bind_cycle resolved it
++	 * (module-table slot + table base low16). */
++	slot = hi5622_fw_ram_read(ctx,
++			HI5622_STAB_MODULE_TABLE_SLOT0_CPU + module * 4u);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot, base);
++	bandobj = hi5622_bind_cycle_bandobj(band);
++	mode_word = mctx ?
++		hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF) : 0u;
++	mode3e9 = (unsigned int)((mode_word >>
++			HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu);
++	vap_object = mctx ?
++		hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_VAP_OFF) : 0u;
++	/* THE TWO GATE WORDS the CA 0xF4744 call tests: the per-link and the
++	 * band object the bind_cycle has just completed. */
++	b4b0 = mctx ? hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_LINK_OFF) : 0u;
++	b4b8 = mctx ? hi5622_fw_ram_read(ctx,
++			mctx + HI5622_VAP_SET_MAC_MCTX_BAND_OBJ_OFF) : 0u;
++	published = bandobj ?
++		hi5622_fw_ram_read(ctx,
++			bandobj + HI5622_BIND_CYCLE_BANDOBJ_PUBLISHED_OFF) : 0u;
++	/* u16[mctx+0x522]: the record's role bits (the only writer is the
++	 * create worker's dead `sl==1` path - the class-route lane proves the
++	 * value is always 0; logged as the gate-value evidence). */
++	role_word = mctx ?
++		hi5622_fw_ram_read(ctx,
++			mctx + (HI5622_VAP_SET_MAC_MCTX_ROLE_OFF & ~3u)) : 0u;
++	role = (unsigned int)((role_word >> 16) & 0xffffu);
++	prc = hi5622_vap_set_mac_post_bind_plan(mctx, bandobj, vap_object,
++						mode3e9, b4b0, b4b8,
++						published, &pbp);
++	dev_info(dev,
++		 "cfg80211: set_mac_post_bind pre: module=%u band=%u mctx=0x%08x vap=0x%08x mode3e9=%u b4b0=0x%08x b4b8=0x%08x published=0x%08x bandobj=0x%08x role=%u (b4b0 host phys 0x%08x, mode byte host phys 0x%08x; plan %u steps) - %s\n",
++		 module, band, mctx, vap_object, mode3e9, b4b0, b4b8,
++		 published, bandobj, role,
++		 HI5622_FW_RAM_HOST_PHYS(mctx +
++					 HI5622_VAP_SET_MAC_MCTX_LINK_OFF),
++		 HI5622_FW_RAM_HOST_PHYS(mctx +
++					 HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF),
++		 plan_n, hi5622_vap_set_mac_post_bind_verdict(prc, &pbp));
++	hi5622_set_mac_post_bind_last_rc = prc;
++	if (prc) {
++		dev_warn(dev,
++			 "cfg80211: set_mac_post_bind REFUSED (%d) - %s; the post-bind key-0x0000 frame is NOT posted and the AP start aborts BEFORE the 0x0065 (no fabricated record state; power-cycle if the bind state is inconsistent)\n",
++			 prc, hi5622_vap_set_mac_post_bind_verdict(prc, &pbp));
++		hi5622_set_mac_post_bind_refusals++;
++		return prc;
++	}
++	/* 1. Open the create-mode window: u8[mctx+0x3E9] = 2 for the duration
++	 * of the post only (the same gated RMW the H2 fire proved). */
++	if (pbp.write_mode) {
++		word = (mode_word &
++			~(0xffu << HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT)) |
++		       ((u32)HI5622_VAP_SET_MAC_MODE_RECORD <<
++			HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT);
++		rc = hi5622_fw_ram_write(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++				word);
++		if (rc) {
++			dev_warn(dev,
++				 "cfg80211: set_mac_post_bind REFUSED - the firmware-RAM write of u32[mctx+0x3e8] failed (%d, mctx=0x%08x); no frame, AP start aborts before the 0x0065\n",
++				 rc, mctx);
++			hi5622_set_mac_post_bind_refusals++;
++			return rc;
++		}
++		readback = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++		gate = (unsigned int)((readback >>
++				HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu);
++		if (gate != HI5622_VAP_SET_MAC_MODE_RECORD) {
++			dev_warn(dev,
++				 "cfg80211: set_mac_post_bind REFUSED - the mode-byte write readback is u8[mctx+0x3e9]=%u (wrote 0x%08x, read 0x%08x, CA 0x%08x, host phys 0x%08x); no frame\n",
++				 gate, word, readback,
++				 mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++				 HI5622_FW_RAM_HOST_PHYS(mctx +
++					HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF));
++			hi5622_set_mac_post_bind_refusals++;
++			word = (readback &
++				~(0xffu <<
++				  HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT)) |
++			       (pbp.mode_saved <<
++				HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT);
++			(void)hi5622_fw_ram_write(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++				word);
++			return -EIO;
++		}
++		dev_info(dev,
++			 "cfg80211: set_mac_post_bind: temporary mode window u8[mctx+0x3e9]=2 open (u32 word 0x%08x -> readback 0x%08x; CA 0x%08x host phys 0x%08x, saved %u) - the CA 0xF4744 record branch is armed\n",
++			 word, readback,
++			 mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++			 HI5622_FW_RAM_HOST_PHYS(mctx +
++				HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF),
++			 (unsigned)pbp.mode_saved);
++	}
++	/* 2. The frame: the SAME 36-byte g0-id1 key-0x0000 body through the
++	 * single wire path. */
++	memset(&vmp, 0, sizeof(vmp));
++	rc = hi5622_vap_set_mac_plan(hi5622_vap_set_mac, hi5622_beacon_static,
++				     module, &vmp);
++	if (rc || !vmp.post) {
++		dev_warn(dev,
++			 "cfg80211: set_mac_post_bind REFUSED - the key-0x0000 plan is not postable (%d, vap_set_mac=%u); no frame\n",
++			 rc, hi5622_vap_set_mac);
++		if (rc >= 0)
++			rc = -EINVAL;
++		goto restore_fail;
++	}
++	len = 0;
++	rc = hi5622_vap_set_mac_build(wire, HI5622_FRAME_MAX_TOTAL, &len, &vmp,
++				      mac);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: set_mac_post_bind REFUSED - the key-0x0000 builder refused (%d); no frame\n",
++			 rc);
++		goto restore_fail;
++	}
++	rc = hi5622_frame_post(ctx, wire, len, "vap_set_mac_bind", &out0);
++	hi5622_vap_set_mac_last_rc = rc;
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: set_mac_post_bind REFUSED - the post-bind key-0x0000 frame was not posted (%d); sequence aborted\n",
++			 rc);
++		goto restore_fail;
++	}
++	hi5622_vap_set_mac_posts++;
++	hi5622_set_mac_post_bind_posts++;
++	(*posted)++;
++	dev_info(dev,
++		 "cfg80211: set_mac_post_bind: posted g0 id1 key 0x0000 body %pM AFTER the bind_cycle (%zu B, field B=%u, mode3e9=2, b4b0=0x%08x!=0) - the worker's record branch must call the firmware writer CA 0xF4744; out[0]=0x%08x\n",
++		 mac, len, (unsigned)vmp.module, b4b0, out0);
++	/* 3. Bounded wait for the record's apply marker (the allocator
++	 * bitmap), then the row + bucket-link readback. */
++	for (waited = 0;; waited += 10) {
++		u32 bitmap = hi5622_fw_ram_read(ctx,
++						HI5622_ADMISSION_BITMAP_CA);
++
++		if (bitmap || waited >= HI5622_SET_MAC_POST_BIND_WAIT_MS)
++			break;
++		msleep(10);
++	}
++	memset(&ap, 0, sizeof(ap));
++	hi5622_scan_admission_probe(ctx, &ap);
++	record = ap.rows_nonzero != 0;
++	bucket_ca = hi5622_vap_set_mac_admission_bucket_ca(mac);
++	bucket = bucket_ca ? hi5622_reg_read_ca(ctx, bucket_ca) : 0u;
++	entry_ca = hi5622_vap_set_mac_admission_entry_ca(ap.first_slot);
++	exp_lo = hi5622_vap_set_mac_admission_expected_lo(mac);
++	exp_hi = hi5622_vap_set_mac_admission_expected_hi(mac);
++	exp_flags = hi5622_vap_set_mac_admission_expected_flags(band);
++	row_ok = record &&
++		 ap.first_row[1] == ((exp_lo << 16) | exp_flags) &&
++		 ap.first_row[2] == exp_hi;
++	/* The bucket head must point at the entry (a fresh boot's table is
++	 * empty, so the entry is the only/last node and +0 next is 0). */
++	link_ok = record && ap.first_row[0] == 0u && bucket == entry_ca;
++	if (record)
++		hi5622_set_mac_post_bind_records++;
++	dev_info(dev,
++		 "cfg80211: admission set_mac_post_bind: bitmap=0x%08x 0x%08x 0x%08x 0x%08x rows_nonzero=%u first_slot=%u row=%08x/%08x/%08x (expected flags=0x%04x lo=0x%04x hi=0x%08x, role=%u; bucket[0x%03x]=0x%08x entry=0x%08x) record=%s row=%s link=%s\n",
++		 ap.bitmap[0], ap.bitmap[1], ap.bitmap[2], ap.bitmap[3],
++		 ap.rows_nonzero, ap.first_slot, ap.first_row[0],
++		 ap.first_row[1], ap.first_row[2], exp_flags, exp_lo, exp_hi,
++		 role, hi5622_vap_set_mac_admission_hash(mac), bucket,
++		 entry_ca,
++		 record ? "PRESENT (the firmware CA 0xF4744 wrote it)" :
++			  "ABSENT after the bounded wait",
++		 row_ok ? "MATCH" : "mismatch",
++		 link_ok ? "OK" : "mismatch");
++	if (!record)
++		dev_warn(dev,
++			 "cfg80211: set_mac_post_bind: the post-bind frame was posted but the admission table is still EMPTY after %u ms - the firmware writer did not apply (record the negative datum; do NOT re-post in this boot)\n",
++			 HI5622_SET_MAC_POST_BIND_WAIT_MS);
++	/* 4. Close the window BEFORE the 0x0065: every later plan step must see
++	 * the body6=0 mode the beaconing boots have.  A restore that does not
++	 * land aborts the AP start. */
++	if (pbp.restore_mode) {
++		word = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++		word = (word &
++			~(0xffu << HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT)) |
++		       (pbp.mode_saved <<
++			HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT);
++		rc = hi5622_fw_ram_write(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++				word);
++		readback = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++		gate = (unsigned int)((readback >>
++				HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT) & 0xffu);
++		dev_info(dev,
++			 "cfg80211: set_mac_post_bind: create-mode byte RESTORED to gate3e9=%u (write rc=%d, readback 0x%08x; CA 0x%08x host phys 0x%08x) BEFORE the 0x0065; record=%s\n",
++			 gate, rc, readback,
++			 mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++			 HI5622_FW_RAM_HOST_PHYS(mctx +
++				HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF),
++			 record ? "PRESENT" : "ABSENT");
++		if (rc || gate != pbp.mode_saved) {
++			dev_warn(dev,
++				 "cfg80211: set_mac_post_bind REFUSED - the mode-byte restore did not land (rc=%d gate3e9=%u saved=%u): a persistent mode 2 is the beacon suppressor - the AP start aborts before the 0x0065, power-cycle\n",
++				 rc, gate, (unsigned)pbp.mode_saved);
++			hi5622_set_mac_post_bind_last_rc = -EIO;
++			hi5622_set_mac_post_bind_refusals++;
++			return -EIO;
++		}
++	}
++	hi5622_set_mac_post_bind_last_rc = 0;
++	return 0;
++
++restore_fail:
++	/* Best effort: never leave the temporary mode 2 behind on an abort. */
++	if (pbp.restore_mode && mctx) {
++		word = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF);
++		word = (word &
++			~(0xffu << HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT)) |
++		       (pbp.mode_saved <<
++			HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT);
++		(void)hi5622_fw_ram_write(ctx,
++				mctx + HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF,
++				word);
++	}
++	hi5622_set_mac_post_bind_last_rc = rc;
++	hi5622_set_mac_post_bind_refusals++;
++	return rc;
++}
++
+ /* lane wifi-vapmac-fire Rung 2/3: READ-ONLY snapshot of the firmware fields
+  * the key-0x0069 / key-0x0073 workers write (and the key-0x0065 VAP start
+  * overwrites): u8[mctx+0x0E] (the state), u8[mctx+0x0F] (the VAP-FSM argument
+@@ -4351,6 +4657,24 @@
+ 				 "cfg80211: start_ap: vap_two_cycle=1 - original create-first order + the key-0x0064 bind cycle after the band publish and immediately before the 0x0065\n");
+ 		order_fix = 0u;
+ 	}
++	/* lane wifi-setmac-order (2026-11-28): FAIL-CLOSED parameter gate for
++	 * the post-bind key-0x0000 record post.  Runs BEFORE any frame. */
++	if (hi5622_vap_set_mac_post_bind_check(hi5622_set_mac_post_bind,
++					       hi5622_vap_set_mac,
++					       hi5622_beacon_static,
++					       hi5622_vap_two_cycle,
++					       hi5622_vap_add_body6_get(),
++					       hi5622_set_mac_twice)) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - set_mac_post_bind=%u is not a valid post-bind rung (0=off, 1=post the key-0x0000 frame again after the bind_cycle with the temporary mode-2 window; needs vap_set_mac=1, beacon_static=1, vap_two_cycle=1, vap_add_body6=0 and set_mac_twice=0); no frame sent\n",
++			 hi5622_set_mac_post_bind);
++		hi5622_set_mac_post_bind_refusals++;
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_set_mac_post_bind == HI5622_VAP_SET_MAC_POST_BIND_PARM_MAX)
++		dev_info(wdev_dev,
++			 "cfg80211: start_ap: set_mac_post_bind=1 - the key-0x0000 set_mac is re-posted AFTER the bind_cycle (u32[mctx+0x4B0]!=0), with a temporary u8[mctx+0x3E9]=2, so the firmware's own CA 0xF4744 unicast-admission writer runs; the mode byte is restored to 0 before the 0x0065\n");
+ 	/* lane wifi-beacon-state-0065: hoist the 0x0065 plan decision (pure,
+ 	 * parametric - no device read) BEFORE any frame.  The G15c gate and
+ 	 * the single-post rule consume it. */
+@@ -4409,6 +4733,7 @@
+ 					    hi5622_plan_chan_first,
+ 					    order_fix,
+ 					    hi5622_vap_two_cycle,
++					    hi5622_set_mac_post_bind,
+ 					    plan, HI5622_BEACON_STEP_MAX);
+ 		dev_info(wdev_dev,
+ 			 "cfg80211: start_ap beacon_static=1 plan (%u steps):", plan_n);
+@@ -4739,6 +5064,28 @@
+ 			if (rc)
+ 				goto out;
+ 		}
++		/* lane wifi-setmac-order (2026-11-28): the POST-BIND key-0x0000
++		 * set_mac.  Only a call that posted a NEW key-0x0064 create has
++		 * an admission record to make; a pre-existing VAP base or a
++		 * host-side restart keeps the live VAP (no re-post, logged). */
++		if (hi5622_set_mac_post_bind ==
++		    HI5622_VAP_SET_MAC_POST_BIND_PARM_MAX && vgp.post) {
++			if (!base_was_posted && !restart_plain) {
++				rc = hi5622_scan_post_set_mac_post_bind(
++						c->ctx, wdev_dev, dev->dev_addr,
++						(unsigned)hi5622_vap_add_index,
++						(unsigned)p->band, plan_n,
++						wire, &posted);
++				if (rc)
++					goto out;
++			} else {
++				dev_info(wdev_dev,
++					 "cfg80211: set_mac_post_bind: SKIPPED - %s (no key-0x0064 create in this call, so there is no new admission record to make; the live VAP keeps its identity)\n",
++					 restart_plain ?
++					 "host-side restart against the live VAP" :
++					 "a pre-existing VAP base latch");
++			}
++		}
+ 		/* lane wifi-band1-start-send-3 (task-209, R4) + send-4 (task-211,
+ 		 * the R4b reorder): the H2D g0-id1 key-0x0065 VAP-start event.
+ 		 * Placement contract (sibling ../wifi-band-start-prestart TABLES
+@@ -5786,6 +6133,21 @@
+ 					    buf + pos, len - pos);
+ 	if (ret > 0)
+ 		pos += (size_t)ret;
++	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-setmac-order (2026-11-28): the post-bind key-0x0000
++	 * record post parameter/outcome (read-only; the frame itself is
++	 * posted from start_ap, never from here). */
++	ret = hi5622_vap_set_mac_post_bind_status_line(
++					    hi5622_set_mac_post_bind,
++					    hi5622_vap_two_cycle,
++					    hi5622_set_mac_post_bind_last_rc,
++					    hi5622_set_mac_post_bind_posts,
++					    hi5622_set_mac_post_bind_records,
++					    hi5622_set_mac_post_bind_refusals,
++					    buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
+ 	if (pos >= len)
+ 		return (int)(len - 1);
+ 	mutex_lock(&s->lock);
+--- a/hi5622_scan_logic.c
++++ b/hi5622_scan_logic.c
+@@ -741,7 +741,8 @@
+ 				unsigned int chan_tx_cali,
+ 				unsigned int plan_chan_first,
+ 				unsigned int vap_order_fix,
+-				unsigned int vap_two_cycle, u8 *out,
++				unsigned int vap_two_cycle,
++				unsigned int set_mac_post_bind, u8 *out,
+ 				unsigned int max)
+ {
+ 	unsigned int n = 0;
+@@ -875,6 +876,20 @@
+ 	 * vap_order_fix=0 when it is armed. */
+ 	if (vap_two_cycle == HI5622_BEACON_TWO_CYCLE_MAX && n < max)
+ 		out[n++] = HI5622_BEACON_STEP_BIND_CYCLE;
++	/* wifi-setmac-order (2026-11-28): the POST-BIND key-0x0000 set_mac.
++	 * The plan's step-2 set_mac runs before the bind_cycle opens the
++	 * firmware's CA 0xF4744 gate (u32[mctx+0x4B0] != 0), so its record
++	 * branch is skipped.  This step repeats the SAME frame directly after
++	 * the bind and immediately before the 0x0065, with the create-mode
++	 * byte temporarily 2 (the record branch) and restored to 0 before the
++	 * 0x0065.  It exists only with the bind cycle and the key-0x0000 step;
++	 * the kernel layer refuses every other parameter combination BEFORE
++	 * any frame, so the planner never sees one.  Default 0 keeps the
++	 * plan byte-for-byte unchanged. */
++	if (vap_two_cycle == HI5622_BEACON_TWO_CYCLE_MAX &&
++	    set_mac_post_bind == HI5622_BEACON_SET_MAC_POST_BIND_MAX &&
++	    vap_set_mac == 1u && n < max)
++		out[n++] = HI5622_BEACON_STEP_VAP_SET_MAC_POST_BIND;
+ 	/* The H2D 0x0065 VAP-start event must follow the 0x0124 channel post
+ 	 * (G8 reads mctx[0x11] = 1 only after it), the key-0x0064 VAP add
+ 	 * (the worker's AP branch sets mctx[0x0E] = 1 on the module context
+@@ -923,6 +938,7 @@
+ 	case HI5622_BEACON_STEP_VAP_STATE_SYN:	return "vap_state_syn";
+ 	case HI5622_BEACON_STEP_CHAN_TX_CALI:	return "chan_tx_cali";
+ 	case HI5622_BEACON_STEP_BIND_CYCLE:	return "bind_cycle";
++	case HI5622_BEACON_STEP_VAP_SET_MAC_POST_BIND:	return "vap_set_mac_bind";
+ 	case HI5622_BEACON_STEP_VAP_START_G0:	return "vap_start_g0";
+ 	case HI5622_BEACON_STEP_DESC_TABLE:	return "desc_table";
+ 	case HI5622_BEACON_STEP_DFS_MODE:	return "dfs_mode";
+--- a/hi5622_scan_logic.h
++++ b/hi5622_scan_logic.h
+@@ -27,6 +27,7 @@
+ 
+ #include "hi5622_frames_api.h"
+ #include "hi5622_bind_cycle.h"
++#include "hi5622_vap_set_mac.h"
+ 
+ /* Bounded scan: the firmware gets one request; a scan that produces no
+  * completion event within this window is reported ABORTED to cfg80211 so that
+@@ -387,7 +388,20 @@
+ 	 * u32[bandobj+0x1A00], u32[ctx+0x4B8] = bandobj and the band-VAP
+ 	 * list entry.  See hi5622_bind_cycle.h. */
+ 	HI5622_BEACON_STEP_BIND_CYCLE = 15,	/* the second bind cycle */
+-	HI5622_BEACON_STEP_MAX = 16,
++	/* lane wifi-setmac-order (2026-11-28): the POST-BIND key-0x0000
++	 * set_mac post.  The two-cycle ladder posts the identity set_mac at
++	 * plan step 2 with u32[mctx+0x4B0] still 0, so the worker's record
++	 * branch skips the CA 0xF4744 admission write (fw log 0x25E).  This
++	 * step repeats the SAME 36-byte frame directly AFTER the bind_cycle
++	 * (the bind has opened u32[mctx+0x4B0]) with the create-mode byte
++	 * u8[mctx+0x3E9]=2 through the temporary window, then restores it to
++	 * 0 before the 0x0065 - the firmware's own writer CA 0xF4744 then
++	 * writes the unicast-admission record (no host table write).  It is
++	 * present only when set_mac_post_bind=1 AND vap_set_mac=1 AND
++	 * vap_two_cycle=1 (the kernel layer refuses the other combinations
++	 * before any frame).  See hi5622_vap_set_mac.h. */
++	HI5622_BEACON_STEP_VAP_SET_MAC_POST_BIND = 16,	/* post-bind set_mac */
++	HI5622_BEACON_STEP_MAX = 17,
+ };
+ 
+ /* Fill out[] with the ordered plan; returns the number of steps.  enabled=0
+@@ -459,6 +473,15 @@
+  * unchanged; exactly 1 is the rung, needs beacon_static=1 and
+  * vap_start_g0=1, and forces vap_order_fix=0 in the kernel layer (logged).
+  * The bind_cycle step is a no-frame step: it adds no wire message.
++ *
++ * wifi-setmac-order (2026-11-28): `set_mac_post_bind`=1 adds the
++ * VAP_SET_MAC_POST_BIND step directly AFTER the bind_cycle step (and
++ * immediately before vap_start_g0).  It re-posts the key-0x0000 set_mac
++ * frame once the bind has opened the firmware's CA 0xF4744 record gate
++ * (u32[mctx+0x4B0] != 0) with u8[mctx+0x3E9]=2 set for the duration of the
++ * post.  It is only emitted with vap_two_cycle=1 and vap_set_mac=1; the
++ * kernel layer refuses every other combination before any frame.  Default
++ * 0 keeps the plan byte-for-byte unchanged.
+  */
+ 
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
+@@ -471,7 +494,8 @@
+ 				unsigned int chan_tx_cali,
+ 				unsigned int plan_chan_first,
+ 				unsigned int vap_order_fix,
+-				unsigned int vap_two_cycle, u8 *out,
++				unsigned int vap_two_cycle,
++				unsigned int set_mac_post_bind, u8 *out,
+ 				unsigned int max);
+ 
+ /* The only accepted non-zero vap_order_fix value (0 = historic R5 order). */
+@@ -492,9 +516,15 @@
+  * bind-cycle decision the kernel layer runs after the plan print. */
+ #define HI5622_BEACON_TWO_CYCLE_MAX	HI5622_BIND_CYCLE_PARM_MAX
+ 
++/* The only accepted non-zero set_mac_post_bind value (0 = no post-bind
++ * post-bind step; the plan is byte-identical).  The fail-closed parameter
++ * contract lives in hi5622_vap_set_mac.h (hi5622_vap_set_mac_post_bind_check). */
++#define HI5622_BEACON_SET_MAC_POST_BIND_MAX	HI5622_VAP_SET_MAC_POST_BIND_PARM_MAX
++
+ /* Stable step name ("vap_add"/"vap_set_mac"/"vap_set_mode"/"vap_state_syn"/
+  * "vap_start_g0"/"desc_table"/"dfs_mode"/"band_start"/"ap_chan"/"ap_ssid"/
+- * "ap_cfg"/"ap_vap_start"/"bind_cycle"; "none" for unknown). */
++ * "ap_cfg"/"ap_vap_start"/"bind_cycle"/"vap_set_mac_bind"; "none" for
++ * unknown). */
+ const char *hi5622_beacon_step_name(u8 step);
+ 
+ #endif /* HI5622_SCAN_LOGIC_H */
+\ No newline at end of file
+--- a/hi5622_vap_set_mac.c
++++ b/hi5622_vap_set_mac.c
+@@ -170,3 +170,192 @@
+ 		return n;
+ 	return (int)((size_t)n < len ? (size_t)n : len - 1);
+ }
++
++/* =====================================================================
++ * lane wifi-setmac-order (2026-11-28): the POST-BIND record post
++ *
++ * The key-0x0000 worker CA 0x840B4's ==2 branch builds the unicast-admission
++ * record and applies it through CA 0xF4744 only when u8[mctx+0x3E9]==2 AND
++ * u32[mctx+0x4B0]!=0 (lane wifi-class-route REPORT sec 3.1).  The two-cycle
++ * ladder posts the frame BEFORE its bind_cycle step, so u32[mctx+0x4B0] is
++ * still 0 and the CA 0xF4744 call is skipped (fw log 0x25E).  These pure
++ * helpers decide the second, post-bind post and the admission-row readback
++ * values; the device access lives in hi5622_scan.c (the live reads, the
++ * gated firmware-RAM mode-byte RMW, the frame post and the readbacks).
++ * =================================================================== */
++int hi5622_vap_set_mac_post_bind_check(unsigned int set_mac_post_bind,
++				       unsigned int vap_set_mac,
++				       unsigned int beacon_static,
++				       unsigned int vap_two_cycle,
++				       unsigned int vap_add_body6,
++				       unsigned int set_mac_twice)
++{
++	if (set_mac_post_bind > HI5622_VAP_SET_MAC_POST_BIND_PARM_MAX)
++		return -EINVAL;
++	if (set_mac_post_bind == 0u)
++		return 0;
++	/* The rung exists only on the two-cycle ladder that posts a key-0x0000
++	 * frame and whose bind_cycle step opens the CA 0xF4744 gate. */
++	if (vap_set_mac != 1u)
++		return -EINVAL;
++	if (beacon_static != 1u)
++		return -EINVAL;
++	if (vap_two_cycle != 1u)
++		return -EINVAL;
++	/* vap_add_body6=2 would make the create continuation write the
++	 * persistent mode 2 (the proven beacon suppressor); this rung sets the
++	 * byte through the temporary window instead, so the combination is a
++	 * configuration error - refuse it rather than run the wrong mode. */
++	if (vap_add_body6 != 0u)
++		return -EINVAL;
++	/* One record writer per boot: the early host double-post (set_mac_twice)
++	 * owns its own mode window at plan step 2; this rung is the post-bind
++	 * replacement, not a third post. */
++	if (set_mac_twice != 0u)
++		return -EINVAL;
++	return 0;
++}
++
++int hi5622_vap_set_mac_post_bind_plan(u32 mctx, u32 bandobj, u32 vap_object,
++				      unsigned int mode3e9, u32 b4b0,
++				      u32 b4b8, u32 published,
++				      struct hi5622_vap_set_mac_post_bind_plan *out)
++{
++	if (!out)
++		return -EINVAL;
++	memset(out, 0, sizeof(*out));
++	out->mode_saved = (u32)mode3e9;
++	out->b4b0 = b4b0;
++	out->b4b8 = b4b8;
++	if (!mctx)
++		return -ENODEV;
++	if (!bandobj)
++		return -EINVAL;
++	if (!vap_object)
++		return -EFAULT;	/* the worker dereferences [mctx+0x190] */
++	/* The record branch is exactly mode 2; 0 is the chain-A mode the ladder
++	 * posts with (the driver opens the temporary window); anything else is
++	 * an unknown firmware state this rung must not consume. */
++	if (mode3e9 != 0u && mode3e9 != HI5622_VAP_SET_MAC_MODE_RECORD)
++		return -EIO;
++	/* The CA 0xF4744 gate: the key-0x0064 bind must own THIS band object
++	 * and the per-link must be live and the published one. */
++	if (b4b8 != bandobj)
++		return -EIO;
++	if (b4b0 == 0u)
++		return -EIO;
++	if (published != 0u && b4b0 != published)
++		return -EIO;
++	out->post = true;
++	out->write_mode = (mode3e9 == 0u);
++	out->restore_mode = out->write_mode;
++	return 0;
++}
++
++const char *hi5622_vap_set_mac_post_bind_verdict(int rc,
++					const struct hi5622_vap_set_mac_post_bind_plan *p)
++{
++	switch (rc) {
++	case 0:
++		if (!p)
++			return "?";
++		if (!p->write_mode)
++			return "gate open, mode byte already 2 - posting the key-0x0000 frame on the record branch";
++		return "gate open (u32[mctx+0x4B0]!=0, u32[mctx+0x4B8]=bandobj) - opening the temporary mode-2 window and posting the key-0x0000 frame on the record branch";
++	case -ENODEV:
++		return "the module context did not resolve (module-table slot/base)";
++	case -EFAULT:
++		return "the firmware VAP object u32[mctx+0x190] is zero - the worker would fault";
++	case -EINVAL:
++		return "invalid band object/argument";
++	case -EIO:
++		return "the CA 0xF4744 record gate is NOT open (b4b0==0, b4b8 != bandobj, a repointed per-link, or an unknown mode byte) - the driver must not fabricate the record state";
++	default:
++		return "?";
++	}
++}
++
++/* ---- the admission-table encoding/address helpers (pure) --------------- */
++u32 hi5622_vap_set_mac_admission_hash(const u8 *mac)
++{
++	u32 sum = 0;
++	unsigned int i;
++
++	if (!mac)
++		return 0u;
++	for (i = 0; i < HI5622_VAP_SET_MAC_MAC_LEN; i++)
++		sum += mac[i];
++	return sum & HI5622_VAP_SET_MAC_ADMISSION_HASH_MASK;
++}
++
++u32 hi5622_vap_set_mac_admission_bucket_ca(const u8 *mac)
++{
++	if (!mac)
++		return 0u;
++	return HI5622_VAP_SET_MAC_ADMISSION_BUCKETS_CA +
++	       4u * hi5622_vap_set_mac_admission_hash(mac);
++}
++
++u32 hi5622_vap_set_mac_admission_entry_ca(unsigned int slot)
++{
++	if (slot >= HI5622_VAP_SET_MAC_ADMISSION_SLOTS)
++		return 0u;
++	return HI5622_VAP_SET_MAC_ADMISSION_POOL_CA + 12u * slot;
++}
++
++/* The record's group-reverse MAC fields (CA 0xF4764-0xF4790 stores): +6..7
++ * is (mac[0]<<8)|mac[1] and +8..11 is mac[5]|mac[4]<<8|mac[3]<<16|mac[2]<<24
++ * - the same pair the set_mac chain-A encoder writes to +0xEC/+0xF0.  The
++ * bench MAC 02:00:68:69:35:01 gives 0x0200 / 0x68693501 (the class-route
++ * P11 probe and the H2 fire's measured row +6..11 = 00 02 01 35 69 68). */
++u32 hi5622_vap_set_mac_admission_expected_lo(const u8 *mac)
++{
++	if (!mac)
++		return 0u;
++	return ((u32)mac[0] << 8) | (u32)mac[1];
++}
++
++u32 hi5622_vap_set_mac_admission_expected_hi(const u8 *mac)
++{
++	if (!mac)
++		return 0u;
++	return (u32)mac[5] | ((u32)mac[4] << 8) | ((u32)mac[3] << 16) |
++	       ((u32)mac[2] << 24);
++}
++
++/* entry+4 flags word: bit0 VALID, bits1..2 band, bit3 = 1, bits4..15 the
++ * role u16[mctx+0x522] (always 0 architecturally - its only writer is dead
++ * code, class-route REPORT 3.2).  Band 0 -> 0x0009, band 1 -> 0x000B. */
++u32 hi5622_vap_set_mac_admission_expected_flags(unsigned int band)
++{
++	if (band > 1u)
++		return 0u;
++	return 0x9u | ((u32)band << 1);
++}
++
++int hi5622_vap_set_mac_post_bind_status_line(unsigned int set_mac_post_bind,
++					     unsigned int vap_two_cycle,
++					     int last_rc, unsigned int posts,
++					     unsigned int records,
++					     unsigned int refusals,
++					     char *buf, size_t len)
++{
++	const char *mode;
++	int n;
++
++	if (!buf || !len)
++		return -EINVAL;
++	if (set_mac_post_bind == 0u)
++		mode = "off";
++	else if (set_mac_post_bind == HI5622_VAP_SET_MAC_POST_BIND_PARM_MAX)
++		mode = "post-bind-record";
++	else
++		mode = "invalid";
++	n = snprintf(buf, len,
++		     "set_mac_post_bind: param=%u (%s) two_cycle=%u last_rc=%d posts=%u records=%u refusals=%u\n",
++		     set_mac_post_bind, mode, vap_two_cycle, last_rc, posts,
++		     records, refusals);
++	if (n < 0)
++		return n;
++	return (int)((size_t)n < len ? (size_t)n : len - 1);
++}
+--- a/hi5622_vap_set_mac.h
++++ b/hi5622_vap_set_mac.h
+@@ -126,6 +126,124 @@
+ #define HI5622_VAP_SET_MAC_SMAC_IDX0_OFF	0x00ecu	/* per-chain MAC idx0 (u32) */
+ #define HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF	0x00f4u	/* idx0 +4 (u32) */
+ 
++/* =====================================================================
++ * lane wifi-setmac-order (2026-11-28) - the POST-BIND record post
++ * ===================================================================
++ * THE RUNG.  The key-0x0000 set_mac worker CA 0x840B4's `cmp #2` branch
++ * builds the 12-byte unicast-admission record and applies it through
++ * CA 0xF4744, but only when BOTH live gate words are open (lane
++ * wifi-class-route REPORT sec 3.1, instruction-level):
++ *     u8[mctx+0x3E9] == 2   the create-mode byte (the record branch), and
++ *     u32[mctx+0x4B0] != 0  the key-0x0064 bind's per-link (else fw log
++ *                           0x25E and no record).
++ * The two-cycle rung posts the key-0x0000 frame at plan step 2, BEFORE its
++ * bind_cycle step completes u32[mctx+0x4B0] on the create-first ladder (the
++ * create's conditional bind is skipped when the publish word is not yet
++ * live), so the worker takes the record branch and CA 0xF4744 refuses the
++ * write.  With set_mac_post_bind=1 the driver repeats the SAME 36-byte
++ * frame AFTER the bind_cycle step, after reading/asserting both gate words:
++ * the bind has landed (u32[mctx+0x4B0] = u32[bandobj+0x1A00] != 0,
++ * u32[mctx+0x4B8] = bandobj), the create-mode byte is set to 2 through the
++ * existing gated firmware-RAM RMW for the duration of the post only, and
++ * restored to 0 BEFORE the 0x0065 - a persistently-2 byte is the proven
++ * beacon suppressor (lane wifi-fw-admit D1) and the H2 fire proved the
++ * temporary window + restore.  The firmware's own writer CA 0xF4744 then
++ * allocates the pool slot and links the entry into the bucket chain; the
++ * driver never writes the admission table.
++ *
++ * The vendor record layout (class-route REPORT 3.1, [V]):
++ *   +0..3   next bucket link (0 for a fresh entry)
++ *   +4..5   flags: bit0 VALID, bits1..2 band, bit3 = 1, bits4..15 role
++ *           (u16[mctx+0x522], whose only writer is dead code -> 0)
++ *   +6..7   the MAC group-reverse u16 = (mac[0]<<8)|mac[1]
++ *   +8..11  the MAC group-reverse u32 = mac[5] | mac[4]<<8 | mac[3]<<16 |
++ *           mac[2]<<24  (the same value as the set_mac chain-A +0xF0 word)
++ *   hash = (mac[0]+...+mac[5]) & 0x1FF  -> bucket CA
++ * The bench AP MAC 02:00:68:69:35:01 therefore gives lo=0x0200,
++ * hi=0x68693501, flags(band0)=0x0009 (the +4 dword 0x02000009) and
++ * bucket CA 0x01066E84 (host phys 0x4023EE84, the class-route PROBES P12).
++ * ===================================================================== */
++#define HI5622_VAP_SET_MAC_POST_BIND_PARM_MAX	1u
++#define HI5622_VAP_SET_MAC_MODE_RECORD		2u	/* the record branch */
++/* The gate words on the module context (the create's bind stores). */
++#define HI5622_VAP_SET_MAC_MCTX_LINK_OFF	0x4b0u	/* u32 per-link */
++#define HI5622_VAP_SET_MAC_MCTX_BAND_OBJ_OFF	0x4b8u	/* u32 band object */
++#define HI5622_VAP_SET_MAC_MCTX_ROLE_OFF	0x522u	/* u16 role (dead path -> 0) */
++
++/* The PKTRAM admission table (device CA space; class-route REPORT 3.1). */
++#define HI5622_VAP_SET_MAC_ADMISSION_POOL_CA	0x01067260u
++#define HI5622_VAP_SET_MAC_ADMISSION_BUCKETS_CA	0x01066a60u
++#define HI5622_VAP_SET_MAC_ADMISSION_BUCKET_COUNT 512u
++#define HI5622_VAP_SET_MAC_ADMISSION_SLOTS	16u
++#define HI5622_VAP_SET_MAC_ADMISSION_HASH_MASK	0x1ffu
++
++/* The pure decision for ONE post-bind set_mac post. */
++struct hi5622_vap_set_mac_post_bind_plan {
++	bool	post;		/* true = post the frame now */
++	bool	write_mode;	/* RMW u8[mctx+0x3E9] to 2 first */
++	bool	restore_mode;	/* restore mode_saved after the post */
++	u32	mode_saved;	/* the byte before the window (0) */
++	u32	b4b0;		/* u32[mctx+0x4B0] (the live gate) */
++	u32	b4b8;		/* u32[mctx+0x4B8] */
++};
++
++/* Fail-closed parameter check, run BEFORE any frame of the AP start:
++ *   0       = the set_mac_post_bind value is valid;
++ *  -EINVAL  = >1, or 1 requested without the rung it depends on
++ *             (vap_set_mac=1, beacon_static=1, vap_two_cycle=1), with the
++ *             firmware-native mode source (vap_add_body6=2 - proven beacon
++ *             suppressor) or together with the early host double-post
++ *             (set_mac_twice=1 - one record writer per boot). */
++int hi5622_vap_set_mac_post_bind_check(unsigned int set_mac_post_bind,
++				       unsigned int vap_set_mac,
++				       unsigned int beacon_static,
++				       unsigned int vap_two_cycle,
++				       unsigned int vap_add_body6,
++				       unsigned int set_mac_twice);
++
++/* The pure gate decision.  Inputs are the caller's live reads:
++ *   mctx       the module context (CPU address) from the module table;
++ *   bandobj    CA 0x15CA08 + 0x1B68*band;
++ *   vap_object u32[mctx+0x190] (must be nonzero: the worker dereferences it);
++ *   mode3e9    u8[mctx+0x3E9] (0 = the chain-A mode the ladder posts with);
++ *   b4b0/b4b8  u32[mctx+0x4B0] / u32[mctx+0x4B8] AFTER the bind_cycle;
++ *   published  u32[bandobj+0x1A00].
++ *   0       = out filled; post = true and the mode window is specified;
++ *  -ENODEV  = mctx == 0 (the module-table slot did not resolve);
++ *  -EFAULT  = vap_object == 0 (the worker would fault);
++ *  -EINVAL  = NULL out / bandobj == 0;
++ *  -EIO     = the CA 0xF4744 gate is NOT open (b4b0 == 0 or b4b8 !=
++ *             bandobj), the per-link was repointed (b4b0 != published), or
++ *             the mode byte is neither 0 nor 2 - the drive must not
++ *             fabricate the record state; fail closed before the 0x0065. */
++int hi5622_vap_set_mac_post_bind_plan(u32 mctx, u32 bandobj, u32 vap_object,
++				      unsigned int mode3e9, u32 b4b0,
++				      u32 b4b8, u32 published,
++				      struct hi5622_vap_set_mac_post_bind_plan *out);
++
++/* Stable human-readable verdict for the decision (dmesg + KAT). */
++const char *hi5622_vap_set_mac_post_bind_verdict(int rc,
++					const struct hi5622_vap_set_mac_post_bind_plan *p);
++
++/* ---- the admission-table address/encoding helpers (pure; readbacks) --- */
++u32 hi5622_vap_set_mac_admission_hash(const u8 *mac);
++u32 hi5622_vap_set_mac_admission_bucket_ca(const u8 *mac);	/* 0 on NULL */
++u32 hi5622_vap_set_mac_admission_entry_ca(unsigned int slot);	/* 0 if >=16 */
++u32 hi5622_vap_set_mac_admission_expected_lo(const u8 *mac);	/* row +6..7 */
++u32 hi5622_vap_set_mac_admission_expected_hi(const u8 *mac);	/* row +8..11 */
++u32 hi5622_vap_set_mac_admission_expected_flags(unsigned int band); /* +4..5 */
++
++/* One read-only sysfs status line (appended to cfg80211_status):
++ *   set_mac_post_bind: param=N (off/post-bind-record) two_cycle=M last_rc=R
++ *                      posts=P records=R_cli refusals=F
++ * Returns the length, clamped like the sibling status lines. */
++int hi5622_vap_set_mac_post_bind_status_line(unsigned int set_mac_post_bind,
++					     unsigned int vap_two_cycle,
++					     int last_rc, unsigned int posts,
++					     unsigned int records,
++					     unsigned int refusals,
++					     char *buf, size_t len);
++
+ /* ---- fail-closed decision --------------------------------------------- */
+ /* What one AP start must do with the key-0x0000 frame. */
+ struct hi5622_vap_set_mac_plan {
+--- a/vapstart_frames.c
++++ b/vapstart_frames.c
+@@ -38,6 +38,15 @@
+ MODULE_PARM_DESC(vap_add_body6,
+ 		 "AP start: the key-0x0064 VAP-create body byte 6 (the firmware copies it to u8[mctx+0x3E9]; 2 = the set_mac admission-record branch, 0 = off default = the combined-module body, other values refused before any frame)");
+ 
++/* lane wifi-setmac-order (2026-11-28): the live value for the kernel layer's
++ * fail-closed post-bind gate check (set_mac_post_bind=1 requires 0 here - its
++ * own temporary mode window owns the byte and restores it before the 0x0065;
++ * the persistent body6=2 mode is the proven beacon suppressor).  Read-only. */
++unsigned int hi5622_vap_add_body6_get(void)
++{
++	return hi5622_vap_add_gate6;
++}
++
+ /* ------------------------------------------------------------------ */
+ /* little-endian field helpers                                         */
+ /* ------------------------------------------------------------------ */
+--- a/vapstart_frames.h
++++ b/vapstart_frames.h
+@@ -197,6 +197,12 @@
+ int vsf_build_wal_ap_start_cfg(struct vsf_frame *f,
+ 			      const struct vsf_wal_ap_start_cfg *p);
+ 
++/* lane wifi-setmac-order (2026-11-28): read-only accessor for the
++ * vap_add_body6 module parameter (the key-0x0064 create-body byte 6 that the
++ * firmware copies into u8[mctx+0x3E9]).  The kernel layer's post-bind set_mac
++ * gate requires 0: its own temporary mode-2 window owns the byte. */
++unsigned int hi5622_vap_add_body6_get(void);
++
+ /* Defaults = the vendor boot-time baseline where known, otherwise zero. */
+ void vsf_vap_add_defaults(struct vsf_vap_add *p);
+ void vsf_vap_start_defaults(struct vsf_vap_start *p);

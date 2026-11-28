@@ -1,5 +1,12 @@
 # wifi-fw-record-apply - WHY the unicast-admission record suppresses the 2.4 GHz beacon: the CA 0xF4744 decode, the per-link byte the beacon build reads, and PD17 (arm-gated restore)
 
+
+> **Alias - PD17-ROLERESTORE (one artifact, not a suppressor).** The lane's PD17 artifact
+> (`PD17-ROLERESTORE.recipe.json`; 928,920 B, sha256 `4fa45dab...`; unfired; KAT 106/106) is the
+> arm-gated role *restore* that follows the record apply. It is **not** the "PD17 `role=1`" beacon
+> suppressor that `../wifi-vendor-order/TABLES.md` lists under NEVER - the suppressor is only the
+> *armed* role-1 cell, and the unarmed path is vendor-identical. Use this alias in every fire
+> plan that says "PD17".
 **Lane:** `wifi-fw-record-apply`, 2026-11-30 (repo-ledger clock; the newest dated
 `mem-entries.md` entry wins). **HOST-ONLY**: this lane never contacted the router,
 never wrote a register and never flashed anything. The Lead fires with

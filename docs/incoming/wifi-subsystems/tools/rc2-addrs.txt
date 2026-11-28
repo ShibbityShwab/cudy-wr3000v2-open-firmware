@@ -1,0 +1,9 @@
+0x6bb9d cfg401-421-get-current-ration
+0x6f865 cfg401-rate-mode
+0x6c4ad cfg409-ar-dev-param
+0x6bd3d cfg410-tx-cnt
+0x6f6d1 cfg411-hi-rate
+0x6f589 cfg416-legacy-rate
+0x6be61 cfg407-freq-bw-mode
+0x6c049 cfg402-fec-coding
+0x6c28d cfg413-mu-tx-cnt
