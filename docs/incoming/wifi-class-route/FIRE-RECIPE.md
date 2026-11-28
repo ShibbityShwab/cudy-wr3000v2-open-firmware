@@ -183,3 +183,43 @@ ctrl bit (P6) is band select; `SMACobj+1` (P15) is the beacon suppressor — no 
   replace `/etc/rc.d/luofu`.
 * If the page/mask degrades after a write: power-cycle, restore the MD5-verified snapshot,
   re-run the PD4 line; do not retry the write blind.
+
+---
+
+## ROUND-87 REVISION (2026-11-30 02:10) — provenance, the copy, and which readouts not to trust
+
+Pre-registered from the round-86/87 live checks (read-only; no fire, no writes).
+
+1. **The admission record's provenance is resolved — `[mctx+0x3E9] = 0` at idle is the
+   RESTORED value, not a skipped branch.** The stockparity driver's `set_mac_twice` path posts
+   key 0x0000 twice; for the second post it pokes `u8[mctx+0x3E9] = 2` (so CA 0x840E4 takes the
+   admission-record branch), then restores it to 0. The driver's own readback agrees this boot:
+   `bitmap=0x00000001`, row0 `next=0 / flags=0x02000009 / mac=0x68693501`. Phase 2 must read the
+   pool **after the AP is up** (the record is built at set_mac time, before the 0x0065); a
+   gate-byte read alone cannot decide provenance.
+2. **P14 correction: the 0x0065 worker's MAC copy lives at `mctx+0x494` (`0x407D1BEC`), not at
+   the VAP object's `+0x494`.** Live: `0x407D1BEC = 0x69680002`, `0x407D1BF0 = 0x00000135`
+   = `02 00 68 69 35 01`. The old P14 address `0x401E93AC` is a different (PKTRAM) object and
+   reads 0; that is **not** a gap. Update the pack: P14 -> `0x407D1BEC`; keep `0x401E93AC` as a
+   datum only.
+3. **Do not trust the driver's chain/identity post-read dmesg lines as evidence.** On the
+   round-86 boot the driver logged `fw_mac=06:05:04:03:02:01`, `smac band0 idx0=
+   0x00000200/0x00000000`, `band1=0x00000605`, while direct `bar0read3` reads show the correct
+   BSSID at `VAP+0` (`0x401E8F18`), `mctx+0x494`, and both chain pairs
+   (`0x403FA0EC/F0 = 0x200/0x68693501`). The driver's probe window is missing the +0x3B8000
+   device->host translation; `06:05:04:03:02:01` is the selftest sentinel. The fire's evidence
+   MUST come from `bar0read3` (or a corrected driver probe), not from those lines.
+4. **Baseline to compare against (round-86 boot, AP up, idle):** P0 `0xc6000002` (bit2 clear),
+   P1 `0x80`, P2/P3 `0xf3bd027b`/`0x02`, P4/P5 `0x200`/`0x68693501` both pairs, P6 `0x40438800=0`,
+   P7 `0x403FC054=0x14000809`, P8/P9 `0x19`/`0x19` idle, P10 `0x00010010`, P11 row0
+   `0/0x02000009/0x68693501`, P12 `0x01067260`, P13 `0x0001`, P15 `0`, P16 `0x00174BF0`,
+   P17 `0x0015CA08`, P18 `0` (restored), P19 `0`, P20 `0x01010F18`.
+5. **NEW PRECONDITION — prove the client actually transmits the auth.** No lane has ever
+   captured the client's unicast auth on air; every "the box dropped it" reading assumes it.
+   Before the stimulus, capture with a second observer (the laptop's monitor interface or a
+   phone sniffer) and require one frame with `DA=02:00:68:69:35:01`, `SA=<client>`, subtype
+   `0x0b`. If absent, the fire is INVALID (the client never put it on air) — do not spend the
+   boot and do not conclude anything about the box.
+6. The M1/M2 decision and Phase 6 W1/W2 stay as written; W1 must search the pool with the same
+   group-reverse encoding the driver's admission readback prints (`02000009` / `68693501`), and
+   must run after the AP is up.
