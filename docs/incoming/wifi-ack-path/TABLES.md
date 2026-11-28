@@ -3,7 +3,7 @@
 Firmware 928,920 B sha256 `7fc87e20…c3ef311b`, **CA = file offset + 0x40000**.
 Vendor host module 3,564,728 B sha256 `de78ec07…cfd9521`, ET_REL ARM, **Ghidra address = symbol +
 0x10000**, symbol values section-relative. Grades as in [REPORT.md](REPORT.md); every [V] row is
-asserted by [tools/kat_ack_path.py](tools/kat_ack_path.py) (80/80 PASS).
+asserted by [tools/kat_ack_path.py](tools/kat_ack_path.py) (89/89 PASS).
 
 ## T1 - the RX→ACK chain (the firmware has no ACK step)
 
@@ -52,9 +52,13 @@ Consequence: no counter movement on the auth ⇒ the drop is upstream of the pro
 | `0x84186` | `ldrb.w r3,[r5,#0x52e]`; `cmp #0` | STA peer flag | [V] |
 | `0x84192` | `bl #0xBC830` | pair B for a STA when unprogrammed | [V] |
 
-Vendor userspace: hipriv VAP add `body[6] = 0` (stored at `0x147998`) → the stock always takes
-the chain branch; our D1 line sends `body[6] = 2` and pokes `u8[mctx+0x3E9]=2` at host phys
-`0x407D1B41` → the record branch, pair B never written.
+Vendor userspace: `wal_hipriv_add_vap` (CA `0x147b7c`) zero-fills the 0x250-B WAL body and never
+stores its byte +6 (stores: +0/+1 = `0x0064` cmd, +2/+3 = `0x0018` len, +4 = type, +5/+21/+22/+23
+via `wal_hipriv_add_vap_fill_param` CA `0x147aa0`, +0xa, +0xb, +0x10) → the g0 key-0x0064 body
+byte 6 (what the create worker stores to `u8[vap+0x3E9]`) is **0** → the stock always takes the
+chain branch. Our D1 line sends `body[6] = 2` and pokes `u8[mctx+0x3E9]=2` at host phys
+`0x407D1B41` → the record branch, pair B never written. (Evidence:
+[evidence/vendor-wal-body.txt](evidence/vendor-wal-body.txt); KAT-asserted.)
 
 ## T4 - the admission-record apply CA 0xF4744 (the flags decoded)
 

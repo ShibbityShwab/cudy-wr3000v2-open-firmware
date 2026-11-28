@@ -54,6 +54,15 @@ PASS  wrapper branches to the producer CA 0xB53A4
 PASS  producer guard: SMAC mask word [bandobj+0x2A0]+0xE8 bit2
 PASS  producer increments per-link+0xCC0 (the RX entry counter)
 PASS  producer touches the SMAC W1C +0xE4 (event ack) and no chain/address encoder
+PASS  WAL vap-add body: zero-fill of the 0x250-byte body at sp+0x2c
+PASS  WAL vap-add body: cmd 0x64 / len 0x18 stored at body+0/+2
+PASS  WAL vap-add body: byte +6 is never stored in wal_hipriv_add_vap
+PASS  WAL vap-add body: byte +6 is never stored in fill_param
+PASS  firmware create worker reads body[6] -> u8[vap+0x3E9]
+PASS  vendor symbol wal_hipriv_add_vap @ 0x147b7c
+PASS  vendor symbol wal_hipriv_add_vap_fill_param @ 0x147aa0
+PASS  vendor symbol hmac_config_add_vap @ 0x15c95c
+PASS  vendor call edge hmac_config_add_vap -> hmac_config_add_vap_sync_all
 PASS  key 0x032C worker CA 0x81250 writes u8[module+0xDA] bits0..2
 PASS  key 0x032C worker sets bit2 from body[0] (TX ack-policy class)
 PASS  vendor ko sha256 pinned
@@ -79,4 +88,4 @@ PASS  vendor call edge wal_config_ack_policy -> hmac_config_ack_policy
 PASS  vendor hmac_config_ack_policy writes dev+0xD2 bits0..2
 PASS  vendor hmac_config_ack_policy sends key 0x32C
 
-80 PASS / 0 FAIL
+89 PASS / 0 FAIL

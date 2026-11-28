@@ -1,0 +1,124 @@
+# wifi-ack-path - why the vendor's VAP-create body byte 6 (the firmware mode byte) is 0
+# vendor module rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko (ET_REL ARM)
+# sha256 de78ec07...9521 ; mnemonics/operands only, no vendor bytes
+
+==============================================================================
+## the WAL VAP-add body build (wal_hipriv_add_vap CA 0x147b7c): memset 0x250 B at sp+0x2c, then stores +0/+1=0x64, +2/+3=0x18, +4=type, +0xa, +0xb, +0x10; no store to body+6
+==============================================================================
+0x147f90  add      r0, sp, #0x27c
+0x147f94  bl       #0x147f94
+0x147f98  mov      r3, #0x250
+0x147f9c  mov      r2, #0
+0x147fa0  mov      r1, r3
+0x147fa4  add      r0, sp, #0x2c
+0x147fa8  bl       #0x147fa8
+0x147fac  ldr      r3, [sp, #0xc]
+0x147fb0  strb     r3, [sp, #0x30]
+0x147fb4  mov      r2, r5
+0x147fb8  ldr      r3, [sp, #0x10]
+0x147fbc  add      r0, sp, #0x2c
+0x147fc0  strb     r3, [sp, #0x36]
+0x147fc4  ldrb     r3, [sp, #0x23]
+0x147fc8  ldr      r1, [sp, #0x18]
+0x147fcc  cmp      r3, #1
+0x147fd0  strb     fp, [sp, #0x3c]
+0x147fd4  movls    r8, r3
+0x147fd8  str      r6, [sp, #0x44]
+0x147fdc  mov      r3, #0x64
+0x147fe0  strb     r8, [sp, #0x37]
+0x147fe4  strh     r3, [sp, #0x2c]
+0x147fe8  mov      r3, #0x18
+0x147fec  strh     r3, [sp, #0x2e]
+0x147ff0  bl       #0x147ff0
+0x147ff4  subs     r7, r0, #0
+
+==============================================================================
+## wal_hipriv_add_vap_fill_param CA 0x147aa0: writes body +5/+0x15/+0x16/+0x17 only
+==============================================================================
+0x147aa0  push     {r4, r5, r6, lr}
+0x147aa4  cmp      r0, #0
+0x147aa8  cmpne    r2, #0
+0x147aac  ldr      r3, [pc, #0xc4]
+0x147ab0  sub      sp, sp, #0x10
+0x147ab4  moveq    r6, #1
+0x147ab8  ldr      r3, [r3]
+0x147abc  str      r3, [sp, #0xc]
+0x147ac0  mov      r3, #0
+0x147ac4  movne    r6, #0
+0x147ac8  beq      #0x147b20
+0x147acc  ldrb     r3, [r2]
+0x147ad0  mov      r4, r0
+0x147ad4  strb     r3, [r0, #5]
+0x147ad8  mov      r5, r1
+0x147adc  strb     r1, [r0, #0x15]
+0x147ae0  ldrb     r0, [r2, #2]
+0x147ae4  add      r2, sp, #0xb
+0x147ae8  strb     r0, [r4, #0x17]
+0x147aec  bl       #0x147aec
+0x147af0  cmp      r0, #0
+0x147af4  ldrbeq   r3, [sp, #0xb]
+0x147af8  strbeq   r3, [r4, #0x16]
+0x147afc  bne      #0x147b48
+0x147b00  ldr      r3, [pc, #0x70]
+0x147b04  ldr      r2, [r3]
+0x147b08  ldr      r3, [sp, #0xc]
+0x147b0c  eors     r2, r3, r2
+0x147b10  mov      r3, #0
+0x147b14  bne      #0x147b74
+0x147b18  add      sp, sp, #0x10
+0x147b1c  pop      {r4, r5, r6, pc}
+0x147b20  mov      r0, #0
+0x147b24  movw     r2, #0
+0x147b28  movt     r2, #0
+0x147b2c  movw     r3, #0x77c
+0x147b30  str      r2, [sp]
+0x147b34  mov      r1, #0x75
+0x147b38  movw     r2, #0x4e1
+0x147b3c  bl       #0x147b3c
+0x147b40  mov      r0, #0x64
+0x147b44  b        #0x147b00
+0x147b48  mov      r0, r6
+0x147b4c  str      r5, [sp, #4]
+0x147b50  movw     r2, #0
+0x147b54  movt     r2, #0
+0x147b58  movw     r3, #0x784
+0x147b5c  str      r2, [sp]
+0x147b60  mov      r1, #0x75
+0x147b64  movw     r2, #0x4e1
+0x147b68  bl       #0x147b68
+0x147b6c  movw     r0, #0x8b2d
+0x147b70  b        #0x147b00
+0x147b74  bl       #0x147b74
+0x147b78  andeq    r0, r0, r0
+
+==============================================================================
+## the same body goes to wal_send_cfg_event (28 B) -> hmac_config_add_vap -> hmac_config_add_vap_sync_all -> g0 id1 key 0x0064
+==============================================================================
+0x148000  add      r3, sp, #0x28
+0x148004  mov      r0, r4
+0x148008  str      r3, [sp, #4]
+0x14800c  mov      r1, #1
+0x148010  add      r3, sp, #0x2c
+0x148014  str      r1, [sp]
+0x148018  mov      r2, #0x1c
+0x14801c  str      r7, [sp, #0x28]
+0x148020  bl       #0x148020
+
+==============================================================================
+## firmware create worker CA 0x449E4: u8[vap+0x3E9] = the g0 key-0x0064 body byte 6
+==============================================================================
+0x044c60  ldrb     r3, [r7, #4]
+0x044c62  ldrb.w   fp, [r7, #0x10]
+0x044c66  str      r3, [sp, #0xc]
+0x044c68  ldrb     r3, [r7, #6]
+0x044c6a  movs     r2, #0
+0x044c6c  strb.w   r3, [r4, #0x3e9]
+0x044c70  movs     r3, #0x14
+0x044c72  add.w    r0, r4, #0x510
+0x044c76  mov      r1, r3
+0x044c78  bl       #0xc1e0c
+0x044c7c  ldrb.w   r3, [r4, #0x3e9]
+0x044c80  cmp      r3, #2
+0x044c82  ite      eq
+0x044c84  moveq.w  sl, #5
+

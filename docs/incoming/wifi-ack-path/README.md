@@ -8,7 +8,7 @@ mnemonics, host-phys addresses, message ids and derived values.
 Companion files: [REPORT.md](REPORT.md) (full decode + ranked causes), [TABLES.md](TABLES.md),
 [PROBES.md](PROBES.md) (the one-boot read/write pack), [FIRE-RECIPE.md](FIRE-RECIPE.md)
 (the fire + PASS/FAIL + stop rules), [PROBE-PACK.json](PROBE-PACK.json),
-[tools/kat_ack_path.py](tools/kat_ack_path.py) (**80/80 PASS**), [evidence/](evidence/).
+[tools/kat_ack_path.py](tools/kat_ack_path.py) (**89/89 PASS**), [evidence/](evidence/).
 
 Pinned inputs (read in place; never copied into the repo):
 
@@ -53,7 +53,12 @@ The train of evidence, in one line each:
    and calls CA `0xF4744`, then returns at CA `0x84168`; `!= 2` runs the chain branch —
    CA `0xBD038` (pair A) and, for AP type (`u8[vap+4]==2`), CA `0xBC830` (pair B) [V]. The
    vendor stock sends create `body[6]=0` + one set_mac, i.e. it always runs the chain branch
-   [V: hipriv builder stores 0 at `0x147998`; V\*: the stock H2D capture shows key `0x0000` at AP bring-up]; our D1 line sends `body[6]=2`
+   [V: on the pinned 2.5.24 module the userspace VAP-add path `wal_hipriv_add_vap`
+   (CA `0x147b7c`) zero-fills the 0x250-B WAL body and never stores its byte +6, so the
+   g0 key-0x0064 body byte 6 — the firmware's `u8[vap+0x3E9]` — is 0; the same body is passed
+   unchanged through `hmac_config_add_vap` → `hmac_config_add_vap_sync_all` (relocation-verified),
+   and the firmware create worker stores `body[6]` into `u8[vap+0x3E9]`]; our D1 line sends
+   `body[6]=2`
    ("make the record") and so never does [V].
 4. **The record flags are not the gate.** Apply CA `0xF4744`: `+4` bit0 VALID, bits1–2 band
    (from `record[9] = u8[band_obj+1]`), **bit3 = `record[8]`** (the record-kind marker; `1` =
@@ -123,8 +128,8 @@ not subject to the per-address match — exactly the bench asymmetry [V\*].
 | [PROBES.md](PROBES.md) | the one-boot read/write pack P0–P12 + decision matrix |
 | [FIRE-RECIPE.md](FIRE-RECIPE.md) | the fire: FIX A/B/C/D, PASS/FAIL watchers, rollback, stop rules |
 | [PROBE-PACK.json](PROBE-PACK.json) | the pack as data |
-| [tools/kat_ack_path.py](tools/kat_ack_path.py) | re-derivation KAT, **80/80 PASS** (`--selftest`) |
-| [evidence/](evidence/) | `selftest.txt`, `decode.txt` (mnemonics only), `h2d-key-tables.txt` |
+| [tools/kat_ack_path.py](tools/kat_ack_path.py) | re-derivation KAT, **89/89 PASS** (`--selftest`) |
+| [evidence/](evidence/) | `selftest.txt`, `decode.txt`, `vendor-wal-body.txt` (mnemonics only), `h2d-key-tables.txt` |
 
 ## Regenerate (host-only; `.provision-venv/bin/python`, capstone 5.0.7 + pyelftools)
 
@@ -132,7 +137,7 @@ not subject to the per-address match — exactly the bench asymmetry [V\*].
 cd <repo-root>
 PY=.provision-venv/bin/python
 L=opensource/docs/incoming/wifi-ack-path
-$PY $L/tools/kat_ack_path.py --selftest    # 80 PASS / 0 FAIL
+$PY $L/tools/kat_ack_path.py --selftest    # 89 PASS / 0 FAIL
 $PY $L/tools/kat_ack_path.py --decode      # same checks, verbose
 ```
 

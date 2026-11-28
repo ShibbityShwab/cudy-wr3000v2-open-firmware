@@ -2,8 +2,9 @@
 
 **Lane:** `wifi-ack-path` (host-only, bounded), 2026-11-28 (repo-ledger clock).
 **HOST-ONLY:** no router contact, no write, no build. Every **[V]** claim is re-derived by
-[tools/kat_ack_path.py](tools/kat_ack_path.py) (**80/80 PASS**); the instruction dump is
-[evidence/decode.txt](evidence/decode.txt); the firmware's H2D config census is
+[tools/kat_ack_path.py](tools/kat_ack_path.py) (**89/89 PASS**); the instruction dumps are
+[evidence/decode.txt](evidence/decode.txt) and
+[evidence/vendor-wal-body.txt](evidence/vendor-wal-body.txt); the firmware's H2D config census is
 [evidence/h2d-key-tables.txt](evidence/h2d-key-tables.txt).
 
 ## 1. The question and the state it inherits
@@ -114,7 +115,13 @@ create writes pair A only; the two runtime paths are used for MAC changes after 
 `u8[vap+0x3E9]` is written by the VAP create worker (CA `0x449E4`) from the create body's
 byte 6: `u8[mctx+0x3E9] = body[6]` at CA `0x44C6C` [V] — the same populating path the
 `wifi-vendor-order` lane pinned. The vendor's userspace AP bring-up sends the VAP add with
-**`body[6] = 0`**, i.e. the stock always takes the chain branch [V: hipriv builder stores 0 at `0x147998`, so the record branch cannot run; V\*: the stock H2D capture shows key `0x0000` at AP bring-up (n=2)]. 
+**`body[6] = 0`**, i.e. the stock always takes the chain branch [V: on the pinned 2.5.24
+module the userspace VAP-add path `wal_hipriv_add_vap` (CA `0x147b7c`) zero-fills the 0x250-B WAL
+body at `sp+0x2c` and never stores its byte +6 (the stores hit +0/+1 = `0x0064`, +2/+3 = `0x0018`,
++4 = type, +5/+21/+22/+23 via `wal_hipriv_add_vap_fill_param`, +0xa, +0xb, +0x10), so the
+key-0x0064 body byte 6 — which the create worker stores into `u8[vap+0x3E9]` — is 0; the same body
+is passed unchanged through `hmac_config_add_vap` → `hmac_config_add_vap_sync_all`
+(relocation-verified); V\*: the stock H2D capture shows key `0x0000` at AP bring-up (n=2)]. 
 Our D1 line sets `body[6] = 2` (and pokes `u8[mctx+0x3E9]` directly) to force the record
 branch — and precisely by doing so it **can never** program the chain entry. That is the whole
 asymmetry: the record row exists (verified), the address pair B does not (the bench's idx0 read
@@ -307,7 +314,7 @@ PKTRAM-as-hardware-filter reading, not the recommended fix.
 cd <repo-root>
 PY=.provision-venv/bin/python
 L=opensource/docs/incoming/wifi-ack-path
-$PY $L/tools/kat_ack_path.py --selftest        # 80 PASS / 0 FAIL
+$PY $L/tools/kat_ack_path.py --selftest        # 89 PASS / 0 FAIL
 $PY $L/tools/kat_ack_path.py --decode          # verbose
 
 # firmware anchors (rizin, Thumb, -m 0x40000 against the pinned FIRMWARE.bin)
