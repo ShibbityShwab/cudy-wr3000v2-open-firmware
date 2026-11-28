@@ -1,4 +1,4 @@
-filename:       /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-stock-parity/artifacts/hi5622_wifi.stockparity.ko
+filename:       /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
 author:         cudy-wr3000v2 clean-room reverse-engineering project
 description:    Hi5622V100 clean-room PCIe/ETE Wi-Fi transport + HCC service + post-ready H2D send path incl. ordered context-create + MAC data-plane host bring-up + first TX/RX actions (Linux 6.18)
 license:        GPL

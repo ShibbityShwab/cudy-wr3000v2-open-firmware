@@ -207,13 +207,51 @@ device-hardware state); the SMAC internals (§1.5); whether ACP coherency progra
 this hwver; the full TX descriptor type-1/2/3 + TSO branches (decoded at branch level only). These
 are listed in [PIE-DATAPATH.md](../../PIE-DATAPATH.md) §10 and [REMAINING-DRIVERS.md](../../REMAINING-DRIVERS.md).
 
-### 1.5 The SMAC - the hard MAC (the frontier)
+### 1.5 The SMAC - THE SECOND ARM CORE (decoded 2026-11-28)
 
-**What it is.** The vendor stack's per-band "SMAC" (hard-MAC) block: a device-side MAC control
-structure with per-band control blocks, per-chain address registers, a TBTT/beacon engine, a
-per-address receive-admission comparator, and per-link (per-VAP) beacon/record state. It is
-**not** host-visible as a documented register set: the host driver talks to the firmware, and the
-firmware programs the SMAC. This is where both of the campaign's final boundaries live.
+> **Superseded framing (2026-11-28):** the "SMAC hard-MAC, no visible code" reading was a
+> **scanning artifact**, not a fact. The SMAC is a **second ARMv7 core with its own firmware
+> inside `FIRMWARE.bin`** ([wifi-smac-hunt](../wifi-smac-hunt/REPORT.md),
+> [wifi-smac-rev](../wifi-smac-rev/REPORT.md)): the image at file `0x0D7BC4` (CA `0x117BC4`,
+> 43,368 B = ITCM code, reset `0xA3EC`, 6 vectors, **268 functions**) + the DTCM data at
+> `0x0E252C` (1,900 B, the blob's only `smac_*` name table: 32 `smac_*_isr` + 13
+> `smac_msg_proc_*`). CPU0's boot copies both into the SMAC's TCM and never executes or decodes
+> it (0 literals to either source). The SMAC's **local view is ITCM base 0, DTCM base 0x10000**,
+> so DTCM CA `0x410000+off` = local `0x10000+off` - the table at CA `0x416480` appears to the
+> SMAC as the constant `0x16480` (built by `movw/movt`), invisible to every raw-literal scan.
+> The image clears/wires that block at ITCM+`0x99B8`. **The SMAC is software, and it is
+> reversible.**
+
+**What we now know (the wifi-smac-rev decode)**:
+
+- **49 event slots recovered with the vendor's own names** (32 `smac_*_isr` + 13
+  `smac_msg_proc_*`) via the IRQ dispatcher `CA 0x8E48` (vector `0x4018010C`, table `0x107B8`)
+  -> the H2D mailbox ISR `0x6D8` -> callback `0x2538` -> table `0x12238`.
+- **The ACK/response builder `FUN_00004DA0`** (the per-user callback slot 0, table DTCM
+  `0x13674`): for a frame-class `8` it transmits only when **`u8[entry+0x115] == 0`** (the boot
+  value is 1; the blob has **no writer of 0**) **and `u32[entry+0x40] != 0`** (the staged TX
+  descriptor address). This is the SMAC-side gate the 2.4 unicast path meets.
+- **The beacon builders**: `entry+0x48` is fetched/converted by `FUN_000043EC` in three places
+  (`FUN_00006148`/`FUN_000057C4` gated on `ctx[0x29]==1`; the `FUN_00004FB4` branch at
+  ITCM+`0x5346` gated on `u8[bandctx+0xEE]==1`, whose five byte-writers all write 0/2/5 - a
+  writer of 1 exists neither in this image nor CPU0); `entry+0x116` is consumed **only** by the
+  class-0 builder `FUN_00002234` -> the per-band MAC word **`+0x8C4`** =
+  `(u16)(interval<<10)` (host phys `0x404248C4` band0 / `0x404648C4` band1). The TBTT ISRs
+  (`smac_tbtt_2g_isr` `0x3D88` / `_5g_isr` `0x3D70`) are bookkeeping; they never fetch
+  `+0x48`/`+0x116`.
+- **The legal DTCM lever table** (the CPU0-written interface the SMAC reads): per-link entries
+  CA `0x416480`/`0x416598`: `+0x00..0x3F` per-user pointers, `+0x40`/`+0x44` TX descriptors,
+  `+0x48` beacon descriptor, `+0x4C..0x100` payload slots, `+0x114` busy, `+0x115` the ACK gate,
+  `+0x116` the interval; block end `0x416800`. Host phys = `0x401C0000 + local`
+  (band0 `+0x115` = `0x401D6595`, band1 `+0x116` = `0x401D66AE`).
+
+**What remains open**: whether the **hardware** filter (the silicon comparator behind the MAC
+RX engine, not in either image) is the last wall - the SMAC firmware census found **no admission
+comparator** (0 byte-swap instructions, 0 constants from the band0 address block, no per-user
+pointer comparison), so the receive-admission decision is silicon above the SMAC core. The
+`+0x115`/`+0x40` gate is a SMAC-side **response** gate, distinct from the frame admission; the
+`smacrev` reports mark the frame-class `8` = ACK mapping `[I]`. The bench F1 read-only probe
+(see §5.1) settles it. Also open: the exact internal SMAC clock/reset program state.
 
 **Decoded state (what we can read and what writes it)**:
 
@@ -836,6 +874,25 @@ eliminated candidates plus the surviving decode:
 | the SMAC per-address receive admission (pair A/B comparator) | **leading decode** - the hard MAC's only own-address state is the per-band chain block; pair B has exactly one writer family (the set_mac chain-A branch) and our flow's pair-B write reached the block but not the admission; PD18-PAIRB wrote both pairs and the auth still dropped, so this is now "inside the SMAC" rather than "a host write we missed" ([wifi-macrx-admit](../wifi-macrx-admit/README.md)) |
 | vendor parity (create mode 0 + one set_mac, no role write) | **untested end-to-end** - the vendor-order decode says this is what the stock does; our closest reproduction (state-4 + record + pairs + beacon) still fails, so the parity gap is in the ordering/state the vendor's own boot establishes before the AP start |
 | the vendor's runtime per-station MAC-set messages (`0x0F`/`0x10`, handlers `0x5E2CA`/`0x62F5A`) | **cannot be the cause** - they are sent only when a client associates, i.e. after the first auth |
+
+> **Update 2026-11-28 (late) - three of the rows above are settled, read this before the table.**
+> (a) **The vendor parity WAS tested end-to-end** and passed: `stockparity`+`ap_mlme` fired the
+> **stock's exact setup** - the bandwidth byte = 2 in both writers (`mctx[0x12] = 2`), the FSM
+> `3 -> 1` with the `0x0124` re-post + the `0x015D {1,0,0,0}` + the late `0x0073 {1}` immediately
+> before the `0x0065`, the 17-step plan - proven against the stock's own 1,129-record H2D capture
+> ([wifi-stock-diff](../wifi-stock-diff/REPORT.md), [wifi-stock-parity](../wifi-stock-parity/REPORT.md)).
+> **The client's auth still timed out** => the CPU0-side setup is now at exact parity and is NOT
+> the remaining difference.
+> (b) **The SMAC comparator question is answered**: the SMAC core's firmware contains **no
+> admission comparator** (0 byte-swap instructions, 0 constants from the band0 address block, no
+> per-user pointer comparison - [wifi-smac-rev](../wifi-smac-rev/REPORT.md)); the receive-admission
+> decision is silicon above the SMAC core. The SMAC-side **response** gate is
+> `FUN_00004DA0` (`u8[entry+0x115]==0` + `u32[entry+0x40]!=0`); its frame-class-8=ACK mapping is
+> `[I]`. A host write to the SMAC's DTCM **faults the SMAC** (the F2 fire's mask `0x3db50010`), so
+> that gate is not a safe live-write target.
+> (c) **The one missing reference** is the stock's own boot with a real client (a physical,
+> human-attended step): it is the ground truth of the working ACK path and the only remaining
+> source that cannot be reconstructed host-side.
 
 **Decisive next steps** (all defined in the lanes, none fired): the macadmit-final P1-P15 read-only
 probe pack (one boot, names which of mode/status/comparator), then a host write of

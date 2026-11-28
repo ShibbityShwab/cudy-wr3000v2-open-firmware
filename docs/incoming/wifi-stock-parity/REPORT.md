@@ -32,7 +32,7 @@ readback gains `mctx[0x0f]`/`mctx[0x12]`, i.e. the stock's `2` is visible after 
 **Deploy defect fixed.** The accepted `wifi-ap-mlme` artifact (`332,540 B`, sha256 `7bd9efa2…`)
 was **fully stripped** (no `.symtab`/`.strtab`): a kernel module in that form cannot be
 relocated at load time. This lane's build produces **two loadable forms** — unstripped
-(1,761,400 B, `9d964b53…`) and `strip --strip-debug` only (498,460 B, `495faeda…`) — and
+(1,761,408 B, `52268834…`) and `strip --strip-debug` only (498,464 B, `7e0b1209…`) — and
 **never** plain-strips. See [TABLES T7](TABLES.md) and `evidence/strip.txt`.
 
 **Gates:** clean build **61 `CC [M]`, 0 warnings, 0 errors**; module params **89**; host KAT
@@ -227,7 +227,7 @@ Run: `bash tools/run-kat.sh` → `116 passed, 0 failed` + the default-identity g
 * **Patch + reproduction** (`tools/mk-patch.sh`, `tools/repro.sh`): the 14-file text patch is
   applied to a **fresh copy** of the base tree; every text file then matches the lane tree, the
   clean rebuild passes the same gates, and the rebuilt module's **`.text` sha256 is identical**
-  (`061de68e…`) to the lane build. Evidence: `evidence/repro.txt`, `evidence/repro-patch.log`,
+  (`0b897abb…`) to the lane build. Evidence: `evidence/repro.txt`, `evidence/repro-patch.log`,
   `evidence/repro-build.log`.
 * **Pins** (`tools/pin.sh`, **30 PASS / 0 FAIL**): module sha256/size, params, vermagic,
   depends, the 5 required params present incl. `stock_parity`, both deploy artifacts'

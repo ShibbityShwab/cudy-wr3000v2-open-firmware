@@ -44,8 +44,8 @@ its relocations — it was dead on arrival. This lane's build script **never pla
 
 | deploy form | size | sha256 | loadable? |
 | --- | ---: | --- | --- |
-| `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko` — the kbuild output **verbatim (unstripped)** | 1,761,400 B | `9d964b53…a0b0fe050` | **yes** — 3,451 symbols, 34,414 relocations |
-| `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko` — **`strip --strip-debug` only** | 498,460 B | `495faeda…535fbbb5` | **yes** — 3,392 symbols, 8,436 relocations, no `.debug_*` |
+| `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko` — the kbuild output **verbatim (unstripped)** | 1,761,408 B | `52268834…d0cccf8eb` | **yes** — 3,451 symbols, 34,414 relocations |
+| `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko` — **`strip --strip-debug` only** | 498,464 B | `7e0b1209…32bd3a7` | **yes** — 3,392 symbols, 8,436 relocations, no `.debug_*` |
 | a plain-strip form (NEVER produced/deployed) | 343,524 B | — | **no** — 0 `.symtab`/`.strtab` (the `7bd9efa2` failure mode) |
 
 Fire/deploy either loadable form; `--strip-debug` is the small one. The build script asserts
@@ -61,9 +61,9 @@ Fire/deploy either loadable form; `--strip-debug` is the small one. The build sc
 | build | OpenWrt lab `linux-6.18.60`, `arm-openwrt-linux-muslgnueabi-` gcc 14.4.0; **clean: 61 `CC [M]`, 0 warnings, 0 errors** |
 | module params | **89** (the 88-param lineage + `stock_parity`) |
 | vermagic | `6.18.60 SMP mod_unload ARMv7 p2v8` (depends `cfg80211`) |
-| deployed module | unstripped **1,761,400 B** sha256 `9d964b5390e945920dce56a091be1cd1a723c8eb07368d644878380a0b0fe050`; `--strip-debug` **498,460 B** sha256 `495faeda50b0654fa4b5a906dabd26d2d621b2b9875de057f8f8dc06535fbbb5` |
-| `.text` | sha256 `061de68e0a9f30995bcabff1aea9e8b10087f5f0a9e1a5cd6099ecbecd077f98` |
-| patch | `patches/0001-wifi-stock-parity.patch` 14 files, 1,484 lines, sha256 `292403707f16a31bc79b34a50f48c46d9a4bc345588bfed86417582f80df5b51` (text only) |
+| deployed module | unstripped **1,761,408 B** sha256 `52268834f3441cffb5285abc5cbafe90d26dd1d4aba618c6d97f498d0cccf8eb`; `--strip-debug` **498,464 B** sha256 `7e0b12094337b2845b8f6dde650153ff8a06afd95fe0dd007f06d21cb32bd3a7` |
+| `.text` | sha256 `0b897abba51acb3c649ade2b4c01462e6105b1ca9516b377d4925771ba36143a` |
+| patch | `patches/0001-wifi-stock-parity.patch` 14 files, 1,490 lines, sha256 `428ddc30d40110733fdf22bae0a772a79f3c00659cc97391d34475a4097145cb` (text only) |
 | host KAT | **116 passed, 0 failed** (the 0x0069/0x0065 bodies at bw=2, the 0x0124 body[1], the 0x015D frame, the FSM order, the default identity) |
 | pin gate | **30 PASS / 0 FAIL** (`tools/pin.sh`) |
 | patch reproduction | the patch applied to a fresh base copy rebuilds **`.text`-identical** (`evidence/repro.txt`) |

@@ -1,5 +1,5 @@
-PASS: lane build sha256 9d964b5390e945920dce56a091be1cd1a723c8eb07368d644878380a0b0fe050
-PASS: lane build size 1761400 B
+PASS: lane build sha256 52268834f3441cffb5285abc5cbafe90d26dd1d4aba618c6d97f498d0cccf8eb
+PASS: lane build size 1761408 B
 PASS: unstripped deploy artifact sha256 (the kbuild output verbatim)
 PASS: parameter count 89 (the 88-param apmlme lineage + stock_parity)
 PASS: vermagic
@@ -9,8 +9,8 @@ PASS: param beacon_static present
 PASS: param vap_start_g0 present
 PASS: param set_mode_event present
 PASS: param vap_start_fsm_mode present
-PASS: strip-debug deploy artifact sha256 495faeda50b0654fa4b5a906dabd26d2d621b2b9875de057f8f8dc06535fbbb5
-PASS: strip-debug deploy artifact size 498460 B
+PASS: strip-debug deploy artifact sha256 7e0b12094337b2845b8f6dde650153ff8a06afd95fe0dd007f06d21cb32bd3a7
+PASS: strip-debug deploy artifact size 498464 B
 PASS: hi5622_wifi.stockparity.ko: .symtab present (loadable)
 PASS: hi5622_wifi.stockparity.ko: 3451 symbol table entries
 PASS: hi5622_wifi.stockparity.ko: 34414 relocation records kept
@@ -19,10 +19,10 @@ PASS: hi5622_wifi.stockparity.strip-debug.ko: 3392 symbol table entries
 PASS: hi5622_wifi.stockparity.strip-debug.ko: 8436 relocation records kept
 PASS: strip-debug artifact has no .debug_* sections (the only accepted stripped form)
 PASS: strip-debug artifact is a readable module
-PASS: negative control: a full strip drops .symtab/.strtab (343524 B) - exactly why the apmlme artifact 7bd9efa2 failed; never deploy this form
+PASS: negative control: a full strip drops .symtab/.strtab (343528 B) - exactly why the apmlme artifact 7bd9efa2 failed; never deploy this form
 PASS: fire line: all 67 parameters exist in the module
-PASS: .text sha256 061de68e0a9f30995bcabff1aea9e8b10087f5f0a9e1a5cd6099ecbecd077f98
-PASS: patch sha256 292403707f16a31bc79b34a50f48c46d9a4bc345588bfed86417582f80df5b51
+PASS: .text sha256 0b897abba51acb3c649ade2b4c01462e6105b1ca9516b377d4925771ba36143a
+PASS: patch sha256 428ddc30d40110733fdf22bae0a772a79f3c00659cc97391d34475a4097145cb
 PASS: patch touches 14 files
 PASS: patch is text-only (no vendor bytes)
 PASS: base lineage .text sha256 (the accepted apmlme 7bd9efa2 artifact's code)

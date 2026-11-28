@@ -1,10 +1,10 @@
-== wifi-stock-parity patch reproduction (2569-11-28T08:29:40Z)
+== wifi-stock-parity patch reproduction (2569-11-28T08:30:14Z)
 base:   /home/shibbityshwab/apmlme/tree
 new:    /home/shibbityshwab/stockparity/tree
 repro:  /home/shibbityshwab/stockparity/repro
-patch:  /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-stock-parity/patches/0001-wifi-stock-parity.patch sha256=292403707f16a31bc79b34a50f48c46d9a4bc345588bfed86417582f80df5b51
-repro module: 75d47affe2be026e29d54962bf1b86072d9d0774f9873196c22f7d9584a3fada size=1761460
-lane  module: 9d964b5390e945920dce56a091be1cd1a723c8eb07368d644878380a0b0fe050 size=1761400
-.text sha256 (repro) = 061de68e0a9f30995bcabff1aea9e8b10087f5f0a9e1a5cd6099ecbecd077f98
-.text sha256 (lane)  = 061de68e0a9f30995bcabff1aea9e8b10087f5f0a9e1a5cd6099ecbecd077f98
+patch:  /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-stock-parity/patches/0001-wifi-stock-parity.patch sha256=428ddc30d40110733fdf22bae0a772a79f3c00659cc97391d34475a4097145cb
+repro module: 289fd0762fa680d69a03af861f2f8d309127e15ced958dd23f6cca1f9e543e85 size=1761468
+lane  module: 52268834f3441cffb5285abc5cbafe90d26dd1d4aba618c6d97f498d0cccf8eb size=1761408
+.text sha256 (repro) = 0b897abba51acb3c649ade2b4c01462e6105b1ca9516b377d4925771ba36143a
+.text sha256 (lane)  = 0b897abba51acb3c649ade2b4c01462e6105b1ca9516b377d4925771ba36143a
 REPRO: PASS (text-identical patch application + build)

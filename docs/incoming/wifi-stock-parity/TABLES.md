@@ -13,12 +13,12 @@ decode/measurement; **[U]** needs a device read.
 | --- | --- |
 | base tree (the 88-param AP-MLME lineage) | `/home/shibbityshwab/apmlme/tree`; its accepted module `…/apmlme/artifacts/hi5622_wifi.apmlme.ko` **332,540 B sha256 `7bd9efa247c3e1078aca12a461ca18a5ecbc9b760c74dbc530b9d348a521aacb`, 88 params**; **fully stripped (no `.symtab`) - failed to load** [V] |
 | base lineage proof | a clean build of a text-only copy of the base tree has `.text` sha256 **`87055ecf079d69a32379db1100ab69527345ea3fbe3a08d494a4e9b4cd79c676`**, identical to the accepted artifact's `.text` (the sibling apmlme pin) [V] |
-| lane tree | `/home/shibbityshwab/stockparity/tree` = base + [`patches/0001-wifi-stock-parity.patch`](patches/0001-wifi-stock-parity.patch) (14 files, 1,484 lines, sha256 `292403707f16a31bc79b34a50f48c46d9a4bc345588bfed86417582f80df5b51`, text only) [V] |
+| lane tree | `/home/shibbityshwab/stockparity/tree` = base + [`patches/0001-wifi-stock-parity.patch`](patches/0001-wifi-stock-parity.patch) (14 files, 1,490 lines, sha256 `428ddc30d40110733fdf22bae0a772a79f3c00659cc97391d34475a4097145cb`, text only) [V] |
 | kernel/toolchain | OpenWrt lab `linux-6.18.60`, `arm-openwrt-linux-muslgnueabi-` (gcc 14.4.0, musl) - the same build line as the accepted apmlme artifact [V] |
-| built module (kbuild output, unstripped) | **1,761,400 B sha256 `9d964b5390e945920dce56a091be1cd1a723c8eb07368d644878380a0b0fe050`**, 89 params, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, `depends=cfg80211` [V] |
+| built module (kbuild output, unstripped) | **1,761,408 B sha256 `52268834f3441cffb5285abc5cbafe90d26dd1d4aba618c6d97f498d0cccf8eb`**, 89 params, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, `depends=cfg80211` [V] |
 | deploy artifact A (unstripped, verbatim) | `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko` — same sha256 as above; **3,451 symbols, 34,414 relocations** [V] |
-| deploy artifact B (`--strip-debug` only) | `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko` — **498,460 B sha256 `495faeda50b0654fa4b5a906dabd26d2d621b2b9875de057f8f8dc06535fbbb5`**; **3,392 symbols, 8,436 relocations**, no `.debug_*` [V] |
-| `.text` | sha256 `061de68e0a9f30995bcabff1aea9e8b10087f5f0a9e1a5cd6099ecbecd077f98` (the patch-reproduction `.text` is identical) [V] |
+| deploy artifact B (`--strip-debug` only) | `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko` — **498,464 B sha256 `7e0b12094337b2845b8f6dde650153ff8a06afd95fe0dd007f06d21cb32bd3a7`**; **3,392 symbols, 8,436 relocations**, no `.debug_*` [V] |
+| `.text` | sha256 `0b897abba51acb3c649ade2b4c01462e6105b1ca9516b377d4925771ba36143a` (the patch-reproduction `.text` is identical) [V] |
 | gates | clean build **61 `CC [M]`, 0 warnings, 0 errors**; KAT **116/0**; pin **30/30**; `.text`-identical patch reproduction [V] |
 | stock reference | [`../wifi-stock-diff/`](../wifi-stock-diff/) TABLES T2/T3/T7 + FIRE-RECIPE V1-V3 (the 1,129-record capture's exact bodies) [V] |
 
@@ -105,8 +105,8 @@ The rung supersedes (and logs) the accepted line's early `vap_state_syn=1`, forc
 | --- | ---: | --- | ---: | --- |
 | accepted apmlme artifact (`7bd9efa2…`, a **plain strip**) | 332,540 B | **0** (the `.rel.*` sections remain but the symbols they reference are gone) | present but unresolvable | **no** - the loader cannot resolve relocations |
 | apmlme unstripped sibling (`d771e3a2…`) | 1,740,748 B | present | present | yes |
-| **this lane, deploy form A (unstripped)** | 1,761,400 B | present | 34,414 | **yes** |
-| **this lane, deploy form B (`--strip-debug`)** | 498,460 B | present | 8,436 | **yes** |
+| **this lane, deploy form A (unstripped)** | 1,761,408 B | present | 34,414 | **yes** |
+| **this lane, deploy form B (`--strip-debug`)** | 498,464 B | present | 8,436 | **yes** |
 | this lane, plain-strip negative control | 343,524 B | **0** | present but unresolvable | **no** (never produced/deployed) |
 
 The build script only ever runs `strip --strip-debug`; `evidence/strip.txt` records the section
