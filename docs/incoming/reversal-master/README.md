@@ -1106,14 +1106,18 @@ start), `tools/authrx-probe.sh`, `tools/bench-inventory.sh` (600-read read-only 
 | **L1** - every host-reachable interface decoded and exercised | PCIe, firmware boot/ready, HCC full duplex, cfg80211, AP start, scan, mgmt RX/TX, datapath publish | **yes** (with the two SMAC doors open) |
 | **L2** - on-air proof | beacon + 802.11ax IEs observed by an independent radio; client frames received and delivered | **2.4 GHz yes; 5 GHz no** (emission boundary) |
 | **L3** - full client service | association, 4-way handshake, DHCP/ping on the bench | **no** (unicast auth never admitted) |
-| **L4** - every firmware instruction/state decoded | no [U] rows in the firmware model | **no** (the SMAC internals, the 5G emission pipeline tail, the RF register semantics, the vendor parity ordering) |
-| **L5** - every hardware block documented and re-implementable | no [U] rows in the SoC model | **no** (PHY patch blob, ECC semantics, LSW table contents, PIE variants, ACP) |
+| **L4** - every firmware instruction/state decoded | no [U] rows in the firmware model | **yes, for both firmware images (2026-11-28)**: the CPU0 image (1,763 functions) and - after the smachunt/smacrev wave - **the SMAC core's own image (268 functions, its ISRs, message handlers, ACK/response builder, beacon builders, TBTT ISRs) are decoded**; the vendor parity ordering is resolved (the stock H2D capture). Residual [U]s are not firmware instructions: the *silicon* RF register semantics and the MAC's internal decision (see L5) |
+| **L5** - every hardware block documented and re-implementable | no [U] rows in the SoC model | **no** (PHY patch blob, ECC semantics, LSW table contents, PIE variants, ACP, and the MAC's receive-admission/auto-ACK comparator - the last is silicon above the SMAC core, proven by the SMAC firmware census) |
 | **L6** - clean-room replacement of the closed vendor pieces | our own firmware/MAC/switch, or vendor source | **no** ([X] - GPL source unanswered; the Wi-Fi firmware remains closed and the PD4 research image is patched) |
 
-**The honest one-line answer: the project is at L2 for 2.4 GHz and L1 for everything host-reachable,
-with the remaining work pinned to two SMAC hardware boundaries and the closed vendor source. It is
-not "fully reversed" in the L4-L6 sense and cannot get there on this unit without vendor
-documentation/source or a silicon-level effort.**
+**The honest one-line answer (updated 2026-11-28 late): the project is at L1-L2 for everything
+host-reachable, at L4 for **both firmware images** (the CPU0 image and the SMAC core's own image
+are decoded), and not at L5-L6 - the residual is *silicon* (the MAC's receive-admission/auto-ACK
+comparator, the PHY patch blob, some SoC write semantics) plus the closed vendor source. The
+client-service level (L3) is blocked by that silicon comparator: byte-exact stock CPU0 setup +
+the clean-room MLME + a verified real client still get no ACK. The remaining host-readable
+reference is the stock's own boot with a real client (physically attended); the project cannot
+reach L5-L6 on this unit without vendor documentation/source or a silicon-level effort.**
 
 ### 7.2 Scorecard
 
@@ -1121,11 +1125,11 @@ documentation/source or a silicon-level effort.**
 | --- | --- | --- | --- |
 | Hardware identity / boot chain / flash / selector | ~98% | yes | novel-trailer boot, cell upper bits, recovery write-path semantics |
 | SoC blocks (CRG/SYSCTRL/pinctrl/thermal/efuse/FMC/MDIO/GEMAC/PCIe/SMP) | ~85% (read-mostly) | most (link, flash read/write, 2 CPUs, thermal read) | write policies, ECC/OOB details, PHY patch |
-| Wi-Fi firmware architecture + protocol | ~90% | yes (boot, ready, duplex, mailboxes, messages) | SMAC internals, RF reg semantics, a few worker orderings |
+| Wi-Fi firmware architecture + protocol | **~97%** (both images: CPU0 + the SMAC core) | yes (boot, ready, duplex, mailboxes, messages) | RF reg semantics (silicon), a few worker orderings |
 | Wi-Fi RX/TX data path (firmware side) | ~80% | RX delivery proven; TX POST-ONLY | MAC consumer start, descriptor variants |
 | 2.4 GHz AP/beacon/ax | ~95% | yes (beacon + HE on air, probes delivered) | **unicast admission** |
 | 5 GHz AP/beacon | ~90% | staging/build/arm/TRX proven | **on-air emission (staging instant / TBTT fetch)** |
-| Association / security | ~50% | no | blocked on the unicast admission; WPA2 GTK reached |
+| Association / security | ~60% (the CPU0 MLME built + the stock parity exact) | no | blocked on the MAC silicon admission; the client transmits, the box never ACKs |
 | Vendor stack (reference decode) | ~90% | the vendor stack itself runs (it is the spec) | source [X]; some ABI private bytes |
 | Wired switch/PIE datapath | ~75% spec | mirror path + W22 native forwarding | table contents, VLAN/ACL, full descriptor semantics |
 | Upstream target/DTS/image | draft | **nothing booted** | the whole hardware column |
