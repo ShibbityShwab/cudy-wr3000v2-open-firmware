@@ -1,0 +1,33 @@
+# selftest
+  PASS  ITCM half length 43,368
+  PASS  DTCM half length 1,900
+  PASS  name table has 45 names
+  PASS  first name is smac_coex_rx_abort_end_5g_isr
+  PASS  last name is smac_tx_exit_2g_isr
+  PASS  32 smac_*_isr names
+  PASS  13 smac_msg_proc_* names
+  PASS  36 event registrations recovered
+  PASS  reserved/unnamed slots 0x20,0x39,0x3A,0x3B
+  PASS  slot 0x31 -> tbtt_5g (0x3D70)
+  PASS  slot 0x25 -> tbtt_2g (0x3D88)
+  PASS  slot 0x21 -> pre_tx_2g (0x5510)
+  PASS  slot 0x2D -> pre_tx_5g (0x54F8)
+  PASS  slot 0x24 -> rx_complete_2g (0x2A98)
+  PASS  slot 0x30 -> rx_complete_5g (0x2980)
+  PASS  slot 0x39 -> mailbox ISR (0x6D8)
+  PASS  0x2948 is coex_rx_abort_end_5g
+  PASS  0x3D70 is tbtt_5g (name literal)
+  PASS  0x3490 is set_mu_edca_timer_req
+  PASS  0x36D4 is beacon_tx_resume_req
+  PASS  0x3724 is beacon_tx_suspend_req
+  PASS  0x3914 is disable_trx_req
+  PASS  0x23C6 loads entry+0x116
+  PASS  three entry+0x48 consumers
+  PASS  0x5022 loads bandctx+0xEE
+  PASS  5 byte-writers of +0xEE
+  PASS  no rev/rev16 instruction
+  PASS  no constant in 0x40042000..0x400427FF
+  PASS  RX callback table filled with 0x4DA1 at 0x9DA6
+  PASS  init builds the 0x4004C000/0x4006C000 per-band MAC bases
+  PASS  per-band MAC base array lives at ctx+0xE4/+0xE8
+# 31/31 PASS

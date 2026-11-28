@@ -1,0 +1,38 @@
+== wifi-stock-parity lane - evidence index (host-only, 2026-11-28)
+No vendor binary bytes: message ids, keys, lengths and derived field values only.
+
+FILE                  CONTENT / PIN
+--------------------  ---------------------------------------------------------------
+02-clean-build.log    clean 6.18.60 build: 61 CC [M], 0 warnings, 0 errors
+kat.txt               host KAT: 116 passed, 0 failed, 116 total
+kat-compile.log       KAT compile: 0 warnings (-std=c99 -Wall -Wextra -Werror)
+pin.log               pin gate: 30 PASS / 0 FAIL (ALL PINS PASS)
+patch-info.txt        patch sha256 29240370...f80df5b51, 14 files, text only
+repro.txt             patch reproduction: .text sha256 identical (061de68e...cd077f98)
+repro-build.log       the reproduced clean build (same gates)
+repro-patch.log       patch application to the fresh base copy
+repro-diff.log        empty = the patched copy is text-identical to the lane tree
+strip.txt             the strip fix: .symtab kept in both deploy forms; plain-strip negative control
+fire-line.txt         the load line = accepted apmlme H2 line + stock_parity=1 (67 params)
+modinfo.txt           modinfo of the deploy module (89 params)
+params.txt            the 89 parameter names
+EVIDENCE.txt          this file
+
+PINS (re-derived by tools/pin.sh)
+  base tree          /home/shibbityshwab/apmlme/tree, .text 87055ecf...9b4cd79c676 (accepted 7bd9efa2 code), 88 params
+  lane tree          /home/shibbityshwab/stockparity/tree, 89 params
+  module unstripped  1,761,400 B sha256 9d964b53...a0b0fe050   (deployable: 3,451 symbols, 34,414 relocations)
+  module strip-debug 498,460 B   sha256 495faeda...535fbbb5    (deployable: 3,392 symbols, no .debug_*)
+  .text              061de68e0a9f30995bcabff1aea9e8b10087f5f0a9e1a5cd6099ecbecd077f98
+  patch              292403707f16a31bc79b34a50f48c46d9a4bc345588bfed86417582f80df5b51 (14 files, 1,484 lines)
+  KAT                116/0; build 61 CC [M] 0 warnings; pin 30/30; repro .text-identical
+
+DEPLOY / FIRE
+  deploy either loadable module above (NEVER a plain-stripped one: no .symtab =
+  cannot relocate, the accepted 7bd9efa2 failure).  Fire line: evidence/fire-line.txt.
+  Readbacks: FIRE-RECIPE.md sec. 2 (mctx[0x12]=2 after the mode step and after the
+  VAP start; FSM 3 -> 1; the late channel re-post / 0x015D before the 0x0065).
+
+REGENERATION
+  bash tools/build.sh    bash tools/run-kat.sh    bash tools/mk-patch.sh
+  bash tools/repro.sh    bash tools/pin.sh

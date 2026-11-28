@@ -1,0 +1,26 @@
+== strip analysis (2569-11-28T08:26:11Z)
+
+deploy form A (UNSTRIPPED, kbuild output verbatim):
+    [17] .debug_aranges    PROGBITS        00000000 03462f 000880 00      0   0  1
+    [18] .rel.debug_a[...] REL             00000000 1787ac 0004b0 08   I 64  17  4
+    [19] .debug_info       PROGBITS        00000000 034eaf 05c7c9 00      0   0  1
+    [20] .rel.debug_info   REL             00000000 178c5c 02e568 08   I 64  19  4
+    [21] .debug_abbrev     PROGBITS        00000000 091678 00ec35 00      0   0  1
+    [22] .debug_line       PROGBITS        00000000 0a02ad 03fad7 00      0   0  1
+    [23] .rel.debug_line   REL             00000000 1a71c4 000220 08   I 64  22  4
+    [24] .debug_frame      PROGBITS        00000000 0dfd84 00710c 00      0   0  4
+    [25] .rel.debug_frame  REL             00000000 1a73e4 002e10 08   I 64  24  4
+    [26] .debug_str        PROGBITS        00000000 0e6e90 0486a8 01  MS  0   0  1
+    [27] .debug_rnglists   PROGBITS        00000000 12f538 005ac3 00      0   0  1
+    [28] .rel.debug_r[...] REL             00000000 1aa1f4 001188 08   I 64  27  4
+    [64] .symtab           SYMTAB          00000000 154060 00de20 10     65 2855  4
+    [65] .strtab           STRTAB          00000000 161e80 00816b 00      0   0  1
+
+deploy form B (--strip-debug ONLY):
+    [52] .symtab           SYMTAB          00000000 053694 00d4b0 10     53 2704  4
+    [53] .strtab           STRTAB          00000000 060b44 007d69 00      0   0  1
+
+NEVER form (a plain strip):
+  size=343524
+  symtab+strtab sections: 0
+  => no symbol table: the kernel module loader cannot relocate it (this is exactly what produced the accepted 332,540 B apmlme artifact).

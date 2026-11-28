@@ -1,0 +1,14 @@
+patching file hi5622_ap_frames.c
+patching file hi5622_ap_frames.h
+patching file hi5622_frames_api.h
+patching file hi5622_scan.c
+patching file hi5622_scan_logic.c
+patching file hi5622_scan_logic.h
+patching file hi5622_stock_parity.c
+patching file hi5622_stock_parity.h
+patching file hi5622_vap_fsm.c
+patching file hi5622_vap_fsm.h
+patching file hi5622_vapscan_provider.c
+patching file hi5622_vap_start_g0.c
+patching file hi5622_vap_start_g0.h
+patching file Kbuild

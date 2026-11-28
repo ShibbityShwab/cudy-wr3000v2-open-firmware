@@ -1,0 +1,40 @@
+{
+  "lane": "wifi-smac-rev",
+  "date": "2026-11-28",
+  "kind": "read-only",
+  "address_rule": {
+    "smac_dtcm_host": "0x401C0000 + smac_local  (BAR0 viewport 1: host 0x401C0000..0x401D7FFF == device 0x400000..0x417FFF)",
+    "device_io_host": "device_addr + 0x3B8000  (BAR0 viewport 4: host 0x403B8000..0x404D7FFF == device 0x40000000..)",
+    "smac_local_rule": "ITCM local 0x0 == CA 0x400000; DTCM local 0x10000 == CA 0x410000; the CPU0-facing per-link table is DTCM local 0x16480 == CA 0x416480"
+  },
+  "probes": [
+    {"id": "P1",  "host": "0x401D64C0", "width": 4, "name": "entry0+0x40 ACK TX-descriptor device address", "stock": "0 or device addr"},
+    {"id": "P2",  "host": "0x401D64C4", "width": 4, "name": "entry0+0x44 second TX descriptor"},
+    {"id": "P3",  "host": "0x401D64C8", "width": 4, "name": "entry0+0x48 beacon descriptor", "stock": "0"},
+    {"id": "P4a", "host": "0x401D6594", "width": 1, "name": "entry0+0x114 SMAC-busy handshake", "stock": "0x00"},
+    {"id": "P4b", "host": "0x401D6595", "width": 1, "name": "entry0+0x115 ACK gate (SMAC needs 0)", "stock": "0x01"},
+    {"id": "P5",  "host": "0x401D6596", "width": 1, "name": "entry0+0x116 interval stamp", "stock": "0"},
+    {"id": "T1",  "host": "0x401D65E0", "width": 4, "name": "entry1+0x48 beacon descriptor", "stock": "0; 0x0201D1A8 after two-cycle fix"},
+    {"id": "T2",  "host": "0x401D66AC", "width": 4, "name": "entry1+0x114..117 (state/valid/interval)", "stock": "0x00000100"},
+    {"id": "T3",  "host": "0x401D66AE", "width": 1, "name": "entry1+0x116 interval stamp", "stock": "0"},
+    {"id": "T4",  "host": "0x401D65D8", "width": 4, "name": "entry1+0x40 ACK TX-descriptor device address"},
+    {"id": "P6a", "host": "0x401D199D", "width": 1, "name": "band0 ctx+0xED TX state / RX callback index"},
+    {"id": "P6b", "host": "0x401D199E", "width": 1, "name": "band0 ctx+0xEE beacon-branch gate (needs 1)"},
+    {"id": "P7a", "host": "0x401D1CF9", "width": 1, "name": "band1 ctx+0xED TX state / RX callback index"},
+    {"id": "P7b", "host": "0x401D1CFA", "width": 1, "name": "band1 ctx+0xEE beacon-branch gate (needs 1)"},
+    {"id": "P8",  "host": "0x401D1994", "width": 8, "name": "per-band MAC register bases", "expected": ["0x4004C000", "0x4006C000"]},
+    {"id": "P9",  "host": "0x404248C4", "width": 4, "name": "band1 MAC +0x8C4 timing word written from entry+0x116", "expected": "0 at bench; 0x9000 after a beacon build with interval 0x64"},
+    {"id": "P10", "host": "0x40424820", "width": 4, "name": "band1 MAC +0x20 TX enable state"},
+    {"id": "P11", "host": "0x401D07B8", "width": 4, "name": "event-handler table slot 0 (add 4*slot)", "expected": "slot 0x31 = 0x3D71, slot 0x39 = 0x6D9"},
+    {"id": "P12", "host": "0x401D2230", "width": 8, "name": "per-link entry pointer array 0x12230/0x12234", "expected": ["0x16480", "0x16598"]},
+    {"id": "P13", "host": "0x404048C4", "width": 4, "name": "band0 MAC +0x8C4 timing word"}
+  ],
+  "sample_points": ["after AP start", "after AP-ENABLED", "one beacon interval later", "after a client AUTH attempt"],
+  "interpretation": {
+    "P4b=1 and auth fails": "the SMAC response/ACK path is blocked on entry+0x115 (fire F1)",
+    "P1=0": "no ACK TX descriptor staged -> the SMAC has nothing to submit",
+    "T3=0 and 5G silent": "the SMAC interval word is zero -> fire F2 / the CPU0 two-cycle beacon build",
+    "P7b=0 and 5G silent": "the SMAC pre-TX beacon branch is closed -> fire F2",
+    "P9=0x9000": "the SMAC consumed entry+0x116 and armed the per-band TBTT word"
+  }
+}

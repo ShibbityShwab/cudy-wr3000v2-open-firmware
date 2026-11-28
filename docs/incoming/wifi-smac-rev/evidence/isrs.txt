@@ -1,0 +1,120 @@
+# event handler registrations recovered from the init path (registrar ITCM+0x90)
+# slot  event  handler   name
+  0x3A   0x0E   0x0067C   <unnamed: mailbox/device event>
+  0x3B   0x0E   0x00690   <unnamed: mailbox/device event>
+  0x39   0x0E   0x006D8   <unnamed: mailbox/device event>
+  0x25   0x0A   0x03D88   smac_tbtt_2g_isr
+  0x31   0x0A   0x03D70   smac_tbtt_5g_isr
+  0x22   0x0A   0x06094   smac_tx_exit_2g_isr
+  0x2E   0x0A   0x06078   smac_tx_exit_5g_isr
+  0x21   0x0A   0x05510   smac_pre_tx_2g_isr
+  0x2D   0x0A   0x054F8   smac_pre_tx_5g_isr
+  0x23   0x08   0x02C88   smac_tx_complete_2g_isr
+  0x2F   0x08   0x02BAC   smac_tx_complete_5g_isr
+  0x24   0x06   0x02A98   smac_rx_complete_2g_isr
+  0x30   0x05   0x02980   smac_rx_complete_5g_isr
+  0x2B   0x06   0x042FC   smac_rx_timeout_2g_isr
+  0x37   0x05   0x0420C   smac_rx_timeout_5g_isr
+  0x46   0x06   0x05C3C   smac_backoff_timeout_2g_isr
+  0x48   0x05   0x05C24   smac_backoff_timeout_5g_isr
+  0x47   0x0A   0x0605C   smac_lifetime_expire_2g_isr
+  0x49   0x0A   0x06040   smac_lifetime_expire_5g_isr
+  0x2A   0x0A   0x06024   smac_tx_abort_start_2g_isr
+  0x36   0x0A   0x06008   smac_tx_abort_start_5g_isr
+  0x4E   0x0A   0x05FEC   smac_user_ps_2g_isr
+  0x4F   0x0A   0x05FD0   smac_user_ps_5g_isr
+  0x50   0x0A   0x05FB4   smac_user_queue_empty_2g_isr
+  0x51   0x0A   0x05F98   smac_user_queue_empty_5g_isr
+  0x26   0x0A   0x03028   smac_common_timer_2g_isr
+  0x32   0x0A   0x03010   smac_common_timer_5g_isr
+  0x52   0x05   0x033B8   smac_coex_tx_abort_end_2g_isr
+  0x53   0x05   0x033A0   smac_coex_tx_abort_end_5g_isr
+  0x56   0x05   0x02964   smac_coex_rx_abort_end_2g_isr
+  0x57   0x05   0x02948   smac_coex_rx_abort_end_5g_isr
+  0x58   0x05   0x03478   smac_coex_pta_tx_abort_timeout_2g_isr
+  0x59   0x05   0x03460   smac_coex_pta_tx_abort_timeout_5g_isr
+  0x5A   0x05   0x032E8   smac_coex_pta_rx_abort_timeout_2g_isr
+  0x5B   0x05   0x032D0   smac_coex_pta_rx_abort_timeout_5g_isr
+  0x20   0x0E   0x00914   <unnamed: mailbox/device event>
+
+# DTCM name table (45 names -> local pointer)
+  0x10140  smac_coex_rx_abort_end_5g_isr
+  0x10160  smac_coex_rx_abort_end_2g_isr
+  0x10180  smac_rx_complete_5g_isr
+  0x10198  smac_rx_complete_2g_isr
+  0x101B0  smac_tx_complete_5g_isr
+  0x101C8  smac_tx_complete_2g_isr
+  0x101E0  smac_common_timer_5g_isr
+  0x101FC  smac_common_timer_2g_isr
+  0x10218  smac_coex_pta_rx_abort_timeout_5g_isr
+  0x10240  smac_coex_pta_rx_abort_timeout_2g_isr
+  0x10268  smac_coex_tx_abort_end_5g_isr
+  0x10288  smac_coex_tx_abort_end_2g_isr
+  0x102A8  smac_coex_pta_tx_abort_timeout_5g_isr
+  0x102D0  smac_coex_pta_tx_abort_timeout_2g_isr
+  0x102F8  smac_msg_proc_set_mu_edca_timer_req
+  0x1031C  smac_msg_proc_ac_suspend_req
+  0x1033C  smac_msg_proc_set_cali_self_cts_tx_num_req
+  0x10368  smac_msg_proc_set_cali_ppdu_tx_num_req
+  0x10390  smac_msg_proc_rx_ring_reset_req
+  0x103B0  smac_msg_proc_update_tx_bypass_ctrl_req
+  0x103D8  smac_msg_proc_beacon_tx_resume_req
+  0x103FC  smac_msg_proc_beacon_tx_suspend_req
+  0x10420  smac_msg_proc_clr_hw_fifo_req
+  0x10440  smac_msg_proc_tx_resume_req
+  0x1045C  smac_msg_proc_tx_suspend_req
+  0x1047C  smac_msg_proc_enable_trx_req
+  0x1049C  smac_msg_proc_disable_trx_req
+  0x104BC  smac_tbtt_5g_isr
+  0x104D0  smac_tbtt_2g_isr
+  0x104E4  smac_rx_timeout_5g_isr
+  0x104FC  smac_rx_timeout_2g_isr
+  0x10518  smac_pre_tx_5g_isr
+  0x1052C  smac_pre_tx_2g_isr
+  0x10540  smac_backoff_timeout_5g_isr
+  0x1055C  smac_backoff_timeout_2g_isr
+  0x10578  smac_user_queue_empty_5g_isr
+  0x10598  smac_user_queue_empty_2g_isr
+  0x105B8  smac_user_ps_5g_isr
+  0x105CC  smac_user_ps_2g_isr
+  0x105E0  smac_tx_abort_start_5g_isr
+  0x105FC  smac_tx_abort_start_2g_isr
+  0x10618  smac_lifetime_expire_5g_isr
+  0x10634  smac_lifetime_expire_2g_isr
+  0x10650  smac_tx_exit_5g_isr
+  0x10664  smac_tx_exit_2g_isr
+
+# resolved ISR/msg name -> handler
+  smac_backoff_timeout_2g_isr                  ITCM+0x05C3C
+  smac_backoff_timeout_5g_isr                  ITCM+0x05C24
+  smac_coex_pta_rx_abort_timeout_2g_isr        ITCM+0x032E8
+  smac_coex_pta_rx_abort_timeout_5g_isr        ITCM+0x032D0
+  smac_coex_pta_tx_abort_timeout_2g_isr        ITCM+0x03478
+  smac_coex_pta_tx_abort_timeout_5g_isr        ITCM+0x03460
+  smac_coex_rx_abort_end_2g_isr                ITCM+0x02964
+  smac_coex_rx_abort_end_5g_isr                ITCM+0x02948
+  smac_coex_tx_abort_end_2g_isr                ITCM+0x033B8
+  smac_coex_tx_abort_end_5g_isr                ITCM+0x033A0
+  smac_common_timer_2g_isr                     ITCM+0x03028
+  smac_common_timer_5g_isr                     ITCM+0x03010
+  smac_lifetime_expire_2g_isr                  ITCM+0x0605C
+  smac_lifetime_expire_5g_isr                  ITCM+0x06040
+  smac_pre_tx_2g_isr                           ITCM+0x05510
+  smac_pre_tx_5g_isr                           ITCM+0x054F8
+  smac_rx_complete_2g_isr                      ITCM+0x02A98
+  smac_rx_complete_5g_isr                      ITCM+0x02980
+  smac_rx_timeout_2g_isr                       ITCM+0x042FC
+  smac_rx_timeout_5g_isr                       ITCM+0x0420C
+  smac_tbtt_2g_isr                             ITCM+0x03D88
+  smac_tbtt_5g_isr                             ITCM+0x03D70
+  smac_tx_abort_start_2g_isr                   ITCM+0x06024
+  smac_tx_abort_start_5g_isr                   ITCM+0x06008
+  smac_tx_complete_2g_isr                      ITCM+0x02C88
+  smac_tx_complete_5g_isr                      ITCM+0x02BAC
+  smac_tx_exit_2g_isr                          ITCM+0x06094
+  smac_tx_exit_5g_isr                          ITCM+0x06078
+  smac_user_ps_2g_isr                          ITCM+0x05FEC
+  smac_user_ps_5g_isr                          ITCM+0x05FD0
+  smac_user_queue_empty_2g_isr                 ITCM+0x05FB4
+  smac_user_queue_empty_5g_isr                 ITCM+0x05F98
+({58: (14, 1660, None), 59: (14, 1680, None), 57: (14, 1752, None), 37: (10, 15752, 66768), 49: (10, 15728, 66748), 34: (10, 24724, 67172), 46: (10, 24696, 67152), 33: (10, 21776, 66860), 45: (10, 21752, 66840), 35: (8, 11400, 65992), 47: (8, 11180, 65968), 36: (6, 10904, 65944), 48: (5, 10624, 65920), 43: (6, 17148, 66812), 55: (5, 16908, 66788), 70: (6, 23612, 66908), 72: (5, 23588, 66880), 71: (10, 24668, 67124), 73: (10, 24640, 67096), 42: (10, 24612, 67068), 54: (10, 24584, 67040), 78: (10, 24556, 67020), 79: (10, 24528, 67000), 80: (10, 24500, 66968), 81: (10, 24472, 66936), 38: (10, 12328, 66044), 50: (10, 12304, 66016), 82: (5, 13240, 66184), 83: (5, 13216, 66152), 86: (5, 10596, 65888), 87: (5, 10568, 65856), 88: (5, 13432, 66256), 89: (5, 13408, 66216), 90: (5, 13032, 66112), 91: (5, 13008, 66072), 32: (14, 2324, None)}, {65856: 'smac_coex_rx_abort_end_5g_isr', 65888: 'smac_coex_rx_abort_end_2g_isr', 65920: 'smac_rx_complete_5g_isr', 65944: 'smac_rx_complete_2g_isr', 65968: 'smac_tx_complete_5g_isr', 65992: 'smac_tx_complete_2g_isr', 66016: 'smac_common_timer_5g_isr', 66044: 'smac_common_timer_2g_isr', 66072: 'smac_coex_pta_rx_abort_timeout_5g_isr', 66112: 'smac_coex_pta_rx_abort_timeout_2g_isr', 66152: 'smac_coex_tx_abort_end_5g_isr', 66184: 'smac_coex_tx_abort_end_2g_isr', 66216: 'smac_coex_pta_tx_abort_timeout_5g_isr', 66256: 'smac_coex_pta_tx_abort_timeout_2g_isr', 66296: 'smac_msg_proc_set_mu_edca_timer_req', 66332: 'smac_msg_proc_ac_suspend_req', 66364: 'smac_msg_proc_set_cali_self_cts_tx_num_req', 66408: 'smac_msg_proc_set_cali_ppdu_tx_num_req', 66448: 'smac_msg_proc_rx_ring_reset_req', 66480: 'smac_msg_proc_update_tx_bypass_ctrl_req', 66520: 'smac_msg_proc_beacon_tx_resume_req', 66556: 'smac_msg_proc_beacon_tx_suspend_req', 66592: 'smac_msg_proc_clr_hw_fifo_req', 66624: 'smac_msg_proc_tx_resume_req', 66652: 'smac_msg_proc_tx_suspend_req', 66684: 'smac_msg_proc_enable_trx_req', 66716: 'smac_msg_proc_disable_trx_req', 66748: 'smac_tbtt_5g_isr', 66768: 'smac_tbtt_2g_isr', 66788: 'smac_rx_timeout_5g_isr', 66812: 'smac_rx_timeout_2g_isr', 66840: 'smac_pre_tx_5g_isr', 66860: 'smac_pre_tx_2g_isr', 66880: 'smac_backoff_timeout_5g_isr', 66908: 'smac_backoff_timeout_2g_isr', 66936: 'smac_user_queue_empty_5g_isr', 66968: 'smac_user_queue_empty_2g_isr', 67000: 'smac_user_ps_5g_isr', 67020: 'smac_user_ps_2g_isr', 67040: 'smac_tx_abort_start_5g_isr', 67068: 'smac_tx_abort_start_2g_isr', 67096: 'smac_lifetime_expire_5g_isr', 67124: 'smac_lifetime_expire_2g_isr', 67152: 'smac_tx_exit_5g_isr', 67172: 'smac_tx_exit_2g_isr'})

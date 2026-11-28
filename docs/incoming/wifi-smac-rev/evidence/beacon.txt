@@ -1,0 +1,76 @@
+# ---- 5 GHz beacon emission: the +0x48 descriptor and the +0x116 interval ----
+# 1. consumers of per-link entry +0x48 (beacon descriptor device pointer):
+  0x05346  ldrb.w   r3, [sl, #0xec]
+  0x0534E  ldr.w    r2, [r2, #0x980]
+  0x05352  ldr.w    r1, [r2, #0x110]
+  0x05356  ldr.w    fp, [r2, #0x48]
+  0x0535A  cmp.w    fp, #0
+  0x0535E  beq.w    #0x54e0
+  0x0536C  mov      r0, fp
+  0x05372  bl       #0x43ec
+  0x05956  ldr.w    r2, [r0, #0x980]
+  0x0595A  ldr.w    r8, [r2, #0x48]
+  0x0595E  cmp.w    r8, #0
+  0x0596E  bl       #0x43ec
+  0x06304  ldr.w    r2, [lr, #0x980]
+  0x06308  ldr.w    r8, [r2, #0x48]
+  0x0631C  bl       #0x43ec
+  => three builders fetch entry+0x48 and convert it with FUN_000043EC (reads the staged MAC descriptor from device memory)
+
+# 2. the +0xEE gate on the pre_tx beacon branch (FUN_00004fb4):
+  0x05022  ldrb.w   sb, [sl, #0xee]
+  0x05026  add.w    r3, r4, #0xec
+  0x0502A  cmp      sb, r0
+  0x05030  beq.w    #0x5346
+  writes of that byte anywhere in the image:
+  0x00530  strb.w   r4, [r0, #0xee]
+  0x032C4  strb.w   ip, [r0, #0xee]
+  0x0337A  strb.w   r7, [r4, #0xee]
+  0x03390  strb.w   r3, [r5, #0xee]
+  0x03452  strb.w   r7, [r0, #0xee]
+  => values written are 0 / 2 / 5 only; no writer of 1 exists -> the +0xEE==1 beacon branch is not reachable from SMAC code
+
+# 3. the +0x116 interval consumer (FUN_00002234, frame-class 0 builder):
+  0x023BE  ldr.w    r7, [r8, #0x980]
+  0x023C2  orrs     r3, r6
+  0x023C6  ldrb.w   r3, [r7, #0x116]
+  0x023CA  ldr.w    r6, [r0, #0x8c4]
+  0x023CE  lsls     r3, r3, #0xa
+  0x023D0  uxth     r3, r3
+  0x023D2  bfi      r6, r3, #0, #0x10
+  0x023D6  str.w    r6, [r0, #0x8c4]
+  => low16 of the per-band MAC word *(0x11994[band]+0x8C4) = (u16)(entry+0x116 << 10)
+     for band0 that is device 0x4004C000+0x8C4 = 0x4004C8C4; band1 0x4006C8C4
+
+# 4. the TBTT ISRs and their implementation:
+  0x03D70  push     {r3, lr}
+  0x03D72  ldr      r0, [pc, #0x10]
+  0x03D74  movs     r2, #1
+  0x03D76  movs     r1, #0x11
+  0x03D78  bl       #0x28a4
+  0x03D7C  pop.w    {r3, lr}
+  0x03D80  movs     r0, #1
+  0x03D82  b        #0x3bb0
+  # smac_tbtt_5g_isr (slot 0x31, event 0xA) -> FUN_00003BB0(1)
+  0x03D88  push     {r3, lr}
+  0x03D8A  ldr      r0, [pc, #0x10]
+  0x03D8C  movs     r2, #0
+  0x03D8E  movs     r1, #0x11
+  0x03D90  bl       #0x28a4
+  0x03D94  pop.w    {r3, lr}
+  0x03D98  movs     r0, #0
+  0x03D9A  b        #0x3bb0
+  # smac_tbtt_2g_isr (slot 0x25, event 0xA) -> FUN_00003BB0(0)
+  FUN_00003BB0 walks the per-user TBTT entries (band ctx +0x25A/+0x25C), reads the per-link entry[user] device pointers ([0x980] deref) and queues per-user TBTT work:
+  0x03CCE  ldr.w    r0, [r0, #0x980]
+  0x03CD6  ldr.w    r0, [r0, r5, lsl #2]
+  0x03CF6  str.w    r0, [r2, lr, lsl #2]
+  0x03D1E  ldr.w    r3, [r7, #0xd0]
+  0x03D26  strh.w   r4, [sb, #0x25c]
+  0x03D2A  str.w    r2, [r3, #0x224]
+  0x03D40  b.w      #0x1d4
+
+# 5. frame-class dispatch table that reaches FUN_00002234 (MAC object +0x8D0):
+  0x062CE  ldrb.w   r2, [r4, #0x20]
+  0x062DE  ldr.w    r3, [r3, #0x8d0]
+  0x062E2  blx      r3

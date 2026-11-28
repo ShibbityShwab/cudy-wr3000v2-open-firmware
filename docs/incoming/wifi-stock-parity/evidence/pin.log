@@ -1,0 +1,33 @@
+PASS: lane build sha256 9d964b5390e945920dce56a091be1cd1a723c8eb07368d644878380a0b0fe050
+PASS: lane build size 1761400 B
+PASS: unstripped deploy artifact sha256 (the kbuild output verbatim)
+PASS: parameter count 89 (the 88-param apmlme lineage + stock_parity)
+PASS: vermagic
+PASS: depends cfg80211
+PASS: param stock_parity present
+PASS: param beacon_static present
+PASS: param vap_start_g0 present
+PASS: param set_mode_event present
+PASS: param vap_start_fsm_mode present
+PASS: strip-debug deploy artifact sha256 495faeda50b0654fa4b5a906dabd26d2d621b2b9875de057f8f8dc06535fbbb5
+PASS: strip-debug deploy artifact size 498460 B
+PASS: hi5622_wifi.stockparity.ko: .symtab present (loadable)
+PASS: hi5622_wifi.stockparity.ko: 3451 symbol table entries
+PASS: hi5622_wifi.stockparity.ko: 34414 relocation records kept
+PASS: hi5622_wifi.stockparity.strip-debug.ko: .symtab present (loadable)
+PASS: hi5622_wifi.stockparity.strip-debug.ko: 3392 symbol table entries
+PASS: hi5622_wifi.stockparity.strip-debug.ko: 8436 relocation records kept
+PASS: strip-debug artifact has no .debug_* sections (the only accepted stripped form)
+PASS: strip-debug artifact is a readable module
+PASS: negative control: a full strip drops .symtab/.strtab (343524 B) - exactly why the apmlme artifact 7bd9efa2 failed; never deploy this form
+PASS: fire line: all 67 parameters exist in the module
+PASS: .text sha256 061de68e0a9f30995bcabff1aea9e8b10087f5f0a9e1a5cd6099ecbecd077f98
+PASS: patch sha256 292403707f16a31bc79b34a50f48c46d9a4bc345588bfed86417582f80df5b51
+PASS: patch touches 14 files
+PASS: patch is text-only (no vendor bytes)
+PASS: base lineage .text sha256 (the accepted apmlme 7bd9efa2 artifact's code)
+PASS: host KAT (116 passed, 0 failed)
+PASS: patch reproduction: .text identical to the lane build
+
+pin: 30 PASS / 0 FAIL
+ALL PINS PASS

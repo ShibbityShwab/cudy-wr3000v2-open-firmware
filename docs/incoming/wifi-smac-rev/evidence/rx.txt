@@ -1,0 +1,45 @@
+# ---- receive / ACK path (2.4 GHz unicast admission from the SMAC side) ----
+  0x02A98  push     {r4, r5, r6, r7, lr}   # smac_rx_complete_2g_isr (event slot 0x24): reads MAC RX status, per-user slot scan
+  0x02980  push     {r4, r5, r6, r7, lr}   # smac_rx_complete_5g_isr (event slot 0x30)
+
+# per-band RX state the ISR reads (band context = 0x118B0 + 0x35C*band)
+  0x02A0E  add.w    r3, r5, r2, lsl #2
+  0x02A12  ldr.w    r3, [r3, #0xccc]
+  0x02A16  cbz      r3, #0x2a52
+  0x02A1A  blx      r3
+  0x02A24  ldr.w    r3, [r4, #0xe8]
+  0x02A28  str      r2, [r3, #0x1c]
+  0x02A2E  strb     r3, [r6, #5]
+  0x02A36  b.w      #0x1d4
+
+# the per-user callback table at DTCM 0x13674 (0x129A8+0xCCC) is filled by init:
+  0x09D2C  movw     r0, #0x4da1
+  0x09DA6  str.w    r0, [r2, #0xccc]
+  => slot 0 = ITCM+0x4DA0 (FUN_00004da0), the RX response builder
+
+# FUN_00004da0 (the response/ACK builder) - the decisive gates:
+  0x04DB4  ldr.w    ip, [r3, #0xcc4]
+  0x04DBA  bne.w    #0x4fae
+  0x04E6A  ldrb.w   r5, [r3, #0x115]
+  0x04E72  cmp      r6, r2
+  0x04E7A  cmp      r5, #0
+  0x04E82  strb.w   r2, [r3, #0x114]
+  0x04E86  ldr      r0, [r3, #0x40]
+  0x04E88  str      r0, [r4, #0x10]
+  0x04E8A  cmp      r0, #0
+  0x04EE4  bfi      r3, r5, #0x11, #1
+  0x04EE8  bfi      r3, r5, #0x12, #1
+  0x04F1E  str.w    r1, [r4, #0x200]
+
+# per-link entry fields the SMAC reads (entry = DTCM 0x16480 + 0x118*band):
+  0x04E66  ldr.w    r3, [r3, #0x980]
+  0x04E6A  ldrb.w   r5, [r3, #0x115]
+  0x04E82  strb.w   r2, [r3, #0x114]
+  0x04E86  ldr      r0, [r3, #0x40]
+  0x04ACE  ldr      r0, [r3, #0x44]
+  0x03FF2  strb.w   r2, [r3, #0x114]
+
+# negative census: the SMAC image contains no own-address comparator
+  byte-swap (rev/rev16) instructions: 0
+  constants in the band0 chain/address-filter block 0x40042000..0x400427FF: 0
+  per-link entry offset reads: 0x115 0x116 0x40 0x44 0x48

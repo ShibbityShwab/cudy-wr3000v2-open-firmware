@@ -1,0 +1,11 @@
+CC=61 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts-repro/hi5622_wifi.stockparity.ko
+  size=1761460 sha256=75d47affe2be026e29d54962bf1b86072d9d0774f9873196c22f7d9584a3fada
+  symtab_symbols=3451 params=89
+artifact: /home/shibbityshwab/stockparity/artifacts-repro/hi5622_wifi.stockparity.strip-debug.ko
+  size=498460 sha256=5bec61d5ab2be152ff6dec2c381d3d0e6b1599b3066837b5567295205d72cf18
+  symtab_symbols=3392 params=89
+ko=/home/shibbityshwab/stockparity/repro/hi5622_wifi.ko
+sha256=75d47affe2be026e29d54962bf1b86072d9d0774f9873196c22f7d9584a3fada size=1761460 params=89 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS

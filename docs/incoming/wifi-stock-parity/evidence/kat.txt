@@ -1,0 +1,2 @@
+== wifi-stock-parity host KAT ==
+stockparity host KAT: 116 passed, 0 failed, 116 total
