@@ -1,0 +1,27 @@
+# read-only probe pack (host phys, width bytes, expected) - one coherent AP boot
+# columns: id  phys  width  expected  meaning
+P1  0x403FA0EC  4 0x00000200         band0 chain slot pair A word0 (AP MAC head)
+P2  0x403FA0F0  4 0x68693501         band0 pair A word1
+P3  0x403FA0F4  4 0x00000200         band0 pair B word0 (PD18 target)
+P4  0x403FA0F8  4 0x68693501         band0 pair B word1
+P5  0x403FA050  4 UNREAD             band0 block mode/status word0 (band start sets -1)
+P6  0x403FA054  4 UNREAD             band0 block mode/status word1 (band start sets -1)
+P7  0x403FA0E4  4 UNREAD             band0 block word (band start sets -1)
+P8  0x403FA0E8  4 UNREAD             band0 block word (band start sets 0x3B)
+P9  0x4082D2A0 64 UNREAD             per-user device-pointer table, 16 u32 (perlink+0x6B0)
+P10 0x4082D2A8  4 UNREAD             perlink+0x6B8: host ptr of the 0x118 VAP record
+P11 0x4082D2AC  4 UNREAD             perlink+0x6BC: device register that receives the record
+P12 0x4082D2B0  4 UNREAD             perlink+0x6C0: host ptr of the 0x5C descriptor
+P13 0x4082D2B6  1 UNREAD             perlink+0x6C6: the VAP-record-staged flag (expect 1)
+P14 0x401E93AC  6 000268693501       VAP object +0x494: the VAP MAC copy (0xBD114)
+P15 0x4082CE90  4 0x40042000         perlink+0x2A0: the band block base (band0)
+
+# decision rules
+# D1 P1..P4 != 0x200/0x68693501 -> the pair write did not persist: re-run PD18.
+# D2 P5/P6 != 0xFFFFFFFF -> the band-start save/restore never ran over the AP's
+#    band block: host-write 0xFFFFFFFF to 0x403FA050 and 0x403FA054 after the AP
+#    start, then fire the auth (the last host-writable admission word).
+# D3 P13 != 1 or P10/P11 == 0 -> the VAP record was never staged/published:
+#    the per-VAP record publication is the missing firmware step (record the values).
+# D4 P9 all zero -> the per-user table is empty (0xB524C never ran for this AP VAP).
+# D5 all nominal and the auth still silent -> the MAC comparator is hardware-internal.

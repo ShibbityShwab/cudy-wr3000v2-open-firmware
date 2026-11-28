@@ -1,0 +1,39 @@
+# the 0x0065 worker: the record creator + the deeper gates (pinned firmware)
+# FW sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b
+CA 0x0463ae  bl #0x961ae
+CA 0x0463b4  cbnz r0, #0x463d4
+CA 0x0463d4  ldr.w sl, [r4, #0x4b8]
+CA 0x0463d8  cmp.w sl, #0
+CA 0x046450  ldr.w r6, [r8, #0x4b0]
+CA 0x046454  cmp r6, #0
+CA 0x046456  bne #0x464f2
+CA 0x0464f2  ldrb.w r3, [r6, #0x6c6]
+CA 0x0464f8  beq #0x46460
+CA 0x04650a  bl #0xbf128
+CA 0x04650e  mov sb, r0
+CA 0x046510  cbnz r0, #0x46518
+CA 0x046512  mov.w r1, #0x106
+CA 0x046530  bl #0xbf128
+CA 0x046534  mov r7, r0
+CA 0x046536  cbnz r0, #0x46552
+CA 0x046538  movw r1, #0x10f
+CA 0x046714  str r0, [r5]
+CA 0x046588  strh.w r3, [r6, #0x6c4]
+CA 0x04659a  strb.w r3, [r6, #0x6c6]
+CA 0x046708  add.w r0, sb, #0x20
+CA 0x04670c  bl #0xee394
+CA 0x046710  ldr.w r5, [r6, #0x6bc]
+CA 0x08702a  str r6, [r3]
+CA 0x087058  strh.w r6, [r5, #0x6c4]
+CA 0x08705c  strb.w r6, [r5, #0x6c6]
+CA 0x05e95c  push {r0, r1, r4, lr}
+CA 0x05e95e  ldr.w r1, [r0, #0x4a0]
+CA 0x0a3ba8  strb.w r3, [r2, #0x116]
+CA 0x04c2b4  ldr.w r2, [r3, #0x2b8]
+CA 0x044aa0  bl #0xc1e0c
+CA 0x044bbc  str.w r3, [r4, #0x4b0]
+CA 0x043d76  bl #0xfe578
+CA 0x043df2  blx r3
+CA 0x10c248  ldr r1, [pc, #0x394]
+CA 0x10c250  str r5, [r2, #0x38]
+CA 0x10c260  ldrsh r5, [r6, r5]

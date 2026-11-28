@@ -1,0 +1,12 @@
+G0             0x463ae      bl #0x961ae                        log 0x517 / return 100
+G1             0x463d4      ldr.w sl, [r4, #0x4b8]             u32[mctx+0x4B8] (the band object)
+G2             0x46450      ldr.w r6, [r8, #0x4b0]             u32[0x961AE(u8[mctx])+0x4B0] (the per-link)
+G3             0x464f2      ldrb.w r3, [r6, #0x6c6]            u8[perlink+0x6C6] == 1 -> skip
+G4             0x4650a      bl #0xbf128                        alloc 0x118 B record; NULL -> log 0x106 skip
+G5             0x46530      bl #0xbf128                        alloc 0x5C B descriptor; NULL -> log 0x10F skip
+staging        0x46714      str r0, [r5]                       entry+0x48 = translate(record+0x20)
+clearer        0x8702a      str r6, [r3] ; strh.w r6, [r5, #0x6c4] ; strb.w r6, [r5, #0x6c6] the VAP stop: the ONLY clearer of +0x48/+0x6C4/+0x6C6
+teardown       0x5e95c      push {r0, r1, r4, lr} ; ldr.w r1, [r0, #0x4a0] frees the ctx link, NOT the staging
++0x116 writer  0xa3ba8      strb.w r3, [r2, #0x116]            u16[state+0xC]>>10, per interval
+build G2 deref 0x4c2b4      ldr.w r2, [r3, #0x2b8]             the sub-3 build dereferences ctx+0x4B0 -> +0x116 != 0 proves G2 was open
+create memset  0x44aa0      bl #0xc1e0c                        zeroes ctx+0x490..0xB40 (incl. +0x4B0/+0x4B8/+0x4A0) on every 0x0064

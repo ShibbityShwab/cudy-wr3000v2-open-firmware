@@ -1,0 +1,22 @@
+== PD18 build (fw_patch_builder, PD4 base) ==
+recipe PD18: 2 segment(s), 928920 B -> FIRMWARE.PD18.bin sha256 ef42c9ed08961522...
+   file 0x006450 cpu 0x00046450  c1f016ff  (bl #0x108280)
+   file 0x0C8280 cpu 0x00108280  d8f8b06466b9074800785a2808d1d8f8b8242ab141f60023d6580eb1c8f8b06470470000a882100000000000  (ldr.w r6, [r8, #0x4b0] ; cbnz r6, #0x1082a0 ; ldr r0, [pc, #0x1c] ; ldrb r0, [r0] ; cmp r0, #0x5a ; bne #0x1082a0 ; ldr.w r2, [r8, #0x4b8] ; cbz r2, #0x1082a0 ; movw r3, #0x1a00 ; ldr r6, [r2, r3] ; cbz r6, #0x1082a0 ; str.w r6, [r8, #0x4b0] ; bx lr ; movs r0, r0 ; strh r0, [r5, #0x14] ; movs r0, r2 ; movs r0, r0 ; movs r0, r0)
+built + verified FIRMWARE.PD18.bin -> /home/shibbityshwab/beaconstage/FIRMWARE.PD18.bin sha256 ef42c9ed08961522...
+manifest: /home/shibbityshwab/beaconstage/manifest.json (1 build(s))
+
+== PD18 verify ==
+VERIFY PASS: /home/shibbityshwab/beaconstage/FIRMWARE.PD18.bin
+  sha256 ef42c9ed08961522abf65941b09bec3d69aa5ca65646598bf7a961e585441a1d (928920 B)
+  file 0x006450 cpu 0x00046450 c1f016ff bl #0x108280
+  file 0x0C8280 cpu 0x00108280 d8f8b06466b9074800785a2808d1d8f8b8242ab141f60023d6580eb1c8f8b06470470000a882100000000000 ldr.w r6, [r8, #0x4b0] ; cbnz r6, #0x1082a0 ; ldr r0, [pc, #0x1c] ; ldrb r0, [r0] ; cmp r0, #0x5a ; bne #0x1082a0 ; ldr.w r2, [r8, #0x4b8] ; cbz r2, #0x1082a0 ; movw r3, #0x1a00 ; ldr r6, [r2, r3] ; cbz r6, #0x1082a0 ; str.w r6, [r8, #0x4b0] ; bx lr ; movs r0, r0 ; strh r0, [r5, #0x14] ; movs r0, r2 ; movs r0, r0 ; movs r0, r0
+
+== manifest verify ==
+PASS PD18: file matches recipe chain; sha256 ef42c9ed08961522...
+verify-manifest: 1 build(s), 0 failure(s)
+
+== PD18 sha256 / len ==
+ef42c9ed08961522abf65941b09bec3d69aa5ca65646598bf7a961e585441a1d  /home/shibbityshwab/beaconstage/FIRMWARE.PD18.bin
+928920 bytes
+== PD4 base ==
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin

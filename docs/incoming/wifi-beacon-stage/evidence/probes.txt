@@ -1,0 +1,23 @@
+P0 - before the 5G AP start (read-only, BAR0)
+  ctx+0x4B0 per-link             0x407D1C08  4 B
+  ctx+0x4B8 band object          0x407D1C10  4 B
+  band1 publish word             0x40817F70  4 B
+  band0 publish word (control)   0x40816408  4 B
+  band1 per-link +0x6C4 dword    0x4082E0DC  4 B
+  entry1 +0x48                   0x401D65E0  4 B
+  entry1 +0x114 dword (pair+stamp) 0x401D66AC  4 B
+  entry0 +0x48 (control)         0x401D64C8  4 B
+  entry0 +0x114 dword (control)  0x401D6594  4 B
+
+P1 - the decisive row
+  ctx+0x4B0 == 0 AND band1 publish != 0  -> the G2 skip (the 0x0064 bind missing)
+  ctx+0x4B0 == 0 AND band1 publish == 0  -> the band-1 link layer, not this gate
+  ctx+0x4B0 != 0                         -> G2 passed; read +0x6C6 and the UART ids
+
+P2 - the firmware log ids (UART, read-only): 0x517 (G0), 0x51E (G1), 0xFA (G2),
+     0x106/0x10F (the allocs), 0x363/0x36C/0x374 (the publish-word warnings)
+
+W1 - the HOST-WRITE rung (alternative to PD18, RAM only, reversible):
+     if u32[0x407D1C08] == 0: write u32[0x407D1C08] = u32[0x40817F70] (band1 per-link),
+     and u32[0x407D1C10] = 0x0015E570 (the band-1 object), BEFORE the 0x0065.
+W2 - the PD18 arm: write u8[0x407C02A8] = 0x5A after the firmware load, before the AP start.

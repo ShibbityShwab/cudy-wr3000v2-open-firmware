@@ -1,0 +1,22 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD18",
+  "about": "PAIR B: make the key-0x0000 set_mac worker (CA 0x840B4) fall through from its admission-record branch into the SMAC chain-A branch, so ONE mode-2 set_mac programs the record AND both per-chain address pairs. This is PD16 window 3 ALONE (the two other PD16 windows - the 0x3E9 gate nop and the role patch - are what broke PD16's boot and are NOT included here). One 2-byte window; no other image bytes change.",
+  "expected": "CA 0x84168 becomes `b #0x8416A` instead of `b #0x84156`: after the record apply (bl 0xF4744) the worker continues into the chain-A branch with the live registers r4 = u32[mctx+0x190] (the VAP identity buffer = the 6-byte MAC) and r6 = u32[mctx+0x4AC] (the chain helper), exactly as the vendor's mode-0 path does. That branch runs CA 0xBD038 (pair A: +0xEC/+0xF0) and, for u8[mctx+4]==2 (AP), CA 0xBC830 (pair B: +0xF4/+0xF8) - the pair our D1 flow never writes. Inert whenever u8[mctx+0x3E9] != 2 because the chain-A branch is reached only through the record branch; on a stock/boot path (mode byte 0) the patched image is behaviour-identical.",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": "0x44168",
+      "len": 2,
+      "source_sha16": "5e979987889bc2a4",
+      "patched_hex": "ffe7",
+      "isa": "thumb",
+      "expect": "b #0x8416a",
+      "about": "CA 0x84168 (file 0x44168): the record branch's return `b #0x84156` -> `b #0x8416A` (the chain-A branch). r4 = u32[mctx+0x190] and r6 = u32[mctx+0x4AC] are live at that point; identical to ../wifi-beacon-chain PD16 window 3 (same source sha16, same patched bytes)."
+    }
+  ]
+}

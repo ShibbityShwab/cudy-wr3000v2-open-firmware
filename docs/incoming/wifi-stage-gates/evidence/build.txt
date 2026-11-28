@@ -1,0 +1,18 @@
+# PD19 = PD4 + S1/S2 hooks (CA 0x4650A / 0x46530) + S3/S4 gated caves (CA 0x108198 / 0x1081E0)
+# base PD4 sha256 cfe24bfb...037b1; built 2026-11-30 (repo clock)
+recipe PD19: 4 segment(s), 928920 B -> FIRMWARE.PD19.bin sha256 bde65c3fe748fac3...
+   file 0x00650A cpu 0x0004650A  c1f045fe  (bl #0x108198)
+   file 0x006530 cpu 0x00046530  c1f056fe  (bl #0x1081e0)
+   file 0x0C8198 cpu 0x00108198  b6f7c6ff8146b8b90c4800785a2811d10b494120087040f6e24040f20411042240f21813b6f7b4ff8146002804d104494f2008703ef7a1b93ef7a2b9288210002c821000  (bl #0xbf128 ; mov sb, r0 ; cbnz r0, #0x1081d0 ; ldr r0, [pc, #0x30] ; ldrb r0, [r0] ; cmp r0, #0x5a ; bne #0x1081cc ; ldr r1, [pc, #0x2c] ; movs r0, #0x41 ; strb r0, [r1] ; movw r0, #0xce2 ; movw r1, #0x104 ; movs r2, #4 ; movw r3, #0x118 ; bl #0xbf128 ; mov sb, r0 ; cmp r0, #0 ; bne #0x1081d0 ; ldr r1, [pc, #0x10] ; movs r0, #0x4f ; strb r0, [r1] ; b.w #0x46512 ; b.w #0x46518 ; strh r0, [r5, #0x10] ; movs r0, r2 ; strh r4, [r5, #0x10] ; movs r0, r2)
+   file 0x0C81E0 cpu 0x001081E0  b6f7a2ff0746b0b90c4800785a2810d10b494320087040f6e24040f20d1100225c23b6f791ff0746002804d104494f2008703ef791b93ef79cb900002882100030821000  (bl #0xbf128 ; mov r7, r0 ; cbnz r0, #0x108216 ; ldr r0, [pc, #0x30] ; ldrb r0, [r0] ; cmp r0, #0x5a ; bne #0x108212 ; ldr r1, [pc, #0x2c] ; movs r0, #0x43 ; strb r0, [r1] ; movw r0, #0xce2 ; movw r1, #0x10d ; movs r2, #0 ; movs r3, #0x5c ; bl #0xbf128 ; mov r7, r0 ; cmp r0, #0 ; bne #0x108216 ; ldr r1, [pc, #0x10] ; movs r0, #0x4f ; strb r0, [r1] ; b.w #0x46538 ; b.w #0x46552 ; movs r0, r0 ; strh r0, [r5, #0x10] ; movs r0, r2 ; strh r0, [r6, #0x10] ; movs r0, r2)
+built + verified FIRMWARE.PD19.bin -> /home/shibbityshwab/stagegates/FIRMWARE.PD19.bin sha256 bde65c3fe748fac3...
+manifest: /home/shibbityshwab/stagegates/manifest.json (1 build(s))
+VERIFY PASS: /home/shibbityshwab/stagegates/FIRMWARE.PD19.bin
+  sha256 bde65c3fe748fac339687d09c32d9a8487b97b97ecad97cf71706ea5d4e77157 (928920 B)
+  file 0x00650A cpu 0x0004650A c1f045fe bl #0x108198
+  file 0x006530 cpu 0x00046530 c1f056fe bl #0x1081e0
+  file 0x0C8198 cpu 0x00108198 b6f7c6ff8146b8b90c4800785a2811d10b494120087040f6e24040f20411042240f21813b6f7b4ff8146002804d104494f2008703ef7a1b93ef7a2b9288210002c821000 bl #0xbf128 ; mov sb, r0 ; cbnz r0, #0x1081d0 ; ldr r0, [pc, #0x30] ; ldrb r0, [r0] ; cmp r0, #0x5a ; bne #0x1081cc ; ldr r1, [pc, #0x2c] ; movs r0, #0x41 ; strb r0, [r1] ; movw r0, #0xce2 ; movw r1, #0x104 ; movs r2, #4 ; movw r3, #0x118 ; bl #0xbf128 ; mov sb, r0 ; cmp r0, #0 ; bne #0x1081d0 ; ldr r1, [pc, #0x10] ; movs r0, #0x4f ; strb r0, [r1] ; b.w #0x46512 ; b.w #0x46518 ; strh r0, [r5, #0x10] ; movs r0, r2 ; strh r4, [r5, #0x10] ; movs r0, r2
+  file 0x0C81E0 cpu 0x001081E0 b6f7a2ff0746b0b90c4800785a2810d10b494320087040f6e24040f20d1100225c23b6f791ff0746002804d104494f2008703ef791b93ef79cb900002882100030821000 bl #0xbf128 ; mov r7, r0 ; cbnz r0, #0x108216 ; ldr r0, [pc, #0x30] ; ldrb r0, [r0] ; cmp r0, #0x5a ; bne #0x108212 ; ldr r1, [pc, #0x2c] ; movs r0, #0x43 ; strb r0, [r1] ; movw r0, #0xce2 ; movw r1, #0x10d ; movs r2, #0 ; movs r3, #0x5c ; bl #0xbf128 ; mov r7, r0 ; cmp r0, #0 ; bne #0x108216 ; ldr r1, [pc, #0x10] ; movs r0, #0x4f ; strb r0, [r1] ; b.w #0x46538 ; b.w #0x46552 ; movs r0, r0 ; strh r0, [r5, #0x10] ; movs r0, r2 ; strh r0, [r6, #0x10] ; movs r0, r2
+PASS PD19: file matches recipe chain; sha256 bde65c3fe748fac3...
+verify-manifest: 1 build(s), 0 failure(s)
+bde65c3fe748fac339687d09c32d9a8487b97b97ecad97cf71706ea5d4e77157  /home/shibbityshwab/stagegates/FIRMWARE.PD19.bin

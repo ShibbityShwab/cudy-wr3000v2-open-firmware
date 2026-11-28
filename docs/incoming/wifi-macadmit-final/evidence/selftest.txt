@@ -1,0 +1,10 @@
+PASS check_pins: pins: image sha256/size + CA=file+0x40000 (pair-A store site)
+PASS check_tables: tables: g0 id1 198 keys (set_mac 0x0000->0x840B4, create 0x0064->0x449E4, vap start 0x0065->0x46394, band start 0x0242->0x4C524); user family 24 keys (mac-set 0x0010->0x5E28C, connect 0x000F->0x62EC0)
+PASS check_block_census: block census: 306 stores / 114 base loads; identity pair writers unique (0xBD0AC/F0, 0xBC8A2/A6); no writer at +0x40/+0x44; +0x50 x9 sites, +0x54 x4 sites
+PASS check_encoders: set_mac/encoders: pair A 0xBD0AC/F0, pair B 0xBC8A2/A6; mode==2 returns at 0x84168
+PASS check_runtime_mac_set: runtime MAC-set: keys 0x0F/0x10 -> 0x62EC0/0x5E28C; pair B + vap+0x494(6B) + flag 0x52E; key 0x0F also ORs 0x10000|0x20000 into base+0x50 when body[0x1C]==1
+PASS check_band_start: band start (key 0x0242 / 0x4C524): +0x50,+0x54 saved then set -1; stop restores
+PASS check_vap_start_staging: VAP start (key 0x0065): vap+0x494=VAP MAC (0x46414); user registration 0x5F450->0xB524C -> [perlink+0x6B0+4*slot]; 0x118 record staged, translated and published
+PASS check_host_phys: host phys: per-user ptr table 0x4082D2A0; staging words 0x4082D2A8..B6; band0 mode 0x403FA050/54; band1 0x4041A050/54
+
+selftest: 8/8 groups PASS

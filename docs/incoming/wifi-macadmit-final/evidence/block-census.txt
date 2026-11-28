@@ -1,0 +1,573 @@
+# u32[ctx+0x2A0] load sites: 133
+
+== CA 0x00043AAC  r2, [r4, #0x2a0]
+   store CA 0x00043ABC  str.w r3, [r2, #0xc0]   -> base+0xc0
+   store CA 0x00043ACA  str r3, [r2, #0x54]   -> base+0x54
+   store CA 0x00043B4C  str r0, [r6, #0x34]   -> base+0x34
+
+== CA 0x00043AC0  r2, [r4, #0x2a0]
+   store CA 0x00043ACA  str r3, [r2, #0x54]   -> base+0x54
+   store CA 0x00043B4C  str r0, [r6, #0x34]   -> base+0x34
+
+== CA 0x00043F0A  r3, [r3, #0x2a0]
+
+== CA 0x00043F94  r1, [r3, #0x2a0]
+   store CA 0x00043FA0  str r2, [r1, #0x6c]   -> base+0x6c
+   store CA 0x00043FB0  str.w r2, [r1, #0x8ec]   -> base+0x8ec
+   store CA 0x00043FC2  str.w r2, [r1, #0x8ec]   -> base+0x8ec
+   store CA 0x00043FD4  str.w r2, [r1, #0x8f0]   -> base+0x8f0
+
+== CA 0x00043FA2  r1, [r3, #0x2a0]
+   store CA 0x00043FB0  str.w r2, [r1, #0x8ec]   -> base+0x8ec
+   store CA 0x00043FC2  str.w r2, [r1, #0x8ec]   -> base+0x8ec
+   store CA 0x00043FD4  str.w r2, [r1, #0x8f0]   -> base+0x8f0
+   store CA 0x00044036  str r0, [r6, #0x34]   -> base+0x34
+
+== CA 0x00043FB4  r1, [r3, #0x2a0]
+   store CA 0x00043FC2  str.w r2, [r1, #0x8ec]   -> base+0x8ec
+   store CA 0x00043FD4  str.w r2, [r1, #0x8f0]   -> base+0x8f0
+   store CA 0x00044036  str r0, [r6, #0x34]   -> base+0x34
+
+== CA 0x00043FC6  r1, [r3, #0x2a0]
+   store CA 0x00043FD4  str.w r2, [r1, #0x8f0]   -> base+0x8f0
+   store CA 0x00044036  str r0, [r6, #0x34]   -> base+0x34
+
+== CA 0x00043FD8  r2, [r3, #0x2a0]
+   store CA 0x00043FE8  str.w r3, [r2, #0x8f0]   -> base+0x8f0
+   store CA 0x0004404C  strh r3, [r4, #2]   -> base+0x2
+
+== CA 0x0004A1A0  r3, [r3, #0x2a0]
+
+== CA 0x0004B69E  r2, [r4, #0x2a0]
+   store CA 0x0004B6AC  str.w r3, [r2, #0xb0]   -> base+0xb0
+   store CA 0x0004B6C0  str.w r3, [r2, #0x260]   -> base+0x260
+   store CA 0x0004B70A  str.w r3, [r2, #0x8fc]   -> base+0x8fc
+
+== CA 0x0004B6EA  r3, [r4, #0x2a0]
+   store CA 0x0004B6EE  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x0004B6FA  str.w r2, [r3, #0xe8]   -> base+0xe8
+   store CA 0x0004B77C  str r2, [r3, #0x5c]   -> base+0x5c
+
+== CA 0x0004B6F6  r3, [r4, #0x2a0]
+   store CA 0x0004B6FA  str.w r2, [r3, #0xe8]   -> base+0xe8
+   store CA 0x0004B77C  str r2, [r3, #0x5c]   -> base+0x5c
+
+== CA 0x0004B6FE  r2, [r4, #0x2a0]
+   store CA 0x0004B70A  str.w r3, [r2, #0x8fc]   -> base+0x8fc
+   store CA 0x0004B790  strb r0, [r1, #0x1f]   -> base+0x1f
+
+== CA 0x0004B810  r3, [r4, #0x2a0]
+   store CA 0x0004B814  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x0004B824  str.w r5, [r3, #0xe8]   -> base+0xe8
+
+== CA 0x0004B818  r3, [r4, #0x2a0]
+   store CA 0x0004B824  str.w r5, [r3, #0xe8]   -> base+0xe8
+
+== CA 0x0004B828  r2, [r4, #0x2a0]
+   store CA 0x0004B83C  strb r0, [r2, #3]   -> base+0x3
+
+== CA 0x0004C7C6  r2, [r0, #0x2a0]
+   store CA 0x0004C7D8  str.w r3, [r2, #0x8fc]   -> base+0x8fc
+   store CA 0x0004C806  str.w r3, [r2, #0x8fc]   -> base+0x8fc
+
+== CA 0x0004C7F8  r2, [r0, #0x2a0]
+   store CA 0x0004C806  str.w r3, [r2, #0x8fc]   -> base+0x8fc
+
+== CA 0x0004DE80  r2, [r8, #0x2a0]
+   store CA 0x0004DEA0  str r3, [r2, #0x50]   -> base+0x50
+   store CA 0x0004DEA6  str r3, [r2, #0x54]   -> base+0x54
+   store CA 0x0004DEF4  str r3, [r2, #0x60]   -> base+0x60
+   store CA 0x0004DF00  str r3, [r2, #0x60]   -> base+0x60
+
+== CA 0x0004DEA2  r2, [r8, #0x2a0]
+   store CA 0x0004DEA6  str r3, [r2, #0x54]   -> base+0x54
+   store CA 0x0004DEF4  str r3, [r2, #0x60]   -> base+0x60
+   store CA 0x0004DF00  str r3, [r2, #0x60]   -> base+0x60
+
+== CA 0x0004DEB8  r3, [r8, #0x2a0]
+   store CA 0x0004DF0E  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x0004DF20  str.w r2, [r3, #0xe8]   -> base+0xe8
+
+== CA 0x0004DEDA  r2, [r8, #0x2a0]
+   store CA 0x0004DEF4  str r3, [r2, #0x60]   -> base+0x60
+   store CA 0x0004DF00  str r3, [r2, #0x60]   -> base+0x60
+
+== CA 0x0004DEF6  r2, [r8, #0x2a0]
+   store CA 0x0004DF00  str r3, [r2, #0x60]   -> base+0x60
+   store CA 0x0004DF92  str r3, [r2, #0x60]   -> base+0x60
+
+== CA 0x0004DF0A  r3, [r8, #0x2a0]
+   store CA 0x0004DF0E  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x0004DF20  str.w r2, [r3, #0xe8]   -> base+0xe8
+   store CA 0x0004DF68  str r2, [r3, #0x50]   -> base+0x50
+   store CA 0x0004DF72  str r2, [r3, #0x54]   -> base+0x54
+   store CA 0x0004DFAE  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x0004DF12  r3, [r8, #0x2a0]
+   store CA 0x0004DF20  str.w r2, [r3, #0xe8]   -> base+0xe8
+   store CA 0x0004DF68  str r2, [r3, #0x50]   -> base+0x50
+   store CA 0x0004DF72  str r2, [r3, #0x54]   -> base+0x54
+   store CA 0x0004DFAE  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x0004DF5A  r3, [r8, #0x2a0]
+   store CA 0x0004DF68  str r2, [r3, #0x50]   -> base+0x50
+   store CA 0x0004DF72  str r2, [r3, #0x54]   -> base+0x54
+   store CA 0x0004DFAE  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x0004DFBA  str.w r2, [r3, #0xe8]   -> base+0xe8
+
+== CA 0x0004DF6A  r3, [r8, #0x2a0]
+   store CA 0x0004DF72  str r2, [r3, #0x54]   -> base+0x54
+   store CA 0x0004DFAE  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x0004DFBA  str.w r2, [r3, #0xe8]   -> base+0xe8
+
+== CA 0x0004DF80  r2, [r8, #0x2a0]
+   store CA 0x0004DF92  str r3, [r2, #0x60]   -> base+0x60
+   store CA 0x0004DFA0  str r3, [r2, #0x60]   -> base+0x60
+
+== CA 0x0004DF94  r2, [r8, #0x2a0]
+   store CA 0x0004DFA0  str r3, [r2, #0x60]   -> base+0x60
+
+== CA 0x0004DFAA  r3, [r8, #0x2a0]
+   store CA 0x0004DFAE  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x0004DFBA  str.w r2, [r3, #0xe8]   -> base+0xe8
+   store CA 0x0004E038  str r2, [r3, #0x60]   -> base+0x60
+
+== CA 0x0004DFB6  r3, [r8, #0x2a0]
+   store CA 0x0004DFBA  str.w r2, [r3, #0xe8]   -> base+0xe8
+   store CA 0x0004E038  str r2, [r3, #0x60]   -> base+0x60
+
+== CA 0x00052330  r3, [r3, #0x2a0]
+
+== CA 0x000523B2  r2, [r1, #0x2a0]
+
+== CA 0x000524F2  r1, [r3, #0x2a0]
+   store CA 0x000524FE  str.w r3, [r1, #0xc4]   -> base+0xc4
+   store CA 0x00052546  str.w r2, [r1, #0xc4]   -> base+0xc4
+
+== CA 0x0005253A  r1, [r2, #0x2a0]
+   store CA 0x00052546  str.w r2, [r1, #0xc4]   -> base+0xc4
+
+== CA 0x0005256E  r3, [r3, #0x2a0]
+   store CA 0x000525B8  strb.w r2, [r3, #0x34]   -> base+0x34
+   store CA 0x000525C0  strb.w r2, [r3, #0x35]   -> base+0x35
+   store CA 0x000525C8  strb.w r2, [r3, #0x36]   -> base+0x36
+   store CA 0x000525D0  strb.w r2, [r3, #0x37]   -> base+0x37
+
+== CA 0x00054BAA  sl, [pc, #0x2a0]
+
+== CA 0x0005C06A  r1, [r3, #0x2a0]
+   store CA 0x0005C076  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C088  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C098  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0AA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0BA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0CA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0DA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0EA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C07A  r1, [r3, #0x2a0]
+   store CA 0x0005C088  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C098  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0AA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0BA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0CA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0DA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0EA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C08C  r1, [r3, #0x2a0]
+   store CA 0x0005C098  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0AA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0BA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0CA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0DA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0EA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C09C  r1, [r3, #0x2a0]
+   store CA 0x0005C0AA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0BA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0CA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0DA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0EA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C0AE  r1, [r3, #0x2a0]
+   store CA 0x0005C0BA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0CA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0DA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0EA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C0BE  r1, [r3, #0x2a0]
+   store CA 0x0005C0CA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0DA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0EA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C0CE  r1, [r3, #0x2a0]
+   store CA 0x0005C0DA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0EA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C0DE  r1, [r3, #0x2a0]
+   store CA 0x0005C0EA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C0EE  r1, [r3, #0x2a0]
+   store CA 0x0005C0FA  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C0FE  r1, [r3, #0x2a0]
+   store CA 0x0005C10A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C10E  r1, [r3, #0x2a0]
+   store CA 0x0005C11A  str.w r2, [r1, #0x91c]   -> base+0x91c
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C11E  r1, [r3, #0x2a0]
+   store CA 0x0005C12A  str.w r2, [r1, #0x91c]   -> base+0x91c
+
+== CA 0x0005C130  r2, [r3, #0x2a0]
+   store CA 0x0005C13C  str.w r3, [r2, #0x91c]   -> base+0x91c
+
+== CA 0x0005D926  lr, [r5, #0x2a0]
+
+== CA 0x0005D946  r2, [r5, #0x2a0]
+   store CA 0x0005D94C  str.w r3, [r2, #0xcc]   -> base+0xcc
+   store CA 0x0005D956  str.w r3, [r2, #0xd0]   -> base+0xd0
+   store CA 0x0005D95E  str.w r3, [r2, #0xd4]   -> base+0xd4
+   store CA 0x0005D966  str.w r3, [r2, #0xd8]   -> base+0xd8
+
+== CA 0x0005D950  r2, [r5, #0x2a0]
+   store CA 0x0005D956  str.w r3, [r2, #0xd0]   -> base+0xd0
+   store CA 0x0005D95E  str.w r3, [r2, #0xd4]   -> base+0xd4
+   store CA 0x0005D966  str.w r3, [r2, #0xd8]   -> base+0xd8
+
+== CA 0x0005D95A  r2, [r5, #0x2a0]
+   store CA 0x0005D95E  str.w r3, [r2, #0xd4]   -> base+0xd4
+   store CA 0x0005D966  str.w r3, [r2, #0xd8]   -> base+0xd8
+
+== CA 0x0005D962  r2, [r5, #0x2a0]
+   store CA 0x0005D966  str.w r3, [r2, #0xd8]   -> base+0xd8
+
+== CA 0x0005D99C  r1, [r3, #0x2a0]
+   store CA 0x0005D9AC  str.w r2, [r1, #0xc4]   -> base+0xc4
+
+== CA 0x0005F896  r2, [r4, #0x2a0]
+   store CA 0x0005F8A6  str r3, [r2, #4]   -> base+0x4
+   store CA 0x0005F930  strb r6, [r2, #5]   -> base+0x5
+
+== CA 0x0005F92A  r2, [r4, #0x2a0]
+   store CA 0x0005F930  strb r6, [r2, #5]   -> base+0x5
+   store CA 0x0005F93A  str r3, [r2, #4]   -> base+0x4
+
+== CA 0x00062FCA  r1, [r2, #0x2a0]
+   store CA 0x00062FD4  str r3, [r1, #0x50]   -> base+0x50
+   store CA 0x00063056  str r4, [r1, #8]   -> base+0x8
+
+== CA 0x00062FD6  r2, [r2, #0x2a0]
+   store CA 0x00062FE0  str r3, [r2, #0x50]   -> base+0x50
+   store CA 0x00062FF6  strb.w r1, [r2, #0x58]   -> base+0x58
+   store CA 0x0006302E  strh r3, [r2, #8]   -> base+0x8
+
+== CA 0x00063120  r3, [r0, #0x2a0]
+   store CA 0x00063158  str.w ip, [r3, #0x104]   -> base+0x104
+   store CA 0x0006315C  str.w r2, [r3, #0x108]   -> base+0x108
+
+== CA 0x0006319A  r2, [r0, #0x2a0]
+   store CA 0x000631A4  str r3, [r2, #0x50]   -> base+0x50
+   store CA 0x00063202  str r3, [r2, #0x50]   -> base+0x50
+
+== CA 0x000631F8  r2, [r0, #0x2a0]
+   store CA 0x00063202  str r3, [r2, #0x50]   -> base+0x50
+   store CA 0x00063248  str r3, [r2, #8]   -> base+0x8
+
+== CA 0x0006323E  r2, [r0, #0x2a0]
+   store CA 0x00063248  str r3, [r2, #8]   -> base+0x8
+
+== CA 0x000671E8  r3, [r3, #0x2a0]
+
+== CA 0x0006A37C  sl, [pc, #0x2a0]
+   store CA 0x0006A3D0  strh r2, [r0, #0xa]   -> base+0xa
+
+== CA 0x0007206E  r3, [r5, #0x2a0]
+   store CA 0x00072084  strh r3, [r3, #4]   -> base+0x4
+
+== CA 0x000799DA  r1, [r4, #0x2a0]
+   store CA 0x000799E8  str r3, [r1, #0x14]   -> base+0x14
+   store CA 0x00079A02  strb r1, [r1, #4]   -> base+0x4
+   store CA 0x00079A30  strb r2, [r1, #0xa]   -> base+0xa
+
+== CA 0x00079A24  r3, [r4, #0x2a0]
+
+== CA 0x0007DDF4  r3, [r6, #0x2a0]
+   store CA 0x0007DE02  strb r7, [r3, #8]   -> base+0x8
+   store CA 0x0007DE04  str r2, [r3, #0x14]   -> base+0x14
+   store CA 0x0007DE0E  strb r7, [r3, #0xc]   -> base+0xc
+   store CA 0x0007DE48  strh.w r8, [r3, #0x8a2]   -> base+0x8a2
+
+== CA 0x0007DE06  r2, [r6, #0x2a0]
+   store CA 0x0007DE10  str r3, [r2, #0x18]   -> base+0x18
+
+== CA 0x0007DEA2  r2, [r8, #0x2a0]
+   store CA 0x0007DEB0  str r3, [r2, #0x14]   -> base+0x14
+   store CA 0x0007DEDE  str r3, [r2, #0x18]   -> base+0x18
+
+== CA 0x0007DED4  r2, [r6, #0x2a0]
+   store CA 0x0007DEDE  str r3, [r2, #0x18]   -> base+0x18
+
+== CA 0x00081F18  r3, [r2, #0x2a0]
+
+== CA 0x00085CBA  r5, [r3, #0x2a0]
+
+== CA 0x00087990  r3, [r4, #0x2a0]
+   store CA 0x00087994  str.w r8, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x00088E18  r4, [r5, #0x2a0]
+   store CA 0x00088E7C  str r3, [r4, #0x28]   -> base+0x28
+   store CA 0x00088E84  str r3, [r4, #0x2c]   -> base+0x2c
+
+== CA 0x00088EA0  r3, [r5, #0x2a0]
+   store CA 0x00088ED8  str r2, [r3, #0x20]   -> base+0x20
+   store CA 0x00088EE0  str r2, [r3, #0x24]   -> base+0x24
+
+== CA 0x0008CC40  r1, [r3, #0x2a0]
+   store CA 0x0008CC4E  str.w r2, [r1, #0xb8]   -> base+0xb8
+   store CA 0x0008CC5E  str.w r2, [r1, #0xb8]   -> base+0xb8
+
+== CA 0x0008CC52  r1, [r3, #0x2a0]
+   store CA 0x0008CC5E  str.w r2, [r1, #0xb8]   -> base+0xb8
+
+== CA 0x0008CC62  r2, [r3, #0x2a0]
+   store CA 0x0008CC6E  str.w r3, [r2, #0xb8]   -> base+0xb8
+
+== CA 0x0008CF60  r3, [r0, #0x2a0]
+
+== CA 0x0009570E  r3, [r4, #0x2a0]
+   store CA 0x00095770  str r0, [r3, #0x48]   -> base+0x48
+   store CA 0x00095794  strb r4, [r3, #1]   -> base+0x1
+   store CA 0x00095798  str r5, [r3, #4]   -> base+0x4
+
+== CA 0x00096382  r3, [r3, #0x2a0]
+   store CA 0x00096396  str.w r2, [r3, #0x8ec]   -> base+0x8ec
+   store CA 0x000963B6  strb r5, [r3, #6]   -> base+0x6
+   store CA 0x0009640C  strb r5, [r3, #4]   -> base+0x4
+
+== CA 0x000A4DFC  r1, [r5, #0x2a0]
+   store CA 0x000A4E08  str.w r2, [r1, #0x8ec]   -> base+0x8ec
+   store CA 0x000A4E1A  strh r2, [r1, #4]   -> base+0x4
+
+== CA 0x000A6ECC  r2, [r0, #0x2a0]
+   store CA 0x000A6ED8  str.w r3, [r2, #0xbc]   -> base+0xbc
+
+== CA 0x000AE462  r2, [r0, #0x2a0]
+   store CA 0x000AE474  str.w r3, [r2, #0xe4]   -> base+0xe4
+
+== CA 0x000AE93A  r3, [r4, #0x2a0]
+   store CA 0x000AE942  str r2, [r3, #0x50]   -> base+0x50
+   store CA 0x000AE97E  strb r6, [r3, #7]   -> base+0x7
+   store CA 0x000AE99E  str r2, [r3, #0x50]   -> base+0x50
+
+== CA 0x000AE996  r3, [r5, #0x2a0]
+   store CA 0x000AE99E  str r2, [r3, #0x50]   -> base+0x50
+   store CA 0x000AE9FA  strb r4, [r3, #7]   -> base+0x7
+
+== CA 0x000AEA9E  r3, [r0, #0x2a0]
+   store CA 0x000AEAD8  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x000AEAD4  r3, [r4, #0x2a0]
+   store CA 0x000AEAD8  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x000AEB84  r2, [r0, #0x2a0]
+   store CA 0x000AEBB0  str.w r3, [r2, #0xe4]   -> base+0xe4
+
+== CA 0x000AEC74  r3, [r0, #0x2a0]
+
+== CA 0x000AEE78  r2, [r5, #0x2a0]
+   store CA 0x000AEE7C  str r3, [r2, #0x50]   -> base+0x50
+
+== CA 0x000B07E0  r3, [r4, #0x2a0]
+   store CA 0x000B07E6  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x000B0C56  r2, [r0, #0x2a0]
+
+== CA 0x000B0CEA  r3, [r0, #0x2a0]
+
+== CA 0x000B53A8  r3, [r0, #0x2a0]
+   store CA 0x000B53F8  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x000B5420  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x000B53F4  r3, [r4, #0x2a0]
+   store CA 0x000B53F8  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x000B5420  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x000B541A  r3, [r4, #0x2a0]
+   store CA 0x000B5420  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x000BC882  r2, [r0, #0x2a0]
+   store CA 0x000BC8A2  str.w r0, [r2, #0xf4]   -> base+0xf4
+   store CA 0x000BC8A6  str.w r3, [r2, #0xf8]   -> base+0xf8
+
+== CA 0x000BD08C  r2, [r0, #0x2a0]
+   store CA 0x000BD0AC  str.w r0, [r2, #0xec]   -> base+0xec
+   store CA 0x000BD0B0  str.w r3, [r2, #0xf0]   -> base+0xf0
+
+== CA 0x000BDFAA  r3, [r0, #0x2a0]
+   store CA 0x000BDFAE  str.w r2, [r3, #0xdc]   -> base+0xdc
+
+== CA 0x000BE53A  r1, [r4, #0x2a0]
+   store CA 0x000BE552  str.w r2, [r1, #0x2a0]   -> base+0x2a0
+
+== CA 0x000BE54A  r2, [r1, #0x2a0]
+   store CA 0x000BE5A2  str r3, [r2, #8]   -> base+0x8
+   store CA 0x000BE5E6  str.w r4, [r2, #0x204]   -> base+0x204
+
+== CA 0x000C046E  r2, [r4, #0x2a0]
+   store CA 0x000C0478  str r3, [r2, #8]   -> base+0x8
+   store CA 0x000C04C6  strb r3, [r2, #5]   -> base+0x5
+   store CA 0x000C0512  strb r7, [r2, #5]   -> base+0x5
+
+== CA 0x000C05D0  r3, [r4, #0x2a0]
+   store CA 0x000C05D6  str.w r2, [r3, #0xe4]   -> base+0xe4
+   store CA 0x000C05FA  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x000C05F2  r3, [r4, #0x2a0]
+   store CA 0x000C05FA  str.w r2, [r3, #0xe4]   -> base+0xe4
+
+== CA 0x000D3F90  r2, [r1, #0x2a0]
+   store CA 0x000D3FBC  str r1, [r2, r5]   -> base+0x0
+   store CA 0x000D3FE8  str.w r3, [r2, #0xdc]   -> base+0xdc
+   store CA 0x000D3FEE  str.w r1, [r2, #0xe4]   -> base+0xe4
+   store CA 0x000D3FF4  str.w r3, [r2, #0xe8]   -> base+0xe8
+   store CA 0x000D3FFA  str.w r3, [r2, #0xf8]   -> base+0xf8
+   store CA 0x000D400A  str.w r3, [r2, #0xe0]   -> base+0xe0
+   store CA 0x000D4010  str.w r3, [r2, #0x10c]   -> base+0x10c
+   store CA 0x000D401A  str.w r3, [r2, #0x110]   -> base+0x110
+   store CA 0x000D4020  str.w r3, [r2, #0x120]   -> base+0x120
+   store CA 0x000D402A  str.w r3, [r2, #0x124]   -> base+0x124
+
+== CA 0x000ECA78  r3, [r4, #0x2a0]
+   store CA 0x000ECAD6  str.w r4, [r3, #0x4d8]   -> base+0x4d8
+
+== CA 0x000ECCA2  r3, [r3, #0x2a0]
+
+== CA 0x000F2C02  r2, [r6, #0x2a0]
+
+== CA 0x000F2C0C  r3, [r6, #0x2a0]
+
+== CA 0x000F2C1A  r3, [r6, #0x2a0]
+
+== CA 0x000F4254  r3, [r0, #0x2a0]
+   store CA 0x000F4258  str.w r1, [r3, #0xe0]   -> base+0xe0
+   store CA 0x000F4290  str r1, [r3, #0x60]   -> base+0x60
+
+== CA 0x000F4298  r2, [r0, #0x2a0]
+   store CA 0x000F42A2  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42AE  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42BA  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42C8  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42D4  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42E0  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F4332  str.w r3, [r2, #0x118]   -> base+0x118
+
+== CA 0x000F42A4  r2, [r0, #0x2a0]
+   store CA 0x000F42AE  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42BA  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42C8  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42D4  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42E0  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F4332  str.w r3, [r2, #0x118]   -> base+0x118
+
+== CA 0x000F42B0  r2, [r0, #0x2a0]
+   store CA 0x000F42BA  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42C8  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42D4  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42E0  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F4332  str.w r3, [r2, #0x118]   -> base+0x118
+
+== CA 0x000F42BE  r2, [r0, #0x2a0]
+   store CA 0x000F42C8  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42D4  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42E0  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F4332  str.w r3, [r2, #0x118]   -> base+0x118
+
+== CA 0x000F42CA  r2, [r0, #0x2a0]
+   store CA 0x000F42D4  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F42E0  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F4332  str.w r3, [r2, #0x118]   -> base+0x118
+   store CA 0x000F4362  strh r0, [r2]   -> base+0x0
+
+== CA 0x000F42D6  r2, [r0, #0x2a0]
+   store CA 0x000F42E0  str r3, [r2, #4]   -> base+0x4
+   store CA 0x000F4332  str.w r3, [r2, #0x118]   -> base+0x118
+   store CA 0x000F4362  strh r0, [r2]   -> base+0x0
+
+== CA 0x000F45BC  r4, [r0, #0x2a0]
+   store CA 0x000F45C6  str r3, [r4, #0x5c]   -> base+0x5c
+
+== CA 0x000F45C8  r1, [r0, #0x2a0]
+   store CA 0x000F45D2  str r3, [r1, #0x5c]   -> base+0x5c
+   store CA 0x000F45E0  str r4, [r1, #0x1c]   -> base+0x1c
+
+== CA 0x000F46F4  r2, [r0, #0x2a0]
+   store CA 0x000F4700  str.w r3, [r2, #0xc4]   -> base+0xc4
+
+== CA 0x000F4ED6  r2, [r0, #0x2a0]
+   store CA 0x000F4EE6  str.w r3, [r2, #0xfc]   -> base+0xfc
+   store CA 0x000F4F02  str r3, [r2]   -> base+0x0
+   store CA 0x000F4F18  str r3, [r2, #0x54]   -> base+0x54
+   store CA 0x000F4F2C  str r3, [r2]   -> base+0x0
+
+== CA 0x000F54C2  r1, [r0, #0x2a0]
+   store CA 0x000F54D8  str r2, [r1, #0xc]   -> base+0xc
+   store CA 0x000F5560  str r6, [r3, #0xc]   -> base+0xc
+
+== CA 0x000F553A  r3, [r0, #0x2a0]
+   store CA 0x000F5560  str r6, [r3, #0xc]   -> base+0xc
+
+== CA 0x000F5558  r3, [r7, #0x2a0]
+   store CA 0x000F5560  str r6, [r3, #0xc]   -> base+0xc
+
+== CA 0x000F5562  r2, [r7, #0x2a0]
+   store CA 0x000F5574  str r3, [r2, #0xc]   -> base+0xc
+
+== CA 0x000F5576  r3, [r7, #0x2a0]
+
+== CA 0x000F58BC  r2, [r0, #0x2a0]
+   store CA 0x000F58C6  str r3, [r2, #8]   -> base+0x8
+   store CA 0x000F58E8  str r6, [r2, #0x1c]   -> base+0x1c
+
+== CA 0x000F5910  r5, [r0, #0x2a0]
+   store CA 0x000F592A  str r4, [r5, #0x10]   -> base+0x10
+   store CA 0x000F596C  str r6, [r5, #0x18]   -> base+0x18
+   store CA 0x000F5986  str r7, [r2, #0x1c]   -> base+0x1c
+   store CA 0x000F59A6  str r4, [r2, #0x10]   -> base+0x10
+
+== CA 0x000F599A  r2, [r0, #0x2a0]
+   store CA 0x000F59A6  str r4, [r2, #0x10]   -> base+0x10
+   store CA 0x000F5A08  str r2, [r2, #0x1c]   -> base+0x1c

@@ -1,0 +1,47 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD19",
+  "about": "THE 0x0065-VAP-START DEEPER-GATE WITNESS + RETRY: PD4 + two ARM-GATED CAVES on the two allocation gates of the key-0x0065 beacon-state block. G4 (CA 0x4650A, the 280-byte beacon-record alloc) and G5 (CA 0x46530, the 92-byte descriptor alloc) each call the static-pool allocator CA 0xBF128. Each 4-byte vendor `bl 0xBF128` is replaced by `bl <cave>`; the cave re-executes the SAME vendor call with the SAME live arguments, so UNARMED it is byte-identical behaviour. ARMED (arm byte CA 0x108228 = 0x5A), a NULL return is marked (<0x41> = G4 was reached and failed, <0x43> = G5 was reached and failed, <0x4F> = the retry also failed) and the allocation is RETRIED once with the identical arguments; on success the vendored continuation runs with the fresh pointer, on a second failure the vendor's own log-0x106/0x10F skip path runs. The patch changes no gate, no branch and no store on a boot where the allocations succeed; it only makes the deeper gate SELF-REPORTING through two host-readable marker bytes and gives a transient pool failure a second chance.",
+  "expected": "Unarmed boot: page golden:1 / mask 0, 2.4 GHz + 5 GHz AP start identical to PD4, marker bytes 0. Armed (arm byte host phys 0x407C0228 = 0x5A): after the 5G VAP start, read the markers at 0x407C022C / 0x407C0230. 0x41 => G4 (the record alloc) is the skipped gate; 0x43 => G5 (the descriptor alloc) is the skipped gate; 0x4F on either => the failure is deterministic (pool exhaustion / bad class), not transient; both 0 with entry1+0x48 == 0 => the skip is NOT G4/G5 (G3 / G0 / G1 / the post-start stop-clear; the probe pack rows decide). PASS of the fix = entry1+0x48 != 0 + per-link +0x6C4 = 0x00010010 + the 5200 MHz beacon on air, with both markers 0 (the allocations always succeed and the boot is unaffected).",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": "0x650a",
+      "len": 4,
+      "source_sha16": "eae3a81eca5c6abf",
+      "patched_hex": "c1f045fe",
+      "isa": "thumb",
+      "expect": "bl #0x108198",
+      "about": "CA 0x4650A (G4): the vendor `bl 0xBF128` for the 280-byte beacon record -> the gated cave1. The cave re-issues the call with the live r0..r3 (0xCE2,0x104,4,0x118), reproduces `mov sb,r0; cbnz r0,0x46518`, and returns into 0x46518 on success or the vendor failure 0x46512."
+    },
+    {
+      "file": "0x6530",
+      "len": 4,
+      "source_sha16": "dcb67393f13b1ec3",
+      "patched_hex": "c1f056fe",
+      "isa": "thumb",
+      "expect": "bl #0x1081e0",
+      "about": "CA 0x46530 (G5): the vendor `bl 0xBF128` for the 92-byte descriptor -> the gated cave2. Same contract, returning into 0x46552 (success) or the vendor failure 0x46538."
+    },
+    {
+      "file": "0xc8198",
+      "len": 68,
+      "source_sha16": "1751ac12e70e15b4",
+      "patched_hex": "b6f7c6ff8146b8b90c4800785a2811d10b494120087040f6e24040f20411042240f21813b6f7b4ff8146002804d104494f2008703ef7a1b93ef7a2b9288210002c821000",
+      "isa": "thumb",
+      "about": "cave1 at CA 0x108198 (inside the PD4 zero gap, below the 0x108240 stub cave): bl 0xBF128; mov sb,r0; cbnz r0,success; if u8[arm 0x108228]==0x5A: u8[0x10822C]=0x41; re-materialize (0xCE2,0x104,4,0x118); bl 0xBF128; mov sb,r0; cbnz r0,success; u8[0x10822C]=0x4F; fail; success: b.w 0x46518; fail: b.w 0x46512. Literals: 0x00108228 (arm cell ptr) and 0x0010822C (marker ptr)."
+    },
+    {
+      "file": "0xc81e0",
+      "len": 68,
+      "source_sha16": "1751ac12e70e15b4",
+      "patched_hex": "b6f7a2ff0746b0b90c4800785a2810d10b494320087040f6e24040f20d1100225c23b6f791ff0746002804d104494f2008703ef791b93ef79cb900002882100030821000",
+      "isa": "thumb",
+      "about": "cave2 at CA 0x1081E0 (68 B): same contract for G5 (0xCE2,0x10D,0,0x5C; marker 0x108230 = 0x43; success b.w 0x46552; fail b.w 0x46538; literals 0x00108228 / 0x00108230)."
+    }
+  ]
+}

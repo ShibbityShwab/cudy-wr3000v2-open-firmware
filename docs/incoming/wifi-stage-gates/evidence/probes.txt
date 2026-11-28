@@ -1,0 +1,98 @@
+{
+  "lane": "wifi-stage-gates",
+  "fw_sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+  "artifact": {
+    "path": "/home/shibbityshwab/stagegates/FIRMWARE.PD19.bin",
+    "sha256": "bde65c3fe748fac339687d09c32d9a8487b97b97ecad97cf71706ea5d4e77157"
+  },
+  "probes": [
+    {
+      "id": "C0a",
+      "read": "ctx+0x4B0 (G2)",
+      "phys": "0x407D1C08",
+      "width": 4,
+      "healthy": "!= 0 (0x00175A18 on earlier 5G boots)",
+      "row": "0 => G2; !=0 => deeper gate"
+    },
+    {
+      "id": "C0b",
+      "read": "ctx+0x4B8 (G1)",
+      "phys": "0x407D1C10",
+      "width": 4,
+      "healthy": "0x0015E570",
+      "row": "0 => G1"
+    },
+    {
+      "id": "C0c",
+      "read": "band-1 publish word",
+      "phys": "0x40817F70",
+      "width": 4,
+      "healthy": "0x00175A18",
+      "row": "0 => the band link, not this gate"
+    },
+    {
+      "id": "C0d",
+      "read": "per-link+0x6C4 dword (pre-start)",
+      "phys": "0x4082E0DC",
+      "width": 4,
+      "healthy": "0 (fresh) / 0x00010010 after a staged start",
+      "row": "pre != 0 => a stale staged state (G3)"
+    },
+    {
+      "id": "C0e",
+      "read": "per-link+0x6C6 (G3)",
+      "phys": "0x4082E0DE",
+      "width": 1,
+      "healthy": "0",
+      "row": "1 => G3 skips (state exists)"
+    },
+    {
+      "id": "C0f",
+      "read": "entry1+0x48 (the staging)",
+      "phys": "0x401D65E0",
+      "width": 4,
+      "healthy": "!= 0",
+      "row": "0 post-start => no staging (or a stop cleared it)"
+    },
+    {
+      "id": "C0g",
+      "read": "entry1+0x116 (the build stamp)",
+      "phys": "0x401D66AE",
+      "width": 1,
+      "healthy": "!= 0 => the sub-3 build ran (=> ctx+0x4B0 was valid)",
+      "row": "!=0 with +0x48==0 => G2 was open, the skip is deeper"
+    },
+    {
+      "id": "X0a",
+      "read": "PD19 arm byte",
+      "phys": "0x407C0228",
+      "width": 1,
+      "healthy": "0 unarmed / 0x5A armed",
+      "row": "the control"
+    },
+    {
+      "id": "X0b",
+      "read": "PD19 G4 witness",
+      "phys": "0x407C022C",
+      "width": 1,
+      "healthy": "0",
+      "row": "0x41 => G4 reached+failed; 0x4F => deterministic"
+    },
+    {
+      "id": "X0c",
+      "read": "PD19 G5 witness",
+      "phys": "0x407C0230",
+      "width": 1,
+      "healthy": "0",
+      "row": "0x43 => G5 reached+failed; 0x4F => deterministic"
+    },
+    {
+      "id": "U0",
+      "read": "UART firmware log ids around the 0x0065",
+      "phys": "-",
+      "width": 0,
+      "healthy": "-",
+      "row": "0x517=G0 0x51E=G1 0xFA=G2 0x106=G4 0x10F=G5"
+    }
+  ]
+}

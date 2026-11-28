@@ -1,0 +1,48 @@
+{
+  "lane": "wifi-stage-gates",
+  "regenerated_by": "tools/wifi_stage_gates_re.py --probes",
+  "fw_sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+  "artifact": {
+    "path": "/home/shibbityshwab/stagegates/FIRMWARE.PD19.bin",
+    "sha256": "bde65c3fe748fac339687d09c32d9a8487b97b97ecad97cf71706ea5d4e77157",
+    "base": "PD4 cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "length": 928920
+  },
+  "read_only": true,
+  "sample_order": [
+    "S0: one fresh boot, before the 5G AP start (after the host transport is up, before the 0x0064/0x0065 posts)",
+    "S1: immediately after AP-ENABLED for both bands",
+    "S2: one beacon interval later + the external observer scan"
+  ],
+  "gate_words": [
+    {"id": "C0a", "read": "ctx+0x4B0 (G2)", "phys": "0x407D1C08", "width": 4, "healthy": "!= 0 (0x00175A18 on earlier 5G boots)", "row": "0 => G2 (but the +0x116 witness says it was open on the 20:00 boot); !=0 => a deeper gate"},
+    {"id": "C0b", "read": "ctx+0x4B8 (G1)", "phys": "0x407D1C10", "width": 4, "healthy": "0x0015E570", "row": "0 => G1 (log 0x51E)"},
+    {"id": "C0c", "read": "band-1 publish word", "phys": "0x40817F70", "width": 4, "healthy": "0x00175A18", "row": "0 => the band link, not this gate"},
+    {"id": "C0d", "read": "band-1 per-link +0x6C4 dword (PRE-START)", "phys": "0x4082E0DC", "width": 4, "healthy": "0 on a fresh boot; 0x00010010 after a staged start", "row": "pre != 0 => a staged state survives from an earlier start (G3 will skip); pre == 0 and post == 0 => the block never ran to G4, or a VAP stop cleared it"},
+    {"id": "C0e", "read": "band-1 per-link +0x6C6 (G3)", "phys": "0x4082E0DE", "width": 1, "healthy": "0", "row": "1 => G3 skips ('state exists')"},
+    {"id": "C0f", "read": "entry1 +0x48 (the staging)", "phys": "0x401D65E0", "width": 4, "healthy": "!= 0", "row": "0 after a start => no staging (or a stop cleared it)"},
+    {"id": "C0g", "read": "entry1 +0x116 (the build stamp)", "phys": "0x401D66AE", "width": 1, "healthy": "!= 0 => the sub-3 build ran", "row": "!=0 with +0x48 == 0 => ctx+0x4B0 was valid (the build dereferences it) => G2 was open, the skip is deeper"},
+    {"id": "C0h", "read": "band-0 controls (same boot)", "phys": "0x401D64C8 / 0x401D6596 / 0x4082D2B4", "width": 0, "healthy": "-", "row": "if a 2.4 AP runs and its record appears while band 1's does not, the allocator (band-symmetric) is exonerated for that boot"},
+    {"id": "U0", "read": "UART firmware log ids around the 0x0065", "phys": "-", "width": 0, "healthy": "-", "row": "0x517=G0, 0x51E=G1, 0xFA=G2, 0x106=G4, 0x10F=G5 (also 0x374/0x36C = the publish-word warnings)"}
+  ],
+  "pd19_witnesses": [
+    {"id": "X0a", "read": "arm byte (write 0x5A only in P2)", "phys": "0x407C0228", "width": 1, "healthy": "0 unarmed / 0x5A armed"},
+    {"id": "X0b", "read": "G4 witness", "phys": "0x407C022C", "width": 1, "healthy": "0", "row": "0x41 => G4 reached and failed (retry attempted); 0x4F => the retry failed too (deterministic)"},
+    {"id": "X0c", "read": "G5 witness", "phys": "0x407C0230", "width": 1, "healthy": "0", "row": "0x43 => G5 reached and failed; 0x4F => the retry failed too"}
+  ],
+  "verdict_rows": {
+    "X0b == 0x41": "G4 (the 280-B record alloc) is the skipped gate",
+    "X0c == 0x43": "G5 (the 92-B descriptor alloc) is the skipped gate",
+    "X0b or X0c == 0x4F": "the allocation failure is deterministic (pool state/class), not transient",
+    "both witnesses 0 and entry1+0x48 != 0": "the allocations succeed; the fix is unnecessary on this boot (the earlier skip was the post-start stop or a race)",
+    "both witnesses 0 and entry1+0x48 == 0": "G4/G5 exonerated: the skip is G0/G1/G3 or the VAP stop -> the C0a/C0b/C0e rows + the UART ids decide"
+  },
+  "pass_criteria": "entry1+0x48 != 0 AND band-1 per-link +0x6C4 == 0x00010010 AND the 5200 MHz beacon in the external observer scan",
+  "stop_rules": [
+    "read-only until the P2 arm write; the only write in this lane is one byte (0x407C0228 = 0x5A) and it is reversible by a power cycle",
+    "never write the SMAC DTCM table (0x401D6xxx), the per-link objects or the entry words",
+    "never read the RC misc window 0x10160000..0x1016FFFF",
+    "one fresh boot per rung; no AP restart inside a boot (the double-start teardown)",
+    "any read fault / page anomaly -> stop, power-cycle, record; a non-golden boot is not a datum"
+  ]
+}

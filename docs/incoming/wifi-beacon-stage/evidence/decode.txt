@@ -1,0 +1,214 @@
+== the 0x0065 VAP-start worker: the gates to the staging ==
+046394  push.w   {r4, r5, r6, r7, r8, sb, sl, fp, lr}
+046398  mov      r4, r0
+04639A  sub      sp, #0x84
+04639C  movs     r1, #0
+04639E  mov      r5, r2
+0463A0  add      r0, sp, #0x5c
+0463A2  movs     r2, #0x21
+0463A4  blx      #0x1031a4
+0463A8  ldrb     r3, [r4, #0xe]
+0463AA  ldrb     r0, [r4]
+0463AC  str      r3, [sp, #0xc]
+0463AE  bl       #0x961ae
+0463B2  mov      r8, r0
+0463B4  cbnz     r0, #0x463d4
+0463B6  movw     r1, #0x517
+0463BA  ldrb     r3, [r4]
+0463BC  lsls     r3, r3, #0x18
+0463BE  and      r3, r3, #0xf000000
+0463C2  ldr      r0, [pc, #0x354]
+0463C4  movs     r6, #0x64
+0463C6  orrs     r0, r3
+0463C8  bl       #0x42c28
+0463CC  mov      r0, r6
+0463CE  add      sp, #0x84
+0463D0  pop.w    {r4, r5, r6, r7, r8, sb, sl, fp, pc}
+0463D4  ldr.w    sl, [r4, #0x4b8]
+0463D8  cmp.w    sl, #0
+0463DC  bne      #0x463ec
+0463DE  ldrb     r3, [r4]
+0463E0  movw     r1, #0x51e
+0463E4  lsls     r3, r3, #0x18
+0463E6  and      r3, r3, #0xf000000
+0463EA  b        #0x463c2
+0463EC  ldrb     r3, [r5, #2]
+0463EE  mov      r0, r4
+0463F0  strb     r3, [r4, #0x11]
+0463F2  ldrb     r3, [r5, #3]
+0463F4  strb     r3, [r4, #0x12]
+0463F6  ldr      r3, [r5, #4]
+0463F8  str.w    r3, [r4, #0x444]
+0463FC  ldrb     r1, [r5, #1]
+0463FE  bl       #0xd4048
+046402  mov      r0, r4
+
+== 0x46450: THE per-link gate (the cave's hook) ==
+046450  ldr.w    r6, [r8, #0x4b0]
+046454  cmp      r6, #0
+046456  bne      #0x464f2
+046458  movs     r1, #0xfa
+04645A  ldr      r0, [pc, #0x2c4]
+04645C  bl       #0x42c28
+046460  ldrb     r3, [r4, #4]
+046462  ldr      r5, [pc, #0x2c0]
+046464  cmp      r3, #2
+046466  bne.w    #0x46734
+04646A  ldr.w    r2, [r4, #0x190]
+04646E  ldrb     r1, [r4, #0x11]
+046470  ldrb.w   r3, [r2, #0x58]
+046474  cmp      r1, #0
+046476  bne.w    #0x46728
+04647A  bfi      r3, r1, #2, #1
+
+== 0x464F2: the beacon record + the staged descriptor ==
+0464F2  ldrb.w   r3, [r6, #0x6c6]
+0464F6  cmp      r3, #1
+0464F8  beq      #0x46460
+0464FA  mov.w    r3, #0x118
+0464FE  movs     r2, #4
+046500  mov.w    r1, #0x104
+046504  movw     r0, #0xce2
+046508  ldrb     r5, [r4]
+04650A  bl       #0xbf128
+04650E  mov      sb, r0
+046510  cbnz     r0, #0x46518
+046512  mov.w    r1, #0x106
+046516  b        #0x4645a
+046518  mov.w    r3, #0x118
+04651C  movs     r2, #0
+04651E  mov      r1, r3
+
+== 0x46708: the entry+0x48 staging store ==
+046708  add.w    r0, sb, #0x20
+04670C  bl       #0xee394
+046710  ldr.w    r5, [r6, #0x6bc]
+046714  str      r0, [r5]
+046716  b        #0x46460
+046718  lsrs     r2, r4, #0x14
+04671A  asrs     r2, r7, #0x20
+
+== the 0x0064 create bind: the only ctx+0x4B0/+0x4B8 writer ==
+044B6C  ldrb     r1, [r7, #0x12]
+044B6E  ldrb     r0, [r4, #2]
+044B70  bl       #0xa4fc8
+044B74  cbz      r0, #0x44b7e
+044B76  add.w    r1, r0, #0x1a00
+044B7A  ldr      r3, [r1]
+044B7C  cbnz     r3, #0x44bbc
+044B7E  mov.w    r1, #0x2cc
+044B82  ldrb     r3, [r4]
+044B84  lsls     r3, r3, #0x18
+044B86  and      r3, r3, #0xf000000
+044B8A  ldr      r0, [pc, #0x16c]
+044B8C  orrs     r0, r3
+044B8E  bl       #0x42c28
+044B92  ldr      r3, [sp, #8]
+044B94  ldr      r0, [pc, #0x160]
+044B96  lsls     r5, r3, #0x18
+044B98  and      r5, r5, #0xf000000
+044B9C  orrs     r0, r5
+044B9E  ldrb     r3, [r4, #1]
+044BA0  ldrb     r2, [r4]
+044BA2  movw     r1, #0x203
+044BA6  bl       #0x41df4
+044BAA  movw     r5, #0x8b2d
+044BAE  b        #0x44aca
+044BB0  cmp      r3, #1
+044BB2  bne      #0x44b44
+044BB4  mov      r0, r4
+044BB6  bl       #0x94518
+044BBA  b        #0x44b44
+044BBC  str.w    r3, [r4, #0x4b0]
+044BC0  ldr      r3, [sp, #0x10]
+044BC2  str.w    r0, [r4, #0x4b8]
+
+== the band resolver 0xA4FC8 ==
+0A4FC8  push     {r3, lr}
+0A4FCA  mov      r2, r0
+0A4FCC  mov      r3, r1
+0A4FCE  cbnz     r0, #0xa4fd4
+0A4FD0  cmp      r1, #1
+0A4FD2  bls      #0xa4fe2
+0A4FD4  movw     r1, #0x361
+0A4FD8  ldr      r0, [pc, #0x14]
+0A4FDA  bl       #0x41df4
+0A4FDE  movs     r0, #0
+0A4FE0  pop      {r3, pc}
+0A4FE2  movw     r1, #0x1b68
+0A4FE6  ldr      r0, [pc, #0xc]
+0A4FE8  mla      r0, r1, r3, r0
+0A4FEC  b        #0xa4fe0
+0A4FEE  nop      
+
+== the per-band beacon build: the +0x116 stamp ==
+0A3AB8  add.w    r3, sb, #0x1a00
+0A3ABC  ldr      r2, [r3]
+0A3ABE  ldrh     r3, [r6, #0xc]
+0A3AC0  lsrs     r3, r3, #0xa
+0A3AC2  cmp      r2, #0
+0A3AC4  bne      #0xa3b8c
+0A3AC6  mov.w    r1, #0x1e0
+0A3ACA  ldr      r0, [pc, #0x170]
+0A3ACC  bl       #0x42c28
+0A3AD0  ldrb     r3, [r6, #0xc]
+0A3AD2  mov      r0, r8
+0A3AD4  strb     r3, [r4, #2]
+0A3AD6  ldrb     r3, [r6, #0xd]
+0A3AD8  and      r2, r3, #0x7f
+0A3ADC  ldrb     r3, [r4, #3]
+0A3ADE  bic      r3, r3, #0x7f
+0A3AE2  orrs     r3, r2
+0A3AE4  strb     r3, [r4, #3]
+0A3AE6  ldrb     r3, [r5, #4]
+0A3AE8  cmp      r3, #1
+0A3AEA  itttt    eq
+0A3AEC  ldrbeq   r3, [r4, #1]
+0A3AEE  ldrbeq.w r2, [sp, #0x2c]
+0A3AF2  bfieq    r3, r2, #4, #1
+0A3AF6  strbeq   r3, [r4, #1]
+0A3AF8  bl       #0x40cba
+0A3AFC  movs     r3, #0x21
+0A3AFE  movs     r2, #0
+0A3B00  mov      r1, r3
+0A3B02  mov      r4, r0
+0A3B04  bl       #0xc1e0c
+
+== the VAP stop: the only entry+0x48 clearer ==
+087024  ldr.w    r3, [r0, #0x6bc]
+087028  cbz      r3, #0x8702c
+08702A  str      r6, [r3]
+08702C  ldr.w    r2, [r5, #0x6b8]
+087030  cbz      r2, #0x87042
+087032  mov.w    r1, #0x156
+087036  movw     r0, #0xce2
+08703A  bl       #0xbf24c
+08703E  str.w    r6, [r5, #0x6b8]
+087042  ldr.w    r2, [r5, #0x6c0]
+087046  cbz      r2, #0x87058
+087048  mov.w    r1, #0x15a
+08704C  movw     r0, #0xce2
+087050  bl       #0xbf24c
+087054  str.w    r6, [r5, #0x6c0]
+087058  strh.w   r6, [r5, #0x6c4]
+08705C  strb.w   r6, [r5, #0x6c6]
+
+== PD18 cave at CA 0x108280 ==
+108280  ldr.w    r6, [r8, #0x4b0]
+108284  cbnz     r6, #0x1082a0
+108286  ldr      r0, [pc, #0x1c]
+108288  ldrb     r0, [r0]
+10828A  cmp      r0, #0x5a
+10828C  bne      #0x1082a0
+10828E  ldr.w    r2, [r8, #0x4b8]
+108292  cbz      r2, #0x1082a0
+108294  movw     r3, #0x1a00
+108298  ldr      r6, [r2, r3]
+10829A  cbz      r6, #0x1082a0
+10829C  str.w    r6, [r8, #0x4b0]
+1082A0  bx       lr
+1082A2  movs     r0, r0
+1082A4  strh     r0, [r5, #0x14]
+1082A6  movs     r0, r2
+1082A8  movs     r0, r0
+1082AA  movs     r0, r0

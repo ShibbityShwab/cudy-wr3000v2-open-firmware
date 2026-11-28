@@ -1,0 +1,31 @@
+{
+  "schema": "hi5622-fw-patch-recipe/1",
+  "name": "PD18",
+  "about": "THE 5G BEACON STAGING: PD4 + an ARM-GATED CAVE that completes the module-context per-link bind (ctx+0x4B0) when the key-0x0064 worker's bind is missing, so the key-0x0065 VAP start's beacon-state block (CA 0x464F2..0x46714) runs and publishes the per-link SMAC beacon-descriptor slot (entry+0x48 = translate(record+0x20)). S1 at CA 0x46450 replaces the vendor `ldr.w r6,[r8,#0x4b0]` with `bl 0x108280`; the cave loads the same word and, unarmed (arm cell CA 0x1082A8 != 0x5A), returns immediately - byte-for-byte the vendor's value. Armed, and ONLY when the word is 0 (the condition under which the vendor skips the whole staging block), it derives the band's per-link from the already-bound band object ([[ctx+0x4B8]+0x1A00]), a store the vendor's own CA 0x44BBC bind would have done, and returns. The hook cannot change a boot where the bind is present: every other path is untouched.",
+  "expected": "Unarmed boot: page golden:1 / mask 0, 2.4 GHz + 5 GHz AP start identical to PD4 (the cave returns the vendor word). Armed (arm cell phys 0x407C02A8 = 0x5A): the 5G VAP start stages entry1+0x48 != 0 and entry1+0x116 becomes the build stamp; the band-1 beacon record exists (per-link +0x6C4 = 0x0010, +0x6C6 = 0x01). PASS = entry1+0x48 != 0 + the 5200 MHz beacon on air (the external observer scan). If entry1+0x48 stays 0 with the arm cell read back 0x5A and per-link +0x6C4 still 0, the skipped gate is NOT ctx+0x4B0 (see REPORT section 6: the VAP-ctx resolve / the band object / the allocs) and the UART ids discriminate.",
+  "source": {
+    "sha256": "cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1",
+    "len": 928920
+  },
+  "based_on": null,
+  "segments": [
+    {
+      "file": "0x6450",
+      "len": 4,
+      "source_sha16": "05f763cbd72d7ac6",
+      "patched_hex": "c1f016ff",
+      "isa": "thumb",
+      "expect": "bl #0x108280",
+      "about": "CA 0x46450: the vendor `ldr.w r6,[r8,#0x4b0]` (the per-link gate). The cave returns into CA 0x46454 `cmp r6,#0`, so the vendor branch structure and the log-0xfa skip are unchanged."
+    },
+    {
+      "file": "0xc8280",
+      "len": 44,
+      "source_sha16": "85759b3811ff7dc4",
+      "patched_hex": "d8f8b06466b9074800785a2808d1d8f8b8242ab141f60023d6580eb1c8f8b06470470000a882100000000000",
+      "isa": "thumb",
+      "expect": "",
+      "about": "the cave at CA 0x108280 (44 B inside the PD4 zero static-data gap; no literal/branch/ADR reference points into it). Code: ldr.w r6,[r8,#0x4b0]; cbnz .done; if u8[arm cell 0x1082A8]==0x5A: r2=u32[r8+0x4B8]; if r2: r6=u32[r2+0x1A00]; if r6: u32[r8+0x4B0]=r6; .done: bx lr. The literal at 0x1082A4 holds the arm-cell pointer; the arm cell (host phys 0x407C02A8) stays zero in the image (unarmed)."
+    }
+  ]
+}
