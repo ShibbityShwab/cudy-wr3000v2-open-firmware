@@ -227,10 +227,14 @@ are listed in [PIE-DATAPATH.md](../../PIE-DATAPATH.md) §10 and [REMAINING-DRIVE
 - **49 event slots recovered with the vendor's own names** (32 `smac_*_isr` + 13
   `smac_msg_proc_*`) via the IRQ dispatcher `CA 0x8E48` (vector `0x4018010C`, table `0x107B8`)
   -> the H2D mailbox ISR `0x6D8` -> callback `0x2538` -> table `0x12238`.
-- **The ACK/response builder `FUN_00004DA0`** (the per-user callback slot 0, table DTCM
-  `0x13674`): for a frame-class `8` it transmits only when **`u8[entry+0x115] == 0`** (the boot
-  value is 1; the blob has **no writer of 0**) **and `u32[entry+0x40] != 0`** (the staged TX
-  descriptor address). This is the SMAC-side gate the 2.4 unicast path meets.
+- **The RESPONSE builder `FUN_00004DA0`** (the per-user callback slot 0, table DTCM `0x13674`):
+  the MAC-status frame-type code `8` (`(status>>1)&0x3F`) is the **response-required MGMT class**
+  - the auth/assoc *requests* that need an 802.11 response - **not** the 802.11 ACK (an ACK is a
+  control subtype handled by the MAC hardware, and a stock boot's own state leaves this builder
+  gated). It transmits only when **`u8[entry+0x115] == 0`** (the boot value is 1; the blob has
+  **no writer of 0**) **and `u32[entry+0x40] != 0`** (the staged TX descriptor). So this gate is
+  the SMAC-side *management-response* path (redundant with our CPU0-side MLME, which answers the
+  auth itself) - it is **not** the missing ACK.
 - **The beacon builders**: `entry+0x48` is fetched/converted by `FUN_000043EC` in three places
   (`FUN_00006148`/`FUN_000057C4` gated on `ctx[0x29]==1`; the `FUN_00004FB4` branch at
   ITCM+`0x5346` gated on `u8[bandctx+0xEE]==1`, whose five byte-writers all write 0/2/5 - a
