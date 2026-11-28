@@ -104,3 +104,21 @@ Both keep the arm/enable + per-AC queue samplers and the capture-first ch6 monit
 the sub-3 counter advances with the arm alternating (the wheel alive under PD10); PASS for B = A's
 wheel plus beacons beyond the start burst with an armed+enabled overlap sample. The PC/box scripts
 restore the host radio at the end; a wall power-off is still the only reset for a stuck chip.
+
+## Status round 165 (2026-12-02): the SMAC-DTCM lever fire
+
+The round-162 live probe showed the SMAC per-link entry has the staged descriptor (`+0x48`) and the
+interval stamp (`+0x116 = 0x19`) but the beacon-builder gate `ctx[0x29] = 0`, and the `+0xEE==1`
+pre-TX branch is dead code. The `wifi-smac-rev` lane's host-writable SMAC-DTCM fixes are now wired:
+
+```sh
+# attended; deploys bar0write3 (capped to 0x401C0000..0x401D7FFF) and applies the F1/F2 bytes
+# after apstart, then the standard line + both samplers + capture-first ch6:
+bash build/bench-armparity-fire.sh --attended --fw FIRMWARE.PD10.bin --levers
+```
+
+Box-side writes (byte mode, each with a readback VERIFY): `0x401D6595 <- 0` (the 2.4 entry ACK
+gate `+0x115`), `0x401D6596 <- 0x64` (the interval `+0x116`), `0x401D199E <- 1` (band-0
+`bandctx+0xEE`). PASS = beacons on ch6 beyond the start burst (with the samplers showing the
+event). The `bar0write3` envelope refuses anything outside the SMAC-DTCM viewport; the fire is
+attended with the recovery door READY and the UART capture running.
