@@ -1,0 +1,116 @@
+# SECOND IMAGE - instruction half (ITCM window, source CA 0x117bc4, 0xa968 B)
+# loaded by CPU0 to TCM 0x400000, cap 0xC000; the SMAC core sees it at local 0x0
+
+## ARM exception vector table (ITCM+0x00)
+  ITCM+0x00  reset  -> ITCM+0xa3ec (ARM, in-image)
+  ITCM+0x04  undef  -> ITCM+0xa324 (ARM, in-image)
+  ITCM+0x08  svc    -> ITCM+0xa34c (ARM, in-image)
+  ITCM+0x0c  pabt   -> ITCM+0xa374 (ARM, in-image)
+  ITCM+0x10  dabt   -> ITCM+0xa39c (ARM, in-image)
+  ITCM+0x18  irq  -> ITCM+0xa4b0 (ARM entry)
+  (nop at +0x14; FIQ absent - the SMAC core leaves FIQ to mask ROM)
+
+## interworking veneer table at the image tail
+  ITCM+0xa938  ldr pc,[pc,#-4] -> 0x8e31 (Thumb entry)
+  ITCM+0xa940  ldr pc,[pc,#-4] -> 0x81 (Thumb entry)
+  ITCM+0xa948  ldr pc,[pc,#-4] -> 0x8e15 (Thumb entry)
+  ITCM+0xa950  ldr pc,[pc,#-4] -> 0x8e3d (Thumb entry)
+  ITCM+0xa958  ldr pc,[pc,#-4] -> 0x8e25 (Thumb entry)
+  ITCM+0xa960  ldr pc,[pc,#-4] -> 0x8ea9 (Thumb entry)
+
+## functions recovered by the Ghidra pass (recipe in REPORT.md)
+  raw import base 0 + these entries => 268 functions decompiled
+  (5 vector handlers + 6 veneer targets + 2 known inner entries seeded)
+
+## movw/movt constant census (what the secondary image addresses)
+   NOTE: a pairing heuristic (movw/movt to the same register in a linear sweep).
+   The DTCM-local set is independently confirmed by the Ghidra decompile; treat
+   the device-IO/PKTRAM rows as hints to verify, not as a verified pointer list.
+  DTCM-local: 11 distinct constants
+     0x00010000 x7
+     0x00010078 x5
+     0x0001076c x1
+     0x000107b8 x29
+     0x000118b0 x135
+     0x000129a8 x19
+     0x00013aa0 x20
+     0x00014408 x1
+     0x00016400 x1
+     0x00016480 x1
+     0x00016800 x1
+  device IO: 56 distinct constants
+     0x40000584 x1
+     0x4000058c x1
+     0x40000594 x1
+     0x40001250 x2
+     0x40006024 x1
+     0x40030e79 x1
+     0x400318b0 x1
+     0x40033024 x1
+     0x40033028 x1
+     0x4003302c x1
+     0x40033030 x1
+     0x40033034 x1
+     0x40033038 x1
+     0x40033044 x1
+     0x40033048 x1
+     0x400340a0 x1
+     0x400350a0 x2
+     0x4003600c x1
+     0x40036010 x1
+     0x40036018 x1
+     0x4003601c x1
+     0x40036024 x7
+     0x40040101 x1
+     0x400405d1 x1
+     0x40041e45 x1
+     0x4004203d x4
+     0x4005203d x1
+     0x40060101 x1
+     0x400605d1 x2
+     0x40061aed x1
+     0x4006203d x2
+     0x40066470 x1
+     0x400705d1 x1
+     0x40080000 x1
+     0x400805d1 x1
+     0x40081404 x1
+     0x400905d1 x1
+     0x400b05d1 x1
+     0x400b1408 x1
+     0x400b1c61 x1
+     0x400c2235 x1
+     0x40101250 x3
+     0x40101904 x6
+     0x401807ff x1
+     0x40181004 x2
+     0x40181404 x1
+     0x40181408 x1
+     0x4018140c x1
+     0x40181410 x1
+     0x40181414 x2
+     0x40181418 x1
+     0x4018141c x1
+     0x401818b0 x2
+     0x4018302c x5
+     0x40183030 x1
+     0x40183048 x3
+  PKTRAM: 5 distinct constants
+     0x01000865 x1
+     0x01000d9f x1
+     0x010107b8 x1
+     0x01010b15 x1
+     0x01011904 x1
+
+## decisive hits (see REPORT.md section 3)
+   0x00010000  (DTCM offset 0x0000) x7
+   0x000107b8  (DTCM offset 0x07b8) x29
+   0x000118b0  (DTCM offset 0x18b0) x135
+   0x000129a8  (DTCM offset 0x29a8) x19
+   0x00013aa0  (DTCM offset 0x3aa0) x20
+   0x00016400  (DTCM offset 0x6400) x1
+   0x00016480  (DTCM offset 0x6480) x1
+   0x00016800  (DTCM offset 0x6800) x1
+
+  printable runs >= 6 B in the ITCM image: 31 (no symbol/format strings)
+  (the 45 smac_* names live in the DTCM half, not here)

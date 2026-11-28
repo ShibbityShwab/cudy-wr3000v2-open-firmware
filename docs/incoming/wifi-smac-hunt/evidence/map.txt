@@ -1,0 +1,22 @@
+# FIRMWARE.bin file map (CA = file + 0x40000)
+# size 928920 B = 0xe2c98 ; CA 0x40000..0x122c97
+region                         file                CA                       len      H note
+header                         0x000000..0x000063 0x040000..0x040063      100   1.48 loader descriptor + crash board + 5 ARM vectors
+CPU0 code                      0x000064..0x0c3b77 0x040064..0x103b77   801556   7.26 main ARM/Thumb image, exception stubs + veneers at the end
+CPU0 static init tables        0x0c3b78..0x0c8196 0x103b78..0x108196    17951   6.02 incl. MPU/region table CA 0x106134
+pad                            0x0c8197..0x0c8413 0x108197..0x108413      637  -0.00 alignment gap
+CPU0 strings / debug names     0x0c8414..0x0cf97c 0x108414..0x10f97c    30057   4.14 lock/thread/algorithm names
+pad                            0x0cf97d..0x0cfc7b 0x10f97d..0x10fc7b      767  -0.00 alignment gap
+CPU0 static tables             0x0cfc7c..0x0d7bc3 0x10fc7c..0x117bc3    32584   5.69 msg/HCC/IO-init/channel maps/veneers
+SECOND IMAGE: ITCM code        0x0d7bc4..0x0e252b 0x117bc4..0x12252b    43368   7.05 SMAC core code, base-0 ARMv7
+SECOND IMAGE: DTCM data        0x0e252c..0x0e2c97 0x12252c..0x122c97     1900   4.45 SMAC core initialized data
+# accounting: 928920 of 928920 bytes assigned (OK)
+
+# zero runs >= 0x200 B (alignment padding only)
+  file 0x0c8197..0x0c8413  len 0x27d
+  file 0x0cf2d5..0x0cf5d3  len 0x2ff
+  file 0x0cf629..0x0cf927  len 0x2ff
+  file 0x0cf97d..0x0cfc7b  len 0x2ff
+  file 0x0cfcd1..0x0cffcf  len 0x2ff
+  file 0x0d0025..0x0d0323  len 0x2ff
+# zero runs >= 0x200: 6 (no executable content lives in them)

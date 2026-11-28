@@ -1,0 +1,22 @@
+# whole-blob falsification scans
+  ELF   container magic: 0
+  gzip  container magic: 0
+  bzip2 container magic: 0
+  zstd  container magic: 0
+  png   container magic: 0
+  tar   container magic: 0
+  max 4 KiB entropy 7.323 (file 0xbc600 / CA 0xfc600) -> no compressed/encrypted payload
+  ldr-pc vector-word runs (>=2 words): [('0xc3a78', 2), ('0xd7bc4', 5), ('0xd7bdc', 2)]
+  interworking veneer words (0xE51FF004): 11 at ['0xc3b40', '0xc3b48', '0xc3b50', '0xc3b68', '0xc3b70', '0xe24fc', '0xe2504', '0xe250c', '0xe2514', '0xe251c', '0xe2524']
+  -> the only extra vector table is at the ITCM image start; the extra veneer
+     table is its tail. No third image start exists anywhere in the blob.
+  CPU0 image literals equal to 0x117bc4: 0
+  CPU0 image literals equal to 0x12252c: 0
+  CPU0 image literals equal to 0x122c98: 0
+  -> the CPU0 image cannot find the tail by itself; the HOST supplies the
+     bounds through the platform-custom block (device INI / boot code 0x46D3A)
+  'smac_tbtt_2g_isr' occurrences: 1 at file ['0xe29fc'] (DTCM half: True)
+  raw word 0x16480 in blob: 0 (it is built by movw/movt in the ITCM image)
+  raw word 0x16400 in blob: 0 (it is built by movw/movt in the ITCM image)
+  raw word 0x16800 in blob: 0 (it is built by movw/movt in the ITCM image)
+  raw word 0x107b8 in blob: 0 (it is built by movw/movt in the ITCM image)

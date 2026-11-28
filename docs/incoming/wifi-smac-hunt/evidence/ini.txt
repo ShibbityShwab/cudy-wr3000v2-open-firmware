@@ -1,0 +1,26 @@
+# INI load maps vs the pinned blob (CA = file + 0x40000)
+
+## cfg_device_hisi.ini (build-written boundary block)
+  firmware_itcm_src_addr         0x117bc4
+  firmware_itcm_len              0xa968
+  firmware_dtcm_src_addr         0x12252c
+  firmware_dtcm_len              0x76c
+  firmware_plat_custom_src_addr  0x1b2800
+  firmware_plat_custom_len       0x60
+  firmware_wifi_custom_src_addr  0x1b2860
+  firmware_wifi_custom_len       0x9a8
+  tile check: itcm+s len -> 0x12252c ; dtcm+s len -> 0x122c98 ; EOF CA 0x122c98
+  itcm starts at file 0xd7bc4, dtcm at file 0xe252c -> both are in-file and tile EOF: True
+  custom blocks at CA 0x1b2800 / 0x1b2860 are ABOVE EOF -> host-written WRAM, not file content
+
+## cfg_hi5622v100_hisi.ini (SDK board config, boundary block)
+  firmware_itcm_src_addr         0xf009c
+  firmware_itcm_len              0xadd0
+  firmware_dtcm_src_addr         0xfae6c
+  firmware_dtcm_len              0x1098
+  firmware_custom_src_addr       0x1b2800
+  firmware_custom_src_len        0x10
+  under CA=file+0x40000 the values would address file 0xb009c..0xbae6c and 0xbae6c..0xbbf04
+  -> inside the CPU0 code/name regions; lengths differ by 0x468/0x92c from the
+     device INI; this block is a stale SDK template for a different build,
+     NOT this image's load map. The device INI is authoritative (it tiles EOF).

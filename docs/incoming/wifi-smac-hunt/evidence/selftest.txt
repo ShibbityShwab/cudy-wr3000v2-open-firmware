@@ -1,0 +1,38 @@
+PASS size 928,920 B = 0xE2C98
+PASS CA convention: EOF CA 0x122C98
+PASS region list accounts for every byte
+PASS device INI itcm == image itcm source
+PASS device INI dtcm tiles EOF
+PASS device INI itcm+len == dtcm source
+PASS ITCM starts with the ARM ldr pc vector idiom
+PASS vector targets are all inside the ITCM image
+PASS vector reset target is the ARM reset handler 0xA3EC
+PASS vector IRQ target is 0xA4B0
+PASS six interworking veneers at the image tail
+PASS veneer targets are Thumb entries inside the image
+PASS ITCM builds the DTCM-local base 0x10000
+PASS ITCM builds the handler-table address 0x107B8
+PASS ITCM builds the band-object base 0x118B0
+PASS ITCM builds the SMAC param block 0x16400
+PASS ITCM builds the per-link table 0x16480
+PASS ITCM builds per-channel bases 0x129A8 / 0x13AA0
+PASS ITCM references the per-core event controller 0x4018xxxx
+PASS no RAWS word 0x16480 in the blob (built by movw/movt)
+PASS ITCM image carries no smac_/format strings
+PASS DTCM starts with nine 12-byte register descriptors
+PASS register descriptors target the MAC blocks only
+PASS DTCM count word 0x0F
+PASS DTCM DEADBEEF sentinel
+PASS 45-entry smac name table
+PASS 32 ISR + 13 H2D handler names
+PASS name table starts at DTCM+0x140 (local 0x10140)
+PASS backoff series is the x2 growth table ending 6710
+PASS smac_tbtt_2g_isr occurs exactly once, in the DTCM half
+PASS DEADBEEF occurs exactly once in the blob
+PASS no ELF/gzip/zstd/png magic
+PASS max 4 KiB entropy < 7.4 (no compressed payload)
+PASS veneers only in CPU0 tail + ITCM tail
+PASS CPU0 image has no literal equal to the ITCM/DTCM source CA
+PASS host INI boundary block does NOT tile EOF (stale template)
+
+36/36 PASS, 0 FAIL
