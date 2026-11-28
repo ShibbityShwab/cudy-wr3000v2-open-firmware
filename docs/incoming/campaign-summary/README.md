@@ -6,7 +6,10 @@ contacted the router**, never wrote a register, never flashed anything and never
 it consolidates committed lanes and ledger entries only.
 
 **Authority order used here:** the newest dated `mem-entries.md` entry wins over any older
-claim; then `STATUS.md` section 4; then the lane documents. The campaign's spine is the
+claim; then `STATUS.md` section 4; then the lane documents. **Important:** the ledger is
+append-ordered but its *dates* are not monotonic at the tail - the newest **appended** entries
+are dated 2026-11-28 (the post-close live work) and outrank the 2026-11-29 18:00 entry this page
+was built on (see [../audit/AUDIT.md](../audit/AUDIT.md) sec.5). The campaign's spine is the
 2026-11-29 tail series of the ledger, whose last entry is **2026-11-29 18:00 - THE DEFINITIVE
 FINAL STATE** (`../../../../mem-entries.md`). Quotes below are ledger/lane citations, not new
 measurements. Artifact paths are shown as `~/...` (the local, gitignored evidence roots); no
@@ -76,19 +79,36 @@ of those was found and proven. It is a firmware state conflict measured on the b
    box delivers the probe (`g1 id13 len=102`, subtype `0x04`) but the unicast auth never
    arrives (the counters `0x00330B11` = producer 17 vs descriptor 11 gap), and every
    role-1 boot has no beacon for the client to associate to.
-5. **A second, independent defect sits on the delivered-frame path.** On an H1-config boot
-   (beacon + role-0 record) a `g1 id13` frame whose header byte 4 = `0xb0` (**an auth**) did
-   arrive, and our own `rx_parse` refused it with `reason=bad-channel` (the RX-info bytes
-   `ff a0` at +4/+5, `+7 = 0x00`, versus the expected channel 6) - the parse's channel
-   offset/check is wrong. So even a delivered auth can die in our parser today. Ledger
-   2026-11-29 17:00; the decode side is [../wifi-rx-payload2/PAYLOAD-MAP.md](../wifi-rx-payload2/PAYLOAD-MAP.md)
-   (channel at RX-info+7), and the proven legacy delivery path is `mgmt_rx=1` (the R1 fire).
+5. **A parser defect (corrected 2026-11-28): the channel/unset-cache gate.** On an H1-config
+   boot (beacon + role-0 record) a `g1 id13` frame arrived and our own `rx_parse` refused it
+   with `reason=bad-channel`. **Correction:** the header byte 4 = `0xb0` was originally read as
+   an auth frame control; it is the transport total-length low byte (176 = 116 + 60), and the
+   frame control lives at payload+0x30 (never printed by the pre-fix refusal) - so the
+   "auth arrived and died in the parser" conclusion is **withdrawn**. The parse defect is real
+   and fixed: the RX-info channel byte at +7 reads `0x00` (the firmware's unset per-chip cache
+   on a host-driven AP), the strict gate rejected it, and `rx_chan_check=0` (or the fixed
+   strict rule) delivers the frames - the later delivered frames are probes (subtype `0x04`),
+   and the unicast auth itself **never arrives** (the SMAC boundary). See
+   [../wifi-rx-chan-fix/LAYOUT.md](../wifi-rx-chan-fix/LAYOUT.md) (the corrected layout) and
+   [../audit/AUDIT.md](../audit/AUDIT.md) (the claim audit).
 
-**One-line answer:** *every host-side link of the F1 -> association chain is proven live; the
-campaign's wall is a measured firmware-internal XOR - the per-VAP role state the MAC admission
-needs (role 1 / row `0x0200000B`) is the state the beacon build cannot tolerate, the role-0
-state keeps the beacon but the MAC drops the client's unicast auth, and the vendor's
-boot/create ordering that satisfies both has not yet been replicated.*
+**One-line answer (as of the campaign close; later corrected - see the note below):** *every
+host-side link of the F1 -> association chain is proven live; the campaign's wall is a measured
+firmware-internal XOR - the per-VAP role state the MAC admission needs (role 1 / row
+`0x0200000B`) is the state the beacon build cannot tolerate, the role-0 state keeps the beacon
+but the MAC drops the client's unicast auth, and the vendor's boot/create ordering that
+satisfies both has not yet been replicated.*
+
+> **Correction (2026-11-28, after this page's close):** the later live work supersedes the XOR
+> framing. The role byte `u8[per-link+1]` was decoded as the **band index** (not a role); the
+> unicast-admission record proved to have **no RX-path reader**; both SMAC address pairs were
+> programmed by the firmware (PD18-PAIRB, `80561b6f`) and the unicast auth still never arrives;
+> and the band mode/status word `+0x50` (`0xF3BD027B`) has its accept-all write
+> **hardware-masked** (`0xFFFFFFFF` -> `0xF3FF03FF`). The 2.4 frontier is therefore the **SMAC
+> hard-MAC comparator**. The 5G frontier is the **SMAC beacon staging** (`entry+0x48 = 0`,
+> skipped before the allocation hooks). The authoritative final state is `STATUS.md` sec.4 +
+> [`../audit/AUDIT.md`](../audit/AUDIT.md); a later part of this page's section 0.2 narrates the
+> campaign's own running close and is kept as the record of that stage.
 
 ---
 
