@@ -224,3 +224,32 @@ Short version:
 | [FIRE-RECIPE.md](FIRE-RECIPE.md) | R0/R1/R2 rungs, probe pack, pass/fail/stop rules, recovery preconditions |
 | [tools/kat_bootpath.py](tools/kat_bootpath.py) | the self-test that re-derives every [V] row from the pinned local artifacts |
 | [evidence/README.md](evidence/README.md) | how the evidence is regenerated; the derived-only notes |
+
+---
+
+## BENCH UPDATE (2026-11-29, rounds 38-48) - the TX-prime causal claim is REFUTED; the staging is firmware-side
+
+**This lane never fired; the Lead did. The bench result changes the lane's central claim.**
+
+1. **The `smac_gate` probe was built and reads the lever table** (a read-only DEVICE_ATTR in the
+   stock-parity tree; the baseline matches this lane's F1 values: `entry0 +0x40=0`,
+   `+0x48=0x0201d1a8`, `+0x115=0x01`).
+2. **The corrected `g0/id6` mgmt carrier posts the probe response - and the gate does NOT move.**
+   Three 152-B probe responses posted (`cfg80211: mgmt TX posted subtype 0x05 ... corrected g0
+   id6 carrier`) left `+0x40` at 0 and `+0x115` at 1.
+3. **The data-path prime does not move it either**: `dp_probe -> dp_setup -> dp_txq_sync ->
+   data_tx_probe` posts a real frame (`posts=1 probes=1`) and the in-path sampler (six CA reads
+   over ~60 ms inside the TX store) shows `+0x40=0 / +0x115=1` throughout.
+4. **The staging lives in the firmware's RX handler, not on any host path.** Ghidra xref chain:
+   `FUN_000974c0` (stages `+0x40` at CA `0x9810A`) <- `FUN_0008f77c` (2 sites) <-
+   `FUN_000914cc` <- `FUN_000b9780` (the firmware RX handler that builds the g1 id13 CRX event).
+   The two staging call sites are (a) any valid received frame and (b) `(FC & 0xf0) == 0x50`;
+   `FUN_00052fb4` (whose indirect store at CA `0x531B0` clears `+0x115`) has no direct callers -
+   it is dispatched via the 8-entry table at CA `0x5D5C0`.
+5. **And the decisive on-air result**: a monitor-mode raw capture on the client (ch 6, 60
+   neighbour frames) found **zero** frames with our BSSID/SSID - the box radiates nothing on
+   this stack. The failure is at the **MAC transmit stage**, not the host posting.
+
+**Therefore:** the "host frame submission opens the SMAC response handshake" model is withdrawn.
+The lever table is written from inside the firmware's own frame-submission path; the remaining
+gate is the firmware-side arm/transmit that host posts do not reach.
