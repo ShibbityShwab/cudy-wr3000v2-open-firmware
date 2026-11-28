@@ -290,7 +290,7 @@ window the `w3knob`/`dfs` lanes use); never use the RC misc window.
 ## 7. What a fire needs (the rungs)
 
 **Rung BA-B2R (re-confirm, no peer, no RX gate):** fire `/home/shibbityshwab/firepack/ba-tx/`
-(`ba_enable=1`) exactly as `firepack/FIRE-ORDER.md` R8. PASS = the existing markers **plus**
+(`ba_enable=1`) exactly as `../firepack/FIRE-ORDER.md` R8. PASS = the existing markers **plus**
 the new readback: pool descriptor `{count 0x92, stride 0x388, base 0x126D18}`, aggregation
 number global = 0 (untouched), no `ba:` state (host active=0), page golden. This proves the
 firmware BA object pool is alive before any session exists.

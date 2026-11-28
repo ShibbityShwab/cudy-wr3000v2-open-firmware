@@ -22,7 +22,7 @@ of a vendor artefact - they are field expectations.)
 ## Rung BA-B2R - the BA firmware half, no peer (safest first fire)
 
 **Deploy:** `/home/shibbityshwab/firepack/ba-tx/hi5622_wifi.ko` (`ba_enable=1`), the R8 load
-line and ladder from `firepack/FIRE-ORDER.md`, 2.4 GHz open AP.
+line and ladder from `../firepack/FIRE-ORDER.md`, 2.4 GHz open AP.
 
 **Why this rung:** it proves the *firmware* BA object pool is alive and untouched before any
 session exists. It cannot fail on the RX gate.
@@ -95,7 +95,7 @@ same boot, or `key 0x032C`/`key 0x035D` (TWT) fired on the same boot (shared `mo
 
 **Deploy:** `/home/shibbityshwab/firepack/rc2/hi5622_wifi.activity.ko` with
 `h2d_send_budget=8 rate_ctl=1 rate_ctl_fb=4 rate_ctl_arbitrary=0`, the corrected C2 (TYPE 1),
-`txq_sync72`, 2.4 GHz open AP - exactly `firepack/FIRE-ORDER.md` R6.
+`txq_sync72`, 2.4 GHz open AP - exactly `../firepack/FIRE-ORDER.md` R6.
 
 **Send:** `echo auto > $D/rc_rate_mode` (SET 401 auto, 39-B frame),
 then `echo 1 > $D/rc_rate_mode_get` (GET 401).
