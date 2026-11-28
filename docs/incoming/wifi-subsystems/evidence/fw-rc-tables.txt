@@ -1,0 +1,62 @@
+# RC cfg-id -> firmware handler, table CA 0x10D1BC (root handler 0x6B990)
+cfg id  401 -> handler CA 0x06F864
+cfg id  402 -> handler CA 0x06C048
+cfg id  403 -> handler CA 0x06C404
+cfg id  404 -> handler CA 0x06BF78
+cfg id  405 -> handler CA 0x06BEF8
+cfg id  406 -> handler CA 0x06C340
+cfg id  407 -> handler CA 0x06BE60
+cfg id  408 -> handler CA 0x06B7DE
+cfg id  409 -> handler CA 0x06C4AC
+cfg id  410 -> handler CA 0x06BD3C
+cfg id  411 -> handler CA 0x06F6D0
+cfg id  412 -> handler CA 0x06C2E6
+cfg id  413 -> handler CA 0x06C28C
+cfg id  414 -> handler CA 0x06C20C
+cfg id  415 -> handler CA 0x06C160
+cfg id  420 -> handler CA 0x06C0E8
+cfg id  416 -> handler CA 0x06F588
+cfg id  417 -> handler CA 0x06BCAA
+cfg id  422 -> handler CA 0x06C5E8
+cfg id  419 -> handler CA 0x06C53C
+cfg id  418 -> handler CA 0x06F1F2
+cfg id  421 -> handler CA 0x06BB9C
+# ar_dev_param map: 2-band context array @ CA 0x18B184 (stride 0xE4, band<2)
+knob  0  u16  ctx+0x00C  sudden_good_delta_gdpt_ratio
+knob  1  u16  ctx+0x00E  sudden_bad_delta_gdpt_ratio
+knob  2  u16  ctx+0x01C  descend_protocol_pre_thrd
+knob  3  u16  ctx+0x01E  11b_ascend_protocol_per_thrd
+knob  4  u16  ctx+0x020  11a_ascend_protocol_per_thrd
+knob  5  u8   ctx+0x022  ascend_bw_rate_keep_cnt_thrd
+knob  6  u8   ctx+0x023  descend_bw_min_pktcnt_thrd
+knob  7  u16  ctx+0x024  ascend_bw_probe_pktcnt_min_thrd
+knob  8  u16  ctx+0x026  descend_bw_probe_pktcnt_min_thrd
+knob  9  u16  ctx+0x02C  probe_gi_start_intvl_pktnum
+knob 10  u8   ctx+0x02E  probe_reduction_strategy
+knob 11  u8   ctx+0x02F  probe_per_init_strategy
+knob 12  u24  ctx+0x034  tx_rate_aging_time
+knob 13  u24  ctx+0x038  rx_rate_aging_time
+knob 14  u16  ctx+0x056  descend_bw_event_trig_per_thrd
+knob 15  u8   ctx+0x068  probe_update_best_opt_en
+knob 16  u16  ctx+0x06C  probe_update_best_same_nss_th
+knob 17  u16  ctx+0x06E  probe_update_best_diff_nss_th
+knob 20  u8   ctx+0x053  suspect_collision_ppdu_cnt_th
+knob 21  u16  ctx+0x018  cfg_vi_spec_per
+knob 22  u16  ctx+0x01A  cfg_vo_spec_per
+knob 18  u8   ctx+0x074  vht_priv_rate_probe_switch
+knob 19  u8   ctx+0x075  ht_priv_2_vht_probe_switch
+knob 23  u8   ctx+0x069  gi1_with_2xltf_en
+knob 24  u16  ctx+0x076  descend_bw_gdpt_better_thrd
+knob 25  u16  ctx+0x078  ascend_bw_gdpt_better_thrd
+# rate table @ CA 0x16F9B0 (protocol blocks 0x28/0x50/0x78/0xA0/0xC8/0x140/0xF0/0x118;
+#             entries 0x14 B, rank rate word at +6/+0xA/+0xE/+0x12, rate idx bits 7..10)
+# per-station rate state @ CA 0x18B34C (0x40 x 0x514; TX rate desc +0x47C; RX recs +0x40+0x10*k)
+# readback map: firmware RAM phys = CA + 0x406B8000; BAR0 = phys - 0x40000000
+ar-ctx-band0           CA 0x0018B184  phys 0x40843184  BAR0 0x843184
+ar-ctx-band1           CA 0x0018B268  phys 0x40843268  BAR0 0x843268
+rate-table             CA 0x0016F9B0  phys 0x408279B0  BAR0 0x8279B0
+per-sta-rate-array     CA 0x0018B34C  phys 0x4084334C  BAR0 0x84334C
+object-pool-descriptor CA 0x00170E28  phys 0x40828E28  BAR0 0x828E28
+ba-slot-bind-table     CA 0x01064260  phys 0x4171C260  BAR0 0x171C260
+ba-slot-records        CA 0x01067BE0  phys 0x4171FBE0  BAR0 0x171FBE0
+ampdu-aggr-num         CA 0x00165BD0  phys 0x4081DBD0  BAR0 0x81DBD0

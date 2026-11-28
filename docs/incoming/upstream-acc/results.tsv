@@ -1,0 +1,13 @@
+step	gate	result	measurement
+1a	gen-series regeneration (v1+v2)	PASS	26+30 patches written RC=0; diff -r vs tracked = empty
+1b	run-validation v2 on pristine 6.18.60	FAIL	patch(1) 30/30, fuzz=0, offset=16; git am 30/30; trees identical; checkpatch 49 errors / 73 warnings -> RC=1
+1c	run-validation v1 control	FAIL	26/26 apply, git am 26/26, identical; checkpatch 49 errors / 73 warnings -> RC=1
+2a	compose.py --check	PASS	10/10 MATCH rc=0
+2b	compose.py --selftest	PASS	selftest PASS
+2c	gen-series.py --check (both forms)	PASS	v1 26 up to date; v2 30 up to date
+2d	sha256sum -c validation/sha256sums.txt	PASS	133/133 OK, 0 FAILED
+3	full compile W=1 GCC 14.4.0 (Run C)	PASS	MAKE_RC=0 130 s; zImage 3293408 B; 14 luofu objects; 0 series warnings; config sha 2b33f66f
+3b	dt_binding_check	PASS	RC=0; 13 example DTBs; 0 schema errors
+3c	board DTS + dtc default/strict/W=1 + overlay	PASS	DTB 12680 B 2a5eb334 (= record); dtc RC=0/0 stderr x3; dtbo 230 B 8e4ab83b (= record); dtbs RC=0
+4	OpenWrt image chain from 30 v2 + DTS-0001	PASS (build+structure); recorded hashes NOT reproduced	world RC=0 424 s; image 6256959 B; fip + container checks PASS; rootfs 927c00d4 and DTB 1c200daf byte-identical; kernel slice differs by GNU build-id only (System.map identical)
+5	attended boot of v4 active-DTS change	NOT RUN	out of scope (device/recovery work, Lead-owned)

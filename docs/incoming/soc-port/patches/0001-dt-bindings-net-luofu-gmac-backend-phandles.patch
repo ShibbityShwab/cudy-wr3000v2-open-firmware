@@ -1,0 +1,27 @@
+--- a/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
++++ b/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+@@ -77,6 +77,24 @@
+       tagged with it for egress and RX completions for this port are
+       delivered to the net_device.
+ 
++  hisilicon,pie:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: |
++      Phandle to the PIE packet-engine node ("hisilicon,luofu-pie") that owns
++      this MAC's transmit/receive rings, NAPI contexts and RX completion
++      delivery.  The driver binds to that exact engine instance at probe and
++      defers while the engine has not probed.  This is the only supported data
++      path, so a port node without it cannot register its net_device.
++
++  hisilicon,switch:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: |
++      Phandle to the internal LSW switch node ("hisilicon,luofu-switch") that
++      owns this port's egress queue and qid map.  The driver binds to that
++      exact switch instance at probe, defers while the switch has not probed,
++      and only registers the net_device after the switch reports its egress
++      map programmed and verified.
++
+ required:
+   - compatible
+   - reg

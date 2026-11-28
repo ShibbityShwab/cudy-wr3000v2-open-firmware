@@ -1,0 +1,46 @@
+== wifi-setmac-order host KAT (repo ledger clock 2026-11-28)
+PASS param gate: set_mac_post_bind=0 accepted (default, inert)
+PASS param gate: set_mac_post_bind=1 accepted with vap_set_mac=1 beacon_static=1 vap_two_cycle=1 vap_add_body6=0 set_mac_twice=0
+PASS param gate: set_mac_post_bind=2 refused (fail closed, never guessed)
+PASS param gate: 1 refused without vap_set_mac=1 (there is no frame to post)
+PASS param gate: 1 refused without beacon_static=1 (the step lives in the vendor AP order)
+PASS param gate: 1 refused without vap_two_cycle=1 (no bind cycle opens u32[mctx+0x4B0])
+PASS param gate: 1 refused with vap_add_body6=2 (the persistent mode 2 is the beacon suppressor)
+PASS param gate: 1 refused with set_mac_twice=1 (one record writer per boot)
+PASS plan: the vap_set_mac_bind step is present for exactly the enabled && vap_two_cycle=1 && vap_set_mac=1 && set_mac_post_bind=1 combinations
+PASS plan: the vap_set_mac_bind step is directly after bind_cycle in every combination (and the plan never exceeds HI5622_BEACON_STEP_MAX)
+PASS plan: the early vap_set_mac identity step stays before bind_cycle (the beacon identity is posted first)
+PASS plan: the vap_set_mac_bind step is emitted exactly once
+PASS plan: vap_start_g0 immediately follows the vap_set_mac_bind step (the mode byte is restored before the 0x0065)
+PASS plan: the exhaustive matrix covered all 16384 knob combinations
+PASS plan: HI5622_BEACON_STEP_MAX is 17 (16 prior steps + vap_set_mac_bind)
+PASS plan: set_mac_post_bind=0 emits NO new step on the maximal two-cycle plan (default inert)
+PASS plan: the new step name is 'vap_set_mac_bind'
+PASS gate: mode 0 + u32[mctx+0x4B0]=published + u32[mctx+0x4B8]=bandobj -> post with the temporary mode-2 window and the restore
+PASS gate: the decision records the live b4b0/b4b8 it consumed
+PASS gate: mode 2 (already the record branch) -> post without a mode write
+PASS gate: u32[mctx+0x4B0]==0 (the two-cycle pre-bind state) -> REFUSED, no post - this is the defect the rung fixes
+PASS gate: u32[mctx+0x4B8] != bandobj (bound to the other band) -> REFUSED
+PASS gate: mode byte 1 (unknown firmware state) -> REFUSED
+PASS gate: mode byte 3 (unknown firmware state) -> REFUSED
+PASS gate: b4b0 != the published per-link (repointed) -> REFUSED
+PASS gate: mctx == 0 (module-table slot did not resolve) -> -ENODEV
+PASS gate: VAP object u32[mctx+0x190] == 0 (the worker would fault) -> -EFAULT
+PASS gate: bandobj == 0 -> -EINVAL
+PASS gate: NULL out -> -EINVAL
+PASS gate: verdict strings are stable and never NULL
+PASS admission: hash(02:00:68:69:35:01) = 0x109 (class-route REPORT 3.1)
+PASS admission: the bucket CA is 0x01066E84 (host phys 0x4023EE84, the class-route P12 readback)
+PASS admission: pool slot 0 CA is 0x01067260 (host phys 0x4023F260, the class-route P11 readback)
+PASS admission: 16 slots of 12 B; slot >= 16 refused
+PASS admission: the row +6..7 group-reverse u16 is 0x0200
+PASS admission: the row +8..11 group-reverse u32 is 0x68693501 (the same pair the chain-A encoder writes)
+PASS admission: flags = VALID | band<<1 | bit3 (band0 0x0009, band1 0x000B, band>1 refused)
+PASS admission: the band-0 row +4 dword is 0x02000009 (the H1 fire's measured record)
+PASS admission: NULL MAC helpers return 0 (no crash, no fabricated address)
+PASS admission: the row encoding is the group-reverse MAC (same pair as the set_mac chain-A +0xEC/+0xF0)
+PASS status: the sysfs line reports the parameter, the mode, the posts and the records
+PASS status: the default line reads param=0 (off)
+PASS bind: the band objects the gate compares are the committed 0x15CA08 / 0x15E570
+PASS bind: vap_two_cycle=1 is still the accepted two-cycle rung the post-bind step consumes
+== 44 checks, 0 failures

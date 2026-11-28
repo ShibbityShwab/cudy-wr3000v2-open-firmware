@@ -1,0 +1,40 @@
+# compile gate - summary (host clock 2026-11-28T14:00:19+07:00)
+tree: pristine 6.18.60 copy at /home/shibbityshwab/upstreamacc/compile/kernel (reflink from ~/luofu-reval-20261122/pristine)
+patches: 30/30 applied via patch -p1, sequential (RC=0, 0 rejects)
+toolchain: arm-openwrt-linux-muslgnueabi-gcc (OpenWrt GCC 14.4.0 toolchain-c0e63334e4) 14.4.0
+config: build_dir merged .config from ~/genimage-v2-target, sha256 2b33f66fcc6411f681ffac166c6bfa889652d64c3a132fd35fb61877cfc3117d (matches VERIFY-IMAGE record)
+olddefconfig RC=0 (delta 151 diff lines vs pre-olddefconfig)
+command: make -C kernel -j16 W=1 KCFLAGS="-Wno-error=format-overflow -Wno-error=format-truncation -Wno-error=suggest-attribute=format" zImage
+MAKE_RC=0 (see make-w1-nofmterr.log tail)
+zImage: 3293408 B sha256 cfad74ad862810229d790930f2f9411e7cd05746be59c7e5b16e1921e8427078
+  (VERIFY-COMPILE recorded 3293392 B for its run C; +16 B delta, see note in report)
+luofu objects compiled: 14
+    CC      arch/arm/mach-hisilicon/luofu.o
+    CC      drivers/pinctrl/hisilicon/pinctrl-luofu.o
+    CC      drivers/soc/hisilicon/luofu-selector.o
+    CC      drivers/clk/hisilicon/crg-luofu.o
+    CC      drivers/pci/controller/dwc/pcie-luofu.o
+    CC      drivers/spi/spi-luofu-fmc.o
+    CC      drivers/net/mdio/mdio-luofu.o
+    CC      drivers/net/ethernet/hisilicon/luofu-switch.o
+    CC      drivers/net/ethernet/hisilicon/luofu-gmac.o
+    CC      drivers/net/ethernet/hisilicon/luofu-pie.o
+    CC      drivers/power/reset/luofu-reboot.o
+    CC      drivers/net/phy/luofu-phy.o
+    CC      drivers/watchdog/luofu-wdt.o
+    CC      drivers/thermal/luofu_tvsensor.o
+gcc warning lines in log: 1506
+  of which OpenWrt gcc-wrapper STAGING_DIR noise: 1497
+  real compiler warnings: 9
+  luofu/series-file warnings: 0
+  security/keys/proc.c:217:45: warning: 'sprintf' may write a terminating nul past the end of the destination [-Wformat-overflow=]
+  security/keys/proc.c:215:45: warning: 'sprintf' may write a terminating nul past the end of the destination [-Wformat-overflow=]
+  security/keys/proc.c:213:44: warning: 'h' directive writing 1 byte into a region of size between 0 and 15 [-Wformat-overflow=]
+  security/keys/proc.c:211:40: warning: '%llu' directive writing between 1 and 18 bytes into a region of size 16 [-Wformat-overflow=]
+  arch/arm/kernel/bios32.c:414:39: warning: '%d' directive writing between 1 and 11 bytes into a region of size 9 [-Wformat-overflow=]
+  net/8021q/vlan.c:249:46: warning: '%i' directive output may be truncated writing between 1 and 5 bytes into a region of size between 0 and 15 [-Wformat-truncation=]
+  net/8021q/vlan.c:237:46: warning: '%.4i' directive output may be truncated writing between 4 and 5 bytes into a region of size between 0 and 15 [-Wformat-truncation=]
+  kernel/bpf/helpers.c:1083:9: warning: function '____bpf_snprintf' might be a candidate for 'gnu_printf' format attribute [-Wsuggest-attribute=format]
+  kernel/bpf/stream.c:384:9: warning: function 'bpf_stream_vprintk_impl' might be a candidate for 'gnu_printf' format attribute [-Wsuggest-attribute=format]
+NOTE: run A (verbatim config, no KCFLAGS demotion) was not re-run; the log here is the documented Run C
+      (the only 3 demoted families are the pre-existing pristine-core format warnings listed above).

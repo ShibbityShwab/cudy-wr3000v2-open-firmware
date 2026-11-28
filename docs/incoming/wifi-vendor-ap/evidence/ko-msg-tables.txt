@@ -1,0 +1,78 @@
+hmac_main_init literals: g2tab=0x6d4 (.LANCHOR0)  g3tab=0x764 (.LANCHOR0)
+hmac_main_init group1 table symbol: name=.LANCHOR1 shndx=27 value=0x584
+wal_main_init group2 table symbol: name=.LANCHOR1 shndx=27 value=0x1c74
+
+== group1 (chip) table @ sec27+0x584 count=28 ==
+  [00] +0x0584  u16=0x0000/0x0000  fn=0x3eb88 hmac_sdt_up_reg_val                      extra=0x0
+  [01] +0x0590  u16=0x0001/0x0000  fn=0x3ecf4 hmac_create_ba_event                     extra=0x0
+  [02] +0x059c  u16=0x0002/0x0000  fn=0x3eeb8 hmac_del_ba_event                        extra=0x0
+  [03] +0x05a8  u16=0x0003/0x0000  fn=0x6b19c $a                                       extra=0x0
+  [04] +0x05b4  u16=0x0005/0x0000  fn=0x3e860 hmac_syn_info_event                      extra=0x0
+  [05] +0x05c0  u16=0x0009/0x0000  fn=0x3e9f0 hmac_bandwidth_info_syn_event            extra=0x0
+  [06] +0x05cc  u16=0x000a/0x0000  fn=0x3f0fc $a                                       extra=0x0
+  [07] +0x05d8  u16=0x000b/0x0000  fn=0x3e650 hmac_ch_status_info_syn_event            extra=0x0
+  [08] +0x05e4  u16=0x000d/0x0000  fn=0x49fe0 hmac_rx_process_mgmt_event               extra=0x0
+  [09] +0x05f0  u16=0x000e/0x0000  fn=0x49230 hmac_mgmt_rx_delba_event                 extra=0x0
+  [10] +0x05fc  u16=0x000f/0x0000  fn=0x9e00c $a                                       extra=0x0
+  [11] +0x0608  u16=0x0010/0x0000  fn=0x9a0ec hmac_scan_proc_scan_comp_event           extra=0x0
+  [12] +0x0614  u16=0x0011/0x0000  fn=0x9eb54 $a                                       extra=0x0
+  [13] +0x0620  u16=0x0012/0x0000  fn=0x3e5b0 hmac_event_acs_response                  extra=0x0
+  [14] +0x062c  u16=0x0014/0x0000  fn=0x4a5bc hmac_mgmt_send_disasoc_deauth_event      extra=0x0
+  [15] +0x0638  u16=0x0015/0x0000  fn=0x4a5bc hmac_mgmt_send_disasoc_deauth_event      extra=0x0
+  [16] +0x0644  u16=0x0016/0x0000  fn=0x48bb4 hmac_chan_switch_to_new_chan_complete    extra=0x0
+  [17] +0x0650  u16=0x0018/0x0000  fn=0x4a3b4 hmac_mgmt_tbtt_event                     extra=0x0
+  [18] +0x065c  u16=0x0019/0x0000  fn=0xaca10 $a                                       extra=0x0
+  [19] +0x0668  u16=0x001a/0x0000  fn=0x4a878 $a                                       extra=0x0
+  [20] +0x0674  u16=0x001d/0x0000  fn=0xb553c hmac_acs_process_rescan_event            extra=0x0
+  [21] +0x0680  u16=0x001f/0x0000  fn=0xb9ef8 hmac_csi_complete                        extra=0x0
+  [22] +0x068c  u16=0x0022/0x0000  fn=0x95fac $a                                       extra=0x0
+  [23] +0x0698  u16=0x0023/0x0000  fn=0x96294 hmac_sr_syn_parameter_event              extra=0x0
+  [24] +0x06a4  u16=0x0024/0x0000  fn=0x49438 $a                                       extra=0x0
+  [25] +0x06b0  u16=0x0026/0x0000  fn=0xa3dfc $a                                       extra=0x0
+  [26] +0x06bc  u16=0x0027/0x0000  fn=0xa9ccc hmac_update_fbt_scan_result              extra=0x0
+  [27] +0x06c8  u16=0x0025/0x0000  fn=0xf6f0c hmac_pfm_detect_process_event            extra=0x0
+
+== group2 (WAL) table @ sec27+0x1c74 count=19 ==
+  [00] +0x1c74  u16=0x0000/0x0000  fn=0xfcd9c wal_config_process_pkt                   extra=0x0
+  [01] +0x1c80  u16=0x0001/0x0000  fn=0x128fbc wal_acs_netlink_recv_handle              extra=0x0
+  [02] +0x1c8c  u16=0x0002/0x0000  fn=0x125714 wal_scan_comp_proc_sta                   extra=0x0
+  [03] +0x1c98  u16=0x0003/0x0000  fn=0x125b6c wal_asoc_comp_proc_sta                   extra=0x0
+  [04] +0x1ca4  u16=0x0004/0x0000  fn=0x125e3c $a                                       extra=0x0
+  [05] +0x1cb0  u16=0x0005/0x0000  fn=0x125f60 $a                                       extra=0x0
+  [06] +0x1cbc  u16=0x0006/0x0000  fn=0x1260d8 $a                                       extra=0x0
+  [07] +0x1cc8  u16=0x0007/0x0000  fn=0x126248 $a                                       extra=0x0
+  [08] +0x1cd4  u16=0x0008/0x0000  fn=0x129288 wal_acs_response_event_handler           extra=0x0
+  [09] +0x1ce0  u16=0x0009/0x0000  fn=0x1265d4 $a                                       extra=0x0
+  [10] +0x1cec  u16=0x000c/0x0000  fn=0x107058 $a                                       extra=0x0
+  [11] +0x1cf8  u16=0x000d/0x0000  fn=0x106034 $a                                       extra=0x0
+  [12] +0x1d04  u16=0x0014/0x0000  fn=0x10767c $a                                       extra=0x0
+  [13] +0x1d10  u16=0x0015/0x0000  fn=0x126398 wal_receive_all_sta_rssi_proc            extra=0x0
+  [14] +0x1d1c  u16=0x001e/0x0000  fn=0x12680c wal_report_external_auth_req             extra=0x0
+  [15] +0x1d28  u16=0x001f/0x0000  fn=0xff774 $a                                       extra=0x0
+  [16] +0x1d34  u16=0x0020/0x0000  fn=0x129614 $a                                       extra=0x0
+  [17] +0x1d40  u16=0x0025/0x0000  fn=0x126a4c $a                                       extra=0x0
+  [18] +0x1d4c  u16=0x0026/0x0000  fn=0x126b50 wal_hiwifi_report_proc                   extra=0x0
+
+== hmac group2 table @ sec27+0x6d4 count=12 ==
+  [00] +0x06d4  u16=0x0016/0x0000  fn=0x0 0x0                                      extra=0x0
+  [01] +0x06e0  u16=0x0017/0x0000  fn=0x0 0x0                                      extra=0x0
+  [02] +0x06ec  u16=0x0018/0x0000  fn=0x89e70 hmac_spectral_scan_complete              extra=0x0
+  [03] +0x06f8  u16=0x0019/0x0000  fn=0x8bd4c hmac_phy_event_complete                  extra=0x0
+  [04] +0x0704  u16=0x001a/0x0000  fn=0x8bd4c hmac_phy_event_complete                  extra=0x0
+  [05] +0x0710  u16=0x001b/0x0000  fn=0x43788 hmac_mgmt_deauth_msg_process             extra=0x0
+  [06] +0x071c  u16=0x001c/0x0000  fn=0xaf48c $a                                       extra=0x0
+  [07] +0x0728  u16=0x001d/0x0000  fn=0x0 kobject_del                              extra=0x0
+  [08] +0x0734  u16=0x0021/0x0000  fn=0x4abe4 hmac_mgmt_read_error_msg_process         extra=0x0
+  [09] +0x0740  u16=0x0022/0x0000  fn=0x410d0 $a                                       extra=0x0
+  [10] +0x074c  u16=0x0023/0x0000  fn=0x413f8 hmac_del_user_msg_process                extra=0x0
+  [11] +0x0758  u16=0x0024/0x0000  fn=0x41bac $a                                       extra=0x0
+
+== hmac group3 table @ sec27+0x764 count=8 ==
+  [00] +0x0764  u16=0x0009/0x0000  fn=0xa70c4 hmac_smps_update_device_capbility        extra=0x0
+  [01] +0x0770  u16=0x000a/0x0000  fn=0xf703c hmac_pfm_hiex_rx_local_msg               extra=0x0
+  [02] +0x077c  u16=0x000f/0x0000  fn=0x4b3d4 hmac_bsd_update_msg                      extra=0x0
+  [03] +0x0788  u16=0x0010/0x0000  fn=0xc674c hmac_multiap_report_11v_event            extra=0x0
+  [04] +0x0794  u16=0x0011/0x0000  fn=0xb3904 hmac_d2h_pm_event                        extra=0x0
+  [05] +0x07a0  u16=0x0012/0x0000  fn=0x6b040 hmac_d2h_temp_state_update               extra=0x0
+  [06] +0x07ac  u16=0x0013/0x0000  fn=0x4a1c8 hmac_receive_beacon_probrsp_to_reprot    extra=0x0
+  [07] +0x07b8  u16=0x0014/0x0000  fn=0x49ce8 hmac_report_beacon_frame                 extra=0x0

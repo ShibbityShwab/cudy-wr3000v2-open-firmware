@@ -1,0 +1,33 @@
+host phys  width read
+G1   u32[mctx+0x4B8]              0x407D1C10  0x0015E570
+G2   u32[mctx+0x4B0]              0x407D1C08  0x00175A18
+B0   u8[mctx+0x4B8]               0x407D1C10  the band object
+K0   u8[mctx+0x5C0]               0x407D1D18  1 = build ready; 2 = busy
+K1   u32[mctx+0x5C4]              0x407D1D1C  0 after a completed build
+C0c  u32[bandobj+0x1A00]          0x40817F70  0x00175A18
+C0k  u8[bandobj+0x12]             0x40816580  1 (band VAP list count)
+C0e  u32[perlink+0x6C4]           0x4082E0DC  0x00010010
+C0f  u32[entry1+0x48]             0x401D65E0  0x0201D1A8 (staged)
+W0   u32[entry1+0x114]            0x401D66AC  0x00000100 until sub-3 runs
+W1   u8[entry1+0x116]             0x401D66AE  the interval stamp: 0 = not run
+W2   u8[entry0+0x116]             0x401D6596  the 2.4 reference (beaconing)
+S0   u16[bandstate1+0x34]         0x40817A74  the TBTT interval value
+S1   u8[bandstate1+0xd]           0x40817A4D  +1 per wheel insert
+S2   u32[bandstate1+0x60]         0x40817AA0  + per sub-3 tick
+P0   u32[perlink+0x2B8]           0x4082DCD0  the per-slot pointer
+P1   u32[perlink+0x6BC]           0x4082E0D4  0x004165E0 (the +0x48 slot)
+T0   u8[0x173800+0x7E0+0x4B8]     0x4082C498  <= 1 (sub-3 gate)
+H0   u32[wheel head CA 0x117FD8]  0x407D7FD8  0x0015FA50 after the insert
+A0   0x4010C220 (arm)             0x404C4220  0x1039
+A1   0x40114548 (mode)            0x404CC548  0x6101
+A2   0x4011480C (start)           0x404C480C  0x5
+A3   0x4010E150 (trx0)            0x404C6150  0x33
+A4   0x4010E154 (trx1)            0x404C6154  0xFF
+A5   0x4010E158 (trx2)            0x404C6158  0xFF
+R0   0x40101220 (run)             0x404B9220  bit0 set for band1
+R1   0x40101208 (suspend)         0x404B9208  bits 1|4 clear
+M0   0x40036004 (doorbell ack)    0x403EE004  advances on a post
+M1   0x40036010 (chan enable)     0x403EE010  the channel bit
+M2   0x4003601C (chan mask)       0x403EE01C  the channel mask
+M3   0x40036024 (payload win)     0x403EE024  the payload window
+M4   0x40036900 (ring base)       0x403EE900  the mailbox ring

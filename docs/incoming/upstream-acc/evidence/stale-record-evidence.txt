@@ -1,0 +1,27 @@
+# recorded validation records vs fresh run
+
+recorded offsets.txt: patch(1): hunks with offset=3 fuzz=0
+fresh   offsets.txt: patch(1): hunks with offset=16 fuzz=0
+
+recorded checkpatch-summary.txt: checkpatch (default): errors=0 warnings=73;checkpatch (strict): errors=0 warnings=73;
+fresh    checkpatch-summary.txt: checkpatch (default): errors=49 warnings=73;
+
+per-patch 'total:' lines: recorded vs fresh (entries that differ)
+5: REC total: 0 errors, 2 warnings, 328 lines checked || FRESH total: 7 errors, 2 warnings, 374 lines checked
+6: REC total: 0 errors, 2 warnings, 767 lines checked || FRESH total: 7 errors, 2 warnings, 813 lines checked
+7: REC total: 0 errors, 3 warnings, 325 lines checked || FRESH total: 7 errors, 3 warnings, 371 lines checked
+9: REC total: 0 errors, 2 warnings, 255 lines checked || FRESH total: 7 errors, 2 warnings, 301 lines checked
+10: REC total: 0 errors, 2 warnings, 394 lines checked || FRESH total: 7 errors, 2 warnings, 440 lines checked
+15: REC total: 0 errors, 2 warnings, 715 lines checked || FRESH total: 7 errors, 2 warnings, 761 lines checked
+16: REC total: 0 errors, 2 warnings, 646 lines checked || FRESH total: 7 errors, 2 warnings, 692 lines checked
+28: REC total: 0 errors, 0 warnings, 0 checks, 856 lines checked || FRESH total: 0 errors, 0 warnings, 0 checks, 860 lines checked
+29: REC total: 0 errors, 0 warnings, 0 checks, 400 lines checked || FRESH total: 0 errors, 0 warnings, 0 checks, 406 lines checked
+
+recorded log mtime: 2569-11-26 20:43:15.472988133 +0700
+L0 source 005/006 mtime: 2569-11-26 21:38:21.101018980 +0700
+current series/v2/0005 mtime: 2569-11-26 21:53:47.718631123 +0700
+sha256sums.txt mtime: 2569-11-26 21:54:51.464513258 +0700
+
+=> the recorded validation/series-v2 logs+summary predate the genfix2 binding-example fix (7 entries +46 lines each)
+   and the luofu-switch kernel-doc fix (0028 +4, 0029 +6 lines), so '0 errors / 3 offset hunks' does not describe the
+   current tracked series; the current series is byte-identical to what gen-series.py --v2 regenerates today.

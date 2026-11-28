@@ -1,0 +1,10 @@
+# plan equivalence + the new ordering - lane wifi-setmac-order
+base (unmodified wifi-two-cycle tree, vap_two_cycle=0): 4096 combination lines
+new (setmac-order tree, set_mac_post_bind=0):          4096 combination lines
+cmp: byte-identical over all 4096 knob combinations (DEFAULT INERT)
+
+## the fire line's knob row (111111111100 = enabled vap_start vap_g0 desc dfs band_start vap_set_mac set_mode state_syn chan_tx_cali plan_chan_first orderfix; two_cycle=1, set_mac_post_bind=1):
+111111111100:vap_add vap_set_mac vap_set_mode vap_state_syn desc_table dfs_mode ap_chan chan_tx_cali ap_ssid ap_cfg bcn_interval bind_cycle vap_set_mac_bind vap_start_g0 band_start ap_vap_start
+
+## the same row with set_mac_post_bind=0 (the wifi-two-cycle plan):
+111111111100:vap_add vap_set_mac vap_set_mode vap_state_syn desc_table dfs_mode ap_chan chan_tx_cali ap_ssid ap_cfg bcn_interval vap_start_g0 band_start ap_vap_start

@@ -1,0 +1,15 @@
+CA 0x00052464  hmac_send_mgmt_to_host                    L44864   hcc_msg_alloc(0x1c)
+CA 0x00052464  hmac_send_mgmt_to_host                    L44897   hcc_msg_tx(iVar3)
+CA 0x00067c48  hmac_config_set_mgmt_frame_filters        L57426   hmac_config_send_event(param_1,0x2ea,param_2);
+CA 0x000731f8  hmac_config_vap_state_syn                 L64048   hmac_config_send_event(param_1,0x73,param_2,param_3);
+CA 0x00083668  hmac_config_set_mac_addr                  L74553   hmac_config_send_event(param_1,0,param_2,param_3);
+CA 0x0009eb34  hmac_user_add                             L92570   hcc_msg_alloc(0xa8,0)
+CA 0x0009eb34  hmac_user_add                             L92608   hcc_msg_tx(iVar2)
+CA 0x0009f2f4  hmac_config_add_user                      L92773   hmac_config_send_event(iVar5 + 0xfa8,0xb2,param_2,param_3);
+CA 0x00113548  wal_cfg80211_start_ap_write_msg           L165674  wal_send_cfg_event(param_3,1,0xa0,param_1,0,0);
+CA 0x0012519c  wal_start_vap                             L177083  wal_send_cfg_event(param_1,1,0x10,&local_264,1,&local_268);
+CA 0x001365d4  wal_send_mgmt_to_host                     L188736  cfg80211_rx_mgmt(iVar3,uVar7,*(undefined1 *)
+CA 0x00138480  wal_cfg80211_set_mgmt_frame_filter        L189950  wal_cfg80211_start_req(param_1,param_2,4,0x2ea,1);
+CA 0x0016b7fc  hmac_config_start_vap_event               L232185  hmac_config_send_event(param_1,0x65,0xc,&local_20);
+CA 0x0016b8b4  hmac_set_mode_event                       L232215  hmac_config_send_event(param_1,0x69,4,&local_18);
+CA 0x0016c6b8  hmac_config_add_vap_sync_all              L232694  hmac_config_send_event(iVar6,100,param_2,param_3);

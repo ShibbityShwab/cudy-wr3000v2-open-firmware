@@ -1,0 +1,4 @@
+=== gen-series.py --check (both forms) @ 2026-11-28T13:44:04+07:00 ===
+v1 series up to date (26 patches)
+v2 composed series up to date (30 patches)
+RC=0  elapsed=0s

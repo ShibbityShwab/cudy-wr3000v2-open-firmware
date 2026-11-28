@@ -1,0 +1,6 @@
+0xe166d fw-ar-ctx-lookup
+0xe53c5 fw-sta-rx-rate-record
+0x9d4a1 fw-sta-tx-rate-record
+0x1028f5 fw-mac-to-sta-index
+0xabb01 fw-phy-mode-name-map
+0xe0c01 fw-rate-table-lookup

@@ -1,0 +1,8 @@
+0xe106d fw-sta-rate-state-base
+0xe1495 fw-rate-record-get
+0xe45c1 fw-band-ctx-get
+0xe34e9 fw-rate-info-decode
+0xe43e5 fw-mcs-map
+0x94729 fw-object-pool-lookup
+0xe0c01 fw-rate-table-lookup
+0x9d4a1 fw-sta-tx-rate-record

@@ -86,6 +86,10 @@ chk "default plan == the wifi-two-cycle plan over all 4096 knob combinations" "c
 chk "the post-bind step is present only in the armed plan dump" "grep -q 'bind_cycle vap_set_mac_bind' '$OUT/plan_postbind.txt' && ! grep -q 'vap_set_mac_bind' '$OUT/plan_new.txt'"
 chk "the source delta is exactly the 7 expected files" "[ '$changed' -eq 7 ] && [ '$other' -eq 0 ]"
 chk "Kbuild is unchanged (no new object; the rung reuses the existing files)" "cmp -s '$TREE/Kbuild' '$BASE/Kbuild'"
+chk "artifact carries the new code (the post-bind step labels/dmesg strings are in the slim module)" \
+	"for s in 'vap_set_mac_bind' 'set_mac_post_bind pre:' 'create-mode byte RESTORED' 'admission set_mac_post_bind'; do strings '$ART' | grep -qF \"\$s\" || exit 1; done"
+chk "the prior artifact carries none of the new strings (the delta is real)" \
+	"for s in 'vap_set_mac_bind' 'set_mac_post_bind'; do strings '$PRIOR' | grep -qF \"\$s\" && exit 1; done; true"
 
 emit ""
 if [ "$fail" -eq 0 ]; then

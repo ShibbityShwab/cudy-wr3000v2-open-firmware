@@ -1,0 +1,47 @@
+--- a/target-skeleton/dts/luofu-r116.dts
++++ b/target-skeleton/dts/luofu-r116.dts
+@@ -506,6 +506,8 @@
+ 		compatible = "hisilicon,luofu-gmac";
+ 		reg = <0x14300000 0x10000>;
+ 		hisilicon,port = <0x8>;
++		hisilicon,pie = <&pie>;
++		hisilicon,switch = <&lsw>;
+ 		phy-mode = "rgmii";
+ 		phy-handle = <&phy2>;
+ 		clocks = <&crg LUOFU_CLK_GMAC0>;
+@@ -518,6 +520,8 @@
+ 		compatible = "hisilicon,luofu-gmac";
+ 		reg = <0x14380000 0x10000>;
+ 		hisilicon,port = <0x9>;
++		hisilicon,pie = <&pie>;
++		hisilicon,switch = <&lsw>;
+ 		phy-mode = "gmii";
+ 		phy-handle = <&phy2>;
+ 
+@@ -531,6 +535,8 @@
+ 		compatible = "hisilicon,luofu-gmac";
+ 		reg = <0x14400000 0x10000>;
+ 		hisilicon,port = <0xa>;
++		hisilicon,pie = <&pie>;
++		hisilicon,switch = <&lsw>;
+ 		phy-mode = "gmii";
+ 		phy-handle = <&phy3>;
+ 
+@@ -544,6 +550,8 @@
+ 		compatible = "hisilicon,luofu-gmac";
+ 		reg = <0x14480000 0x10000>;
+ 		hisilicon,port = <0xb>;
++		hisilicon,pie = <&pie>;
++		hisilicon,switch = <&lsw>;
+ 		phy-mode = "gmii";
+ 		phy-handle = <&phy4>;
+ 
+@@ -557,6 +565,8 @@
+ 		compatible = "hisilicon,luofu-gmac";
+ 		reg = <0x14500000 0x10000>;
+ 		hisilicon,port = <0xc>;
++		hisilicon,pie = <&pie>;
++		hisilicon,switch = <&lsw>;
+ 		phy-mode = "gmii";
+ 		phy-handle = <&phy5>;
+ 

@@ -1,0 +1,12 @@
+=== compose.py --check @ 2026-11-28T13:44:04+07:00 ===
+0012-arm-thermal-luofu-tvsensor          MATCH
+0019-arm-clk-luofu-clock-tree            MATCH
+0020-net-pie-datapath-luofu              MATCH
+0024-net-pie-completion-decode-luofu     MATCH
+0025-net-lsw-egress-luofu                MATCH
+0026-net-gmac-bdinfo-mac-nvmem           MATCH
+0027-net-lsw-eqm-qminit                  MATCH
+0028-net-lsw-pfe-init                    MATCH
+0029-net-lsw-napt-init                   MATCH
+0030-net-pie-exception-delivery          MATCH
+RC=0 elapsed=0s

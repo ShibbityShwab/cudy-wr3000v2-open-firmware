@@ -1,0 +1,98 @@
+{
+  "lane": "wifi-5g-emission",
+  "clock": "2026-11-28 (repo ledger)",
+  "kind": "host-only decode lane; no device contact by this lane",
+  "mission": "what remains between the staged +0x48 descriptor and the antenna after the two-cycle fix + the host-set arm registers",
+  "answer": {
+    "missing_step": "the event-0x1F sub-3 beacon pass (CA 0x4C082 -> 0x4C246): per-slot TBTT arm + beacon frame build/submit + the SMAC beacon-update command/doorbell + the per-entry +0x116 interval stamp",
+    "root_cause": "the sub-3 is summoned only by the deadline wheel; the AP-only callback tail exits at CA 0x4C77E (resolver 0) and CA 0x4C784 (u8[state+0xB]==1, the boot value); the two-cycle fix opened the staging gates but not the wheel",
+    "fix_primary": "fire FIRMWARE.PD10.bin (the S5a/S5b wheel patch) + the two-cycle module (vap_two_cycle=1)",
+    "fix_alt_cave": "4-byte hook at CA 0x46708 -> arm-gated cave that runs the staging tail then posts the vendor publisher CA 0x4ADF8(state) with the odd tick",
+    "fix_alt_hostwrite": "one-byte RMW of u8[0x401D66AE] from the band-0 reference (diagnostic only)"
+  },
+  "pins": {
+    "firmware_blob": {
+      "path": "/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin",
+      "size": 928920,
+      "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+      "ca_convention": "CA = file offset + 0x40000"
+    },
+    "fire_firmware": {
+      "file": "FIRMWARE.PD10.bin",
+      "local_path": "/home/shibbityshwab/fwpatch10/FIRMWARE.PD10.bin",
+      "sha256": "b964272250d84c62637a2f5108c3f724914824124fa4debed8e45db5c5f4ee07",
+      "delta": "PD4 + S1 (CA 0x5F556 area) + S2 (CA 0x4C750) + S5a (CA 0x4C77E) + S5b (CA 0x4C784) - the two wheel-tail exits",
+      "built_by": "../wifi-fw-wheel/"
+    },
+    "fire_module": {
+      "file": "hi5622_wifi.twocycle.ko",
+      "local_path": "/home/shibbityshwab/twocycle/artifacts/hi5622_wifi.twocycle.ko",
+      "sha256": "320cba6c7dd556edd198cf9ede88e630c4619993210ee7938c7863180d4110ac",
+      "size": 437432,
+      "params": 84,
+      "knob": "vap_two_cycle=1",
+      "built_by": "../wifi-two-cycle/"
+    }
+  },
+  "live_datum_at_the_fire": {
+    "entry1_plus_0x48": "0x0201D1A8 (staged, deterministic)",
+    "entry1_plus_0x114_dword": "0x00000100 -> +0x114=0x00 +0x115=0x01 +0x116=0x00",
+    "meaning": "the per-entry interval stamp is still 0: the sub-3 builder has not run since the staging",
+    "arm_registers": "0x4010C220=0x1039 0x40114548=0x6101 0x4010E150=0x33 0x4011480C=0x5 (host-set)"
+  },
+  "probes": {
+    "read_tool": "bar0read4 (u32) / bar0read1 (u8) on the box",
+    "conversions": {
+      "firmware_ram": "0x40000000 + CA + 0x6B8000",
+      "smac_dtcm": "0x401C0000 + (CA - 0x400000)",
+      "device_io": "CA + 0x3B8000"
+    },
+    "items": [
+      {"tag": "C0f", "read": "u32[entry1+0x48]", "phys": "0x401D65E0", "expect": "0x0201D1A8", "why": "the staged beacon descriptor"},
+      {"tag": "W0", "read": "u32[entry1+0x114]", "phys": "0x401D66AC", "expect": "0x00000100 then != 0x100", "why": "the state/valid/stamp dword"},
+      {"tag": "W1", "read": "u8[entry1+0x116]", "phys": "0x401D66AE", "expect": "nonzero after the sub-3", "why": "the build-ran witness (the key datum)"},
+      {"tag": "W2", "read": "u8[entry0+0x116]", "phys": "0x401D6596", "expect": "the band-0 reference in the same boot", "why": "the control"},
+      {"tag": "S0", "read": "u16[bandstate1+0x34]", "phys": "0x40817A74", "expect": "the interval value", "why": "the stamp source"},
+      {"tag": "S1", "read": "u8[bandstate1+0x0D]", "phys": "0x40817A4D", "expect": "+1 per wheel insert", "why": "the wheel insert counter"},
+      {"tag": "S2", "read": "u32[bandstate1+0x60]", "phys": "0x40817AA0", "expect": "+ per sub-3 tick", "why": "the sub-3 tick counter"},
+      {"tag": "K0", "read": "u8[mctx+0x5C0]", "phys": "0x407D1D18", "expect": "1 = ready; 2 = busy", "why": "the build-state discriminator"},
+      {"tag": "K1", "read": "u32[mctx+0x5C4]", "phys": "0x407D1D1C", "expect": "0 after a completed build", "why": "the build record pointer"},
+      {"tag": "P0", "read": "u32[perlink+0x2B8]", "phys": "0x4082DCD0", "expect": "the per-slot pointer", "why": "the slot whose +0x14/+0x8C4 the sub-3 writes"},
+      {"tag": "P1", "read": "u32[perlink+0x6BC]", "phys": "0x4082E0D4", "expect": "0x004165E0", "why": "the +0x48 slot address"},
+      {"tag": "C0e", "read": "u32[perlink+0x6C4]", "phys": "0x4082E0DC", "expect": "0x00010010", "why": "the beacon-state record"},
+      {"tag": "T0", "read": "u8[0x173800+0x7E0*1+0x4B8]", "phys": "0x4082C498", "expect": "<= 1", "why": "the sub-3 band-table gate"},
+      {"tag": "H0", "read": "u32[CA 0x117FD8]", "phys": "0x407D7FD8", "expect": "state+0x10 = 0x0015FA50 after the insert", "why": "the wheel head"},
+      {"tag": "A0", "read": "0x4010C220", "phys": "0x404C4220", "expect": "0x1039", "why": "the band-1 arm"},
+      {"tag": "A1", "read": "0x40114548", "phys": "0x404CC548", "expect": "0x6101", "why": "the band-1 MAC mode"},
+      {"tag": "A2", "read": "0x4011480C", "phys": "0x404CC80C", "expect": "0x5", "why": "the band-1 MAC start"},
+      {"tag": "A3", "read": "0x4010E150", "phys": "0x404C6150", "expect": "0x33", "why": "the band-1 TRX enable"},
+      {"tag": "A4", "read": "0x4010E154", "phys": "0x404C6154", "expect": "0xFF", "why": "the band-1 TRX enable"},
+      {"tag": "A5", "read": "0x4010E158", "phys": "0x404C6158", "expect": "0xFF", "why": "the band-1 TRX enable"},
+      {"tag": "R0", "read": "0x40101220", "phys": "0x404B9220", "expect": "bit0 set", "why": "the band-1 run bit"},
+      {"tag": "R1", "read": "0x40101208", "phys": "0x404B9208", "expect": "bits 1|4 clear", "why": "the suspend latch"},
+      {"tag": "M0", "read": "0x40036004", "phys": "0x403EE004", "expect": "read-if-visible [U]", "why": "the SMAC doorbell ack"},
+      {"tag": "M1", "read": "0x40036010", "phys": "0x403EE010", "expect": "read-if-visible [U]", "why": "the SMAC doorbell channel enable"},
+      {"tag": "M2", "read": "0x4003601C", "phys": "0x403EE01C", "expect": "read-if-visible [U]", "why": "the SMAC doorbell channel mask"},
+      {"tag": "M3", "read": "0x40036024", "phys": "0x403EE024", "expect": "read-if-visible [U]", "why": "the SMAC doorbell payload window"}
+    ],
+    "sample_times": ["after AP-ENABLED", "after ~1 s", "after ~3 s"],
+    "observer": "iw dev OBS scan freq 5200 (PASS = the cudy-ap-test-5g40 SSID)"
+  },
+  "decode_facts": {
+    "dispatch": "CA 0x10CCB4 = {key 0x1F, handler 0x4C083, next 0}",
+    "publisher": "CA 0x4ADF8: msg[0xc] = 3 if (state[8]&1) else 2; callers 0x4B188 (wheel expiry) / 0x4C774 (drive block)",
+    "sub3": "CA 0x4C246: state[1]=3, [slot+0x14]|=0x20, [slot+0x8C4]=u16[state+0x34], ctx[0x5C0]=2, build CA 0xA3A00, submit CA 0xA6F14, ctx[0x5C0]=1, MAC-disable CA 0xBE294, state[0x60]++",
+    "sub3_gate_10": "u8[vapctx+0xE] == 1 (written by the 0x0065 G12 latch)",
+    "smac_command": "CA 0xA6F14 -> 0x7D718 (b.w) -> CA 0xF5E74: {band=u8[perlink+1], 100 TU, ptr, 0x201, class 4} -> mailbox CA 0xBF3BC -> CA 0x46824 -> doorbell CA 0xBBd54 (0x40036900/0x40036004/10/1C/24)",
+    "descriptor_fetch": "entry+0x48 -> record+0x20 -> record+0xB4/0xB8; hardware, fixed DTCM; no literal 0x01416480 in the image",
+    "stamp": "CA 0xA3BA8: u8[0x416480+0x118*band+0x116] = (u16[bandstate+0x34] >> 10) & 0xff; live 0x401D66AC=0x100 -> stamp 0",
+    "wheel_exits": "CA 0x4C77E cbz (resolver) / CA 0x4C784 beq (u8[state+0xB]==1); insert only past both at CA 0x4C79C -> 0x4B120",
+    "wheel_arm_input": "CA 0x4BEC4 (link-timing config, writes state[0xB]); callers CA 0x5A458/0x5B358 only",
+    "0069_path": "worker CA 0x839B4 posts the SMAC command at CA 0x83A4E (with u32[mctx+0x4B0]); calls CA 0xF4EF4 at 0x83A66 and CA 0xF4DEC at 0x83AA8 only when u8[mctx+4] != 1"
+  },
+  "kat": {
+    "tool": "tools/fw_5g_emission_re.py",
+    "selftest": "161/161 PASS",
+    "evidence": ["evidence/selftest.txt", "evidence/decode.txt", "evidence/probes.txt"]
+  }
+}

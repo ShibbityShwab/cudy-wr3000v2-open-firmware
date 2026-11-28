@@ -1,0 +1,144 @@
+Applying: ARM: mach-hisilicon: add Hi5671Y "luofu" machine support
+AM_RC[0001-arm-mach-hisilicon-luofu.patch]=0
+Applying: ARM: luofu: add ARCH_LUOFU to Kconfig and set its text offset
+AM_RC[0002-arm-kconfig-textofs.patch]=0
+Applying: ARM: head: materialize TEXT_OFFSET with mov_l
+AM_RC[0003-arm-textofs-nonimmediate.patch]=0
+Applying: clk: hisilicon: add Luofu CRG clock and reset controller
+AM_RC[0004-arm-clk-reset-luofu-crg.patch]=0
+.git/rebase-apply/patch:347: trailing whitespace.
+        
+.git/rebase-apply/patch:353: trailing whitespace.
+        
+.git/rebase-apply/patch:359: trailing whitespace.
+        
+.git/rebase-apply/patch:365: trailing whitespace.
+        
+.git/rebase-apply/patch:371: trailing whitespace.
+        
+warning: squelched 2 whitespace errors
+warning: 7 lines add whitespace errors.
+Applying: watchdog: luofu: add Hi5671Y watchdog support
+AM_RC[0005-arm-watchdog-luofu-wdt.patch]=0
+.git/rebase-apply/patch:760: trailing whitespace.
+    
+.git/rebase-apply/patch:766: trailing whitespace.
+    
+.git/rebase-apply/patch:772: trailing whitespace.
+    
+.git/rebase-apply/patch:778: trailing whitespace.
+    
+.git/rebase-apply/patch:784: trailing whitespace.
+    
+warning: squelched 2 whitespace errors
+warning: 7 lines add whitespace errors.
+Applying: spi: spi-luofu-fmc: add Luofu FMC SPI-NAND controller
+AM_RC[0006-arm-mtd-nand-luofu-fmc.patch]=0
+.git/rebase-apply/patch:330: trailing whitespace.
+    
+.git/rebase-apply/patch:336: trailing whitespace.
+    
+.git/rebase-apply/patch:342: trailing whitespace.
+    
+.git/rebase-apply/patch:348: trailing whitespace.
+    
+.git/rebase-apply/patch:354: trailing whitespace.
+    
+warning: squelched 2 whitespace errors
+warning: 7 lines add whitespace errors.
+Applying: net: mdio: luofu: add MDIO bus controller
+AM_RC[0007-net-mdio-luofu.patch]=0
+Applying: net: phy: add driver for HiSilicon Luofu "Genius" PHYs
+AM_RC[0008-net-phy-luofu.patch]=0
+.git/rebase-apply/patch:259: trailing whitespace.
+    
+.git/rebase-apply/patch:265: trailing whitespace.
+    
+.git/rebase-apply/patch:271: trailing whitespace.
+    
+.git/rebase-apply/patch:277: trailing whitespace.
+    
+.git/rebase-apply/patch:283: trailing whitespace.
+    
+warning: squelched 2 whitespace errors
+warning: 7 lines add whitespace errors.
+Applying: net: ethernet: hisilicon: add partial Luofu GEMAC driver
+AM_RC[0009-net-gmac-luofu.patch]=0
+.git/rebase-apply/patch:369: trailing whitespace.
+        
+.git/rebase-apply/patch:375: trailing whitespace.
+        
+.git/rebase-apply/patch:381: trailing whitespace.
+        
+.git/rebase-apply/patch:387: trailing whitespace.
+        
+.git/rebase-apply/patch:393: trailing whitespace.
+        
+warning: squelched 2 whitespace errors
+warning: 7 lines add whitespace errors.
+Applying: power: reset: add Luofu machine restart driver
+AM_RC[0010-arm-luofu-restart.patch]=0
+Applying: pinctrl: hisilicon: add Luofu peripheral pin controller
+AM_RC[0011-pinctrl-luofu.patch]=0
+Applying: thermal: luofu: add the W23 tvsensor read path and enable/trim init
+AM_RC[0012-arm-thermal-luofu-tvsensor.patch]=0
+Applying: PCI: dwc: add Luofu PCIe host controller
+AM_RC[0013-arm-pci-luofu-host.patch]=0
+Applying: clk: hisilicon: fix Luofu CRG reset polarity
+AM_RC[0014-arm-crg-reset-polarity.patch]=0
+.git/rebase-apply/patch:729: trailing whitespace.
+    
+.git/rebase-apply/patch:735: trailing whitespace.
+    
+.git/rebase-apply/patch:741: trailing whitespace.
+    
+.git/rebase-apply/patch:747: trailing whitespace.
+    
+.git/rebase-apply/patch:753: trailing whitespace.
+    
+warning: squelched 2 whitespace errors
+warning: 7 lines add whitespace errors.
+Applying: net: ethernet: hisilicon: add Luofu PIE packet engine draft
+AM_RC[0015-net-pie-luofu.patch]=0
+.git/rebase-apply/patch:636: trailing whitespace.
+    
+.git/rebase-apply/patch:642: trailing whitespace.
+    
+.git/rebase-apply/patch:648: trailing whitespace.
+    
+.git/rebase-apply/patch:654: trailing whitespace.
+    
+.git/rebase-apply/patch:660: trailing whitespace.
+    
+warning: squelched 2 whitespace errors
+warning: 7 lines add whitespace errors.
+Applying: net: ethernet: hisilicon: add Luofu switch probe skeleton
+AM_RC[0016-net-lsw-luofu.patch]=0
+Applying: soc: hisilicon: add Luofu A/B boot selector
+AM_RC[0017-soc-luofu-boot-selector.patch]=0
+Applying: ARM: mach-hisilicon: add Hi5671Y SMP bring-up support
+AM_RC[0018-arm-mach-hisilicon-smp.patch]=0
+Applying: clk: hisilicon: add the read-only luofu clock tree
+AM_RC[0019-arm-clk-luofu-clock-tree.patch]=0
+Applying: net: ethernet: luofu-pie: add the PIE ring engine and RX-config replay
+AM_RC[0020-net-pie-datapath-luofu.patch]=0
+Applying: net: ethernet: hisilicon: add the Luofu LSW read-only baseline probe
+AM_RC[0021-net-lsw-init-luofu.patch]=0
+Applying: net: ethernet: hisilicon: add the gated Luofu LSW write path
+AM_RC[0022-net-lsw-qidmap-write-luofu.patch]=0
+Applying: net: ethernet: hisilicon: gate the Luofu GEMAC netdev on the LSW egress map
+AM_RC[0023-net-gmac-netdev-connect-luofu.patch]=0
+Applying: net: ethernet: luofu-pie: decode RX completions vendor-exactly
+AM_RC[0024-net-pie-completion-decode-luofu.patch]=0
+Applying: net: ethernet: luofu-switch: add the R1/R3/R5 egress config and EPS map
+AM_RC[0025-net-lsw-egress-luofu.patch]=0
+Applying: net: ethernet: luofu-gmac: nvmem MAC source and the MAC init folds
+AM_RC[0026-net-gmac-bdinfo-mac-nvmem.patch]=0
+Applying: net: ethernet: luofu-switch: add EQM queue-manager init (RFC)
+AM_RC[0027-net-lsw-eqm-qminit.patch]=0
+Applying: net: ethernet: luofu-switch: add PFE/IFC init and default tables (RFC)
+AM_RC[0028-net-lsw-pfe-init.patch]=0
+Applying: net: ethernet: luofu-switch: add NAPT flow-engine init (RFC)
+AM_RC[0029-net-lsw-napt-init.patch]=0
+Applying: net: ethernet: luofu-pie: add native exception-class RX delivery (RFC)
+AM_RC[0030-net-pie-exception-delivery.patch]=0

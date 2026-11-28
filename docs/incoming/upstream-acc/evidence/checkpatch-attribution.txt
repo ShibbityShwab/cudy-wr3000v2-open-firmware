@@ -1,0 +1,27 @@
+# checkpatch failure attribution (fresh v2 run)
+49 errors = 7 patches x 7 'ERROR: trailing whitespace' on added blank lines that contain 8 spaces
+ERROR total: 49
+WARNING total: 73
+
+7 0005-arm-watchdog-luofu-wdt.patch
+7 0006-arm-mtd-nand-luofu-fmc.patch
+7 0007-net-mdio-luofu.patch
+7 0009-net-gmac-luofu.patch
+7 0010-arm-luofu-restart.patch
+7 0015-net-pie-luofu.patch
+7 0016-net-lsw-luofu.patch
+
+offending added lines (all identical, 8 spaces after '+'):
++        $
++        $
+
+provenance: the 7 patches are the 1:1 entries whose L0 sources are the 7 binding-example fixes:
+  L0 005-arm-watchdog-luofu-wdt.patch: 7 trailing-space added lines
+  L0 006-arm-mtd-nand-luofu-fmc.patch: 7 trailing-space added lines
+  L0 007-net-mdio-luofu.patch: 7 trailing-space added lines
+  L0 009-net-gmac-luofu.patch: 7 trailing-space added lines
+  L0 010-arm-luofu-restart.patch: 7 trailing-space added lines
+  L0 015-net-pie-luofu.patch: 7 trailing-space added lines
+  L0 016-net-lsw-luofu.patch: 7 trailing-space added lines
+
+v1 control run: 26/26 apply, 0 fuzz, git am 26/26, trees identical, checkpatch errors=49 warnings=73 -> RC=1

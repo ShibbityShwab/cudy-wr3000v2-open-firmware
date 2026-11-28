@@ -1,0 +1,988 @@
+--- a/drivers/net/ethernet/hisilicon/luofu-pie.h
++++ b/drivers/net/ethernet/hisilicon/luofu-pie.h
+@@ -4,32 +4,65 @@
+  * (luofu-gmac.c) and the PIE packet engine (luofu-pie.c).
+  *
+  * The MAC owns the net_device and phylink; the engine owns the DMA rings,
+- * interrupts and NAPI.  There is exactly one PIE instance on this SoC, so the
+- * engine publishes a singleton backend rather than a port/queue API: the MAC
+- * checks that it is armed before registering a netdev and then forwards its
+- * transmit path to it.  This interface is a draft and not a stable ABI.
++ * interrupts and NAPI.  The two are separate platform devices on the board
++ * devicetree, and the MAC node names the engine it is wired to with the
++ * "hisilicon,pie" phandle.  The MAC resolves that phandle at probe time and
++ * receives the backend of that exact engine instance here; there is no
++ * process-global singleton, so a board with more than one engine instance
++ * (none exists today) would bind each MAC to its own engine.
++ *
++ * Probe ordering is handled by returning -EPROBE_DEFER from the MAC when the
++ * engine has not probed yet; when the engine probed but refused to arm its
++ * data path, the MAC gets the backend with luofu_pie_backend_armed() false and
++ * fails closed instead of exposing a net_device that cannot carry a frame.
++ *
++ * This interface is internal to the hisilicon luofu drivers and not a stable
++ * kernel ABI.
+  */
+ #ifndef _LUOFU_PIE_H
+ #define _LUOFU_PIE_H
+ 
++#include <linux/device.h>
+ #include <linux/netdevice.h>
+ #include <linux/types.h>
+ 
+-bool luofu_pie_armed(void);
+-bool luofu_pie_probed(void);
+-netdev_tx_t luofu_pie_xmit(struct sk_buff *skb, struct net_device *ndev,
+-			   unsigned int port);
++/* Opaque to the MAC front end; defined in luofu-pie.c. */
++struct luofu_pie_backend;
++
++/*
++ * Return the backend of the PIE instance owned by @pie_dev, or NULL when that
++ * device has not probed yet (the caller should defer).  A backend is published
++ * for a probed instance even when its arm gate refused the data path, so the
++ * caller can distinguish "will never be ready" from "not probed yet".
++ */
++struct luofu_pie_backend *luofu_pie_backend_get(struct device *pie_dev);
++
++/* True once the engine behind @be has finished probe (armed or refused). */
++bool luofu_pie_backend_probed(const struct luofu_pie_backend *be);
++
++/* True while the engine behind @be has armed and verified its data path. */
++bool luofu_pie_backend_armed(const struct luofu_pie_backend *be);
++
++/*
++ * Transmit one frame through the engine instance behind @be, tagged with the
++ * internal switch port of the sending MAC.
++ */
++netdev_tx_t luofu_pie_backend_xmit(struct luofu_pie_backend *be,
++				   struct sk_buff *skb, struct net_device *ndev,
++				   unsigned int port);
+ 
+ /*
+- * RX port registration: the MAC calls luofu_pie_rx_register() with the
+- * internal switch port its net_device is wired to while the interface is
+- * open, and luofu_pie_rx_unregister() when it closes.  The engine delivers a
++ * RX port registration: the MAC calls luofu_pie_backend_rx_register() with the
++ * internal switch port its net_device is wired to while the interface is open,
++ * and luofu_pie_backend_rx_unregister() when it closes.  The engine delivers a
+  * received frame to the net_device registered for the port reported in the RX
+  * completion descriptor; an unregistered port drops the frame.  The port
+  * number is the vendor devicetree "port" value (8 for the RGMII instance that
+  * is not populated, 9..12 for the four GMII ports) and must be 0..15.
+  */
+-int luofu_pie_rx_register(unsigned int port, struct net_device *ndev);
+-void luofu_pie_rx_unregister(unsigned int port, struct net_device *ndev);
++int luofu_pie_backend_rx_register(struct luofu_pie_backend *be,
++				  unsigned int port, struct net_device *ndev);
++void luofu_pie_backend_rx_unregister(struct luofu_pie_backend *be,
++				     unsigned int port, struct net_device *ndev);
+ 
+ #endif /* _LUOFU_PIE_H */
+--- a/drivers/net/ethernet/hisilicon/luofu-pie.c
++++ b/drivers/net/ethernet/hisilicon/luofu-pie.c
+@@ -60,9 +60,10 @@
+  *     hi_pie_tx_set_desc and the per-fragment loop are decoded only at the
+  *     branch level and are not implemented;
+  *   - no per-port context table and no netdev: that is the GEMAC half.  The
+- *     driver exports a tiny backend API (luofu_pie_armed/probed/xmit and the
+- *     RX port registration) for luofu-gmac.c, and the MAC forwards its
+- *     netdev transmit path here;
++ *     driver publishes a per-instance backend (struct luofu_pie_backend) to
++ *     the MAC front end that names this engine with "hisilicon,pie"; the MAC
++ *     forwards its netdev transmit path here and registers its RX port for
++ *     this engine instance only;
+  *   - no switch egress queue programming: the descriptor port tag is written,
+  *     but the LSW-side queue handle (the vendor's g_api_priv[] entry word) is
+  *     [U] and is left zero (PIE-DATAPATH section 7);
+@@ -402,14 +403,99 @@
+ };
+ 
+ /* Backend gate shared with the GEMAC front end. */
+-enum luofu_pie_state {
+-	LUOFU_PIE_STATE_ABSENT = 0,
+-	LUOFU_PIE_STATE_REFUSED,
+-	LUOFU_PIE_STATE_ARMED,
++/*
++ * Backend registry: one entry per probed PIE instance.  The board has exactly
++ * one PIE node today, but the lookup is by device identity rather than by a
++ * process-global pointer so the MAC front end binds to the engine instance its
++ * "hisilicon,pie" phandle names.  A probed instance is published even when the
++ * arm gate refused its data path; @pie is only set while the engine is armed,
++ * so consumers can tell "probed and refused" from "not probed yet".
++ */
++#define LUOFU_PIE_MAX_INSTANCES	2
++
++struct luofu_pie_backend {
++	struct device *dev;
++	struct luofu_pie *pie;
++	bool probed;
+ };
+ 
+-static enum luofu_pie_state luofu_pie_state = LUOFU_PIE_STATE_ABSENT;
+-static struct luofu_pie *luofu_pie_ctrl;
++static DEFINE_MUTEX(luofu_pie_backends_lock);
++static struct luofu_pie_backend luofu_pie_backends[LUOFU_PIE_MAX_INSTANCES];
++
++static struct luofu_pie_backend *luofu_pie_backend_slot(struct device *dev)
++{
++	struct luofu_pie_backend *be;
++	unsigned int i;
++
++	lockdep_assert_held(&luofu_pie_backends_lock);
++
++	for (i = 0; i < LUOFU_PIE_MAX_INSTANCES; i++) {
++		be = &luofu_pie_backends[i];
++		if (be->dev == dev)
++			return be;
++	}
++	for (i = 0; i < LUOFU_PIE_MAX_INSTANCES; i++) {
++		be = &luofu_pie_backends[i];
++		if (!be->dev) {
++			be->dev = dev;
++			return be;
++		}
++	}
++	return NULL;
++}
++
++/* Publish the probed state of @dev to the MAC front end. */
++static void luofu_pie_backend_publish(struct device *dev, struct luofu_pie *pie)
++{
++	struct luofu_pie_backend *be;
++
++	mutex_lock(&luofu_pie_backends_lock);
++	be = luofu_pie_backend_slot(dev);
++	if (be) {
++		be->pie = pie;
++		be->probed = true;
++	}
++	mutex_unlock(&luofu_pie_backends_lock);
++}
++
++struct luofu_pie_backend *luofu_pie_backend_get(struct device *pie_dev)
++{
++	struct luofu_pie_backend *found = NULL;
++	struct luofu_pie_backend *be;
++	unsigned int i;
++
++	if (!pie_dev)
++		return NULL;
++
++	mutex_lock(&luofu_pie_backends_lock);
++	for (i = 0; i < LUOFU_PIE_MAX_INSTANCES; i++) {
++		be = &luofu_pie_backends[i];
++		if (be->dev == pie_dev) {
++			found = be;
++			break;
++		}
++	}
++	mutex_unlock(&luofu_pie_backends_lock);
++	return found;
++}
++EXPORT_SYMBOL_GPL(luofu_pie_backend_get);
++
++bool luofu_pie_backend_probed(const struct luofu_pie_backend *be)
++{
++	return be && READ_ONCE(be->probed);
++}
++EXPORT_SYMBOL_GPL(luofu_pie_backend_probed);
++
++bool luofu_pie_backend_armed(const struct luofu_pie_backend *be)
++{
++	struct luofu_pie *pie;
++
++	if (!be)
++		return false;
++	pie = READ_ONCE(be->pie);
++	return pie && READ_ONCE(pie->armed);
++}
++EXPORT_SYMBOL_GPL(luofu_pie_backend_armed);
+ 
+ /*
+  * Arm gate: the engine is started only when this is set on the kernel command
+@@ -722,11 +808,15 @@
+ }
+ 
+ /* Register the net_device that receives frames completed on @port. */
+-int luofu_pie_rx_register(unsigned int port, struct net_device *ndev)
++int luofu_pie_backend_rx_register(struct luofu_pie_backend *be,
++				  unsigned int port, struct net_device *ndev)
+ {
+-	struct luofu_pie *pie = READ_ONCE(luofu_pie_ctrl);
++	struct luofu_pie *pie;
+ 	unsigned long flags;
+ 
++	if (!be || !READ_ONCE(be->probed))
++		return -EOPNOTSUPP;
++	pie = READ_ONCE(be->pie);
+ 	if (!pie || !READ_ONCE(pie->armed))
+ 		return -EOPNOTSUPP;
+ 	if (port > LUOFU_PIE_RX_PORT_MAX || !ndev)
+@@ -742,14 +832,18 @@
+ 
+ 	return 0;
+ }
+-EXPORT_SYMBOL_GPL(luofu_pie_rx_register);
++EXPORT_SYMBOL_GPL(luofu_pie_backend_rx_register);
+ 
+ /* Remove the port registration if it is still the caller's net_device. */
+-void luofu_pie_rx_unregister(unsigned int port, struct net_device *ndev)
++void luofu_pie_backend_rx_unregister(struct luofu_pie_backend *be,
++				     unsigned int port, struct net_device *ndev)
+ {
+-	struct luofu_pie *pie = READ_ONCE(luofu_pie_ctrl);
++	struct luofu_pie *pie;
+ 	unsigned long flags;
+ 
++	if (!be)
++		return;
++	pie = READ_ONCE(be->pie);
+ 	if (!pie || port > LUOFU_PIE_RX_PORT_MAX)
+ 		return;
+ 
+@@ -758,7 +852,7 @@
+ 		pie->rx_ports[port] = NULL;
+ 	spin_unlock_irqrestore(&pie->rx_port_lock, flags);
+ }
+-EXPORT_SYMBOL_GPL(luofu_pie_rx_unregister);
++EXPORT_SYMBOL_GPL(luofu_pie_backend_rx_unregister);
+ 
+ /* Look up the receiving net_device for a completion port (holds a reference). */
+ static struct net_device *luofu_pie_rx_port_netdev(struct luofu_pie *pie,
+@@ -1528,7 +1622,8 @@
+ }
+ 
+ /**
+- * luofu_pie_xmit - queue one skb into the PIE TX ring
++ * luofu_pie_backend_xmit - queue one skb into this engine's TX ring
++ * @be: the engine backend the MAC resolved through its "hisilicon,pie" phandle
+  * @skb: the frame to transmit (consumed on NETDEV_TX_OK)
+  * @ndev: the MAC net_device, for the software statistics
+  * @port: the internal switch port this MAC is wired to (0..15)
+@@ -1540,10 +1635,11 @@
+  * configured channel count ([I] mirror of the vendor per-CPU TX channel
+  * selection).
+  */
+-netdev_tx_t luofu_pie_xmit(struct sk_buff *skb, struct net_device *ndev,
+-			   unsigned int port)
++netdev_tx_t luofu_pie_backend_xmit(struct luofu_pie_backend *be,
++				   struct sk_buff *skb, struct net_device *ndev,
++				   unsigned int port)
+ {
+-	struct luofu_pie *pie = READ_ONCE(luofu_pie_ctrl);
++	struct luofu_pie *pie;
+ 	struct luofu_pie_ring *ring;
+ 	struct luofu_pie_tx_buf *b;
+ 	struct luofu_pie_desc *desc;
+@@ -1553,6 +1649,7 @@
+ 	u32 used;
+ 	u16 len;
+ 
++	pie = be ? READ_ONCE(be->pie) : NULL;
+ 	if (!pie || !READ_ONCE(pie->armed)) {
+ 		dev_kfree_skb_any(skb);
+ 		ndev->stats.tx_dropped++;
+@@ -1634,27 +1731,7 @@
+ 	ndev->stats.tx_dropped++;
+ 	return NETDEV_TX_OK;
+ }
+-EXPORT_SYMBOL_GPL(luofu_pie_xmit);
+-
+-/* True once the engine has been armed and the MAC may use the backend. */
+-bool luofu_pie_armed(void)
+-{
+-	struct luofu_pie *pie = READ_ONCE(luofu_pie_ctrl);
+-
+-	return pie && READ_ONCE(pie->armed);
+-}
+-EXPORT_SYMBOL_GPL(luofu_pie_armed);
+-
+-/*
+- * True once this driver's probe has run at all (armed or refused).  The MAC
+- * front end uses this to distinguish "PIE will still probe" (defer) from "PIE
+- * refused to arm" (fail closed, do not register a netdev).
+- */
+-bool luofu_pie_probed(void)
+-{
+-	return READ_ONCE(luofu_pie_state) != LUOFU_PIE_STATE_ABSENT;
+-}
+-EXPORT_SYMBOL_GPL(luofu_pie_probed);
++EXPORT_SYMBOL_GPL(luofu_pie_backend_xmit);
+ 
+ /* ---- resource / devicetree validation (no hardware access at all) ---- */
+ 
+@@ -1939,8 +2016,12 @@
+ 	struct luofu_pie *pie = data;
+ 	unsigned long flags;
+ 
+-	WRITE_ONCE(luofu_pie_ctrl, NULL);
+-	WRITE_ONCE(luofu_pie_state, LUOFU_PIE_STATE_ABSENT);
++	/*
++	 * Withdraw the backend before the engine stops: a MAC that still holds
++	 * the backend then sees "probed, not armed" and drops instead of
++	 * dereferencing a torn-down engine.
++	 */
++	luofu_pie_backend_publish(pie->dev, NULL);
+ 
+ 	/* No receiver can be reached through a torn-down engine any more. */
+ 	spin_lock_irqsave(&pie->rx_port_lock, flags);
+@@ -1985,20 +2066,20 @@
+ 	 * devicetree keeps the node disabled anyway.
+ 	 */
+ 	if (!luofu_pie_arm_gate) {
+-		WRITE_ONCE(luofu_pie_state, LUOFU_PIE_STATE_REFUSED);
++		luofu_pie_backend_publish(dev, NULL);
+ 		return dev_err_probe(dev, -EOPNOTSUPP,
+ 				     "data path not armed: set luofu_pie.arm=1 for an attended bench bring-up\n");
+ 	}
+ 
+ 	ret = luofu_pie_setup_dma(pie);
+ 	if (ret) {
+-		WRITE_ONCE(luofu_pie_state, LUOFU_PIE_STATE_REFUSED);
++		luofu_pie_backend_publish(dev, NULL);
+ 		return ret;
+ 	}
+ 
+ 	ret = luofu_pie_arm(pie);
+ 	if (ret) {
+-		WRITE_ONCE(luofu_pie_state, LUOFU_PIE_STATE_REFUSED);
++		luofu_pie_backend_publish(dev, NULL);
+ 		return ret;
+ 	}
+ 
+@@ -2006,8 +2087,8 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	WRITE_ONCE(luofu_pie_ctrl, pie);
+-	WRITE_ONCE(luofu_pie_state, LUOFU_PIE_STATE_ARMED);
++	/* Publish the armed backend to the MAC front ends that named us. */
++	luofu_pie_backend_publish(dev, pie);
+ 
+ 	return 0;
+ }
+--- a/drivers/net/ethernet/hisilicon/luofu-gmac.c
++++ b/drivers/net/ethernet/hisilicon/luofu-gmac.c
+@@ -4,15 +4,18 @@
+  *
+  * STATUS: DRAFT, READY-GATED.  The MAC is a phylink front end; it owns the
+  * net_device and hands frames to the PIE ring engine (luofu-pie.c), which owns
+- * the DMA rings.  The driver registers a net_device only when both backend
+- * conditions hold:
+- *   - the PIE packet engine has armed its data path (luofu_pie_armed()), and
+- *   - the internal LSW switch has programmed and verified its egress qid map
+- *     (luofu_switch_ready()).
+- * Otherwise it refuses, so a boot that cannot carry a frame never produces an
+- * interface that looks functional to userspace.  The board devicetree enables
+- * the MAC nodes so an attended boot can reach that state; a normal boot logs
+- * the refusal and registers nothing.
++ * the DMA rings.  The board devicetree names the two backends this MAC uses:
++ *   - "hisilicon,pie" - the PIE packet engine that owns the rings and NAPI, and
++ *   - "hisilicon,switch" - the internal LSW switch that owns the egress map.
++ * Probe resolves both phandles to the platform devices, defers while either has
++ * not probed yet, and registers a net_device only when the named engine has
++ * armed its data path and the named switch has programmed and verified its
++ * egress qid map.  Otherwise it refuses, so a boot that cannot carry a frame
++ * never produces an interface that looks functional to userspace.  There is no
++ * process-global backend handshake: every MAC is bound to the instances its
++ * devicetree node names.  The board devicetree enables the MAC nodes so an
++ * attended boot can reach that state; a normal boot logs the refusal and
++ * registers nothing.
+  *
+  * What is established (and cited):
+  *   - the vendor driver (hi_kmac.ko) is a phylink MAC driver: it allocates the
+@@ -76,6 +79,7 @@
+ #include <linux/netdevice.h>
+ #include <linux/of.h>
+ #include <linux/of_net.h>
++#include <linux/of_platform.h>
+ #include <linux/phy.h>
+ #include <linux/phylink.h>
+ #include <linux/platform_device.h>
+@@ -162,6 +166,8 @@
+ 	struct reset_control *resets;
+ 	struct phylink *phylink;
+ 	struct phylink_config pl_config;
++	struct luofu_pie_backend *pie;	/* "hisilicon,pie" backend */
++	struct luofu_switch_backend *lsw;	/* "hisilicon,switch" backend */
+ 	unsigned int port;	/* internal switch port ("hisilicon,port") */
+ 	bool clk_enabled;
+ 	u32 macreg_pre[2];
+@@ -397,7 +403,7 @@
+ 	writel(LUOFU_GMAC_MAC_EN, g->base + LUOFU_GMAC_CTRL);
+ 
+ 	/* W19: re-apply the CPU-copy mirror after the switch port comes up. */
+-	luofu_switch_cpu_mirror_link_up();
++	luofu_switch_backend_cpu_mirror_link_up(g->lsw);
+ 
+ 	/*
+ 	 * Patch 048: the W13 MAC dump must run on every link-up, before the
+@@ -474,7 +480,7 @@
+ 	 * Register the switch port only while the interface is up: the PIE
+ 	 * engine delivers received frames to this net_device for that port.
+ 	 */
+-	ret = luofu_pie_rx_register(g->port, ndev);
++	ret = luofu_pie_backend_rx_register(g->pie, g->port, ndev);
+ 	if (ret) {
+ 		phylink_stop(g->phylink);
+ 		phylink_disconnect_phy(g->phylink);
+@@ -491,7 +497,7 @@
+ 	struct luofu_gmac *g = netdev_priv(ndev);
+ 
+ 	netif_stop_queue(ndev);
+-	luofu_pie_rx_unregister(g->port, ndev);
++	luofu_pie_backend_rx_unregister(g->pie, g->port, ndev);
+ 	phylink_stop(g->phylink);
+ 	phylink_disconnect_phy(g->phylink);
+ 
+@@ -524,7 +530,7 @@
+ 			readl(g->base + LUOFU_GMAC_MAX_FRAME),
+ 			readl(g->base + LUOFU_GMAC_PORT_MODE));
+ 
+-	ret = luofu_pie_xmit(skb, ndev, g->port);
++	ret = luofu_pie_backend_xmit(g->pie, skb, ndev, g->port);
+ 
+ 	if (luofu_gmac_txhalt_gate && n == 1) {
+ 		netif_tx_stop_all_queues(ndev);
+@@ -718,6 +724,27 @@
+ 	return 0;
+ }
+ 
++/*
++ * Resolve a provider phandle of this MAC node to the platform device it names.
++ * A node that is present but not created yet defers (-EPROBE_DEFER from
++ * of_find_device_by_node returning NULL); a missing property is a hard error.
++ */
++static struct platform_device *luofu_gmac_phandle_device(struct device *dev,
++							 const char *prop)
++{
++	struct platform_device *pdev;
++	struct device_node *np;
++
++	np = of_parse_phandle(dev->of_node, prop, 0);
++	if (!np)
++		return ERR_PTR(-ENODEV);
++	pdev = of_find_device_by_node(np);
++	of_node_put(np);
++	if (!pdev)
++		return ERR_PTR(-EPROBE_DEFER);
++	return pdev;
++}
++
+ static int luofu_gmac_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -725,25 +752,38 @@
+ 	struct luofu_gmac *g;
+ 	phy_interface_t iface;
+ 	u8 mac[ETH_ALEN];
++	struct platform_device *pie_pdev, *lsw_pdev;
+ 	int ret;
+ 
+ 	/*
+-	 * Fail closed: a netdev may only exist when the packet engine backend
+-	 * has armed its rings and the internal switch has programmed its egress
+-	 * qid map.  If either driver has probed and refused, registering a
+-	 * netdev would hide that; return loudly.  If the PIE driver has not
+-	 * probed yet, defer and retry after it does.  The switch node is
+-	 * devicetree-ordered before the MAC nodes, so once PIE is probed the
+-	 * switch verdict is final too.
+-	 */
+-	if (!luofu_pie_armed()) {
+-		if (luofu_pie_probed())
+-			return dev_err_probe(dev, -EOPNOTSUPP,
+-					     "PIE backend refused to arm; refusing to register a netdev with no data path\n");
++	 * Bind to the two backends this MAC node names, then fail closed: a
++	 * netdev may only exist when that packet engine has armed its rings
++	 * and that switch has programmed its egress qid map.  A backend that
++	 * has not probed yet defers; a backend that probed and refused makes
++	 * the probe fail loudly instead of hiding a dead data path behind a
++	 * registered interface.
++	 */
++	pie_pdev = luofu_gmac_phandle_device(dev, "hisilicon,pie");
++	if (IS_ERR(pie_pdev))
++		return dev_err_probe(dev, PTR_ERR(pie_pdev),
++				     "cannot resolve the hisilicon,pie backend\n");
++	g->pie = luofu_pie_backend_get(&pie_pdev->dev);
++	put_device(&pie_pdev->dev);
++	if (!g->pie || !luofu_pie_backend_probed(g->pie))
+ 		return -EPROBE_DEFER;
+-	}
++	if (!luofu_pie_backend_armed(g->pie))
++		return dev_err_probe(dev, -EOPNOTSUPP,
++				     "PIE backend refused to arm; refusing to register a netdev with no data path\n");
+ 
+-	if (!luofu_switch_ready())
++	lsw_pdev = luofu_gmac_phandle_device(dev, "hisilicon,switch");
++	if (IS_ERR(lsw_pdev))
++		return dev_err_probe(dev, PTR_ERR(lsw_pdev),
++				     "cannot resolve the hisilicon,switch backend\n");
++	g->lsw = luofu_switch_backend_get(&lsw_pdev->dev);
++	put_device(&lsw_pdev->dev);
++	if (!g->lsw || !luofu_switch_backend_probed(g->lsw))
++		return -EPROBE_DEFER;
++	if (!luofu_switch_backend_ready(g->lsw))
+ 		return dev_err_probe(dev, -EOPNOTSUPP,
+ 				     "LSW data path is not complete; refusing to register a netdev that cannot egress (the attended boot needs luofu_switch.arm=1 egress=1 qidmap=1 eps=1 qminit=1 pfe=1 ifc=1 ext=1, and every stage must verify)\n");
+ 
+@@ -915,12 +955,28 @@
+ 	if (ret)
+ 		goto err_phylink;
+ 
++	/*
++	 * Publish the netdev to the switch core: the port binding is what a
++	 * future switchdev offload path (and the per-port diagnostics today)
++	 * uses to map a hardware port to its Linux interface.  The switch was
++	 * checked ready above, so this cannot fail for a valid DT port.
++	 */
++	ret = luofu_switch_backend_port_register(g->lsw, g->port, ndev);
++	if (ret) {
++		dev_err_probe(dev, ret,
++			      "cannot bind %s to switch port %u\n",
++			      ndev->name, g->port);
++		goto err_unregister;
++	}
++
+ 	dev_info(dev,
+-		 "luofu-gmac: %s registered (PIE TX armed, LSW egress map ready; port %u)\n",
++		 "luofu-gmac: %s registered (port %u; PIE and switch backends armed from the devicetree phandles)\n",
+ 		 ndev->name, g->port);
+ 
+ 	return 0;
+ 
++err_unregister:
++	unregister_netdev(ndev);
+ err_phylink:
+ 	phylink_destroy(g->phylink);
+ err_reset:
+@@ -936,6 +992,7 @@
+ {
+ 	struct luofu_gmac *g = platform_get_drvdata(pdev);
+ 
++	luofu_switch_backend_port_unregister(g->lsw, g->port, g->ndev);
+ 	unregister_netdev(g->ndev);
+ 	rtnl_lock();
+ 	phylink_disconnect_phy(g->phylink);
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.h
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.h
+@@ -3,23 +3,62 @@
+  * Internal wired-data-path interface of the Hi5671Y "luofu" internal LSW
+  * switch driver (luofu-switch.c).
+  *
+- * The switch driver owns the egress qid map; the GEMAC front end owns the port
+- * net_devices and may only register them after the switch has programmed and
+- * verified that map.  This is the minimal readiness contract between the two
+- * drivers - the switch itself stays a hidden engine, exactly like the PIE
+- * packet engine (luofu-pie.h).
++ * The switch driver owns the egress qid map and the port model; the GEMAC
++ * front end owns the port net_devices and may only register them after the
++ * switch has programmed and verified that map.  The MAC node names the switch
++ * it is wired to with the "hisilicon,switch" phandle; the MAC resolves that
++ * phandle at probe time and receives the backend of that exact switch instance
++ * here, so no process-global readiness flag is involved.
+  *
+- * This interface is a draft and not a stable ABI.  It has never been executed
+- * on hardware; the map is only programmed in an explicit attended boot.
++ * The switch itself stays a hidden engine, exactly like the PIE packet engine
++ * (luofu-pie.h).  This interface is internal to the hisilicon luofu drivers and
++ * not a stable kernel ABI.  It has never been executed on hardware; the map is
++ * only programmed in an explicit attended boot.
+  */
+ #ifndef _LUOFU_SWITCH_H
+ #define _LUOFU_SWITCH_H
+ 
++#include <linux/device.h>
++#include <linux/netdevice.h>
+ #include <linux/types.h>
+ 
+-void luofu_switch_cpu_mirror_link_up(void);
++/* Opaque to the MAC front end; defined in luofu-switch.c. */
++struct luofu_switch_backend;
+ 
+-bool luofu_switch_probed(void);
+-bool luofu_switch_ready(void);
++/*
++ * Return the backend of the switch instance owned by @lsw_dev, or NULL when
++ * that device has not probed yet (the caller should defer).  A backend is
++ * published for a probed instance even when its arm gate refused the data
++ * path, so the caller can distinguish "will never be ready" from "not probed
++ * yet".
++ */
++struct luofu_switch_backend *luofu_switch_backend_get(struct device *lsw_dev);
++
++/* True once the switch behind @be has finished probe (ready or refused). */
++bool luofu_switch_backend_probed(const struct luofu_switch_backend *be);
++
++/* True when the switch behind @be has programmed and verified the data path. */
++bool luofu_switch_backend_ready(const struct luofu_switch_backend *be);
++
++/*
++ * Re-apply the bench CPU-copy mirror after a MAC link-up.  No-op unless the
++ * attended mirror path is active; kept behind the backend so the MAC does not
++ * reach into switch-internal state.
++ */
++void luofu_switch_backend_cpu_mirror_link_up(struct luofu_switch_backend *be);
++
++/*
++ * Bind a port net_device to its internal switch port, and unbind it again.
++ * @hw_port is the measured hardware port number from the MAC node
++ * ("hisilicon,port", 8..12).  This is the switch-side half of the per-port
++ * netdev model that a switchdev offload path will build on; today it records
++ * the binding and validates that the port exists in the devicetree port model.
++ */
++int luofu_switch_backend_port_register(struct luofu_switch_backend *be,
++				       unsigned int hw_port,
++				       struct net_device *ndev);
++void luofu_switch_backend_port_unregister(struct luofu_switch_backend *be,
++					  unsigned int hw_port,
++					  struct net_device *ndev);
+ 
+ #endif /* _LUOFU_SWITCH_H */
+--- a/drivers/net/ethernet/hisilicon/luofu-switch.c
++++ b/drivers/net/ethernet/hisilicon/luofu-switch.c
+@@ -109,8 +109,12 @@
+  *   platform device of each port and validates that the declared hardware port
+  *   has a populated qid row in the measured allocation model.  The per-port
+  *   netdev belongs to that device (the GEMAC driver), not to the switch
+- *   driver; a switchdev notifier cannot be registered until a real port netdev
+- *   exists, so no notifier is installed.  This is the
++ *   driver; a MAC publishes the binding with
++ *   luofu_switch_backend_port_register() once its net_device is registered,
++ *   and the switch records the hardware-port <-> netdev mapping here.  That
++ *   mapping is the object model a switchdev offload path will build on; the
++ *   switchdev object handlers themselves stay out of scope until the L2/VLAN
++ *   table formats are known (LSW-SPEC.md section 8).  This is the
+  *   switchdev-over-per-port-netdevs model, not DSA.
+  * - the CRG "port_bitmap" devicetree cells: the vendor model is <0xf01 0x1ff0>
+  *   as two cells and the live node was measured unchanged.  Its semantics
+@@ -145,9 +149,11 @@
+  *   numbers and the probe validates them against the populated qid rows, but
+  *   the mapping from a MAC port number to the PIE TX descriptor/egress path is
+  *   still [U];
+- * - no netdev and no switchdev notifier: the port netdev belongs to the GEMAC
+- *   driver, which only registers when this driver reports the egress map ready
+- *   (luofu-switch.h).
++ * - no netdev of its own: the port netdev belongs to the GEMAC driver, which
++ *   only registers when the switch backend it names with "hisilicon,switch"
++ *   reports the egress map ready (luofu-switch.h), and then binds that netdev
++ *   to its port here.  No switchdev object handler is installed yet: the L2/
++ *   VLAN table formats are still [U] (LSW-SPEC.md section 8).
+  *
+  * The hardware steps are listed in LSW-SPEC.md section 12.3: W3 (clock/reset
+  * only; implemented behind luofu_switch.arm=1), W4 (the R1/R3/R5 probe
+@@ -175,6 +181,8 @@
+ #include <linux/io.h>
+ #include <linux/mfd/syscon.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/netdevice.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+@@ -205,13 +213,106 @@
+  * boot that cannot program the map does not expose an interface that would
+  * silently drop every frame.
+  */
+-enum luofu_switch_state {
+-	LUOFU_SWITCH_ABSENT,	/* probe has not run yet */
+-	LUOFU_SWITCH_REFUSED,	/* probe ran and failed closed */
+-	LUOFU_SWITCH_READY,	/* W3-W7 write set programmed and verified */
++/*
++ * Backend registry: one entry per probed LSW instance.  The board has exactly
++ * one switch node today, but the lookup is by device identity so the MAC front
++ * end binds to the instance its "hisilicon,switch" phandle names instead of a
++ * process-global readiness flag.  A probed instance is published even when the
++ * arm gates refused the data path, so the MAC can tell "probed and refused"
++ * from "not probed yet".
++ */
++#define LUOFU_SWITCH_MAX_INSTANCES	2
++
++struct luofu_switch_backend {
++	struct device *dev;
++	struct luofu_switch *lsw;
++	bool probed;
++	bool ready;
+ };
+ 
+-static enum luofu_switch_state luofu_switch_state = LUOFU_SWITCH_ABSENT;
++static DEFINE_MUTEX(luofu_switch_backends_lock);
++static struct luofu_switch_backend
++	luofu_switch_backends[LUOFU_SWITCH_MAX_INSTANCES];
++
++static struct luofu_switch_backend *luofu_switch_backend_slot(struct device *dev)
++{
++	struct luofu_switch_backend *be;
++	unsigned int i;
++
++	lockdep_assert_held(&luofu_switch_backends_lock);
++
++	for (i = 0; i < LUOFU_SWITCH_MAX_INSTANCES; i++) {
++		be = &luofu_switch_backends[i];
++		if (be->dev == dev)
++			return be;
++	}
++	for (i = 0; i < LUOFU_SWITCH_MAX_INSTANCES; i++) {
++		be = &luofu_switch_backends[i];
++		if (!be->dev) {
++			be->dev = dev;
++			return be;
++		}
++	}
++	return NULL;
++}
++
++/* Reserve the registry slot for @dev when its probe starts. */
++static struct luofu_switch_backend *luofu_switch_backend_bind(struct device *dev)
++{
++	struct luofu_switch_backend *be;
++
++	mutex_lock(&luofu_switch_backends_lock);
++	be = luofu_switch_backend_slot(dev);
++	mutex_unlock(&luofu_switch_backends_lock);
++	return be;
++}
++
++static void luofu_switch_backend_update(struct luofu_switch_backend *be,
++					struct luofu_switch *lsw,
++					bool probed, bool ready)
++{
++	if (!be)
++		return;
++	mutex_lock(&luofu_switch_backends_lock);
++	be->lsw = lsw;
++	be->probed = probed;
++	be->ready = ready;
++	mutex_unlock(&luofu_switch_backends_lock);
++}
++
++struct luofu_switch_backend *luofu_switch_backend_get(struct device *lsw_dev)
++{
++	struct luofu_switch_backend *found = NULL;
++	struct luofu_switch_backend *be;
++	unsigned int i;
++
++	if (!lsw_dev)
++		return NULL;
++
++	mutex_lock(&luofu_switch_backends_lock);
++	for (i = 0; i < LUOFU_SWITCH_MAX_INSTANCES; i++) {
++		be = &luofu_switch_backends[i];
++		if (be->dev == lsw_dev) {
++			found = be;
++			break;
++		}
++	}
++	mutex_unlock(&luofu_switch_backends_lock);
++	return found;
++}
++EXPORT_SYMBOL_GPL(luofu_switch_backend_get);
++
++bool luofu_switch_backend_probed(const struct luofu_switch_backend *be)
++{
++	return be && READ_ONCE(be->probed);
++}
++EXPORT_SYMBOL_GPL(luofu_switch_backend_probed);
++
++bool luofu_switch_backend_ready(const struct luofu_switch_backend *be)
++{
++	return be && READ_ONCE(be->ready);
++}
++EXPORT_SYMBOL_GPL(luofu_switch_backend_ready);
+ 
+ /*
+  * The three attended write gates.  All default to off, so a normal boot keeps
+@@ -258,18 +359,6 @@
+ 
+ MODULE_PARM_DESC(ifc, "Attended W10 step: program the recovered IFC default-classification table (requires arm/egress/qidmap/eps/qminit/pfe; default off)");
+ 
+-bool luofu_switch_probed(void)
+-{
+-	return READ_ONCE(luofu_switch_state) != LUOFU_SWITCH_ABSENT;
+-}
+-EXPORT_SYMBOL_GPL(luofu_switch_probed);
+-
+-bool luofu_switch_ready(void)
+-{
+-	return READ_ONCE(luofu_switch_state) == LUOFU_SWITCH_READY;
+-}
+-EXPORT_SYMBOL_GPL(luofu_switch_ready);
+-
+ /*
+  * Upper bound for the devicetree port count.  The recovered queue-manager port
+  * table has 46 entries, so a port index that does not fit it could not have a
+@@ -419,12 +508,14 @@
+  * @ethernet: node that provides the netdev for this port
+  * @pdev: platform device owning that node; NULL while the port device is
+  *        disabled
++ * @ndev: the port net_device while it is registered and bound, else NULL
+  */
+ struct luofu_switch_port {
+ 	u32 index;
+ 	u32 hw_port;
+ 	struct device_node *ethernet;
+ 	struct platform_device *pdev;
++	struct net_device *ndev;
+ };
+ 
+ /**
+@@ -3676,6 +3767,64 @@
+ 
+ static struct luofu_switch *luofu_switch_instance;
+ 
++/*
++ * Bind a port net_device to its hardware port.  This is the switch-side half of
++ * the per-port netdev model: it validates that the hardware port exists in the
++ * devicetree port model and records the mapping for the future switchdev
++ * offload path and for the read-only diagnostics.  No register is touched.
++ */
++int luofu_switch_backend_port_register(struct luofu_switch_backend *be,
++				       unsigned int hw_port,
++				       struct net_device *ndev)
++{
++	struct luofu_switch *lsw = be ? READ_ONCE(be->lsw) : NULL;
++	struct luofu_switch_port *port;
++	unsigned int i;
++
++	if (!lsw || !READ_ONCE(be->ready) || !ndev)
++		return -EOPNOTSUPP;
++
++	for (i = 0; i < lsw->num_ports; i++) {
++		port = &lsw->ports[i];
++		if (port->hw_port != hw_port)
++			continue;
++		if (READ_ONCE(port->ndev) && READ_ONCE(port->ndev) != ndev)
++			return -EBUSY;
++		WRITE_ONCE(port->ndev, ndev);
++		dev_info(lsw->dev, "port %u (hw %u) bound to %s\n",
++			 port->index, hw_port, ndev->name);
++		return 0;
++	}
++
++	return -ENODEV;
++}
++EXPORT_SYMBOL_GPL(luofu_switch_backend_port_register);
++
++void luofu_switch_backend_port_unregister(struct luofu_switch_backend *be,
++					  unsigned int hw_port,
++					  struct net_device *ndev)
++{
++	struct luofu_switch *lsw = be ? READ_ONCE(be->lsw) : NULL;
++	struct luofu_switch_port *port;
++	unsigned int i;
++
++	if (!lsw)
++		return;
++
++	for (i = 0; i < lsw->num_ports; i++) {
++		port = &lsw->ports[i];
++		if (port->hw_port != hw_port)
++			continue;
++		if (READ_ONCE(port->ndev) != ndev)
++			return;
++		WRITE_ONCE(port->ndev, NULL);
++		dev_info(lsw->dev, "port %u (hw %u) unbound from %s\n",
++			 port->index, hw_port, ndev->name);
++		return;
++	}
++}
++EXPORT_SYMBOL_GPL(luofu_switch_backend_port_unregister);
++
+ static void luofu_switch_mirror_workfn(struct work_struct *work);
+ 
+ static void luofu_switch_mirror_schedule(struct luofu_switch *lsw,
+@@ -3713,9 +3862,9 @@
+ }
+ 
+ /* Re-apply after a MAC link-up (called by luofu-gmac.c). */
+-void luofu_switch_cpu_mirror_link_up(void)
++void luofu_switch_backend_cpu_mirror_link_up(struct luofu_switch_backend *be)
+ {
+-	struct luofu_switch *lsw = luofu_switch_instance;
++	struct luofu_switch *lsw = READ_ONCE(be->lsw);
+ 
+ 	if (!lsw || !lsw->mirror_work_active)
+ 		return;
+@@ -3730,7 +3879,7 @@
+ 	mod_delayed_work(system_wq, &lsw->mirror_work,
+ 			 msecs_to_jiffies(200));
+ }
+-EXPORT_SYMBOL_GPL(luofu_switch_cpu_mirror_link_up);
++EXPORT_SYMBOL_GPL(luofu_switch_backend_cpu_mirror_link_up);
+ 
+ static void luofu_switch_mirror_workfn(struct work_struct *work)
+ {
+@@ -3794,13 +3943,23 @@
+ static int luofu_switch_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
++	struct luofu_switch_backend *backend;
+ 	struct luofu_switch *lsw;
+ 	unsigned int i;
+ 	int ret;
+ 
++	/*
++	 * Reserve the backend slot before the first validation step: from now
++	 * on the MAC front ends can tell "still probing" (defer) from "probed
++	 * and refused" (fail closed).
++	 */
++	backend = luofu_switch_backend_bind(dev);
++	if (!backend)
++		return -ENOSPC;
++
+ 	lsw = devm_kzalloc(dev, sizeof(*lsw), GFP_KERNEL);
+ 	if (!lsw) {
+-		luofu_switch_state = LUOFU_SWITCH_REFUSED;
++		luofu_switch_backend_update(backend, NULL, true, false);
+ 		return -ENOMEM;
+ 	}
+ 	lsw->dev = dev;
+@@ -3870,12 +4029,13 @@
+ 	}
+ 
+ 	/*
+-	 * A switchdev notifier needs real per-port netdevs; the port netdev
+-	 * belongs to the GEMAC front end and is only registered after this
+-	 * driver reports the egress map ready, so no notifier is installed
+-	 * here.
++	 * The port netdevs belong to the GEMAC front end: each MAC names this
++	 * switch with "hisilicon,switch", only registers a net_device after the
++	 * egress map verified, and then binds it here through
++	 * luofu_switch_backend_port_register().  The switchdev object handlers
++	 * stay out of scope until the L2/VLAN table formats are known.
+ 	 */
+-	dev_info(dev, "port netdevs: owned by the GEMAC front end; switchdev registration deferred\n");
++	dev_info(dev, "port netdevs: owned by the GEMAC front end, bound here per port; switchdev object offload not implemented ([U] table formats)\n");
+ 
+ 	/*
+ 	 * The explicit write gates are one attended sequence: the power step
+@@ -4088,11 +4248,16 @@
+ 	}
+ 	if (ret && lsw->powered)
+ 		luofu_switch_power_down(lsw);
++	/*
++	 * A deferred probe leaves the slot unpublished so the MAC front ends
++	 * defer too; a hard failure publishes the refused state; success
++	 * publishes the switch so the MACs can register their net_devices.
++	 */
+ 	if (ret == -EPROBE_DEFER)
+-		luofu_switch_state = LUOFU_SWITCH_ABSENT;
++		luofu_switch_backend_update(backend, NULL, false, false);
+ 	else
+-		luofu_switch_state = ret ? LUOFU_SWITCH_REFUSED :
+-					   LUOFU_SWITCH_READY;
++		luofu_switch_backend_update(backend, ret ? NULL : lsw, true,
++					    !ret);
+ 	return ret;
+ }
+ 
+@@ -4118,7 +4283,8 @@
+ 		luofu_switch_qid_maps_restore(lsw);
+ 	if (lsw->egress_ready)
+ 		luofu_switch_egress_restore(lsw, lsw->egress_pre);
+-	luofu_switch_state = LUOFU_SWITCH_REFUSED;
++	luofu_switch_backend_update(luofu_switch_backend_get(&pdev->dev),
++				    NULL, false, false);
+ 	if (lsw->powered)
+ 		luofu_switch_power_down(lsw);
+ }

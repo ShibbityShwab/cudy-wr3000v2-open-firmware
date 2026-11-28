@@ -1,0 +1,27 @@
+=== v1 control: run-validation.sh --series series/ (tracked v1) --use-tree pristine @ 2026-11-28T13:46:17+07:00 ===
+series: /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/upstream/series-6.18/series
+workdir: /home/shibbityshwab/upstreamacc/val-v1-control
+logs: /home/shibbityshwab/upstreamacc/val-v1-control/logs
+pristine version: 6.18.60
+patch(1): 26/26 patches applied, RC=0
+patch(1): hunks with offset=9 fuzz=0
+  Hunk #1 succeeded at 253 (offset -75 lines).
+  Hunk #1 succeeded at 63 (offset -12 lines).
+  Hunk #4 succeeded at 168 (offset 46 lines).
+  Hunk #1 succeeded at 188 (offset 6 lines).
+  Hunk #6 succeeded at 219 (offset 46 lines).
+  Hunk #7 succeeded at 236 (offset 46 lines).
+  Hunk #8 succeeded at 265 (offset 46 lines).
+  Hunk #4 succeeded at 274 (offset 46 lines).
+  Hunk #4 succeeded at 158 (offset 46 lines).
+  backup: /home/shibbityshwab/upstreamacc/val-v1-control/patch-tree/Documentation/devicetree/bindings/net/hisilicon,luofu-pie.yaml.orig
+  backup: /home/shibbityshwab/upstreamacc/val-v1-control/patch-tree/Documentation/devicetree/bindings/net/hisilicon,luofu-switch.yaml.orig
+  backup: /home/shibbityshwab/upstreamacc/val-v1-control/patch-tree/Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml.orig
+  backup: /home/shibbityshwab/upstreamacc/val-v1-control/patch-tree/drivers/net/ethernet/hisilicon/Kconfig.orig
+  backup: /home/shibbityshwab/upstreamacc/val-v1-control/patch-tree/drivers/net/phy/Kconfig.orig
+  backup: /home/shibbityshwab/upstreamacc/val-v1-control/patch-tree/drivers/net/phy/Makefile.orig
+git am: 26/26 patches applied, RC=0
+tree equivalence: identical
+checkpatch (default): errors=49 warnings=73
+FAIL: checkpatch reported errors (default); see /home/shibbityshwab/upstreamacc/val-v1-control/logs/checkpatch-default.log
+V1_VALIDATION_RC=1 elapsed=137s

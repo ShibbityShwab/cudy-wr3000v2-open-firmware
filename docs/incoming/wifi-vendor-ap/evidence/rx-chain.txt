@@ -1,0 +1,36 @@
+CA 0x000107e0  oal_cfg80211_send_rx_auth         L473     void oal_cfg80211_send_rx_auth(void)
+CA 0x000107e0  oal_cfg80211_send_rx_auth         L476     cfg80211_rx_mlme_mgmt();
+CA 0x00050394  hmac_tx_mgmt_send_event           L43679   undefined4 hmac_tx_mgmt_send_event(int param_1,int param_2)
+CA 0x00052464  hmac_send_mgmt_to_host            L44841   void hmac_send_mgmt_to_host(int *param_1,int param_2,uint param_3,undefined4 param_4)
+CA 0x00052464  hmac_send_mgmt_to_host            L44864   iVar3 = hcc_msg_alloc(0x1c);
+CA 0x00052464  hmac_send_mgmt_to_host            L44897   iVar4 = hcc_msg_tx(iVar3);
+CA 0x0005278c  hmac_rx_mgmt_send_to_host         L44941   void hmac_rx_mgmt_send_to_host(undefined4 param_1,int param_2)
+CA 0x0005278c  hmac_rx_mgmt_send_to_host         L44970   hmac_send_mgmt_to_host(param_1,param_2,*(undefined2 *)(param_2 + 0x29),uVar2);
+CA 0x00058fc8  hmac_rx_mgmt_frame_notify_func    L48730   void hmac_rx_mgmt_frame_notify_func(int param_1,int param_2)
+CA 0x00059a38  hmac_rx_mgmt_frame_notify         L49176   void hmac_rx_mgmt_frame_notify(undefined4 *param_1,int param_2,int param_3)
+CA 0x00059a38  hmac_rx_mgmt_frame_notify         L49190   hmac_rx_mgmt_frame_notify_func(*param_1,param_2);
+CA 0x00059a38  hmac_rx_mgmt_frame_notify         L49245   hmac_rx_mgmt_frame_notify_func(*param_1,param_2);
+CA 0x00059a38  hmac_rx_mgmt_frame_notify         L49261   hmac_rx_mgmt_frame_notify_check(param_1,param_2,uVar2);
+CA 0x00059f30  hmac_rx_process_mgmt_event_proc   L49392   void hmac_rx_process_mgmt_event_proc(undefined4 param_1,int param_2)
+CA 0x00059f30  hmac_rx_process_mgmt_event_proc   L49398   iVar1 = hmac_fsm_call_func_ap(param_2,0,param_1);
+CA 0x00059fe0  hmac_rx_process_mgmt_event        L49462   hmac_rx_mgmt_frame_notify(iVar5,param_1,**(byte **)(param_1 + 0x118) >> 4);
+CA 0x00059fe0  hmac_rx_process_mgmt_event        L49467   hmac_rx_process_mgmt_event_proc(param_1,iVar5);
+CA 0x0005db14  hmac_ap_auth_chip_exist_user_proc  L51619   void hmac_ap_auth_chip_exist_user_proc(int param_1,int param_2,int param_3)
+CA 0x0005dc50  FUN_0005dc50                      L51887   iVar6 = hmac_encap_auth_rsp(puVar13,iVar12,param_2,param_4,param_3,&local_ac,0x80,&local_c3);
+CA 0x0005dc50  FUN_0005dc50                      L51904   hmac_ap_auth_chip_exist_user_proc(param_1,iVar12,local_c3);
+CA 0x0005dc50  FUN_0005dc50                      L51913   iVar6 = hmac_tx_mgmt_send_event(puVar13,iVar12,iVar6);
+CA 0x0005e790  hmac_ap_up_rx_mgmt                L52153   wireless_send_event(iVar14,0x8c02,auStack_94,&local_84);
+CA 0x0005e790  hmac_ap_up_rx_mgmt                L52468   hmac_send_mgmt_to_host(param_1,param_2,*(undefined2 *)(param_2 + 0x29),iVar14);
+CA 0x0005e790  hmac_ap_up_rx_mgmt                L53128   hmac_rx_mgmt_send_to_host(param_1,param_2);
+CA 0x0005e790  hmac_ap_up_rx_mgmt                L53189   hmac_rx_mgmt_send_to_host(param_1,param_2);
+CA 0x0005e790  hmac_ap_up_rx_mgmt                L53224   hmac_rx_mgmt_send_to_host(param_1,param_2);
+CA 0x00067c48  hmac_config_set_mgmt_frame_filters  L57426   iVar1 = hmac_config_send_event(param_1,0x2ea,param_2);
+CA 0x000731f8  hmac_config_vap_state_syn         L64043   int hmac_config_vap_state_syn(undefined1 *param_1,undefined4 param_2,undefined4 param_3)
+CA 0x000731f8  hmac_config_vap_state_syn         L64048   iVar1 = hmac_config_send_event(param_1,0x73,param_2,param_3);
+CA 0x000a6a7c  hmac_fsm_call_func_ap             L97619   undefined4 hmac_fsm_call_func_ap(int param_1,uint param_2,undefined4 param_3)
+CA 0x000b03dc  hmac_encap_auth_rsp               L103190  int hmac_encap_auth_rsp(byte *param_1,int param_2,int param_3,uint param_4,int param_5,int param_6,
+CA 0x00133b9c  wal_set_rx_auth_to_host           L187003  undefined1 * wal_set_rx_auth_to_host(undefined4 param_1,undefined4 param_2,undefined4 param_3)
+CA 0x001365d4  wal_send_mgmt_to_host             L188686  undefined1 * wal_send_mgmt_to_host(int param_1)
+CA 0x001365d4  wal_send_mgmt_to_host             L188732  iVar3 = wal_set_rx_auth_to_host(iVar3,puVar6,uVar1);
+CA 0x001365d4  wal_send_mgmt_to_host             L188736  iVar4 = oal_cfg80211_rx_mgmt(iVar3,uVar7,*(undefined1 *)(iVar5 + 0x12),puVar6,uVar1,0xa20);
+CA 0x0016b8b4  hmac_set_mode_event               L232215  iVar1 = hmac_config_send_event(param_1,0x69,4,&local_18);

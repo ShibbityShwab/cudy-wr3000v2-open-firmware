@@ -1,0 +1,69 @@
+# wifi-setmac-order artifact pins + checks (host-only; no device contact)
+# lane: wifi-setmac-order, 2026-11-28 (repo ledger clock)
+
+## THE LANE ARTIFACT (fire this)
+hi5622_wifi.setmacorder.ko  6f57531ee43d1f3fd7e4ea2914f541574b341b6bc0c3eb396bc89b973830d966  447728 B  85 params
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+  name:     hi5622_wifi
+  depends:  cfg80211
+hi5622_wifi.setmacorder.unstripped.ko  e50c82d745745eb9784511d7181da74eb21297b83b971e9f973bee23d51c1f28  1663088 B
+  strip convention: /home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-strip --strip-unneeded, then objcopy -R .comment -R .note.gnu.build-id -R .note.GNU-stack (the wifi-two-cycle slim shape)
+
+## the PRIOR fired module this rung extends
+hi5622_wifi.twocycle.ko  320cba6c7dd556edd198cf9ede88e630c4619993210ee7938c7863180d4110ac  437432 B  84 params
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+
+## loadable-section sha256 (the module's actual code/data)
+.text                new   073fe090518b0c2f20cdc1dd908f9c8ebc506529a3caad0242aab08b8069f81e
+.text                prior 9184ea60ad0b2e3a048611c9728d69cca49e19d770a8d98b79ca36fec02259e3
+.rodata              new   5a09d0969265854e43a6c45c9dc0c8bba3b08e1956038cd058445c0f0e3549d1
+.rodata              prior 27cde304f16fbde0a70b247657f0ca5f25ee58c5ca8a8945eb93d65b8d2daeae
+.data                new   8f2f0482f0e1d5c653b0a3955272f97fc8e7997465ef784acb171747362c8aa9
+.data                prior 7de952fd4785f36cfb8e51439c2fc5fc902ddfc1a0a8048d7029bb27f2dda08b
+.text.unlikely       new   31d5f6fe5779a383fca3e568369fb8e9f180163f754d957f3648f12cd659b86c
+.text.unlikely       prior 31d5f6fe5779a383fca3e568369fb8e9f180163f754d957f3648f12cd659b86c
+.rodata.str1.4       new   af8e057676031830c38a26717be5f4001fb8bce68bc9d57043715d5ccf401885
+.rodata.str1.4       prior 8d8631bcae33d669f6ca5bb6c836c1fc03b953b8519a27bdd271c55f41f04f16
+.modinfo             new   4b4f0ad4fba1737972e3135373fb2ec83497ba129df16d839600c472c7673cd4
+.modinfo             prior b1b77a40b3cbc8607c92a4ff61bb66a29c71a702797c6390a9bb86e0fe12cf22
+__param              new   7bf59e9e089ecd069a68723ee416d2ce0f85bef1e0a1692a9e19934a70a1d995
+__param              prior 4486e87d8208c2dd8815bb695ae539dea71594df1bc73fd0eb43e23d79bb4b5c
+
+## parameter delta (prior 84 -> this artifact)
+only in the new artifact: set_mac_post_bind 
+only in the prior artifact:  (expected: none)
+counts: prior=84 new=85
+
+## source delta (tree vs the unmodified wifi-two-cycle tree)
+changed: hi5622_scan.c (modified)
+changed: hi5622_scan_logic.c (modified)
+changed: hi5622_scan_logic.h (modified)
+changed: hi5622_vap_set_mac.c (modified)
+changed: hi5622_vap_set_mac.h (modified)
+changed: vapstart_frames.c (modified)
+changed: vapstart_frames.h (modified)
+changed/new source files: 7 (expected 7)
+other source diffs: 0 (expected 0)
+
+## build + KAT gates
+PASS artifact exists
+PASS artifact has 85 params (prior 84 + set_mac_post_bind)
+PASS artifact carries set_mac_post_bind
+PASS artifact carries the prior vap_two_cycle (the bind cycle the rung consumes)
+PASS artifact carries the prior vap_order_fix (the reorder stays available)
+PASS no parameter was dropped from the prior module
+PASS vermagic is the 6.18.60 one
+PASS the full clean build has 0 warnings
+PASS the full clean build has 0 errors
+PASS the clean build built every object (58 CC lines)
+PASS the rebuilt module is deterministic (unstripped == the tree build)
+PASS host KAT is ALL GATES PASS
+PASS host KAT ran 44 checks with 0 failures
+PASS default plan == the wifi-two-cycle plan over all 4096 knob combinations
+PASS the post-bind step is present only in the armed plan dump
+PASS the source delta is exactly the 7 expected files
+PASS Kbuild is unchanged (no new object; the rung reuses the existing files)
+PASS artifact carries the new code (the post-bind step labels/dmesg strings are in the slim module)
+PASS the prior artifact carries none of the new strings (the delta is real)
+
+pin: ALL GATES PASS

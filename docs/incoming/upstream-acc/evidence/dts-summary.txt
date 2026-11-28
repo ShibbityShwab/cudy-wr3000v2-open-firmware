@@ -1,0 +1,11 @@
+# DT acceptance - summary
+DTS-0001 apply RC=0 (dts-series-apply.log)
+cpp: RC=0 stderr bytes=0
+dtc default:  RC=0 stderr bytes=0  -> 12680 B 2a5eb334a6f551005e641a297bcc71e52ef74b7038ed5d7288b253b1de0fc89a
+dtc strict:   RC=0 stderr bytes=0 -> 12680 B 2a5eb334a6f551005e641a297bcc71e52ef74b7038ed5d7288b253b1de0fc89a
+dtc W=1 mode: RC=0 stderr bytes=0     -> 12680 B 2a5eb334a6f551005e641a297bcc71e52ef74b7038ed5d7288b253b1de0fc89a
+record (VERIFY-COMPILE compile-v2): 12680 B 2a5eb334a6f551005e641a297bcc71e52ef74b7038ed5d7288b253b1de0fc89a  -> MATCH
+make -j16 W=1 dtbs RC=0 (see make-w1-dtbs.log)
+overlay DTBO: 230 B 8e4ab83b575dc14d9f3131dc01d1cbdccc63b38f8f8c4fa774da0d1f200b23b6
+record overlay: 230 B 8e4ab83b575dc14d9f3131dc01d1cbdccc63b38f8f8c4fa774da0d1f200b23b6 -> MATCH
+board contract: cpus enable-method hisilicon,luofu-smp (cpu@0/cpu@1), memory@80500000, reserved-memory flashinfo@80600000 (atag-offset 0x1000) present in decompiled DTB

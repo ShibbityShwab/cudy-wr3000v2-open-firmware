@@ -1,0 +1,32 @@
+# image chain - summary (host clock 2026-11-28T14:00:19+07:00)
+assembly: cp -a --reflink=auto ~/openwrt-lab-upstream-target -> /home/shibbityshwab/upstreamacc/image-tree;
+  target/linux/hisilicon replaced with ~/openwrt-lab-v2image/target/linux/hisilicon (31/31 patches byte-identical to series/v2 + dts-series)
+  staging_dir stale-path repair: 140 files retargeted, 0 remaining occurrences (record: 140)
+  .config.seed sha256 f363ab484c443873... (record f363ab484c...)
+defconfig RC=0; .config sha256 9e71d009654903012c36ac7712f13b705f0b1d8b4c7abca69ccc3c1e808109de (record 9e71d009...)
+target/linux/clean RC=0; make -j16 world RC=0 elapsed=424s
+
+## products vs recorded lane (~/genimage-v2-target, genimage2)
+product                    ours_size    rec_size     sha_vs_record
+sysupgrade                 6256959      6256959      DIFF: ours a4002f5a... rec 878593b9...
+kernel-slice               3357998      3357814      DIFF: ours d6dbb442... rec e93b0f1b... (+184 B)
+rootfs-ubi                 2883584      2883584      MATCH 927c00d4...
+fip-manifest               945          945          DIFF sha (kernel fields differ)
+image-dtb                  12848        12848        MATCH 1c200daf...
+overlay-dtbo               230          230          MATCH 8e4ab83b...
+
+post-build validators:
+  fip-slice.py check --max-size 8650752: RC=0 PASS; ih_size=3344792 load/ep 0x80608000; trailer 13142 B; gate 0xd7b7ab1e at 0x333c08 (record 0x333b50)
+  luofu-image.py check-container: RC=0 PASS; CONTROL VERSION=r0-27663a0; NOT FLASHABLE-UNTIL-INSTALLED marker present
+  container payloads byte-identical to build products (kernel d6dbb442..., root 927c00d4...)
+  merged kernel .config sha256 2b33f66f... = record; CONFIG_WERROR=y, all 11 CONFIG_LUOFU_*=y, no -Wno-error softening
+
+## kernel delta forensic (ours vs recorded lane build_dir)
+  vmlinux: recorded 57851776 B/ours 57851784 B; System.map BYTE-IDENTICAL; .config, include/generated/compile.h identical
+  differing ELF sections: .notes (84 B, 20 diff bytes = GNU build-id), .rodata (1647108 offset, 20 diff bytes = same build-id copy),
+    .debug_info, .debug_line, .debug_str (2193802 vs 2193806), .debug_line_str (862 vs 866) - debug string tables
+  DW_AT_comp_dir / build paths: recorded .../genimage-v2-target/build_dir/... vs ours .../upstreamacc/image-tree/build_dir/...
+  arch/arm/boot/Image: 40 differing bytes total = the two 20-byte build-id copies
+  => loadable code/data identical; only the GNU build-id (hash over DWARF, which embeds the absolute build path) differs.
+  => recorded byte-identical sha requires the same absolute build path (CONFIG_DEBUG_INFO=y, no -fdebug-prefix-map).
+  => 244048 differing bytes between the two sysupgrade images = the kernel slice region only (rootfs identical).

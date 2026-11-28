@@ -1,0 +1,9 @@
+# tracked-patch reproduction - lane wifi-setmac-order (2026-11-28T14:00:37+07:00)
+patch: opensource/docs/incoming/wifi-setmac-order/patches/0001-wifi-setmac-order.patch (42739 B)
+base: /home/shibbityshwab/twocycle/build/tree-twocycle (copied fresh, unmodified)
+apply: patch -p1 -> all 7 files CLEAN (no fuzz, no .orig)
+tree identity: patched copy == the build tree (byte-identical sources)
+build: clean OpenWrt 6.18.60, 0 warnings / 0 errors, 58 CC
+reproduced slim sha256: 6f57531ee43d1f3fd7e4ea2914f541574b341b6bc0c3eb396bc89b973830d966
+lane artifact sha256:   6f57531ee43d1f3fd7e4ea2914f541574b341b6bc0c3eb396bc89b973830d966
+verdict: BYTE-IDENTICAL (the tracked patch reproduces the fire artifact)

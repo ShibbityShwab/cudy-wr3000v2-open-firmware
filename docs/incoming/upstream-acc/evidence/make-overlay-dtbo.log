@@ -1,0 +1,3 @@
+make[2]: *** No rule to make target 'arch/arm/boot/dts/arch/arm/boot/dts/hisilicon/luofu-r116-overlay.dtbo'.  Stop.
+make[1]: *** [/home/shibbityshwab/upstreamacc/compile/kernel/Makefile:1520: arch/arm/boot/dts/hisilicon/luofu-r116-overlay.dtbo] Error 2
+make: *** [Makefile:248: __sub-make] Error 2

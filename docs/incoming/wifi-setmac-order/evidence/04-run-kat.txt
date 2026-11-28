@@ -1,0 +1,29 @@
+== wifi-setmac-order host KAT (repo ledger clock 2026-11-28)
+== tree: /home/shibbityshwab/setmacorder/build/tree-setmacorder
+== base: /home/shibbityshwab/twocycle/build/tree-twocycle
+== out:  /home/shibbityshwab/setmacorder/evidence
+PASS host KAT compiles (-Wall -Wextra -Werror, 0 warnings)
+PASS host KAT: 44/44 checks PASS, 0 failures
+PASS base (wifi-two-cycle) plan dumper compiles
+PASS new plan dumper compiles
+PASS post-bind plan dumper compiles
+PASS default plan (set_mac_post_bind=0) == the wifi-two-cycle plan over all 4096 knob combinations (byte-identical)
+PASS the post-bind matrix emits vap_set_mac_bind (the new step is reachable in the plan dump)
+PASS the base tree is unmodified (no set_mac_post_bind source/parameter)
+PASS param: set_mac_post_bind is registered as a 0444 uint (default 0)
+PASS param: the fail-closed gate is called before any frame
+PASS param: the rung warns when armed (the bench reads the intent from dmesg)
+PASS plan: the plan call passes the new parameter
+PASS plan: the planner emits vap_set_mac_bind after bind_cycle under the fail-closed condition
+PASS gate: the decision takes the live mode byte and both bind words
+PASS gate: the temporary mode-2 window goes through the gated firmware-RAM write and is verified
+PASS gate: the mode byte is restored before the 0x0065 (a failed restore aborts)
+PASS frame: the post-bind post reuses the single wire path with its own label
+PASS readback: the admission row + the bucket link are read and compared
+PASS status: the sysfs status line is wired
+PASS build: no new object (Kbuild unchanged vs the wifi-two-cycle tree)
+PASS h: the body6 accessor is used by the gate check (the persistent mode 2 is refused)
+PASS order: bind_cycle call < post-bind set_mac call < the 0x0065 frame post (lines 5100 < 5113 < 5344)
+PASS order: the fail-closed gate runs before the plan/frames (lines 4701 < 4765)
+
+run-kat: ALL GATES PASS (23 checks)

@@ -1,0 +1,10 @@
+# build environment - lane wifi-setmac-order (2026-11-28T13:53:58+07:00)
+host: Linux slowlaptop 7.3.1-1-cachyos #1 SMP PREEMPT_DYNAMIC Sat, 31 Oct 2026 06:43:52 +0000 x86_64 GNU/Linux
+gcc: gcc (GCC) 16.2.1 20260810
+KDIR: /home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+KDIR version: 6.18.60
+toolchain: /home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+toolchain gcc: arm-openwrt-linux-muslgnueabi-gcc (OpenWrt GCC 14.4.0 toolchain-c0e63334e4) 14.4.0
+modinfo: kmod version 34.3
+base tree: /home/shibbityshwab/twocycle/build/tree-twocycle (the fired 84-param wifi-two-cycle tree)
+prior artifact: 320cba6c7dd556edd198cf9ede88e630c4619993210ee7938c7863180d4110ac  /home/shibbityshwab/twocycle/artifacts/hi5622_wifi.twocycle.ko

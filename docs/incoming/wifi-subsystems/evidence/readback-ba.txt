@@ -1,0 +1,15 @@
+# ---- BA: object pool sanity (run after the AP is up) ----
+bar0read3 0x40829510   # pool count (u16@+0x6E8) / stride-lo  (CA 0x00171510, low 16 = count 0x92)
+bar0read3 0x40829514   # pool stride (u32@+0x6EC)  (CA 0x00171514, expect 0x388)
+bar0read3 0x40829524   # pool base (u32@+0x6FC)  (CA 0x00171524, expect 0x126D18)
+# ---- BA: one station's slot context (idx=0, tid=0) ----
+#   base and stride come from the two reads above; addr = base + idx*stride
+#   + 0xEC + tid*0x20.  With the pinned init values (0x126D18 / 0x388):
+bar0read3 0x407DEE14   # slot+0x10 (u32)  (CA 0x00126E14, bytes: +0x10 BAW u16 | +0x12 count | +0x13 STATE (2 = armed))
+bar0read3 0x407DEE1C   # slot+0x18 (u32)  (CA 0x00126E1C, bytes: +0x18 timeout u16 | +0x1A seq/value u16)
+bar0read3 0x407DEE04   # slot+0x00 (u32)  (CA 0x00126E04, byte +0x05 = role (1/2))
+# ---- BA: config-key observables ----
+bar0read3 0x4081DBD0   # A-MPDU aggregation number u16  (CA 0x00165BD0, last key 0x01DB value; 0 = cleared)
+#   module[0xDA] (key 0x032C bits0..2 / TWT key 0x035D bits6..7):
+#   module = band0 object CA 0x174BF0 [I: same object the handler sees] ->
+bar0read3 0x4082CCCA   # module[0xDA]  (CA 0x00174CCA, u8; low3 = BAW class, bits6/7 = TWT)

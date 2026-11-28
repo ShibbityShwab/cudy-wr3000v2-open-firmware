@@ -1,0 +1,6 @@
+0xe1031 fw-e1030-current-ctx
+0xa92c9 fw-a92c8-sta-rate-fallback
+0x943ad fw-943ac-pool-descriptor
+0xe3425 fw-e3424-rate-root
+0xd6a3b fw-d6a3a
+0xe45c1 fw-band-ar-ctx

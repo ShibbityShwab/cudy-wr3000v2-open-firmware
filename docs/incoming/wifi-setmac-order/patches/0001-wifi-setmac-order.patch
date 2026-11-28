@@ -57,7 +57,54 @@
  static int hi5622_chan_txcali_last_rc = -ENODATA;	/* never attempted */
  static unsigned int hi5622_chan_txcali_posts;
  static unsigned int hi5622_chan_txcali_refusals;
-@@ -2688,6 +2731,269 @@
+@@ -1906,6 +1949,46 @@
+ 			 p->first_row[0], p->first_row[1], p->first_row[2]);
+ }
+ 
++/* lane wifi-setmac-order (2026-11-28): the decoded 16 x 12-byte MAC
++ * admission pool snapshot (class-route REPORT 3.1: pool CA 0x01067260, 16
++ * slots, 16-bit slot bitmap CA 0x001ADA40).  Read-only; the D1 probe above
++ * scans 128 rows, this one scans exactly the decoded pool so the post-bind
++ * record check cannot pick up unrelated PKTRAM words. */
++struct hi5622_set_mac_admission16 {
++	u32	bitmap;
++	unsigned int rows;		/* non-zero rows in the 16-slot pool */
++	unsigned int first_slot;	/* HI5622_VAP_SET_MAC_ADMISSION_SLOTS = none */
++	u32	row[3];		/* the first non-zero row: +0..3, +4..7, +8..11 */
++};
++
++static void hi5622_scan_admission16_probe(struct hi5622_pci *ctx,
++					  struct hi5622_set_mac_admission16 *p)
++{
++	unsigned int s;
++
++	if (!ctx || !p || !ctx->windows_programmed)
++		return;
++	memset(p, 0, sizeof(*p));
++	p->first_slot = HI5622_VAP_SET_MAC_ADMISSION_SLOTS;
++	p->bitmap = hi5622_fw_ram_read(ctx, HI5622_ADMISSION_BITMAP_CA);
++	for (s = 0; s < HI5622_VAP_SET_MAC_ADMISSION_SLOTS; s++) {
++		u32 ca = hi5622_vap_set_mac_admission_entry_ca(s);
++		u32 d0 = hi5622_reg_read_ca(ctx, ca);
++		u32 d1 = hi5622_reg_read_ca(ctx, ca + 4u);
++		u32 d2 = hi5622_reg_read_ca(ctx, ca + 8u);
++
++		if (!d0 && !d1 && !d2)
++			continue;
++		p->rows++;
++		if (p->first_slot == HI5622_VAP_SET_MAC_ADMISSION_SLOTS) {
++			p->first_slot = s;
++			p->row[0] = d0;
++			p->row[1] = d1;
++			p->row[2] = d2;
++		}
++	}
++}
++
+ /* lane wifi-band1-start-send (task-206): READ-ONLY snapshot of the per-band
+  * run-state the 0x0242 worker and CA 0x4AF0C test.  The worker takes the band
+  * object from ctx+0x4B8 (the object the key-0x0064 VAP-add worker binds) and
+@@ -2688,6 +2771,268 @@
  	return 0;
  }
  
@@ -80,7 +127,7 @@
 +{
 +	struct hi5622_vap_set_mac_post_bind_plan pbp;
 +	struct hi5622_vap_set_mac_plan vmp;
-+	struct hi5622_admission_probe ap;
++	struct hi5622_set_mac_admission16 ap;
 +	u32 slot, base, mctx, bandobj, vap_object, mode_word, role_word;
 +	u32 b4b0, b4b8, published, word, readback, out0 = 0, waited;
 +	u32 bucket_ca, bucket, entry_ca, exp_lo, exp_hi, exp_flags;
@@ -135,7 +182,7 @@
 +		 HI5622_FW_RAM_HOST_PHYS(mctx +
 +					 HI5622_VAP_SET_MAC_MCTX_LINK_OFF),
 +		 HI5622_FW_RAM_HOST_PHYS(mctx +
-+					 HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF),
++					 HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF + 1u),
 +		 plan_n, hi5622_vap_set_mac_post_bind_verdict(prc, &pbp));
 +	hi5622_set_mac_post_bind_last_rc = prc;
 +	if (prc) {
@@ -239,8 +286,8 @@
 +		msleep(10);
 +	}
 +	memset(&ap, 0, sizeof(ap));
-+	hi5622_scan_admission_probe(ctx, &ap);
-+	record = ap.rows_nonzero != 0;
++	hi5622_scan_admission16_probe(ctx, &ap);
++	record = ap.rows != 0u;
 +	bucket_ca = hi5622_vap_set_mac_admission_bucket_ca(mac);
 +	bucket = bucket_ca ? hi5622_reg_read_ca(ctx, bucket_ca) : 0u;
 +	entry_ca = hi5622_vap_set_mac_admission_entry_ca(ap.first_slot);
@@ -248,18 +295,17 @@
 +	exp_hi = hi5622_vap_set_mac_admission_expected_hi(mac);
 +	exp_flags = hi5622_vap_set_mac_admission_expected_flags(band);
 +	row_ok = record &&
-+		 ap.first_row[1] == ((exp_lo << 16) | exp_flags) &&
-+		 ap.first_row[2] == exp_hi;
++		 ap.row[1] == ((exp_lo << 16) | exp_flags) &&
++		 ap.row[2] == exp_hi;
 +	/* The bucket head must point at the entry (a fresh boot's table is
 +	 * empty, so the entry is the only/last node and +0 next is 0). */
-+	link_ok = record && ap.first_row[0] == 0u && bucket == entry_ca;
++	link_ok = record && ap.row[0] == 0u && bucket == entry_ca;
 +	if (record)
 +		hi5622_set_mac_post_bind_records++;
 +	dev_info(dev,
-+		 "cfg80211: admission set_mac_post_bind: bitmap=0x%08x 0x%08x 0x%08x 0x%08x rows_nonzero=%u first_slot=%u row=%08x/%08x/%08x (expected flags=0x%04x lo=0x%04x hi=0x%08x, role=%u; bucket[0x%03x]=0x%08x entry=0x%08x) record=%s row=%s link=%s\n",
-+		 ap.bitmap[0], ap.bitmap[1], ap.bitmap[2], ap.bitmap[3],
-+		 ap.rows_nonzero, ap.first_slot, ap.first_row[0],
-+		 ap.first_row[1], ap.first_row[2], exp_flags, exp_lo, exp_hi,
++		 "cfg80211: admission set_mac_post_bind: bitmap=0x%08x rows_nonzero=%u first_slot=%u row=%08x/%08x/%08x (expected flags=0x%04x lo=0x%04x hi=0x%08x, role=%u; bucket[0x%03x]=0x%08x entry=0x%08x) record=%s row=%s link=%s\n",
++		 ap.bitmap, ap.rows, ap.first_slot, ap.row[0],
++		 ap.row[1], ap.row[2], exp_flags, exp_lo, exp_hi,
 +		 role, hi5622_vap_set_mac_admission_hash(mac), bucket,
 +		 entry_ca,
 +		 record ? "PRESENT (the firmware CA 0xF4744 wrote it)" :
@@ -327,7 +373,7 @@
  /* lane wifi-vapmac-fire Rung 2/3: READ-ONLY snapshot of the firmware fields
   * the key-0x0069 / key-0x0073 workers write (and the key-0x0065 VAP start
   * overwrites): u8[mctx+0x0E] (the state), u8[mctx+0x0F] (the VAP-FSM argument
-@@ -4351,6 +4657,24 @@
+@@ -4351,6 +4696,24 @@
  				 "cfg80211: start_ap: vap_two_cycle=1 - original create-first order + the key-0x0064 bind cycle after the band publish and immediately before the 0x0065\n");
  		order_fix = 0u;
  	}
@@ -352,7 +398,7 @@
  	/* lane wifi-beacon-state-0065: hoist the 0x0065 plan decision (pure,
  	 * parametric - no device read) BEFORE any frame.  The G15c gate and
  	 * the single-post rule consume it. */
-@@ -4409,6 +4733,7 @@
+@@ -4409,6 +4772,7 @@
  					    hi5622_plan_chan_first,
  					    order_fix,
  					    hi5622_vap_two_cycle,
@@ -360,7 +406,7 @@
  					    plan, HI5622_BEACON_STEP_MAX);
  		dev_info(wdev_dev,
  			 "cfg80211: start_ap beacon_static=1 plan (%u steps):", plan_n);
-@@ -4739,6 +5064,28 @@
+@@ -4739,6 +5103,28 @@
  			if (rc)
  				goto out;
  		}
@@ -389,7 +435,7 @@
  		/* lane wifi-band1-start-send-3 (task-209, R4) + send-4 (task-211,
  		 * the R4b reorder): the H2D g0-id1 key-0x0065 VAP-start event.
  		 * Placement contract (sibling ../wifi-band-start-prestart TABLES
-@@ -5786,6 +6133,21 @@
+@@ -5786,6 +6172,21 @@
  					    buf + pos, len - pos);
  	if (ret > 0)
  		pos += (size_t)ret;

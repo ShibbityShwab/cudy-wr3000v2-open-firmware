@@ -1,0 +1,50 @@
+== (a) the event-0x1F beacon build path ==
+dispatch 0x10CCB4: key=0x1f handler=0x4c083 next=0x0
+publisher CA 0x4ADF8: msg[6]=0x1F; msg[0xc]=3 if state[8]&1 else 2;
+  msg[0xd]=state[2] msg[0xe]=state[3] msg[0xf]=state[8]
+sub-3 CA 0x4C246 reached from CA 0x4C236 only; gates in order:
+  state[1]!=0                      CA 04c0b4  ldrb r3, [r5, #1]
+  VAP ctx 0x961AE(state[4])!=0     CA 04c0be  bl #0x961ae
+  msg[0xc]==3                      CA 04c0ee  bne.w #0x4c344
+  table byte <=1                   CA 04c22e  cmp r3, #1
+  u8[vapctx+0xE]==1                CA 04c232  ldrb r3, [r7, #0xe]
+sub-3 actions:
+  state[1]=3                           CA 04c246
+  slot = u32[perlink+0x2B8]            CA 04c2b4
+  [slot+0x14] |= 0x20                  CA 04c2ba
+  [slot+0x8C4] = u16[state+0x34]       CA 04c2d2
+  ctx[0x5C0] = 2                       CA 04c2f6
+  build CA 0xA3A00                     CA 04c308
+  submit CA 0xA6F14                    CA 04c32e
+  ctx[0x5C0] = 1, ctx[0x5C4] = 0       CA 04c334
+  MAC/TX disable CA 0xBE294            CA 04c27a
+  state[0x60]++                        CA 04c282
+
+== (b) the SMAC-side consumer ==
+submit CA 0xA6F14 -> CA 0x7D718 (b.w 0xF5E74) = the SMAC command
+payload: {band=u8[perlink+1], 100 TU, ptr, 0x201, class=4}
+post: CA 0xF5E74 -> mailbox CA 0xBF3BC -> msg build CA 0x46824
+      -> doorbell CA 0xBBd54 (ring 0x40036900, ack 0x40036004,
+         enable 0x40036010, mask 0x4003601C, window 0x40036024)
+the descriptor fetch itself: entry+0x48 -> record+0x20 ->
+  record+0xB4/0xB8, fixed DTCM, no host register names it
+
+== (c) the +0x116 interval stamp ==
+writer CA 0xA3BA8: entry = 0x416480 + 0x118*u8[perlink+1];
+  stamp = (u16[bandstate+0x34] >> 10) & 0xff
+live 0x401D66AC = 0x00000100 -> +0x114=0x00 +0x115=0x01 +0x116=0x00
+=> the build has NOT run since the staging (the stamp is still 0)
+
+== (d) the 0x0069 path's channel timing ==
+CA 0xF4DEC: per-link channel timing (slot/CCA) into the perlink
+  object's +0x2cc/+0x2d8/+0x2dc; guarded by u8[mctx+4] != 1
+  callers: 0x5FB7C, 0x83AA8 (the 0x0069 worker), 0xA57F8
+0x0069 also posts the SMAC command at 0x83A4E (before the bind in
+  the two-cycle plan: the command is posted BEFORE the staging)
+
+== the wheel (why sub-3 never ran) ==
+callback CA 0x4C6DC tail: resolver CA 0x4AE7C -> EXIT #1 0x4C77E;
+  u8[state+0xB]==1 -> EXIT #2 0x4C784; only then state[0xd]++,
+  insert CA 0x4B120 -> CA 0x41594 -> arm CA 0x405C8
+the wheel expiry CA 0x4B148 -> publisher CA 0x4ADF8 (odd tick=3)
+the only arming input CA 0x4BEC4 is called only from 0x5A458/0x5B358
