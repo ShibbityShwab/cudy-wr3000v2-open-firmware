@@ -131,3 +131,33 @@ beacons appear: the firmware is not building beacon frames at all on this boot.
    without `iw dev wlan0 info` = `type monitor`.
 3. The per-AC queue sampler was broken (`bar0read3` needs 4-byte alignment; the pending byte
    is at the odd +0xDFD). Fixed: read the aligned word at +0xDFC and use byte1.
+
+## 6. Round 133 (host-only + live reads): the dispatch-record resolver and the stalled event path [V]
+
+**The resolver (CA 0x409EA -> FUN_000408F8).** The sub-3 handler calls CA 0x409EA(the
+dispatch message), which validates the message as a node of the dispatcher node pool
+(`CA 0x01058_2B8 + index*0x10`) and returns the record `R = base[group,type] +
+stride*(index - base_index)`, `group = msg[6]&0xf` (6/7/8), `type = (msg[5]&0xf)>>1`,
+`index = (msg[7]<<4) | (msg[6]>>4)`. Only the strides >= 0x5C8 can hold the +0x5C0 build
+state: **bVar7=6,type=3 -> base CA 0x0102ABA8 stride 0x684** and **bVar7=7,type=1 -> base
+CA 0x01001108 stride 0x654** (PKTRAM window, host phys `0x40000000 + 0x1D8000 +
+(CA-0x01000000)`). The handler then uses R itself: `R+0xc` = the event sub-type, `R+0xd/+0xe`
+= the band identity, `R+0x5C0` = the build state.
+
+**The live reads (2026-12-01, on the round-132 PD20 boot, read-only).**
+- The first 4 records of both qualifying tables read **all zero** (the window mapping is
+  valid: the D2H node area reads `0x02048C8C`/`0x00106D2B`).
+- **The wheel is still ticking while the sub-3 counter is frozen**: `state[8]` went 2 -> 3 ->
+  4 (state7=4, the budget bound), node `0x1eeb1 -> 0x4da7c -> 0x598b3`, but `state[0x60]`
+  stayed **653** and the arm bit stayed 0. So after the fire the expiry action posts the
+  event-0x1F messages but **the sub-3 handler does not run at all**, and every unhandled tick
+  burns the `state[7]` budget until the wheel stops for good. Combined with the fire's 1/5777
+  arm samples, the break is now located at the **event-post/dispatch + build-state** layer,
+  not the MAC and not the arm parity.
+
+**Next probe (staged for the next attended fire / live read).** (a) the dispatcher node pool
+and queue at CA `0x010582B8` / the RAM dispatcher `0x18083C` (a corrupt/stalled node pool
+would drop every post); (b) the firmware log (the g4 id0 OAM log / the wrapper's D2H
+catalogue) for the post-rejection ids 0x643/0x17f and the build-return ids 0x370/0x11c/0x103;
+(c) read `R+0x5C0`/`R+0x5C4` once R's exact table is identified from a live message (the node
+index is runtime). The current fire wrapper's queue sampler is fixed (+0xDFC aligned word).
