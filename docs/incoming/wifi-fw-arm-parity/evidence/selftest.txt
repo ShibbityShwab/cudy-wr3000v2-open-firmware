@@ -1,0 +1,48 @@
+PASS    1  pinned firmware sha256
+PASS    2  PD4 base sha256
+PASS    3  both images are the same size
+PASS    4  the pinned and PD4 code windows are identical
+PASS    5  sub3_arm_load bytes at file 0x0C2B8 (CA 0x04C2B8)
+PASS    6  sub3_arm_load window matches PD4
+PASS    7  sub3_arm_set bytes at file 0x0C2BA (CA 0x04C2BA)
+PASS    8  sub3_arm_set window matches PD4
+PASS    9  sub3_arm_store bytes at file 0x0C2BE (CA 0x04C2BE)
+PASS   10  sub3_arm_store window matches PD4
+PASS   11  sub3_iv_load bytes at file 0x0C2CA (CA 0x04C2CA)
+PASS   12  sub3_iv_load window matches PD4
+PASS   13  sub3_iv_bfi bytes at file 0x0C2CE (CA 0x04C2CE)
+PASS   14  sub3_iv_bfi window matches PD4
+PASS   15  sub3_iv_store bytes at file 0x0C2D2 (CA 0x04C2D2)
+PASS   16  sub3_iv_store window matches PD4
+PASS   17  sub3_disable_bl bytes at file 0x0C27A (CA 0x04C27A)
+PASS   18  sub3_disable_bl window matches PD4
+PASS   19  sub2_start_bl bytes at file 0x0C34E (CA 0x04C34E)
+PASS   20  sub2_start_bl window matches PD4
+PASS   21  start_arm_bfc bytes at file 0x0B028 (CA 0x04B028)
+PASS   22  start_arm_bfc window matches PD4
+PASS   23  start_arm_store bytes at file 0x0B02C (CA 0x04B02C)
+PASS   24  start_arm_store window matches PD4
+PASS   25  start_iv_load bytes at file 0x0B036 (CA 0x04B036)
+PASS   26  start_iv_load window matches PD4
+PASS   27  start_iv_bfc bytes at file 0x0B03A (CA 0x04B03A)
+PASS   28  start_iv_bfc window matches PD4
+PASS   29  start_iv_store bytes at file 0x0B03E (CA 0x04B03E)
+PASS   30  start_iv_store window matches PD4
+PASS   31  sub-3 arms the slot (orr #0x20 at CA 0x4C2BA)
+PASS   32  sub-2 calls the MAC start (CA 0x4C34E -> 0x4AF0C)
+PASS   33  sub-3 calls the MAC/TX disable (CA 0x4C27A -> 0xBE294)
+PASS   34  the MAC start clears the SAME slot word the sub-3 arms (0x14)
+PASS   35  the MAC start clears the SAME TBTT word the sub-3 writes (0x8C4)
+PASS   36  capstone: CA 0x4C2BE mnemonic
+PASS   37  capstone: CA 0x4C2BE operand
+PASS   38  capstone: CA 0x4B028 mnemonic
+PASS   39  capstone: CA 0x4B02C mnemonic
+PASS   40  capstone: CA 0x4B03E mnemonic
+PASS   41  the patch changes exactly 6 bytes
+PASS   42  the changed file offsets
+PASS   43  the sub-3 arm store is untouched
+PASS   44  the sub-2 start call is untouched
+PASS   45  patched CA 0x4B02C is a nop
+PASS   46  patched CA 0x4B03E is a nop.w
+
+46/46 PASS

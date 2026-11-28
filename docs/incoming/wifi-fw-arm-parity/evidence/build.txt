@@ -1,0 +1,10 @@
+# build transcript 2569-11-28T14:52:49Z
+$ python3 opensource/docs/incoming/wifi-fw-arm-parity/tools/fw_arm_parity.py --build /home/shibbityshwab/fwpatch20/FIRMWARE.PD20-ARMKEEP.bin
+built /home/shibbityshwab/fwpatch20/FIRMWARE.PD20-ARMKEEP.bin  (928920 B)  sha256 6e9c544c93c3e8ad40e6ebba04ebeb3160f13bb62bb0e08c2924c1fb4c536b53
+manifest /home/shibbityshwab/fwpatch20/FIRMWARE.PD20-ARMKEEP.bin.manifest.json
+
+$ python3 opensource/docs/incoming/wifi-fw-arm-parity/tools/fw_arm_parity.py --verify-artifact ...
+verify /home/shibbityshwab/fwpatch20/FIRMWARE.PD20-ARMKEEP.bin: PASS (== PD4 + the two nops)  sha256 6e9c544c93c3e8ad40e6ebba04ebeb3160f13bb62bb0e08c2924c1fb4c536b53
+
+6e9c544c93c3e8ad40e6ebba04ebeb3160f13bb62bb0e08c2924c1fb4c536b53  /home/shibbityshwab/fwpatch20/FIRMWARE.PD20-ARMKEEP.bin
+cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1  /home/shibbityshwab/firmware-rescue/FIRMWARE.PD4.bin

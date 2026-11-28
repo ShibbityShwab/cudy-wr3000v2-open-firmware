@@ -1,0 +1,62 @@
+fw_arm_parity decode - file offsets and CA (CA = file + 0x40000)
+pinned sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b
+
+== sub-3 handler (arm/stage/disable) ==
+  CA 0x04C276  d7f8b004   ldr.w   r0, [r7, #0x4b0]
+  CA 0x04C27A  72f00bf8   bl      #0x7e294   <== MAC/TX disable
+  CA 0x04C27E  2b6e       ldr     r3, [r5, #0x60]
+  CA 0x04C280  0133       adds    r3, #1
+  CA 0x04C282  2b66       str     r3, [r5, #0x60]
+  CA 0x04C284  6ce7       b       #0xc160
+  CA 0x04C286  06f5a469   add.w   sb, r6, #0x520
+  CA 0x04C28A  c6f8c495   str.w   sb, [r6, #0x5c4]
+  CA 0x04C28E  3b69       ldr     r3, [r7, #0x10]
+  CA 0x04C290  c6f82435   str.w   r3, [r6, #0x524]
+  CA 0x04C294  3b69       ldr     r3, [r7, #0x10]
+  CA 0x04C296  c6f82035   str.w   r3, [r6, #0x520]
+  CA 0x04C29A  3b78       ldrb    r3, [r7]
+  CA 0x04C29C  86f85235   strb.w  r3, [r6, #0x552]
+  CA 0x04C2A0  d7f8b034   ldr.w   r3, [r7, #0x4b0]
+  CA 0x04C2A4  c6f85435   str.w   r3, [r6, #0x554]
+  CA 0x04C2A8  07f63403   addw    r3, r7, #0x834
+  CA 0x04C2AC  c6f85835   str.w   r3, [r6, #0x558]
+  CA 0x04C2B0  d7f8b034   ldr.w   r3, [r7, #0x4b0]
+  CA 0x04C2B4  d3f8b822   ldr.w   r2, [r3, #0x2b8]
+  CA 0x04C2B8  5369       ldr     r3, [r2, #0x14]
+  CA 0x04C2BA  43f02003   orr     r3, r3, #0x20
+  CA 0x04C2BE  5361       str     r3, [r2, #0x14]   <== sub-3 ARM store
+  CA 0x04C2C0  d7f8b034   ldr.w   r3, [r7, #0x4b0]
+  CA 0x04C2C4  a98e       ldrh    r1, [r5, #0x34]
+  CA 0x04C2C6  d3f8b822   ldr.w   r2, [r3, #0x2b8]
+  CA 0x04C2CA  d2f8c438   ldr.w   r3, [r2, #0x8c4]
+  CA 0x04C2CE  61f30f03   bfi     r3, r1, #0, #0x10
+  CA 0x04C2D2  c2f8c438   str.w   r3, [r2, #0x8c4]
+
+== sub-2 handler (MAC start call) ==
+  CA 0x04C344  022b       cmp     r3, #2
+  CA 0x04C346  7ff40baf   bne.w   #0xc160
+  CA 0x04C34A  2946       mov     r1, r5
+  CA 0x04C34C  2046       mov     r0, r4
+  CA 0x04C34E  fef7ddfd   bl      #0xaf0c   <== MAC start (clears the arm)
+  CA 0x04C352  d7f8b804   ldr.w   r0, [r7, #0x4b8]
+  CA 0x04C356  43f0e1f9   bl      #0x4f71c
+  CA 0x04C35A  6b7b       ldrb    r3, [r5, #0xd]
+
+== MAC start FUN_0004af0c (the clears) ==
+  CA 0x04B01E  d5f8b034   ldr.w   r3, [r5, #0x4b0]
+  CA 0x04B022  d3f8b822   ldr.w   r2, [r3, #0x2b8]
+  CA 0x04B026  5369       ldr     r3, [r2, #0x14]
+  CA 0x04B028  6ff34513   bfc     r3, #5, #1
+  CA 0x04B02C  5361       str     r3, [r2, #0x14]   <== the parity sites
+  CA 0x04B02E  d5f8b034   ldr.w   r3, [r5, #0x4b0]
+  CA 0x04B032  d3f8b822   ldr.w   r2, [r3, #0x2b8]
+  CA 0x04B036  d2f8c438   ldr.w   r3, [r2, #0x8c4]
+  CA 0x04B03A  6ff30f03   bfc     r3, #0, #0x10
+  CA 0x04B03E  c2f8c438   str.w   r3, [r2, #0x8c4]   <== the parity sites
+  CA 0x04B042  ab7b       ldrb    r3, [r5, #0xe]
+  CA 0x04B044  022b       cmp     r3, #2
+  CA 0x04B046  05d1       bne     #0xb054
+
+The parity: sub-3 sets [slot+0x14] bit5 and [slot+0x8c4] low16, then disables the
+band MAC; sub-2's MAC start re-enables the band MAC and clears exactly those two
+slot words.  A base-firmware boot therefore has no armed+enabled overlap at a TBTT.
