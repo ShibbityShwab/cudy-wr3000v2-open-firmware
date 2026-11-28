@@ -26,6 +26,27 @@ built from the lanes listed in [section 7](#7-sources-of-record).
 
 ## 0. The result in one page
 
+> **FINAL-STATE ADDENDUM (2026-11-28 late; this page's sections 0-2 are the campaign's running
+> close and are kept as the record of that stage).** After this page was written the reversal and
+> the bench work advanced materially - the superseding summary is `STATUS.md` section 4 plus
+> [../reversal-master/README.md](../reversal-master/README.md). The three decisive developments:
+> (1) **THE SMAC IS A SECOND ARM CORE WITH ITS OWN FIRMWARE IN THE BLOB** (the ITCM image at CA
+> 0x117BC4, 43,368 B, 268 functions + the DTCM data with the 45 `smac_*` names): decoded in
+> [../wifi-smac-hunt/](../wifi-smac-hunt/) + [../wifi-smac-rev/](../wifi-smac-rev/) - the previous
+> "hard-MAC/silicon, unreversible" framing was a scanning artifact (the SMAC's DTCM base is
+> 0x10000, so the per-link table appears as the constant 0x16480); (2) **THE STOCK'S EXACT SETUP
+> WAS CAPTURED AND REPLICATED** (the 1,129-record H2D census -> the `stock_parity` rung: the
+> bandwidth byte = 2 in both writers, `mctx[0x12] = 2`, the FSM 3 -> 1 with the 0x0124 re-post +
+> the 0x015D + the late 0x0073 {1} before the 0x0065) in [../wifi-stock-diff/](../wifi-stock-diff/)
+> + [../wifi-stock-parity/](../wifi-stock-parity/); (3) **THE CLEAN-ROOM AP MLME WAS BUILT AND
+> FIRED LIVE** (the device AP SME, the in-driver auth/assoc) in [../wifi-ap-mlme/](../wifi-ap-mlme/).
+> **The honest bench datum after all of that: the client (the host laptop, also driven by a clean
+> wpa_supplicant - auth transmitted 3x) still gets no ACK from the box**, so the CPU0-side setup is
+> NOT the remaining difference; the ACK decision is the MAC silicon's (the SMAC firmware census
+> found no admission comparator, and a host write into the SMAC's DTCM faults it - the F2 fire's
+> mask 0x3db50010). The one missing reference is the **stock's own boot with a real client**
+> (physically attended), which reads the working ACK path.
+
 **The campaign took a clean-room 6.18 driver from "the AP starts but no client frame ever reaches
 the host" to "every host-side link of the AP + client path is proven live on the bench, and one
 firmware-internal state conflict is measured".** The last link is not a bug with an unknown
