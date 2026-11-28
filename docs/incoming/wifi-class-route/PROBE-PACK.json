@@ -1,0 +1,263 @@
+{
+  "pack": "wifi-class-route/unicast-admission",
+  "version": 1,
+  "written": "2026-11-28",
+  "lane": "wifi-class-route",
+  "host_only": true,
+  "device_contact": "none (the Lead fires)",
+  "firmware": {
+    "path": "/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin",
+    "size": 928920,
+    "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+    "convention": "CA = file offset + 0x40000",
+    "fw_variant_for_fire": "PD4 (unpatched RSSI/class artifacts are not needed)"
+  },
+  "windows": {
+    "device_io": "phys = CA + 0x3B8000",
+    "firmware_ram": "phys = CA + 0x406B8000",
+    "pktram": "phys = 0x40000000 + 0x1D8000 + (CA - 0x01000000)"
+  },
+  "ap_mac": "02:00:68:69:35:01",
+  "ap_mac_encodings": {
+    "smac_group_reverse_u16_mac01": "0x0200",
+    "smac_group_reverse_u32_mac25": "0x68693501",
+    "admission_hash_9bit": 265,
+    "admission_bucket_phys": "0x4023EE84"
+  },
+  "purpose": "Decide M1 (admission table reachable/valid) vs M2 (SMAC hard comparator) for the 2.4 unicast AUTH drop, and, for M1, repair the entry in the same boot.",
+  "phases": {
+    "read_only": [1, 2, 3, 4],
+    "conditional_write": 6
+  },
+  "probes": [
+    {
+      "id": "P0",
+      "name": "SMAC event mask (producer gate)",
+      "phys": "0x403FA0E8",
+      "ca": "0x400420E8",
+      "width": 32,
+      "read_only": true,
+      "gate": "CA 0xB53A4-0xB53B4: lsls #0x1d; bmi return -> bit2 SET means the RX-complete event is MASKED and the producer returns before the +0xCC0 counter.",
+      "expected": "bit2 == 0 (band start leaves mask 0x3B)",
+      "failed_means": "producer masked; repair W2 (clear bit2 only)",
+      "grade": "V code, U live"
+    },
+    {
+      "id": "P1",
+      "name": "SMAC W1C clear word",
+      "phys": "0x403FA0E4",
+      "width": 32,
+      "read_only": true,
+      "note": "compare pre/post auth; the producer writes 4 here (its own bit2 clear) after processing"
+    },
+    {
+      "id": "P2",
+      "name": "chain block mode word 0",
+      "phys": "0x403FA050",
+      "width": 32,
+      "read_only": true,
+      "note": "vendor band-start transient writes -1 (reads back 0xF3FF03FF on the bench); restored at stop. Datum only."
+    },
+    {
+      "id": "P3",
+      "name": "chain block mode word 1",
+      "phys": "0x403FA054",
+      "width": 32,
+      "read_only": true,
+      "note": "-1 transient reads back 0x1FF; restored at stop. Datum only."
+    },
+    {
+      "id": "P4",
+      "name": "TX/beacon chain pair A (identity)",
+      "phys": ["0x403FA0EC", "0x403FA0F0"],
+      "width": 32,
+      "read_only": true,
+      "expected": ["0x00000200", "0x68693501"],
+      "note": "NOT the RX filter (REPORT 2(a)); correctness here does not admit the auth"
+    },
+    {
+      "id": "P5",
+      "name": "TX/beacon chain pair B (identity)",
+      "phys": ["0x403FA0F4", "0x403FA0F8"],
+      "width": 32,
+      "read_only": true,
+      "expected": ["0x00000200", "0x68693501"],
+      "note": "same class as P4"
+    },
+    {
+      "id": "P6",
+      "name": "band-0 ctrl word0 bit0 (band selector)",
+      "phys": "0x40438800",
+      "ca": "0x40080800",
+      "width": 32,
+      "read_only": true,
+      "expected": "bit0 == 0 for band 0 (band1 0x40468800 bit0 == 1)",
+      "note": "single writer CA 0xF4EF4 with the band argument; this is a band-select bit, NOT an RX enable. Do not poke."
+    },
+    {
+      "id": "P7",
+      "name": "RX-mode field entry 0 (band 0)",
+      "phys": "0x403FC054",
+      "ca": "0x40044054",
+      "width": 32,
+      "read_only": true,
+      "expected": "bits25:26 == 0b10 (bit26 set) for band 0",
+      "note": "0x403FC054 + 0x40*i for i=0..15"
+    },
+    {
+      "id": "P8",
+      "name": "RX producer entry counter (band0 +0xCC0)",
+      "phys": "0x4082D8B0",
+      "ca": "0x1758B0",
+      "width": 8,
+      "read_only": true,
+      "decision": "must NOT move across the auth on the failing boot; must move for the probes"
+    },
+    {
+      "id": "P9",
+      "name": "descriptor-stage counter (+0xCC1)",
+      "phys": "0x4082D8B1",
+      "width": 8,
+      "read_only": true
+    },
+    {
+      "id": "P10",
+      "name": "per-link record size / staged flag",
+      "phys": "0x4082D2B4",
+      "width": 32,
+      "read_only": true,
+      "expected": "0x00010010 (size 0x10 at +0x6C4, staged 1 at +0x6C6)",
+      "note": "already measured on the bench; closes candidate (d)"
+    },
+    {
+      "id": "P11",
+      "name": "PKTRAM MAC admission pool (16 x 12B)",
+      "phys": "0x4023F260",
+      "ca": "0x01067260",
+      "width": "192 bytes",
+      "read_only": true,
+      "entry_layout": {
+        "+0": "u32 next (0 = chain end)",
+        "+4": "u16 flags: bit0 VALID, bits1..2 band, bit3 = 1, bits4..15 role",
+        "+6": "u16 mac[0..1] SMAC group-reverse",
+        "+8": "u32 mac[2..5] SMAC group-reverse"
+      },
+      "expected_for_ap": {
+        "flags_u16_at_4": "0x0009 (VALID + bit3 + band0; role 0)",
+        "mac01_u16_at_6": "0x0200",
+        "mac25_u32_at_8": "0x68693501"
+      },
+      "note": "the earlier 'role 0x0B / 0x09' readings are the u16 at +4; the 0x0200 seen in the 32-bit read is mac[0..1]"
+    },
+    {
+      "id": "P12",
+      "name": "PKTRAM hash bucket for hash 0x109",
+      "phys": "0x4023EE84",
+      "ca": "0x01066A60",
+      "width": 32,
+      "read_only": true,
+      "expected": "equals the address of the AP entry (0x4023F260 + 12*slot)",
+      "failed_means": "M1: entry not reachable by the hash the hardware must use; repair W1"
+    },
+    {
+      "id": "P13",
+      "name": "admission slot bitmap (16 bits)",
+      "phys": "0x40863A40",
+      "ca": "0x1ADA40",
+      "width": 16,
+      "read_only": true
+    },
+    {
+      "id": "P14",
+      "name": "role table entry 0",
+      "phys": "0x4023C260",
+      "ca": "0x01064260",
+      "width": "0x50 bytes (stride)",
+      "read_only": true,
+      "note": "role 0 is the stock value (its only writer is dead code, REPORT 3.2); datum only"
+    },
+    {
+      "id": "P15",
+      "name": "VAP/SMAC object band byte",
+      "phys": "0x4082CBF1",
+      "ca": "0x174BF1",
+      "width": 8,
+      "read_only": true,
+      "expected": "0 on a band-0 AP boot; 1 = the beacon-suppressor state (SP-15). Never write before the AP."
+    },
+    {
+      "id": "P16",
+      "name": "mctx +0x4B0 (band object pointer)",
+      "phys": "0x407D1C08",
+      "width": 32,
+      "read_only": true,
+      "expected_nonzero": true
+    },
+    {
+      "id": "P17",
+      "name": "mctx +0x4B8",
+      "phys": "0x407D1C10",
+      "width": 32,
+      "read_only": true,
+      "expected_nonzero": true
+    },
+    {
+      "id": "P18",
+      "name": "mctx +0x3E9 (set_mac chain/admission branch byte)",
+      "phys": "0x407D1B41",
+      "width": 8,
+      "read_only": true,
+      "expected": 2
+    },
+    {
+      "id": "P19",
+      "name": "mctx +0x522 (role)",
+      "phys": "0x407D1C7A",
+      "width": 16,
+      "read_only": true,
+      "expected": 0,
+      "note": "the only writer CA 0x44DDA is unreachable (requires 0x3E9!=2 and 0x3E9==2); closes the role question"
+    },
+    {
+      "id": "P20",
+      "name": "mctx +0x190 MAC buffer pointer",
+      "phys": "0x407D18E8",
+      "width": 32,
+      "read_only": true,
+      "expected_then_bytes": "02 00 68 69 35 01"
+    }
+  ],
+  "repairs": [
+    {
+      "id": "W1",
+      "when": "P12 != AP entry OR P11 VALID=0 OR P11 band != 0 (M1)",
+      "kind": "host device/PKTRAM writes, save+restore",
+      "writes": [
+        {"phys": "0x4023F260+12*slot", "width": 32, "value": "0x00000000"},
+        {"phys": "0x4023F260+12*slot+4", "width": 16, "value": "0x0009"},
+        {"phys": "0x4023F260+12*slot+6", "width": 16, "value": "0x0200"},
+        {"phys": "0x4023F260+12*slot+8", "width": 32, "value": "0x68693501"},
+        {"phys": "0x4023EE84", "width": 32, "value": "0x4023F260+12*slot"},
+        {"phys": "0x40863A40", "width": 16, "value": "saved_bitmap | (1<<slot)"}
+      ]
+    },
+    {
+      "id": "W2",
+      "when": "P0 bit2 == 1",
+      "kind": "device-IO RMW, save+restore",
+      "writes": [
+        {"phys": "0x403FA0E8", "width": 32, "value": "saved & ~0x4  (clear only bit2)"}
+      ],
+      "rationale": "the band start itself leaves mask 0x3B = bits 0,1,3,4,5 masked, bit2 clear"
+    }
+  ],
+  "pass": [
+    "P8/P9 move across the auth OR rx_parse shows subtype 0x0b / a g1 id13 line appears",
+    "hostapd logs the client authenticated",
+    "page golden / mask 0 (no fault)"
+  ],
+  "fail": {
+    "M1": "no arrival after W1 with P11/P12 re-read nominal -> table is not the RX matcher; next = driver create/band-start/set_mac ordering rung",
+    "M2": "P0-P20 nominal before any write and no arrival -> SMAC hard comparator; no further host pokes on this axis"
+  }
+}
