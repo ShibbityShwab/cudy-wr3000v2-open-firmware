@@ -15,37 +15,43 @@ deltas by their likelihood of causing the **unicast-auth drop** (client auth nev
 ACKed / never delivered — probes arrive, auth does not).
 
 **Answer in one paragraph.** The stock's own captured frames give every AP-bring-up
-body byte-for-byte. Our ladder matches their *ids* and *lengths* but carries the wrong
-**per-VAP mode / bandwidth** values, and it runs the VAP-FSM state sync at the wrong
-time: the stock starts the AP VAP with `0x0069 {mode=10(HE), band=0, bw=2}` and
-`0x0065 {arg=1, mode=10, band=0, bw=2, cookie, 0}`, and drives the FSM
-`state 3 → state 1` (the state-1 transition is what posts `0x0124` and the 40 M-intol
-sync, and it happens right before the VAP start). Our ladder sends `0x0069 {10,0,0,0}`,
-`0x0065 {0,1,0,0,0,…}` and a single early `0x0073{1}`. The firmware worker CA 0x46394
-passes `0x0065.body[1]` to the VAP FSM CA 0xD4048, which writes `mctx[0x0F]` — so our
-ladder **overwrites the HE protocol value 10 back to 1**, and leaves `mctx[0x12]`
-(VAP bandwidth) at 0 instead of the stock's 2. Our own module already carries the
-zero-rebuild knob that fixes the mode clobber (`vap_start_fsm_mode=1`) — it was not in
-the accepted fire line. The remaining AP-bring-up message bodies (assoc-path per-user
-family, the 0x00F7 country/descriptor frame, and the steady-state keys) are MISSING
-from our ladder but are downstream of the admission decision; the previously suspected
-`0x00EB`, `0x02EA`, `g2 id 0x18` and `0x006D` deltas are **refuted/closed** (see
-[REPORT.md](REPORT.md) §6).
+body byte-for-byte. Our ladder matches their *ids*, carriers, lengths and most values,
+and the accepted fire line already carries `vap_start_fsm_mode=1`, so the `0x0065`
+**does not** clobber the HE protocol (`mctx[0x0F]` stays 10 — verified against the
+accepted H2 line, not assumed). What still differs is the **bandwidth field** and the
+**VAP-FSM sequence**: the stock starts the AP VAP with `0x0069 {mode=10(HE), band=0,
+bw=2}` and `0x0065 {arg=1, mode=10, band=0, bw=2, cookie, 0}` and drives the FSM
+`state 3 → state 1` — the state-1 transition posts `0x0124` (channel) and the
+40 M-intolerance sync `0x015D` and runs the AP-UP side effects right before the VAP
+start. Our ladder sends the same two frames with **bandwidth 0** (`mctx[0x12]` = 0 vs
+the stock's 2) and a single early `0x0073{1}` with no `{3}`/`{1}` transition, so the
+AP-UP side effects run before the channel/VAP are configured and are never repeated.
+The rest of the diff is either downstream of the admission decision (the assoc-path
+per-user family, the 0x00F7 country/descriptor frame, the steady-state MIB keys) or
+bench-only extras with no vendor counterpart (`0x0006`, `0x0242`, the C2 create,
+`0x02EA`). The previously suspected deltas `0x00EB`, `0x02EA`, `g2 id 0x18`, `0x006D`
+and the `0x07E8` TX cali are **refuted/closed**; the `0x0101`/PSD family is the
+stock's `g0 id 2` alg-config, not a PSD register.
 
 **The ranked fixes** (details in [FIRE-RECIPE.md](FIRE-RECIPE.md)):
 
-1. **`vap_start_fsm_mode=1`** in the load line — zero rebuild; stops the `0x0065`
-   from clobbering `mctx[0x0F]` = 10 (HE) back to 1.
-2. `0x0069.body[2] = 2` and `0x0065.body[3] = 2` (2.4 GHz 20 MHz) — set the VAP
-   bandwidth field `mctx[0x12]` to the stock value (code fix).
-3. `0x0073` **state 3 early + state 1 after the channel step / immediately before the
-   VAP start** — the stock's FSM path (code fix).
-4. `0x0124.body[1]` = the bandwidth enum (`1` @ 2.4 GHz 20 MHz, `7` @ 80 MHz 5G)
-   instead of our VAP index (code fix); the stock posts `0x0124` twice per VAP (the
-   userspace channel config + the FSM state-1 channel-follow).
-5. `0x0127` minor field deltas (`body[0x8B]` short-GI bit rule, `body[0x93]`).
-6. The assoc-path per-user family (exact bodies now decoded) and `g0 id 8` / `g0 id 5`
+1. **The bandwidth byte**: `0x0069.body[2] = 2` and `0x0065.body[3] = 2` for the
+   2.4 GHz 20 MHz AP (7 for 80 MHz 5G) so `mctx[0x12]` carries the stock's value
+   instead of 0. This is the only remaining *body* delta in the per-VAP context
+   (code fix; both writers).
+2. **The VAP-FSM sequence**: post `0x0073{3}` at the start, then `0x0073{1}` after the
+   channel step and immediately before the `0x0065` — the stock's AP-UP transition,
+   with its channel re-post and `0x015D` (code fix). This is the structural delta.
+3. **`0x0124` at AP-UP**: the stock's channel context is programmed again at AP-UP;
+   its `body[1]` is the bandwidth enum (`1` @ 2.4 GHz 20 MHz) vs our VAP index (the
+   byte's firmware consumer is undecoded [U]).
+4. **`0x0127` field rules** (`body[0x8B]` short-GI bit gated on bandwidth not band,
+   `body[0x93]` start-only).
+5. The assoc-path per-user family (exact bodies now decoded) and `g0 id 8` / `g0 id 5`
    — needed after the auth works, for the 4-way/DHCP stage.
+6. The 2.4 country/descriptor frame `0x00F7` (136-B stock body, both bands) and the
+   steady-state 2.4 keys (`0x0052`, `0x01CF`, `0x015D`, `0x003C`, `0x000B`, `0x006F`,
+   `0x00EC`, `0x02BD`, `0x02C2`, `0x07D9`).
 7. Our ladder's extra non-stock messages (`0x0006`, `0x0242`, the C2 create,
    `0x02EA`) — keep only if the ladder still needs them; they have no vendor
    counterpart on this path.

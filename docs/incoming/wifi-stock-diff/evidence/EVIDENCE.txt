@@ -1,0 +1,69 @@
+# EVIDENCE — pins and the derived decode census
+All entries are derived identifiers/offsets/field values. No vendor binary, no raw
+vendor frame dump, no device data is reproduced here (the raw local decode output stays
+in `/home/shibbityshwab/stockdiff/evidence/`, gitignored, not evidence-grade).
+
+## E1. Source pins (read in place)
+
+| item | path | size | sha256 |
+| --- | --- | ---: | --- |
+| vendor host module | `rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko` | 3,564,728 B | `de78ec07e46e70ce8befa788a2a5d11d17e80cdea7c2789b721b0be5dcfd9521` |
+| vendor firmware | `recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin` | 928,920 B | `7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b` |
+| stock H2D capture | `build/wifi-stock-h2d-census/h2d-stock.log` | 335,359 B | pinned in `../wifi-stock-h2d-census/evidence/LOG-SHA256.txt` |
+| our module (V1 pin) | `/home/shibbityshwab/apmlme/artifacts/hi5622_wifi.apmlme.ko` | 332,540 B | `7bd9efa247c3e1078aca12a461ca18a5ecbc9b760c74dbc530b9d348a521aacb` |
+| fire firmware | `FIRMWARE.PD13R.bin` (= PD4) | 928,920 B | `cfe24bfb194899f362bfcb0301d7e28a3b4dce0ef4e70b705d54a1f78d3037b1` |
+
+Module params of the V1 module (88, `modinfo`): includes `vap_start_fsm_mode`
+(range: 0=off default, 1=derive, 5/6/10=explicit). The accepted `wifi-ap-mlme` H2 load
+line sets it to `1`, so `0x0065.body[1]` is the derived wireless mode 10 and
+`mctx[0x0F]` is not clobbered; the remaining bodies' deltas are the bandwidth byte and
+the FSM sequence (below).
+
+## E2. The stock capture census (validity-split)
+
+* raw records 1129; **332 length-valid** + 4 stale-head aliases (`g12 id1 → 0x00D8`
+  ×1, `→ 0x0127` ×3) + 793 torn (excluded); span 86.5 s; all `ch=0`, `prime=7`.
+* 26 distinct `g0 id1` config keys (counts in TABLES T3) + 6 non-key families
+  (`g0 id 2/12/22/29/32/36`).
+* keys present: `0000 0005 000B 003C 0052 0065 0069 006F 0073 0078 0079 00D8 00E8
+  00EC 00F7 011E 0124 0127 015D 01CF 02BD 02C2 03E4 07D9 07E7 07E8`.
+* keys **absent** (negative result): `0064 006D 02EA 00EB 0006 0242 01F7` and every
+  per-user key (no client assoc in the capture).
+* the 2.4 AP VAPs appear at capture chip 7/8; the 5G AP VAPs at 10/11 (channel 36).
+
+## E3. The decisive body values (2.4 GHz AP)
+
+| message | stock body | our body (accepted fire line) |
+| --- | --- | --- |
+| `0x0069` | `{0x0A, 0x00, 0x02, –}` | `{0x0A, 0x00, 0x00, 0x00}` |
+| `0x0065` | `{0x01, 0x0A, 0x00, 0x02, cookie, 0x00000000}` | `{0x00, 0x0A, 0x00, 0x00, 0x00000000, 0x00000000}` (mode 10 via `vap_start_fsm_mode=1`; only `[3]` differs) |
+| `0x0124` | `{0x00, 0x01, 0x06, 0x00}` | `{0x00, 0x00, 0x06, 0x00}` (body[1] = vap_id) |
+| `0x0073` | `{0x03}` then `{0x01}` (state-1 transition posts the channel + 40M sync) | `{0x01}` once, early |
+| `0x0127` | interval 100 / DTIM 2 / `[0x8B]=1` / `[0x8E]=0x0A` / `[0x93]=1` (start) | interval from cfg80211 / `[0x8B]=0` (band gate) / `[0x8E]=0x0A` / `[0x93]=1` |
+| `0x0000` | generated MAC `{rand&0xFC,0x11,0x52,rand,rand,rand}` + 2 pad | AP netdev MAC + 2 pad (self-consistent; not a defect) |
+
+Firmware store map behind them (prior committed decode, `../wifi-beacon-state-0065`
+TABLES §2 + `../wifi-5g-smac-keys` T2, restated in our own `hi5622_scan.c`):
+`0x0069`: `body[0]→mctx[0x0F]`, `body[1]→mctx[0x11]`, `body[2]→mctx[0x12]`;
+`0x0065`: `body[2]→mctx[0x11]`, `body[3]→mctx[0x12]`, `body[4..7]→mctx[0x444]`,
+`CA 0xD4048(ctx, body[1]) → mctx[0x0F]=body[1]`, `mctx[0x0E]=1`, `0xBD114`;
+`0x0073`: `ctx[0x0E]=state` (+ per-chip CA 0xB1E60, state-1 branch);
+`0x0124`: `mctx[0x11]=body[0]`, `mctx[0x10]=body[2]`, `mctx[0x13]=body[3]`.
+
+## E4. The assoc-path body maps
+
+See TABLES T5 (field offsets are the vendor senders' stack maps:
+`0x63580` 0x07D1, `0x63338` 0x07D2, `0x73688` 0x07D3, `0x73938` 0x07D4,
+`0x634a4` 0x07D5, `0x73400` 0x07D7, `0x8eb34` g0 id7, `0x8e624` g0 id8,
+`0x4b1a0` g0 id5). Our `g0 id 7` and `0x07D2` bodies match; the rest are not sent
+(`ap_mlme_user_cfg=0`).
+
+## E5. Method (reproduction)
+
+```
+python3 tools/stock_timeline.py <stock capture>     # census + ordered timeline
+python3 tools/fieldmap.py <stock capture> 0x0127    # one key's distinct bodies
+```
+The tools keep only records where `node len == frame total`; they fold the four
+known stale-head aliases and print derived field maps. Their output is a work product,
+not a committed artifact; the committed evidence above is the derived summary.

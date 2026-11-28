@@ -17,6 +17,7 @@ by this lane from the named artifact; **[V\*]** a prior lane's committed decode;
 | our tree (census) | `/home/shibbityshwab/apmlme/tree` (the `wifi-ap-mlme` build tree); module `/home/shibbityshwab/apmlme/artifacts/hi5622_wifi.apmlme.ko` 332,540 B, 88 params **[V]** |
 | our fire line | [`../wifi-ap-mlme/FIRE-RECIPE.md`](../wifi-ap-mlme/FIRE-RECIPE.md) H2 load line **[V\*]** |
 | prior decodes reused | `../wifi-vendor-mlme/` (MLME/FSM/assoc), `../wifi-stock-h2d-census/` (capture validity rules), `../wifi-beacon-state-0065/` (0x0065 worker instruction map), `../wifi-5g-smac-keys/` (per-key handler effects), `../wifi-fw-rf-programme/` (0x0065 field map), `../wifi-vendor-cmds/`, `../wifi-vendor-order/` |
+| stock userspace | `rootfs-2.5.24/etc/config/wireless` (AP ifaces `wlan00` open encryption/none, `wlan02`, `wlan03` psk2 on `radio0`; `wlan10` on `radio1`; STA `vap1`/`vap9`) and `rootfs-2.5.24/etc/init.d/wpad` → `/usr/sbin/hostapd -s -g /var/run/hostapd/global` (procd) **[V]**; the VAP netdevs are created by the vendor daemon path, not by cfg80211 |
 | local scratch | `/home/shibbityshwab/stockdiff/` — `tools/stock_timeline.py`, `tools/frame*_by_family.py`, `evidence/STOCK-TIMELINE.txt` and the raw per-key field maps |
 
 Validity rule used for the capture (from the census lane): a record is a real host send
@@ -56,6 +57,44 @@ because `u8[mctx+0x3E9]==0` (stock), it takes the **SMAC chain-A branch**
 (CA `0xBD038` + CA `0xBC830`) and writes the per-chain MAC registers — pair A and pair B
 — and builds **no** admission record. That branch is the ACK/admission path [V\*].
 
+### Carrier note — two userspace paths, one firmware worker set
+
+The vendor driver has **two** host→firmware AP-start paths that end in the same
+firmware workers: (a) the **cfg80211 ops** used by hostapd's `.start_ap`
+(`wal_cfg80211_start_ap` → `wal_send_cfg_event`, the WAL `g2 id0` envelope), and
+(b) the **private WAL/hipriv receive path** (`wal_config_process_pkt` → the
+`hmac_config_*` functions → the `g0 id1` static-key carrier). The stock capture's
+length-valid AP frames are **all g0 id1 static keys** (T3), so the stock's visible
+bring-up is the g0-key path — the carrier our ladder mirrors. The capture's 12 torn
+`g2 id0` records are the only WAL-envelope candidates and cannot be attributed from the
+valid-record census [U]. The emitters' bodies are the same for both paths (the WAL
+receive handler forwards the userspace body to the same `hmac_config_send_event`).
+
+### T2c. The cfg80211 ops on the AP path (what userspace calls)
+
+hostapd (stock `wpad` = `/usr/sbin/hostapd -s -g /var/run/hostapd/global`, procd) reaches
+the firmware only through these `cfg80211_ops`; the VAP lifecycle itself is **not**
+cfg80211 (the driver's `.add_virtual_intf` is a stub; the stock's
+`/etc/init.d/wpad` starts the hostapd binary, and the rootfs also ships
+`/sbin/wpad`/`/sbin/wpa_supplicant` which that script does not start).
+
+| op | driver function | what it does to the firmware | grade |
+| --- | --- | --- | --- |
+| `.add_virtual_intf` | `wal_cfg80211_add_virtual_intf` (CA `0x113A80`, `mvn r0,#10`) | **stub, -EOPNOTSUPP** — VAPs are created by the vendor daemon's WAL/hipriv path (`wal_config_add_vap` → `hmac_config_add_vap` → `0x0064` + `0x0000`) | [V] |
+| `.start_ap` | `wal_cfg80211_start_ap` (CA `0x113634`) | channel `0x0124` → SSID `0x0005` → auth `0x006D` → AP config `0x0127` → `wal_start_vap` (`0x0065`); the driver-internal VAP-up path then runs `0x0073{3}`, the FSM state-1 transition (`0x0124` + `0x015D` + `0x0073{1}`) and `0x0065` | [V] |
+| `.change_beacon` | `wal_cfg80211_change_beacon` (CA `0x111AAC`) | re-posts the 156-B `0x0127` body with interval/DTIM = 0 (the stock capture's zero-interval variants) | [V] |
+| `.stop_ap` | `wal_cfg80211_stop_ap` (CA `0x111DAC`) | WAL cmd `0x0067` (VAP down, 12-B body `{cmd, len 0xC, netdev cookie}`) — not part of bring-up | [V] |
+| `.add_key` (4-way) | `wal_cfg80211_add_key` (CA `0x1109FC`) | WAL key install (`0x0078`/`0x0079` family; the stock capture has one of each) | [V] |
+| `.add_station` / `.change_station` | stubs | the driver adds the station from the received assoc frame (`g0 id 7`) | [V\* `wifi-vendor-mlme`] |
+| `.mgmt_frame_register` | `wal_cfg80211_mgmt_frame_register` (CA `0x11483C`) | stub; the per-VAP `0x02EA` filter is reachable only through a **private WAL ioctl**, not this op — the stock never sends it | [V] |
+
+Conditional: if ACS is configured, `hmac_config_start_vap_ap` runs
+`hmac_config_ap_do_acs_scan_judge` → `hmac_init_scan_try` **before** the FSM state 1,
+which posts the scan-request family (`g0 id 12`, `hmac_enc_scan_send_req`) and delays
+the VAP start until the scan completes. The stock capture contains one 520-B `g0 id 12`
+request (5G channel list), so ACS is at least configured for that radio. Our ladder does
+not send it.
+
 ### Phase 2 — VAP mode and FSM state
 
 | # | message | trigger | body (exact) | worker / effect |
@@ -63,22 +102,38 @@ because `u8[mctx+0x3E9]==0` (stock), it takes the **SMAC chain-A branch**
 | 4 | `g0 id1` key **`0x0069`** set_mode_event | WAL cmd `0x0069` (`wal_config_priv_set_mode`, per VAP) → `hmac_set_mode_event` | **4 B**: `[0]=vap[0x0F]` protocol/mode, `[1]=vap[0x11]` band, `[2]=vap[0x12]` bandwidth, `[3]=uninit`. **Stock 2.4 = `{0x0A, 0x00, 0x02, 0xc3}`** (10=HE, band 0, bw 2) | CA `0x839B4`: `payload → mctx[0x0F], mctx[0x11], mctx[0x12], mctx[0x1D]`, then calls the VAP FSM CA `0xD4048` |
 | 5 | `g0 id1` key **`0x0073`** vap_state_syn | **first** from `hmac_config_start_vap_ap` (state 3) | **1 B**: `{state}`. Stock sends **`{3}`** here; the capture also holds `{0}`, `{1}`, `{4}` for other VAP roles/transitions | CA `0x84920`: stores `ctx[0x0E]=state`; posts the per-chip message CA `0xB1E60`; state-1 branch runs `0x4F214`/`0x4E4DC` |
 
-### Phase 3 — the AP start (`cfg80211 .start_ap` / vendor AP-up)
+### Phase 2b — the AP-UP transition (inside `hmac_fsm_change_state(1)`)
+
+`hmac_config_start_vap_ap` calls `hmac_fsm_change_state(vap, 1)` after the ACS/protocol
+checks; for an AP VAP the state-1 path first calls `hmac_chan_follow_reset_channel`,
+which posts the channel and then the 40 M-intolerance sync, and **only if that call
+succeeded** continues to the state sync [V].
 
 | # | message | trigger | body (exact) | worker / effect |
 | ---: | --- | --- | --- | --- |
-| 6 | `g0 id1` key **`0x0124`** channel | `start_ap` first step (`wal_cfg80211_set_channel_info`), **and again** from the FSM state-1 transition (`hmac_fsm_change_state(1)` → `hmac_chan_follow_reset_channel`) | **4 B**: `[0]=band`, `[1]=bandwidth enum` (stock 2.4 20 MHz = **`1`**; 5G 80 MHz = `7`), `[2]=channel`, `[3]=pad`. **Stock 2.4 ch6 = `{0x00,0x01,0x06,0x00}`** | CA `0x841B8`: `mctx[0x11]=body[0]`, `mctx[0x10]=body[2]`, `mctx[0x13]=body[3]`, PHY channel programme |
+| 5a | `g0 id1` key **`0x0124`** channel | `hmac_chan_follow_reset_channel` from the state-1 transition | **4 B** `{band, bandwidth enum, channel, pad}`; stock 2.4 `{0x00,0x01,0x06,0x00}` | CA `0x841B8`: `body[0]→mctx[0x11]`, `body[2]→mctx[0x10]`, `body[3]→mctx[0x13]`; the mapping of `body[1]` is not decoded (it is the stock's bandwidth enum `1`; ours is 0) [U] |
+| 5b | `g0 id1` key **`0x015D`** 40M-intol sync | `hmac_40M_intol_sync_data(vap, vap[0xFBA], 0)` right after 5a (the sender is `hmac_40M_intol_sync_event`) [I] | **4 B** `{bandwidth,0,0,0}`; stock 2.4 `{0x01,0,0,0}` | CA `0xB2410`: `ctx+1324`, band object +564 |
+| 5c | `g0 id1` key **`0x0073`** vap_state_syn | after 5a/5b succeed | **1 B** `{1}` — the AP-UP state | CA `0x84920`: `ctx[0x0E]=1`; state-1 branch `0x4F214`/`0x4E4DC`; per-chip message CA `0xB1E60` |
+
+### Phase 3 — the AP start (hostapd `cfg80211 .start_ap` path)
+
+| # | message | trigger | body (exact) | worker / effect |
+| ---: | --- | --- | --- | --- |
+| 6 | `g0 id1` key **`0x0124`** channel | `start_ap` first step (`wal_cfg80211_set_channel_info`) | **4 B**: `[0]=band`, `[1]=bandwidth enum` (stock 2.4 20 MHz = **`1`**; 5G 80 MHz = `7`), `[2]=channel`, `[3]=pad`. **Stock 2.4 ch6 = `{0x00,0x01,0x06,0x00}`** | CA `0x841B8`: `mctx[0x11]=body[0]`, `mctx[0x10]=body[2]`, `mctx[0x13]=body[3]`, PHY channel programme |
 | 7 | `g0 id1` key **`0x0005`** set SSID | `wal_send_set_ssid_event` | **36 B**: `[0]=ssid_len`, `[1..2]=pad`, `[3..]=ssid[33]` | CA `0x82878`: SSID store |
 | 8 | WAL (`g2 id0`) cmd **`0x006D`** set auth mode | `wal_cfg80211_set_auth_mode` | **4 B** `{auth_type u32}` — **WAL envelope only; no g0 table-A row ⇒ not representable on our carrier** [V] | host-side MIB store (`vap->mib+0x50`), no g0 worker |
 | 9 | `g0 id1` key **`0x0127`** AP config | `wal_cfg80211_start_ap_write_msg` (156-B body) | **156 B** (see T4) — interval `u32`, DTIM `u32`, privacy/RSN/WMM IE slots, hidden, HT/VHT bits, mode, start flag, MDID | CA `0x84DA4`: stages interval/template on the VAP; the mode byte `[0x8E]` also sets `mctx[0x0F]` |
 | 10 | `g0 id1` key **`0x0065`** VAP start | `hmac_config_start_vap` → `hmac_config_do_start_vap` → `hmac_config_start_vap_event` | **12 B**: `[0]=arg` (0/1), `[1]=vap[0x0F]` protocol/mode, `[2]=vap[0x11]` band, `[3]=vap[0x12]` bandwidth, `[4..7]=vap[0x414]` cookie, `[8..11]=0`. **Stock 2.4 = `{0x01,0x0A,0x00,0x02, cookie, 0x00000000}`** | CA `0x46394`: `body[2]→mctx[0x11]`, `body[3]→mctx[0x12]`, `body[4..7]→mctx[0x444]`, then CA `0xD4048(ctx, body[1])` **→ `mctx[0x0F] = body[1]`**; AP branch: CA `0xBD114(ctx, mctx[0x190])`, `mctx[0x0E]=1`, per-link beacon state build |
 | 11 | `g0 id1` key **`0x07E8`** chan_tx_cali_sync | `hmac_chan_tx_cali_sync` per channel/switch | **1 B**: tx-cali status (stock 2.4 `0x00`; 5G `0x03`/`0x02`) | CA `0x429B0`: `bandobj+0x1D = body[0]`, TX-calibration call CA `0xBCDC4` |
 
-Order note: the driver code order is 6 (channel) → 7 (SSID) → 8 (auth type) → 9 (AP
-config) → 10 (VAP start), with the FSM **state 3** (5) before the channel and the FSM
-**state 1** (another 6 + 5) in between. The stock capture's inter-VAP send order is not
-monotonic (two AP managers post into the same VAP lifecycle), so the *causal* order
-above is the driver code's, not the capture's wall-clock order [V].
+Order note: the state machine inside the driver's AP-up path is 4 (`0x0069`) → 5
+(`0x0073{3}`) → 5a/5b/5c (the state-1 transition: channel + 40M sync + `{1}`) → 10
+(`0x0065`, with 6–9 being the hostapd start_ap messages that can arrive on either side
+of the transition because userspace drives them). The stock capture's inter-VAP order is
+not monotonic (two AP managers post into one VAP lifecycle), so the *causal* order above
+is the driver code's, not the capture's wall-clock order [V]. The stock capture shows
+the resulting per-VAP sequence as `0x0069` → `0x0073{1}` → `0x0065` (with `0x0124` in
+the same burst) and the `0x0127` separately.
 
 ### Phase 4 — steady-state and per-channel keys the stock sends (2.4 included)
 
@@ -177,7 +232,7 @@ Derived from the vendor emitter (`wal_cfg80211_fill_beacon_param` + the
 | `0x8C` | 1 | `1` (5G) / `0` (2.4) | VHT cap bit5 |
 | `0x8D` | 1 | `1` (5G) / `0` (2.4) | VHT cap bit6 |
 | `0x8E` | 1 | `0x0A` (HE) | wireless-mode enum (1/2/3/4/5/6/10/13) |
-| `0x93` | 1 | `1` on the `start_ap` frame, `0` on re-posts | start flag |
+| `0x93` | 1 | `1` on the `start_ap` frame, `0` on re-posts | start flag; the stock bodies differ only here and at `0x89`/`0x8B`/`0x8C`/`0x8D`, so a real flag vs an uninitialised stack byte is [U] |
 | `0x94` | 2 | `0` | MDID (MD IE absent in the stock beacon set) |
 
 The mode byte `0x8E` also reaches `mctx[0x0F]` in the AP-config worker, *before* the
@@ -200,7 +255,7 @@ out on the mgmt-TX carrier, `g0 id 6`). The association path then sends, in orde
 | 6 | `g0 id1` key `0x07D3` | 4 B: `+0 u16 user_idx`, `+2` byte from the valid user's `+0x7BC`, `+3` pad | per-user MPDU depth |
 | 7 | `g0 id1` key `0x07D2` | 4 B: `+0 u16 user_idx`, `+2 u8 asoc_state` = **3** (associated) | user table |
 | 8 | `g0 id1` key `0x07D5` | 144 B: `+0 u16 user_idx`, `+2..0x3B` HE handle (58 B), `+0x3C..0x53` VHT handle (24 B), `+0x54..0x7F` HT handle (44 B), `+0x80 user[0x29]`, `+0x81..0x8C user[0x2A..0x35]`, `+0x8D user[0x20]`, `+0x8E..8F` pad | rate set |
-| 9 | `g0 id 8` user_add_notify_alg | 180-B wire, 168-B body: `+0 u16 user_idx`, `+8 u16 vap[0x3E0]`, `+0x10` VHT handle (24 B), `+0x28` HT handle (44 B), `+0x54` HE handle (58 B), `+0x9A` pfm block | alg/DP record |
+| 9 | `g0 id 8` user_add_notify_alg | 180-B wire, 168-B body: `+0 u16 user_idx`, `+8 u16 vap[0x3E0]`, `+0x10` VHT handle (24 B), `+0x28` HT handle (44 B), `+0x54` HE handle (58 B), `+0xA5` user[0xAA6] (the other explicit store; the pfm helper fills the leading fields) | alg/DP record |
 | 10 | `g0 id 5` connect_rsp_ap | 16-B body: `+0 u32 user[0x5E0]`, `+4 u32 user[0x5E4]`, `+8 MAC[6]` | association notification to userspace |
 | 11 | `g0 id1` key `0x07D4` | 8 B: `user[0x12..0x17]` + 2 pad | security port open |
 | 12 | `g0 id1` key `0x07D1` | as #4 | info sync |
@@ -231,7 +286,7 @@ values) + the builders in `hi5622_ap_frames.c`, `hi5622_vap_fsm.c`,
 | 8 | `ap_ssid` | `g0 id1` `0x0005` | 36 B: `{len, 0,0, ssid[33]}` |
 | 9 | `ap_cfg` | `g0 id1` `0x0127` | 156 B (same layout as T4; `[0x8B]=0` for band 0; `[0x93]=1`) |
 | 10 | `bcn_interval` | `g0 id1` `0x0006` | 4 B `{interval}` — **not a stock message** |
-| 11 | `vap_start_g0` | `g0 id1` `0x0065` | **12 B**: `{arg=0, state=1, band=0, field=0, word=0, 0}` — the trailing `ap_vap_start` is skipped (single-post rule) |
+| 11 | `vap_start_g0` | `g0 id1` `0x0065` | **12 B**: `{arg=0, mode=10 (derived, `vap_start_fsm_mode=1`), band=0, field=0, word=0, 0}` — the trailing `ap_vap_start` is skipped (single-post rule) |
 | 12 | `band_start` | `g0 id1` `0x0242` | 5 B — **not a stock message** |
 | 13 | (AP-up) | `g0 id1` `0x02EA` | 4 B `{0x3C15}` — **not a stock message** (`mgmt_filter=1`/ap_mlme) |
 | 14 | (assoc) | `g0 id 7` | 180-B wire / 168-B body, field offsets identical to T5 #1 (mode=2, rssi) |
@@ -255,20 +310,20 @@ carrier differs), **S** SAME. Rank = likelihood of contributing to the unicast-a
 
 | rank | message | vendor (stock 2.4) | ours | verdict | why it ranks here |
 | ---: | --- | --- | --- | --- | --- |
-| 1 | `0x0065` body | `{arg 0/1, mode=10, band=0, bw=2, cookie, 0}` | `{arg 0, mode=1, band=0, bw=0, 0, 0}` | **D** | the last per-VAP config before the MAC-side VAP start; the worker passes `body[1]` to CA `0xD4048` which writes `mctx[0x0F]` → our AP VAP ends in protocol **1 (11b)** after the mode step set 10; `body[3]` leaves `mctx[0x12]=0` instead of 2 |
-| 2 | `0x0069` body `[2]` | `2` (bandwidth, 2.4 20 MHz) | `0` | **D** | the mode event is the *other* writer of `mctx[0x12]`; stock sets the VAP bandwidth, ours never does |
-| 3 | `0x0073` sequence/timing | `{3}` early, then the state-1 transition (which posts `0x0124` + the 40 M-intol sync `0x015D`) **after** the channel config and immediately before the `0x0065` | one `{1}` posted early, before the channel/SSID/AP config | **D** | the stock's AP-UP side effects (`0x4F214`/`0x4E4DC`, per-chip message CA `0xB1E60`) run in the right VAP state; ours run before the VAP is configured and are not repeated |
-| 4 | `0x0124` body `[1]` | bandwidth enum `1` (2.4 20 MHz) / `7` (5G 80 MHz) | VAP index `0` | **D** | per-band channel context `mctx[0x10..0x13]`; the second (FSM state-1) post is missing entirely |
-| 5 | `0x0127` field rules | `[0x8B]` gated on **bandwidth** (`1` @ 2.4), `[0x93]=1` only on the start frame, `[0x00..03]` interval only there | `[0x8B]` gated on band (`0`), `[0x93]` always 1, interval from cfg80211 | **D** | beacon/HT IE content; not the admission gate |
-| 6 | assoc per-user family | `0x07D7`→`0x07D1`→assoc rsp→`0x07D3`→`0x07D2{3}`→`0x07D5`→`g0 id 8`→`g0 id 5`→`0x07D4` | only `0x07D2{1}`/`{3}` + assoc rsp; family gated off | **M** | required for the 4-way/DHCP after the auth is admitted; cannot cause the auth drop |
-| 7 | `0x00F7` on 2.4 | 136-B country/descriptor, **both bands** | absent on band 0; 40-B body only on band 1 | **M/D** | regulatory/descriptor install; the bench's 2.4 RX demonstrably runs without it |
-| 8 | steady-state 2.4 keys (`0x0052`, `0x01CF`, `0x015D`, `0x003C`, `0x000B`, `0x006F`, `0x00EC`, `0x02BD`, `0x02C2`, `0x07D9`) | present | absent | **M** | PHY/MIB defaults; the stock sets its own tuning; low causal proximity to a per-address admission |
-| 9 | `g0 id 2` alg config (`0x0101`) | 4 sends at init/reconfig | absent | **M** | RF/algorithm parameters; our PHY is seeded from `wifi_block.bin` and RX counters move |
-| 10 | `g0 id 22` chan sync / `id 12` scan / `id 32` app IE / `id 36` BSS color | present | partial/absent | **M** | channel context and HE BSS color; not admission |
-| 11 | `0x0064` create body length | 24 B (the WAL body, `[6]=0` in both) | 20 B (`[6]=0`) | **D** | the create worker consumes `[0]/[1]/[4]/[6]/[8]` (all same); the extra 4 B tail is the WAL cookie [I] |
-| 12 | `0x0000` MAC value | generated locally-administered MAC | AP netdev MAC | **S (effect)** | the beacon BSSID and the firmware identity are self-consistent in both; not a delta |
-| 13 | `g0 id 7` user_add | 168-B body, uid@0/MAC@2/mode@0x8E=2/rssi@0xA4 | identical layout | **S** | - |
-| 14 | `0x07D2` | 4 B `{uid,state,pad}` | identical | **S** | - |
+| 1 | **the bandwidth byte** in `0x0069[2]` and `0x0065[3]` | `2` (both frames; 2.4 GHz 20 MHz) | `0` (both; both hard-coded) | **D** | both write `mctx[0x12]`; the VAP start is the last writer, so our final per-VAP context is 0 where the stock's own setup is 2 — the only remaining body delta in the per-VAP context |
+| 2 | `0x0073` sequence/timing | `{3}` early, then the state-1 transition posts `0x0124` + `0x015D` and `{1}` immediately before the `0x0065` | one `{1}` early, before the channel/SSID/AP config | **D** | the AP-UP side effects (`0x4F214`/`0x4E4DC`, per-chip message CA `0xB1E60`) run against an unconfigured VAP and are never repeated; an enable-like action at the wrong point of the VAP lifecycle |
+| 3 | `0x0124` at AP-UP | posted again from the state-1 transition, `body[1]` = bandwidth enum `1` (2.4 20 MHz) / `7` (5G 80 MHz) | one post, `body[1]` = VAP index `0` | **D** | the stock re-programs the channel context at AP-UP; `body[0]/[2]/[3]` consumers are decoded, `body[1]`'s is not [U] |
+| 4 | `0x0127` field rules | `[0x8B]` gated on the bandwidth field (1 @ 2.4); `[0x93]` = 1 on the start frame / 0 on re-posts [U]; interval only on the start frame | `[0x8B]=0` (band gate), `[0x93]` always 1 | **D** | beacon/HT IE content; not the admission gate |
+| 5 | the assoc per-user family | `0x07D7`→`0x07D1`→assoc rsp→`0x07D3`→`0x07D2{3}`→`0x07D5`→`g0 id 8`→`g0 id 5`→`0x07D4` | only `0x07D2{1}`/`{3}` + assoc rsp; family gated off | **M** | required for the 4-way/DHCP after the auth is admitted; cannot cause the auth drop |
+| 6 | `0x00F7` on 2.4 | 136-B country/descriptor, **both bands** | absent on band 0 (40-B body only on band 1) | **M/D** | regulatory/descriptor install; the bench's 2.4 RX runs without it |
+| 7 | steady-state 2.4 keys (`0x0052`, `0x01CF`, `0x015D`, `0x003C`, `0x000B`, `0x006F`, `0x00EC`, `0x02BD`, `0x02C2`, `0x07D9`) | present | absent | **M** | PHY/MIB defaults; low causal proximity to a per-address admission |
+| 8 | `g0 id 2` alg config (`0x0101`) | 4 sends at init/reconfig | absent | **M** | RF/algorithm parameters; our PHY is seeded from `wifi_block.bin` and RX counters move |
+| 9 | `g0 id 22` chan sync / `id 12` scan / `id 32` app IE / `id 36` BSS color | present | partial/absent | **M** | channel context and HE BSS color; not admission |
+| 10 | `0x0064` create body length | 24 B (the WAL body, `[6]=0` in both) | 20 B (`[6]=0`) | **D** | the create worker consumes `[0]/[1]/[4]/[6]` (same in both); the extra 4 B tail is the WAL cookie [I] |
+| 11 | `0x0000` MAC value | generated locally-administered MAC | AP netdev MAC | **S (effect)** | the beacon BSSID and the firmware identity are self-consistent in both; not a delta |
+| 12 | `g0 id 7` user_add | 168-B body, uid@0/MAC@2/mode@0x8E=2/rssi@0xA4 | identical layout | **S** | - |
+| 13 | `0x07D2` | 4 B `{uid,state,pad}` | identical | **S** | - |
+| 14 | `0x0065` `body[1]` / `body[2]` | mode 10 (HE), band 0 | mode 10 (derived; the accepted line sets `vap_start_fsm_mode=1`), band 0 | **S** | the protocol clobber is NOT live (checked against the accepted H2 line) |
 | 15 | our **extra** messages | none | `0x0006`, `0x0242`, the C2 create (`0x0064` type 1), `0x02EA` | **D (ours extra)** | no vendor counterpart on this path; the ladder currently depends on `0x0242`/`0x0006` for the beacon arm; `0x02EA` is refuted (T8) |
 | 16 | RX enable / transport registers | register-only program | replicated | **S** | [V\*] |
 
@@ -281,9 +336,9 @@ carrier differs), **S** SAME. Rank = likelihood of contributing to the unicast-a
 | `0x006D` auth mode | **WAL-only, cannot be sent on the g0 carrier**; firmware table A has no `0x006D` row. Our driver *does* have the WAL envelope builder (`ap_start_mode=1`, `HAF_FRAME_AUTH` cmd `0x006D`) if it is ever wanted | [V] vendor `wal_cfg80211_set_auth_mode` builds a WAL cfg event (8 B data: `{cmd, len 4, u32 auth_type}`) |
 | `0x07E8` TX cali | **we do send it**; 2.4 body `0x00` matches the stock's 2.4 value. Only the 5G status values differ (`1` vs stock `2`/`3`) | [V] capture + `hi5622_chan_txcali.c` |
 | `g2 id 0x18` MAC-ISR status forward | **not a setup message** and **not in the stock capture**; a runtime per-IRQ service frame. Not on the AP-bring-up path | [V] capture family census; [V\*] `wifi-vendor-cmds` |
-| `0x0127` exact body | **we match the layout**; only the two field-rule deltas of T7 #5 | [V] T4 vs `hi5622_ap_frames.c` |
+| `0x0127` exact body | **we match the layout**; only the two field-rule deltas of T7 #4 | [V] T4 vs `hi5622_ap_frames.c` |
 | `0x0101`/PSD | the stock's `g0 id 2` alg-config family (key/syn id `0x0101`), 4 sends — not an AP-start message, not a PSD register block. No vendor AP-path sender for PSD | [V] capture; [V\*] `wifi-vendor-cmds` |
-| `0x00EB` | **REFUTED: the sender has no caller in the 2.5.24 module** (`hmac_config_set_chip_max_user` is defined but never called; the AP-add path calls `hmac_config_set_max_user`, which is host-state only and sends nothing) | [V] module decompile |
+| `0x00EB` | **REFUTED: no direct caller in the 2.5.24 module** (`hmac_config_set_chip_max_user` is defined but has no call site in the decompiled text; the AP-add path calls `hmac_config_set_max_user`, which is host-state only and sends nothing). Not on the AP path, absent from the stock capture | [V] module decompile + capture |
 | `0x02EA` mgmt filter | **REFUTED as a stock path**: the stock never sends it (capture + the cfg80211 hook is a stub; reachable only through a private WAL ioctl). Our posting is a superset, not a missing delta | [V] capture; [V\*] `wifi-vendor-ap` §2.3 |
 | `g0 id 7` 0xa8-B body | **we match**: 180-B wire, field offsets identical, AP user mode 2 | [V] T5 #1 vs `hi5622_sta_ops_logic.c` |
 | per-user family bodies | **now fully decoded** (T5 #3/#4/#6/#8/#9/#11); ours sends only `0x07D2` and gates the rest off | [V] vendor senders `0x63580/0x63338/0x73688/0x73938/0x634a4/0x73400` |
@@ -310,12 +365,13 @@ carrier differs), **S** SAME. Rank = likelihood of contributing to the unicast-a
 ## T10. Reproduction (host-only)
 
 ```
-# 1. the stock capture census/timeline (local scratch; the raw log stays out of the repo)
-python3 /home/shibbityshwab/stockdiff/tools/stock_timeline.py \
+# 1. the stock capture census/timeline (clean-room decoder in this lane;
+#    output to local scratch, the raw log stays out of the repo)
+python3 opensource/docs/incoming/wifi-stock-diff/tools/stock_timeline.py \
     build/wifi-stock-h2d-census/h2d-stock.log > /home/shibbityshwab/stockdiff/evidence/STOCK-TIMELINE.txt
 
 # 2. per-key body field maps
-python3 /home/shibbityshwab/stockdiff/tools/fieldmap.py \
+python3 opensource/docs/incoming/wifi-stock-diff/tools/fieldmap.py \
     build/wifi-stock-h2d-census/h2d-stock.log 0x0127
 
 # 3. the vendor module decodes (full decompile already at)
@@ -329,7 +385,7 @@ python3 /home/shibbityshwab/stockdiff/tools/fieldmap.py \
 #      wal_cfg80211_fill_beacon_param, wal_start_vap, wal_send_set_ssid_event,
 #      hmac_user_add, hmac_user_add_notify_alg, hmac_handle_connect_rsp_ap,
 #      hmac_config_user_asoc_state_syn, hmac_config_user_info_syn,
-#      hmac_config_user_cap_syn, hmac_config_user_mpio_info_depth,
+#      hmac_config_user_cap_syn, hmac_config_user_mpdu_info_depth,
 #      hmac_init_user_security_port, hmac_config_user_rate_info_syn
 
 # 4. our census source
