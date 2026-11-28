@@ -1,6 +1,6 @@
 # Lane index (auto-generated 2026-11-28, refreshed after the reversal wave)
 
-253 lane directories under `opensource/docs/incoming/`. Scaffolding: the lane's
+254 lane directories under `opensource/docs/incoming/`. Scaffolding: the lane's
 README/REPORT first non-heading line. Navigation aid, not a status source - the newest ledger
 entry + `STATUS.md` section 4 win. The campaign summarization lanes: `campaign-summary/`,
 `audit/`, `cleanup/`, `reversal-master/`.
@@ -22,7 +22,7 @@ entry + `STATUS.md` section 4 win. The campaign summarization lanes: `campaign-s
 | [docs-final](docs-final/) | (no summary line) |
 | [firepack](firepack/) | **Lane:** `firepack` (host-only preparation lane), **2026-11-28** (repo clock; host |
 | [handover](handover/) | **Status: delivered 2026-11-28.** HOST-ONLY lane: it read the ledger, `STATUS.md`, `BENCH-FACTS.md` |
-| [loader-re](loader-re/) | **Status: host-only, read-only reverse engineering. No device, UART, TFTP, flash or boot was used for this document. It is a format and semantics reco |
+| [loader-re](loader-re/) | **Status: host-only, read-only reverse engineering. No device, UART, TFTP, flash or boot was used for this document. It  |
 | [lsw-forwarding](lsw-forwarding/) | Status: **planning + prototype artifacts only.** No register write is performed by anything here |
 | [lsw-tables](lsw-tables/) | **Lane:** `lswtables` (host-only RE; **no router contact, no register write, no git**). |
 | [monitor-mode](monitor-mode/) | **Lane:** `monitor-mode` (shared task **task-241**), **HOST-ONLY**, 2026-11-29. |
@@ -91,6 +91,7 @@ entry + `STATUS.md` section 4 win. The campaign summarization lanes: `campaign-s
 | [wifi-bench-tooling](wifi-bench-tooling/) | **Lane:** wifi-bench-tooling (shared tasks **task-97** + **task-108**), |
 | [wifi-boot-gate](wifi-boot-gate/) | Host-only reversal of the boot task 0x47628 post-send chain up to the per-link bind |
 | [wifi-boot-kick](wifi-boot-kick/) | Vendor post-release boot-kick reversal (host-only), 2026-11-23. |
+| [wifi-boot-path](wifi-boot-path/) | **Lane:** `wifi-boot-path`, 2026-11-28. **HOST-ONLY**: static decode of the pinned local |
 | [wifi-bss-color](wifi-bss-color/) | **Lane:** wifi-bss-color (shared task-233). HOST-ONLY: no bench contact. Deliverables |
 | [wifi-cfg80211](wifi-cfg80211/) | Host-only deliverable of the **wifi-cfg80211** lane (shared task **task-104**, |
 | [wifi-chip-reset](wifi-chip-reset/) | Host-only lane (**task-84**, 2026-11-23). The bench router was never contacted; no image was |
@@ -139,7 +140,7 @@ entry + `STATUS.md` section 4 win. The campaign summarization lanes: `campaign-s
 | [wifi-fw-macair](wifi-fw-macair/) | **Lane:** `wifi-fw-macair`, 2026-11-28. **HOST-ONLY**: static decode of the |
 | [wifi-fw-postboot](wifi-fw-postboot/) | Host-only lane "fw-postboot", shared task **task-88**, 2026-11-23. It statically reverses what |
 | [wifi-fw-ready-gate](wifi-fw-ready-gate/) | **Lane:** fw-ready-gate (task-67), host-only RE. **Written:** 2026-11-22. |
-| [wifi-fw-record-apply](wifi-fw-record-apply/) | **Lane:** `wifi-fw-record-apply`, 2026-11-30 (repo-ledger clock; the newest dated |
+| [wifi-fw-record-apply](wifi-fw-record-apply/) | > **Alias - PD17-ROLERESTORE (one artifact, not a suppressor).** The lane's PD17 artifact |
 | [wifi-fw-rf-descriptor](wifi-fw-rf-descriptor/) | **Lane:** `wifi-fw-rf-descriptor` (shared task **task-189**). **HOST-ONLY**: |
 | [wifi-fw-rf-programme](wifi-fw-rf-programme/) | **Lane:** wifi-fw-rf-programme (shared task **task-182**). HOST-ONLY, read-only: |
 | [wifi-fw-runtime](wifi-fw-runtime/) | **Status:** complete reference lane, 2026-11-28. **HOST-ONLY**: no router contact, no build, no |
