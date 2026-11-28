@@ -11,6 +11,10 @@ decision rules turn one boot into the answer.
 the read values in the session record. Forbidden: RC misc window `0x10161000`, CA
 `0x400392f0`. Band1 is optional (the 2.4 question is band0) - it is listed for symmetry.
 
+**Round-87 correction (2026-11-30):** P14's address was wrong - the 0x0065 worker's MAC copy
+is at `mctx+0x494` (`0x407D1BEC`), not the VAP object's `+0x494`; see the P14 row. (The P13
+staged flag and the rest of the pack are unchanged and were confirmed live.)
+
 Every address is the host physical view:
 `firmware RAM phys = 0x40000000 + CA + 0x6B8000`; `device IO phys = CA + 0x3B8000`.
 Derivations (KAT-asserted, [../tools/macadmit_final_re.py](tools/macadmit_final_re.py)
@@ -35,7 +39,7 @@ band1 (`0x4041A000`); VAP object `CA 0x01010F18` = phys `0x401E8F18`.
 | **P11** | **`0x4082D2AC`** | 4 | a device addr | `[perlink+0x6BC]` = the register that receives `translate(record+0x20)` (`0x46708-0x46714`); **never read** |
 | P12 | `0x4082D2B0` | 4 | non-zero host ptr | `[perlink+0x6C0]` = the 0x5C descriptor |
 | **P13** | **`0x4082D2B6`** | 1 | `0x01` | `[perlink+0x6C6]` = the VAP-record-staged flag (`0x4659A`) |
-| P14 | `0x401E93AC` | 6 | `02 00 68 69 35 01` | VAP object `+0x494`: the VAP MAC copy written by `0xBD114` at VAP start (`0x46414`) |
+| **P14** | **`0x407D1BEC`** | 4+2 | `02 00 68 69 35 01` | **CORRECTED (round 87): the 0x0065 worker's MAC copy lives at `mctx+0x494` (mctx CA `0x00119758` -> phys `0x407D1BEC`; live read `0x69680002` / `0x00000135`). The old address `0x401E93AC` (the PKTRAM VAP object's `+0x494`) is a DIFFERENT object and reads 0 - that is not a gap.** |
 | P15 | `0x4082CE90` | 4 | `0x40042000` | `[perlink+0x2A0]`: the band block base the encoders use |
 
 Then, if P11 is a plausible device address `D`, one follow-up read: `0x403B8000 + (D - 0x40000000)`
