@@ -241,8 +241,10 @@ Per-interface rule construction observed: `igr_bitmap = 1 << port`, `fidA/fidB` 
 interface attributes (e.g. field `0x22`=frm_type, `0x24`=tag_type), a 12-bit VLAN value, and
 `statis_idx` allocated through `hi_cara_get_stat_idx(4, 0x705, ...)` then packed at word bits
 18:13; a second record (`local_28`) is the same rule with bit31 of its first word set — i.e. one
-key, two directional records (the 48-byte allocation). This is the vendor model a clean-room
-`ndo_set_rx_mode`/bridge/VLAN port-attribute path would have to reproduce.
+key, two records (the 48-byte allocation). The two-record grouping is [V] (key size 48 B /
+data size 24 B → group of 2 in the table manager); which two semantics the records carry is
+[I]. This is the vendor model a clean-room `ndo_set_rx_mode`/bridge/VLAN port-attribute path
+would have to reproduce.
 
 ## 4. VLAN — the tag-action table
 
@@ -452,12 +454,15 @@ Request (32 bytes at sp+4 in `hi_pie_drv_xmit`):
 | `19` | netdev private byte 0xb6 bit 1 |
 | `24..27` | frame length (4 or netdev private byte 0xb7) |
 
-`hi_pie_tx_set_desc` then copies `request[4..5]` to descriptor bytes 0..1, `request[0x14..0x17]`
-(buffer address) to bytes 2..5, `request[8]` to descriptor byte 7, `request[2..3]` to descriptor
-bytes 8..9 (12 bits), the length and flags from request bytes 9/10/11/6/7/1 into the control
-bytes, and the port/vport identity (`request[8..11]`) into the descriptor's port fields. The
-32-byte descriptor layout is the PIE interface documented in PIE-DATAPATH.md; the LSW-side
-identity is the descriptor's **port/vport + queue-handle** fields.
+The builder that fills the 32-byte hardware descriptor is hwver-selected through the PIE
+hwctrl ops table; the board (hwver 0x250) uses the v250 builder, whose complete byte image is
+already decoded in [PIE-DATAPATH.md](../../PIE-DATAPATH.md) §5.2 (do not re-derive it here). What
+matters for the LSW question is only *which request fields carry the LSW identity*: the 8-byte
+`desc8` (port/vport/type, the MAC netdev's contract with PIE) travels in `request[8..11]`, and
+the queue handle travels in `request[14] bits 7:4`. Everything else in the descriptor is
+PIE/GEMAC framing (length, buffer address, checksums, TSO/VLAN flags). The LSW-side egress
+identity a frame therefore carries is the descriptor's **port/vport pair plus the queue-handle
+nibble**.
 
 ### 7.3 What then selects the egress port
 

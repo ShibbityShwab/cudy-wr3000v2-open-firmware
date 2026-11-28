@@ -1,0 +1,32 @@
+# RX descriptor W[0..0x1F] -> 48-byte info map
+| W off | buf off | info target | width | name |
+| ---: | ---: | ---: | ---: | --- |
+| 0x02 | 0x0A | 0x0A | 1 | desc_w2 |
+| 0x04 | 0x0C | 0x1D | 2 | desc_word_p3 |
+| 0x06 | 0x0E | 0x1F | 2 | desc_word_p1 |
+| 0x08 | 0x10 | 0x21 | 4 | host_chain_word |
+| 0x0C | 0x14 | 0x25 | 2 | host_desc_14 |
+| 0x0D | 0x15 | 0x0B | 1 | tid |
+| 0x0E | 0x16 | 0x15 | 2 | frame_control |
+| 0x10 | 0x18 | 0x13 | 2 | user_index |
+| 0x12 | 0x1A | 0x04 | 1 | rx_window_family |
+| 0x13 | 0x1B | 0x0F | 1 | desc_w13_hi |
+| 0x14 | 0x1C | 0x17 | 2 | mpdu_seq_num |
+| 0x16 | 0x1E | 0x11 | 2 | frame_len |
+| 0x18 | 0x20 | 0x1B | 2 | desc_word_p5 |
+| 0x1A | 0x22 | 0x0D | 1 | desc_w1a |
+| 0x1B | 0x23 | 0x0C | 1 | desc_w1b_bit7 |
+| 0x00 | 0x08 | 0x19 | 2 | desc_word_p0 |
+
+# info fields with no descriptor source (caller/firmware written)
+  0x00  payload_len          2 B
+  0x02  mac_header_len       1 B
+  0x05  flags                1 B
+  0x06  module_vap_index     1 B
+  0x07  channel              1 B
+  0x08  class_nibble         1 B
+  0x09  rx_flags_format      1 B
+  0x0E  desc_flags_0e        1 B
+  0x10  band_and_flags       1 B
+  0x27  rssi                 1 B
+  0x28  rx_status            2 B

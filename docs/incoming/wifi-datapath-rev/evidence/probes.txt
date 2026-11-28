@@ -1,0 +1,9 @@
+# read-only probes (BAR0 / phys = 0x40000000+BAR0)
+firmware region-5 anchor     CA 0x00040000  BAR0 0x006F8000  phys 0x406F8000  expected 0x00046971
+D2H bitmap                   CA 0x40039014  BAR0 0x003F1014  phys 0x403F1014  expected 0x00000004
+MAC slot5 band0 +0x10        CA 0x40040010  BAR0 0x003F8010  phys 0x403F8010  expected 0x02060850
+MSDU-info ptr table          CA 0x01060850  BAR0 0x00238850  phys 0x40238850  expected 0x01060850
+SEC ack                      CA 0x40101928  BAR0 0x004B9928  phys 0x404B9928  expected 0x00000004
+PM object state byte         CA 0x00117E50  BAR0 0x007CFE50  phys 0x407CFE50  expected -
+PM object pointer reg        CA 0x40101250  BAR0 0x004B9250  phys 0x404B9250  expected 0x00117C00
+key table group band0        CA 0x01067860  BAR0 0x0023F860  phys 0x4023F860  expected -

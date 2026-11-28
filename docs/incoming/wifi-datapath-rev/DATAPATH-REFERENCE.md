@@ -245,15 +245,15 @@ but unproven].**
   per-frame *index* is not in the record: the ring is FIFO per (user,TID), so
   completion order is pop order. **[V]**
 * **Correction to `wifi-datapath` §6.4 [V]:** the completion record is **8 B** and
-  the `tx_ba_info` buffer is **2048 B / 256 records**; the "16-byte record text
-  width" in that lane came from `shuangta_get_tx_msdu_dscr_info` (a 16-byte copy of
-  the host's per-frame tx dscr info structure), not from the BA record.
+  the `tx_ba_info` buffer is **2048 B / 256 records**; the "16-byte record" figure
+  in that lane came from the separate 16-byte per-frame tx-dscr info copy helper
+  (`shuangta_get_tx_msdu_dscr_info`, 0x38AE8), not from the BA record.
 
 ### 2.6 BA / aggregation hooks [V]
 
 | wire (host → firmware) | len | payload layout | firmware consumer | meaning |
 | --- | ---: | --- | --- | --- |
-| `g0 id 0x0A` | 44 | `[0]=3` (action relay), `[1]=1` ADDBA-rsp / `2` DELBA, `[2..3]=uid`, `[6]=tid` (rsp), `[0x0C..0x0D]=BAW`, `[0x10..0x11]=timeout`, `[0x12]=A-MSDU`, `[0x14]=dialog`, `[0x15]=policy` | `CA 0x05FF64` (reads `node+0xC[0]==3`, subtype at `[1]`; gate `[0xC]==3`) | configure/tear down the firmware per-TID TX BA context |
+| `g0 id 0x0A` | 44 | `[0]=3` (action relay), `[1]=1` ADDBA-rsp / `2` DELBA, `[2..3]=uid`, `[7]=tid` (rsp), `[0x0C..0x0D]=BAW`, `[0x10..0x11]=timeout`, `[0x12]=A-MSDU`, `[0x14]=dialog`, `[0x15]=policy` | `CA 0x05FF64` (reads `node+0xC[0]==3`, subtype at `[1]`; gate `[0xC]==3`) | configure/tear down the firmware per-TID TX BA context |
 | `g0 id 0x0B` | 20 | `[0]=0` start / `1` end, `[1]=tid`, `[2..3]=seq` (start), `[4..5]=user key`, `[6]=flow flag` (start) | `CA 0x05E2F4` (reads `payload[0]` 0/1; start → `0x95188`, end → second path) | A-MPDU burst window start/end |
 | `g0 id 0x1C` | 32 | `[0..1]=user key`, `[2]=tid`, `[3]=value` (0 pending→active, 2 teardown) | `CA 0x05DFA0` | TX BA notify (informational; the firmware allocates an outbound message with HCC group nibble 2 and **id 0x0B**, i.e. it relays/echoes a D2H BA notification) |
 
@@ -261,9 +261,10 @@ All three are in the firmware group-0 receive table (CA `0x10CCFC`, 12-byte rows
 the exact wire bytes and the host-side negotiation sequence are committed in
 `../wifi-ba-tx-impl/TABLES.md` T1-T5 and re-verified here at the firmware consumer
 for 0x0A and 0x0B (payload type discriminator) and for 0x1C (the D2H echo). The MAC
-hardware side is the `tx_ba_info` buffer above; the MAC's own aggregation state
-lives at slot-5 `+0x00/+0x04` (depth 0x100 / devVA) — the host writes only those two
-registers once, at init.
+hardware side is the `tx_ba_info` completion buffer above; its depth/address live at
+slot-5 `+0x00/+0x04` (0x100 / devVA) and the host writes only those two registers
+once, at init. The per-TID aggregation state itself lives in the firmware (the three
+H2D BA messages) and in the SMAC; no host register exposes it.
 
 ### 2.7 MAC host-interface (slot-5) registers that the TX path depends on [V]
 
@@ -309,12 +310,14 @@ strongest single fact in the RX decode: two independent compilers, same field ma
 
 ### 3.2 The hardware RX descriptor: 32 bytes before the MPDU (W[0..0x1F]) [V]
 
-Coordinates: `W[k]` is the byte at `desc + k` where `desc` = MPDU start − 0x20 in
-the firmware node; in the vendor **host buffer** the MPDU is at `buf + 0x28`, so
-`W[k] = buf[0x08 + k]` (the first 8 buffer bytes are a host-private prefix the
-vendor parser never reads). The firmware's `desc` pointer (`FUN_00040CCE` =
-node+0x3C) and the rx-info base (`FUN_00040CBA` = node+0x0C) differ by 0x30, which
-is why the normalisation reads `desc-N` and writes `info+(0x30-N)`.
+Coordinates: the hardware descriptor is the **32 bytes immediately before the
+MPDU**; `W[k]` is the byte `desc + (k - 0x20)` where the firmware's `desc` pointer
+(`FUN_00040CCE` = node+0x3C) points **at the MPDU start**, so `W[k] =
+info + 0x10 + k` (the info block begins 0x30 bytes before the MPDU and the raw
+descriptor window occupies `info+0x10..info+0x2F`). In the vendor **host buffer** the
+MPDU is at `buf + 0x28`, so `W[k] = buf[0x08 + k]`; the first 8 buffer bytes are a
+host-private prefix the vendor parser never reads. The normalisation reads `desc-N`
+and writes `info+(0x30-N)` for exactly this reason: `desc-N = info+0x30-N`.
 
 | W off | buf off | width | info target | extract / meaning | evidence |
 | ---: | ---: | --- | --- | --- | --- |
@@ -325,8 +328,8 @@ is why the normalisation reads `desc-N` and writes `info+(0x30-N)`.
 | 0x04 | 0x0C | u16 | +0x0E bits2-4, +0x1D | low 3 bits << 2 into +0x0E; `u16 >> 4` 12-bit into +0x1D | fw 0xB9936/0xB9958; vendor 0x38518/0x3851C |
 | 0x06 | 0x0E | u16 | +0x1F | `& 0x0FFF` | fw 0xB9968 |
 | 0x07 | 0x0F | u8 | +0x0E bit5 | bit7 | fw 0xB9936 |
-| 0x08 | 0x10 | u16 | +0x19 (see W0) | — | — |
-| 0x0A | 0x12 | u16 | +0x1F (see W6) | — | — |
+| 0x08 | 0x10 | u32 | (+0x21) | 32-bit chain/pointer word; vendor copies it into info+0x21 (D2H leaves zero) | vendor 0x385EC |
+| 0x0A | 0x12 | — | — | inside the W[0x08] u32; not read separately | — |
 | 0x0C | 0x14 | u16 | +0x25 | copied (vendor; D2H zero) | vendor 0x385C8 |
 | 0x0D | 0x15 | — | — | **not read by either** | — |
 | 0x0E | 0x16 | u16 | **+0x15** | **802.11 Frame Control word** (LE) — drives header-length classification and route | fw 0xB98FE/0xB9A04; vendor 0x3854C |
@@ -340,7 +343,7 @@ is why the normalisation reads `desc-N` and writes `info+(0x30-N)`.
 | 0x1A | 0x22 | u8 | +0x0D | copied | fw 0xB9922; vendor 0x384D4 |
 | 0x1B | 0x23 | u8 | +0x0C, +0x09 bits2-5 | bit7 → +0x0C; low nibble << 2 → +0x09 bits2-5 = **frame-format class, 3 = 802.11 MPDU** (drives header length 24/30+2+4 vs 14) | fw 0xB9916/0xB9974; vendor 0x384D8-0x384E0, 0x13B94 |
 | 0x1C | 0x24 | u32 | *(not in info)* | **next RX buffer device VA** (A-MSDU/sub-MSDU chain: `shuangta_rx_get_next_sub_msdu` reads `[skb_data+0x24]`, converts devca→hostva) | vendor 0x3885C-0x38884 |
-| 0x1D-0x1F | 0x25-0x27 | 3 B | — | tail of the next-pointer (only its low 3 bytes are reachable before the MPDU); not read | — |
+| 0x1D-0x1F | 0x25-0x27 | 3 B | — | remaining 3 bytes of the W[0x1C] next-buffer pointer; no separate meaning | — |
 
 12-bit words used by the info but with **[U] semantics** (all "length/offset-like",
 all 12-bit, all read by both sides): P0 (W0→+0x19), P1 (W6→+0x1F), P2 (W8→+0x19?
@@ -353,8 +356,10 @@ name, so they stay **[U]** rather than being guessed.
 
 `info` = payload of the D2H g1 id13 message (`wire + 0x0C`) = `node + 0x0C` in the
 firmware node. The firmware zeroes 0x30 bytes on the stack, fills the fields below
-from the descriptor, copies the block back over the descriptor, and then writes
-**+0x07 (channel), +0x27 (RSSI), +0x28 (status)** afterwards (fw 0xB9A68-0xB9A7E).
+from the descriptor, copies the block back over the raw descriptor window, and then
+writes **+0x07 (channel, from the chip object), +0x27 (RSSI) and +0x28 (status)**
+last (fw 0xB9A68-0xB9A7E); the last two are read from the RX completion-record node,
+which is a different node from the info buffer.
 
 | info off | width | field | normalization source (fw CA) | consumer / meaning | grade |
 | ---: | ---: | --- | --- | --- | --- |
@@ -383,8 +388,8 @@ from the descriptor, copies the block back over the descriptor, and then writes
 | +0x1F | u16 | 12-bit `W[6]` | 0xB9968 | [U] | [V src] |
 | +0x21 | u32 | `u32[W[8]]` (vendor only; D2H zero) | vendor 0x385EC | host A-MSDU chain helper field **[U]** | [V src] |
 | +0x25 | u16 | `u16[W[0x0C]]` (vendor only; D2H zero) | vendor 0x385F4 | [U] | [V src] |
-| +0x27 | s8 | **RSSI** (dBm-like; vendor clamps `100+raw`) | `node+0x1D` (post-normalisation completion byte) 0xB9A68 | vendor `msg+63 = cb+39`; live -86 dBm instance | [V] |
-| +0x28 | u16 | **RX-status word** | `node+0x1E` 0xB9A72 | rate/flags family; no consumer decoded ⇒ [U] semantics | [V src / U] |
+| +0x27 | s8 | **RSSI** (dBm-like; vendor clamps `100+raw`) | completion record node +0x1D (separate from the info node) 0xB9A68 | vendor `msg+63 = cb+39`; live -86 dBm instance | [V] |
+| +0x28 | u16 | **RX-status word** | completion record node +0x1E 0xB9A72 | rate/flags family; no consumer decoded ⇒ [U] semantics | [V src / U] |
 | +0x21..+0x26, +0x2A..+0x2F | — | zero in the D2H record | memset 0x30 0xB9A56 (copy-back) | vendor fills 0x21-0x26 only on its own ring nodes | [V] |
 
 Notes that close the old map:
@@ -596,7 +601,7 @@ stock version strings do not. Stock therefore never enters the sleep handshake. 
 | PM/SLP trigger register | CA **0x4000604C** (write **0x10**) | firmware writes 0x10 and polls the companion |
 | PM/SLP status register | CA **0x40006050** bit 4 | `0x10` write accepted when bit 4 reads 1; else log path `0x00117E94` |
 | host-visible PM pointer regs | CA `0x40101250`, `0x40105030` = value CA `0x00117C00` | firmware hands the PM object address to the device side (pair census) |
-| mailbox H2D id 1 handler | CA `0x00040510`/`0x00040524` | reads PM object, runs the 0x4000604C handshake, notifies |
+| firmware PM/sleep entry points | CA `0x00040510` (notify: `[0x117C00+0x270]` handle + `+0x274` arg into `FUN_000C6D0C`) and CA `0x00040524` (the event-0x46 PM service: writes `0x4000604C`, polls `0x40006050` bit 4, then notifies with `+0x284` when the state byte is 2) | PM handshake and notify |
 | platform D2H sleep-disallow | mailbox D2H id 4 (vendor `bal_msg_register(0,4,…)`) | clears `pm+0x194`, completes the sleep ack event |
 | platform D2H wake-dev-ok | mailbox D2H id 5 | completes `st_wkup_dev_ok_event` after BAL reinit |
 | D2H GPIO IRQ | GPIO 82 (`wlan_pm_d2h_gpio_irq_callback`), level toggled by host work | falling edge = sleep ack path; the host sets/clears the level for wake |

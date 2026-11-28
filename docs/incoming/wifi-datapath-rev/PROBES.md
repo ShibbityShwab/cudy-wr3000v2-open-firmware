@@ -82,8 +82,8 @@ R2.5 advances but no g1 id13 lines appear, the drop is in the firmware gates
 | R3.3 | SEC ack/status | 0x40101928 | `0x4B9928` | `0x404B9928` | u32 | **bit 2 = accepted/complete** when the install succeeded (the helper polls exactly this bit) | the one visible success bit of the key path |
 | R3.4 | band0 SMAC chain-A key-access word | 0x4004200C | `0x3FA00C` | `0x403FA00C` | u32 | bits 0-1 = 3 during/after an install (the installer ORs 3) | chain-A key-access enable |
 | R3.5 | band1 copy of R3.3/R3.4 | 0x4006200C (band1 chain) / 0x40101928 (shared SEC) | `0x41A00C` / `0x4B9928` | `0x4041A00C` / `0x404B9928` | u32 | same shape on 5 GHz | two bands, same SEC engine handshake |
-| R3.6 | group-key table (band0, idx 0..15) | CA 0x01067860 + idx*0x1C | `0x23F860 + idx*0x1C` | `0x4023F860 + idx*0x1C` | bytes | entry byte `+0xA` low nibble = cipher class id, bit7 of `+0xA`/`+0x1`/`+0x9` set when written (`|=0x80`); zero before any key install | proves the firmware wrote a hardware key table |
-| R3.7 | STA-key table (per user) | CA 0x01064260 + user*0x50 | `0x23C260 + user*0x50` | `0x4023C260 + user*0x50` | bytes | byte `+0xA` = cipher class nibble after a pairwise install; zero before | per-station hardware key slot |
+| R3.6 | group-key table (band0, idx 0..15) | CA 0x01067860 + idx*0x1C (band1 = +0x1C0) | `0x23F860 + idx*0x1C` | `0x4023F860 + idx*0x1C` | bytes | entry `+0xA` low nibble = cipher class; entry `+0x9` bit7 and `+0x1` bit7 are write flags set by the installer (`|=0x80`); zero before any install | proves the firmware wrote a hardware group-key table |
+| R3.7 | STA-key table (per user) | CA 0x01064260 + user*0x50 | `0x23C260 + user*0x50` | `0x4023C260 + user*0x50` | bytes | entry `+0xA` **high** nibble = cipher class after a pairwise install; zero before | per-station hardware key slot |
 | R3.8 | per-key cipher context | CA 0x0107A7E0 + slot*0x20 | `0x2527E0 + slot*0x20` | `0x402527E0 + slot*0x20` | 0x20 B | nonzero after install (key/IV material is hardware-side; report presence only, never dump key bytes) | cipher context written by the installer |
 
 **Probe hygiene:** R3.6-R3.8 are **key storage**. Read only the presence/flags bytes
@@ -108,7 +108,7 @@ not reach the worker (0x0078 gate: key_index ≤ 5, cipher ≤ 0x0D, key_len/seq
 | R4.7 | PM state object state byte | CA 0x00117C00+0x250 = 0x00117E50 | `0x7CFE50` | `0x407CFE50` | u8 | 0/1 = host sleep not allowed; **2 = the notify path will fire** | firmware PM state; the notify at `+0x270/+0x284` only runs when this is 2 |
 | R4.8 | PM state object notify handle/args | CA 0x00117C00+0x270/+0x274/+0x284 = 0x00117E70/74/84 | `0x7CFE70/74/84` | `0x407CFE70/74/84` | u32 | non-zero handles when the object is initialised | who gets notified on the PM handshake |
 | R4.9 | host-visible PM pointer regs | 0x40101250 / 0x40105030 | `0x4B9250` / `0x4BD030` | `0x404B9250` / `0x404BD030` | u32 | value **0x00117C00** (the PM object CA) | the firmware handed the PM object to the device side |
-| R4.10 | PM/SLP trigger + status | 0x4000604C / 0x40006050 | `0x3BE04C` / `0x3BE050` | `0x403BE04C` / `0x403BE050` | u32 | trigger 0 when idle; status **bit 4** = handshake accepted | the firmware sleep-handshake register pair (mailbox id 1 path) |
+| R4.10 | PM/SLP trigger + status | 0x4000604C / 0x40006050 | `0x3BE04C` / `0x3BE050` | `0x403BE04C` / `0x403BE050` | u32 | trigger 0 when idle; status **bit 4** = handshake accepted | the firmware sleep-handshake register pair used by the PM service at CA 0x040524 (event 0x46) |
 | R4.11 | user PS state byte | per-user struct +0x112 — **base CA [U]** | — | — | u8 | 2 after a `smac_user_ps_*` ISR fires | PS state marker; needs the user-struct base (band object path) resolved first |
 | R4.12 | platform sleep-arming vote | in host RAM (`g_wlan_pm_info+0x124` in the platform module) — host-side, not a device probe | — | — | u32 | 0 = sleep timer cannot arm (the stock case) | explains why R4.7 never reaches 2 on stock |
 

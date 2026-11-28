@@ -1,0 +1,82 @@
+PASS  firmware sha256 pinned
+PASS  firmware size 928920
+PASS  table A parsed (217 entries)
+PASS  table B parsed (88 entries)
+PASS  305 config keys total
+PASS  table A key 0x0000 -> CA 0x840b4
+PASS  table A key 0x0064 -> CA 0x449e4
+PASS  table A key 0x0065 -> CA 0x46394
+PASS  table A key 0x0069 -> CA 0x839b4
+PASS  table A key 0x0073 -> CA 0x84920
+PASS  table A key 0x0242 -> CA 0x4c524
+PASS  table A key 0x032c -> CA 0x81250
+PASS  table B key 0x02EA (mgmt filter) -> CA 0x49E54
+PASS  g0 id1 dispatcher at CA 0x43D58
+PASS  dispatcher keys off msg+0x14 (ldrh)
+PASS  dispatcher names table A CA 0x10C23C
+PASS  dispatcher names table B CA 0x103BF8
+PASS  no RX auto-ACK key in the 305-key census (only 0x032C is ack-named)
+PASS  set_mac worker entry CA 0x840B4
+PASS  set_mac tests u8[vap+0x3E9] (the VAP create body[6] mode byte)
+PASS  set_mac compares the mode byte with 2
+PASS  mode != 2 -> chain-address branch at CA 0x8416A
+PASS  record branch returns at CA 0x84168 (skips the chain branch)
+PASS  chain branch calls pair-A encoder CA 0xBD038
+PASS  chain branch calls pair-B encoder CA 0xBC830 (AP type test u8[vap+4]==2)
+PASS  chain branch calls pair-B again for STA when u8[vap+0x52E]==0
+PASS  record[6..7] = u16[vap+0x522] (the role source)
+PASS  record[8] = constant 1 (the bit3 source)
+PASS  record[9] = u8[band_object+1] (the band)
+PASS  record apply call CA 0xF4744
+PASS  record branch is gated on u32[vap+0x4B0] != 0
+PASS  record apply literal admission pool CA 0x1067260
+PASS  record apply literal bucket heads CA 0x1066A60
+PASS  record apply literal role table CA 0x1064260
+PASS  record apply literal slot bitmap CA 0x1ADA40
+PASS  role table literal at CA 0xF48BC is CA 0x1064260
+PASS  entry+4 bits1..2 = band (bfi ...,#1,#2)
+PASS  entry+4 bit3 = record[8] (bfi ...,#3,#1)
+PASS  entry+4 bits4..15 = u16[record+6] & 0xFFF (bfi ... #4,#0xc)
+PASS  role table filled only when record[8]==0 (cmp #0; bne skips)
+PASS  entry+4 bit0 = VALID (entry+4 |= 1 at the link step)
+PASS  hash helper CA 0xB0786
+PASS  pair-A encoder = CA 0xBD038 (helper NULL -> error 0x518)
+PASS  pair-A stores +0xEC
+PASS  pair-A stores +0xF0
+PASS  pair-A gates on u8[helper+3]!=5, u8[helper+2]<=0xF, ctx!=0
+PASS  pair-B encoder = CA 0xBC830 stores +0xF4
+PASS  pair-B encoder stores +0xF8
+PASS  pair-B has no NULL-helper test (helper is validated by the caller)
+PASS  release path calls pair-B encoder CA 0xBC830
+PASS  release path writes u8[user+0x52E] (peer-programmed flag)
+PASS  band-0 RX wrapper CA 0xB54C8 loads the band object
+PASS  wrapper branches to the producer CA 0xB53A4
+PASS  producer guard: SMAC mask word [bandobj+0x2A0]+0xE8 bit2
+PASS  producer increments per-link+0xCC0 (the RX entry counter)
+PASS  producer touches the SMAC W1C +0xE4 (event ack) and no chain/address encoder
+PASS  key 0x032C worker CA 0x81250 writes u8[module+0xDA] bits0..2
+PASS  key 0x032C worker sets bit2 from body[0] (TX ack-policy class)
+PASS  vendor ko sha256 pinned
+PASS  vendor symbol hmac_config_ack_policy @ 0x583c8 size 0xb4
+PASS  vendor symbol wal_config_ack_policy @ 0x162914 size 0x4
+PASS  vendor symbol hmac_config_set_mac_addr @ 0x73668 size 0xac
+PASS  vendor symbol hmac_config_add_vap_mac_addr @ 0x15bf84 size 0x160
+PASS  vendor symbol hmac_config_add_vap_sync_all @ 0x15c6b8 size 0x2a4
+PASS  vendor symbol hmac_config_add_vap @ 0x15c95c size 0x2f0
+PASS  vendor symbol hmac_config_vap_info @ 0x5d930 size 0xfdc
+PASS  vendor symbol hmac_config_sta_vap_info_syn @ 0x637c0 size 0xa4
+PASS  vendor symbol hmac_config_set_mgmt_frame_filters @ 0x57c48 size 0xb4
+PASS  vendor symbol hmac_ap_up_rx_mgmt @ 0x4e790 size 0x27e4
+PASS  vendor symbol hmac_rx_process_mgmt_event @ 0x49fe0 size 0x1e8
+PASS  vendor symbol mac_res_set_mac_bitmap @ 0x30080 size 0x38
+PASS  vendor symbol mac_res_get_mac_addr @ 0x3013c size 0x17c
+PASS  vendor call edge hmac_config_add_vap_mac_addr -> hmac_config_set_mac_addr
+PASS  vendor call edge hmac_config_set_mac_addr -> hmac_config_send_event
+PASS  vendor call edge hmac_config_add_vap_sync_all -> hmac_config_send_event
+PASS  vendor call edge hmac_config_add_vap_sync_all -> hmac_config_add_vap_mac_addr
+PASS  vendor call edge hmac_config_ack_policy -> hmac_config_send_event
+PASS  vendor call edge wal_config_ack_policy -> hmac_config_ack_policy
+PASS  vendor hmac_config_ack_policy writes dev+0xD2 bits0..2
+PASS  vendor hmac_config_ack_policy sends key 0x32C
+
+80 PASS / 0 FAIL

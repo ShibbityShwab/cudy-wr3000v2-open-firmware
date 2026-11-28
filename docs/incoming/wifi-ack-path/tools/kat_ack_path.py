@@ -140,7 +140,7 @@ ck("g0 id1 dispatcher at CA 0x43D58", d and d[0].mnemonic == "push")
 ld = [i for i in d if i.mnemonic == "ldr" and i.address in (0x43D90,)]
 ck("dispatcher keys off msg+0x14 (ldrh)",
    bool(find(d, "ldrh", op_contains="#0x14")))
-lits = [x for x in (fw.lit_ldr(i) for i in d if i.mnemonic == "ldr" and "[pc" in i.op_str) if x is not None]
+lits = [x for x in (fw.lit_ldr(i) for i in d if i.mnemonic.startswith("ldr") and "[pc" in i.op_str) if x is not None]
 ck("dispatcher names table A CA 0x10C23C", 0x10C23C in lits, str([hex(x) for x in lits]))
 ck("dispatcher names table B CA 0x103BF8", 0x103BF8 in lits, str([hex(x) for x in lits]))
 ck("no RX auto-ACK key in the 305-key census (only 0x032C is ack-named)",
@@ -180,7 +180,7 @@ ck("record branch is gated on u32[vap+0x4B0] != 0", 0x8414A in [i.address for i 
 # 3. the record apply CA 0xF4744: entry bit layout + the two record kinds
 # --------------------------------------------------------------------------- #
 ra = fw.dis(0xF4744, 160)
-lits = [x for x in (fw.lit_ldr(i) for i in ra if i.mnemonic == "ldr" and "[pc" in i.op_str) if x is not None]
+lits = [x for x in (fw.lit_ldr(i) for i in ra if i.mnemonic.startswith("ldr") and "[pc" in i.op_str) if x is not None]
 for name, val in (("admission pool CA 0x1067260", 0x1067260),
                   ("bucket heads CA 0x1066A60", 0x1066A60),
                   ("role table CA 0x1064260", 0x1064260),

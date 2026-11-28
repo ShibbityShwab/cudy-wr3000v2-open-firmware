@@ -1,0 +1,157 @@
+PASS  info field 0x00 inside 0x30
+PASS  info byte 0x00 single-owner
+PASS  info byte 0x01 single-owner
+PASS  info field 0x02 inside 0x30
+PASS  info byte 0x02 single-owner
+PASS  info field 0x04 inside 0x30
+PASS  info byte 0x04 single-owner
+PASS  info field 0x05 inside 0x30
+PASS  info byte 0x05 single-owner
+PASS  info field 0x06 inside 0x30
+PASS  info byte 0x06 single-owner
+PASS  info field 0x07 inside 0x30
+PASS  info byte 0x07 single-owner
+PASS  info field 0x08 inside 0x30
+PASS  info byte 0x08 single-owner
+PASS  info field 0x09 inside 0x30
+PASS  info byte 0x09 single-owner
+PASS  info field 0x0a inside 0x30
+PASS  info byte 0x0a single-owner
+PASS  info field 0x0b inside 0x30
+PASS  info byte 0x0b single-owner
+PASS  info field 0x0c inside 0x30
+PASS  info byte 0x0c single-owner
+PASS  info field 0x0d inside 0x30
+PASS  info byte 0x0d single-owner
+PASS  info field 0x0e inside 0x30
+PASS  info byte 0x0e single-owner
+PASS  info field 0x0f inside 0x30
+PASS  info byte 0x0f single-owner
+PASS  info field 0x10 inside 0x30
+PASS  info byte 0x10 single-owner
+PASS  info field 0x11 inside 0x30
+PASS  info byte 0x11 single-owner
+PASS  info byte 0x12 single-owner
+PASS  info field 0x13 inside 0x30
+PASS  info byte 0x13 single-owner
+PASS  info byte 0x14 single-owner
+PASS  info field 0x15 inside 0x30
+PASS  info byte 0x15 single-owner
+PASS  info byte 0x16 single-owner
+PASS  info field 0x17 inside 0x30
+PASS  info byte 0x17 single-owner
+PASS  info byte 0x18 single-owner
+PASS  info field 0x19 inside 0x30
+PASS  info byte 0x19 single-owner
+PASS  info byte 0x1a single-owner
+PASS  info field 0x1b inside 0x30
+PASS  info byte 0x1b single-owner
+PASS  info byte 0x1c single-owner
+PASS  info field 0x1d inside 0x30
+PASS  info byte 0x1d single-owner
+PASS  info byte 0x1e single-owner
+PASS  info field 0x1f inside 0x30
+PASS  info byte 0x1f single-owner
+PASS  info byte 0x20 single-owner
+PASS  info field 0x21 inside 0x30
+PASS  info byte 0x21 single-owner
+PASS  info byte 0x22 single-owner
+PASS  info byte 0x23 single-owner
+PASS  info byte 0x24 single-owner
+PASS  info field 0x25 inside 0x30
+PASS  info byte 0x25 single-owner
+PASS  info byte 0x26 single-owner
+PASS  info field 0x27 inside 0x30
+PASS  info byte 0x27 single-owner
+PASS  info field 0x28 inside 0x30
+PASS  info byte 0x28 single-owner
+PASS  info byte 0x29 single-owner
+PASS  only the documented reserved bytes are uncovered
+PASS  41 info bytes documented
+PASS  27 info fields
+PASS  desc->info frame_len
+PASS  desc->info FC word
+PASS  desc->info user index
+PASS  desc->info MPDU SN
+PASS  desc->info TID
+PASS  desc->info +0x0F nibble
+PASS  desc->info P0
+PASS  info length 0x30
+PASS  probe-req FC -> 24 hdr
+PASS  QoS data FC -> 26 hdr
+PASS  4-addr QoS data FC -> 32 hdr
+PASS  order bit -> +4
+PASS  payload_len subtracts hdr
+PASS  payload_len clamps 0
+PASS  TX entry 8 bytes
+PASS  TX entry buf devva
+PASS  TX entry len
+PASS  TX entry class
+PASS  TX entry hdr flag
+PASS  TX entry hdr nibble
+PASS  TX entry vap type
+PASS  vap type at ctl 21:20
+PASS  12-bit length bound enforced
+PASS  cell user0/tid0 = 0
+PASS  cell user0/tid7
+PASS  cell user1/tid0 = 96
+PASS  cell max index
+PASS  TXQ table = 0x24 + 148*0x40
+PASS  user bound enforced
+PASS  tx_ba_info = 2048 B
+PASS  0x0A relay shape
+PASS  0x0A uid
+PASS  0x0A tid/BAW
+PASS  0x0A dialog/policy
+PASS  0x0B start shape
+PASS  0x0B seq
+PASS  0x0B end flag
+PASS  0x1C shape
+PASS  0x1C tid/value
+PASS  0x78 body 0x44
+PASS  CCMP data key
+PASS  GCMP data key idx3
+PASS  CCMP at mgmt idx rejected
+PASS  AES-CMAC mgmt key
+PASS  BIP-GMAC-128 mgmt key
+PASS  WEP40
+PASS  unknown cipher rejected
+PASS  cipher > 0x0D rejected
+PASS  key/seq bounds
+PASS  g1 id13 total = 60 + frame_len
+PASS  g1 id13 decode len
+PASS  g1 id13 channel/rssi
+PASS  g1 id13 frame at +0x3C
+PASS  g1 id13 group gate
+PASS  IO formula D2H bitmap
+PASS  IO formula MAC +0x10
+PASS  region-5 formula anchor
+PASS  PKTRAM formula anchor
+PASS  SEC ack BAR0
+PASS  PM state BAR0
+PASS  PM pointer reg BAR0
+PASS  group key table BAR0
+PASS  STA key table BAR0
+PASS  key ctx BAR0
+PASS  PM trigger BAR0
+PASS  chainA key-access BAR0 band0
+PASS  chainA key-access BAR0 band1
+PASS  probe firmware region-5 anchor BAR0 in range
+PASS  probe firmware region-5 anchor expected in range
+PASS  probe D2H bitmap BAR0 in range
+PASS  probe D2H bitmap expected in range
+PASS  probe MAC slot5 band0 +0x10 BAR0 in range
+PASS  probe MAC slot5 band0 +0x10 expected in range
+PASS  probe MSDU-info ptr table BAR0 in range
+PASS  probe MSDU-info ptr table expected in range
+PASS  probe SEC ack BAR0 in range
+PASS  probe SEC ack expected in range
+PASS  probe PM object state byte BAR0 in range
+PASS  probe PM object pointer reg BAR0 in range
+PASS  probe PM object pointer reg expected in range
+PASS  probe key table group band0 BAR0 in range
+PASS  mgmt frame at +0x3C
+PASS  vendor RX buffer = 8 prefix + 32 desc
+PASS  SEC ack bit 2
+
+155 checks, 0 failed

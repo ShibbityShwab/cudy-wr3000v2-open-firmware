@@ -61,8 +61,8 @@ by the OS wait/sleep primitive `0xC2E3C → 0x41594`; protocol timers hang off t
 common-timer callback 0x4C6DC. Host Wi-Fi messages arrive as **HCC H2D mailbox bits**: the
 wrapper CA 0x40294 loads the **HCC instance 0x10C190**, ack (out[5] 0x400392F0), read+clear
 pending mask (out[0] 0x40039010), ring the H2D-done doorbell (out[2] 0x400392D4), then
-**dispatches each set bit through the instance's 10-entry {fn,arg} table (instance+0x20 → CA
-0x118D68 after relocation)**. The consumers allocate **16-byte netbuf headers from the PKTRAM
+**dispatches each set bit through the instance's 10-entry {fn,arg} table (template word
+0x118D68 = ITCM-blade offset 0x11A4 → runtime CA 0x4011A4)**. The consumers allocate **16-byte netbuf headers from the PKTRAM
 pool CA 0x10582B8**, fill them, and route them through the message table at **CA 0x171B6C** with
 the portable API `0x102822 alloc / 0x102760 send / 0xBEFF8 free`; the idle thread (0xC6A08) also
 produces the D2H heartbeat and drains a PKTRAM ring. Faults are a **crash bulletin board +
@@ -433,7 +433,7 @@ TCB fields (verified against creator, trampoline 0xC2B88, tick 0xC6C88, dispatch
 | +0x14 | stack base (also: stack-page pointer semantics) | creator |
 | +0x18 | stack size | creator |
 | +0x1C | `1<<priority` (bitmap mask) | creator |
-| +0x20 | embedded lock (0x10 B, init by `0xC1E44`-family) | creator |
+| +0x20 | 16-byte task name (spec `*name` copied by the safe-memcpy helper) | creator |
 | **+0x30** | state byte: 1 ready / 2 running / 3 ready-again / 5 terminating | 0xC2B58/0xC2992 |
 | **+0x31** | priority (0..15) | creator/tick/scheduler |
 | +0x32 | affinity core byte | 0xC73A0 spec +0x15 |
@@ -564,9 +564,13 @@ runtime **[U]**; the template word 0x118D68 itself was verified [V].
 ### 6.3 The message layer (PKTRAM netbufs + router) [V]
 
 * **Netbuf pool base CA 0x010582B8** (PKTRAM; `0x409FA`, `0x408BE`, `0xBF008` literals). Pool
-  element = **16-byte header**; fields read by the code: `+1` = allocated flag, `+4` = u16 length,
-  `+5` = flags (class nibble), `+6` bits: low nibble = pool type, high nibble + `+7` = 12-bit
-  index; `+9` = queue class written by send; `+0xC` = payload start.
+  element = **16-byte record**, located by `base + index*0x10`; fields read by the code: `+1` =
+  state/flags (high nibble used by send), `+4` = u16 length, `+5` = flags (class nibble),
+  `+6` low nibble = pool type, `+6` high nibble + `+7` = 12-bit index. The handle is translated by
+  `0x409EA`/`0x408F8` to that slot's **fixed PKTRAM data buffer**; the exact 16-byte-record vs
+  databuf split is **[U]**, but the frame data itself is written at databuf+0xC by `0x40C70`
+  (alloc → `memcpy(buf+0xC, …)` → send), so the packet/command content starts at +0xC of the
+  data area.
 * `0x409EA(hdr)` = **validate + get payload**: checks `hdr == 0x10582B8 + index*0x10`, then
   `0x408F8` maps (type,index) to the *static* PKTRAM buffer address (hard-coded table:
   type6/7/8 × index → CA 0x01000008, 0x01001108, 0x010030B0, 0x0102ABA8, 0x0103B048,
@@ -574,9 +578,11 @@ runtime **[U]**; the template word 0x118D68 itself was verified [V].
   **static partitioned buffer map**, not a heap: each netbuf index has a fixed PKTRAM home and a
   fixed length.
 * `0x102822(len, type)` = allocate netbuf of `len+0xC` (`0xBEE68`), stamp length/flags.
-* `0x102760(hdr)` = **send/dispatch**: queue class `hdr[9]` (from `hdr[1]>>4`) selects a channel
-  from the table at **CA 0x171B6C** (`0x1027A6` literal; `0x171B6C+0x448` base, 0x18-byte channel
-  records); appends the frame, then wakes a waiter through `0xC2A54(chan+4)`.
+* `0x102760(handle)` = **send/dispatch**: the queue class byte (written to databuf+9 from
+  databuf+1>>4) selects a channel via `0x102744(class*0x18 + 0x448 + base)`, where the routing
+  base word is **CA 0x171B6C** (`0x1027A6` literal) — i.e. the HCC message routing registry the
+  boot task populates (prior `wifi-rom-flow` §6), 0x18-byte class records; the frame is appended
+  and a waiter is woken through `0xC2A54(chan+4)`.
 * `0xBEFF8(hdr)` = free back to the pool (returns to the class list at `pool+0x4C`, updates
   counters `+0x40/+0x42/+0x4A/+0x38`).
 * `0x40C70` = "send raw buffer" convenience (alloc+memcpy+send), used by the idle-loop ring drain;
