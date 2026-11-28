@@ -53,7 +53,7 @@ The train of evidence, in one line each:
    and calls CA `0xF4744`, then returns at CA `0x84168`; `!= 2` runs the chain branch —
    CA `0xBD038` (pair A) and, for AP type (`u8[vap+4]==2`), CA `0xBC830` (pair B) [V]. The
    vendor stock sends create `body[6]=0` + one set_mac, i.e. it always runs the chain branch
-   [V from the vendor decode, V\* from the stock H2D capture]; our D1 line sends `body[6]=2`
+   [V: hipriv builder stores 0 at `0x147998`; V\*: the stock H2D capture shows key `0x0000` at AP bring-up]; our D1 line sends `body[6]=2`
    ("make the record") and so never does [V].
 4. **The record flags are not the gate.** Apply CA `0xF4744`: `+4` bit0 VALID, bits1–2 band
    (from `record[9] = u8[band_obj+1]`), **bit3 = `record[8]`** (the record-kind marker; `1` =

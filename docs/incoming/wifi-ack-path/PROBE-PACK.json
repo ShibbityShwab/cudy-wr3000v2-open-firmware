@@ -1,0 +1,155 @@
+{
+  "lane": "wifi-ack-path",
+  "written": "2026-11-28",
+  "host_only": true,
+  "purpose": "locate and complete the hard MAC's per-chain receive address for the AP VAP, then re-test the client unicast AUTH; PASS = the client auth is ACKed, the producer counter moves, subtype 0x0b is delivered",
+  "pinned_artifacts": {
+    "firmware": {
+      "path": "/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin",
+      "bytes": 928920,
+      "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+      "addr_rule": "CA = file offset + 0x40000"
+    },
+    "vendor_module": {
+      "path": "rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko",
+      "bytes": 3564728,
+      "sha256": "de78ec07e46e70ce8befa788a2a5d11d17e80cdea7c2789b721b0be5dcfd9521",
+      "addr_rule": "Ghidra address = symbol + 0x10000"
+    }
+  },
+  "phys_rules": {
+    "firmware_ram_object": "0x406B8000 + CA",
+    "pktram_object": "0x401D8000 + (CA - 0x01000000)",
+    "wifi_internal_register": "0x403B8000 + (addr - 0x40000000)"
+  },
+  "boot_gate": {
+    "reads": [
+      {"id": "P0", "what": "/sys/bus/pci/devices/0000:00:00.0/boot + status", "expect": "page 0x86807FEF / 1 / 0 (golden, mask 0)"}
+    ]
+  },
+  "probes": [
+    {
+      "id": "P1",
+      "what": "AP VAP object fields (V = CA 0x01010F18 -> 0x401E8F18; use the dmesg vap= value if different)",
+      "reads": [
+        {"off": "0x3E9", "width": 1, "meaning": "mode byte = VAP create body[6]", "expect": "0 after FIX A; 2 on the D1 record line"},
+        {"off": "0x004", "width": 1, "meaning": "VAP type", "expect": "2 = AP"},
+        {"off": "0x522", "width": 2, "meaning": "the role source u16[vap+0x522]", "expect": "0"},
+        {"off": "0x52E", "width": 1, "meaning": "STA peer-programmed flag", "expect": "0"},
+        {"off": "0x190", "width": 4, "meaning": "VAP identity buffer pointer (MAC source)", "expect": "non-zero"},
+        {"off": "0x4AC", "width": 4, "meaning": "helper H (the SMAC chain record)", "expect": "non-zero"},
+        {"off": "0x4B0", "width": 4, "meaning": "per-link object", "expect": "CA 0x174BF0 (band0)"}
+      ]
+    },
+    {
+      "id": "P2",
+      "what": "chain base the encoders actually use",
+      "reads": [
+        {"phys": "0x4082CE90", "meaning": "u32[band0 ctx + 0x2A0]", "expect": "0x40042000"},
+        {"phys": "0x4082DCB8", "meaning": "u32[band1 ctx + 0x2A0]", "expect": "0x40062000"}
+      ],
+      "stop_if": "either reads 0: the base is built at runtime; record and use the read value"
+    },
+    {
+      "id": "P3",
+      "what": "band publish",
+      "reads": [{"phys": "0x40816408", "meaning": "u32[CA 0x0015CA08 + 0x1A00]", "expect": "0x00174BF0"}]
+    },
+    {
+      "id": "P4",
+      "what": "ALL 16 chain slots, both pairs, both bands (band0 base phys 0x403FA000; band1 0x4041A000)",
+      "reads": [
+        {"expr": "base + 0x80*k + 0xEC", "width": 4, "meaning": "pair A word0", "expect": "0x00000200"},
+        {"expr": "base + 0x80*k + 0xF0", "width": 4, "meaning": "pair A word1", "expect": "0x68693501"},
+        {"expr": "base + 0x80*k + 0xF4", "width": 4, "meaning": "pair B word0", "expect": "0x00000200"},
+        {"expr": "base + 0x80*k + 0xF8", "width": 4, "meaning": "pair B word1", "expect": "0x68693501"}
+      ],
+      "pass": "both pairs on one slot = the receive address is complete for that slot; record (band,k)"
+    },
+    {
+      "id": "P5",
+      "what": "helper bytes (translate H with the phys rules)",
+      "reads": [{"expr": "helper+0..3", "width": 4, "meaning": "helper[0]=chip, helper[1]=band, helper[2]=idx, helper[3]!=5", "expect": "band0/idx0 for the AP slot (the two-cycle line)"}]
+    },
+    {
+      "id": "P6",
+      "what": "the 12-byte record (context; not the gate)",
+      "reads": [
+        {"phys": "0x4023F260+12*n", "width": 12, "meaning": "pool row n; +4..5 flags, +6..11 MAC", "expect": "writer row +4..5 = 0x0009 (band0) / 0x000B (band1); 0x0001 = peer/user kind"},
+        {"phys": "0x4023EE84", "width": 4, "meaning": "bucket head for hash 0x109 (the AP MAC)", "expect": "0x01067260"},
+        {"phys": "0x40865A40", "width": 2, "meaning": "slot allocator bitmap", "expect": "non-zero when a row exists"}
+      ]
+    },
+    {
+      "id": "P7",
+      "what": "per-VAP SMAC record + per-user table (cause 3)",
+      "reads": [
+        {"phys": "0x4082D2A0", "width": 4, "meaning": "SMAC entry pointer E", "expect": "non-zero"},
+        {"expr": "V+0x494", "width": 6, "meaning": "per-VAP MAC copy (CA 0xBD114)", "expect": "the AP MAC"},
+        {"phys": "0x401D6480+4*u", "width": 4, "meaning": "per-user device pointers u=0..15", "expect": "non-zero at the AP slot"},
+        {"phys": "0x401D6594", "width": 1, "meaning": "entry+0x114 state", "expect": "1"},
+        {"phys": "0x401D6595", "width": 1, "meaning": "entry+0x115 valid", "expect": "1"},
+        {"phys": "0x401D6596", "width": 1, "meaning": "entry+0x116 interval stamp", "expect": "0x64 when staged"}
+      ]
+    },
+    {
+      "id": "P8",
+      "what": "the acceptance detector",
+      "reads": [{"phys": "0x4082D8B0", "width": 4, "meaning": "per-link+0xCC0: byte0 producer, byte1 descriptor", "expect": "producer moves across the auth iff the MAC accepted it"}],
+      "read_before_after": true
+    },
+    {
+      "id": "P9",
+      "what": "SMAC whole-band gates (read-only; do not write)",
+      "reads": [
+        {"phys": "0x403FA050", "width": 4, "meaning": "SMAC +0x50 mode word", "expect": "0xF3BD027B (writable bits masked)"},
+        {"phys": "0x403FA054", "width": 4, "meaning": "SMAC +0x54 mode word", "expect": "0x00000002"},
+        {"phys": "0x403FA0E8", "width": 4, "meaning": "SMAC +0xE8 event mask", "expect": "bit2 = 0 (RX-complete unmasked)"}
+      ]
+    }
+  ],
+  "writes": [
+    {
+      "id": "P10",
+      "name": "FIX B: complete pair B at the AP's slot",
+      "precondition": "P4/P5 located the AP slot; page golden:1/mask 0",
+      "writes": [
+        {"phys": "0x403FA0F4+0x80*k", "value": "0x00000200", "meaning": "pair B word0"},
+        {"phys": "0x403FA0F8+0x80*k", "value": "0x68693501", "meaning": "pair B word1"}
+      ],
+      "verify": "read both back; page golden:1/mask 0",
+      "then": "the auth stimulus + P8 + P12"
+    },
+    {
+      "id": "P11",
+      "name": "FIX D (diagnostic only): the bit3 record write",
+      "precondition": "P6 row +4..5 == 0x0001 AND row +6..11 == the AP MAC AND the bucket links to it",
+      "writes": [
+        {"phys": "0x4023F260+12*slot+4", "width": 2, "value": "0x0009", "meaning": "VALID|bit3|band0, role 0"},
+        {"phys": "0x4023F260+12*slot+4", "width": 2, "value": "0x000B", "meaning": "band1 variant"}
+      ],
+      "expect": "no-op (the writer already writes 0x0009; the table is a firmware DB)"
+    }
+  ],
+  "watchers": {
+    "P12": [
+      "client host dmesg: send auth try 1/3..3/3 AND the success/authenticated line (a negative without a confirmed TX is invalid)",
+      "driver: g1 id13 / rx_parse line with subtype=0x0b",
+      "P8 producer counter moved across the auth",
+      "optional on-air capture: the auth + the ACK"
+    ]
+  },
+  "decision_matrix": [
+    {"p4": "pair A at a slot, pair B 0", "action": "P10 at that slot", "result": "auth accepted -> pair B is the gate; make permanent with FIX A"},
+    {"p4": "pair B already non-zero at the AP slot", "action": "none", "result": "pair B is not the gate -> P7 (cause 3); stop pokes"},
+    {"p4": "no slot with the AP MAC", "action": "P5", "result": "the helper band/idx points elsewhere -> the create/band binding (cause 2) + FIX A"},
+    {"p10": "write does not read back", "action": "stop", "result": "register guarded -> FIX A message route or FIX C"}
+  ],
+  "safety": {
+    "read_only_except": ["P10", "P11"],
+    "never": ["write CA 0x400392F0", "read RC misc 0x10160000..0x1016FFFF", "rmmod the vendor modules", "host TX on UART"],
+    "rollback": "P10/P11 are RAM-only; a reboot restores. Firmware rollback uses the pair-slot recipe in RUNBOOK.md.",
+    "human_attended": true,
+    "recovery_door_armed": true
+  }
+}

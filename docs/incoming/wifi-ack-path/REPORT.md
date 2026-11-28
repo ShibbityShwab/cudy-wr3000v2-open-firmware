@@ -114,8 +114,7 @@ create writes pair A only; the two runtime paths are used for MAC changes after 
 `u8[vap+0x3E9]` is written by the VAP create worker (CA `0x449E4`) from the create body's
 byte 6: `u8[mctx+0x3E9] = body[6]` at CA `0x44C6C` [V] — the same populating path the
 `wifi-vendor-order` lane pinned. The vendor's userspace AP bring-up sends the VAP add with
-**`body[6] = 0`**, i.e. the stock always takes the chain branch [V: hipriv builder stores 0 at
-`0x147998`; V\*: the stock H2D capture sends key `0x0000` twice and never builds the record].
+**`body[6] = 0`**, i.e. the stock always takes the chain branch [V: hipriv builder stores 0 at `0x147998`, so the record branch cannot run; V\*: the stock H2D capture shows key `0x0000` at AP bring-up (n=2)]. 
 Our D1 line sets `body[6] = 2` (and pokes `u8[mctx+0x3E9]` directly) to force the record
 branch — and precisely by doing so it **can never** program the chain entry. That is the whole
 asymmetry: the record row exists (verified), the address pair B does not (the bench's idx0 read

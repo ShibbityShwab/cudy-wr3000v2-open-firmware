@@ -244,6 +244,55 @@ ck("producer touches the SMAC W1C +0xE4 (event ack) and no chain/address encoder
    str(sorted(hex(v) for v in call_targets(pr).values())))
 
 # --------------------------------------------------------------------------- #
+# 5b. the vendor WAL VAP-add body byte 6 (the firmware mode byte) is 0
+#     (verified on the pinned 2.5.24 module: wal_hipriv_add_vap CA 0x147b7c,
+#      fill_param CA 0x147aa0; the 0x250-byte WAL body at sp+0x2c is memset to 0,
+#      stores hit +0/+1 cmd=0x64, +2/+3 len=0x18, +4 type, +5/+21/+22/+23 (fill_param),
+#      +0xa, +0xb, +0x10; body byte +6 is never stored -> 0)
+# local (early) vendor-module view; section 7 re-opens it for the symbol table
+elf2 = ELFFile(open(os.path.abspath(KO), "rb"))
+st2 = elf2.get_section_by_name(".symtab")
+syms2 = {x.name: (x["st_value"], x["st_size"]) for x in st2.iter_symbols()
+         if x.name and x["st_info"]["type"] == "STT_FUNC"}
+edges2 = set()
+for rs in elf2.iter_sections():
+    if rs["sh_type"] not in ("SHT_REL", "SHT_RELA"):
+        continue
+    stt = elf2.get_section(rs["sh_link"])
+    for r in rs.iter_relocations():
+        try:
+            nm = stt.get_symbol(r["r_info_sym"]).name
+        except Exception:
+            continue
+        for fn, (va, sz) in syms2.items():
+            if va <= r["r_offset"] < va + sz:
+                edges2.add((fn, nm))
+                break
+text_sec = elf2.get_section_by_name(".text")
+walvap = list(fw.md_arm.disasm(text_sec.data()[0x147b7c:0x147b7c + 0xB3C], 0x147B7C))
+fillp = list(fw.md_arm.disasm(text_sec.data()[0x147aa0:0x147aa0 + 0xDC], 0x147AA0))
+body_off6 = "[sp, #0x32]"
+ck("WAL vap-add body: zero-fill of the 0x250-byte body at sp+0x2c",
+   bool(find(walvap, "mov", op_contains="#0x250")) and
+   any("#0x2c" in i.op_str and i.mnemonic.startswith("add") for i in walvap))
+ck("WAL vap-add body: cmd 0x64 / len 0x18 stored at body+0/+2",
+   bool(find(walvap, "mov", 0x147FDC, "#0x64")) and bool(find(walvap, "strh", 0x147FE4, "#0x2c")) and
+   bool(find(walvap, "mov", 0x147FE8, "#0x18")) and bool(find(walvap, "strh", 0x147FEC, "#0x2e")))
+ck("WAL vap-add body: byte +6 is never stored in wal_hipriv_add_vap",
+   not any(body_off6 in i.op_str for i in walvap if i.mnemonic.startswith("str")))
+ck("WAL vap-add body: byte +6 is never stored in fill_param",
+   not any(body_off6 in i.op_str for i in fillp if i.mnemonic.startswith("str")))
+ck("firmware create worker reads body[6] -> u8[vap+0x3E9]",
+   bool(find(fw.dis(0x44C60, 8), "ldrb", 0x44C68, "#6")) and
+   bool(find(fw.dis(0x44C60, 8), "strb", 0x44C6C, "#0x3e9")))
+for name, addr in (("wal_hipriv_add_vap", 0x147B7C), ("wal_hipriv_add_vap_fill_param", 0x147AA0),
+                   ("hmac_config_add_vap", 0x15C95C)):
+    ck("vendor symbol %s @ 0x%x" % (name, addr), syms2.get(name) is not None and syms2[name][0] == addr,
+       str(syms2.get(name)))
+ck("vendor call edge hmac_config_add_vap -> hmac_config_add_vap_sync_all",
+   ("hmac_config_add_vap", "hmac_config_add_vap_sync_all") in edges2)
+
+# --------------------------------------------------------------------------- #
 # 6. the ACK-policy message is TX-side only (key 0x032C)
 # --------------------------------------------------------------------------- #
 ap = fw.dis(0x81250, 10)
