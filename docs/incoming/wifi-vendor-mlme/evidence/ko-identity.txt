@@ -1,0 +1,32 @@
+# vendor host module identity (read in place, never copied)
+path            /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko
+size            3564728 B
+sha256          de78ec07e46e70ce8befa788a2a5d11d17e80cdea7c2789b721b0be5dcfd9521
+md5             4737fcb21a1a2262a96f84d780ad8b35
+class           ELF32 ARM EABI5 relocatable (ET_REL), not stripped
+symtab entries  21495
+STT_FUNC>0      3847
+local .text syms (nm -n) 3847 (see ko-text-syms.txt)
+section sizes (sh_size bytes):
+  .text                  0x001630cc
+  .text.unlikely         0x0000225c
+  .init.text             0x00000328
+  __ksymtab              0x00002454
+  __ksymtab_gpl          0x00000024
+  .rodata                0x00025264
+  __ksymtab_strings      0x000050dc
+  .rodata.str1.4         0x000b040b
+  .ARM.extab.text.unlikely 0x00000000
+  .ARM.exidx.text.unlikely 0x000000d8
+  .alt.smp.init          0x00000558
+  .modinfo               0x000011fd
+  __param                0x00000014
+  .ARM.extab.init.text   0x00000000
+  .ARM.exidx.init.text   0x00000010
+  .ARM.extab             0x0000000c
+  .data                  0x00016768
+  .data.once             0x00000004
+  .gnu.linkonce.this_module 0x00000240
+  .ARM.exidx             0x00008e50
+  .note.Linux            0x00000018
+  .bss                   0x0004d910

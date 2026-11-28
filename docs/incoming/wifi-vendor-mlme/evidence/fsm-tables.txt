@@ -1,0 +1,51 @@
+# FSM op tables as *initialised by hmac_fsm_init* (module 0x966d8, Ghidra 0xa66d8)
+# Table base = the module-local .bss anchor (.LANCHOR0). Ghidra data addresses
+# are the store targets the decompiler resolved; the offsets below are what the
+# initialiser writes (verified 5x by consistency of the address deltas).
+#
+# AP FSM table: base Ghidra 0x290da8, 4 states x 5 event types (stride 0x14)
+# index = state*5 + event_type   (hmac_fsm_call_func_ap, module 0x96a7c)
+  state 0 type 0: NULL
+  state 0 type 1: NULL
+  state 0 type 2: NULL
+  state 0 type 3: NULL
+  state 0 type 4: NULL
+  state 1 type 0: hmac_ap_up_rx_mgmt  @ 0x290dbc
+  state 1 type 1: NULL
+  state 1 type 2: NULL
+  state 1 type 3: NULL
+  state 1 type 4: hmac_ap_up_misc  @ 0x290dcc
+  state 2 type 0: hmac_ap_up_rx_mgmt  @ 0x290dd0
+  state 2 type 1: NULL
+  state 2 type 2: NULL
+  state 2 type 3: NULL
+  state 2 type 4: hmac_ap_up_misc  @ 0x290de0
+  state 3 type 0: NULL
+  state 3 type 1: NULL
+  state 3 type 2: NULL
+  state 3 type 3: NULL
+  state 3 type 4: hmac_ap_wait_start_misc  @ 0x290df4
+#
+# STA FSM table: base Ghidra 0x290df8 (= AP base + 0x50), 16 states x 13 event types
+# index = state*13 + event_type  (hmac_fsm_call_func_sta, module 0x96b68)
+  state  0: (all NULL)
+  state  1: type 0=hmac_sta_up_rx_mgmt
+  state  2: (all NULL)
+  state  3: (all NULL)
+  state  4: type 7=hmac_sta_wait_join
+  state  5: type 0=hmac_sta_not_up_rx_mgmt
+  state  6: type 0=hmac_sta_not_up_rx_mgmt, type 7=hmac_sta_wait_join
+  state  7: type 8=hmac_sta_wait_auth
+  state  8: type 0=hmac_sta_wait_auth_seq2_rx, type 3=hmac_sta_auth_timeout
+  state  9: type 0=hmac_sta_wait_auth_seq4_rx
+  state 10: type 9=hmac_sta_wait_asoc
+  state 11: type 0=hmac_sta_wait_asoc_rx, type 3=hmac_sta_wait_asoc_timeout
+  state 12: (all NULL)
+  state 13: (all NULL)
+  state 14: (all NULL)
+  state 15: (all NULL)
+#
+# event-type -> caller map (from the module's relocation census)
+  AP type 0 = mgmt RX      <- hmac_rx_process_mgmt_event_proc (0x59f30)
+  AP type 4 = misc event   <- hmac_dfs_radar_detect_event (0xaca10)
+  STA type 0/3/4/6/7/8/9/0xa/0xc have the callers listed in callgraph.txt

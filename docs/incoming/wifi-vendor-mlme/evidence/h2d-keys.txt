@@ -1,0 +1,23 @@
+# hmac_config_send_event body = {u16 key @+8, u16 len @+10, payload @+12}
+# carried on HCC group 0, message id 1 (hmac_config_alloc_event, module 0x6714c)
+0x0000  set_mac_addr               len=8     hmac_config_set_mac_addr (0x735ac)                      VAP MAC -> firmware VAP identity + pre-auth admission record [V* wifi-vendor-ap R1]
+0x0065  start_vap_event            len=12    hmac_config_start_vap_event (0x16b7fc)                  VAP start
+0x0069  set_mode_event             len=4     hmac_set_mode_event (0x16b8b4)                          VAP mode/band/bw
+0x0072  vap_info                   len=4     hmac_config_vap_info                                    VAP info sync (assoc path)
+0x0073  vap_state_syn              len=1     hmac_config_vap_state_syn (0x631f8) <- hmac_fsm_change_state VAP FSM state, sent on every FSM transition
+0x00B2  add_user                   len=0     hmac_config_add_user (0x8f2f4) <- wal_config_add_user   WAL add-user
+0x0124  channel                    len=4     hmac_chan_follow_reset_channel (0x86f64)                channel/bandwidth reset on AP-UP
+0x0140  user_info                  len=4     hmac_config_user_info                                   user info sync (assoc path)
+0x07D1  user_info_syn              len=16    hmac_config_user_info_syn (0x63580)                     AID/state/rates/caps
+0x07D2  user_asoc_state_syn        len=4     hmac_config_user_asoc_state_syn (0x63338)               u16 user_id + u8 asoc state
+0x07D3  user_mpdu_info_depth       len=4     hmac_config_user_mpdu_info_depth (0x73688)              per-user MPDU depth
+0x07D4  init_user_security_port    len=8     hmac_init_user_security_port (0x73938)                  security port
+0x07D5  user_rate_info_syn         len=144   hmac_config_user_rate_info_syn (0x634a4)                rate set
+0x07D7  user_cap_syn               len=16    hmac_config_user_cap_syn (0x73400)                      STA capability record
+0x07E8  chan_tx_cali_sync          len=1     hmac_chan_tx_cali_sync (0x56dac)                        TX cali per channel
+
+# direct (not config_send_event) admission messages
+g0 id 7   user_add / dmac-notify  body 0xa8  hmac_user_add (0x8eb34): u16 user_id@0xc, chip@1,vap id@3, MAC@0xe..0x13, mode@0x9a, rssi@0xb0
+g0 id 8   user_add_notify_alg    body 0xa8  hmac_user_add_notify_alg (0x8e624): HT/VHT/HE caps
+g0 id 9   mgmt-to-host           body 0x1c  hmac_send_mgmt_to_host (0x52464): frame + rx info
+g0 id 5   connect_rsp_ap         body 0x10  hmac_handle_connect_rsp_ap (0x4b1a0): assoc notify

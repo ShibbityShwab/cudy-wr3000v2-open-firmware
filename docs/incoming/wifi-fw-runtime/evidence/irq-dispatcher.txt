@@ -1,0 +1,115 @@
+IRQ trampoline image+0x64 (ARM) -> event dispatcher
+# derivation: capstone disassembly of CA 0x040064..0x0400c4 (ARM state); CA = file offset + 0x40000; no vendor bytes reproduced
+
+0x040064: sub      lr, lr, #4
+0x040068: srsdb    sp!, #0x13
+0x04006c: cps      #0x13
+0x040070: push     {r0, r1, r2, r3, r4, r5, r6, r7, r8, sb, sl, fp, ip}
+0x040074: and      r1, sp, #4
+0x040078: sub      sp, sp, r1
+0x04007c: push     {r1, lr}
+0x040080: lsr      r4, sp, #0xc
+0x040084: lsl      r4, r4, #0xc
+0x040088: ldr      r5, [r4, #4]
+0x04008c: add      r7, r5, #1
+0x040090: str      r7, [r4, #4]
+0x040094: blx      #0xc2efc
+0x040098: str      r5, [r4, #4]
+0x04009c: ldr      r6, [r4]
+0x0400a0: teq      r5, #0
+0x0400a4: movne    r6, #0
+0x0400a8: teq      r6, #0
+0x0400ac: blne     #0x103b50
+0x0400b0: clrex    
+0x0400b4: pop      {r1, lr}
+0x0400b8: add      sp, sp, r1
+0x0400bc: pop      {r0, r1, r2, r3, r4, r5, r6, r7, r8, sb, sl, fp, ip}
+0x0400c0: rfeia    sp!
+
+# event dispatcher 0xC2EFC
+0x0c2efc: push.w   {r0, r1, r4, r5, r6, r7, r8, sl, fp, lr}
+0x0c2f00: ldr      r3, [pc, #0x10c]
+0x0c2f02: ldr      r4, [pc, #0x110]
+0x0c2f04: ldr      r7, [r3]
+0x0c2f06: ldr      r6, [pc, #0x110]
+0x0c2f08: ubfx     r8, r7, #0, #0xa
+0x0c2f0c: cmp.w    r8, #0x5f
+0x0c2f10: itt      ls
+0x0c2f12: addls.w  r3, r4, r8, lsl #2
+0x0c2f16: ldrls.w  r5, [r3, #0x98]
+0x0c2f1a: mov      r3, sp
+0x0c2f1c: and.w    r2, r3, r6
+0x0c2f20: ldr      r3, [r2, #8]
+0x0c2f22: it       hi
+0x0c2f24: movhi    r5, #0
+0x0c2f26: adds     r3, #1
+0x0c2f28: str      r3, [r2, #8]
+0x0c2f2a: bl       #0x4181c
+0x0c2f2e: strd     r0, r1, [sp]
+0x0c2f32: ldr      r0, [pc, #0xe8]
+0x0c2f34: bl       #0xc2394
+0x0c2f38: ldr      r3, [r4, #0x74]
+0x0c2f3a: mov      r1, r0
+0x0c2f3c: cmp      r3, #1
+0x0c2f3e: beq      #0xc2f7e
+0x0c2f40: ldr      r0, [pc, #0xd8]
+0x0c2f42: bl       #0xc2730
+0x0c2f46: cpsie    i
+0x0c2f48: cbz      r5, #0xc2f4c
+0x0c2f4a: blx      r5
+0x0c2f4c: cpsid    i
+0x0c2f4e: ldr      r3, [pc, #0xd0]
+0x0c2f50: ldr      r0, [pc, #0xc8]
+0x0c2f52: str      r7, [r3]
+0x0c2f54: bl       #0xc2394
+0x0c2f58: ldr      r3, [r4, #0x74]
+0x0c2f5a: mov      r5, r0
+0x0c2f5c: cmp      r3, #1
+0x0c2f5e: beq      #0xc2fec
+0x0c2f60: mov      r1, r5
+0x0c2f62: ldr      r0, [pc, #0xb8]
+0x0c2f64: bl       #0xc2730
+0x0c2f68: mov      r3, sp
+0x0c2f6a: bic      r3, r3, #0xff0
+0x0c2f6e: bic      r3, r3, #0xf
+0x0c2f72: ldr      r2, [r3, #8]
+0x0c2f74: subs     r2, #1
+0x0c2f76: str      r2, [r3, #8]
+0x0c2f78: add      sp, #8
+
+# tick handler 0xC6C88 (event 0x1D)
+0x0c6c88: movs     r2, #1
+0x0c6c8a: push.w   {r3, r4, r5, r6, r7, r8, sb, lr}
+0x0c6c8e: ldr      r3, [pc, #0x74]
+0x0c6c90: movs     r4, #0xcc
+0x0c6c92: str      r2, [r3]
+0x0c6c94: bl       #0xc2098
+0x0c6c98: muls     r4, r0, r4
+0x0c6c9a: ldr      r5, [pc, #0x6c]
+0x0c6c9c: mov      r6, r0
+0x0c6c9e: adds     r7, r4, r5
+0x0c6ca0: mov      r0, r7
+0x0c6ca2: bl       #0xfdf8e
+0x0c6ca6: ldr      r1, [r7, #0x34]
+0x0c6ca8: mov      r8, r0
+0x0c6caa: cbz      r1, #0xc6cb8
+0x0c6cac: ldr.w    r3, [r1, #0x88]
+0x0c6cb0: subs     r3, #1
+0x0c6cb2: beq      #0xc6cc4
+0x0c6cb4: str.w    r3, [r1, #0x88]
+0x0c6cb8: mov      r1, r8
+0x0c6cba: mov      r0, r7
+0x0c6cbc: pop.w    {r3, r4, r5, r6, r7, r8, sb, lr}
+0x0c6cc0: b.w      #0xfdf50
+0x0c6cc4: movs     r3, #0xa
+0x0c6cc6: str.w    r3, [r1, #0x88]
+0x0c6cca: ldrd     r3, r2, [r1]
+0x0c6cce: cmp      r2, r3
+0x0c6cd0: beq      #0xc6cb8
+0x0c6cd2: ldrb.w   sb, [r1, #0x31]
+0x0c6cd6: cmp.w    sb, #0xf
+0x0c6cda: bls      #0xc6cf0
+0x0c6cdc: bl       #0xc2098
+0x0c6ce0: movs     r3, #0xcc
+0x0c6ce2: movs     r2, #1
+0x0c6ce4: mla      r5, r3, r6, r5

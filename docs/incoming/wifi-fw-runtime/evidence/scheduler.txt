@@ -1,0 +1,121 @@
+Scheduler start / per-core main loop 0xC704C
+# derivation: capstone disassembly of CA 0x0c704c..0x0c710c (Thumb state); CA = file offset + 0x40000; no vendor bytes reproduced
+
+0x0c704c: push     {r3, r4, r5, lr}
+0x0c704e: mov      r3, sp
+0x0c7050: bic      r3, r3, #0xff0
+0x0c7054: bic      r3, r3, #0xf
+0x0c7058: ldr      r2, [r3, #4]
+0x0c705a: cbz      r2, #0xc706a
+0x0c705c: bl       #0xc2098
+0x0c7060: mrs      r3, apsr
+0x0c7064: movs     r3, #0
+0x0c7066: str      r3, [r3]
+0x0c7068: udf      #0xff
+0x0c706a: mrs      r3, apsr
+0x0c706e: lsls     r3, r3, #0x18
+0x0c7070: bpl      #0xc705c
+0x0c7072: movs     r1, #1
+0x0c7074: ldr      r3, [pc, #0x84]
+0x0c7076: movs     r0, #0x1d
+0x0c7078: str      r2, [r3]
+0x0c707a: ldr      r2, [pc, #0x84]
+0x0c707c: movs     r4, #0xcc
+0x0c707e: str      r1, [r2]
+0x0c7080: ldr      r1, [pc, #0x80]
+0x0c7082: ldr      r2, [pc, #0x84]
+0x0c7084: str      r2, [r1]
+0x0c7086: str      r2, [r1, #4]
+0x0c7088: movs     r2, #7
+0x0c708a: str      r2, [r3]
+0x0c708c: bl       #0xc6ff4
+0x0c7090: bl       #0xc2382
+0x0c7094: bl       #0xc2098
+0x0c7098: ldr      r3, [pc, #0x70]
+0x0c709a: mla      r4, r4, r0, r3
+0x0c709e: cpsid    i
+0x0c70a0: bl       #0xc2382
+0x0c70a4: mov      r0, r4
+0x0c70a6: bl       #0xc2354
+0x0c70aa: bl       #0xc2324
+0x0c70ae: mov      r5, r0
+0x0c70b0: cbnz     r0, #0xc70c0
+0x0c70b2: bl       #0xc2098
+0x0c70b6: mov      r0, r4
+0x0c70b8: bl       #0xc2b7a
+0x0c70bc: str      r5, [r5]
+0x0c70be: b        #0xc7068
+0x0c70c0: mov      r1, r0
+0x0c70c2: mov      r0, r4
+0x0c70c4: bl       #0xc2442
+0x0c70c8: str      r5, [r4, #0x34]
+0x0c70ca: ldrb.w   r3, [r5, #0x33]
+0x0c70ce: adds     r4, #0xb8
+0x0c70d0: orr      r3, r3, #1
+0x0c70d4: strb.w   r3, [r5, #0x33]
+0x0c70d8: bl       #0xc2098
+0x0c70dc: ldrb.w   r3, [r5, #0x33]
+0x0c70e0: bfi      r3, r0, #1, #4
+0x0c70e4: strb.w   r3, [r5, #0x33]
+0x0c70e8: ldrb     r3, [r4, #5]
+0x0c70ea: add.w    r0, r5, #8
+0x0c70ee: orr      r3, r3, #1
+0x0c70f2: strb     r3, [r4, #5]
+0x0c70f4: pop.w    {r3, r4, r5, lr}
+0x0c70f8: b.w      #0x103b60
+0x0c70fc: lsls     r0, r1, #0x18
+0x0c70fe: ands     r6, r2
+0x0c7100: lsls     r4, r1, #0x18
+0x0c7102: ands     r6, r2
+0x0c7104: lsls     r0, r0, #0x18
+0x0c7106: ands     r6, r2
+0x0c7108: add      r0, sp, #0
+0x0c710a: lsls     r1, r4, #1
+
+# context switch restore/save (ARM state)
+0x102c04: ldr      sp, [r0]
+0x102c08: ldm      sp!, {r4}
+0x102c0c: msr      spsr_fsxc, r4
+0x102c10: ldm      sp!, {r0, r1, r2, r3, r4, r5, r6, r7, r8, sb, sl, fp, ip, lr, pc} ^
+0x102c14: stmdb    sp!, {lr}
+0x102c18: push     {r0, r1, r2, r3, r4, r5, r6, r7, r8, sb, sl, fp, ip, lr}
+0x102c1c: mrs      r4, apsr
+0x102c20: tst      lr, #1
+0x102c24: orrne    r4, r4, #0x20
+0x102c28: stmdb    sp!, {r4}
+0x102c2c: str      sp, [r0]
+0x102c30: ldr      sp, [r1]
+
+# scheduler body 0xC24DE (head)
+0x0c24de: push.w   {r4, r5, r6, r7, r8, sb, sl, lr}
+0x0c24e2: mov      r5, r0
+0x0c24e4: mov.w    sb, #0xcc
+0x0c24e8: bl       #0xc2098
+0x0c24ec: mul      sb, sb, r0
+0x0c24f0: ldr      r7, [pc, #0x1b8]
+0x0c24f2: mov      r8, r0
+0x0c24f4: add.w    r4, sb, r7
+0x0c24f8: cpsid    i
+0x0c24fa: bl       #0xc2382
+0x0c24fe: mov      r0, r4
+0x0c2500: bl       #0xc2354
+0x0c2504: ldr      r6, [r4, #0x34]
+0x0c2506: cbnz     r6, #0xc2510
+0x0c2508: bl       #0xc2b7a
+0x0c250c: str      r6, [r6]
+0x0c250e: udf      #0xff
+0x0c2510: cbnz     r5, #0xc2520
+0x0c2512: ldrb.w   r3, [r6, #0x30]
+0x0c2516: cmp      r3, #2
+0x0c2518: beq      #0xc2520
+0x0c251a: mov      r1, r6
+0x0c251c: bl       #0xc246c
+0x0c2520: movs     r3, #0xcc
+0x0c2522: mla      r3, r3, r8, r7
+0x0c2526: ldrb.w   r2, [r6, #0x31]
+0x0c252a: ldrh.w   r1, [r3, #0xc0]
+0x0c252e: cmp      r1, r2
+0x0c2530: bls      #0xc25be
+0x0c2532: dmb      ish
+0x0c2536: ldrb.w   r5, [r3, #0xbc]
+0x0c253a: cbz      r5, #0xc2550

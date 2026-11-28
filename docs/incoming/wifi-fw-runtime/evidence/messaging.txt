@@ -1,0 +1,99 @@
+HCC H2D dispatcher CA 0xC18AC
+# derivation: capstone disassembly
+
+0x0c18ac: push     {r3, r4, r5, r6, r7, lr}
+0x0c18ae: mov      r6, r0
+0x0c18b0: cbz      r0, #0xc18c8
+0x0c18b2: movs     r7, #1
+0x0c18b4: movs     r1, #0
+0x0c18b6: ldr      r2, [r0, #0xc]
+0x0c18b8: str      r7, [r2]
+0x0c18ba: ldr      r2, [r0, #4]
+0x0c18bc: ldr      r5, [r2]
+0x0c18be: str      r1, [r2]
+0x0c18c0: movs     r1, #8
+0x0c18c2: ldr      r2, [r0, #0x10]
+0x0c18c4: str      r1, [r2]
+0x0c18c6: cbnz     r5, #0xc18ca
+0x0c18c8: pop      {r3, r4, r5, r6, r7, pc}
+0x0c18ca: rsbs     r4, r5, #0
+0x0c18cc: ands     r4, r5
+0x0c18ce: clz      r4, r4
+0x0c18d2: rsb.w    r4, r4, #0x1f
+0x0c18d6: cmp      r4, #9
+0x0c18d8: bhi      #0xc18c8
+0x0c18da: ldr      r3, [r6, #0x20]
+0x0c18dc: add.w    r2, r3, r4, lsl #3
+0x0c18e0: ldr.w    r3, [r3, r4, lsl #3]
+0x0c18e4: cbz      r3, #0xc18ea
+0x0c18e6: ldr      r0, [r2, #4]
+0x0c18e8: blx      r3
+0x0c18ea: lsl.w    r4, r7, r4
+0x0c18ee: bic.w    r5, r5, r4
+0x0c18f2: b        #0xc18c6
+0x0c18f4: movs     r3, #0
+0x0c18f6: strh     r3, [r1]
+0x0c18f8: movs     r3, #0x20
+0x0c18fa: strh     r3, [r1, #2]
+
+# wrappers 0x40294 / 0x402A0
+0x040294: ldr      r0, [pc, #4]
+0x040296: b.w      #0xc18ac
+0x04029a: nop      
+0x04029c: stm      r1!, {r4, r7}
+0x04029e: movs     r0, r2
+0x0402a0: ldr      r0, [pc, #4]
+0x0402a2: b.w      #0xc6108
+0x0402a6: nop      
+
+# message API heads: alloc 0x102822 / send 0x102760 / free 0xBEFF8
+-- 0x102822 --
+0x102822: push     {r4, r5, r6, lr}
+0x102824: movw     r3, #0x674
+0x102828: mov      r4, r0
+0x10282a: cmp      r4, r3
+0x10282c: mov      r6, lr
+0x10282e: mov      r0, r1
+0x102830: bls      #0x102838
+0x102832: movs     r5, #0
+0x102834: mov      r0, r5
+0x102836: pop      {r4, r5, r6, pc}
+0x102838: adds     r4, #0xc
+0x10283a: uxth     r4, r4
+0x10283c: movs     r2, #1
+0x10283e: mov      r1, r4
+0x102840: bl       #0xbee68
+0x102844: mov      r5, r0
+0x102846: cmp      r0, #0
+0x102848: beq      #0x102832
+-- 0x102760 --
+0x102760: push     {r4, r5, r6, lr}
+0x102762: mov      r5, r0
+0x102764: cbnz     r0, #0x102776
+0x102766: movw     r1, #0x179
+0x10276a: ldr      r0, [pc, #0xac]
+0x10276c: bl       #0x42c28
+0x102770: movw     r0, #0x8b2d
+0x102774: pop      {r4, r5, r6, pc}
+0x102776: bl       #0x409ea
+0x10277a: cbnz     r0, #0x102782
+0x10277c: movw     r1, #0x17f
+0x102780: b        #0x10276a
+0x102782: ldrb     r3, [r0, #1]
+0x102784: ubfx     r3, r3, #4, #4
+-- 0x0beff8 --
+0x0beff8: push.w   {r0, r1, r2, r4, r5, r6, r7, r8, sb, lr}
+0x0beffc: mov      r8, lr
+0x0beffe: mov      r4, r0
+0x0bf000: cbz      r0, #0xbf054
+0x0bf002: ldrb     r3, [r4, #7]
+0x0bf004: ldrb     r0, [r0, #6]
+0x0bf006: lsls     r3, r3, #4
+0x0bf008: ldr      r2, [pc, #0x10c]
+0x0bf00a: orr.w    r3, r3, r0, lsr #4
+0x0bf00e: add.w    r3, r2, r3, lsl #4
+0x0bf012: cmp      r4, r3
+0x0bf014: beq      #0xbf026
+0x0bf016: mov.w    r0, #0x900
+0x0bf01a: bl       #0x40874
+0x0bf01e: movs     r0, #0x6d

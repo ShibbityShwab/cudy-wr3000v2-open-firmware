@@ -1,0 +1,44 @@
+Boot memory initialiser inside entry A (copy ITCM/DTCM, clear BSS/PKTRAM)
+# derivation: capstone disassembly of CA 0x046d38..0x046da8 (Thumb state); CA = file offset + 0x40000; no vendor bytes reproduced
+
+0x046d38: ldr      r3, [r5]
+0x046d3a: ldr      r2, [r6, #4]
+0x046d3c: orr      r3, r3, #0x100
+0x046d40: str      r3, [r5]
+0x046d42: ldr      r3, [r6, #8]
+0x046d44: ldr.w    r8, [r6, #0xc]
+0x046d48: ldr.w    sb, [r6, #0x10]
+0x046d4c: ldr      r1, [pc, #0x98]
+0x046d4e: add.w    r0, sb, r8
+0x046d52: cmp      r0, r1
+0x046d54: bhi      #0x46d86
+0x046d56: mov.w    r1, #0xc000
+0x046d5a: mov.w    r0, #0x400000
+0x046d5e: bl       #0xc1e44
+0x046d62: cbnz     r0, #0x46d86
+0x046d64: mov      r2, r8
+0x046d66: mov      r3, sb
+0x046d68: mov.w    r1, #0x8000
+0x046d6c: mov.w    r0, #0x410000
+0x046d70: bl       #0xc1e44
+0x046d74: mov      r2, r0
+0x046d76: cbnz     r0, #0x46d86
+0x046d78: mov      r3, r7
+0x046d7a: mov      r1, r7
+0x046d7c: mov      r0, r4
+0x046d7e: bl       #0xc1e0c
+0x046d82: ldr      r3, [r6]
+0x046d84: str      r3, [r4]
+0x046d86: ldr      r0, [pc, #0x64]
+0x046d88: ldr      r3, [pc, #0x64]
+0x046d8a: movs     r2, #0
+0x046d8c: subs     r3, r3, r0
+0x046d8e: mov      r1, r3
+0x046d90: bl       #0xc1e0c
+0x046d94: mov.w    r3, #0xe0000
+0x046d98: movs     r2, #0
+0x046d9a: mov      r1, r3
+0x046d9c: mov.w    r0, #0x1000000
+0x046da0: bl       #0xc1e0c
+0x046da4: ldr      r3, [r5]
+0x046da6: movs     r6, #0

@@ -1,0 +1,28 @@
+Image header words (CA 0x40000..0x40064)
+# derivation: direct 32-bit reads of derived addresses (decoded values only)
+
+0x040000: 0x00046971   entry A (thumb)
+0x040004: 0x000c742d   entry B (thumb)
+0x040008: 0x00000000   exception-seen mask (runtime)
+0x04000c: 0x00000000   crash frame word 0
+0x040010: 0x00000000   crash frame word 1
+0x040014: 0x00000000   crash frame word 2
+0x040018: 0x00000000   crash frame word 3
+0x04001c: 0x00000000   crash frame word 4
+0x040020: 0x00000000   crash frame word 5
+0x040024: 0x00000000   crash frame word 6
+0x040028: 0x00000000   crash frame word 7
+0x04002c: 0x00000000   crash frame word 8
+0x040030: 0x00000000   crash frame word 9
+0x040034: 0x00000000   crash frame word 10
+0x040038: 0x00000000   crash frame word 11
+0x04003c: 0x00000000   crash frame word 12
+0x040040: 0x00000000   crash frame word 13
+0x040044: 0x00000000   crash frame word 14
+0x040048: 0x00000000   crash frame word 15
+0x04004c: 0x00000000   crash frame word 16
+0x040050: 0x00103140   reset vector
+0x040054: 0x00103114   undef vector
+0x040058: 0x001030e8   svc vector
+0x04005c: 0x001030bc   prefetch vector
+0x040060: 0x00103090   abort vector

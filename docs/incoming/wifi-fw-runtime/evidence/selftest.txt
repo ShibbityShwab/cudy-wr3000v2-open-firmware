@@ -1,0 +1,50 @@
+PASS header[0] entry A (thumb): got 0x46971
+PASS header[1] entry B (thumb): got 0xc742d
+PASS header reset vector: got 0x103140
+PASS header undef vector: got 0x103114
+PASS header svc vector: got 0x1030e8
+PASS header prefetch vector: got 0x1030bc
+PASS header abort vector: got 0x103090
+PASS image end (CA): got 0x122c98
+PASS ITCM src (CA): got 0x117bc4
+PASS ITCM src+len == DTCM src: got 0x12252c
+PASS DTCM src+len == image end: got 0x122c98
+PASS entry A: guard 0x1BF000 load: got 0x1
+PASS entry A: ITCM dst 0x400000: got 0x1
+PASS entry A: DTCM dst 0x410000: got 0x1
+PASS entry A: BSS start literal: got 0x117c00
+PASS entry A: BSS end literal: got 0x1adde0
+PASS per-core[0] io block: got 0x40103000
+PASS per-core[0] fault event: got 0x22
+PASS per-core[1] io block: got 0x40104000
+PASS per-core[1] fault event: got 0x23
+PASS MPU table base (literal): got 0x106134
+PASS MPU entry5 base = ITCM: got 0x400000
+PASS MPU entry6 base = DTCM: got 0x410000
+PASS MPU entry7 base = PKTRAM: got 0x1000000
+PASS MPU entry13 base = event ctl: got 0x40160000
+PASS MPU entry14 base = host DRAM win: got 0x80000000
+PASS crash rec0 src: got 0x1bd000
+PASS crash rec0 len: got 0x2000
+PASS crash rec1 src: got 0x4003a000
+PASS crash rec1 len: got 0xc28
+PASS crash rec2 src: got 0x40039000
+PASS crash rec2 len: got 0xd5c
+PASS hcc instance literal @0x4029c: got 0x10c190
+PASS hcc instance handler-table template: got 0x118d68
+PASS netbuf pool base literal @0x409fa: got 0x10582b8
+PASS msg routing registry literal: got 0x171b6c
+PASS scheduler main-loop entry: got 0xc704c
+PASS entry B starts with a Thumb push: got 0x1
+PASS dispatcher status reg literal: got 0x4016010c
+PASS dispatcher system object literal: got 0x17d398
+PASS dispatcher ack reg literal: got 0x40160110
+PASS tick handler timer clear: got 0x4016060c
+PASS scheduler start timer reload: got 0x61a800
+PASS global data base literal @0x40a70: got 0x117c00
+PASS hcc D2H flush wrapper literal: got 0x10c0f4
+PASS timer object (common timer): got 0x173800
+PASS ITCM blade vector literal[0]: got 0xa3ec
+PASS DTCM blade first descriptor io CA: got 0x40034000
+
+selftest: 48/48 PASS

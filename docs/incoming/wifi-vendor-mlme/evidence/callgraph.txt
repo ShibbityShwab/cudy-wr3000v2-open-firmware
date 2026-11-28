@@ -1,0 +1,172 @@
+# caller -> callee edges (relocation census) for the MLME functions
+
+## hmac_fsm_change_state
+  called from hmac_init_scan_in_scan_proc.part.0 @ .text.unlikely:0x1548
+  called from hmac_start_bss_in_available_channel @ .text:0x4824c
+  called from hmac_start_bss_in_available_channel @ .text:0x48334
+  called from hmac_sta_tx_auth_req @ .text:0x51938
+  called from hmac_sta_wait_auth @ .text:0x51b30
+  called from hmac_sta_wait_auth @ .text:0x51be0
+  called from hmac_sta_wait_asoc @ .text:0x52040
+  called from hmac_sta_sync_vap @ .text:0x52e04
+  called from hmac_sta_wait_join @ .text:0x539d0
+  called from ? @ .text:0x541ac
+  called from hmac_sta_wait_asoc_rx @ .text:0x553a8
+  called from hmac_sta_wait_auth_seq2_rx_proc @ .text:0x55c70
+  called from hmac_sta_wait_auth_seq2_rx_proc @ .text:0x55dbc
+  called from hmac_sta_wait_auth_seq4_rx @ .text:0x56298
+  called from hmac_config_connect_timeout @ .text:0x5680c
+  called from hmac_config_external_auth @ .text:0x5cc60
+  called from hmac_config_scan_abort @ .text:0x5f720
+  called from hmac_config_scan_abort @ .text:0x5f744
+  called from hmac_config_kick_user @ .text:0x61cc0
+  called from hmac_config_kick_user @ .text:0x61df8
+  called from hmac_config_connect @ .text:0x65264
+  called from hmac_del_user_post_proc @ .text:0x8dab4
+  called from hmac_handle_auth_rsp_sta @ .text:0x99080
+  called from hmac_handle_auth_rsp_sta @ .text:0x990fc
+  called from hmac_handle_auth_rsp_sta @ .text:0x99170
+  called from hmac_handle_asoc_fail @ .text:0x99220
+  called from hmac_handle_asoc_fail @ .text:0x99250
+  called from hmac_scan_proc_scan_timeout_fn @ .text:0x99900
+  called from hmac_scan_proc_scan_timeout_fn @ .text:0x99924
+  called from ? @ .text:0x9a0b8
+  called from hmac_scan_proc_scan_comp_event @ .text:0x9a2b8
+  called from hmac_scan_proc_scan_comp_event @ .text:0x9a2f4
+  called from ? @ .text:0x9ac28
+  called from hmac_update_scan_record @ .text:0x9ad34
+  called from hmac_update_scan_record @ .text:0x9ad58
+  called from ? @ .text:0xb8f24
+  called from hmac_psta_proc_wait_join @ .text:0xb9098
+  called from hmac_psta_proc_wait_join @ .text:0xb90dc
+  called from hmac_init_scan_try @ .text:0xd9d6c
+  called from hmac_config_check_potocol_status @ .text:0x15cd5c
+  called from hmac_config_check_potocol_status @ .text:0x15cd78
+  called from hmac_config_change_vap_state @ .text:0x15cfc0
+  called from hmac_config_start_vap_ap @ .text:0x15d964
+  called from hmac_config_start_vap_ap @ .text:0x15da10
+  called from hmac_config_start_vap @ .text:0x15dcb8
+  called from hmac_config_down_vap @ .text:0x15e024
+
+## hmac_fsm_call_func_ap
+  called from hmac_rx_process_mgmt_event_proc @ .text:0x49f64
+  called from hmac_dfs_radar_detect_event @ .text:0xacb10
+
+## hmac_fsm_call_func_sta
+  called from hmac_rx_process_mgmt_event_proc @ .text:0x49fa8
+  called from hmac_mgmt_tbtt_event @ .text:0x4a468
+  called from hmac_mgmt_timeout_sta @ .text:0x51008
+  called from hmac_config_remain_on_channel @ .text:0x5ee3c
+  called from hmac_sta_initiate_scan @ .text:0x97510
+  called from hmac_cfg80211_start_scan_sta @ .text:0x97aa8
+  called from hmac_sta_initiate_join @ .text:0x97fd8
+  called from hmac_cfg80211_start_sched_scan @ .text:0x983c0
+  called from hmac_sta_initiate_auth @ .text:0x985cc
+  called from hmac_sta_initiate_asoc @ .text:0x98788
+
+## hmac_ap_up_rx_mgmt
+  called from hmac_fsm_init @ .text:0x968ec
+  called from hmac_fsm_init @ .text:0x968f0
+
+## hmac_encap_auth_rsp
+  called from ? @ .text:0x4dffc
+
+## hmac_mgmt_encap_asoc_rsp_ap
+  called from ? @ .text:0x4d1b8
+  called from ? @ .text:0x4d2bc
+  called from hmac_ft_assoc @ .text:0xa49f8
+
+## hmac_ap_assoc_check_chip_exist_user_proc
+  called from hmac_ap_up_rx_mgmt @ .text:0x4f05c
+
+## hmac_ap_auth_chip_exist_user_proc
+  called from ? @ .text:0x4e080
+
+## hmac_config_add_sta_node
+  called from wal_config_add_sta_node @ .text:0x12d1e8
+
+## hmac_user_add
+  called from hmac_wpas_mgmt_tx @ .text:0x40c14
+  called from hmac_ap_assoc_check_chip_exist_user_proc @ .text:0x4e668
+  called from hmac_sta_wait_auth @ .text:0x51cd0
+  called from hmac_config_add_user @ .text:0x8f378
+  called from hmac_encap_auth_rsp_get_user_idx @ .text:0x9fe70
+  called from hmac_mgmt_encap_auth_req @ .text:0xa1a3c
+  called from hmac_ft_encap_auth_rsp @ .text:0xa52f4
+  called from hmac_config_add_sta_node @ .text:0xa5b90
+
+## hmac_config_user_asoc_state_syn
+  called from hmac_ap_assoc_check_chip_exist_user_proc @ .text:0x4e714
+  called from hmac_user_set_asoc_state @ .text:0x63a1c
+  called from hmac_encap_auth_rsp @ .text:0xa0c8c
+  called from hmac_config_add_sta_node @ .text:0xa5bbc
+
+## hmac_config_user_info_syn
+  called from hmac_syn_info_event @ .text:0x3e91c
+  called from hmac_del_ba_event @ .text:0x3ef64
+  called from hmac_ap_up_update_sta_user @ .text:0x4c470
+  called from hmac_ap_up_rx_mgmt @ .text:0x502f8
+  called from ? @ .text:0x52964
+  called from hmac_process_assoc_rsp_user_sync @ .text:0x54854
+
+## hmac_mgmt_encap_asoc_rsp_ap
+  called from ? @ .text:0x4d1b8
+  called from ? @ .text:0x4d2bc
+  called from hmac_ft_assoc @ .text:0xa49f8
+
+## hmac_tx_mgmt_send_event
+  called from hmac_send_tx_addba_req @ .text:0x443c4
+  called from ? @ .text:0x44a7c
+  called from hmac_mgmt_tx_addba_rsp @ .text:0x44c60
+  called from hmac_mgmt_tx_delba @ .text:0x450ac
+  called from ? @ .text:0x4d260
+  called from ? @ .text:0x4e0c8
+  called from hmac_sta_tx_auth_req @ .text:0x51924
+  called from hmac_sta_wait_asoc_tx_assoc_req @ .text:0x51d4c
+  called from hmac_sta_wait_auth_seq2_rx_proc @ .text:0x55d9c
+  called from hmac_config_send_action_frame @ .text:0x59c9c
+  called from hmac_scan_rrm_proc_save_bss @ .text:0x9ba38
+  called from hmac_ft_assoc @ .text:0xa4a64
+  called from hmac_ft_auth @ .text:0xa560c
+  called from ? @ .text:0xa9fec
+  called from hmac_send_sa_query_rsp @ .text:0xaa8b8
+  called from hmac_rrm_send_rm_rpt_action @ .text:0xbcd10
+  called from hmac_config_send_neighbor_req_proc @ .text:0xbe098
+  called from hmac_config_send_meas_req @ .text:0xbeb08
+  called from hmac_config_send_meas_req @ .text:0xbec60
+  called from hmac_rrm_proc_rm_request @ .text:0xc385c
+  called from hmac_config_send_2040_coext @ .text:0xda47c
+
+## hmac_config_vap_state_syn
+  called from hmac_fsm_change_state @ .text:0x96734
+
+## hmac_mgmt_reset_psm
+  called from hmac_wpas_mgmt_tx @ .text:0x409fc
+  called from ? @ .text:0x4d1f4
+  called from ? @ .text:0x4e27c
+  called from hmac_ft_assoc @ .text:0xa4a3c
+  called from hmac_ft_auth @ .text:0xa55f0
+
+## hmac_init_user_security_port
+  called from hmac_ap_up_rx_mgmt @ .text:0x502ac
+  called from hmac_sta_wait_asoc_rx @ .text:0x54eb8
+
+## hmac_ap_add_exist_user_auth_node
+  called from hmac_ap_auth_chip_exist_user_proc @ .text:0x4dbd4
+
+## hmac_ap_save_user_assoc_req
+  called from hmac_ap_up_rx_mgmt @ .text:0x5093c
+  called from hmac_ft_ap_up_rx_assoc_req @ .text:0xa4724
+
+## hmac_ap_up_update_sta_user
+  called from hmac_ap_up_rx_mgmt @ .text:0x4fd24
+
+## hmac_config_11i_add_key
+  called from wal_config_add_key @ .text:0x12b6c0
+
+## hmac_user_add_key
+
+## hmac_mgmt_encap_asoc_rsp_ap
+  called from ? @ .text:0x4d1b8
+  called from ? @ .text:0x4d2bc
+  called from hmac_ft_assoc @ .text:0xa49f8
