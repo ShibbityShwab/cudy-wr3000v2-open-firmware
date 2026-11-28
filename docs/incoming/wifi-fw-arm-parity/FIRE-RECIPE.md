@@ -86,3 +86,21 @@ Append the round to `mem-entries.md`, refresh `SESSION-HANDOVER.md` sections 1-2
 `STATUS.md` section 4 and `EVIDENCE-INDEX.md`; regenerate the ledger index
 (`python3 tools/gen-ledger-index.py`); `tools/check-repo.sh` PASS; commit. Evidence
 goes under `build/` (gitignored); no vendor bytes or secrets in tracked text.
+
+## Status round 153 (2026-12-01): the PD10 confound and the corrected experiment
+
+The round-132 PD20 fire (and every post-round-112 fire) ran on a base WITHOUT the PD10 wheel
+patches (PD13R = PD4; PD20 = PD4 + the arm nops). The corrected experiment:
+
+```sh
+# A) the clean wheel-patched baseline (PD10 is on the box; the wrapper deploys it):
+bash build/bench-armparity-fire.sh --attended --fw FIRMWARE.PD10.bin
+# B) the arm-parity test on the wheel-patched base (PD20B = PD10 + the two arm nops,
+#    sha256 5cea926b3012d660c56ed74824838e1f641bb50d7470f9631ab091a847fe637f):
+bash build/bench-armparity-fire.sh --attended --fw FIRMWARE.PD20B-WHEELARM.bin
+```
+
+Both keep the arm/enable + per-AC queue samplers and the capture-first ch6 monitor. PASS for A =
+the sub-3 counter advances with the arm alternating (the wheel alive under PD10); PASS for B = A's
+wheel plus beacons beyond the start burst with an armed+enabled overlap sample. The PC/box scripts
+restore the host radio at the end; a wall power-off is still the only reset for a stuck chip.
