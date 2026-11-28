@@ -1,0 +1,8 @@
+== reproducibility: a fresh copy of the base tree + patches/0001-wifi-ap-mlme.patch (2569-11-28T07:53:40Z)
+== base copy: /home/shibbityshwab/state4/build/tree-state4 (products removed)
+== patch: /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-ap-mlme/patches/0001-wifi-ap-mlme.patch sha256 a6e2e438a1843b096dd5e485b540c1a660b57b150b2bb24b5797525a0aaadd6a
+== make line: make ARCH=arm CROSS_COMPILE=... -C $KDIR M=/home/shibbityshwab/apmlme/repro modules
+CC=60 warn=0 err=0
+repro slim: 7bd9efa247c3e1078aca12a461ca18a5ecbc9b760c74dbc530b9d348a521aacb 332540 B
+fire  slim: 7bd9efa247c3e1078aca12a461ca18a5ecbc9b760c74dbc530b9d348a521aacb 332540 B
+REPRODUCED: slim bytes identical to the lane artifact

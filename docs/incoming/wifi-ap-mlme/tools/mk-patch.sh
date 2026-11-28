@@ -17,7 +17,10 @@ diff -Nur "$(basename "$BASE")" "$NEW" \
 rc=$?
 # diff rc 1 = differences (expected); 0 = no diff (bad); 2 = trouble
 [ "$rc" -eq 1 ] || { echo "FAIL: diff rc=$rc"; exit 1; }
+# normalise to the a/ b/ form the lane patches use; drop the raw diff
+# command header lines (they carry local absolute paths and add no value).
 sed -e 's|^--- tree-state4/|--- a/|' \
-    -e 's|^+++ /home/shibbityshwab/apmlme/tree/|+++ b/|' "$RAW" > "$OUT"
+    -e 's|^+++ /home/shibbityshwab/apmlme/tree/|+++ b/|' \
+    -e '/^diff -Nur /d' "$RAW" > "$OUT"
 echo "patch: $OUT"
 echo "files: $(grep -c '^--- ' "$OUT")  lines: $(wc -l < "$OUT")  sha256: $(sha256sum "$OUT" | cut -d' ' -f1)"

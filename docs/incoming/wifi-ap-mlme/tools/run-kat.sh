@@ -5,6 +5,7 @@ set -u
 LANE=/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-ap-mlme
 TREE=/home/shibbityshwab/apmlme/tree
 OUT="$LANE/evidence"
+BIN=/home/shibbityshwab/apmlme/tools/host_kat
 mkdir -p "$OUT"
 
 echo "== wifi-ap-mlme KAT ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
@@ -15,14 +16,14 @@ gcc -std=c99 -Wall -Wextra -Werror -O2 -I"$TREE" \
 	"$TREE/hi5622_ap_mlme_logic.c" \
 	"$TREE/hi5622_sta_ops_logic.c" \
 	"$TREE/hi5622_mgmt_logic.c" \
-	-o "$OUT/host_kat" > "$OUT/kat-compile.log" 2>&1 && cc_ok=1
+	-o "$BIN" > "$OUT/kat-compile.log" 2>&1 && cc_ok=1
 if [ "$cc_ok" -ne 1 ]; then
 	echo "FAIL: KAT compile"
 	cat "$OUT/kat-compile.log"
 	exit 1
 fi
 echo "KAT compile: PASS (0 warnings)"
-"$OUT/host_kat" | tee "$OUT/kat.txt"
+"$BIN" | tee "$OUT/kat.txt"
 rc=${PIPESTATUS[0]}
 [ "$rc" -eq 0 ] || { echo "FAIL: KAT"; exit 1; }
 echo "KAT: PASS"

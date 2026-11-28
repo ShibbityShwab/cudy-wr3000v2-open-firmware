@@ -1,0 +1,16 @@
+== patch
+file: /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-ap-mlme/patches/0001-wifi-ap-mlme.patch
+sha256: a6e2e438a1843b096dd5e485b540c1a660b57b150b2bb24b5797525a0aaadd6a
+files:
+  modified/added: cfg80211-provider.symvers	2026-11-27 13:36:04.364332697 +0700
+  modified/added: hcc.c	2026-11-27 19:17:18.002141905 +0700
+  modified/added: hi5622_ap_mlme.c	1970-01-01 07:00:00.000000000 +0700
+  modified/added: hi5622_ap_mlme.h	1970-01-01 07:00:00.000000000 +0700
+  modified/added: hi5622_ap_mlme_logic.c	1970-01-01 07:00:00.000000000 +0700
+  modified/added: hi5622_ap_mlme_logic.h	1970-01-01 07:00:00.000000000 +0700
+  modified/added: hi5622_cfg80211.c	2026-11-27 19:17:17.999141883 +0700
+  modified/added: hi5622_scan.c	2026-11-28 14:08:51.180377135 +0700
+  modified/added: hi5622_sta_ops.c	2026-11-27 13:36:04.427039690 +0700
+  modified/added: Kbuild	2026-11-28 13:22:18.962865432 +0700
+
+no absolute home paths in the patch: 0 (want 0)

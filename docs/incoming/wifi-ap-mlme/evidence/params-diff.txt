@@ -1,0 +1,8 @@
+== module parameters: base (state4 artifact) vs this lane
+prior params: 85
+new params:   88
+added by this lane:
+  + ap_mlme
+  + ap_mlme_user_cfg
+  + ap_mlme_verbose
+removed: 0

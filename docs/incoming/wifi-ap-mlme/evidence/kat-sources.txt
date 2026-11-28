@@ -1,0 +1,5 @@
+== KAT sources (the same portable sources the kernel module compiles)
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-ap-mlme/tools/apmlme_kat.c
+/home/shibbityshwab/apmlme/tree/hi5622_ap_mlme_logic.c  <- the lane's logic
+/home/shibbityshwab/apmlme/tree/hi5622_sta_ops_logic.c  <- the reused station-record builders
+/home/shibbityshwab/apmlme/tree/hi5622_mgmt_logic.c     <- the reused g0 id6 mgmt TX carrier

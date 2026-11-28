@@ -1,4 +1,3 @@
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/cfg80211-provider.symvers /home/shibbityshwab/apmlme/tree/cfg80211-provider.symvers
 --- a/cfg80211-provider.symvers	2026-11-27 13:36:04.364332697 +0700
 +++ b/cfg80211-provider.symvers	2026-11-28 14:44:45.375248233 +0700
 @@ -10,3 +10,5 @@
@@ -7,7 +6,6 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
  0x00000000	cfg80211_rx_mgmt_ext	cfg80211	EXPORT_SYMBOL	
 +0x00000000	cfg80211_new_sta	cfg80211	EXPORT_SYMBOL	
 +0x00000000	cfg80211_del_sta_sinfo	cfg80211	EXPORT_SYMBOL	
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/hcc.c /home/shibbityshwab/apmlme/tree/hcc.c
 --- a/hcc.c	2026-11-27 19:17:18.002141905 +0700
 +++ b/hcc.c	2026-11-28 14:44:45.375053566 +0700
 @@ -37,6 +37,7 @@
@@ -53,10 +51,9 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
  	return hcc_core_deliver_hdr(&ctx->hcc->hcc.core, src, hdr, payload,
  				    payload_avail, wire_len,
  				    hcc_kernel_now_ms());
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/hi5622_ap_mlme.c /home/shibbityshwab/apmlme/tree/hi5622_ap_mlme.c
 --- a/hi5622_ap_mlme.c	1970-01-01 07:00:00.000000000 +0700
-+++ b/hi5622_ap_mlme.c	2026-11-28 14:45:55.428303729 +0700
-@@ -0,0 +1,1124 @@
++++ b/hi5622_ap_mlme.c	2026-11-28 14:51:17.484479837 +0700
+@@ -0,0 +1,1170 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * hi5622_ap_mlme.c - kernel-side AP MLME glue (Hi5622V100 clean-room driver,
@@ -291,6 +288,28 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +	return rc;
 +}
 +
++/* The firmware's per-VAP management-subtype pass bitmap (g0 id1 key 0x02EA).
++ * The firmware host-list enqueue tests (filter >> subtype) & 1, so the MLME
++ * sub-types must be set or the firmware never delivers the assoc (the H1
++ * ladder's hostapd-driven registration bitmap carries auth/action only). */
++#define HAP_MGMT_FILTER_BITS	0x3c15u
++/* bits: assoc(0), reassoc(2), probe-req(4), disassoc(0xa), auth(0xb),
++ * deauth(0xc), action(0xd) - the vendor's observed 0x3c15 value [V*]. */
++
++static int hap_post_mgmt_filter(void)
++{
++	u8 wire[32];
++	size_t len = 0;
++	int rc;
++
++	rc = himg_build_mgmt_filter(wire, sizeof(wire), &len,
++				    (himg_u16)HAP_MGMT_FILTER_BITS);
++	if (!rc)
++		rc = hi5622_frame_post(hap.ctx, wire, len,
++				       "ap_mlme_mgmt_filter", NULL);
++	return rc;
++}
++
 +/* ===================================================================
 + * Auth node list (the vendor's pre-association admission ticket)
 + * =================================================================== */
@@ -507,7 +526,7 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +		b[9] = 0u;
 +		b[10] = (u8)(HSOP_HCC_TAG & 0xffu);
 +		b[11] = (u8)(HSOP_HCC_TAG >> 8);
-+		b[HSOP_CFG_TOKEN_BYTE] = HSOP_CFG_TOKEN_VALUE;
++		b[HSOP_HCC_HDR_LEN + HSOP_CFG_TOKEN_BYTE] = HSOP_CFG_TOKEN_VALUE;
 +		b[20] = (u8)(keys[k] & 0xffu);
 +		b[21] = (u8)(keys[k] >> 8);
 +		b[22] = (u8)(body_len & 0xffu);
@@ -528,7 +547,8 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +/* ===================================================================
 + * Host notification (cfg80211 full-MAC AP convention)
 + * =================================================================== */
-+static void hap_host_station_add(const u8 *mac, u16 aid)
++static void hap_host_station_add(const u8 *mac, u16 aid, const u8 *assoc_ies,
++				 u32 assoc_ies_len)
 +{
 +	struct hi5622_cfg80211 *c = hap.ctx ? hap.ctx->cfg : NULL;
 +	struct station_info sinfo;
@@ -549,6 +569,13 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +		sinfo.filled = BIT(NL80211_STA_INFO_STA_FLAGS);
 +		sinfo.sta_flags.mask = 0u;
 +		sinfo.sta_flags.set = 0u;
++		/* hostapd's hostapd_notif_assoc() parses the (Re)AssocReq IEs
++		 * from the NEW_STATION event (RSN/WPA IE, HT/VHT/HE caps): a
++		 * station notification without them cannot run the WPA
++		 * authenticator.  The buffer points into the MLME RX queue
++		 * entry, which is alive for the whole call. */
++		sinfo.assoc_req_ies = assoc_ies;
++		sinfo.assoc_req_ies_len = assoc_ies_len;
 +		cfg80211_new_sta(hap.dev, mac, &sinfo, GFP_KERNEL);
 +		hap.assoc_host++;
 +	}
@@ -791,7 +818,7 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +		}
 +	}
 +	if (!s->host_notified) {
-+		hap_host_station_add(req.sa, aid);
++		hap_host_station_add(req.sa, aid, req.ies, req.ies_len);
 +		s->host_notified = true;
 +	}
 +	dev_info(&hap.ctx->pdev->dev,
@@ -1104,6 +1131,21 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +	mutex_lock(&c->lock);
 +	c->sta_ops_ap_dev = dev;
 +	mutex_unlock(&c->lock);
++	/* Make sure the firmware delivers the admission subtypes to the host:
++	 * the H1 ladder's hostapd-driven 0x02EA bitmap carries auth/action but
++	 * not necessarily assoc/reassoc. */
++	{
++		int frc = hap_post_mgmt_filter();
++
++		if (frc)
++			dev_warn(&c->ctx->pdev->dev,
++				 "ap_mlme: mgmt-subtype filter (g0 id1 key 0x02EA, bits 0x%04x) NOT posted (%d) - the firmware may not deliver the assoc request\n",
++				 HAP_MGMT_FILTER_BITS, frc);
++		else
++			dev_info(&c->ctx->pdev->dev,
++				 "ap_mlme: mgmt-subtype filter posted (g0 id1 key 0x02EA, bits 0x%04x = assoc/reassoc/probe-req/disassoc/auth/deauth/action)\n",
++				 HAP_MGMT_FILTER_BITS);
++	}
 +	dev_info(&c->ctx->pdev->dev,
 +		 "ap_mlme: AP VAP '%s' UP (slot %u, vap id %u, %s, ch %u, bssid %pM, privacy %u, %u beacon IE bytes): FSM 3 -> 1 (vendor AP-UP state 1); auth/assoc are answered in-driver\n",
 +		 dev->name, hap.vap_slot, hap.vap_id,
@@ -1140,7 +1182,8 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +
 +void hi5622_ap_mlme_remove(struct hi5622_pci *ctx)
 +{
-+	cancel_work_sync(&hap.work);
++	if (hap_inited)
++		cancel_work_sync(&hap.work);
 +	hi5622_ap_mlme_ap_down(ctx ? ctx->cfg : NULL);
 +	mutex_lock(&hap.lock);
 +	hap.ctx = NULL;
@@ -1181,7 +1224,6 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +	return n;
 +}
 +
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/hi5622_ap_mlme.h /home/shibbityshwab/apmlme/tree/hi5622_ap_mlme.h
 --- a/hi5622_ap_mlme.h	1970-01-01 07:00:00.000000000 +0700
 +++ b/hi5622_ap_mlme.h	2026-11-28 14:43:09.052650498 +0700
 @@ -0,0 +1,91 @@
@@ -1276,7 +1318,6 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +int  hi5622_ap_mlme_status_line(char *buf, size_t len);
 +
 +#endif /* _HI5622_AP_MLME_H */
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/hi5622_ap_mlme_logic.c /home/shibbityshwab/apmlme/tree/hi5622_ap_mlme_logic.c
 --- a/hi5622_ap_mlme_logic.c	1970-01-01 07:00:00.000000000 +0700
 +++ b/hi5622_ap_mlme_logic.c	2026-11-28 14:43:01.364658767 +0700
 @@ -0,0 +1,457 @@
@@ -1737,7 +1778,6 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +	/* unsigned subtraction is wrap-safe for the 32-bit millisecond clock */
 +	return (u32)(now_ms - stamp_ms) < timeout_ms;
 +}
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/hi5622_ap_mlme_logic.h /home/shibbityshwab/apmlme/tree/hi5622_ap_mlme_logic.h
 --- a/hi5622_ap_mlme_logic.h	1970-01-01 07:00:00.000000000 +0700
 +++ b/hi5622_ap_mlme_logic.h	2026-11-28 14:45:35.713040350 +0700
 @@ -0,0 +1,321 @@
@@ -2062,18 +2102,42 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
 +const char *hap_auth_plan_name(const struct hap_auth_plan *plan);
 +
 +#endif /* HI5622_AP_MLME_LOGIC_H */
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/hi5622_cfg80211.c /home/shibbityshwab/apmlme/tree/hi5622_cfg80211.c
 --- a/hi5622_cfg80211.c	2026-11-27 19:17:17.999141883 +0700
-+++ b/hi5622_cfg80211.c	2026-11-28 14:45:10.981420351 +0700
-@@ -44,6 +44,7 @@
++++ b/hi5622_cfg80211.c	2026-11-28 14:49:29.484105581 +0700
+@@ -44,6 +44,8 @@
  #include "hi5622_cfg80211.h"
  #include "hi5622_keys.h"
  #include "hi5622_mgmt.h"
 +#include "hi5622_ap_mlme.h"
++#include "hi5622_ap_mlme_logic.h"
  #include "hi5622_sta.h"
  #include "hi5622_sta_logic.h"
  #include "hi5622_sta_ops.h"
-@@ -855,6 +856,8 @@
+@@ -787,6 +789,23 @@
+ 	wiphy->flags |= WIPHY_FLAG_REPORTS_OBSS;
+ 	dev_info(&ctx->pdev->dev,
+ 		 "cfg80211: REPORTS_OBSS flag set (hostapd wiphy-data AP registration)\n");
++	/* wifi-ap-mlme lane (2026-11-29): the in-driver AP MLME owns the
++	 * auth/assoc termination, so the wiphy must advertise the device AP SME
++	 * capability.  cfg80211 then reports NL80211_ATTR_DEVICE_AP_SME
++	 * (WIPHY_FLAG_HAVE_AP_SME) and hostapd runs in device_ap_sme mode:
++	 * it does NOT try to run the AP SME in userspace, it waits for the
++	 * cfg80211_new_sta() notification the MLME sends on assoc, runs the
++	 * 4-way and authorizes the peer via .change_station.  The full AP
++	 * client state feature also lets hostapd set the AUTHENTICATED/
++	 * ASSOCIATED station flags.  At ap_mlme=0 (compiled default) these
++	 * bits are untouched - the wiphy is exactly the base tree's. */
++	if (hap_mlme_gate(hi5622_ap_mlme)) {
++		wiphy->flags |= WIPHY_FLAG_HAVE_AP_SME;
++		wiphy->ap_sme_capa = 0;
++		wiphy->features |= NL80211_FEATURE_FULL_AP_CLIENT_STATE;
++		dev_info(&ctx->pdev->dev,
++			 "cfg80211: DEVICE AP SME advertised (ap_mlme=1): hostapd device_ap_sme mode - the driver answers auth/assoc and notifies NEW_STATION\n");
++	}
+ 	wiphy->mgmt_stypes = hi5622_mgmt_stypes;
+ 	dev_info(&ctx->pdev->dev,
+ 		 "cfg80211: mgmt_stypes advertised (AP rx=0x%04x tx=0x%04x) - hostapd frame subscriptions accepted\n",
+@@ -855,6 +874,8 @@
  	hi5622_sta_remove(c);
  	/* Release the management-frame DMA buffer, if any (wifi-ap-mgmt). */
  	hi5622_mgmt_remove(ctx);
@@ -2082,7 +2146,7 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
  	/* wifi-sta-ops lane (task-149): drop the AP station table. */
  	hi5622_sta_ops_remove(c);
  
-@@ -940,6 +943,14 @@
+@@ -940,6 +961,14 @@
  
  		if (m > 0)
  			n += m;
@@ -2097,7 +2161,6 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
  	}
  	/* wifi-mgmt-carrier lane: the corrected AP mgmt-TX/RX
  	 * counters (mgmt_tx/mgmt_rx posts, deliveries, lenient decodes, the
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/hi5622_scan.c /home/shibbityshwab/apmlme/tree/hi5622_scan.c
 --- a/hi5622_scan.c	2026-11-28 14:08:51.180377135 +0700
 +++ b/hi5622_scan.c	2026-11-28 14:45:10.980034531 +0700
 @@ -48,6 +48,7 @@
@@ -2157,7 +2220,6 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
  	ops = hi5622_scan_need(wiphy, HI5622_FRAME_CAP_AP_STOP, "stop_ap");
  	if (!ops) {
  		/* Stability hardening (wifi-stability lane): no reverse-engineered
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/hi5622_sta_ops.c /home/shibbityshwab/apmlme/tree/hi5622_sta_ops.c
 --- a/hi5622_sta_ops.c	2026-11-27 13:36:04.427039690 +0700
 +++ b/hi5622_sta_ops.c	2026-11-28 14:45:10.981129033 +0700
 @@ -35,6 +35,7 @@
@@ -2216,7 +2278,6 @@ diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' 
  		return -EOPNOTSUPP;
  	if (!c || !dev || !mac || !sinfo)
  		return -EINVAL;
-diff -Nur '--exclude=*.o' '--exclude=.*.cmd' '--exclude=*.ko' '--exclude=*.mod' '--exclude=*.mod.c' '--exclude=*.mod.o' '--exclude=modules.order' '--exclude=Module.symvers' '--exclude=.tmp_versions' tree-state4/Kbuild /home/shibbityshwab/apmlme/tree/Kbuild
 --- a/Kbuild	2026-11-28 13:22:18.962865432 +0700
 +++ b/Kbuild	2026-11-28 14:44:45.374680724 +0700
 @@ -43,6 +43,7 @@

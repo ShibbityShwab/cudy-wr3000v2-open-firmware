@@ -1,0 +1,9 @@
+== wifi-ap-mlme build environment (2569-11-28T07:52:03Z)
+host: Linux 7.3.1-1-cachyos x86_64
+host gcc (KAT): gcc (GCC) 16.2.1 20260810
+cross: /home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-gcc -> arm-openwrt-linux-muslgnueabi-gcc (OpenWrt GCC 14.4.0 toolchain-c0e63334e4) 14.4.0
+KDIR: /home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+kernel release: 6.18.60
+tree: /home/shibbityshwab/apmlme/tree (copy of /home/shibbityshwab/state4/build/tree-state4 + patches/0001-wifi-ap-mlme.patch)
+TMPDIR: /home/shibbityshwab/apmlme/tmp (never /tmp)
+base: /home/shibbityshwab/state4/build/tree-state4 (the wifi-state4 85-param lineage)
