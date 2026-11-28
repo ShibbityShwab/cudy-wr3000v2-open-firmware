@@ -95,3 +95,39 @@ first full cycle rather than only before the first sub-3.
 - PD20-ARMKEEP remains a candidate; the fire's PASS still requires on-air beacons plus an
   armed+enabled overlap sample (FIRE-RECIPE §2), now with the queue rows as the second
   discriminator.
+
+## 5. The fire result (round 132, 2026-11-30, attended) - the arm premise is refuted, and that is the finding [V*]
+
+**Fired:** `build/bench-armparity-fire.sh --attended` with PD20-ARMKEEP (sha verified on the
+box; the boot's upload line confirms it was the running image): golden page `0x86807fef`, C2=0,
+apstart PASS, dp green, D2/F2r/F2c=0, `bandobj=0015ca08`. Full record:
+`build/linux-kbuild/waves/round132-armparity-fire/ROUND.md` (gitignored).
+
+**The arm/enable sampler** (73.1 Hz, 79.0 s, 5777 rows, started before the AP start):
+
+| observation | value |
+| --- | --- |
+| band0 MAC enable `0x40108214 == 0xF` | 4436 samples (76.8%) |
+| slot arm bit5 set | **1 sample (0.017%)** |
+| armed **and** enabled in one sample | **0** |
+| `state[0x60]` at the end | 653 |
+
+The sub-3's arm store (CA 0x4C2BE) is the only writer of the arm bit now (the patched sub-2
+start no longer clears it), yet it was seen set once in 79 s while the counter ran to 653.
+**The sub-3 build path (the only path that arms/builds/submits) ran about once; the 653
+increments were the busy-skip path** (`u8[dispatch+0x5C0] == 2` -> CA 0xBE294 + counter++,
+the exact trap the macair lane warned about). So PD20-ARMKEEP did not (and could not) make
+beacons appear: the firmware is not building beacon frames at all on this boot.
+
+**Consequences.**
+1. The arm parity is a real invariant but **not the emission gate** - the build state is
+   upstream of it. The remaining emission question is now: *why is the sub-3 build state
+   busy/stuck?* The busy byte is `u8[R+0x5C0]` of the sub-3 dispatch record R (CA 0x409EA ->
+   `FUN_000408f8`: fixed tables + stride, PKTRAM space `BAR0 0x1D8000+(CA-0x0100_0000)`);
+   the driver-known `mctx` `0x00119758` is not R (`mctx+0x5C0` reads 0). Next: decode the
+   event-0x1F dispatch group, read R+0x5C0/R+0x5C4 live, and find the build-failure reason
+   (builder CA 0xA3A00's 600-byte allocation / enqueue CA 0xBFE54; log ids 0x370/0x11c/0x103).
+2. The ch6 capture saw 0 frames but had no positive control; the wrapper now refuses to fire
+   without `iw dev wlan0 info` = `type monitor`.
+3. The per-AC queue sampler was broken (`bar0read3` needs 4-byte alignment; the pending byte
+   is at the odd +0xDFD). Fixed: read the aligned word at +0xDFC and use byte1.

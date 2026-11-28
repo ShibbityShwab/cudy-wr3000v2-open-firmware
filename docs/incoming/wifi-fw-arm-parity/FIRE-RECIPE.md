@@ -8,6 +8,16 @@
 image to `/lib/firmware/hi_wifi/` (a RAM load, not a flash): the pair slots and the
 boot selector are untouched.
 
+## Status: FIRED (round 132) - the arm test is negative, the build path is the gate
+
+The 2026-11-30 fire ran clean but refuted the arm premise: the slot arm bit was set in 1 of
+5777 samples while `state[0x60]` ran to 653 -> the sub-3 **build path** ran ~once and the
+counter was the busy-skip path. The next fire's job is the **busy state**: read
+`u8[R+0x5C0]`/`u32[R+0x5C4]` of the sub-3 dispatch record R (decode the event-0x1F dispatch
+group first; see REPORT.md section 5) and the build-failure reason. The queue sampler now
+reads the aligned `+0xDFC` word (byte1), and the wrapper aborts unless the host interface is
+in monitor mode. PD20-ARMKEEP is retired as an emission fix (kept as a diagnostic base).
+
 ## 0. The one command
 
 ```sh
