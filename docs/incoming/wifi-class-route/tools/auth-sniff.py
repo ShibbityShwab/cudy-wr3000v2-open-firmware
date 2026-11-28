@@ -64,6 +64,8 @@ def main():
     ap.add_argument("-b", "--bssid", type=bssid_bytes, default=bssid_bytes(DEFAULT_BSSID),
                     help="AP BSSID (default %s)" % DEFAULT_BSSID)
     ap.add_argument("-v", "--verbose", action="store_true", help="print every matching frame")
+    ap.add_argument("-t", "--timeline", action="store_true",
+                    help="print the beacon first/last offsets and a per-second histogram")
     args = ap.parse_args()
 
     sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
@@ -71,6 +73,7 @@ def main():
     sock.settimeout(0.5)
 
     counts = {"total": 0, "beacon": 0, "probe": 0, "auth": 0, "assoc": 0, "ssid": 0}
+    beacon_times = []
     auth_sa = []
     t0 = time.time()
     deadline = t0 + args.seconds
@@ -109,6 +112,7 @@ def main():
         if ftype == 0:  # management
             if subtype == 0x08 and ours:
                 counts["beacon"] += 1
+                beacon_times.append(time.time() - t0)
             elif subtype == 0x04 and addr1 == b"\xff" * 6:
                 counts["probe"] += 1
             elif subtype == AUTH and addr1 == args.bssid:
@@ -130,6 +134,18 @@ def main():
     print("window %.0fs: frames=%d beacon=%d probe_req=%d auth=%d assoc=%d ssid_bytes=%d" %
           (args.seconds, counts["total"], counts["beacon"], counts["probe"],
            counts["auth"], counts["assoc"], counts["ssid"]), flush=True)
+    if args.timeline and beacon_times:
+        first = beacon_times[0]
+        last = beacon_times[-1]
+        span = max(0.001, last - first)
+        print("beacon timeline: first=%.2fs last=%.2fs span=%.2fs (%.1f/s)" %
+              (first, last, last - first, len(beacon_times) / span), flush=True)
+        hist = {}
+        for bt in beacon_times:
+            sec = int(bt)
+            hist[sec] = hist.get(sec, 0) + 1
+        for sec in sorted(hist):
+            print("  t=%2ds: %s" % (sec, "#" * min(60, hist[sec])), flush=True)
     if counts["auth"]:
         print("VERDICT: AUTH-ON-AIR PASS (SA: %s)" % ", ".join(auth_sa), flush=True)
         return 0
