@@ -1,0 +1,13 @@
+make[2]: Entering directory '/home/shibbityshwab/socport/image-tree/scripts/config'
+make[2]: 'conf' is up to date.
+make[2]: Leaving directory '/home/shibbityshwab/socport/image-tree/scripts/config'
+make[4]: Entering directory '/home/shibbityshwab/socport/image-tree/target/linux'
+make[5]: Entering directory '/home/shibbityshwab/socport/image-tree/target/linux/hisilicon'
+make[6]: Entering directory '/home/shibbityshwab/socport/image-tree/target/linux/hisilicon/image'
+make[6]: Leaving directory '/home/shibbityshwab/socport/image-tree/target/linux/hisilicon/image'
+make[5]: Leaving directory '/home/shibbityshwab/socport/image-tree/target/linux/hisilicon'
+make[4]: Leaving directory '/home/shibbityshwab/socport/image-tree/target/linux'
+time: target/linux/prereq#0.04#0.04#0.09
+ make[1] target/linux/clean
+ make[2] -C target/linux clean
+CLEAN-RC=0

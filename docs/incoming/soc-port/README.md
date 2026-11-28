@@ -35,19 +35,25 @@ MAC refuses exactly as before.
 
 ## Apply
 
-In the opensource repository root:
+`0001` and `0002` are **kernel-tree** patches (`a/drivers/...`, `a/Documentation/...`); `0003`
+is the **board DTS source of truth** in the opensource repository. Concretely:
 
 ```
-git apply docs/incoming/soc-port/patches/0001-*.patch
-git apply docs/incoming/soc-port/patches/0002-*.patch   # kernel tree patch
-git apply docs/incoming/soc-port/patches/0003-*.patch   # board DTS source of truth
+# kernel tree (or copy into target-skeleton/target/linux/hisilicon/patches-6.18/
+# as 068-*/069-* after 067, which is how the validation lane did it)
+cd <openwrt>/build_dir/target-*/linux-*/linux-6.18.60
+patch -p1 -i <lane>/patches/0001-dt-bindings-net-luofu-gmac-backend-phandles.patch
+patch -p1 -i <lane>/patches/0002-net-luofu-gmac-backend-phandles.patch
+
+# opensource repository root
+git apply docs/incoming/soc-port/patches/0003-arm-dts-luofu-gmac-backend-phandles.patch
+# and apply the same change to the target-tree copy the image build uses:
+#   target/linux/hisilicon/dts/luofu-r116.dts
 ```
 
-For the lab target build, the kernel patches are the two new L0 entries, applied after `067`
-in `target-skeleton/target/linux/hisilicon/patches-6.18/` (the validation lane used
-`068-dt-bindings-...` and `069-net-luofu-gmac-backend-phandles.patch`), the DTS change is
-applied to `target/linux/hisilicon/dts/luofu-r116.dts`, and `make target/linux/clean && make
--j16 world` rebuilds the target image. Full commands and results: `REPORT.md` section 4.
+The board DTS patch also changes the *target tree* copy of the same file
+(`target/linux/hisilicon/dts/luofu-r116.dts`); in the validation lane that copy was replaced
+directly and the image build used it. Full build commands and results: `REPORT.md` section 4.
 
 ## Safety and publication constraints honoured
 

@@ -1,0 +1,366 @@
+make[2]: Entering directory '/home/shibbityshwab/socport/image-tree/scripts/config'
+make[2]: 'conf' is up to date.
+make[2]: Leaving directory '/home/shibbityshwab/socport/image-tree/scripts/config'
+make[1]: Entering directory '/home/shibbityshwab/socport/image-tree'
+make[2]: Entering directory '/home/shibbityshwab/socport/image-tree'
++ mkdir -p /home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi
++ cd /home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi
++ mkdir -p bin lib stamp usr/include usr/lib
+mkdir -p /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/stamp
+touch /home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/.prepared
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/target/linux'
+make[4]: Entering directory '/home/shibbityshwab/socport/image-tree/target/linux/hisilicon'
+{ stamp=/home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.kbuild_modules; key="$(printf '%s' 'make -C /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60 KCFLAGS="-fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi=target-arm_cortex-a9_musl_eabi -fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi=staging_dir/target-arm_cortex-a9_musl_eabi -fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi=staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi -fno-caller-saves " KAFLAGS="-fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi=target-arm_cortex-a9_musl_eabi -fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi=staging_dir/target-arm_cortex-a9_musl_eabi -fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi=staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi" HOSTCFLAGS="-O2 -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -Wall -Wmissing-prototypes -Wstrict-prototypes" CROSS_COMPILE="arm-openwrt-linux-muslgnueabi-" ARCH="arm" KBUILD_HAVE_NLS=no KBUILD_BUILD_USER="" KBUILD_BUILD_HOST="" KBUILD_BUILD_TIMESTAMP="Tue Nov 17 20:20:25 2026" KBUILD_BUILD_VERSION="0" KBUILD_HOSTLDFLAGS="-L/home/shibbityshwab/socport/image-tree/staging_dir/host/lib" CONFIG_SHELL="bash" V='\'''\''  cmd_syscalls=  CC="arm-openwrt-linux-muslgnueabi-gcc" KERNELRELEASE=6.18.60 zImage modules' | /home/shibbityshwab/socport/image-tree/staging_dir/host/bin/mkhash md5)"; [ "$(cat $stamp 2>/dev/null)" = "$key" ] && [ -z "$(find /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60 /home/shibbityshwab/socport/image-tree/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin  \( -path '/home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.*' ! -path '/home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.config' \) -prune -o ! -type d -newer $stamp -print -quit)" ] || { rm -f $stamp;  rm -f /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/vmlinux /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/System.map; make -C /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60 KCFLAGS="-fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi=target-arm_cortex-a9_musl_eabi -fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi=staging_dir/target-arm_cortex-a9_musl_eabi -fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi=staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi -fno-caller-saves " KAFLAGS="-fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi=target-arm_cortex-a9_musl_eabi -fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi=staging_dir/target-arm_cortex-a9_musl_eabi -fmacro-prefix-map=/home/shibbityshwab/socport/image-tree/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi=staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi" HOSTCFLAGS="-O2 -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -Wall -Wmissing-prototypes -Wstrict-prototypes" CROSS_COMPILE="arm-openwrt-linux-muslgnueabi-" ARCH="arm" KBUILD_HAVE_NLS=no KBUILD_BUILD_USER="" KBUILD_BUILD_HOST="" KBUILD_BUILD_TIMESTAMP="Tue Nov 17 20:20:25 2026" KBUILD_BUILD_VERSION="0" KBUILD_HOSTLDFLAGS="-L/home/shibbityshwab/socport/image-tree/staging_dir/host/lib" CONFIG_SHELL="bash" V=''  cmd_syscalls=  CC="arm-openwrt-linux-muslgnueabi-gcc" KERNELRELEASE=6.18.60 zImage modules && echo "$key" > $stamp; }; }
+# If .config did not change, use the previous timestamp to avoid package rebuilds
+cmp -s /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.config /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.config.modules.save && mv /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.config.modules.save /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.config; cp -fpR /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.config /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.config.modules.save
+touch /home/shibbityshwab/socport/image-tree/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60/.modules
+make -C image compile TARGET_BUILD=
+make[5]: Entering directory '/home/shibbityshwab/socport/image-tree/target/linux/hisilicon/image'
+make[5]: Nothing to be done for 'compile'.
+make[5]: Leaving directory '/home/shibbityshwab/socport/image-tree/target/linux/hisilicon/image'
+make[4]: Leaving directory '/home/shibbityshwab/socport/image-tree/target/linux/hisilicon'
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/target/linux'
+time: target/linux/compile#0.12#0.22#0.35
+make[2]: Leaving directory '/home/shibbityshwab/socport/image-tree'
+export MAKEFLAGS= ;make -w -r buildinfo
+make[2]: Entering directory '/home/shibbityshwab/socport/image-tree'
+make[2]: Entering directory '/home/shibbityshwab/socport/image-tree'
+ make[3] diffconfig buildversion feedsversion
+make[2]: Circular package/firmware/linux-firmware/compile <- package/kernel/linux/compile dependency dropped.
+make[2]: Circular package/system/procd/compile <- package/system/fstools/compile dependency dropped.
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/package/system/fwtool'
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/package/system/usign'
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/package/utils/lua'
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/package/libs/ncurses'
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/package/libs/libjson-c'
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/package/utils/lua'
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/package/libs/libjson-c'
+time: package/utils/lua/host-compile#0.02#0.01#0.04
+time: package/libs/libjson-c/host-compile#0.02#0.01#0.03
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/package/system/fwtool'
+time: package/system/fwtool/host-compile#0.02#0.01#0.04
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/package/system/usign'
+time: package/system/usign/host-compile#0.02#0.01#0.04
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/package/libs/libubox'
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/package/system/apk'
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/package/libs/ncurses'
+time: package/libs/ncurses/host-compile#0.03#0.03#0.06
+VERSION=3.0.5 MAKEFLAGS="--jobserver-auth=fifo:/tmp/GMfifo373786" /home/shibbityshwab/socport/image-tree/staging_dir/host/bin/ninja   -C /home/shibbityshwab/socport/image-tree/build_dir/hostpkg/apk-3.0.5/openwrt-build 
+ninja: Entering directory `/home/shibbityshwab/socport/image-tree/build_dir/hostpkg/apk-3.0.5/openwrt-build'
+ninja: Jobserver mode detected: --jobserver-auth=fifo:/tmp/GMfifo373786
+[1/68] Compiling C object src/libapk.a.p/atom.c.o
+FAILED: [code=1] src/libapk.a.p/atom.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/atom.c.o -MF src/libapk.a.p/atom.c.o.d -o src/libapk.a.p/atom.c.o -c ../src/atom.c
+In file included from ../src/apk_hash.h:13,
+                 from ../src/apk_atom.h:11,
+                 from ../src/atom.c:10:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+[2/68] Compiling C object src/libapk.a.p/ctype.c.o
+FAILED: [code=1] src/libapk.a.p/ctype.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/ctype.c.o -MF src/libapk.a.p/ctype.c.o.d -o src/libapk.a.p/ctype.c.o -c ../src/ctype.c
+In file included from ../src/ctype.c:9:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/package/libs/libubox'
+[3/68] Compiling C object src/libapk.a.p/crypto.c.o
+FAILED: [code=1] src/libapk.a.p/crypto.c.o 
+time: package/libs/libubox/host-compile#0.03#0.01#0.06
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/crypto.c.o -MF src/libapk.a.p/crypto.c.o.d -o src/libapk.a.p/crypto.c.o -c ../src/crypto.c
+In file included from ../src/apk_crypto.h:11,
+                 from ../src/crypto.c:1:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+[4/68] Compiling C object src/libapk.a.p/common.c.o
+FAILED: [code=1] src/libapk.a.p/common.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/common.c.o -MF src/libapk.a.p/common.c.o.d -o src/libapk.a.p/common.c.o -c ../src/common.c
+In file included from ../src/common.c:12:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+[5/68] Compiling C object src/libapk.a.p/adb_comp.c.o
+FAILED: [code=1] src/libapk.a.p/adb_comp.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/adb_comp.c.o -MF src/libapk.a.p/adb_comp.c.o.d -o src/libapk.a.p/adb_comp.c.o -c ../src/adb_comp.c
+In file included from ../src/adb_comp.c:9:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+In file included from ../src/adb_comp.c:10:
+../src/adb.h: In function 'adb_block_init':
+../src/adb.h:73:38: error: implicit declaration of function 'htole32' [-Wimplicit-function-declaration]
+   73 |                         .type_size = htole32((type << 30) + sizeof(uint32_t) + length),
+      |                                      ^~~~~~~
+../src/adb.h:78:27: error: implicit declaration of function 'htole64' [-Wimplicit-function-declaration]
+   78 |                 .x_size = htole64(sizeof(struct adb_block) + length),
+      |                           ^~~~~~~
+[6/68] Compiling C object src/libapk.a.p/blob.c.o
+FAILED: [code=1] src/libapk.a.p/blob.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/blob.c.o -MF src/libapk.a.p/blob.c.o.d -o src/libapk.a.p/blob.c.o -c ../src/blob.c
+In file included from ../src/apk_blob.h:13,
+                 from ../src/blob.c:16:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+[7/68] Compiling C object src/libapk.a.p/balloc.c.o
+FAILED: [code=1] src/libapk.a.p/balloc.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/balloc.c.o -MF src/libapk.a.p/balloc.c.o.d -o src/libapk.a.p/balloc.c.o -c ../src/balloc.c
+In file included from ../src/balloc.c:10:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+[8/68] Compiling C object src/libapk.a.p/apk_adb.c.o
+FAILED: [code=1] src/libapk.a.p/apk_adb.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/apk_adb.c.o -MF src/libapk.a.p/apk_adb.c.o.d -o src/libapk.a.p/apk_adb.c.o -c ../src/apk_adb.c
+In file included from ../src/apk_io.h:14,
+                 from ../src/adb.h:6,
+                 from ../src/apk_adb.c:3:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+../src/adb.h: In function 'adb_block_init':
+../src/adb.h:73:38: error: implicit declaration of function 'htole32' [-Wimplicit-function-declaration]
+   73 |                         .type_size = htole32((type << 30) + sizeof(uint32_t) + length),
+      |                                      ^~~~~~~
+../src/adb.h:78:27: error: implicit declaration of function 'htole64' [-Wimplicit-function-declaration]
+   78 |                 .x_size = htole64(sizeof(struct adb_block) + length),
+      |                           ^~~~~~~
+make[3]: Entering directory '/home/shibbityshwab/socport/image-tree/package/system/ucert'
+[9/68] Compiling C object src/libapk.a.p/commit.c.o
+FAILED: [code=1] src/libapk.a.p/commit.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/commit.c.o -MF src/libapk.a.p/commit.c.o.d -o src/libapk.a.p/commit.c.o -c ../src/commit.c
+In file included from ../src/commit.c:11:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+In file included from ../src/apk_context.h:17,
+                 from ../src/apk_database.h:18,
+                 from ../src/commit.c:12:
+../src/adb.h: In function 'adb_block_init':
+../src/adb.h:73:38: error: implicit declaration of function 'htole32' [-Wimplicit-function-declaration]
+   73 |                         .type_size = htole32((type << 30) + sizeof(uint32_t) + length),
+      |                                      ^~~~~~~
+../src/adb.h:78:27: error: implicit declaration of function 'htole64' [-Wimplicit-function-declaration]
+   78 |                 .x_size = htole64(sizeof(struct adb_block) + length),
+      |                           ^~~~~~~
+[10/68] Compiling C object src/libapk.a.p/context.c.o
+FAILED: [code=1] src/libapk.a.p/context.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/context.c.o -MF src/libapk.a.p/context.c.o.d -o src/libapk.a.p/context.c.o -c ../src/context.c
+In file included from ../src/apk_blob.h:13,
+                 from ../src/apk_context.h:10,
+                 from ../src/context.c:13:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+In file included from ../src/apk_context.h:17:
+../src/adb.h: In function 'adb_block_init':
+../src/adb.h:73:38: error: implicit declaration of function 'htole32' [-Wimplicit-function-declaration]
+   73 |                         .type_size = htole32((type << 30) + sizeof(uint32_t) + length),
+      |                                      ^~~~~~~
+../src/adb.h:78:27: error: implicit declaration of function 'htole64' [-Wimplicit-function-declaration]
+   78 |                 .x_size = htole64(sizeof(struct adb_block) + length),
+      |                           ^~~~~~~
+[11/68] Compiling C object src/libapk.a.p/adb_walk_adb.c.o
+FAILED: [code=1] src/libapk.a.p/adb_walk_adb.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/adb_walk_adb.c.o -MF src/libapk.a.p/adb_walk_adb.c.o.d -o src/libapk.a.p/adb_walk_adb.c.o -c ../src/adb_walk_adb.c
+In file included from ../src/apk_io.h:14,
+                 from ../src/adb.h:6,
+                 from ../src/adb_walk_adb.c:1:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+../src/adb.h: In function 'adb_block_init':
+../src/adb.h:73:38: error: implicit declaration of function 'htole32' [-Wimplicit-function-declaration]
+   73 |                         .type_size = htole32((type << 30) + sizeof(uint32_t) + length),
+      |                                      ^~~~~~~
+../src/adb.h:78:27: error: implicit declaration of function 'htole64' [-Wimplicit-function-declaration]
+   78 |                 .x_size = htole64(sizeof(struct adb_block) + length),
+      |                           ^~~~~~~
+[12/68] Compiling C object src/libapk.a.p/adb.c.o
+FAILED: [code=1] src/libapk.a.p/adb.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/adb.c.o -MF src/libapk.a.p/adb.c.o.d -o src/libapk.a.p/adb.c.o -c ../src/adb.c
+In file included from ../src/apk_io.h:14,
+                 from ../src/adb.h:6,
+                 from ../src/adb.c:9:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+../src/adb.h: In function 'adb_block_init':
+../src/adb.h:73:38: error: implicit declaration of function 'htole32' [-Wimplicit-function-declaration]
+   73 |                         .type_size = htole32((type << 30) + sizeof(uint32_t) + length),
+      |                                      ^~~~~~~
+../src/adb.h:78:27: error: implicit declaration of function 'htole64' [-Wimplicit-function-declaration]
+   78 |                 .x_size = htole64(sizeof(struct adb_block) + length),
+      |                           ^~~~~~~
+../src/adb.c: In function 'adb_w_blob_vec':
+../src/adb.c:750:27: error: implicit declaration of function 'htole16' [-Wimplicit-function-declaration]
+  750 |                 val.u16 = htole16(sz);
+      |                           ^~~~~~~
+[13/68] Compiling C object src/libapk.a.p/crypto_openssl.c.o
+FAILED: [code=1] src/libapk.a.p/crypto_openssl.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/crypto_openssl.c.o -MF src/libapk.a.p/crypto_openssl.c.o.d -o src/libapk.a.p/crypto_openssl.c.o -c ../src/crypto_openssl.c
+In file included from ../src/apk_crypto.h:11,
+                 from ../src/crypto_openssl.c:24:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+[14/68] Compiling C object src/libapk.a.p/database.c.o
+FAILED: [code=1] src/libapk.a.p/database.c.o 
+/home/shibbityshwab/socport/image-tree/staging_dir/host/bin/gcc -Isrc/libapk.a.p -Isrc -I../src -Iportability -I../portability -I/home/shibbityshwab/socport/image-tree/staging_dir/host/include -I/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/host/include -I/home/shibbityshwab/socport/image-tree/staging_dir/hostpkg/include -I/home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/host/include -flto=auto -fdiagnostics-color=always -Wall -Winvalid-pch -std=gnu11 -O2 -g -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -fPIC '-DAPK_VERSION="3.0.5"' -MD -MQ src/libapk.a.p/database.c.o -MF src/libapk.a.p/database.c.o.d -o src/libapk.a.p/database.c.o -c ../src/database.c
+In file included from ../src/database.c:33:
+../src/apk_defines.h: In function 'apk_unaligned_le16':
+../src/apk_defines.h:156:16: error: implicit declaration of function 'le16toh' [-Wimplicit-function-declaration]
+  156 |         return le16toh(((struct unaligned16 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le32':
+../src/apk_defines.h:162:16: error: implicit declaration of function 'le32toh' [-Wimplicit-function-declaration]
+  162 |         return le32toh(((struct unaligned32 *) ptr)->value);
+      |                ^~~~~~~
+../src/apk_defines.h: In function 'apk_unaligned_le64':
+../src/apk_defines.h:168:16: error: implicit declaration of function 'le64toh' [-Wimplicit-function-declaration]
+  168 |         return le64toh(((struct unaligned64 *) ptr)->value);
+      |                ^~~~~~~
+In file included from ../src/apk_context.h:17,
+                 from ../src/apk_database.h:18,
+                 from ../src/database.c:36:
+../src/adb.h: In function 'adb_block_init':
+../src/adb.h:73:38: error: implicit declaration of function 'htole32' [-Wimplicit-function-declaration]
+   73 |                         .type_size = htole32((type << 30) + sizeof(uint32_t) + length),
+      |                                      ^~~~~~~
+../src/adb.h:78:27: error: implicit declaration of function 'htole64' [-Wimplicit-function-declaration]
+   78 |                 .x_size = htole64(sizeof(struct adb_block) + length),
+      |                           ^~~~~~~
+ninja: build stopped: subcommand failed.
+make[3]: *** [Makefile:98: /home/shibbityshwab/socport/image-tree/build_dir/hostpkg/apk-3.0.5/.built] Error 1
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/package/system/apk'
+time: package/system/apk/host-compile#0.37#0.14#0.11
+    ERROR: package/system/apk [host] failed to build.
+make[2]: *** [package/Makefile:255: package/system/apk/host/compile] Error 1
+make[2]: *** Waiting for unfinished jobs....
+make[3]: Leaving directory '/home/shibbityshwab/socport/image-tree/package/system/ucert'
+time: package/system/ucert/host-compile#0.03#0.01#0.04
+make[2]: Leaving directory '/home/shibbityshwab/socport/image-tree'
+make[2]: Leaving directory '/home/shibbityshwab/socport/image-tree'
+make[1]: *** [package/Makefile:251: /home/shibbityshwab/socport/image-tree/staging_dir/target-arm_cortex-a9_musl_eabi/stamp/.package_compile] Error 2
+make[1]: Leaving directory '/home/shibbityshwab/socport/image-tree'
+make: *** [/home/shibbityshwab/socport/image-tree/include/toplevel.mk:272: world] Error 2
+RC=2

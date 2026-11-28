@@ -1,0 +1,27 @@
+  CC      scripts/mod/empty.o
+  CC      scripts/mod/devicetable-offsets.s
+  MKELF   scripts/mod/elfconfig.h
+  HOSTCC  scripts/mod/modpost.o
+  HOSTCC  scripts/mod/file2alias.o
+  HOSTCC  scripts/mod/symsearch.o
+  HOSTCC  scripts/mod/sumversion.o
+  HOSTLD  scripts/mod/modpost
+  CC      kernel/bounds.s
+  CC      arch/arm/kernel/asm-offsets.s
+  CC      kernel/sched/rq-offsets.s
+  CALL    scripts/checksyscalls.sh
+  CC      drivers/net/ethernet/hisilicon/luofu-pie.o
+  CC      drivers/net/ethernet/hisilicon/luofu-gmac.o
+  CC      drivers/net/ethernet/hisilicon/luofu-switch.o
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'pfe_pre' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'ifc_tab_pre' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'eps_ext_pre' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'dp_runtime_pre' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'napt_ready' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'napt_pre' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'mirror_snap' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'mirror_valid' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'mirror_work' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'mirror_work_active' not described in 'luofu_switch'
+Warning: drivers/net/ethernet/hisilicon/luofu-switch.c:580 struct member 'mirror_dwell_step' not described in 'luofu_switch'
+RC=0

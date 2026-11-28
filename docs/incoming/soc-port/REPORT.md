@@ -4,9 +4,10 @@
 
 **Lane:** `socport` (host-only build lane), 2026-11-28.
 **Status:** two upstream-review-blocking gaps advanced with host-built patches; **no hardware
-was touched and no behaviour is claimed on silicon.** The two patches apply on top of the L0
-bench series (`patches-6.18/001`-`067`) and are build-verified (full kernel compile and a
-complete `make world` target-image build, section 4).
+was touched and no behaviour is claimed on silicon.** The kernel patches apply on top of the L0
+bench series (`patches-6.18/001`-`067`), the DTS patch updates the board source, and all three
+are build-verified (full kernel compile and a complete `make world` target-image build,
+section 4).
 
 ---
 
@@ -228,15 +229,18 @@ Scratch environment: a reflink copy of the lab target tree under
 | gate | command | result | evidence |
 | --- | --- | --- | --- |
 | changed-file compile | `make ARCH=arm CROSS_COMPILE=...- W=1 drivers/net/ethernet/hisilicon/{luofu-pie,luofu-gmac,luofu-switch}.o` | **RC=0**; no warnings from `luofu-pie.c`/`luofu-gmac.c`; `luofu-switch.c` shows only the 11 **pre-existing L0 kernel-doc** struct-member warnings (the v2 compose layer already documents 6 of them; none is introduced by this lane) | `evidence/kernel-w1-objects.log` |
-| full kernel, `W=1`, verbatim config | `make ... W=1 zImage` | RC=2 from **pristine core** `-Werror` format-family warnings only (`security/keys/proc.c`, `arch/arm/kernel/bios32.c`, `net/8021q/vlan.c`, `kernel/bpf/helpers.c` - the same class documented in `upstream-v4/VERIFY-COMPILE.md` run A); none is a luofu file | `evidence/kernel-zimage-w1.log` |
-| target image | `make target/linux/clean && make -j16 world` | **RC=0**; kernel + all packages + `openwrt-hisilicon-luofu-cudy_wr3000-v2-squashfs-sysupgrade.bin` rebuilt with the lane patches | `evidence/image-world.log`, `evidence/image-sha256.txt` |
-| board DTS | kernel `dtc` (strict) on the new board DTS | RC=0, stderr empty; DTB hash in `evidence/` | `evidence/board-dts.log` |
+| full kernel, `W=1`, verbatim config | `make ... W=1 zImage` | RC=2 from **pristine core** `-Werror` format-family warnings only (`security/keys/proc.c`, `arch/arm/kernel/bios32.c`, `net/8021q/vlan.c`, `kernel/bpf/helpers.c` - the same class documented in `upstream-v4/VERIFY-COMPILE.md` run A); none is a luofu file | `evidence/kernel-zimage.log` |
+| target image | `make target/linux/clean && make -j16 world` | **RC=0** on the third attempt: the first two attempts failed in the *copied* build tree's host-package rebuild (`package/system/apk`), because the reflink copy kept host pkg-config `.pc` files with the source clone's absolute prefix (two include dirs with the same compat `endian.h`, its include guard suppressed the system header). The scratch copy's `.pc` prefixes were fixed; the final run rebuilt the kernel, all packages and the image with **RC=0**, producing `openwrt-hisilicon-luofu-cudy_wr3000-v2-squashfs-sysupgrade.bin` (6,267,199 B, sha256 `5f3876747d3f1bb7b1e740736ff56ddefe3d93e22aab00279b60d59fb026dec3`, container `8cf92158...`). The earlier `target/install`-only run had already produced the **same image hash**, i.e. the image is deterministic for this state | `evidence/image-world3.log`, `evidence/image-target-install.log`, `evidence/image-sha256.txt` |
+| built kernel content | `System.map`/zImage of the scratch tree | new symbols linked: `T luofu_pie_backend_get/armed/xmit`, `T luofu_switch_backend_get/ready/port_register` (and their `__ksymtab_` entries); zImage 3,346,920 B sha256 `0d55736f...`; `.config` = `CONFIG_LUOFU_{PIE,GMAC,SWITCH}=y` | `/home/shibbityshwab/socport/image-tree/build_dir/.../linux-6.18.60/System.map` (values recorded below) |
+| board DTS | kernel `dtc` on the new board DTS | RC=0, stderr empty; DTB 13,071 B sha256 `fe728565...`; decompiled DTB carries `hisilicon,pie=<>` / `hisilicon,switch=<>` on all five GMAC nodes | `evidence/luofu-r116.dtb`, `evidence/dts-cpp.err`, `evidence/dts-dtc.err` |
 
 Full log files and hashes are in `EVIDENCE.md`. The **W=1 verbatim-config RC=2 is expected and
-pre-existing**: the repo documents that four pristine core files warn under `W=1` with
-`CONFIG_WERROR=y`, which is why the v2 acceptance uses the three documented `-Wno-error=`
-demotions for those families. The authoritative target-build gate here is `make world` with the
-OpenWrt build flags, which is **RC=0**.
+pre-existing**: the repo documents that pristine core files warn under `W=1` with
+`CONFIG_WERROR=y`, which is why the v2 acceptance uses documented `-Wno-error=` demotions for
+those families (the lane's own files are `W=1` clean). The authoritative target-build gate here is
+`make world` with the OpenWrt build flags, which is **RC=0** after the scratch-copy host-package
+fix described above (the fix is to the *copy*'s stale absolute `.pc` prefixes, not to the tree
+under test or to the lane patches).
 
 ---
 
@@ -267,6 +271,25 @@ OpenWrt build flags, which is **RC=0**.
 6. **Then the hardware campaigns** (section 6): the LSW table-format RE/capture and the PIE
    traffic decode, followed by the attended forwarding matrix; only after those do the arm gates
    come out of the review form.
+
+### 5.1 Small review follow-ups in the fold
+
+- **Provider lifetime**: the backend registries store the provider `struct device *` without
+  taking a reference. On this SoC the PIE and switch devices are fixed DT nodes that are never
+  removed while a consumer is bound, so this is correct today; if provider unbind is ever
+  possible, the registry should take `get_device()`/`put_device()` references or use
+  `device_link_add()`. The review-form commit message should state the assumption.
+- **Binding requiredness**: `hisilicon,pie`/`hisilicon,switch` are documented as required for a
+  functional port but are listed as optional properties so the existing binding examples keep
+  validating. A `required:` entry needs the GMAC example to grow a minimal pie/switch provider
+  node (or a second example); do this in the same fold that splits the bindings.
+- **Review split**: the one driver patch covers both gaps because `struct luofu_gmac` holds both
+  backends. The fold can split the gmac hunks by dependency: PIE half with the `luofu-pie` entry,
+  switch half with the `luofu-switch` entry.
+- **Pre-existing L0 kernel-doc**: `luofu-switch.c` still has 11 undescribed struct members under
+  `W=1`; five of them (`mirror_*`) are not in the v2 compose layer's current fix list, so the
+  compose 0028/0029 insert/authoring rules need a one-line extension, or a follow-up L0 patch
+  should document them.
 
 ---
 

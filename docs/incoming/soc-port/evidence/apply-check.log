@@ -1,0 +1,13 @@
+== 0003 against opensource repo (DTS source of truth) ==
+checking file target-skeleton/dts/luofu-r116.dts
+RC=0
+== 0001 kernel binding against a pre-lane kernel tree ==
+checking file Documentation/devicetree/bindings/net/hisilicon,luofu-gmac.yaml
+RC=0
+== 0002 driver against the same tree ==
+checking file drivers/net/ethernet/hisilicon/luofu-pie.h
+checking file drivers/net/ethernet/hisilicon/luofu-pie.c
+checking file drivers/net/ethernet/hisilicon/luofu-gmac.c
+checking file drivers/net/ethernet/hisilicon/luofu-switch.h
+checking file drivers/net/ethernet/hisilicon/luofu-switch.c
+RC=0

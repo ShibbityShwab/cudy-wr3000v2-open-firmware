@@ -1,0 +1,3 @@
+ff1bd4d187cf10738a7adb0f26a37fc9a4769a9df2dbfd5a82e71310295ced3c  /home/shibbityshwab/socport/work/patches/0001-dt-bindings-net-luofu-gmac-backend-phandles.patch
+e9b52caa18f67b263a8ea172064eecdd9b203aaab31f324108cc8736026e761f  /home/shibbityshwab/socport/work/patches/0002-net-luofu-gmac-backend-phandles.patch
+00099cc444376f2579bf1dccef5687b23ad01fc8503cc8353296072c89d3a28f  /home/shibbityshwab/socport/work/patches/0003-arm-dts-luofu-gmac-backend-phandles.patch
