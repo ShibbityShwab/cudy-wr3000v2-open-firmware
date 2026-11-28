@@ -20,6 +20,8 @@ SHIM="$LANE/tools/host-shim"
 CC=${CC:-gcc}
 CFLAGS="-std=c99 -Wall -Wextra -Werror -O2"
 mkdir -p "$OUT"
+# keep the transcript as the evidence file pin.sh checks
+exec > >(tee "$OUT/run-kat.txt") 2>&1
 fail=0
 pass=0
 

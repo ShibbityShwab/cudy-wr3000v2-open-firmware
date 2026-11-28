@@ -1,0 +1,61 @@
+== wifi-state4 host KAT (lane wifi-state4, 2026-11-28)
+== pure sources: hi5622_vap_fsm.c + hi5622_scan_logic.c
+PASS gate: state4_post_start=0 accepted, no frame
+PASS gate: =0 accepted regardless of the flow knobs (default inert)
+PASS gate: =0 never turns an unrelated bad knob into a refusal
+PASS gate: =1 accepted with beacon_static=1, vap_start_g0=1, mode byte 1 -> post body {4}
+PASS gate: =1 accepted with the explicit HT mode byte 5
+PASS gate: =1 accepted with the explicit HE mode byte 10
+PASS gate: =1 carries the module/field-B index through
+PASS gate: =2 refused (fail closed, never guessed)
+PASS gate: =0xffffffff refused
+PASS gate: =1 refused without beacon_static=1
+PASS gate: =1 refused without the key-0x0065 step (vap_start_g0=1)
+PASS gate: =1 refused when the 0x0065 body[1] is the historic byte 1 (vap_start_fsm_mode=0)
+PASS gate: =1 refused for a module index above the table (0x13)
+PASS gate: NULL out refused
+PASS gate: NULL out refused even when off
+PASS unchanged: the early vap_state_syn=1 plan still posts state 1
+PASS unchanged: vap_state_syn=0 still posts nothing
+PASS unchanged: vap_state_syn=8 still refused
+PASS frame: the existing builder emits the 29-byte body-{4} frame
+   0x0073 body {4} (29 B): 00 01 00 00 1d 00 01 00 00 00 5a 5a 00 00 00 00 01 00 00 00 73 00 01 00 04 ff ff ff ff
+PASS frame: every one of the 29 body-{4} bytes is exact
+PASS frame: the total is HI5622_VAP_STATE_SYN_WIRE_LEN (29)
+PASS frame: the g0-id1 carrier header (group 0, id 1, fa 0)
+PASS frame: the total field at hdr+4 = 0x001D (29)
+PASS frame: the key field at hdr+20 = 0x0073 (vap_state_syn)
+PASS frame: the body length at hdr+22 = 1
+PASS frame: body[0] = 4 (the AP-UP state)
+PASS frame: the inherited 4-byte 0xFF tail
+PASS frame: the SR node word1 (0x001D6D2B) / total field constants
+PASS frame: the unchanged early state-1 frame still builds at 29 B
+   0x0073 body {1} (early step, unchanged) (29 B): 00 01 00 00 1d 00 01 00 00 00 5a 5a 00 00 00 00 01 00 00 00 73 00 01 00 01 ff ff ff ff
+PASS frame: the early state-1 frame is byte-unchanged
+PASS frame: hdr[3] (field B) = the module index
+PASS frame: a too-small buffer is refused (-ENOSPC)
+PASS plan: the H1 2.4 line with state4_post_start=0 = the accepted 14-step plan (byte-identical)
+PASS plan: the H1 2.4 line with state4_post_start=1 = the expected 15-step plan
+PASS plan: BOTH key-0x0073 steps are present (early state 1 + post-start state 4)
+PASS order: exactly one vap_state_syn4 step
+PASS order: vap_state_syn4 is DIRECTLY AFTER vap_start_g0 (the 0x0065)
+PASS order: vap_state_syn4 is DIRECTLY BEFORE band_start (the 0x0242)
+PASS order: with band_start=0 the step is DIRECTLY BEFORE ap_vap_start
+PASS order: with vap_start=0 the state-4 step is the LAST step
+PASS order: state4_post_start=0 never emits the step
+PASS order: the existing state-1 sync step is unchanged (still early, behind its own param)
+PASS order: state4_post_start=1 without the 0x0065 step emits no step
+PASS order: enabled=0 emits no plan at all
+PASS order: exhaustive 8192 knob combinations - state4=0 never emits the step, state4=1 emits exactly one directly after vap_start_g0 (flow-gated)
+PASS enum: the step enum grew by exactly one (MAX 16 -> 17)
+PASS enum: the step name is vap_state_syn4
+PASS enum: the unknown step name is still 'none'
+PASS status: the default line says off
+PASS status: the armed line says post-start state 4
+PASS status: a missing flow knob says blocked
+PASS status: the historic 0x0065 mode byte says blocked
+PASS status: an invalid parameter says invalid
+PASS status: a NULL/zero buffer refuses
+
+54 checks, 0 failures
+KAT: ALL PASS

@@ -754,43 +754,43 @@ new file mode 100644
 +        #clock-cells = <0>;
 +        clock-frequency = <20000000>;
 +    };
-+    
++
 +    ahb: clock-ahb {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <200000000>;
 +    };
-+    
++
 +    apb: clock-apb {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <100000000>;
 +    };
-+    
++
 +    gemacn: clock-gemacn {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <125000000>;
 +    };
-+    
++
 +    lsw_dp: clock-lsw-dp {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <166000000>;
 +    };
-+    
++
 +    lsw_pfe: clock-lsw-pfe {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <333000000>;
 +    };
-+    
++
 +    efuse_ring: clock-efuse-ring {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <20000000>;
 +    };
-+    
++
 +    crg: system-controller@14880000 {
 +        compatible = "hisilicon,luofu-crg", "syscon", "simple-mfd";
 +        reg = <0x14880000 0x1000>;

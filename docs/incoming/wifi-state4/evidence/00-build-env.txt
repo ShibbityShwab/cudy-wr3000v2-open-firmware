@@ -1,0 +1,8 @@
+== wifi-state4 build environment (2569-11-28T07:12:08Z)
+host: Linux 7.3.1-1-cachyos
+gcc (host KAT): gcc (GCC) 16.2.1 20260810
+cross: /home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-gcc
+KDIR: /home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+kernel release: 6.18.60
+tree: /home/shibbityshwab/state4/build/tree-state4 (copy of /home/shibbityshwab/twocycle/build/tree-twocycle + patches/0001-wifi-state4.patch)
+TMPDIR: /home/shibbityshwab/state4/tmp (never /tmp)

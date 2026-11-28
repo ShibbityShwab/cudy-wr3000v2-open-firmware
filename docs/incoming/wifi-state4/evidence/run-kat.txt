@@ -1,0 +1,26 @@
+== wifi-state4 host KAT (repo ledger clock 2026-11-28)
+== tree: /home/shibbityshwab/state4/build/tree-state4
+== base: /home/shibbityshwab/twocycle/build/tree-twocycle
+== out:  /home/shibbityshwab/state4/evidence
+PASS host KAT compiles (-Wall -Wextra -Werror, 0 warnings)
+PASS host KAT: 54/54 checks PASS, 0 failures
+PASS base plan dumper compiles
+PASS new plan dumper compiles
+PASS default plan == base plan over all 8192 knob combinations (byte-identical)
+PASS the base tree is unmodified (no state4_post_start anywhere)
+PASS param: state4_post_start is registered as a 0444 uint (default 0)
+PASS param: the fail-closed gate is called before any frame
+PASS param: the gate names the three flow conditions
+PASS plan: the plan call passes state4_post_start
+PASS plan: the planner emits the step after vap_start_g0 and before band_start
+PASS plan: planner line order vap_start_g0 (887) < vap_state_syn4 (904) < band_start (913)
+PASS post: the step name is vap_state_syn4
+PASS post: it uses the EXISTING 29-byte vap_state_syn builder
+PASS post: the state-4 store is verified with the bounded mctx[0x0E] readback
+PASS post: the G12 flow latch refuses a state-4 sync over a failed 0x0065
+PASS post: a host-side stop restart never re-posts the state-4 sync
+PASS run: call site after the 0x0065 post (5111 < 5227) and before the 0x0242 post (5227 < 5307)
+PASS status: the sysfs status line is wired
+PASS build: the build log has 0 warnings and 0 errors
+
+run-kat: ALL GATES PASS (20 checks)

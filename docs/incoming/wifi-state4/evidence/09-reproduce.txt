@@ -1,0 +1,7 @@
+== reproducibility: a fresh copy of the two-cycle base + patches/0001-wifi-state4.patch
+== base copy: /home/shibbityshwab/state4/build/tree-base-twocycle (products removed)
+== patch: opensource/docs/incoming/wifi-state4/patches/0001-wifi-state4.patch sha256 65caba99850914dca8d8c3efec7ee9f812e0bf8553db4106099baa13ce033115
+== make line: make ARCH=arm CROSS_COMPILE=... -C $KDIR M=/home/shibbityshwab/state4/build/tree-verify2 modules
+CC=58 warn=0 err=0
+repro slim: 059f07f97d61d36c972731c3c4fb7cdc58b2d1eabe9ef501962faf6e260ca158  artifacts/hi5622_wifi.state4.repro.ko
+REPRODUCED: slim sha identical to the lane artifact

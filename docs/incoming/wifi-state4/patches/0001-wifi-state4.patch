@@ -1,0 +1,548 @@
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -320,10 +320,39 @@
+ module_param_named(vap_start_fsm_mode, hi5622_vap_start_fsm_mode, uint, 0444);
+ MODULE_PARM_DESC(vap_start_fsm_mode,
+ 		 "AP start: the key-0x0065 body[1] VAP-FSM argument (0=off default = the historic byte 1; 1=carry the wireless mode derived from the beacon IEs; 5/6/10=carry that explicit mode; requires vap_start_g0=1, other values refused)");
++/* lane wifi-state4 (2026-11-28), FAIL-CLOSED default 0.  THE DECISIVE
++ * ORDERING FIX of the vendorap lane (../wifi-vendor-ap REPORT sec. 0 R2 /
++ * sec. 2.5): the vendor's per-VAP RX enable is the key-0x0073 vap_state_syn
++ * with body {4} - the AP-UP state whose worker CA 0x84920 takes the per-VAP
++ * start CA 0x971D8 and the band start CA 0xB1E60.  It only has an effect as
++ * the LAST state word: the key-0x0065 VAP-start worker CA 0x46394 calls the
++ * same VAP FSM (CA 0xD4048) and its AP branch stores mctx[0x0E] = 1 at
++ * CA 0x46418-0x4641A, so our early state-1 sync (the vap_state_syn step
++ * above) is always overwritten by the start and the state-4 branch never
++ * runs.  This parameter adds the SAME 29-byte key-0x0073 frame (the existing
++ * vap_state_syn builder, only body[0] = 4) as a NEW plan step directly AFTER
++ * the key-0x0065 and directly BEFORE the 0x0242 band start / the trailing
++ * ap_vap_start - the vendor's own AP-UP sequence.
++ *   state4_post_start=0 (default) = no new step, every default byte
++ *      identical to the two-cycle base;
++ *   =1 = the ordering rung; the kernel layer additionally requires the
++ *      beacon_static=1 vendor ladder, the key-0x0065 step (vap_start_g0=1)
++ *      and a non-historic 0x0065 body[1] mode byte (vap_start_fsm_mode != 0:
++ *      the firmware's large VAP-start path is what the state-4 transition
++ *      belongs to) and refuses the combination fail-closed before any frame;
++ *   >1 refused before any frame. */
++static unsigned int hi5622_state4_post_start;
++module_param_named(state4_post_start, hi5622_state4_post_start, uint, 0444);
++MODULE_PARM_DESC(state4_post_start,
++		 "AP start: post the H2D g0-id1 key-0x0073 vap_state_syn AGAIN with body {4} - the vendor's AP-UP per-VAP start state (CA 0x971D8 / CA 0xB1E60) - AFTER the key-0x0065 VAP start and BEFORE the key-0x0242 band start / the trailing ap_vap_start (0=off default = byte-identical, 1=the ordering fix; needs beacon_static=1, vap_start_g0=1 and vap_start_fsm_mode!=0; >1 refused)");
+ /* Read-only outcome for the sysfs status line (never a wire input). */
+ static int hi5622_vap_fsm_last_rc = -ENODATA;	/* never attempted */
+ static unsigned int hi5622_vap_fsm_posts;
+ static unsigned int hi5622_vap_fsm_refusals;
++/* lane wifi-state4: read-only outcome of the post-start state-4 re-sync. */
++static int hi5622_vap_state4_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_vap_state4_posts;
++static unsigned int hi5622_vap_state4_refusals;
+ 
+ /* lane wifi-vapmac-fire turn 3 (2026-11-28), FAIL-CLOSED default 0.  Two more
+  * vendor-diff items on the TX side (../wifi-vendor-cmds TABLES T1/T2):
+@@ -2888,6 +2917,105 @@
+ 	return 0;
+ }
+ 
++/* lane wifi-state4 (2026-11-28): the POST-START key-0x0073 re-sync - the
++ * vendor's AP-UP per-VAP start state (body {4}) as the LAST state word.
++ * The key-0x0065 worker rewrites mctx[0x0E] = 1, so only a state-4 sync
++ * posted after it can reach the worker's state-4 branch (the per-VAP start
++ * CA 0x971D8 + the band start CA 0xB1E60).  Uses the existing
++ * vap_state_syn builder (the SAME 29-byte frame, only body[0] = 4), is
++ * fail-closed (the pure gate again, plus the live VAP-object precheck the
++ * 0x0073 worker dereferences) and verifies the store with a bounded read of
++ * u8[mctx+0x0E]: the state-4 byte must land, otherwise the sequence aborts
++ * -EIO before the 0x0242 / the trailing ap_vap_start (never a fabricated
++ * state).  Returns 0 when posted (or when the step is off). */
++static int hi5622_scan_post_vap_state4(struct hi5622_pci *ctx,
++				       struct device *dev,
++				       unsigned int module,
++				       unsigned int plan_n, u8 *wire,
++				       unsigned int *posted)
++{
++	struct hi5622_vap_state_syn_plan vsp;
++	struct hi5622_vap_fsm_probe pr;
++	unsigned int waited = 0;
++	u32 out0 = 0;
++	size_t len = 0;
++	int rc;
++
++	rc = hi5622_vap_state4_plan(hi5622_state4_post_start,
++				    hi5622_beacon_static,
++				    hi5622_vap_start_g0,
++				    hi5622_vap_start_fsm_mode,
++				    module, &vsp);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static REFUSED - state4_post_start=%u is not a valid ordering parameter (%d); no frame sent, no AP frame sent\n",
++			 hi5622_state4_post_start, rc);
++		hi5622_vap_state4_refusals++;
++		return rc;
++	}
++	if (!vsp.post)
++		return 0;
++	memset(&pr, 0, sizeof(pr));
++	hi5622_scan_vap_fsm_probe(ctx, &pr);
++	rc = hi5622_vap_fsm_precheck(pr.vap_object);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: vap_state_syn4 REFUSED (%d) - the firmware VAP object u32[mctx+0x190] is zero (mctx=0x%08x); the key-0x0073 worker dereferences it - no frame sent\n",
++			 rc, pr.mctx);
++		hi5622_vap_state4_refusals++;
++		return rc;
++	}
++	len = 0;
++	rc = hi5622_vap_state_syn_build(wire, HI5622_FRAME_MAX_TOTAL, &len,
++					&vsp);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_state_syn4 builder refused (%d) - sequence aborted, no AP frame sent\n",
++			 rc);
++		hi5622_vap_state4_refusals++;
++		return rc;
++	}
++	rc = hi5622_frame_post(ctx, wire, len, "vap_state_syn4", &out0);
++	hi5622_vap_state4_last_rc = rc;
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: start_ap beacon_static: vap_state_syn4 frame (g0 id1 key 0x0073) not posted (%d) - sequence aborted\n",
++			 rc);
++		hi5622_vap_state4_refusals++;
++		return rc;
++	}
++	hi5622_vap_state4_posts++;
++	(*posted)++;
++	/* THE BENCH LINE (lane wifi-state4). */
++	dev_info(dev,
++		 "cfg80211: vap_state_syn4: posted g0 id1 key 0x0073 body {4} (%zu B, field B=%u) - the vendor's AP-UP per-VAP start state, AFTER the key-0x0065 VAP start (%u/%u) and BEFORE the 0x0242 band start / ap_vap_start; the state-4 worker branch runs the per-VAP start CA 0x971D8 + the band start CA 0xB1E60\n",
++		 len, (unsigned)vsp.module, *posted, plan_n);
++	/* Bounded post-read: the worker stores body[0] at mctx+0x0E.  State 4
++	 * is the LAST state word only when it lands after the 0x0065's 1. */
++	for (;;) {
++		hi5622_scan_vap_fsm_probe(ctx, &pr);
++		if (pr.state_0e == HI5622_VAP_STATE_SYN_START4 ||
++		    waited >= HI5622_VAP_STATE4_WAIT_MS)
++			break;
++		msleep(HI5622_VAP_STATE4_POLL_MS);
++		waited += HI5622_VAP_STATE4_POLL_MS;
++	}
++	dev_info(dev,
++		 "cfg80211: vap_state_syn4 post: mctx[0x0e]=%u mctx[0x0f]=%u after %u ms (%s; the key-0x0065 set mctx[0x0E]=1 by design - this readback is the LAST state word)\n",
++		 (unsigned)pr.state_0e, (unsigned)pr.mode_0f, waited,
++		 pr.state_0e == HI5622_VAP_STATE_SYN_START4 ?
++		 "state 4 landed at mctx+0x0E" :
++		 "state 4 did NOT land at mctx+0x0E");
++	if (pr.state_0e != HI5622_VAP_STATE_SYN_START4) {
++		dev_warn(dev,
++			 "cfg80211: vap_state_syn4 REFUSED (-EIO): mctx[0x0E] is not 4 after %u ms - the state-4 per-VAP start did not take; no 0x0242 band start, no trailing ap_vap_start (fail closed, capture the pack and power-cycle)\n",
++			 waited);
++		hi5622_vap_state4_refusals++;
++		return -EIO;
++	}
++	return 0;
++}
++
+ /* Human-readable guard verdict for the band_start dmesg evidence line. */
+ static const char *hi5622_band_start_guard_name(
+ 		const struct hi5622_band_start_state *st)
+@@ -4278,6 +4406,30 @@
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
++	/* lane wifi-state4 (2026-11-28): FAIL-CLOSED parameter gate for the
++	 * post-start key-0x0073 body-{4} step.  The step is the vendor's AP-UP
++	 * per-VAP start state as the LAST state word; it rides the beacon_static
++	 * vendor ladder, the key-0x0065 step (vap_start_g0=1) it must follow and
++	 * a non-historic 0x0065 body[1] mode byte (vap_start_fsm_mode != 0).
++	 * Runs BEFORE any frame (no partial ladder). */
++	{
++		struct hi5622_vap_state_syn_plan v4p;
++		int v4rc;
++
++		v4rc = hi5622_vap_state4_plan(hi5622_state4_post_start,
++					      hi5622_beacon_static,
++					      hi5622_vap_start_g0,
++					      hi5622_vap_start_fsm_mode,
++					      hi5622_vap_add_index, &v4p);
++		if (v4rc) {
++			dev_warn(wdev_dev,
++				 "cfg80211: start_ap REFUSED - state4_post_start=%u is not a valid ordering parameter (0=off default, 1=post the key-0x0073 body {4} after the 0x0065 and before the 0x0242; needs beacon_static=1, vap_start_g0=1 and vap_start_fsm_mode!=0); no frame sent\n",
++				 hi5622_state4_post_start);
++			hi5622_vap_state4_refusals++;
++			rc = v4rc;
++			goto out;
++		}
++	}
+ 	/* lane wifi-vapmac-fire turn 3 (2026-11-28): FAIL-CLOSED parameter
+ 	 * gates for the key-0x07E8 chan_tx_cali send and the plan_chan_first
+ 	 * order change.  Runs BEFORE any frame (no partial ladder). */
+@@ -4405,6 +4557,7 @@
+ 					    hi5622_band_start, hi5622_vap_set_mac,
+ 					    hi5622_vap_set_mode,
+ 					    hi5622_vap_state_syn,
++					    hi5622_state4_post_start,
+ 					    hi5622_chan_tx_cali,
+ 					    hi5622_plan_chan_first,
+ 					    order_fix,
+@@ -5046,6 +5199,38 @@
+ 					 "cfg80211: vap_start_g0: the gated 0x0065 step is OFF (vap_start_g0=0) - the legacy carrier ap_vap_start remains the single 0x0065 (no G16 verification on this boot)\n");
+ 			}
+ 		}
++		/* lane wifi-state4 (2026-11-28): THE ORDERING FIX - the vendor's
++		 * AP-UP per-VAP start state (g0 id1 key-0x0073 body {4}) as the
++		 * LAST state word.  It runs directly AFTER the key-0x0065 VAP
++		 * start (whose worker rewrote mctx[0x0E] to 1) and directly
++		 * BEFORE the 0x0242 band start / the trailing ap_vap_start: the
++		 * state-4 branch of the 0x0073 worker (the per-VAP start
++		 * CA 0x971D8 + the band start CA 0xB1E60) is exactly what the
++		 * early state-1 sync can never reach.  The plan step is behind
++		 * the fail-closed state4_post_start parameter (gate above); the
++		 * flow condition is the 0x0065 G12 latch - a start that did not
++		 * take must not get a state-4 sync on top of it.  A host-side
++		 * stop restart never re-posts the VAP start, so it never
++		 * re-posts this state sync either.  Default 0 = no step, no
++		 * device access, every byte identical. */
++		if (hi5622_state4_post_start == HI5622_VAP_STATE4_PARM_MAX) {
++			if (restart_plain) {
++				dev_info(wdev_dev,
++					 "cfg80211: vap_state_syn4: restart after host-side stop - the post-start state-4 sync is NOT re-posted (the VAP start itself was not re-posted; the firmware AP stays live)\n");
++			} else if (!vap_start_g0_ok) {
++				dev_warn(wdev_dev,
++					 "cfg80211: vap_state_syn4 REFUSED (-EIO): state4_post_start=1 but the key-0x0065 G12 read did not confirm mctx[0x0E]=1 - a state-4 sync over a start that did not take would fabricate the vendor state; no 0x0242, no ap_vap_start (fail closed)\n");
++				hi5622_vap_state4_refusals++;
++				rc = -EIO;
++				goto out;
++			} else {
++				rc = hi5622_scan_post_vap_state4(c->ctx, wdev_dev,
++						(unsigned)hi5622_vap_add_index,
++						plan_n, wire, &posted);
++				if (rc)
++					goto out;
++			}
++		}
+ 		/* lane wifi-band1-start-send (task-206): the H2D g0-id1 key
+ 		 * 0x0242 band-start event (the stock WAL "set_green_ap").
+ 		 * Placement contract (sibling wifi-band1-start T2/T5; the R4b
+@@ -5786,6 +5971,20 @@
+ 					    buf + pos, len - pos);
+ 	if (ret > 0)
+ 		pos += (size_t)ret;
++	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-state4 (2026-11-28): the post-start key-0x0073 body {4}
++	 * parameter/outcome (read-only; the frame is posted from start_ap). */
++	ret = hi5622_vap_state4_status_line(hi5622_state4_post_start,
++					    hi5622_beacon_static,
++					    hi5622_vap_start_g0,
++					    hi5622_vap_start_fsm_mode,
++					    hi5622_vap_state4_last_rc,
++					    hi5622_vap_state4_posts,
++					    hi5622_vap_state4_refusals,
++					    buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
+ 	if (pos >= len)
+ 		return (int)(len - 1);
+ 	mutex_lock(&s->lock);
+--- a/hi5622_scan_logic.c
++++ b/hi5622_scan_logic.c
+@@ -738,6 +738,7 @@
+ 				unsigned int vap_set_mac,
+ 				unsigned int set_mode_event,
+ 				unsigned int vap_state_syn,
++				unsigned int state4_post_start,
+ 				unsigned int chan_tx_cali,
+ 				unsigned int plan_chan_first,
+ 				unsigned int vap_order_fix,
+@@ -884,6 +885,23 @@
+ 	 * mctx[0x0E] in {1,2,3}.  Only the fail-closed value 1 enables it. */
+ 	if (vap_start_g0 == 1u && n < max)
+ 		out[n++] = HI5622_BEACON_STEP_VAP_START_G0;
++	/* lane wifi-state4 (2026-11-28): the vendor's AP-UP per-VAP start
++	 * state - the key-0x0073 vap_state_syn with body {4} - must be the LAST
++	 * state word.  The key-0x0065 VAP-start worker CA 0x46394 calls the
++	 * same VAP FSM (CA 0xD4048) and its AP branch stores mctx[0x0E] = 1
++	 * (CA 0x46418-0x4641A), which is exactly why our early state-1 sync
++	 * can never reach the worker's state-4 branch: the state-4 path (the
++	 * per-VAP start CA 0x971D8 + the band start CA 0xB1E60) never runs.
++	 * This step re-posts the SAME 29-byte key-0x0073 frame with body {4}
++	 * directly AFTER the 0x0065 and BEFORE the 0x0242 band start / the
++	 * trailing ap_vap_start, so the state-4 sync is the last word the
++	 * firmware sees.  Present only for the fail-closed parameter value 1
++	 * and only when the 0x0065 step is in the plan; the kernel layer
++	 * additionally requires beacon_static=1 and a non-historic 0x0065
++	 * body[1] mode byte (vap_start_fsm_mode != 0).  Default 0 emits no
++	 * step and keeps every existing plan byte-identical. */
++	if (state4_post_start == 1u && vap_start_g0 == 1u && n < max)
++		out[n++] = HI5622_BEACON_STEP_VAP_STATE_SYN4;
+ 	/* The H2D 0x0242 band-start event (the stock WAL "set_green_ap") must
+ 	 * follow the 0x01F7 mode event, the 0x0124 channel post, the AP config
+ 	 * frames and the key-0x0065 VAP start (G12): its worker CA 0x4C524
+@@ -921,6 +939,7 @@
+ 	case HI5622_BEACON_STEP_VAP_SET_MAC:	return "vap_set_mac";
+ 	case HI5622_BEACON_STEP_VAP_SET_MODE:	return "vap_set_mode";
+ 	case HI5622_BEACON_STEP_VAP_STATE_SYN:	return "vap_state_syn";
++	case HI5622_BEACON_STEP_VAP_STATE_SYN4:	return "vap_state_syn4";
+ 	case HI5622_BEACON_STEP_CHAN_TX_CALI:	return "chan_tx_cali";
+ 	case HI5622_BEACON_STEP_BIND_CYCLE:	return "bind_cycle";
+ 	case HI5622_BEACON_STEP_VAP_START_G0:	return "vap_start_g0";
+--- a/hi5622_scan_logic.h
++++ b/hi5622_scan_logic.h
+@@ -387,7 +387,19 @@
+ 	 * u32[bandobj+0x1A00], u32[ctx+0x4B8] = bandobj and the band-VAP
+ 	 * list entry.  See hi5622_bind_cycle.h. */
+ 	HI5622_BEACON_STEP_BIND_CYCLE = 15,	/* the second bind cycle */
+-	HI5622_BEACON_STEP_MAX = 16,
++	/* lane wifi-state4 (2026-11-28): the vendor's AP-UP per-VAP start
++	 * state - the key-0x0073 vap_state_syn with body {4} - as the LAST
++	 * state word.  The key-0x0065 VAP-start worker rewrites mctx[0x0E] = 1
++	 * by design, so the earlier state-1 sync can never reach the worker's
++	 * state-4 branch (the per-VAP start CA 0x971D8 / the band start
++	 * CA 0xB1E60).  This step re-posts the SAME 29-byte key-0x0073 frame
++	 * with body {4} directly AFTER vap_start_g0 and directly BEFORE
++	 * band_start / the trailing ap_vap_start.  Present only when the
++	 * fail-closed state4_post_start parameter is exactly 1 and the 0x0065
++	 * step is present; the kernel layer additionally requires the
++	 * beacon_static ladder and a non-historic 0x0065 body[1] mode byte. */
++	HI5622_BEACON_STEP_VAP_STATE_SYN4 = 16,	/* H2D 0x0073 body {4}, post-start */
++	HI5622_BEACON_STEP_MAX = 17,
+ };
+ 
+ /* Fill out[] with the ordered plan; returns the number of steps.  enabled=0
+@@ -414,7 +426,16 @@
+  * derive the mode, 5/6/10 = an explicit mode; validated and refused
+  * fail-closed by the kernel layer) inserts it directly after the set_mac_addr
+  * step.  vap_state_syn=0 (default) drops the key-0x0073 vap_state_syn step;
+- * 1..7 inserts it directly after the mode step.  chan_tx_cali=0 (default)
++ * 1..7 inserts it directly after the mode step.  state4_post_start=0
++ * (default) drops the post-start key-0x0073 body-{4} step and keeps every
++ * plan byte-identical; exactly 1 inserts it directly AFTER the key-0x0065
++ * vap_start_g0 step and directly BEFORE the key-0x0242 band start (and the
++ * trailing ap_vap_start) - the vendor's AP-UP state re-sync as the LAST
++ * state word, because the 0x0065 worker rewrites mctx[0x0E] to 1 after the
++ * early state-1 sync.  It is present only with the 0x0065 step and the
++ * kernel layer refuses it fail-closed without beacon_static=1, a
++ * non-historic 0x0065 body[1] mode byte (vap_start_fsm_mode != 0) or any
++ * value other than 1.  chan_tx_cali=0 (default)
+  * drops the key-0x07E8 chan_tx_cali_sync step; exactly 1 inserts it directly
+  * after the ap_chan step.  plan_chan_first=0 (default) keeps the ap_chan step
+  * at its long-standing position (after desc_table/dfs_mode); exactly 1 hoists
+@@ -459,6 +480,21 @@
+  * unchanged; exactly 1 is the rung, needs beacon_static=1 and
+  * vap_start_g0=1, and forces vap_order_fix=0 in the kernel layer (logged).
+  * The bind_cycle step is a no-frame step: it adds no wire message.
++ *
++ * wifi-state4 (2026-11-28) adds the decisive ordering fix of the vendorap
++ * lane: the vendor's per-VAP RX enable is the key-0x0073 vap_state_syn with
++ * body {4} - the AP-UP state whose worker branch runs the per-VAP start
++ * CA 0x971D8 and the band start CA 0xB1E60.  The key-0x0065 VAP-start worker
++ * writes mctx[0x0E] = 1 by design, so our early state-1 sync is always
++ * overwritten and the state-4 start never runs.  state4_post_start=1 adds
++ * the SAME 29-byte key-0x0073 frame (the existing vap_state_syn builder,
++ * only body[0] = 4) as a NEW plan step directly AFTER vap_start_g0 and
++ * directly BEFORE band_start / the trailing ap_vap_start - the state-4
++ * re-sync is then the LAST state word.  The existing vap_state_syn step is
++ * unchanged (still early, still behind its own parameter).  Default 0 keeps
++ * every plan byte-identical; the kernel layer refuses any other value and
++ * the arming without beacon_static=1, vap_start_g0=1 and a non-historic
++ * 0x0065 body[1] mode byte (vap_start_fsm_mode != 0).
+  */
+ 
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
+@@ -468,6 +504,7 @@
+ 				unsigned int vap_set_mac,
+ 				unsigned int set_mode_event,
+ 				unsigned int vap_state_syn,
++				unsigned int state4_post_start,
+ 				unsigned int chan_tx_cali,
+ 				unsigned int plan_chan_first,
+ 				unsigned int vap_order_fix,
+@@ -493,8 +530,9 @@
+ #define HI5622_BEACON_TWO_CYCLE_MAX	HI5622_BIND_CYCLE_PARM_MAX
+ 
+ /* Stable step name ("vap_add"/"vap_set_mac"/"vap_set_mode"/"vap_state_syn"/
+- * "vap_start_g0"/"desc_table"/"dfs_mode"/"band_start"/"ap_chan"/"ap_ssid"/
+- * "ap_cfg"/"ap_vap_start"/"bind_cycle"; "none" for unknown). */
++ * "vap_state_syn4"/"vap_start_g0"/"desc_table"/"dfs_mode"/"band_start"/
++ * "ap_chan"/"ap_ssid"/"ap_cfg"/"ap_vap_start"/"bind_cycle"; "none" for
++ * unknown). */
+ const char *hi5622_beacon_step_name(u8 step);
+ 
+ #endif /* HI5622_SCAN_LOGIC_H */
+\ No newline at end of file
+--- a/hi5622_vap_fsm.c
++++ b/hi5622_vap_fsm.c
+@@ -168,6 +168,51 @@
+ 	return 0;
+ }
+ 
++/* lane wifi-state4 (2026-11-28): the post-start key-0x0073 body {4} - the
++ * vendor's AP-UP per-VAP start state.  The pure decision is the same shape
++ * as the early state-sync step; the flow conditions are the lane's
++ * fail-closed contract (see the header): the step exists only in the
++ * beacon_static vendor order, only after the key-0x0065 step, and only when
++ * the 0x0065 carries a real mode byte (vap_start_fsm_mode != 0) instead of
++ * the historic byte 1.  Never guess: a refused combination returns -EINVAL
++ * before any frame. */
++int hi5622_vap_state4_plan(unsigned int state4_post_start,
++			   unsigned int beacon_static,
++			   unsigned int vap_start_g0,
++			   unsigned int vap_start_fsm_mode,
++			   unsigned int module,
++			   struct hi5622_vap_state_syn_plan *out)
++{
++	if (!out)
++		return -EINVAL;
++	memset(out, 0, sizeof(*out));
++	if (state4_post_start > HI5622_VAP_STATE4_PARM_MAX)
++		return -EINVAL;
++	if (state4_post_start == 0u)
++		return 0;	/* off: never turns an unrelated bad knob into a refusal */
++	if (module > HI5622_VAP_FSM_MODULE_MAX)
++		return -EINVAL;
++	/* The step rides the beacon_static vendor AP-start ladder ... */
++	if (beacon_static != 1u)
++		return -EINVAL;
++	/* ... and the key-0x0065 VAP start it must follow (the 0x0065 worker
++	 * is what rewrites mctx[0x0E] to 1, so the state-4 sync has to come
++	 * after it to be the last state word). */
++	if (vap_start_g0 != 1u)
++		return -EINVAL;
++	/* The mode byte: vap_start_fsm_mode != 0 makes the 0x0065 body[1]
++	 * carry the wireless mode (5/6/10 -> the firmware's large VAP-start
++	 * path) instead of the historic byte 1; the vendor's AP-UP / state-4
++	 * transition belongs to that flow.  A state-4 sync over the historic
++	 * byte is a guess, so refuse it. */
++	if (vap_start_fsm_mode == 0u)
++		return -EINVAL;
++	out->module = (u8)(module & 0xffu);
++	out->state = (u8)HI5622_VAP_STATE_SYN_START4;
++	out->post = true;
++	return 0;
++}
++
+ u8 hi5622_vap_fsm_mode_from_ies(const u8 *ies, size_t len)
+ {
+ 	size_t i = 0;
+@@ -256,4 +301,37 @@
+ 	if (n < 0)
+ 		return n;
+ 	return (int)((size_t)n < len ? (size_t)n : len - 1);
++}
++
++/* lane wifi-state4: the post-start key-0x0073 body {4} parameter/outcome for
++ * the read-only cfg80211_status page.  Pure formatting; it never posts. */
++int hi5622_vap_state4_status_line(unsigned int state4_post_start,
++				  unsigned int beacon_static,
++				  unsigned int vap_start_g0,
++				  unsigned int vap_start_fsm_mode,
++				  int last_rc, unsigned int posted,
++				  unsigned int refused,
++				  char *buf, size_t len)
++{
++	const char *state_s;
++	int n;
++
++	if (!buf || !len)
++		return -EINVAL;
++	if (state4_post_start == 0u)
++		state_s = "off";
++	else if (state4_post_start > HI5622_VAP_STATE4_PARM_MAX)
++		state_s = "invalid";
++	else if (beacon_static != 1u || vap_start_g0 != 1u)
++		state_s = "blocked (needs beacon_static=1 and vap_start_g0=1)";
++	else if (vap_start_fsm_mode == 0u)
++		state_s = "blocked (the 0x0065 body[1] is the historic byte 1)";
++	else
++		state_s = "post-start state 4";
++	n = snprintf(buf, len,
++		     "vap_state4: param=%u (%s) last_rc=%d posted=%u refused=%u\n",
++		     state4_post_start, state_s, last_rc, posted, refused);
++	if (n < 0)
++		return n;
++	return (int)((size_t)n < len ? (size_t)n : len - 1);
+ }
+--- a/hi5622_vap_fsm.h
++++ b/hi5622_vap_fsm.h
+@@ -139,6 +139,41 @@
+ #define HI5622_VAP_STATE_SYN_STATE_MAX	7u	/* the FSM state range the stock uses */
+ #define HI5622_VAP_STATE_SYN_AP_UP	1u	/* the AP (type 2) up branch, 0x84A04 [V] */
+ 
++/* ---- lane wifi-state4: the AP-UP state-4 per-VAP start [V] ------------- *
++ * The vendor's decisive ordering fact (lane wifi-vendor-ap, 2026-11-28): the
++ * per-VAP RX enable is the key-0x0073 vap_state_syn with body {4} - the
++ * AP-UP state whose worker branch CA 0x84920 runs the per-VAP start
++ * CA 0x971D8 and the band start CA 0xB1E60.  It only has an effect when it
++ * is the LAST state word: the key-0x0065 VAP-start worker CA 0x46394 calls
++ * the SAME VAP FSM (CA 0xD4048) and its AP branch stores mctx[0x0E] = 1 at
++ * CA 0x46418-0x4641A, so a state-4 sync posted BEFORE the 0x0065 is
++ * overwritten by the start itself and the state-4 branch never runs.
++ *
++ * The fix is therefore an ORDERING one: post the same 29-byte key-0x0073
++ * frame - the existing builder below, only body[0] = 4 - AFTER the 0x0065
++ * VAP start and BEFORE the 0x0242 band start / the trailing ap_vap_start,
++ * behind the fail-closed module parameter `state4_post_start` (default 0 =
++ * no new frame, every default byte identical).  The pre-existing
++ * `vap_state_syn` step is unchanged (it can still post state 1 early; this
++ * lane's step is the post-start re-sync with state 4).
++ *
++ * The step is armed only when the flow can carry it:
++ *   - beacon_static=1 (the vendor AP-start order the 0x0065 step lives in);
++ *   - vap_start_g0=1 (the 0x0065 step this state-4 sync must follow);
++ *   - vap_start_fsm_mode != 0: the key-0x0065 body[1] is the VAP-FSM
++ *     argument the firmware stores at mctx+0x0F, and the historic byte 1
++ *     (vap_start_fsm_mode=0) rewrites the mode to the pre-AP-UP value.  The
++ *     vendor's large VAP-start path (mode > 4) is what the state-4
++ *     transition belongs to; arming state 4 over the historic byte is
++ *     refused instead of guessed (fail closed).
++ * Any other value of state4_post_start, or any of the three flow conditions
++ * missing, is refused (-EINVAL) before any frame.
++ */
++#define HI5622_VAP_STATE_SYN_START4	4u	/* the vendor's AP-UP transition */
++#define HI5622_VAP_STATE4_PARM_MAX	1u	/* the only accepted non-zero value */
++#define HI5622_VAP_STATE4_WAIT_MS	300u	/* bounded post-readback wait */
++#define HI5622_VAP_STATE4_POLL_MS	10u	/* post-readback poll stride */
++
+ /* ---- firmware offsets the read-only post-reads use [V] ---------------- */
+ #define HI5622_VAP_FSM_MCTX_STATE_OFF	0x0eu	/* u8[mctx+0x0E]: the 0x0073 store */
+ #define HI5622_VAP_FSM_MCTX_MODE_OFF	0x0fu	/* u8[mctx+0x0F]: the FSM argument */
+@@ -197,6 +232,21 @@
+ int hi5622_vap_state_syn_build(u8 *wire, size_t cap, size_t *out_len,
+ 			       const struct hi5622_vap_state_syn_plan *plan);
+ 
++/* Fill *out with the lane wifi-state4 decision: the post-start key-0x0073
++ * re-sync with body {4}.  Uses the SAME 29-byte builder as the early step;
++ * only the ordering (after the 0x0065) and the state byte (4) differ.
++ *  - 0 on success; post = true only for state4_post_start == 1;
++ *  - -EINVAL for NULL out, a parameter that is not 0/1, a module outside the
++ *    module table, or a non-zero parameter without ALL of the flow it must
++ *    ride: beacon_static=1, vap_start_g0=1 and vap_start_fsm_mode != 0
++ *    (the mode byte the 0x0065 body[1] carries into mctx+0x0F). */
++int hi5622_vap_state4_plan(unsigned int state4_post_start,
++			   unsigned int beacon_static,
++			   unsigned int vap_start_g0,
++			   unsigned int vap_start_fsm_mode,
++			   unsigned int module,
++			   struct hi5622_vap_state_syn_plan *out);
++
+ /* Derive the wireless-mode value (5/6/10) from a beacon IE blob: walks the
+  * element chain (IE id, length, payload) and returns HI5622_VAP_FSM_MODE_HE
+  * when an extension element (255) is present, else VHT when 191 is present,
+@@ -222,4 +272,16 @@
+ 			       unsigned int posted, unsigned int refused,
+ 			       char *buf, size_t len);
+ 
++/* One read-only sysfs status line for the lane wifi-state4 post-start step:
++ *   vap_state4: param=%u (%s) last_rc=%d posted=%u refused=%u
++ * The %s is "off", "post-start state 4", "invalid" or one of the two
++ * "blocked" strings naming the missing flow condition. */
++int hi5622_vap_state4_status_line(unsigned int state4_post_start,
++				  unsigned int beacon_static,
++				  unsigned int vap_start_g0,
++				  unsigned int vap_start_fsm_mode,
++				  int last_rc, unsigned int posted,
++				  unsigned int refused,
++				  char *buf, size_t len);
++
+ #endif /* HI5622_VAP_FSM_H */

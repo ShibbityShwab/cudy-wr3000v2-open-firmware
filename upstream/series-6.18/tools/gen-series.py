@@ -315,6 +315,20 @@ def load_v2_descriptors():
     return by_entry
 
 
+def _strip_added_trailing_ws(patch_text: str) -> str:
+    """checkpatch rejects trailing whitespace on applied (+) lines.  The composed
+    v2 bodies carry 8-space blank lines from the DTS binding examples, inherited
+    through the fold fragments; strip them so both forms are checkpatch-clean.
+    Context lines are untouched."""
+    out = []
+    for line in patch_text.splitlines():
+        if line.startswith("+") and not line.startswith("+++"):
+            out.append(line.rstrip())
+        else:
+            out.append(line)
+    return "\n".join(out) + "\n"
+
+
 def build_form(series, composed=None):
     """Build one form.  Returns (files, entries) where files is
     [(name, text), ...] and entries is [(stem, status, full_sha, body_sha,
@@ -393,7 +407,7 @@ def build_form(series, composed=None):
             % (fake_from, IDENT, DATE, index, len(series), subject, body,
                diffstat(diff))
         )
-        text = header + diff
+        text = _strip_added_trailing_ws(header + diff)
         files.append((stem + ".patch", text))
         entries.append((stem, status, hashlib.sha256(text.encode()).hexdigest(),
                         body_sha, body_label, sources))

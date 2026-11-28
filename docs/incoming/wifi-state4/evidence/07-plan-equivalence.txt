@@ -1,0 +1,7 @@
+== plan-equivalence (the lane's inertness proof)
+== base: /home/shibbityshwab/twocycle/build/tree-twocycle (the unmodified 84-param two-cycle fire tree)
+== new:  /home/shibbityshwab/state4/build/tree-state4 with state4_post_start=0
+== matrix: 2^13 = 8192 boolean knob combinations (enabled, vap_start, vap_start_g0, desc_table, dfs_mode, band_start, vap_set_mac, set_mode_event, vap_state_syn, chan_tx_cali, plan_chan_first, vap_order_fix, vap_two_cycle); the new argument is fixed to 0
+plan_base.txt lines=8192 bytes=518144 sha256=338d192045c4be81b6144c52530195b49cd04d3f4510ad36968b5fd2d5a33120
+plan_new.txt  lines=8192 bytes=518144 sha256=338d192045c4be81b6144c52530195b49cd04d3f4510ad36968b5fd2d5a33120
+cmp: IDENTICAL - every default plan is byte-for-byte the base plan
