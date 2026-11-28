@@ -225,3 +225,17 @@ Pre-registered from the round-86/87 live checks (read-only; no fire, no writes).
 7. The M1/M2 decision and Phase 6 W1/W2 stay as written; W1 must search the pool with the same
    group-reverse encoding the driver's admission readback prints (`02000009` / `68693501`), and
    must run after the AP is up.
+
+---
+
+## ROUND-89 BENCH RESULT (first live use of the air-validity precondition)
+
+The AP's beacon is a **start-path BURST** (~9 s, 89 frames) and then stops (`state7=4` bounds
+the wheel; F2 `+0x8C4 = 0x9000` and F2b's arm bit do not sustain it). A station RACING that
+burst (`iw scan freq 2437` in a loop, then `iw connect`) found the BSS and transmitted the AUTH
+three times - and the box received none of it. But the box also never heard that station's
+SCAN PROBES, while it did deliver another device's probe in the same window: the client-side
+TX is unverified, so the test is **CONFOUNDED, not an M2 result**. Use
+[tools/auth-inject.py](tools/auth-inject.py) for the beacon-independent stimulus only after a
+real client's probes are seen by the box, or use a known-good client (a phone) and require the
+box to log its probe request (`addr2=<client>`) before the auth.
