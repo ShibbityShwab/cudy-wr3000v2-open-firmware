@@ -1,0 +1,22 @@
+== wifi-two-cycle host KAT (repo ledger clock 2026-11-28)
+== tree: /home/shibbityshwab/twocycle/build/tree-twocycle
+== base: /home/shibbityshwab/vaporder/build/tree-vaporder
+== out:  /home/shibbityshwab/twocycle/evidence
+PASS host KAT compiles (-Wall -Wextra -Werror, 0 warnings)
+PASS host KAT: 50/50 checks PASS, 0 failures
+PASS base plan dumper compiles
+PASS new plan dumper compiles
+PASS default plan == base plan over all 4096 knob combinations (byte-identical)
+PASS the base tree is unmodified (no bind_cycle source/parameter)
+PASS param: vap_two_cycle is registered as a 0444 uint (default 0)
+PASS param: the fail-closed gate is called before any frame
+PASS order: vap_two_cycle=1 forces vap_order_fix=0 (logged)
+PASS plan: the plan call passes the effective order + vap_two_cycle
+PASS plan: the planner emits the bind_cycle step before vap_start_g0
+PASS bind: the two vendor stores use the gated fw-RAM write helper
+PASS bind: the decision takes the live b4b0/b4b8/count/entry0/published
+PASS bind: the call site precedes the 0x0065 frame post (line 4736 < 4958)
+PASS build: hi5622_bind_cycle.o is in the Kbuild module list
+PASS status: the sysfs status line is wired
+
+run-kat: ALL GATES PASS (16 checks)

@@ -1,0 +1,63 @@
+# wifi-two-cycle artifact pins + checks (host-only; no device contact)
+# lane: wifi-two-cycle, 2026-11-28 (repo ledger clock)
+
+## THE LANE ARTIFACT (fire this)
+hi5622_wifi.twocycle.ko  320cba6c7dd556edd198cf9ede88e630c4619993210ee7938c7863180d4110ac  437432 B  84 params
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+  name:     hi5622_wifi
+  depends:  cfg80211
+hi5622_wifi.twocycle.unstripped.ko  209e67822c63f5738a3c2ae814e18d281e183abe19f5598a9d478427bd53dda5  1643236 B
+  strip convention: /home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-strip --strip-unneeded, then objcopy -R .comment -R .note.gnu.build-id -R .note.GNU-stack (the prior lane's slim shape)
+
+## the PRIOR fired module this rung extends
+hi5622_wifi.vaporder.ko  1ec0f32e53483d3dda853ed339b5121b96692326ef68ac73250c315caf2ef4ae  430532 B  83 params
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+
+## loadable-section sha256 (the module's actual code/data)
+.text                new   9184ea60ad0b2e3a048611c9728d69cca49e19d770a8d98b79ca36fec02259e3
+.text                prior 70b02429a237e64b9197d14606fbcc8a87fd7a5330f213f0cbbcd63e68049312
+.rodata              new   27cde304f16fbde0a70b247657f0ca5f25ee58c5ca8a8945eb93d65b8d2daeae
+.rodata              prior 71be2a15f5e4b47a24f084d1e6c73a9f5996521abe85bb7feac9ccf082b76497
+.data                new   7de952fd4785f36cfb8e51439c2fc5fc902ddfc1a0a8048d7029bb27f2dda08b
+.data                prior 62fa589396d920ceecc24c7a21d467ebd6840ab718463ec34eb70f205e1043b9
+.text.unlikely       new   31d5f6fe5779a383fca3e568369fb8e9f180163f754d957f3648f12cd659b86c
+.text.unlikely       prior 31d5f6fe5779a383fca3e568369fb8e9f180163f754d957f3648f12cd659b86c
+.rodata.str1.4       new   8d8631bcae33d669f6ca5bb6c836c1fc03b953b8519a27bdd271c55f41f04f16
+.rodata.str1.4       prior 1b894761da288a7d354510346506314132ddc83cbbdb0a2cf22bc78b0fc6983a
+.modinfo             new   b1b77a40b3cbc8607c92a4ff61bb66a29c71a702797c6390a9bb86e0fe12cf22
+.modinfo             prior 7dd81a84afe5cc0de5e19abd228c3e1fca09a59f9d8217bb6477ee86cfa362bd
+__param              new   4486e87d8208c2dd8815bb695ae539dea71594df1bc73fd0eb43e23d79bb4b5c
+__param              prior 63101b25fe9f1d01a2610b89572cb740870b20002ce3534f31f9bb5c40e28070
+
+## parameter delta (prior 83 -> this artifact)
+only in the new artifact: vap_two_cycle 
+only in the prior artifact:  (expected: none)
+counts: prior=83 new=84
+
+## source delta (tree vs the unmodified base tree)
+changed: Kbuild (modified)
+changed: hi5622_bind_cycle.c (NEW)
+changed: hi5622_bind_cycle.h (NEW)
+changed: hi5622_scan.c (modified)
+changed: hi5622_scan_logic.c (modified)
+changed: hi5622_scan_logic.h (modified)
+changed/new source files: 6 (expected 6)
+other source diffs: 0 (expected 0)
+
+## build + KAT gates
+PASS artifact exists
+PASS artifact has 84 params (prior 83 + vap_two_cycle)
+PASS artifact carries vap_two_cycle
+PASS artifact carries the prior vap_order_fix (the reorder stays available)
+PASS no parameter was dropped from the prior module
+PASS vermagic is the 6.18.60 one
+PASS the full clean build has 0 warnings
+PASS the full clean build has 0 errors
+PASS the clean build built every object (58 CC lines)
+PASS the rebuilt module is deterministic (unstripped == the tree build)
+PASS host KAT is ALL GATES PASS
+PASS host KAT ran 50 checks with 0 failures
+PASS default plan == base plan over all 4096 knob combinations
+PASS the source delta is exactly the 6 expected files
+
+pin: ALL GATES PASS

@@ -1,0 +1,839 @@
+--- /dev/null
++++ b/hi5622_bind_cycle.h
+@@ -0,0 +1,168 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * hi5622_bind_cycle.h - the second (bind) cycle of the two-cycle AP-start
++ * order for the Hi5622V100 clean-room full-MAC driver (Cudy WR3000 v2.0,
++ * Linux 6.18).
++ *
++ * ORIGINAL clean-room code (lane wifi-two-cycle, 2026-11-28).  No vendor
++ * source, object code, firmware byte, calibration value, MAC or secret is
++ * reproduced here; every address is a decoded fact of the committed sibling
++ * lanes (wifi-fw-admit, wifi-fw-beacon-tx, wifi-beacon-stage, wifi-boot-gate).
++ *
++ * WHY THIS EXISTS
++ * ---------------
++ * The 5 GHz AP-start ladder has a circular dependency, measured on the bench
++ * (ledger 2026-11-28 15:10, the vap_order_fix fire):
++ *
++ *   - the key-0x0124 channel worker needs the context the key-0x0064 VAP
++ *     create makes (moving the create AFTER the channel makes the channel
++ *     activation read a zero module word and the driver correctly refuses
++ *     the AP - the vap_order_fix=1 deadlock);
++ *   - the create's conditional bind (CA 0x44BBC/0x44BC2) stores
++ *     u32[ctx+0x4B0] = u32[bandobj+0x1A00] (the published per-link) and
++ *     u32[ctx+0x4B8] = bandobj, but only when the publish word is already
++ *     non-zero; on the fired boots the publish can still be zero at create
++ *     time, so the bind is skipped and the 0x0065 worker's G1
++ *     (u32[mctx+0x4B8], CA 0x463D4, log 0x51E) / G2 (u32[mctx+0x4B0],
++ *     CA 0x46450, log 0xFA) gates skip the beacon staging.
++ *
++ * The two-cycle rung therefore keeps the ORIGINAL order (create first, so the
++ * channel works) and adds a SECOND, minimal bind cycle after the band object
++ * is published and immediately BEFORE the key-0x0065 post: the two bind
++ * stores are completed through the existing gated firmware-RAM write helper,
++ * and - only when the create demonstrably skipped its bind - the band-VAP
++ * list append the same worker would have done (count byte at bandobj+0x12,
++ * entry at bandobj+count) is completed as well, because the driver's G2/G3
++ * precheck (and the CA 0x4AE7C resolver) require exactly one list entry.
++ *
++ * The stores are byte-for-byte the vendor worker's own values:
++ *   CA 0x44BBC  u32[ctx+0x4B0] = u32[bandobj+0x1A00]
++ *   CA 0x44BC2  u32[ctx+0x4B8] = bandobj
++ *   CA 0x44C18..0x44C32  u8[bandobj+0x12] = count+1 ; u8[bandobj+count] = module
++ * bandobj = CA 0x15CA08 + 0x1B68*band (band 0 = 0x15CA08, band 1 = 0x15E570;
++ * bench-live in the F2/G6a/R5 fires), publish word = u32[bandobj+0x1A00].
++ *
++ * This unit is deliberately free of kernel and device access: the kernel
++ * layer (hi5622_scan.c) reads the live words, calls the pure decision here,
++ * performs the gated writes and reads them back; the host KAT
++ * (tools/two_cycle_kat.c) asserts the same decision surface.
++ */
++#ifndef HI5622_BIND_CYCLE_H
++#define HI5622_BIND_CYCLE_H
++
++#ifdef __KERNEL__
++#include <linux/errno.h>
++#include <linux/types.h>
++#else
++#include <errno.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef HI5622_HOST_TYPES_DEFINED
++#define HI5622_HOST_TYPES_DEFINED
++typedef uint8_t  u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++#endif
++#endif
++
++/* ---- fail-closed module parameter contract ---------------------------- */
++/* vap_two_cycle: 0 (default) = the historic R5 order, no bind cycle; 1 = the
++ * two-cycle rung (the original create-first order + the bind cycle before
++ * the 0x0065).  Anything above 1 is refused BEFORE any frame.  The rung
++ * requires beacon_static=1 and vap_start_g0=1 (only that ladder has the
++ * 0x0065 consumer the bind serves); vap_order_fix is forced to 0 by the
++ * kernel layer when the rung is armed (logged) - the reorder deadlocks the
++ * channel activation. */
++#define HI5622_BIND_CYCLE_PARM_MAX		1u
++
++/* ---- decoded firmware facts [V] --------------------------------------- */
++/* The per-band object table: band object CA = base + stride*band.  The
++ * boot-gate lane decoded the table and the per-record publish; the F2/G6a
++ * fires read band0 = 0x15CA08 / band1 = 0x15E570 live. */
++#define HI5622_BIND_CYCLE_BAND_OBJ_BASE		0x15ca08u
++#define HI5622_BIND_CYCLE_BAND_OBJ_STRIDE	0x1b68u
++/* u32[bandobj+0x1A00] = the published per-bank context (the per-link). */
++#define HI5622_BIND_CYCLE_BANDOBJ_PUBLISHED_OFF	0x1a00u
++/* The band-VAP list the 0x0064 worker appends to (CA 0x44BF8-0x44C32): the
++ * count byte at bandobj+0x12, the entries as bytes from bandobj+0.  The
++ * 0x0242 pre-start resolver CA 0x4AE7C requires exactly one entry. */
++#define HI5622_BIND_CYCLE_BANDOBJ_COUNT_OFF	0x12u
++/* The module-context bind words (CA 0x44BBC/0x44BC2). */
++#define HI5622_BIND_CYCLE_MCTX_LINK_OFF		0x4b0u	/* per-link */
++#define HI5622_BIND_CYCLE_MCTX_BAND_OBJ_OFF	0x4b8u	/* band object */
++/* The create's band selector is the create-body byte the worker reads at
++ * CA 0x44B6C (data[0x12]); bands are 0 (2.4 GHz) and 1 (5 GHz). */
++#define HI5622_BIND_CYCLE_BAND_MAX		1u
++/* Module-table index bound (19 slots; CA 0x44A24 rejects > 0x12). */
++#define HI5622_BIND_CYCLE_MODULE_MAX		0x12u
++/* Bounded wait for the band object's publish word: the 0x0124 channel
++ * worker and the boot task populate it asynchronously; the step polls the
++ * word every 10 ms for at most 100 ms before refusing (fail closed - the
++ * 0x0065 would skip its staging). */
++#define HI5622_BIND_CYCLE_WAIT_MS		100u
++#define HI5622_BIND_CYCLE_POLL_MS		10u
++
++/* The decision for one bind cycle (all fields pure inputs/outputs). */
++struct hi5622_bind_cycle_plan {
++	/* the live state the decision was made from (the caller's reads) */
++	u32	mctx;		/* the module context (CPU address) */
++	u32	bandobj;	/* CA 0x15CA08 + 0x1B68*band */
++	u32	b4b0;		/* u32[mctx+0x4B0] BEFORE the cycle */
++	u32	b4b8;		/* u32[mctx+0x4B8] BEFORE the cycle */
++	u32	published;	/* u32[bandobj+0x1A00] */
++	u32	count;		/* u8[bandobj+0x12] (band-VAP list count) */
++	u32	entry0;		/* u8[bandobj+0] (first band-VAP list entry) */
++	/* the action */
++	bool	write;		/* true = the two bind stores must be written */
++	bool	write_list;	/* true = the band-VAP list append is needed */
++	u32	write_b4b0;	/* value for u32[mctx+0x4B0] */
++	u32	write_b4b8;	/* value for u32[mctx+0x4B8] */
++	u32	write_count;	/* value for u8[bandobj+0x12] */
++	u32	write_entry;	/* value for u8[bandobj+0] (the module index) */
++};
++
++/* band object CA for a band index; 0 for anything but 0/1.  Pure. */
++u32 hi5622_bind_cycle_bandobj(unsigned int band);
++
++/* Fail-closed parameter check for the vap_two_cycle rung (pure; the same
++ * code the kernel layer runs BEFORE any frame):
++ *   0       = the parameter set is valid;
++ *  -EINVAL  = vap_two_cycle is not 0/1, or 1 is requested without the
++ *             beacon_static vendor ladder and the key-0x0065 step. */
++int hi5622_bind_cycle_check(unsigned int vap_two_cycle,
++			    unsigned int beacon_static,
++			    unsigned int vap_start_g0);
++
++/* The pure bind-cycle decision.  module = the module/VAP index the create
++ * created and the 0x0065 will start (the same validated index); band = the
++ * AP band; mctx/b4b0/b4b8/count/entry0/published = the caller's live reads.
++ *   0       = out filled; out->write says whether a write is required
++ *             (already bound = a clean no-op, no device access);
++ *  -EAGAIN  = the publish word is not live yet - the caller may poll
++ *             (bounded by HI5622_BIND_CYCLE_WAIT_MS) and call again;
++ *  -ENODEV  = the module context did not resolve (mctx == 0);
++ *  -EINVAL  = out NULL, band > 1 or module > 0x12;
++ *  -EIO     = an inconsistent bind/list state (a band object bound to the
++ *             other band, a partial bind pair, a repointed per-link, or a
++ *             list that does not match the bind) - the driver must NOT
++ *             fabricate firmware state; fail closed before the 0x0065. */
++int hi5622_bind_cycle_plan(unsigned int module, unsigned int band, u32 mctx,
++			   u32 b4b0, u32 b4b8, u32 count, u32 entry0,
++			   u32 published, struct hi5622_bind_cycle_plan *out);
++
++/* Stable human-readable verdict for the decision (dmesg + KAT); never NULL. */
++const char *hi5622_bind_cycle_verdict(int rc,
++				      const struct hi5622_bind_cycle_plan *p);
++
++/* sysfs status line (read-only; same convention as the sibling lanes' status
++ * helpers): the parameter, the order it forces, the last decision and the
++ * write/no-op/refusal counters.  Returns the number of bytes written or a
++ * negative errno; never touches the device. */
++int hi5622_bind_cycle_status_line(unsigned int vap_two_cycle,
++				  unsigned int vap_order_fix, int last_rc,
++				  unsigned int writes, unsigned int noops,
++				  unsigned int refused, char *buf, size_t len);
++
++#endif /* HI5622_BIND_CYCLE_H */
+--- /dev/null
++++ b/hi5622_bind_cycle.c
+@@ -0,0 +1,173 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * hi5622_bind_cycle.c - pure decision code for the key-0x0064 second (bind)
++ * cycle of the two-cycle AP-start order (Hi5622V100 clean-room driver,
++ * Cudy WR3000 v2.0, Linux 6.18; lane wifi-two-cycle, 2026-11-28).
++ *
++ * The device access lives in hi5622_scan.c (the module-table resolve, the
++ * live reads, the gated hi5622_fw_ram_write() stores and the readbacks);
++ * this unit is the host-testable decision surface.  See hi5622_bind_cycle.h
++ * for the decoded firmware facts and the fail-closed contract.
++ */
++#include "hi5622_bind_cycle.h"
++
++#ifdef __KERNEL__
++#include <linux/kernel.h>
++#include <linux/string.h>
++#else
++#include <stdio.h>
++#include <string.h>
++#endif
++
++u32 hi5622_bind_cycle_bandobj(unsigned int band)
++{
++	if (band > HI5622_BIND_CYCLE_BAND_MAX)
++		return 0u;
++	return HI5622_BIND_CYCLE_BAND_OBJ_BASE +
++	       HI5622_BIND_CYCLE_BAND_OBJ_STRIDE * band;
++}
++
++int hi5622_bind_cycle_check(unsigned int vap_two_cycle,
++			    unsigned int beacon_static,
++			    unsigned int vap_start_g0)
++{
++	if (vap_two_cycle > HI5622_BIND_CYCLE_PARM_MAX)
++		return -EINVAL;
++	if (vap_two_cycle == HI5622_BIND_CYCLE_PARM_MAX &&
++	    beacon_static != 1u)
++		return -EINVAL;
++	if (vap_two_cycle == HI5622_BIND_CYCLE_PARM_MAX &&
++	    vap_start_g0 != 1u)
++		return -EINVAL;
++	return 0;
++}
++
++int hi5622_bind_cycle_plan(unsigned int module, unsigned int band, u32 mctx,
++			   u32 b4b0, u32 b4b8, u32 count, u32 entry0,
++			   u32 published, struct hi5622_bind_cycle_plan *out)
++{
++	u32 bandobj;
++
++	if (!out)
++		return -EINVAL;
++	if (band > HI5622_BIND_CYCLE_BAND_MAX)
++		return -EINVAL;
++	if (module > HI5622_BIND_CYCLE_MODULE_MAX)
++		return -EINVAL;
++	bandobj = hi5622_bind_cycle_bandobj(band);
++	if (!bandobj)
++		return -EINVAL;
++	out->mctx = mctx;
++	out->bandobj = bandobj;
++	out->b4b0 = b4b0;
++	out->b4b8 = b4b8;
++	out->published = published;
++	out->count = count;
++	out->entry0 = entry0;
++	out->write = false;
++	out->write_list = false;
++	out->write_b4b0 = 0u;
++	out->write_b4b8 = 0u;
++	out->write_count = 0u;
++	out->write_entry = 0u;
++	if (!mctx)
++		return -ENODEV;
++
++	if (b4b8 == bandobj) {
++		/* The create's conditional bind stored THIS band object: the
++		 * publish word was live at create time.  The list append runs
++		 * after the store in the same worker path, so a bound ctx must
++		 * own the single list entry; anything else is a state the
++		 * driver must not patch. */
++		if (!published)
++			return -EAGAIN;	/* the publish moved/lost - poll */
++		if (count != 1u || entry0 != (u32)module)
++			return -EIO;
++		if (b4b0 == 0u) {
++			/* bound band object, per-link store missing: complete
++			 * the pair exactly as CA 0x44BBC would have. */
++			out->write = true;
++			out->write_b4b0 = published;
++			out->write_b4b8 = bandobj;
++			return 0;
++		}
++		if (b4b0 != published)
++			return -EIO;	/* repointed - the build would land
++					 * on an orphan record */
++		return 0;		/* fully bound: a clean no-op */
++	}
++	if (b4b8 != 0u)
++		return -EIO;		/* bound to the OTHER band object */
++	/* b4b8 == 0: the create's conditional bind was skipped.  The worker
++	 * takes that path BEFORE the stores and before the list append, so
++	 * the list must be empty and the pair must both be zero; complete
++	 * both exactly as CA 0x44BBC-0x44C32 would have. */
++	if (b4b0 != 0u)
++		return -EIO;		/* partial pair - cannot be vendor */
++	if (count != 0u)
++		return -EIO;		/* a list entry without the bind */
++	if (!published)
++		return -EAGAIN;		/* wait for the band publish */
++	out->write = true;
++	out->write_list = true;
++	out->write_b4b0 = published;
++	out->write_b4b8 = bandobj;
++	out->write_count = 1u;
++	out->write_entry = (u32)module;
++	return 0;
++}
++
++const char *hi5622_bind_cycle_verdict(int rc,
++				      const struct hi5622_bind_cycle_plan *p)
++{
++	switch (rc) {
++	case 0:
++		if (!p)
++			return "?";
++		if (!p->write)
++			return "already bound - the key-0x0064 conditional bind ran in this boot; no write";
++		if (!p->write_list)
++			return "band object bound, per-link store missing - the two bind stores are completed";
++		return "the key-0x0064 bind was SKIPPED (b4b8=0, band-VAP list empty) - completing the bind pair and the band-VAP list entry";
++	case -EAGAIN:
++		return "the band object's publish word u32[bandobj+0x1A00] is not live yet";
++	case -ENODEV:
++		return "the module context did not resolve (module-table slot/base)";
++	case -EINVAL:
++		return "invalid band/module argument";
++	case -EIO:
++		return "inconsistent bind/list state - the driver must not fabricate it";
++	default:
++		return "?";
++	}
++}
++
++int hi5622_bind_cycle_status_line(unsigned int vap_two_cycle,
++				  unsigned int vap_order_fix, int last_rc,
++				  unsigned int writes, unsigned int noops,
++				  unsigned int refused, char *buf, size_t len)
++{
++	const char *mode;
++	const char *order;
++	int n;
++
++	if (!buf || !len)
++		return -EINVAL;
++	if (vap_two_cycle == 0u)
++		mode = "off";
++	else if (vap_two_cycle == HI5622_BIND_CYCLE_PARM_MAX)
++		mode = "two-cycle";
++	else
++		mode = "invalid";
++	/* the order the rung runs: two-cycle forces the original create-first
++	 * order (vap_order_fix would deadlock the 0x0124 channel activation) */
++	order = (vap_two_cycle == HI5622_BIND_CYCLE_PARM_MAX) ? "orig" :
++		(vap_order_fix ? "reordered" : "orig");
++	n = snprintf(buf, len,
++		     "vap_two_cycle: param=%u (%s) order=%s last_rc=%d writes=%u noops=%u refused=%u\n",
++		     vap_two_cycle, mode, order, last_rc, writes, noops,
++		     refused);
++	if (n < 0)
++		return n;
++	return (int)((size_t)n < len ? (size_t)n : len - 1);
++}
+--- a/Kbuild
++++ b/Kbuild
+@@ -28,7 +28,7 @@
+ 		 hi5622_rx_live.o \
+ 		 hi5622_cfg80211_logic.o hi5622_cfg80211.o \
+ 		 hi5622_cfg80211_ops.o \
+-		 hi5622_scan_logic.o hi5622_frames_provider.o \
++		 hi5622_scan_logic.o hi5622_bind_cycle.o hi5622_frames_provider.o \
+ 		 hi5622_frame_post.o hi5622_scan.o \
+ 		 vapscan_frames.o hi5622_vapscan_map.o \
+ 		 hi5622_scan_d2h.o hi5622_vapscan_provider.o \
+--- a/hi5622_scan_logic.h
++++ b/hi5622_scan_logic.h
+@@ -26,6 +26,7 @@
+ #define HI5622_SCAN_LOGIC_H
+ 
+ #include "hi5622_frames_api.h"
++#include "hi5622_bind_cycle.h"
+ 
+ /* Bounded scan: the firmware gets one request; a scan that produces no
+  * completion event within this window is reported ABORTED to cfg80211 so that
+@@ -378,7 +379,15 @@
+ 	 * calibration sync the stock sends (n=17, hmac_chan_start_bss), posted
+ 	 * right after the key-0x0124 channel step. */
+ 	HI5622_BEACON_STEP_CHAN_TX_CALI = 14,	/* H2D 0x07E8 chan_tx_cali */
+-	HI5622_BEACON_STEP_MAX = 15,
++	/* lane wifi-two-cycle (2026-11-28): the second (bind) cycle - the
++	 * driver-side completion of the key-0x0064 conditional bind after
++	 * the band object is published and immediately BEFORE the 0x0065.
++	 * A kernel-side step (no frame): it reads the live words and, only
++	 * when the create skipped its bind, writes u32[ctx+0x4B0] =
++	 * u32[bandobj+0x1A00], u32[ctx+0x4B8] = bandobj and the band-VAP
++	 * list entry.  See hi5622_bind_cycle.h. */
++	HI5622_BEACON_STEP_BIND_CYCLE = 15,	/* the second bind cycle */
++	HI5622_BEACON_STEP_MAX = 16,
+ };
+ 
+ /* Fill out[] with the ordered plan; returns the number of steps.  enabled=0
+@@ -431,7 +440,26 @@
+  * ap_cfg [-> bcn_interval] -> vap_start_g0 -> band_start -> ap_vap_start.
+  * vap_order_fix=0 (default) keeps the historic R5 order byte-for-byte;
+  * exactly 1 is the fix rung, needs beacon_static=1 and vap_start_g0=1, and
+- * is refused fail-closed by the kernel layer for any other value. */
++ * is refused fail-closed by the kernel layer for any other value.
++ *
++ * wifi-two-cycle (2026-11-28) adds the two-cycle rung, vap_two_cycle:
++ * the vap_order_fix reorder above was measured to DEADLOCK the channel
++ * activation (the 0x0124 worker needs the create's module context, so the
++ * create must stay plan step 1), while the create's conditional bind needs
++ * the band object published.  The two-cycle rung therefore keeps the
++ * original create-first order and inserts ONE extra kernel-side step,
++ * bind_cycle, directly AFTER the 0x0006 interval re-stage and immediately
++ * BEFORE vap_start_g0: it completes the key-0x0064 conditional bind (the
++ * two ctx stores plus, only when the create demonstrably skipped, the
++ * band-VAP list append) so the 0x0065 worker's G1/(CA 0x463D4, log 0x51E)
++ * and G2 (CA 0x46450, log 0xFA) pre-allocation gates cannot skip the
++ * beacon staging.  It reaches the device only through the existing gated
++ * firmware-RAM write helper and is a pure no-op when the create already
++ * bound (logged).  vap_two_cycle=0 (default) keeps the plan byte-for-byte
++ * unchanged; exactly 1 is the rung, needs beacon_static=1 and
++ * vap_start_g0=1, and forces vap_order_fix=0 in the kernel layer (logged).
++ * The bind_cycle step is a no-frame step: it adds no wire message.
++ */
+ 
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
+ 				unsigned int vap_start_g0,
+@@ -442,7 +470,8 @@
+ 				unsigned int vap_state_syn,
+ 				unsigned int chan_tx_cali,
+ 				unsigned int plan_chan_first,
+-				unsigned int vap_order_fix, u8 *out,
++				unsigned int vap_order_fix,
++				unsigned int vap_two_cycle, u8 *out,
+ 				unsigned int max);
+ 
+ /* The only accepted non-zero vap_order_fix value (0 = historic R5 order). */
+@@ -457,9 +486,15 @@
+ 				  unsigned int beacon_static,
+ 				  unsigned int vap_start_g0);
+ 
++/* The only accepted non-zero vap_two_cycle value (0 = no bind cycle; the
++ * historic order, byte-identical).  The parameter gate lives in
++ * hi5622_bind_cycle.h (hi5622_bind_cycle_check), together with the pure
++ * bind-cycle decision the kernel layer runs after the plan print. */
++#define HI5622_BEACON_TWO_CYCLE_MAX	HI5622_BIND_CYCLE_PARM_MAX
++
+ /* Stable step name ("vap_add"/"vap_set_mac"/"vap_set_mode"/"vap_state_syn"/
+  * "vap_start_g0"/"desc_table"/"dfs_mode"/"band_start"/"ap_chan"/"ap_ssid"/
+- * "ap_cfg"/"ap_vap_start"; "none" for unknown). */
++ * "ap_cfg"/"ap_vap_start"/"bind_cycle"; "none" for unknown). */
+ const char *hi5622_beacon_step_name(u8 step);
+ 
+ #endif /* HI5622_SCAN_LOGIC_H */
+\ No newline at end of file
+--- a/hi5622_scan_logic.c
++++ b/hi5622_scan_logic.c
+@@ -740,7 +740,8 @@
+ 				unsigned int vap_state_syn,
+ 				unsigned int chan_tx_cali,
+ 				unsigned int plan_chan_first,
+-				unsigned int vap_order_fix, u8 *out,
++				unsigned int vap_order_fix,
++				unsigned int vap_two_cycle, u8 *out,
+ 				unsigned int max)
+ {
+ 	unsigned int n = 0;
+@@ -858,6 +859,22 @@
+ 	 * same vap_start_g0 condition. */
+ 	if (vap_start_g0 == 1u && n < max)
+ 		out[n++] = HI5622_BEACON_STEP_BCN_INTERVAL;
++	/* wifi-two-cycle (2026-11-28): the second (bind) cycle.  The
++	 * original create-first order is kept (the 0x0124 channel worker
++	 * needs the key-0x0064 create's module context; the vap_order_fix=1
++	 * reorder was measured to deadlock the channel activation), and this
++	 * kernel-side no-frame step completes the create's conditional bind
++	 * (CA 0x44BBC/0x44BC2) after the band object publish and directly
++	 * before the 0x0065 consumer: it writes u32[mctx+0x4B0] =
++	 * u32[bandobj+0x1A00] and u32[mctx+0x4B8] = bandobj (plus the
++	 * band-VAP list append only when the create demonstrably skipped),
++	 * so the 0x0065 worker's G1 (CA 0x463D4, log 0x51E) / G2 (CA 0x46450,
++	 * log 0xFA) pre-allocation gates are open.  Default off keeps the
++	 * plan byte-identical; the kernel layer refuses it without the
++	 * beacon_static ladder and the 0x0065 step, and forces
++	 * vap_order_fix=0 when it is armed. */
++	if (vap_two_cycle == HI5622_BEACON_TWO_CYCLE_MAX && n < max)
++		out[n++] = HI5622_BEACON_STEP_BIND_CYCLE;
+ 	/* The H2D 0x0065 VAP-start event must follow the 0x0124 channel post
+ 	 * (G8 reads mctx[0x11] = 1 only after it), the key-0x0064 VAP add
+ 	 * (the worker's AP branch sets mctx[0x0E] = 1 on the module context
+@@ -905,6 +922,7 @@
+ 	case HI5622_BEACON_STEP_VAP_SET_MODE:	return "vap_set_mode";
+ 	case HI5622_BEACON_STEP_VAP_STATE_SYN:	return "vap_state_syn";
+ 	case HI5622_BEACON_STEP_CHAN_TX_CALI:	return "chan_tx_cali";
++	case HI5622_BEACON_STEP_BIND_CYCLE:	return "bind_cycle";
+ 	case HI5622_BEACON_STEP_VAP_START_G0:	return "vap_start_g0";
+ 	case HI5622_BEACON_STEP_DESC_TABLE:	return "desc_table";
+ 	case HI5622_BEACON_STEP_DFS_MODE:	return "dfs_mode";
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -45,6 +45,7 @@
+ #include "hi5622_band_start.h"
+ #include "hi5622_dfs_mode.h"
+ #include "hi5622_vap_start_g0.h"
++#include "hi5622_bind_cycle.h"
+ #include "hi5622_vap_set_mac.h"
+ #include "hi5622_vap_fsm.h"
+ #include "hi5622_chan_txcali.h"
+@@ -370,7 +371,39 @@
+ module_param_named(vap_order_fix, hi5622_vap_order_fix, uint, 0444);
+ MODULE_PARM_DESC(vap_order_fix,
+ 		 "AP start order fix: 0=default (historic R5 order: the key-0x0064 VAP create is plan step 1), 1=post the VAP create after the desc_table/dfs_mode/ap_chan bring-up and before the AP config frames, plus the bounded u32[mctx+0x4B8]/[mctx+0x4B0] bind gate before the 0x0065 (needs beacon_static=1 and vap_start_g0=1), >1 refused");
++/* lane wifi-two-cycle (2026-11-28), FAIL-CLOSED default 0: the two-cycle AP
++ * order.  The vap_order_fix=1 reorder was measured to DEADLOCK the 5G AP
++ * start (ledger 2026-11-28 15:10): the key-0x0124 channel worker needs the
++ * module context the key-0x0064 VAP create makes, so moving the create after
++ * ap_chan leaves the channel-activation word 0 and the driver refuses the AP;
++ * posting the create first lets the channel work but (the measured premise)
++ * the create's conditional bind (CA 0x44BBC/0x44BC2, gated on
++ * u32[bandobj+0x1A00]) is skipped when the band object is published later,
++ * so the 0x0065 worker's G1 (u32[mctx+0x4B8], CA 0x463D4, log 0x51E) / G2
++ * (u32[mctx+0x4B0], CA 0x46450, log 0xFA) gates skip the beacon staging.
++ * The two-cycle rung keeps the ORIGINAL create-first order and adds ONE
++ * kernel-side bind cycle (no frame) directly after the 0x0006 interval
++ * re-stage and immediately BEFORE the key-0x0065 step: when the create
++ * demonstrably skipped its bind (b4b8==0, band-VAP list empty) the step
++ * completes the vendor stores u32[mctx+0x4B0] = u32[bandobj+0x1A00] and
++ * u32[mctx+0x4B8] = bandobj plus the band-VAP list entry the same worker
++ * would have appended; when the create already bound the step is a clean
++ * no-op (logged, no device write).  Every other state fails closed before
++ * the 0x0065.
++ *   vap_two_cycle=0 (default) = no bind cycle, plan byte-identical;
++ *   vap_two_cycle=1           = the rung; needs beacon_static=1 and
++ *                               vap_start_g0=1, and FORCES vap_order_fix=0
++ *                               (logged - the reorder deadlocks the channel);
++ *   >1 = refused BEFORE any frame (fail closed, never guessed). */
++static unsigned int hi5622_vap_two_cycle;
++module_param_named(vap_two_cycle, hi5622_vap_two_cycle, uint, 0444);
++MODULE_PARM_DESC(vap_two_cycle,
++		 "AP start two-cycle order: 0=default (no bind cycle), 1=keep the original create-first order and complete the key-0x0064 conditional bind (u32[mctx+0x4B0]/+0x4B8 + the band-VAP list entry) after the band publish and immediately before the 0x0065; forces vap_order_fix=0 (needs beacon_static=1 and vap_start_g0=1), >1 refused");
+ /* Read-only outcome for the sysfs status line (never a wire input). */
++static int hi5622_bind_cycle_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_bind_cycle_writes;		/* device writes done */
++static unsigned int hi5622_bind_cycle_noops;		/* already bound */
++static unsigned int hi5622_bind_cycle_refusals;
+ static int hi5622_chan_txcali_last_rc = -ENODATA;	/* never attempted */
+ static unsigned int hi5622_chan_txcali_posts;
+ static unsigned int hi5622_chan_txcali_refusals;
+@@ -3798,6 +3831,174 @@
+ 	return 0;
+ }
+ 
++/* lane wifi-two-cycle (2026-11-28): the second (bind) cycle of the two-cycle
++ * AP order - see the vap_two_cycle parameter comment above and
++ * hi5622_bind_cycle.h.  Runs after the band object is published (the channel
++ * bring-up) and immediately BEFORE the key-0x0065 step.  It reads the live
++ * bind/list/publish words, asks the pure hi5622_bind_cycle_plan() what to do
++ * and - only for the demonstrably-skipped-bind signature - completes the
++ * vendor stores through the existing gated firmware-RAM write helper:
++ *   CA 0x44BBC  u32[mctx+0x4B0] = u32[bandobj+0x1A00]  (the per-link)
++ *   CA 0x44BC2  u32[mctx+0x4B8] = bandobj               (the band object)
++ *   CA 0x44BF8-0x44C32  u8[bandobj+0x12] = 1 ; u8[bandobj+0] = module
++ *     (the band-VAP list append the same worker does after the stores; the
++ *      driver's G2/G3 precheck and the CA 0x4AE7C resolver need it)
++ * The band object's publish word is polled for up to HI5622_BIND_CYCLE_WAIT_MS
++ * (asynchronous boot task/channel path).  Every other state is a fail-closed
++ * refusal BEFORE the 0x0065 - the driver never fabricates firmware state; the
++ * already-bound state is a logged no-op with no device write.  Returns 0 on
++ * success (including the no-op), a negative errno to abort the AP start. */
++static int hi5622_scan_post_bind_cycle(struct hi5622_pci *ctx,
++				       struct device *dev,
++				       unsigned int module, unsigned int band)
++{
++	struct hi5622_bind_cycle_plan bp;
++	u32 slot, base, mctx, bandobj, published, count, entry0;
++	u32 b4b0, b4b8, word, readback, waited;
++	int rc, prc;
++
++	if (!ctx || !dev)
++		return -EINVAL;
++	if (module > HI5622_BIND_CYCLE_MODULE_MAX ||
++	    band > HI5622_BIND_CYCLE_BAND_MAX)
++		return -EINVAL;
++	memset(&bp, 0, sizeof(bp));
++	slot = hi5622_fw_ram_read(ctx,
++			HI5622_STAB_MODULE_TABLE_SLOT0_CPU +
++			(u32)module * 4u);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot, base);
++	bandobj = hi5622_bind_cycle_bandobj(band);
++	if (!mctx || !bandobj) {
++		dev_warn(dev,
++			 "cfg80211: bind_cycle REFUSED - the module ctx did not resolve (module=%u slot=0x%08x base=0x%08x mctx=0x%08x bandobj=0x%08x); no bind write, no 0x0065\n",
++			 module, slot, base, mctx, bandobj);
++		hi5622_bind_cycle_last_rc = -ENODEV;
++		hi5622_bind_cycle_refusals++;
++		return -ENODEV;
++	}
++	for (waited = 0;; waited += HI5622_BIND_CYCLE_POLL_MS) {
++		b4b8 = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_BIND_CYCLE_MCTX_BAND_OBJ_OFF);
++		b4b0 = hi5622_fw_ram_read(ctx,
++				mctx + HI5622_BIND_CYCLE_MCTX_LINK_OFF);
++		word = hi5622_fw_ram_read(ctx, bandobj + 0x10u);
++		count = (word >> 16) & 0xffu;
++		entry0 = hi5622_fw_ram_read(ctx, bandobj) & 0xffu;
++		published = hi5622_fw_ram_read(ctx,
++				bandobj + HI5622_BIND_CYCLE_BANDOBJ_PUBLISHED_OFF);
++		prc = hi5622_bind_cycle_plan(module, band, mctx, b4b0, b4b8,
++					     count, entry0, published, &bp);
++		if (prc != -EAGAIN || waited >= HI5622_BIND_CYCLE_WAIT_MS)
++			break;
++		msleep(HI5622_BIND_CYCLE_POLL_MS);
++	}
++	hi5622_bind_cycle_last_rc = prc;
++	dev_info(dev,
++		 "cfg80211: bind_cycle pre: module=%u band=%u mctx=0x%08x b4b8=0x%08x b4b0=0x%08x bandobj=0x%08x published=0x%08x count=%u entry0=%u (b4b8 host phys 0x%08x, b4b0 0x%08x; waited %u ms) - %s\n",
++		 module, band, mctx, b4b8, b4b0, bandobj, published, count,
++		 entry0,
++		 HI5622_FW_RAM_HOST_PHYS(mctx +
++					 HI5622_BIND_CYCLE_MCTX_BAND_OBJ_OFF),
++		 HI5622_FW_RAM_HOST_PHYS(mctx +
++					 HI5622_BIND_CYCLE_MCTX_LINK_OFF),
++		 waited, hi5622_bind_cycle_verdict(prc, &bp));
++	if (prc) {
++		dev_warn(dev,
++			 "cfg80211: bind_cycle REFUSED (%d) - %s; the two-cycle rung aborts BEFORE the 0x0065 (no fabricated firmware state; power-cycle if the bind/list state is inconsistent)\n",
++			 prc, hi5622_bind_cycle_verdict(prc, &bp));
++		hi5622_bind_cycle_refusals++;
++		return prc;
++	}
++	if (!bp.write) {
++		hi5622_bind_cycle_noops++;
++		dev_info(dev,
++			 "cfg80211: bind_cycle: no-op - the key-0x0064 conditional bind already ran in this boot (b4b8=0x%08x b4b0=0x%08x count=%u entry0=%u); no device write, the 0x0065 proceeds with the live words\n",
++			 b4b8, b4b0, count, entry0);
++		return 0;
++	}
++	/* The vendor store order: the per-link (CA 0x44BBC), then the band
++	 * object (CA 0x44BC2).  The host write goes through the gated
++	 * hi5622_fw_ram_write() (region-5 window, NEVER-WRITE CA gate). */
++	rc = hi5622_fw_ram_write(ctx,
++			mctx + HI5622_BIND_CYCLE_MCTX_LINK_OFF, bp.write_b4b0);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: bind_cycle REFUSED - the per-link write u32[mctx+0x4b0] failed (%d, mctx=0x%08x); no 0x0065\n",
++			 rc, mctx);
++		hi5622_bind_cycle_last_rc = rc;
++		hi5622_bind_cycle_refusals++;
++		return rc;
++	}
++	rc = hi5622_fw_ram_write(ctx,
++			mctx + HI5622_BIND_CYCLE_MCTX_BAND_OBJ_OFF, bp.write_b4b8);
++	if (rc) {
++		dev_warn(dev,
++			 "cfg80211: bind_cycle REFUSED - the band-object write u32[mctx+0x4b8] failed (%d, mctx=0x%08x); the pair is partial - power-cycle; no 0x0065\n",
++			 rc, mctx);
++		hi5622_bind_cycle_last_rc = rc;
++		hi5622_bind_cycle_refusals++;
++		return rc;
++	}
++	if (bp.write_list) {
++		/* CA 0x44C18-0x44C32: the band-VAP list append - the count byte
++		 * at bandobj+0x12 and the entry byte at bandobj+count.  RMW so
++		 * the neighbouring bytes are preserved (the firmware uses
++		 * byte stores, the host window only has the 32-bit write). */
++		word = hi5622_fw_ram_read(ctx, bandobj + 0x10u);
++		word = (word & ~(0xffu << 16)) |
++		       ((bp.write_count & 0xffu) << 16);
++		rc = hi5622_fw_ram_write(ctx, bandobj + 0x10u, word);
++		if (rc)
++			goto list_fail;
++		word = hi5622_fw_ram_read(ctx, bandobj);
++		word = (word & ~0xffu) | (bp.write_entry & 0xffu);
++		rc = hi5622_fw_ram_write(ctx, bandobj, word);
++		if (rc)
++			goto list_fail;
++	}
++	/* Verify the whole completed state; a write that does not land is a
++	 * fail-closed abort (the 0x0065 would otherwise run against a half
++	 * bind and the driver's own G1/G2 precheck would refuse it). */
++	b4b8 = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_BIND_CYCLE_MCTX_BAND_OBJ_OFF);
++	b4b0 = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_BIND_CYCLE_MCTX_LINK_OFF);
++	word = hi5622_fw_ram_read(ctx, bandobj + 0x10u);
++	count = (word >> 16) & 0xffu;
++	entry0 = hi5622_fw_ram_read(ctx, bandobj) & 0xffu;
++	readback = (bp.write_list && (count != bp.write_count ||
++				      entry0 != bp.write_entry)) ? -EIO : 0;
++	if (b4b0 != bp.write_b4b0 || b4b8 != bp.write_b4b8 || readback) {
++		dev_warn(dev,
++			 "cfg80211: bind_cycle REFUSED - the readback did not confirm the bind (b4b8 0x%08x/0x%08x, b4b0 0x%08x/0x%08x, count %u/%u, entry0 %u/%u); power-cycle, no 0x0065\n",
++			 b4b8, bp.write_b4b8, b4b0, bp.write_b4b0, count,
++			 bp.write_count, entry0, bp.write_entry);
++		hi5622_bind_cycle_last_rc = -EIO;
++		hi5622_bind_cycle_refusals++;
++		return -EIO;
++	}
++	hi5622_bind_cycle_writes++;
++	hi5622_bind_cycle_last_rc = 0;
++	dev_info(dev,
++		 "cfg80211: bind_cycle: COMPLETED the key-0x0064 conditional bind - readback b4b8=0x%08x b4b0=0x%08x bandobj=0x%08x published=0x%08x count=%u entry0=%u (host phys b4b8=0x%08x b4b0=0x%08x; the 0x0065 worker's G1 CA 0x463D4 / G2 CA 0x46450 are open) - %s\n",
++		 b4b8, b4b0, bandobj, published, count, entry0,
++		 HI5622_FW_RAM_HOST_PHYS(mctx +
++					 HI5622_BIND_CYCLE_MCTX_BAND_OBJ_OFF),
++		 HI5622_FW_RAM_HOST_PHYS(mctx +
++					 HI5622_BIND_CYCLE_MCTX_LINK_OFF),
++		 hi5622_bind_cycle_verdict(0, &bp));
++	return 0;
++
++list_fail:
++	dev_warn(dev,
++		 "cfg80211: bind_cycle REFUSED - the band-VAP list append write failed (%d, bandobj=0x%08x); the pair is written but the list is not - power-cycle; no 0x0065\n",
++		 rc, bandobj);
++	hi5622_bind_cycle_last_rc = rc;
++	hi5622_bind_cycle_refusals++;
++	return rc;
++}
++
+ int hi5622_scan_op_start_ap(struct wiphy *wiphy, struct net_device *dev,
+ 			    struct cfg80211_ap_settings *settings)
+ {
+@@ -3818,6 +4019,10 @@
+ 	 * plan decision - it drives the G15c interval-survival gate before the
+ 	 * post and the single-post rule at the trailing ap_vap_start step. */
+ 	struct hi5622_vap_start_g0_plan vgp;
++	/* lane wifi-two-cycle (2026-11-28): the vap_order_fix the ladder
++	 * actually runs - 0 when vap_two_cycle=1 forces the original
++	 * create-first order (the reorder deadlocks the channel). */
++	unsigned int order_fix = 0u;
+ 	int rc, vgrc;
+ 
+ 	if (!s || !s->initialized || !settings || !dev)
+@@ -4118,6 +4323,34 @@
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
++	/* lane wifi-two-cycle (2026-11-28): FAIL-CLOSED parameter gate for the
++	 * two-cycle rung, then the effective order.  The rung keeps the
++	 * ORIGINAL create-first order (the 0x0124 channel worker needs the
++	 * create's module context; the vap_order_fix=1 reorder was measured to
++	 * deadlock the channel activation) and adds the bind cycle before the
++	 * 0x0065.  vap_order_fix is FORCED to 0 when the rung is armed and the
++	 * force is logged - the combination is meaningful only in the original
++	 * order.  Runs BEFORE any frame (no partial ladder). */
++	order_fix = hi5622_vap_order_fix;
++	if (hi5622_bind_cycle_check(hi5622_vap_two_cycle,
++				    hi5622_beacon_static,
++				    hi5622_vap_start_g0)) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_two_cycle=%u is not a valid two-cycle parameter (0=off, 1=the original order + the bind cycle before the 0x0065; needs beacon_static=1 and vap_start_g0=1); no frame sent\n",
++			 hi5622_vap_two_cycle);
++		rc = -EINVAL;
++		goto out;
++	}
++	if (hi5622_vap_two_cycle == HI5622_BEACON_TWO_CYCLE_MAX) {
++		if (order_fix != 0u)
++			dev_warn(wdev_dev,
++				 "cfg80211: start_ap: vap_two_cycle=1 FORCES vap_order_fix=%u -> 0 (the two-cycle rung needs the original create-first order: the 0x0124 channel worker requires the key-0x0064 ctx first; the reorder deadlocks it) - the bind cycle below completes the create's conditional bind instead\n",
++				 order_fix);
++		else
++			dev_info(wdev_dev,
++				 "cfg80211: start_ap: vap_two_cycle=1 - original create-first order + the key-0x0064 bind cycle after the band publish and immediately before the 0x0065\n");
++		order_fix = 0u;
++	}
+ 	/* lane wifi-beacon-state-0065: hoist the 0x0065 plan decision (pure,
+ 	 * parametric - no device read) BEFORE any frame.  The G15c gate and
+ 	 * the single-post rule consume it. */
+@@ -4174,7 +4407,8 @@
+ 					    hi5622_vap_state_syn,
+ 					    hi5622_chan_tx_cali,
+ 					    hi5622_plan_chan_first,
+-					    hi5622_vap_order_fix,
++					    order_fix,
++					    hi5622_vap_two_cycle,
+ 					    plan, HI5622_BEACON_STEP_MAX);
+ 		dev_info(wdev_dev,
+ 			 "cfg80211: start_ap beacon_static=1 plan (%u steps):", plan_n);
+@@ -4208,7 +4442,7 @@
+ 		 * store when the band object is still unpublished, after which the
+ 		 * 0x0065 worker's G1 gate (u32[mctx+0x4B8], log 0x51E) would skip
+ 		 * the beacon staging. */
+-		if (hi5622_vap_order_fix == 0u) {
++		if (order_fix == 0u) {
+ 			rc = hi5622_scan_post_vap_create_group(
+ 				c, ops, dev, wdev_dev, p, wire,
+ 				base_was_posted, restart_plain, plan_n,
+@@ -4437,7 +4671,7 @@
+ 		 * object the create makes/binds).  The 0x0065 step below then runs
+ 		 * the bounded u32[mctx+0x4B8]/u32[mctx+0x4B0] bind gate before
+ 		 * posting.  Param 0 keeps the historic step-1 placement above. */
+-		if (hi5622_vap_order_fix == HI5622_BEACON_ORDER_FIX_MAX) {
++		if (order_fix == HI5622_BEACON_ORDER_FIX_MAX) {
+ 			rc = hi5622_scan_post_vap_create_group(
+ 				c, ops, dev, wdev_dev, p, wire,
+ 				base_was_posted, restart_plain, plan_n,
+@@ -4485,6 +4719,26 @@
+ 				}
+ 			}
+ 		}
++		/* lane wifi-two-cycle (2026-11-28): the second (bind) cycle -
++		 * a kernel-side, no-frame step between the 0x0006 interval
++		 * re-stage and the key-0x0065.  The original create-first order
++		 * above lets the 0x0124 channel activation work; this step reads
++		 * the live bind/list/publish words and, only when the create
++		 * demonstrably skipped its conditional bind (b4b8==0 and an
++		 * empty band-VAP list), completes the vendor stores so the
++		 * 0x0065 worker's G1 (u32[mctx+0x4B8], CA 0x463D4, log 0x51E) /
++		 * G2 (u32[mctx+0x4B0], CA 0x46450, log 0xFA) cannot skip the
++		 * beacon staging.  An already-bound boot is a logged no-op (no
++		 * device write); every inconsistent state fails closed BEFORE
++		 * the 0x0065.  Default 0 = no step, no device access. */
++		if (hi5622_vap_two_cycle == HI5622_BEACON_TWO_CYCLE_MAX &&
++		    vgp.post) {
++			rc = hi5622_scan_post_bind_cycle(c->ctx, wdev_dev,
++					(unsigned)hi5622_vap_add_index,
++					(unsigned)p->band);
++			if (rc)
++				goto out;
++		}
+ 		/* lane wifi-band1-start-send-3 (task-209, R4) + send-4 (task-211,
+ 		 * the R4b reorder): the H2D g0-id1 key-0x0065 VAP-start event.
+ 		 * Placement contract (sibling ../wifi-band-start-prestart TABLES
+@@ -4535,7 +4789,7 @@
+ 				 * HI5622_VAP_START_G0_BIND_WAIT_MS, log both words and
+ 				 * the decision, and fail closed (no 0x0065) on timeout.
+ 				 * Param 0 keeps the historic immediate precheck. */
+-				if (hi5622_vap_order_fix ==
++				if (order_fix ==
+ 				    HI5622_BEACON_ORDER_FIX_MAX) {
+ 					unsigned int bind_wait = 0u;
+ 					int bind_rc;
+@@ -5520,6 +5774,19 @@
+ 	if (ret > 0)
+ 		pos += (size_t)ret;
+ 	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-two-cycle (2026-11-28): the two-cycle parameter/outcome
++	 * (read-only; the bind cycle runs from start_ap, never from here). */
++	ret = hi5622_bind_cycle_status_line(hi5622_vap_two_cycle,
++					    hi5622_vap_order_fix,
++					    hi5622_bind_cycle_last_rc,
++					    hi5622_bind_cycle_writes,
++					    hi5622_bind_cycle_noops,
++					    hi5622_bind_cycle_refusals,
++					    buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
++	if (pos >= len)
+ 		return (int)(len - 1);
+ 	mutex_lock(&s->lock);
+ 	ret = hi5622_scan_status_line(&s->model, buf + pos, len - pos);

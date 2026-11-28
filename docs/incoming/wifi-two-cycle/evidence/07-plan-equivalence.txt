@@ -1,0 +1,19 @@
+# default-inertness proof: hi5622_beacon_plan(vap_two_cycle=0) vs the unmodified base tree
+# lane wifi-two-cycle, 2026-11-28
+
+dump rows (knob combinations): 4096
+base dump sha256:  5bc17f5366a0698d8234e5ec3d4f9984ff79b41edf7efcb155d77992bb8248e7
+new  dump sha256:  5bc17f5366a0698d8234e5ec3d4f9984ff79b41edf7efcb155d77992bb8248e7
+cmp: identical
+
+the two full-knob plan strings the KAT asserts (from evidence/02-host-kat.txt):
+plan: vap_two_cycle=0 = the historic R5 order, byte-identical
+plan: vap_two_cycle=1 = the original order + one bind_cycle directly before vap_start_g0
+plan: the two-cycle full line is 15 steps
+plan: bind_cycle is directly AFTER bcn_interval
+plan: bind_cycle is directly BEFORE vap_start_g0
+plan: the key-0x0064 create group stays at plan step 1 (original order)
+
+regeneration: tools/run-kat.sh compiles tools/plan_dump.c twice (base with -DOLDAPI,
+against $BASE/hi5622_scan_logic.c; new against $TREE with vap_two_cycle=0) and diffs the
+two 4096-row outputs.  The compiled dumps stay local in /home/shibbityshwab/twocycle/evidence/.

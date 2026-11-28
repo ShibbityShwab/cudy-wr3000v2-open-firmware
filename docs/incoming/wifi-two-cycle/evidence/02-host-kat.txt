@@ -1,0 +1,55 @@
+== wifi-two-cycle host KAT (lane wifi-two-cycle, 2026-11-28)
+== pure sources: hi5622_bind_cycle.c + hi5622_scan_logic.c
+PASS param gate: vap_two_cycle=0 accepted
+PASS param gate: vap_two_cycle=1 accepted with beacon_static=1 and vap_start_g0=1
+PASS param gate: vap_two_cycle=1 refused without beacon_static=1
+PASS param gate: vap_two_cycle=1 refused without vap_start_g0=1
+PASS param gate: vap_two_cycle=2 refused (fail closed, never guessed)
+PASS bandobj: band 0 = 0x15CA08 (committed boot-gate decode)
+PASS bandobj: band 1 = 0x15E570 (bench-live F2/G6a/R5 band object)
+PASS bandobj: band 2 = 0 (refused, only two bands exist)
+PASS bandobj: the table stride is 0x1B68
+PASS plan: vap_two_cycle=0 = the historic R5 order, byte-identical
+PASS plan: vap_two_cycle=1 = the original order + one bind_cycle directly before vap_start_g0
+PASS plan: the two-cycle full line is 15 steps
+PASS plan: bind_cycle is directly AFTER bcn_interval
+PASS plan: bind_cycle is directly BEFORE vap_start_g0
+PASS plan: the key-0x0064 create group stays at plan step 1 (original order)
+PASS plan: vap_two_cycle=0 never emits bind_cycle (2048/2048 combinations)
+PASS plan: vap_two_cycle=1 emits exactly one bind_cycle (2048/2048 combinations)
+PASS plan: the step enum grew by exactly one (MAX 15 -> 16)
+PASS plan: the step name is bind_cycle
+PASS bind: the skipped-bind signature decides (rc=0)
+PASS bind: the skipped-bind signature requires a write
+PASS bind: the skipped-bind signature completes the band-VAP list
+PASS bind: u32[mctx+0x4B0] = u32[bandobj+0x1A00] = 0x00175A18 (CA 0x44BBC)
+PASS bind: u32[mctx+0x4B8] = bandobj = 0x0015E570 (CA 0x44BC2)
+PASS bind: u8[bandobj+0x12] = 1 (one band-VAP entry)
+PASS bind: u8[bandobj+0] = the module index (0)
+PASS bind: the decision carries the live state it was made from
+PASS bind: band 0 writes bandobj 0x0015CA08 and the band-0 publish 0x00174BF0
+PASS bind: a VAP index 5 create completes entry byte 5
+PASS bind: the already-bound state (b4b8/b4b0 live, count=1) is a no-op
+PASS bind: a missing per-link store with a bound band object is repaired without touching the list
+PASS bind: a zero publish word returns -EAGAIN (bounded poll)
+PASS bind: a ctx bound to the OTHER band object refuses (-EIO)
+PASS bind: a repointed per-link (b4b0 != published) refuses (-EIO)
+PASS bind: a double band-VAP list (count=2) refuses (-EIO)
+PASS bind: a list entry without the bind refuses (-EIO)
+PASS bind: a partial bind pair refuses (-EIO)
+PASS bind: an unresolved module ctx refuses (-ENODEV)
+PASS bind: an invalid band refuses (-EINVAL)
+PASS bind: a module index > 0x12 refuses (-EINVAL)
+PASS bind: a NULL plan refuses (-EINVAL)
+PASS host phys: u32[mctx+0x4B0] = 0x407D1C08 (recipe G2)
+PASS host phys: u32[mctx+0x4B8] = 0x407D1C10 (recipe G1)
+PASS host phys: u32[bandobj+0x1A00] = 0x40817F70 (recipe publish)
+PASS verdict: the no-op line says 'already bound'
+PASS verdict: the completion line names the skipped create bind
+PASS verdict: the fail-closed line is non-empty
+PASS status: the default line says off/orig
+PASS status: the armed line says two-cycle + the forced original order
+PASS status: a NULL buffer refuses
+
+50 checks, 0 failures
+KAT: ALL PASS

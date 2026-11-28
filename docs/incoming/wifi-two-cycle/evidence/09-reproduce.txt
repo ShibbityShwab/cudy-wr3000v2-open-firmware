@@ -1,0 +1,17 @@
+# end-to-end reproduction: tracked patch -> clean copy -> build -> artifact (lane wifi-two-cycle)
+
+inputs: the unmodified base tree + patches/0001-wifi-two-cycle.patch
+build:  the fired lineage's 6.18.60 KDIR + gcc-14.4.0 musl (the 01-clean-build.log line)
+strip:  <cross>strip --strip-unneeded, then objcopy -R .comment -R .note.gnu.build-id -R .note.GNU-stack
+
+fresh clean copy build log: 02-clean-build.log (58 CC, 0 warnings, 0 errors)
+
+built (verify2) unstripped .ko : 7fc308e9bb5d746f9eb10dd8d7b73932786801045e6607740961219bcf55539c  1642832 B
+tree-build    unstripped .ko : 209e67822c63f5738a3c2ae814e18d281e183abe19f5598a9d478427bd53dda5  1643236 B
+  (the unstripped .ko embeds the build tree's absolute path in its debug info,
+   so two checkouts differ there; the DEBUG-STRIPPED artifact is the comparable one)
+
+verify2 slim artifact : 320cba6c7dd556edd198cf9ede88e630c4619993210ee7938c7863180d4110ac  437432 B
+shipped slim artifact : 320cba6c7dd556edd198cf9ede88e630c4619993210ee7938c7863180d4110ac  437432 B
+
+=> the tracked patch reproduces the shipped fire artifact bit-for-bit from a clean base copy.

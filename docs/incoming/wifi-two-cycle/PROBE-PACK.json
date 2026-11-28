@@ -1,0 +1,142 @@
+{
+  "lane": "wifi-two-cycle",
+  "clock": "2026-11-28 (repo ledger)",
+  "kind": "host-only build lane; no device contact by this lane",
+  "firmware": {
+    "unchanged": true,
+    "name": "the PD4/PD13R image the R5 line loads",
+    "note": "fw_path=hi_wifi/FIRMWARE.PD13R.bin on the accepted R5 line; PD13R is byte-identical to PD4, i.e. the vendor's conditional bind gate (CA 0x44B7C cbnz) is ACTIVE - which is the gate this rung completes after the publish"
+  },
+  "artifact": {
+    "file": "hi5622_wifi.twocycle.ko",
+    "local_path": "/home/shibbityshwab/twocycle/artifacts/hi5622_wifi.twocycle.ko",
+    "sha256": "320cba6c7dd556edd198cf9ede88e630c4619993210ee7938c7863180d4110ac",
+    "size": 437432,
+    "params": 84,
+    "new_param": "vap_two_cycle",
+    "vermagic": "6.18.60 SMP mod_unload ARMv7 p2v8",
+    "depends": "cfg80211",
+    "text_sha256": "9184ea60ad0b2e3a048611c9728d69cca49e19d770a8d98b79ca36fec02259e3",
+    "base_module": "the 83-param vap-order fire module 1ec0f32e (430532 B); this artifact adds exactly vap_two_cycle and drops none"
+  },
+  "load_line": {
+    "base": "the accepted R5 5G line (../wifi-band1-start-send-5/FIRE-RECIPE.md) plus the lane knobs of the last fired 83-param line (../wifi-vap-order/FIRE-RECIPE.md)",
+    "delta": "vap_order_fix=0 (the rung forces it anyway and logs the force), ctx_create_band=0 (a 5G rung must leave the 5 GHz band-VAP list to the plan's single create), and the ONE new knob vap_two_cycle=1",
+    "expect": "the same knob values as the last fired line except those three; vap_two_cycle is the only experimental variable"
+  },
+  "address_conventions": {
+    "firmware_ram_phys": "0x40000000 + CA + 0x6B8000",
+    "smac_dtcm_phys": "0x401C0000 + (CA - 0x400000)",
+    "assumed_r5_objects": {
+      "mctx": "CA 0x00119758",
+      "band_object": "CA 0x0015E570",
+      "per_link": "CA 0x00175A18"
+    },
+    "note": "the driver's own bind_cycle pre line prints the live mctx/bandobj/words; if the boot drifts use those values"
+  },
+  "dmesg": {
+    "rung_banner": "cfg80211: start_ap: vap_two_cycle=1 - original create-first order + the key-0x0064 bind cycle after the band publish and immediately before the 0x0065",
+    "plan": "cfg80211: start_ap beacon_static=1 plan (15 steps): vap_add vap_set_mac vap_set_mode vap_state_syn desc_table dfs_mode ap_chan chan_tx_cali ap_ssid ap_cfg bcn_interval bind_cycle vap_start_g0 band_start ap_vap_start",
+    "bind_pre": "cfg80211: bind_cycle pre: module=0 band=1 mctx=<..> b4b8=<..> b4b0=<..> bandobj=0x0015e570 published=<..> count=<..> entry0=<..> (b4b8 host phys 0x407d1c10, b4b0 0x407d1c08; waited <N> ms) - <verdict>",
+    "bind_completed": "cfg80211: bind_cycle: COMPLETED the key-0x0064 conditional bind - readback b4b8=0x0015e570 b4b0=0x00175a18 bandobj=0x0015e570 published=0x00175a18 count=1 entry0=0",
+    "bind_noop": "cfg80211: bind_cycle: no-op - the key-0x0064 conditional bind already ran in this boot",
+    "bind_refused": "cfg80211: bind_cycle REFUSED (<errno>) - <verdict>; the two-cycle rung aborts BEFORE the 0x0065",
+    "vap_start_pre": "cfg80211: vap_start_g0 pre: ... b4b8=0x0015e570 ... perlink=0x00175a18 pub=0x00175a18 plink6c6=0",
+    "g12": "cfg80211: vap_start_g0 post: mctx[0x0e]=1",
+    "sysfs": "cat /sys/bus/pci/devices/0000:00:00.0/cfg80211_status | grep vap_two_cycle  ->  vap_two_cycle: param=1 (two-cycle) order=orig last_rc=<..> writes=<..> noops=<..> refused=<..>"
+  },
+  "readback": {
+    "tool": "bar0read (physical addresses, O_RDONLY + PROT_READ; refuses unaligned addresses and the RC misc window)",
+    "rows": [
+      {
+        "id": "G1",
+        "object": "u32[mctx+0x4B8] (the band object the bind cycle completes; the 0x0065 worker's G1 gate, CA 0x463D4, log 0x51E)",
+        "phys": "0x407D1C10",
+        "ca": "0x119C10",
+        "width": 4,
+        "expect_pass": "= 0x0015E570",
+        "decides": "G1 open at the 0x0065 step"
+      },
+      {
+        "id": "G2",
+        "object": "u32[mctx+0x4B0] (the per-link = u32[bandobj+0x1A00]; the 0x0065 worker's G2 gate, CA 0x46450, log 0xFA)",
+        "phys": "0x407D1C08",
+        "ca": "0x119C08",
+        "width": 4,
+        "expect_pass": "= 0x00175A18",
+        "decides": "G2 open at the 0x0065 step"
+      },
+      {
+        "id": "C0c",
+        "object": "u32[bandobj+0x1A00] the band-1 publish word (the bind condition and G16's reference)",
+        "phys": "0x40817F70",
+        "ca": "0x15FF70",
+        "width": 4,
+        "expect_pass": "nonzero and equal to G2",
+        "decides": "the band object was published; the bind cycle wrote the live value"
+      },
+      {
+        "id": "C0k",
+        "object": "u32[bandobj+0x10] dword; byte 2 = u8[bandobj+0x12] the band-1 VAP list count",
+        "phys": "0x40816580",
+        "ca": "0x15E580",
+        "width": 4,
+        "expect_pass": "byte 2 = 1",
+        "decides": "the single band-VAP entry the bind/list completion leaves (the driver's G2/G3 and the CA 0x4AE7C resolver require exactly one)"
+      },
+      {
+        "id": "C0l",
+        "object": "u32[bandobj] dword; byte 0 = u8[bandobj+0] the band-VAP list entry 0",
+        "phys": "0x40816570",
+        "ca": "0x15E570",
+        "width": 4,
+        "expect_pass": "byte 0 = 0 (the module index)",
+        "decides": "the list entry names the started VAP"
+      },
+      {
+        "id": "C0e",
+        "object": "per-link +0x6C4 dword (u16 +0x6C4 = 16, u8 +0x6C6 = 1: the 0x0065 beacon-state record)",
+        "phys": "0x4082E0DC",
+        "ca": "0x1760DC",
+        "width": 4,
+        "expect_pass": "0x00010010",
+        "decides": "the 0x0065 built the beacon state at the ctx+0x4B0 record"
+      },
+      {
+        "id": "C0f",
+        "object": "entry1+0x48 (the staging tail's only store, CA 0x46714; THE PASS DATUM)",
+        "phys": "0x401D65E0",
+        "ca": "0x4165E0",
+        "width": 4,
+        "expect_pass": "!= 0",
+        "decides": "the beacon staging ran (the 0x0065 worker passed G1/G2 and the record build)"
+      },
+      {
+        "id": "P13",
+        "object": "the ch40 5200 MHz beacon on air",
+        "tool": "an external observer scan: iw dev OBS scan freq 5200",
+        "expect_pass": "the rung's SSID (cudy-ap-test-5g40) in the scan",
+        "decides": "the beacon emitted"
+      }
+    ],
+    "controls": {
+      "band1_arm_word": "0x4010C220 = 0x1029",
+      "page_state_mask": "/sys/bus/pci/devices/0000:00:00.0/boot -> page golden:1, mask 0"
+    }
+  },
+  "uart_log_ids": {
+    "0x51E": "the 0x0065 worker's G1 (u32[mctx+0x4B8] == 0) return 100 - MUST NOT appear after the 0x0065 post",
+    "0xFA": "the 0x0065 worker's G2 (u32[mctx+0x4B0] == 0) skip - MUST NOT appear after the 0x0065 post",
+    "0x2CC": "the key-0x0064 create's conditional-bind skip log - may appear once per create before the bind cycle; its presence is the bind-skip signature the rung completes",
+    "0x1442/0x1448": "the 0x01F7 worker's publish/attach preconditions (informational)"
+  },
+  "pass": "the bind_cycle line present and consistent AND entry1+0x48 != 0 at S-1 (0x401D65E0) AND the ch40 5200 MHz beacon on air, with G1/G2/publish/count/entry as above, plan order as listed, G12 pass, G16 open, and no 0x51E/0xFA after the 0x0065",
+  "verdicts": {
+    "bind_completed_plus_staging_plus_beacon": "the G1/G2 skip theory confirmed and fixed by the two-cycle",
+    "bind_noop_plus_staging": "the create's bind was live; the original order stages (control)",
+    "bind_noop_no_staging": "G1/G2 exonerated: the skip is downstream of the bind (the 0x0065 worker's later gates/record build) - STOP, capture, decode the tail",
+    "bind_refused_eio": "inconsistent bind/list state (double-bind): reload with ctx_create_band=0; never patch the list from the host",
+    "bind_refused_eagain": "the band-1 publish is dead on this boot: a clean negative, no host fix"
+  },
+  "stop_rules": "AGENTS.md + ../wifi-band1-start-send-5/FIRE-RECIPE.md: recovery armed and human at the bench, UART read-only, one fresh boot per sample set, no AP restart inside a boot, no blind flash, never write CA 0x400392F0, never read the RC misc window 0x10161000..0x1016FFFF, a page/state/mask anomaly is not a datum"
+}

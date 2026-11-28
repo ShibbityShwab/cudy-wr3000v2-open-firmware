@@ -1,0 +1,27 @@
+# patch verification (lane wifi-two-cycle, 2026-11-28)
+
+the source patch (patches/0001-wifi-two-cycle.patch) applied to a fresh copy of the
+unmodified base tree /home/shibbityshwab/vaporder/build/tree-vaporder reproduces the
+built tree's sources exactly:
+
+patch -p1 -> all 6 files apply clean
+cmp: Kbuild vs built tree: SAME
+cmp: hi5622_bind_cycle.c vs built tree: SAME
+cmp: hi5622_bind_cycle.h vs built tree: SAME
+cmp: hi5622_scan.c vs built tree: SAME
+cmp: hi5622_scan_logic.c vs built tree: SAME
+cmp: hi5622_scan_logic.h vs built tree: SAME
+
+module symbols (the new unit is linked into the .ko):
+  00015db0 T hi5622_bind_cycle_bandobj
+  00015dcc T hi5622_bind_cycle_check
+  000006c4 d hi5622_bind_cycle_last_rc
+  000000f8 b hi5622_bind_cycle_noops
+  00015dfc T hi5622_bind_cycle_plan
+  000000f4 b hi5622_bind_cycle_refusals
+  00015fa8 T hi5622_bind_cycle_status_line
+  00015f0c T hi5622_bind_cycle_verdict
+  000000fc b hi5622_bind_cycle_writes
+  000000e8 b hi5622_vap_two_cycle
+  00002344 r __param_str_vap_two_cycle
+  00000370 r __param_vap_two_cycle

@@ -1,0 +1,14 @@
+# build environment (the pinned fired-module lineage build)
+KDIR=/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
+STAGING_DIR=/home/shibbityshwab/openwrt-lab-upstream-target/staging_dir
+CROSS_COMPILE=$STAGING_DIR/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-
+build: make ARCH=arm CROSS_COMPILE=$CROSS_COMPILE -C $KDIR M=$PWD modules
+
+compiler: arm-openwrt-linux-muslgnueabi-gcc (OpenWrt GCC 14.4.0 toolchain-c0e63334e4) 14.4.0
+
+clean-build tail:
+  LD [M]  hi5622_wifi.ko
+make[1]: Leaving directory '/home/shibbityshwab/twocycle/build/tree-twocycle'
+make: Leaving directory '/home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60'
+
+CC lines: 58  warnings: 0  errors: 0
