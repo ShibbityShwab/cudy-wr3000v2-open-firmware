@@ -1,0 +1,77 @@
+vaporder host KAT - wifi-vap-order lane (device-free)
+PASS plan fix0/all-on = 'vap_add vap_set_mac vap_set_mode vap_state_syn desc_table dfs_mode ap_chan chan_tx_cali ap_ssid ap_cfg bcn_interval vap_start_g0 band_start ap_vap_start'
+PASS plan fix0: the first step is vap_add (historic R5 order)
+PASS plan fix1/all-on = 'desc_table dfs_mode ap_chan chan_tx_cali vap_add vap_set_mac vap_set_mode vap_state_syn ap_ssid ap_cfg bcn_interval vap_start_g0 band_start ap_vap_start'
+PASS plan fix1: vap_add/ap_chan/ap_ssid/vap_start_g0 are all present
+PASS plan fix1: vap_add comes AFTER ap_chan (the band object's publish word is live at the create)
+PASS plan fix1: vap_add comes BEFORE ap_ssid/ap_cfg (the create precedes the AP config frames)
+PASS plan fix1: vap_add comes BEFORE vap_start_g0 (the 0x0065 sees the bound ctx)
+PASS plan fix1: vap_add is the first step after ap_chan + its chan_tx_cali companion
+PASS plan fix0/minimal = 'vap_add ap_chan ap_ssid ap_cfg'
+PASS plan fix1/minimal = 'ap_chan vap_add ap_ssid ap_cfg'
+PASS plan fix1/vap_start_g0 = 'desc_table ap_chan vap_add ap_ssid ap_cfg bcn_interval vap_start_g0'
+PASS plan fix0/chan-first = 'vap_add vap_set_mac vap_set_mode vap_state_syn ap_chan chan_tx_cali desc_table dfs_mode ap_ssid ap_cfg bcn_interval vap_start_g0 band_start ap_vap_start'
+PASS plan fix1/chan-first = 'ap_chan chan_tx_cali desc_table dfs_mode vap_add vap_set_mac vap_set_mode vap_state_syn ap_ssid ap_cfg bcn_interval vap_start_g0 band_start ap_vap_start'
+PASS plan enabled=0 returns 0 steps (legacy path untouched)
+PASS param: vap_order_fix=0 accepted without any vendor ladder (default inert)
+PASS param: vap_order_fix=0 accepted with beacon_static=1 vap_start_g0=1
+PASS param: vap_order_fix=1 accepted with beacon_static=1 vap_start_g0=1
+PASS param: vap_order_fix=1 REFUSED without beacon_static=1
+PASS param: vap_order_fix=1 REFUSED without vap_start_g0=1
+PASS param: vap_order_fix=2 REFUSED (fail closed, never guessed)
+PASS param: vap_order_fix=0xffffffff REFUSED (fail closed)
+PASS bind gate: both words live -> 0 (the 0x0065 may be posted)
+PASS bind gate: b4b8=0x00000000 b4b0=0x00000000 at 0 ms -> -EAGAIN (bounded retry)
+PASS bind gate: b4b8=0x0015e570 b4b0=0x00000000 at 0 ms -> -EAGAIN (bounded retry)
+PASS bind gate: b4b8=0x00000000 b4b0=0x00175a18 at 0 ms -> -EAGAIN (bounded retry)
+PASS bind gate: a zero word at 290 ms still retries (budget not spent)
+PASS bind gate: a zero word at the 300 ms bound -> -EIO (fail closed, no 0x0065)
+PASS bind gate: the bounded wait is 300 ms
+PASS bind gate: the full retry sequence is 30 polls x 10 ms = 300 ms, then -EIO
+PASS bind gate: a late bind (40 ms) opens the gate and the 0x0065 is posted
+PASS bind verdict: both live = OPEN
+PASS bind verdict: both zero = CLOSED
+PASS bind verdict: b4b8 zero names the G1 word
+PASS bind verdict: b4b0 zero names the G2 word
+PASS wire KAT: hi5622_vap_start_g0_build == the committed 40-byte 0x0065 (module 0 / band 0) unchanged
+PASS field B: vsf_vap_start_defaults() leaves field_b = 0 (the pre-fix provider bug source)
+PASS wire KAT: the provider's vsf builder == the committed 40-byte 0x0065 at field_b=module=0 (byte-identical)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 1 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 2 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 3 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 4 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 5 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 6 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 7 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 8 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 9 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 10 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 11 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 12 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 13 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 14 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 15 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 16 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 17 changes ONLY hdr[3] (byte 3)
+PASS field B: hdr[3] == the module index (non-zero)
+PASS field B: module index 18 changes ONLY hdr[3] (byte 3)
+PASS field B: an out-of-range module index is refused fail-closed (-EINVAL)
+----
+74 checks, 0 failures

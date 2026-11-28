@@ -1,0 +1,6 @@
+checking file hi5622_scan_logic.h
+checking file hi5622_scan_logic.c
+checking file hi5622_scan.c
+checking file hi5622_vap_start_g0.h
+checking file hi5622_vap_start_g0.c
+checking file hi5622_vapscan_provider.c

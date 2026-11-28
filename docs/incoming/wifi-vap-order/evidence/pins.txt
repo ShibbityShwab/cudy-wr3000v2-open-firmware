@@ -1,0 +1,45 @@
+# wifi-vap-order artifact pins + checks (host-only; no device contact)
+# lane: wifi-vap-order, 2026-11-28 (repo ledger clock)
+
+## THE LANE ARTIFACT (fire this)
+hi5622_wifi.vaporder.ko  1ec0f32e53483d3dda853ed339b5121b96692326ef68ac73250c315caf2ef4ae  430532 B  83 params
+  vermagic: 6.18.60 SMP mod_unload ARMv7 p2v8 
+  name:     hi5622_wifi
+  depends:  cfg80211
+hi5622_wifi.vaporder.unstripped.ko  2e872097cd0d704374408545e55f43864d9d6a47b7eba9fd2a28d2332737d522  1628240 B
+
+## the base tree reproduced (clean copy, unmodified sources)
+base-repro.slim.ko  a7bb8b8ebd449778e98abe2427f811c0c63233b9c3aec8405460b4fa2d2d6cf4  427868 B
+  (the rxchanfix lane pinned its artifact as 641518c5... 427868 B; the .text/.rodata/.data
+   section bytes below match that artifact - only the .symtab differs, which is a
+   different binutils strip, not different code)
+
+## loadable-section sha256 (the module's actual code/data)
+.text                new  70b02429a237e64b9197d14606fbcc8a87fd7a5330f213f0cbbcd63e68049312
+.text                base 0cd1b7f9c8cdf751ccac456c14747289d6a57df24900a98cd92058e1d281e7d2
+.rodata              new  71be2a15f5e4b47a24f084d1e6c73a9f5996521abe85bb7feac9ccf082b76497
+.data                new  62fa589396d920ceecc24c7a21d467ebd6840ab718463ec34eb70f205e1043b9
+.text.unlikely       new  31d5f6fe5779a383fca3e568369fb8e9f180163f754d957f3648f12cd659b86c
+.rodata.str1.4       new  1b894761da288a7d354510346506314132ddc83cbbdb0a2cf22bc78b0fc6983a
+.modinfo             new  7dd81a84afe5cc0de5e19abd228c3e1fca09a59f9d8217bb6477ee86cfa362bd
+__param              new  63101b25fe9f1d01a2610b89572cb740870b20002ce3534f31f9bb5c40e28070
+
+## parameter delta (base fire module 82 -> this artifact)
+only in the new artifact: vap_order_fix 
+only in the base artifact:  (expected: none)
+counts: base=82 new=83
+
+## checks
+PASS artifact exists
+PASS artifact has 83 params (base 82 + vap_order_fix)
+PASS artifact carries vap_order_fix
+PASS no parameter was dropped from the base fire module
+PASS vermagic is the 6.18.60 one
+PASS the full clean build has 0 warnings
+PASS the full clean build has 0 errors
+PASS host KAT is 17/17 ALL GATES PASS
+PASS host KAT ran 74 checks with 0 failures
+PASS default plan == base plan over all 2048 knob combinations
+PASS base-repro .text is the pinned fire module's .text
+
+pin: ALL GATES PASS

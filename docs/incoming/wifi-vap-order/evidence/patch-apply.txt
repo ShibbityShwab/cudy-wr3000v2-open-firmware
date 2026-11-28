@@ -1,0 +1,6 @@
+patching file hi5622_scan_logic.h
+patching file hi5622_scan_logic.c
+patching file hi5622_scan.c
+patching file hi5622_vap_start_g0.h
+patching file hi5622_vap_start_g0.c
+patching file hi5622_vapscan_provider.c

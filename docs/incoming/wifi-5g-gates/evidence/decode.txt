@@ -1,0 +1,18 @@
+0x046394  worker entry               push.w {r4, r5, r6, r7, r8, sb, sl, fp, lr}
+0x0463ae  G0 call                    bl #0x961ae
+0x0463d4  G1 load                    ldr.w sl, [r4, #0x4b8]
+0x046450  G2 load                    ldr.w r6, [r8, #0x4b0]
+0x0464f2  G3 load                    ldrb.w r3, [r6, #0x6c6]
+0x04650a  G4 alloc call              bl #0xbf128
+0x046530  G5 alloc call              bl #0xbf128
+0x046708  staging: record+0x20       add.w r0, sb, #0x20
+0x04670c  staging: translate         bl #0xee394
+0x046710  staging: boot slot         ldr.w r5, [r6, #0x6bc]
+0x046714  staging store              str r0, [r5]
+0x043d72  dispatcher field B         ldrb r1, [r0, #3]
+0x043d76  dispatcher ctx resolve     bl #0xfe578
+0x043d90  dispatcher key             ldrh r2, [r4, #0x14]
+0x043dec  dispatcher body            add.w r2, r4, #0x18
+0x044bbc  create bind +0x4B0         str.w r3, [r4, #0x4b0]
+0x044bc2  create bind +0x4B8         str.w r0, [r4, #0x4b8]
+0x0ee394  staging translate          bic r3, r0, #0x100000

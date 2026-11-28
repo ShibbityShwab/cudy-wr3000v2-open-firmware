@@ -1,0 +1,104 @@
+/* ===================== TARGET 00043d6c ===================== */
+// function FUN_00043d6c @ 00043d6c bodySize=178
+// ---- listing ----
+00043d62  bl 0x00042c28
+00043d66  movs r5,#0x64
+00043d68  mov r0,r5
+00043d6a  pop {r4,r5,r6,pc}
+00043d6c  bl 0x000409ea
+00043d70  mov r4,r0
+00043d72  ldrb r1,[r0,#0x3]
+00043d74  movs r0,#0x0
+00043d76  bl 0x000fe578
+00043d7a  cbnz r0,0x00043d8e
+00043d7c  ldrb r3,[r4,#0x3]
+00043d7e  ldr r0,[0x00043e14]
+00043d80  lsls r3,r3,#0x18
+00043d82  and r3,r3,#0xf000000
+00043d86  movw r1,#0xa1e
+00043d8a  orrs r0,r3
+00043d8c  b 0x00043d62
+00043d8e  movs r3,#0x0
+00043d90  ldrh r2,[r4,#0x14]
+00043d92  ldr r5,[0x00043e18]
+00043d94  adds r1,r5,r3
+00043d96  adds r3,#0x8
+00043d98  adds r6,r5,r3
+00043d9a  ldrh.w r6,[r6,#-0x8]
+00043d9e  cmp r6,r2
+00043da0  beq 0x00043dce
+00043da2  cmp.w r3,#0x6c8
+00043da6  bne 0x00043d94
+00043da8  movs r3,#0x0
+00043daa  ldr r5,[0x00043e1c]
+00043dac  adds r1,r5,r3
+00043dae  adds r3,#0x8
+00043db0  adds r6,r5,r3
+00043db2  ldrh.w r6,[r6,#-0x8]
+00043db6  cmp r6,r2
+00043db8  beq 0x00043dce
+00043dba  cmp.w r3,#0x2c0
+00043dbe  bne 0x00043dac
+00043dc0  ldrb r3,[r4,#0x3]
+00043dc2  movw r1,#0xa2c
+00043dc6  lsls r3,r3,#0x18
+00043dc8  and r3,r3,#0xf000000
+00043dcc  b 0x00043dde
+00043dce  ldr r3,[r1,#0x4]
+00043dd0  cbnz r3,0x00043dec
+00043dd2  movw r1,#0xa36
+00043dd6  ldrb r3,[r4,#0x3]
+00043dd8  lsls r3,r3,#0x18
+00043dda  and r3,r3,#0xf000000
+00043dde  ldr r0,[0x00043e14]
+00043de0  mov.w r5,#0x3e8
+00043de4  orrs r0,r3
+00043de6  bl 0x00041f90
+00043dea  b 0x00043d68
+00043dec  add.w r2,r4,#0x18
+00043df0  ldrb r1,[r4,#0x16]
+00043df2  blx r3
+00043df4  mov r5,r0
+00043df6  cmp r0,#0x0
+00043df8  beq 0x00043d68
+00043dfa  ldrb r6,[r4,#0x3]
+00043dfc  mov r2,r0
+00043dfe  lsls r6,r6,#0x18
+00043e00  ldr r0,[0x00043e20]
+00043e02  and r6,r6,#0xf000000
+00043e06  ldrh r3,[r4,#0x14]
+00043e08  movw r1,#0xa3f
+00043e0c  orrs r0,r6
+00043e0e  bl 0x00041df4
+00043e12  b 0x00043d68
+// ---- xrefs-to-entry ----
+// direct 00043d6c : 0 ref(s)
+// thumb+1 00043d6d : 0 ref(s)
+// ---- decompiled C ----
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+int FUN_00043d6c(void)
+
+{
+  byte bVar1;
+  int iVar2;
+  int iVar3;
+  int iVar4;
+  undefined4 uVar5;
+  int iVar6;
+  
+  iVar2 = FUN_000409ea();
+  iVar3 = FUN_000fe578(0,*(undefined1 *)(iVar2 + 3));
+  if (iVar3 == 0) {
+    FUN_00042c28(_DAT_00043e14 | (*(byte *)(iVar2 + 3) & 0xf) << 0x18,0xa1e);
+    return 100;
+  }
+  iVar6 = 0;
+  do {
+    iVar4 = _DAT_00043e18 + iVar6;
+    iVar6 = iVar6 + 8;
+    if (*(short *)(_DAT_00043e18 + iVar6 + -8) == *(short *)(iVar2 + 0x14)) goto LAB_00043dce;
+  } while (iVar6 != 0x6c8);
+  iVar6 = 0;
+  do {

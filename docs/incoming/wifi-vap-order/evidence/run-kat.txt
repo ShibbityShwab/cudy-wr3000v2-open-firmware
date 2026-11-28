@@ -1,0 +1,23 @@
+== wifi-vap-order host KAT (repo ledger clock 2026-11-28)
+== tree: /home/shibbityshwab/vaporder/build/tree-vaporder
+== base: /home/shibbityshwab/rxchanfix/build/tree-rxchanfix
+PASS host KAT compiles (-Wall -Wextra -Werror, 0 warnings)
+PASS host KAT: 74/74 checks PASS, 0 failures
+PASS base plan dumper compiles
+PASS new plan dumper compiles
+PASS default plan (vap_order_fix=0) is byte-identical to the base tree over all 2048 knob combinations
+PASS param: vap_order_fix is declared (uint, read-only)
+PASS param: the fail-closed check runs before any frame (start_ap)
+PASS order: the plan call passes hi5622_vap_order_fix
+PASS order: fix=0 keeps the create group at the historic step-1 site
+PASS order: fix=1 posts the create group at a second call site
+PASS order: the fix=1 create-group call site sits AFTER the ap_chan step and BEFORE the AP config frames
+PASS gate: the G1/G2 bind gate is called before the 0x0065 precheck
+PASS gate: the bind gate waits 300 ms in 10 ms polls
+PASS gate: the pre dmesg line prints both bind words (b4b8 and b4b0)
+PASS field B: vapscan_vap_start sets gp.field_b from the validated module index
+PASS field B: the provider validates p->module <= VSF_MODULE_MAX before the builder
+PASS field B: the builder refuses field_b > VSF_MODULE_MAX (fail closed)
+----
+run-kat: 17 passed, 0 failed
+run-kat: ALL GATES PASS

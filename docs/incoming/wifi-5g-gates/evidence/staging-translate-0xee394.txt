@@ -1,0 +1,50 @@
+/* ===================== TARGET 000ee394 ===================== */
+// function FUN_000ee394 @ 000ee394 bodySize=56
+// ---- listing ----
+000ee394  bic r3,r0,#0x100000
+000ee398  add.w r3,r3,#0xff000000
+000ee39c  cmp.w r3,#0xe0000
+000ee3a0  bcc 0x000ee3ac
+000ee3a2  sub.w r3,r0,#0x400000
+000ee3a6  cmp.w r3,#0xc000
+000ee3aa  bcs 0x000ee3b2
+000ee3ac  add.w r0,r0,#0x1000000
+000ee3b0  bx lr
+000ee3b2  sub.w r3,r0,#0x410000
+000ee3b6  cmp.w r3,#0x8000
+000ee3ba  bcc 0x000ee3ac
+000ee3bc  sub.w r3,r0,#0x40000
+000ee3c0  cmp.w r3,#0x180000
+000ee3c4  it cc
+000ee3c6  add.cc.w r0,r0,#0x1200000
+000ee3ca  bx lr
+// ---- xrefs-to-entry ----
+// direct 000ee394 : 17 ref(s)
+//   from 000b34ae type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000b3578 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000b52d0 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 0004987c type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 00049884 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000a71f4 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000b8e8e type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000b5288 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000b42fa type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000b5268 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000b538c type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000bfe14 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 0004670c type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 0009808e type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000980e6 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 000982b2 type=UNCONDITIONAL_CALL src=DEFAULT
+//   from 00098300 type=UNCONDITIONAL_CALL src=DEFAULT
+// thumb+1 000ee395 : 0 ref(s)
+// ---- decompiled C ----
+
+uint FUN_000ee394(uint param_1)
+
+{
+  if ((((param_1 & 0xffefffff) - 0x1000000 < 0xe0000) || (param_1 - 0x400000 < 0xc000)) ||
+     (param_1 - 0x410000 < 0x8000)) {
+    return param_1 + 0x1000000;
+  }
+  if (param_1 - 0x40000 < 0x180000) {

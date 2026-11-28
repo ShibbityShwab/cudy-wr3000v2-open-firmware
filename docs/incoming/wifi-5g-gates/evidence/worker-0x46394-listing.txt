@@ -1,0 +1,588 @@
+/* ===================== TARGET 00046394 ===================== */
+// function FUN_00046394 @ 00046394 bodySize=1060
+// ---- listing ----
+00046394  push {r4,r5,r6,r7,r8,r9,r10,r11,lr}
+00046398  mov r4,r0
+0004639a  sub sp,#0x84
+0004639c  movs r1,#0x0
+0004639e  mov r5,r2
+000463a0  add r0,sp,#0x5c
+000463a2  movs r2,#0x21
+000463a4  blx 0x001031a4
+000463a8  ldrb r3,[r4,#0xe]
+000463aa  ldrb r0,[r4,#0x0]
+000463ac  str r3,[sp,#0xc]
+000463ae  bl 0x000961ae
+000463b2  mov r8,r0
+000463b4  cbnz r0,0x000463d4
+000463b6  movw r1,#0x517
+000463ba  ldrb r3,[r4,#0x0]
+000463bc  lsls r3,r3,#0x18
+000463be  and r3,r3,#0xf000000
+000463c2  ldr r0,[0x00046718]
+000463c4  movs r6,#0x64
+000463c6  orrs r0,r3
+000463c8  bl 0x00042c28
+000463cc  mov r0,r6
+000463ce  add sp,#0x84
+000463d0  pop.w {r4,r5,r6,r7,r8,r9,r10,r11,pc}
+000463d4  ldr.w r10,[r4,#0x4b8]
+000463d8  cmp.w r10,#0x0
+000463dc  bne 0x000463ec
+000463de  ldrb r3,[r4,#0x0]
+000463e0  movw r1,#0x51e
+000463e4  lsls r3,r3,#0x18
+000463e6  and r3,r3,#0xf000000
+000463ea  b 0x000463c2
+000463ec  ldrb r3,[r5,#0x2]
+000463ee  mov r0,r4
+000463f0  strb r3,[r4,#0x11]
+000463f2  ldrb r3,[r5,#0x3]
+000463f4  strb r3,[r4,#0x12]
+000463f6  ldr r3,[r5,#0x4]
+000463f8  str.w r3,[r4,#0x444]
+000463fc  ldrb r1,[r5,#0x1]
+000463fe  bl 0x000d4048
+00046402  mov r0,r4
+00046404  bl 0x00094518
+00046408  ldrb r3,[r4,#0x4]
+0004640a  cmp r3,#0x2
+0004640c  bne 0x000464d8
+0004640e  ldr.w r1,[r4,#0x190]
+00046412  mov r0,r4
+00046414  bl 0x000bd114
+00046418  movs r3,#0x1
+0004641a  strb r3,[r4,#0xe]
+0004641c  mov r0,r4
+0004641e  add.w r5,r10,#0x1a00
+00046422  bl 0x000d41ac
+00046426  ldr r3,[r5,#0x0]
+00046428  cbnz r3,0x00046434
+0004642a  movw r1,#0x363
+0004642e  ldr r0,[0x0004671c]
+00046430  bl 0x00042c28
+00046434  ldrb.w r1,[r8,#0x4]
+00046438  ldr.w r0,[r8,#0x4ac]
+0004643c  bl 0x000f593c
+00046440  ldr r3,[r5,#0x0]
+00046442  cmp r3,#0x0
+00046444  bne 0x000464e0
+00046446  mov.w r1,#0x36c
+0004644a  ldr r0,[0x0004671c]
+0004644c  bl 0x00042c28
+00046450  ldr.w r6,[r8,#0x4b0]
+00046454  cmp r6,#0x0
+00046456  bne 0x000464f2
+00046458  movs r1,#0xfa
+0004645a  ldr r0,[0x00046720]
+0004645c  bl 0x00042c28
+00046460  ldrb r3,[r4,#0x4]
+00046462  ldr r5,[0x00046724]
+00046464  cmp r3,#0x2
+00046466  bne.w 0x00046734
+0004646a  ldr.w r2,[r4,#0x190]
+0004646e  ldrb r1,[r4,#0x11]
+00046470  ldrb.w r3,[r2,#0x58]
+00046474  cmp r1,#0x0
+00046476  bne.w 0x00046728
+0004647a  bfi r3,r1,#0x2,#0x1
+0004647e  strb.w r3,[r2,#0x58]
+00046482  ldrb r3,[r4,#0xf]
+00046484  cmp r3,#0xa
+00046486  bne 0x0004648e
+00046488  mov r0,r4
+0004648a  bl 0x000fdce4
+0004648e  ldr.w r3,[r8,#0x4a0]
+00046492  cbz r3,0x000464b4
+00046494  ldrb r0,[r4,#0x0]
+00046496  movw r1,#0x541
+0004649a  lsls r0,r0,#0x18
+0004649c  and r0,r0,#0xf000000
+000464a0  orrs r0,r5
+000464a2  bl 0x00042c28
+000464a6  mov r0,r8
+000464a8  bl 0x0005e95c
+000464ac  mov r1,r4
+000464ae  mov r0,r10
+000464b0  bl 0x000971d8
+000464b4  mov r0,r8
+000464b6  bl 0x0005f450
+000464ba  mov r6,r0
+000464bc  cmp r0,#0x0
+000464be  beq.w 0x0004672e
+000464c2  ldrb r0,[r4,#0x0]
+000464c4  mov r2,r6
+000464c6  lsls r0,r0,#0x18
+000464c8  and r0,r0,#0xf000000
+000464cc  movw r1,#0x54f
+000464d0  orrs r0,r5
+000464d2  bl 0x00041f90
+000464d6  b 0x000463cc
+000464d8  cmp r3,#0x1
+000464da  bne 0x0004641c
+000464dc  movs r3,#0x4
+000464de  b 0x0004641a
+000464e0  movw r3,#0x13bc
+000464e4  movs r2,#0xff
+000464e6  mov.w r1,#0x374
+000464ea  strb.w r2,[r10,r3]
+000464ee  ldr r0,[0x00046724]
+000464f0  b 0x0004644c
+000464f2  ldrb.w r3,[r6,#0x6c6]
+000464f6  cmp r3,#0x1
+000464f8  beq 0x00046460
+000464fa  mov.w r3,#0x118
+000464fe  movs r2,#0x4
+00046500  mov.w r1,#0x104
+00046504  movw r0,#0xce2
+00046508  ldrb r5,[r4,#0x0]
+0004650a  bl 0x000bf128
+0004650e  mov r9,r0
+00046510  cbnz r0,0x00046518
+00046512  mov.w r1,#0x106
+00046516  b 0x0004645a
+00046518  mov.w r3,#0x118
+0004651c  movs r2,#0x0
+0004651e  mov r1,r3
+00046520  bl 0x000c1e0c
+00046524  movs r3,#0x5c
+00046526  movs r2,#0x0
+00046528  movw r1,#0x10d
+0004652c  movw r0,#0xce2
+00046530  bl 0x000bf128
+00046534  mov r7,r0
+00046536  cbnz r0,0x00046552
+00046538  movw r1,#0x10f
+0004653c  ldr r0,[0x00046720]
+0004653e  bl 0x00042c28
+00046542  mov r2,r9
+00046544  mov.w r1,#0x112
+00046548  movw r0,#0xce2
+0004654c  bl 0x000bf24c
+00046550  b 0x00046460
+00046552  movs r3,#0x5c
+00046554  movs r2,#0x0
+00046556  mov r1,r3
+00046558  bl 0x000c1e0c
+0004655c  movs r3,#0x10
+0004655e  movs r2,#0x0
+00046560  mov r1,r3
+00046562  mov r0,r7
+00046564  bl 0x000c1e0c
+00046568  movs r3,#0xe4
+0004656a  strh r3,[r7,#0x0]
+0004656c  movs r3,#0xff
+0004656e  strb r3,[r7,#0x4]
+00046570  strb r3,[r7,#0x5]
+00046572  strb r3,[r7,#0x6]
+00046574  strb r3,[r7,#0x7]
+00046576  strb r3,[r7,#0x8]
+00046578  strb r3,[r7,#0x9]
+0004657a  strb r3,[r7,#0xa]
+0004657c  strb r3,[r7,#0xb]
+0004657e  strb r3,[r7,#0xc]
+00046580  strb r3,[r7,#0xd]
+00046582  strb r3,[r7,#0xe]
+00046584  strb r3,[r7,#0xf]
+00046586  movs r3,#0x10
+00046588  strh.w r3,[r6,#0x6c4]
+0004658c  mov.w r3,#0x1
+00046590  str.w r7,[r6,#0x6c0]
+00046594  movs r7,#0x0
+00046596  str.w r9,[r6,#0x6b8]
+0004659a  strb.w r3,[r6,#0x6c6]
+0004659e  mov r0,r5
+000465a0  strd r7,r7,[sp,#0x14]
+000465a4  str r7,[sp,#0x1c]
+000465a6  bl 0x000961ae
+000465aa  mov r11,r0
+000465ac  cbz r0,0x000465b4
+000465ae  ldr.w r3,[r0,#0x4ac]
+000465b2  cbnz r3,0x000465cc
+000465b4  mov r2,r5
+000465b6  movs r1,#0x89
+000465b8  ldr r0,[0x00046720]
+000465ba  bl 0x00041f90
+000465be  movs r2,#0x64
+000465c0  mov.w r1,#0x124
+000465c4  ldr r0,[0x00046720]
+000465c6  bl 0x00041f90
+000465ca  b 0x00046708
+000465cc  mov.w r3,#0x310
+000465d0  mov r2,r7
+000465d2  movs r1,#0x8d
+000465d4  movw r0,#0xce2
+000465d8  bl 0x000bf128
+000465dc  mov r5,r0
+000465de  cbnz r0,0x000465ec
+000465e0  movs r1,#0x8f
+000465e2  ldr r0,[0x00046720]
+000465e4  bl 0x00042c28
+000465e8  movs r2,#0x67
+000465ea  b 0x000465c0
+000465ec  mov.w r3,#0x310
+000465f0  mov r2,r7
+000465f2  mov r1,r3
+000465f4  bl 0x000c1e0c
+000465f8  movs r3,#0x1c
+000465fa  mov r2,r7
+000465fc  mov r1,r3
+000465fe  add r0,sp,#0x20
+00046600  bl 0x000c1e0c
+00046604  movs r3,#0x8
+00046606  movw r2,#0xfff
+0004660a  strb r3,[r5,#0x9]
+0004660c  ldrb r3,[r6,#0x0]
+0004660e  mov r0,r5
+00046610  strb r3,[r5,#0xb]
+00046612  ldrb r3,[r6,#0x1]
+00046614  strb r3,[r5,#0xc]
+00046616  ldrh.w r3,[r5,#0x92]
+0004661a  bfi r3,r2,#0x0,#0xc
+0004661e  movs r2,#0x1
+00046620  strh.w r3,[r5,#0x92]
+00046624  ldr.w r3,[r11,#0x4ac]
+00046628  ldrb r3,[r3,#0x2]
+0004662a  strb.w r3,[r5,#0x2d]
+0004662e  ldrh r3,[r5,#0x22]
+00046630  bfi r3,r2,#0x7,#0x7
+00046634  strh r3,[r5,#0x22]
+00046636  ldrb.w r3,[r5,#0x20]
+0004663a  bfi r3,r7,#0x7,#0x1
+0004663e  strb.w r3,[r5,#0x20]
+00046642  bl 0x000b7474
+00046646  ldr.w r3,[r6,#0x6c0]
+0004664a  strb.w r7,[sp,#0x42]
+0004664e  strd r3,r7,[sp,#0x44]
+00046652  ldrh.w r3,[r6,#0x6c4]
+00046656  strh.w r7,[sp,#0x1a]
+0004665a  strh.w r3,[sp,#0x58]
+0004665e  movs r3,#0x3f
+00046660  strb.w r3,[sp,#0x18]
+00046664  movs r3,#0x3
+00046666  strb.w r3,[sp,#0x15]
+0004666a  ldrb.w r3,[r9,#0xf]
+0004666e  strb.w r7,[sp,#0x16]
+00046672  bfi r3,r7,#0x1,#0x1
+00046676  strb.w r3,[r9,#0xf]
+0004667a  ldrh.w r3,[r6,#0x6c4]
+0004667e  strh.w r3,[r9,#0xc]
+00046682  ldrb.w r2,[r6,#0x318]
+00046686  subs r3,r2,#0x1
+00046688  cmp r3,#0x2
+0004668a  bhi 0x000466c8
+0004668c  ldrb.w r3,[r5,#0x43]
+00046690  bfi r3,r2,#0x0,#0x3
+00046694  strb.w r3,[r5,#0x43]
+00046698  ldrb.w r2,[r6,#0x318]
+0004669c  ldrb.w r3,[r5,#0x57]
+000466a0  bfi r3,r2,#0x0,#0x3
+000466a4  strb.w r3,[r5,#0x57]
+000466a8  ldrb.w r2,[r6,#0x318]
+000466ac  ldrb.w r3,[r5,#0x6b]
+000466b0  bfi r3,r2,#0x0,#0x3
+000466b4  strb.w r3,[r5,#0x6b]
+000466b8  ldrb.w r2,[r6,#0x318]
+000466bc  ldrb.w r3,[r5,#0x7f]
+000466c0  bfi r3,r2,#0x0,#0x3
+000466c4  strb.w r3,[r5,#0x7f]
+000466c8  add r2,sp,#0x3c
+000466ca  mov r1,r9
+000466cc  mov r0,r6
+000466ce  bl 0x000b5290
+000466d2  movw r3,#0x101
+000466d6  strh.w r3,[sp,#0x32]
+000466da  movs r3,#0x0
+000466dc  movs r2,#0x1
+000466de  strb.w r3,[sp,#0x34]
+000466e2  mov r1,r5
+000466e4  movs r3,#0xe
+000466e6  mov r0,r11
+000466e8  bl 0x000b7208
+000466ec  add r3,sp,#0x20
+000466ee  str r3,[sp,#0x0]
+000466f0  mov r2,r5
+000466f2  mov r1,r9
+000466f4  mov r0,r6
+000466f6  add r3,sp,#0x14
+000466f8  bl 0x000b3018
+000466fc  mov r2,r5
+000466fe  movs r1,#0xc3
+00046700  movw r0,#0xce2
+00046704  bl 0x000bf24c
+00046708  add.w r0,r9,#0x20
+0004670c  bl 0x000ee394
+00046710  ldr.w r5,[r6,#0x6bc]
+00046714  str r0,[r5,#0x0]
+00046716  b 0x00046460
+00046728  orr r3,r3,#0x4
+0004672c  b 0x0004647e
+0004672e  mov r0,r4
+00046730  bl 0x000947e4
+00046734  mov r0,r4
+00046736  bl 0x0008e51a
+0004673a  movs r3,#0x0
+0004673c  movs r1,#0x13
+0004673e  mov r2,r3
+00046740  mov r0,r8
+00046742  bl 0x0004e4dc
+00046746  movs r1,#0x1
+00046748  mov r0,r10
+0004674a  bl 0x0004c3fc
+0004674e  ldrb r1,[r4,#0x12]
+00046750  ldrb r0,[r4,#0x0]
+00046752  str r1,[sp,#0x4]
+00046754  lsls r0,r0,#0x18
+00046756  ldr r1,[sp,#0xc]
+00046758  and r0,r0,#0xf000000
+0004675c  ldrb r3,[r4,#0xe]
+0004675e  ldrb r2,[r4,#0x4]
+00046760  str r1,[sp,#0x0]
+00046762  orrs r0,r5
+00046764  mov.w r1,#0x568
+00046768  bl 0x00041c70
+0004676c  ldrb r5,[r4,#0x0]
+0004676e  ldr r0,[0x000467c8]
+00046770  lsls r5,r5,#0x18
+00046772  and r5,r5,#0xf000000
+00046776  ldrb r3,[r4,#0x12]
+00046778  ldrb r2,[r4,#0x10]
+0004677a  movw r1,#0x56b
+0004677e  orrs r0,r5
+00046780  bl 0x00041df4
+00046784  ldrb r3,[r4,#0x4]
+00046786  cmp r3,#0x2
+00046788  bne 0x000467b0
+0004678a  ldr r2,[0x000467cc]
+0004678c  add r3,sp,#0x5c
+0004678e  mov r1,r8
+00046790  mov r0,r10
+00046792  bl 0x000c0708
+00046796  mov r2,r0
+00046798  cbz r0,0x000467b0
+0004679a  ldrb.w r3,[r8,#0x0]
+0004679e  ldr r0,[0x000467d0]
+000467a0  lsls r3,r3,#0x18
+000467a2  and r3,r3,#0xf000000
+000467a6  movw r1,#0x573
+000467aa  orrs r0,r3
+000467ac  bl 0x00041f90
+000467b0  ldrb r3,[r4,#0x0]
+000467b2  ldr r0,[0x000467d4]
+000467b4  lsls r3,r3,#0x18
+000467b6  and r3,r3,#0xf000000
+000467ba  movw r1,#0x577
+000467be  orrs r0,r3
+000467c0  bl 0x00042c28
+000467c4  movs r6,#0x0
+000467c6  b 0x000463cc
+// ---- xrefs-to-entry ----
+// direct 00046394 : 0 ref(s)
+// thumb+1 00046395 : 0 ref(s)
+// ---- decompiled C ----
+
+/* WARNING: Globals starting with '_' overlap smaller symbols at the same address */
+
+int FUN_00046394(byte *param_1,undefined4 param_2,int param_3)
+
+{
+  byte bVar1;
+  undefined1 auVar2 [4];
+  byte *pbVar3;
+  uint uVar4;
+  int iVar5;
+  undefined2 *puVar6;
+  int iVar7;
+  int iVar8;
+  undefined4 uVar9;
+  byte bVar10;
+  undefined1 *puVar11;
+  int iVar12;
+  undefined1 auStack_94 [4];
+  undefined4 uStack_90;
+  undefined4 uStack_8c;
+  undefined1 auStack_88 [18];
+  undefined2 uStack_76;
+  undefined1 uStack_74;
+  undefined1 auStack_6c [6];
+  undefined1 uStack_66;
+  undefined4 uStack_64;
+  undefined4 uStack_60;
+  undefined2 uStack_50;
+  undefined1 auStack_4c [40];
+  
+  FUN_001031a4(auStack_4c,0,0x21);
+  bVar1 = param_1[0xe];
+  pbVar3 = (byte *)FUN_000961ae(*param_1);
+  if (pbVar3 == (byte *)0x0) {
+    uVar9 = 0x517;
+    bVar1 = *param_1;
+LAB_000463c2:
+    FUN_00042c28(_DAT_00046718 | (bVar1 & 0xf) << 0x18,uVar9);
+    return 100;
+  }
+  iVar12 = *(int *)(param_1 + 0x4b8);
+  if (iVar12 == 0) {
+    bVar1 = *param_1;
+    uVar9 = 0x51e;
+    goto LAB_000463c2;
+  }
+  param_1[0x11] = *(byte *)(param_3 + 2);
+  param_1[0x12] = *(byte *)(param_3 + 3);
+  *(undefined4 *)(param_1 + 0x444) = *(undefined4 *)(param_3 + 4);
+  FUN_000d4048(param_1,*(undefined1 *)(param_3 + 1));
+  FUN_00094518(param_1);
+  if (param_1[4] == 2) {
+    FUN_000bd114(param_1,*(undefined4 *)(param_1 + 400));
+    bVar10 = 1;
+LAB_0004641a:
+    param_1[0xe] = bVar10;
+  }
+  else if (param_1[4] == 1) {
+    bVar10 = 4;
+    goto LAB_0004641a;
+  }
+  func_0x000d41ac(param_1);
+  if (*(int *)(iVar12 + 0x1a00) == 0) {
+    FUN_00042c28(_DAT_0004671c,0x363);
+  }
+  func_0x000f593c(*(undefined4 *)(pbVar3 + 0x4ac),pbVar3[4]);
+  if (*(int *)(iVar12 + 0x1a00) == 0) {
+    uVar9 = 0x36c;
+    uVar4 = _DAT_0004671c;
+  }
+  else {
+    uVar9 = 0x374;
+    *(undefined1 *)(iVar12 + 0x13bc) = 0xff;
+    uVar4 = _DAT_00046724;
+  }
+  FUN_00042c28(uVar4,uVar9);
+  puVar11 = *(undefined1 **)(pbVar3 + 0x4b0);
+  if (puVar11 == (undefined1 *)0x0) {
+    uVar9 = 0xfa;
+LAB_0004645a:
+    FUN_00042c28(_DAT_00046720,uVar9);
+    goto LAB_00046460;
+  }
+  if (puVar11[0x6c6] == '\x01') goto LAB_00046460;
+  bVar10 = *param_1;
+  iVar5 = FUN_000bf128(0xce2,0x104,4,0x118);
+  if (iVar5 == 0) {
+    uVar9 = 0x106;
+    goto LAB_0004645a;
+  }
+  FUN_000c1e0c(iVar5,0x118,0);
+  puVar6 = (undefined2 *)FUN_000bf128(0xce2,0x10d,0,0x5c);
+  if (puVar6 == (undefined2 *)0x0) {
+    FUN_00042c28(_DAT_00046720,0x10f);
+    FUN_000bf24c(0xce2,0x112,iVar5);
+    goto LAB_00046460;
+  }
+  FUN_000c1e0c(puVar6,0x5c,0);
+  FUN_000c1e0c(puVar6,0x10,0);
+  *puVar6 = 0xe4;
+  *(undefined1 *)(puVar6 + 2) = 0xff;
+  *(undefined1 *)((int)puVar6 + 5) = 0xff;
+  *(undefined1 *)(puVar6 + 3) = 0xff;
+  *(undefined1 *)((int)puVar6 + 7) = 0xff;
+  *(undefined1 *)(puVar6 + 4) = 0xff;
+  *(undefined1 *)((int)puVar6 + 9) = 0xff;
+  *(undefined1 *)(puVar6 + 5) = 0xff;
+  *(undefined1 *)((int)puVar6 + 0xb) = 0xff;
+  *(undefined1 *)(puVar6 + 6) = 0xff;
+  *(undefined1 *)((int)puVar6 + 0xd) = 0xff;
+  *(undefined1 *)(puVar6 + 7) = 0xff;
+  *(undefined1 *)((int)puVar6 + 0xf) = 0xff;
+  *(undefined2 *)(puVar11 + 0x6c4) = 0x10;
+  *(undefined2 **)(puVar11 + 0x6c0) = puVar6;
+  *(int *)(puVar11 + 0x6b8) = iVar5;
+  puVar11[0x6c6] = 1;
+  auStack_94 = (undefined1  [4])0x0;
+  uStack_90 = 0;
+  uStack_8c = 0;
+  iVar7 = FUN_000961ae(bVar10);
+  if ((iVar7 == 0) || (*(int *)(iVar7 + 0x4ac) == 0)) {
+    FUN_00041f90(_DAT_00046720,0x89,bVar10);
+    uVar9 = 100;
+LAB_000465c0:
+    FUN_00041f90(_DAT_00046720,0x124,uVar9);
+  }
+  else {
+    iVar8 = FUN_000bf128(0xce2,0x8d,0,0x310);
+    if (iVar8 == 0) {
+      FUN_00042c28(_DAT_00046720,0x8f);
+      uVar9 = 0x67;
+      goto LAB_000465c0;
+    }
+    FUN_000c1e0c(iVar8,0x310,0);
+    FUN_000c1e0c(auStack_88,0x1c,0);
+    *(undefined1 *)(iVar8 + 9) = 8;
+    *(undefined1 *)(iVar8 + 0xb) = *puVar11;
+    *(undefined1 *)(iVar8 + 0xc) = puVar11[1];
+    *(ushort *)(iVar8 + 0x92) = *(ushort *)(iVar8 + 0x92) & 0xf000 | 0xfff;
+    *(undefined1 *)(iVar8 + 0x2d) = *(undefined1 *)(*(int *)(iVar7 + 0x4ac) + 2);
+    *(ushort *)(iVar8 + 0x22) = *(ushort *)(iVar8 + 0x22) & 0xc07f | 0x80;
+    *(byte *)(iVar8 + 0x20) = *(byte *)(iVar8 + 0x20) & 0x7f;
+    FUN_000b7474(iVar8);
+    auVar2 = auStack_94;
+    uStack_64 = *(undefined4 *)(puVar11 + 0x6c0);
+    uStack_66 = 0;
+    uStack_60 = 0;
+    uStack_50 = *(undefined2 *)(puVar11 + 0x6c4);
+    uVar4 = (uint)uStack_90 >> 8;
+    uStack_90 = CONCAT31((uint3)uVar4 & 0xff,0x3f);
+    auStack_94[1] = 3;
+    auStack_94[3] = auVar2[3];
+    auStack_94[2] = 0;
+    *(byte *)(iVar5 + 0xf) = *(byte *)(iVar5 + 0xf) & 0xfd;
+    *(undefined2 *)(iVar5 + 0xc) = *(undefined2 *)(puVar11 + 0x6c4);
+    if ((byte)puVar11[0x318] - 1 < 3) {
+      *(byte *)(iVar8 + 0x43) = *(byte *)(iVar8 + 0x43) & 0xf8 | puVar11[0x318] & 7;
+      *(byte *)(iVar8 + 0x57) = *(byte *)(iVar8 + 0x57) & 0xf8 | puVar11[0x318] & 7;
+      *(byte *)(iVar8 + 0x6b) = *(byte *)(iVar8 + 0x6b) & 0xf8 | puVar11[0x318] & 7;
+      *(byte *)(iVar8 + 0x7f) = *(byte *)(iVar8 + 0x7f) & 0xf8 | puVar11[0x318] & 7;
+    }
+    FUN_000b5290(puVar11,iVar5,auStack_6c);
+    uStack_76 = 0x101;
+    uStack_74 = 0;
+    FUN_000b7208(iVar7,iVar8,1,0xe);
+    FUN_000b3018(puVar11,iVar5,iVar8,auStack_94,auStack_88);
+    FUN_000bf24c(0xce2,0xc3,iVar8);
+  }
+  uVar9 = FUN_000ee394(iVar5 + 0x20);
+  **(undefined4 **)(puVar11 + 0x6bc) = uVar9;
+LAB_00046460:
+  uVar4 = _DAT_00046724;
+  if (param_1[4] == 2) {
+    bVar10 = *(byte *)(*(int *)(param_1 + 400) + 0x58);
+    if (param_1[0x11] == 0) {
+      bVar10 = bVar10 & 0xfb;
+    }
+    else {
+      bVar10 = bVar10 | 4;
+    }
+    *(byte *)(*(int *)(param_1 + 400) + 0x58) = bVar10;
+    if (param_1[0xf] == 10) {
+      FUN_000fdce4(param_1);
+    }
+    if (*(int *)(pbVar3 + 0x4a0) != 0) {
+      FUN_00042c28((*param_1 & 0xf) << 0x18 | uVar4,0x541);
+      func_0x0005e95c(pbVar3);
+      func_0x000971d8(iVar12,param_1);
+    }
+    iVar5 = func_0x0005f450(pbVar3);
+    if (iVar5 != 0) {
+      FUN_00041f90((*param_1 & 0xf) << 0x18 | uVar4,0x54f,iVar5);
+      return iVar5;
+    }
+    func_0x000947e4(param_1);
+  }
+  func_0x0008e51a(param_1);
+  FUN_0004e4dc(pbVar3,0x13,0);
+  func_0x0004c3fc(iVar12,1);
+  FUN_00041c70((*param_1 & 0xf) << 0x18 | uVar4,0x568,param_1[4],param_1[0xe],bVar1,param_1[0x12]);
+  FUN_00041df4(_DAT_000467c8 | (*param_1 & 0xf) << 0x18,0x56b,param_1[0x10],param_1[0x12]);
+  if ((param_1[4] == 2) &&
+     (iVar12 = func_0x000c0708(iVar12,pbVar3,_DAT_000467cc,auStack_4c), iVar12 != 0)) {
+    FUN_00041f90(_DAT_000467d0 | (*pbVar3 & 0xf) << 0x18,0x573,iVar12);
+  }

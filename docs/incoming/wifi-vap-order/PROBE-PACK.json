@@ -1,0 +1,149 @@
+{
+  "lane": "wifi-vap-order",
+  "clock": "2026-11-28 (repo ledger)",
+  "kind": "host-only build lane; no device contact by this lane",
+  "firmware": {
+    "unchanged": true,
+    "name": "the PD4/PD13R image the R5 line loads",
+    "note": "fw_path=hi_wifi/FIRMWARE.PD13R.bin on the accepted R5 line"
+  },
+  "artifact": {
+    "file": "hi5622_wifi.vaporder.ko",
+    "local_path": "/home/shibbityshwab/vaporder/artifacts/hi5622_wifi.vaporder.ko",
+    "sha256": "1ec0f32e53483d3dda853ed339b5121b96692326ef68ac73250c315caf2ef4ae",
+    "size": 430532,
+    "params": 83,
+    "new_param": "vap_order_fix",
+    "vermagic": "6.18.60 SMP mod_unload ARMv7 p2v8",
+    "depends": "cfg80211",
+    "text_sha256": "70b02429a237e64b9197d14606fbcc8a87fd7a5330f213f0cbbcd63e68049312",
+    "base_module": "the 641518c5 rxchanfix fire module (82 params; .text of a clean base copy reproduces it)"
+  },
+  "load_line": {
+    "base": "the accepted R5 5G line (../wifi-band1-start-send-5/FIRE-RECIPE.md) exactly",
+    "delta": "append vap_order_fix=1",
+    "expect": "the same knob values as R5; only vap_order_fix is new"
+  },
+  "address_conventions": {
+    "firmware_ram_phys": "0x40000000 + CA + 0x6B8000",
+    "smac_dtcm_phys": "0x401C0000 + (CA - 0x400000)",
+    "assumed_r5_objects": {
+      "mctx": "CA 0x00119758",
+      "band_object": "CA 0x0015E570",
+      "per_link": "CA 0x00175A18"
+    },
+    "note": "the driver dmesg prints mctx and the same words; if the boot drifts use the printed mctx"
+  },
+  "readback": {
+    "tool": "bar0read (physical addresses, O_RDONLY + PROT_READ; refuses unaligned addresses and the RC misc window)",
+    "rows": [
+      {
+        "id": "G1",
+        "object": "u32[mctx+0x4B8] (the band object the key-0x0064 create binds; the 0x0065 worker's G1 gate, CA 0x463D4, log 0x51E)",
+        "phys": "0x407D1C10",
+        "ca": "0x119C10",
+        "width": 4,
+        "expect_pass": "!= 0 (expect the band object, e.g. 0x0015E570)",
+        "decides": "G1 open at the 0x0065 step"
+      },
+      {
+        "id": "G2",
+        "object": "u32[mctx+0x4B0] (the per-link the create bound; the 0x0065 worker's G2 gate, CA 0x46450, log 0xFA)",
+        "phys": "0x407D1C08",
+        "ca": "0x119C08",
+        "width": 4,
+        "expect_pass": "!= 0 (expect 0x00175A18)",
+        "decides": "G2 open at the 0x0065 step"
+      },
+      {
+        "id": "C0c",
+        "object": "u32[bandobj+0x1A00] the band-1 publish word (the create's conditional-bind condition)",
+        "phys": "0x40817F70",
+        "ca": "0x15FF70",
+        "width": 4,
+        "expect_pass": "!= 0 and equal to G2",
+        "decides": "the band object was published when the create ran"
+      },
+      {
+        "id": "C0e",
+        "object": "per-link +0x6C4 dword (u16 +0x6C4 = 16, u8 +0x6C6 = 1: the 0x0065 beacon-state record)",
+        "phys": "0x4082E0DC",
+        "ca": "0x1760DC",
+        "width": 4,
+        "expect_pass": "0x00010010",
+        "decides": "the 0x0065 built the beacon state at the ctx+0x4B0 record"
+      },
+      {
+        "id": "C0f",
+        "object": "entry1+0x48 (the staging tail's only store, CA 0x46714; the datum the whole lane moves)",
+        "phys": "0x401D65E0",
+        "ca": "0x4165E0",
+        "width": 4,
+        "expect_pass": "!= 0 - THE PASS DATUM",
+        "decides": "the 0x0065 staging ran (entry1+0x48 = the translate of record+0x20)"
+      },
+      {
+        "id": "C0g",
+        "object": "entry1+0x116 byte (the sub-3 build stamp; writer range 0..63)",
+        "phys": "0x401D66AE",
+        "ca": "0x4166AE",
+        "width": 1,
+        "expect_pass": "evidence only: 0..63 = the sub-3 build ran; 0x100/0x01 = not a stamp",
+        "decides": "not a PASS gate"
+      },
+      {
+        "id": "P13",
+        "object": "the ch40 5200 MHz beacon on air (external observer)",
+        "command": "iw dev OBS scan freq 5200",
+        "expect_pass": "the SSID cudy-ap-test-5g40 appears",
+        "decides": "the on-air rung"
+      }
+    ]
+  },
+  "dmesg_markers": [
+    "start_ap beacon_static=1 plan (14 steps): desc_table dfs_mode ap_chan chan_tx_cali vap_add vap_set_mac vap_set_mode vap_state_syn ap_ssid ap_cfg bcn_interval vap_start_g0 band_start ap_vap_start",
+    "vap_order_fix=1 - key-0x0064 VAP create group posted AFTER desc_table/dfs_mode/ap_chan and BEFORE the AP config frames",
+    "vap_start_g0 bind gate: start b4b8=0x... b4b0=0x... - waiting up to 300 ms for BOTH bind words",
+    "vap_start_g0 bind gate: b4b8=0x... b4b0=0x... after N ms -> OPEN - both bind words are live",
+    "vap_start_g0 pre: ... b190=0x... b4b8=0x... ... perlink=0x... pub=0x...",
+    "vap_start_g0 post: mctx[0x0e]=1 ... (G12 pass ...)"
+  ],
+  "fail_markers": [
+    "0x51E (the 0x0065 worker's G1 skip)",
+    "0xFA (the 0x0065 worker's G2 skip)",
+    "vap_start_g0 bind gate: ... -> CLOSED",
+    "G16 REFUSED",
+    "start_ap sequence aborted"
+  ],
+  "pass": [
+    "entry1+0x48 (0x401D65E0) != 0 after AP-ENABLED",
+    "G1 (0x407D1C10) != 0 and G2 (0x407D1C08) != 0",
+    "C0c (0x40817F70) != 0 and equal to G2",
+    "C0e (0x4082E0DC) = 0x00010010",
+    "the ch40 5200 MHz beacon on air",
+    "no 0x51E / 0xFA in the UART capture after the 0x0065",
+    "page golden / state 1 / mask 0"
+  ],
+  "decisions": [
+    {
+      "observation": "bind gate CLOSED at 300 ms",
+      "meaning": "the key-0x0064 conditional bind did not run after the reorder: u32[bandobj+0x1A00] was still zero at create time",
+      "action": "clean fail-closed negative (no 0x0065 posted); capture G1/G2/C0c and the vap_add post line; next = a pre-create bounded wait for C0c"
+    },
+    {
+      "observation": "bind gate OPEN then a G-gate refusal",
+      "meaning": "the reorder worked, a later pre-gate is closed on this boot",
+      "action": "capture the pre pack; do not relax a gate; report which gate"
+    },
+    {
+      "observation": "0x0065 posted, G12 pass, entry1+0x48 still 0",
+      "meaning": "G1/G2 were open and the staging tail still did not run - the skip is one of the worker's later gates (G3 +0x6C6, G4/G5 allocations)",
+      "action": "stop; capture G16 post / G17 / per-link and hand back to the gate decode"
+    },
+    {
+      "observation": "entry1+0x48 != 0 but no 5200 beacon",
+      "meaning": "the beacon state was staged; the remaining gap is the firmware/hardware emission chain (the pre-existing PD19/PD10 frontier)",
+      "action": "stop; capture the staging pack + wheel/TBTT evidence; not another order change"
+    }
+  ]
+}

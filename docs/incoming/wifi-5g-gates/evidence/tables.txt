@@ -1,0 +1,10 @@
+# pins (CA = file offset + 0x40000; FW-RAM phys = CA + 0x406B8000;
+# SMAC DTCM phys = 0x401C0000 + (CA - 0x400000))
+module ctx slot 0                  CA 0x119758  FW-RAM 0x407d1758
+ctx+0x4AC                          CA 0x119c04  FW-RAM 0x407d1c04
+ctx+0x4B0 (G2)                     CA 0x119c08  FW-RAM 0x407d1c08
+ctx+0x4B8 (G1)                     CA 0x119c10  FW-RAM 0x407d1c10
+band-1 publish                     CA 0x15ff70  FW-RAM 0x40817f70
+band-1 per-link +0x6C4 dword       CA 0x1760dc  FW-RAM 0x4082e0dc
+entry1+0x48                        CA 0x4165e0  DTCM 0x401d65e0
+entry1+0x116                       CA 0x4166ae  DTCM 0x401d66ae

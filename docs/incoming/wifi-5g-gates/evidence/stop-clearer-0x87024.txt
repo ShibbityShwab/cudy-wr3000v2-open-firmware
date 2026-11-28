@@ -1,0 +1,56 @@
+/* ===================== TARGET 00087024 ===================== */
+// function FUN_00087024 @ 00087024 bodySize=104
+// ---- listing ----
+00086cd8  mov r1,r4
+00086cda  movs r0,#0x0
+00086cdc  bl 0x000b1ee4
+00086ce0  mov r5,r0
+00086ce2  cmp r0,#0x0
+00086ce4  bne.w 0x00087024
+00086ce8  movs r3,#0x1
+00086cea  mov r2,r4
+00086cec  movw r1,#0x177
+00086cf0  mov r0,r7
+00086cf2  bl 0x00041df4
+00086cf6  cbnz r4,0x00086d20
+00086cf8  movs r4,#0x1
+00086cfa  b 0x00086cd8
+00086d20  add sp,#0x1c
+00086d22  pop.w {r4,r5,r6,r7,r8,r9,r10,r11,pc}
+00087024  ldr.w r3,[r0,#0x6bc]
+00087028  cbz r3,0x0008702c
+0008702a  str r6,[r3,#0x0]
+0008702c  ldr.w r2,[r5,#0x6b8]
+00087030  cbz r2,0x00087042
+00087032  mov.w r1,#0x156
+00087036  movw r0,#0xce2
+0008703a  bl 0x000bf24c
+0008703e  str.w r6,[r5,#0x6b8]
+00087042  ldr.w r2,[r5,#0x6c0]
+00087046  cbz r2,0x00087058
+00087048  mov.w r1,#0x15a
+0008704c  movw r0,#0xce2
+00087050  bl 0x000bf24c
+00087054  str.w r6,[r5,#0x6c0]
+00087058  strh.w r6,[r5,#0x6c4]
+0008705c  strb.w r6,[r5,#0x6c6]
+00087060  b 0x00086cf6
+// ---- xrefs-to-entry ----
+// direct 00087024 : 1 ref(s)
+//   from 00086ce4 type=CONDITIONAL_JUMP src=DEFAULT
+// thumb+1 00087025 : 0 ref(s)
+// ---- decompiled C ----
+
+void FUN_00087024(int param_1)
+
+{
+  int unaff_r4;
+  int unaff_r5;
+  undefined4 unaff_r6;
+  
+  do {
+    if (*(undefined4 **)(param_1 + 0x6bc) != (undefined4 *)0x0) {
+      **(undefined4 **)(param_1 + 0x6bc) = unaff_r6;
+    }
+    if (*(int *)(unaff_r5 + 0x6b8) != 0) {
+      FUN_000bf24c(0xce2,0x156);

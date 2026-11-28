@@ -1,0 +1,14 @@
+.text                base  0cd1b7f9c8cdf751ccac456c14747289d6a57df24900a98cd92058e1d281e7d2
+.text                fire  70b02429a237e64b9197d14606fbcc8a87fd7a5330f213f0cbbcd63e68049312
+.rodata              base  de3b74a736888432e35ec22f21a5d689f8460b830004e2b017bca10f8e496654
+.rodata              fire  71be2a15f5e4b47a24f084d1e6c73a9f5996521abe85bb7feac9ccf082b76497
+.data                base  850b7b75638b5da862353f61d8ea712858622af6aaf84eb3460423e84e1d8e27
+.data                fire  62fa589396d920ceecc24c7a21d467ebd6840ab718463ec34eb70f205e1043b9
+.text.unlikely       base  368132a416dac8b1d8772cbb24b9384db7b4afb04d02a36c6e917089912c6a07
+.text.unlikely       fire  31d5f6fe5779a383fca3e568369fb8e9f180163f754d957f3648f12cd659b86c
+.rodata.str1.4       base  f0a7f0153500a40992617dfc0f99b42084fce36e0e11fa4916a6aec78d9eab09
+.rodata.str1.4       fire  1b894761da288a7d354510346506314132ddc83cbbdb0a2cf22bc78b0fc6983a
+.modinfo             base  fc8661770509f7c2e3e785bed307276b53f23328d1ef1035d0d2a06a508bba3e
+.modinfo             fire  7dd81a84afe5cc0de5e19abd228c3e1fca09a59f9d8217bb6477ee86cfa362bd
+__param              base  acd2013068e99d43003d02634f118f475f3166b95ebff803d9c25a9cf20d3a29
+__param              fire  63101b25fe9f1d01a2610b89572cb740870b20002ce3534f31f9bb5c40e28070

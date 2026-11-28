@@ -1,0 +1,123 @@
+{
+  "schema": "hi5622-bench-probe-pack/1",
+  "lane": "wifi-5g-gates",
+  "about": "The 0x0065 VAP-start pre-allocation gate pack: one fresh boot, read-only samples S-0 (after the start_ap sequence is posted but before/at the vap_start_g0 0x0065), S-1 (after AP-ENABLED) and S-2 (one beacon interval later). The rows decide G1 vs G2 (the key-0x0064 conditional bind pair) vs G3, and they re-read the +0x116 stamp as a byte after the stage-gates lane's 0x100 value was found outside the writer's 0..63 range.",
+  "address_conventions": {
+    "fw_ram_host_phys": "0x40000000 + CA + 0x6B8000",
+    "smac_dtcm_host_phys": "0x401C0000 + (CA - 0x400000)",
+    "ca": "file offset + 0x40000 of the pinned FIRMWARE.bin (928,920 B sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b)",
+    "note": "all reads are BAR0 reads; every write in FIRE-RECIPE is RAM-only and power-cycle reversible"
+  },
+  "boot_discipline": {
+    "fresh_boot_per_sample_set": true,
+    "recovery_door_armed": "tools/recovery-card.sh READY before any write",
+    "bench_link": "tools/bench-link.sh PASS (MUST be the USB-Ethernet by MAC 00:e0:4c:68:02:14, never the phone tether)",
+    "uart": "tools/uart-capture.sh read-only to an absolute path (never type into the tty)",
+    "do_not_write": ["SMAC DTCM 0x401D6xxx", "the per-link objects", "the entry words", "the RC misc window 0x10161000..0x10161FFF"]
+  },
+  "rows": [
+    {
+      "id": "C0b",
+      "read": "ctx+0x4B8 (G1 word / the band object)",
+      "ca": "0x119c10",
+      "host_phys": "0x407d1c10",
+      "width": 4,
+      "healthy": "0x0015e570 (the band-1 object; band-0 control 0x0015e408)",
+      "decides": "0 at S-0 => G1 is the skipped gate (CA 0x463D4, log id 0x51E, return 100): the key-0x0064 create's conditional bind (CA 0x44BBC/0x44BC2) never ran. non-zero => G1 open."
+    },
+    {
+      "id": "C0a",
+      "read": "ctx+0x4B0 (G2 word / the published per-link)",
+      "ca": "0x119c08",
+      "host_phys": "0x407d1c08",
+      "width": 4,
+      "healthy": "u32[0x40817f70] (band 1: 0x00175A18 on the R5 boot)",
+      "decides": "0 with C0b non-zero => the ctx the start resolves is not the one the create bound (hdr[3] != mctx[0], the field-B mismatch) => G2 is the skip (CA 0x46450, log id 0xFA). 0 with C0b 0 => the bind never ran (G1)."
+    },
+    {
+      "id": "C0c",
+      "read": "band-1 publish word u32[bandobj+0x1A00]",
+      "ca": "0x15ff70",
+      "host_phys": "0x40817f70",
+      "width": 4,
+      "healthy": "0x00175A18",
+      "decides": "0 at the time the plan's vap_add ran => the create's bind is skipped by construction (log 0x2CC, return 0x8B2D) => G1. The sample must be taken at S-0 (the value at the 0x0065 step can be non-zero even when it was 0 at the create step)."
+    },
+    {
+      "id": "C0d",
+      "read": "band-1 per-link +0x6C4/+0x6C6 dword",
+      "ca": "0x1760dc",
+      "host_phys": "0x4082e0dc",
+      "width": 4,
+      "healthy": "0x00010010 (low half +0x6C4 = 16, high half +0x6C6 = 1)",
+      "decides": "0x00010010 at S-0 => a beacon state already exists (G3 would skip) - but see C0f: a set G3 latch implies a staged entry+0x48, so a 0 C0f refutes the pairing (re-read the address). 0 at S-0 and S-1 => G3 was open."
+    },
+    {
+      "id": "C0e",
+      "read": "band-1 per-link +0x6C6 byte (G3 operand)",
+      "ca": "0x1760de",
+      "host_phys": "0x4082e0de",
+      "width": 1,
+      "healthy": "0 at S-0",
+      "decides": "1 at S-0 with C0f non-zero => an earlier 0x0065 created the state (double post) => G3. 1 with C0f 0 => impossible off the vendor writer (the only +0x6C6=1 writer is followed by the staging) => re-read."
+    },
+    {
+      "id": "C0f",
+      "read": "entry1 +0x48 (the staging tail store)",
+      "ca": "0x4165e0",
+      "host_phys": "0x401d65e0",
+      "width": 4,
+      "healthy": "non-zero after a successful 0x0065: 0xEE394(record+0x20) - the translate can never return 0, so 0 == the staging tail never ran",
+      "decides": "the primary post datum; 0 after S-1 confirms the skip, non-zero confirms the fix"
+    },
+    {
+      "id": "C0g",
+      "read": "entry1 +0x116 byte (the sub-3 build stamp) - READ THE BYTE, not a dword window",
+      "ca": "0x4166ae",
+      "host_phys": "0x401d66ae",
+      "width": 1,
+      "healthy": "0..63 (u16[bandstate+0xC] >> 10); 0x100 is outside the writer's range and is NOT a build proof",
+      "decides": "a byte in 0..63 => the event-0x1F sub-3 build ran => ctx+0x0E == 1 (the G12 latch, worker ran past G1) and ctx(state[4])+0x4B0 != 0 at event time. 0x100/0x01 => not a stamp; do not use it to exonerate G2."
+    },
+    {
+      "id": "C0h",
+      "read": "same-boot band-0 controls: band-0 object, band-0 publish, band-0 per-link +0x6C4 dword, band-0 entry+0x48",
+      "ca": "0x15e408 / 0x15fe08 / 0x1752b4 / 0x4164c8",
+      "host_phys": "0x40816408 / 0x40817e08 / 0x4082d2b4 / 0x401d64c8",
+      "width": 4,
+      "healthy": "a 2.4 AP boot shows its record present (the allocator then exonerated for that boot)",
+      "decides": "band-0 record present while band-1 absent => the skip is band-1 state, not allocator/pool"
+    },
+    {
+      "id": "C0i",
+      "read": "firmware log ids from the UART capture around the 0x0065",
+      "ca": "-",
+      "host_phys": "-",
+      "width": "-",
+      "healthy": "0x51E -> G1; 0xFA -> G2",
+      "decides": "the id names the gate directly; 0x517 -> G0 (cannot fail per the decode, treat as a corruption canary); 0x106/0x10F -> G4/G5 (the PD19 witnesses should then be 0x41/0x43 when armed)"
+    },
+    {
+      "id": "C0j",
+      "read": "PD19 arm/witness cells (only when the PD19 image is under test)",
+      "ca": "0x108228 / 0x10822c / 0x108230",
+      "host_phys": "0x407c0228 / 0x407c022c / 0x407c0230",
+      "width": 1,
+      "healthy": "arm 0 or 0x5A; witnesses 0",
+      "decides": "0x41/0x43/0x4F = G4/G5 were reached and failed; both 0 with C0f 0 = the allocations were never reached (consistent with G1/G2) - note the witnesses are FAILURE witnesses, they do not prove the hooks ran"
+    }
+  ],
+  "decision_table": [
+    ["C0b == 0", "G1 (log 0x51E): the create bind never ran => the driver fix (order + wait + field B)"],
+    ["C0b != 0 && C0a == 0", "G2 (log 0xFA): ctx mismatch (hdr[3] != mctx[0]) => the field-B one-liner"],
+    ["C0b != 0 && C0a != 0 && C0e == 1 && C0f != 0", "G3 was the skip but the state already exists => a double 0x0065 (enforce the single-post rule)"],
+    ["C0b != 0 && C0a != 0 && C0e == 0 && C0f == 0", "the bind is present and G3 is open => the skip is after G3: the PD19 rows / a new witness are needed (G4/G5 or the frame path)"],
+    ["everything healthy but C0f == 0 and C0g in 0..63", "contradiction => re-sample; do not write"]
+  ],
+  "read_after_fix": [
+    {"id": "A1", "read": "ctx+0x4B0 / ctx+0x4B8 readback", "host_phys": "0x407d1c08 / 0x407d1c10"},
+    {"id": "A2", "read": "entry1+0x48", "host_phys": "0x401d65e0"},
+    {"id": "A3", "read": "band-1 per-link +0x6C4 dword", "host_phys": "0x4082e0dc"},
+    {"id": "A4", "read": "the 5200 MHz observer scan (the AP's ch40 beacon)"}
+  ]
+}

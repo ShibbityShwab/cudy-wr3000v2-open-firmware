@@ -1,0 +1,820 @@
+--- a/hi5622_scan_logic.h
++++ b/hi5622_scan_logic.h
+@@ -412,7 +412,26 @@
+  * it (with its chan_tx_cali companion) to the front, directly after the VAP
+  * create/identity steps - the stock's start_ap posts the key-0x0124 channel
+  * message FIRST.  Both values are fail-closed (validated by the kernel layer
+- * before this plan is built). */
++ * before this plan is built).
++ *
++ * wifi-vap-order (2026-11-28) adds the vap_order_fix reorder.  The R5 ladder
++ * posts the key-0x0064 VAP create (the plan step that CALLS THE FIRMWARE VAP
++ * ADD) as step 1, BEFORE the band bring-up steps (desc_table -> dfs_mode ->
++ * ap_chan).  The create's conditional bind (CA 0x44BBC/0x44BC2) is gated on
++ * u32[bandobj+0x1A00] != 0 and returns 0x8B2D WITHOUT a store when that word
++ * is still zero; the create's own memset (CA 0x44A80) then wipes any earlier
++ * write.  The result is that the 0x0065 worker's G1 gate (u32[mctx+0x4B8],
++ * CA 0x463D4, log id 0x51E) sees zero and returns 100 without creating the
++ * beacon state (entry+0x48 stays 0, no staging).  vap_order_fix=1 moves the
++ * whole create group (vap_add, then its optional set_mac/mode/state steps)
++ * from plan step 1 to directly AFTER the channel step (desc_table -> dfs_mode
++ * -> ap_chan) and immediately BEFORE the AP config frames, so the create's
++ * bind sees the published band object.  The release order is therefore
++ * desc_table -> dfs_mode -> ap_chan -> vap_add [-> identity] -> ap_ssid ->
++ * ap_cfg [-> bcn_interval] -> vap_start_g0 -> band_start -> ap_vap_start.
++ * vap_order_fix=0 (default) keeps the historic R5 order byte-for-byte;
++ * exactly 1 is the fix rung, needs beacon_static=1 and vap_start_g0=1, and
++ * is refused fail-closed by the kernel layer for any other value. */
+ 
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
+ 				unsigned int vap_start_g0,
+@@ -422,9 +441,22 @@
+ 				unsigned int set_mode_event,
+ 				unsigned int vap_state_syn,
+ 				unsigned int chan_tx_cali,
+-				unsigned int plan_chan_first, u8 *out,
++				unsigned int plan_chan_first,
++				unsigned int vap_order_fix, u8 *out,
+ 				unsigned int max);
+ 
++/* The only accepted non-zero vap_order_fix value (0 = historic R5 order). */
++#define HI5622_BEACON_ORDER_FIX_MAX		1u
++
++/* Fail-closed parameter check for the vap_order_fix reorder (pure; the same
++ * code the kernel layer runs BEFORE any frame, and the host selftest KATs):
++ *   0  = the parameter set is valid;
++ *  -EINVAL = vap_order_fix is not 0/1, or 1 is requested without the
++ *             beacon_static vendor ladder and the key-0x0065 step. */
++int hi5622_beacon_order_fix_check(unsigned int vap_order_fix,
++				  unsigned int beacon_static,
++				  unsigned int vap_start_g0);
++
+ /* Stable step name ("vap_add"/"vap_set_mac"/"vap_set_mode"/"vap_state_syn"/
+  * "vap_start_g0"/"desc_table"/"dfs_mode"/"band_start"/"ap_chan"/"ap_ssid"/
+  * "ap_cfg"/"ap_vap_start"; "none" for unknown). */
+--- a/hi5622_scan_logic.c
++++ b/hi5622_scan_logic.c
+@@ -723,7 +723,13 @@
+  * R4b reorder by wifi-band1-start-send-4, task-211: the 0x0124 channel
+  * post now precedes the 0x0065 and 0x0242 steps;
+  * R5 reorder by wifi-band1-start-send-5, task-213: the AP config frames
+- * (ap_ssid/ap_cfg) now precede the 0x0065 and 0x0242 steps)
++ * (ap_ssid/ap_cfg) now precede the 0x0065 and 0x0242 steps;
++ * wifi-vap-order (2026-11-28): the optional vap_order_fix=1 reorder moves
++ * the key-0x0064 VAP create group from plan step 1 to after the channel
++ * bring-up (desc_table -> dfs_mode -> ap_chan) and immediately before the AP
++ * config frames, so the create's conditional bind (CA 0x44BBC/0x44BC2,
++ * gated on u32[bandobj+0x1A00] != 0) sees the published band object; the
++ * default 0 keeps the historic R5 order byte-for-byte)
+  * ===================================================================*/
+ unsigned int hi5622_beacon_plan(unsigned int enabled, unsigned int vap_start,
+ 				unsigned int vap_start_g0,
+@@ -733,52 +739,60 @@
+ 				unsigned int set_mode_event,
+ 				unsigned int vap_state_syn,
+ 				unsigned int chan_tx_cali,
+-				unsigned int plan_chan_first, u8 *out,
++				unsigned int plan_chan_first,
++				unsigned int vap_order_fix, u8 *out,
+ 				unsigned int max)
+ {
+ 	unsigned int n = 0;
++	/* wifi-vap-order: the release rung (vap_order_fix=1) emits the whole
++	 * key-0x0064 create group AFTER the channel bring-up steps and directly
++	 * before the AP config frames (the create's conditional bind must see
++	 * the published band object); the default 0 keeps it as step 1, the
++	 * historic R5 order, unchanged. */
++	bool release_create = (vap_order_fix == HI5622_BEACON_ORDER_FIX_MAX);
+ 
+ 	if (!enabled || !out || !max)
+ 		return 0;
+-	if (n < max)
+-		out[n++] = HI5622_BEACON_STEP_VAP_ADD;
+-	/* lane wifi-vapmac-fire: the vendor's per-VAP identity message
+-	 * (H2D g0-id1 key 0x0000 set_mac_addr, 8-byte body = the VAP MAC) is
+-	 * posted by the stock immediately after the key-0x0064 VAP create
+-	 * (hmac_config_add_vap_sync_all -> hmac_config_add_vap_mac_addr ->
+-	 * hmac_config_set_mac_addr) and before every later VAP message: the
+-	 * worker CA 0x840B4 writes the identity field the beacon builder and
+-	 * the 0x0065 VAP-start worker copy.  It follows the create here for
+-	 * the same reason and is present only when the fail-closed
+-	 * vap_set_mac parameter is exactly 1. */
+-	if (vap_set_mac == 1u && n < max)
+-		out[n++] = HI5622_BEACON_STEP_VAP_SET_MAC;
+-	/* lane wifi-vapmac-fire Rung 2/3: the vendor's per-VAP VAP mode and
+-	 * state syncs (keys 0x0069 / 0x0073) follow the identity MAC in the
+-	 * vendor's create -> set_mac -> mode -> state order.  Their values are
+-	 * multi-valued (mode 1/5/6/10, state 1..7) and validated fail-closed by
+-	 * the kernel layer before this plan is built; the plan only decides
+-	 * presence. */
+-	if (set_mode_event != 0u && n < max)
+-		out[n++] = HI5622_BEACON_STEP_VAP_SET_MODE;
+-	if (vap_state_syn != 0u && n < max)
+-		out[n++] = HI5622_BEACON_STEP_VAP_STATE_SYN;
++	if (!release_create) {
++		if (n < max)
++			out[n++] = HI5622_BEACON_STEP_VAP_ADD;
++		/* lane wifi-vapmac-fire: the vendor's per-VAP identity message
++		 * (H2D g0-id1 key 0x0000 set_mac_addr, 8-byte body = the VAP MAC)
++		 * is posted by the stock immediately after the key-0x0064 VAP
++		 * create (hmac_config_add_vap_sync_all ->
++		 * hmac_config_add_vap_mac_addr -> hmac_config_set_mac_addr) and
++		 * before every later VAP message: the worker CA 0x840B4 writes
++		 * the identity field the beacon builder and the 0x0065 VAP-start
++		 * worker copy.  It follows the create here for the same reason
++		 * and is present only when the fail-closed vap_set_mac parameter
++		 * is exactly 1. */
++		if (vap_set_mac == 1u && n < max)
++			out[n++] = HI5622_BEACON_STEP_VAP_SET_MAC;
++		/* lane wifi-vapmac-fire Rung 2/3: the vendor's per-VAP VAP mode
++		 * and state syncs (keys 0x0069 / 0x0073) follow the identity MAC
++		 * in the vendor's create -> set_mac -> mode -> state order.
++		 * Their values are multi-valued (mode 1/5/6/10, state 1..7) and
++		 * validated fail-closed by the kernel layer before this plan is
++		 * built; the plan only decides presence. */
++		if (set_mode_event != 0u && n < max)
++			out[n++] = HI5622_BEACON_STEP_VAP_SET_MODE;
++		if (vap_state_syn != 0u && n < max)
++			out[n++] = HI5622_BEACON_STEP_VAP_STATE_SYN;
++	}
+ 	/* lane wifi-vapmac-fire turn 3: the stock's start_ap posts the
+ 	 * key-0x0124 channel message FIRST (before the SSID/AP config/VAP
+ 	 * start); plan_chan_first hoists the channel step - and its key-0x07E8
+-	 * chan_tx_cali companion - to directly after the VAP create/identity
+-	 * steps.  The default keeps the long-standing placement after
+-	 * desc_table/dfs_mode. */
++	 * chan_tx_cali companion - ahead of the desc_table/dfs_mode extras.
++	 * The default keeps the long-standing placement after them. */
+ 	if (plan_chan_first == 1u) {
+ 		if (n < max)
+ 			out[n++] = HI5622_BEACON_STEP_CHAN;
+ 		if (chan_tx_cali == 1u && n < max)
+ 			out[n++] = HI5622_BEACON_STEP_CHAN_TX_CALI;
+ 	}
+-	/* The H2D 0x00F7 descriptor table must be installed after the VAP base
+-	 * bound the module band object (0x0064) and before the 0x0124 channel
+-	 * post: the band-1 RF programme evaluates the armed record at 0x0124
+-	 * post time.  Only the fail-closed value 1 enables the step. */
++	/* The H2D 0x00F7 descriptor table must be installed before the 0x0124
++	 * channel post: the band-1 RF programme evaluates the armed record at
++	 * 0x0124 post time.  Only the fail-closed value 1 enables the step. */
+ 	if (desc_table == 1u && n < max)
+ 		out[n++] = HI5622_BEACON_STEP_DESC_TABLE;
+ 	/* The H2D 0x01F7 mode event (stock WAL "set_country_for_dfs") must
+@@ -801,6 +815,27 @@
+ 		if (chan_tx_cali == 1u && n < max)
+ 			out[n++] = HI5622_BEACON_STEP_CHAN_TX_CALI;
+ 	}
++	/* wifi-vap-order (2026-11-28): the release create group.  The R5
++	 * ladder posts the key-0x0064 VAP create as step 1, BEFORE the band
++	 * bring-up publishes u32[bandobj+0x1A00]; the create's conditional bind
++	 * (CA 0x44BBC/0x44BC2) then returns 0x8B2D without a store, its memset
++	 * (CA 0x44A80) wipes any pre-start write, and the 0x0065 worker's G1
++	 * gate (u32[mctx+0x4B8], CA 0x463D4, log 0x51E) skips the beacon
++	 * staging.  The release rung runs the whole create group - the create
++	 * plus its vendor-ordered identity/mode/state steps - AFTER
++	 * desc_table -> dfs_mode -> ap_chan (so the publish word is live) and
++	 * directly BEFORE the AP config frames (whose worker fills the VAP
++	 * template the create made / bound). */
++	if (release_create) {
++		if (n < max)
++			out[n++] = HI5622_BEACON_STEP_VAP_ADD;
++		if (vap_set_mac == 1u && n < max)
++			out[n++] = HI5622_BEACON_STEP_VAP_SET_MAC;
++		if (set_mode_event != 0u && n < max)
++			out[n++] = HI5622_BEACON_STEP_VAP_SET_MODE;
++		if (vap_state_syn != 0u && n < max)
++			out[n++] = HI5622_BEACON_STEP_VAP_STATE_SYN;
++	}
+ 	/* R5 (lane wifi-band1-start-send-5, task-213): the AP config frames -
+ 	 * the SSID frame and the 0x0127 AP-config frame that carries the
+ 	 * beacon interval, the DTIM period and the beacon template IE slots -
+@@ -846,6 +881,22 @@
+ 	return n;
+ }
+ 
++int hi5622_beacon_order_fix_check(unsigned int vap_order_fix,
++				  unsigned int beacon_static,
++				  unsigned int vap_start_g0)
++{
++	if (vap_order_fix > HI5622_BEACON_ORDER_FIX_MAX)
++		return -EINVAL;
++	if (vap_order_fix == HI5622_BEACON_ORDER_FIX_MAX &&
++	    beacon_static != 1u)
++		return -EINVAL;
++	if (vap_order_fix == HI5622_BEACON_ORDER_FIX_MAX &&
++	    vap_start_g0 != 1u)
++		return -EINVAL;
++	return 0;
++}
++
++
+ const char *hi5622_beacon_step_name(u8 step)
+ {
+ 	switch (step) {
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -347,6 +347,29 @@
+ module_param_named(plan_chan_first, hi5622_plan_chan_first, uint, 0444);
+ MODULE_PARM_DESC(plan_chan_first,
+ 		 "AP start plan order: 0=default (ap_chan after desc_table/dfs_mode), 1=hoist the ap_chan step (with chan_tx_cali) to directly after the VAP create/identity steps (the stock's FIRST start_ap message), >1 refused");
++/* lane wifi-vap-order (2026-11-28), FAIL-CLOSED default 0: the key-0x0064
++ * VAP-create reorder + the G1/G2 bind gate.  The R5 ladder posts the create
++ * (the band-bearing VAP add) as plan step 1, BEFORE the band bring-up steps
++ * (desc_table -> dfs_mode -> ap_chan); the create's conditional bind
++ * (CA 0x44BBC/0x44BC2) is gated on u32[bandobj+0x1A00] != 0 and returns
++ * 0x8B2D WITHOUT a store when that publish word is still zero, after its own
++ * memset (CA 0x44A80) wiped any pre-start write.  The 0x0065 worker's G1
++ * gate (u32[mctx+0x4B8], CA 0x463D4, log id 0x51E) then skips the beacon
++ * staging (entry1+0x48 stays 0) and no 5200 MHz beacon is staged.
++ *   vap_order_fix=0 (default) = the historic R5 order, byte-identical;
++ *   vap_order_fix=1           = move the whole create group (vap_add + the
++ *                               optional set_mac/mode/state steps) to AFTER
++ *                               the channel bring-up (desc_table -> dfs_mode
++ *                               -> ap_chan) and immediately before the AP
++ *                               config frames, and add the bounded
++ *                               u32[mctx+0x4B8]/u32[mctx+0x4B0] bind gate
++ *                               before the 0x0065 post;
++ *                               needs beacon_static=1 and vap_start_g0=1;
++ *   >1 = refused BEFORE any frame (fail closed, never guessed). */
++static unsigned int hi5622_vap_order_fix;
++module_param_named(vap_order_fix, hi5622_vap_order_fix, uint, 0444);
++MODULE_PARM_DESC(vap_order_fix,
++		 "AP start order fix: 0=default (historic R5 order: the key-0x0064 VAP create is plan step 1), 1=post the VAP create after the desc_table/dfs_mode/ap_chan bring-up and before the AP config frames, plus the bounded u32[mctx+0x4B8]/[mctx+0x4B0] bind gate before the 0x0065 (needs beacon_static=1 and vap_start_g0=1), >1 refused");
+ /* Read-only outcome for the sysfs status line (never a wire input). */
+ static int hi5622_chan_txcali_last_rc = -ENODATA;	/* never attempted */
+ static unsigned int hi5622_chan_txcali_posts;
+@@ -3606,6 +3629,175 @@
+ 	return 0;
+ }
+ 
++/* lane wifi-vap-order (2026-11-28): the key-0x0064 VAP-create group as one
++ * self-contained step, so the start_ap sequence can run it either at its
++ * historic position (plan step 1, vap_order_fix=0) or AFTER the channel
++ * bring-up and immediately before the AP config frames (vap_order_fix=1) -
++ * there the band object's publish word u32[bandobj+0x1A00] is live when the
++ * create's conditional bind (CA 0x44BBC/0x44BC2) runs, so the bind stores the
++ * band object into ctx+0x4B8 and the per-link into ctx+0x4B0 and the 0x0065
++ * worker's G1/G2 gates cannot skip.  Everything the create owns moves with
++ * it: the create itself, the vendor-ordered per-VAP identity/mode/state
++ * messages (they write into the firmware VAP object the create makes/binds),
++ * the deferred user_add (the band-bearing create must precede it) and the
++ * bounded module_ctx+0x190 readback.  Returns 0, or the negative errno after
++ * logging; the caller aborts the sequence (fail closed - no partial ladder
++ * left unnoticed). */
++static int hi5622_scan_post_vap_create_group(struct hi5622_cfg80211 *c,
++					     const struct hi5622_frame_ops *ops,
++					     struct net_device *dev,
++					     struct device *wdev_dev,
++					     const struct hi5622_ap_start_params *p,
++					     u8 *wire,
++					     bool base_was_posted,
++					     bool restart_plain,
++					     unsigned int plan_n,
++					     unsigned int *posted,
++					     bool *readback_ok)
++{
++	int rc;
++
++	if (!readback_ok)
++		return -EINVAL;
++	/* Vendor order: the VAP add (the band-bearing VAP create - the AP
++	 * workers dereference the firmware VAP object).  A base posted in THIS
++	 * call is required; a PRE-EXISTING latch (a scan or an earlier AP
++	 * start) is not re-posted, and a host-side stop restart keeps the live
++	 * firmware VAP (no structural write). */
++	if (!base_was_posted && !restart_plain) {
++		rc = hi5622_scan_post_vap_add_frame(
++			c->ctx, ops, (u8)dev->ieee80211_ptr->iftype,
++			p->band, (u8)hi5622_vap_add_index,
++			(u8)p->channel, 1u);
++		if (rc) {
++			dev_warn(wdev_dev,
++				 "cfg80211: start_ap beacon_static: VAP add not posted (%d) - sequence aborted, no AP frame sent\n",
++				 rc);
++			return rc;
++		}
++		c->ctx->vap_base_posted = true;
++		c->ctx->vap_base_iftype =
++			(u8)dev->ieee80211_ptr->iftype;
++		/* Read-only: prove whether the 0x0064 bind/list add ran. */
++		hi5622_scan_vap_add_readback(c->ctx, wdev_dev,
++					     (u8)hi5622_vap_add_index,
++					     p->band);
++		/* lane wifi-vapmac-fire (2026-11-28): the vendor's PER-VAP
++		 * identity message - H2D g0-id1 key 0x0000 set_mac_addr -
++		 * immediately after the key-0x0064 VAP create (vendor order:
++		 * create -> set-mac -> every later VAP message;
++		 * hmac_config_add_vap_sync_all ->
++		 * hmac_config_add_vap_mac_addr -> hmac_config_set_mac_addr).
++		 * Its firmware worker CA 0x840B4 writes the VAP identity field
++		 * the beacon builder (CA 0xA3A9C) and the 0x0065 VAP-start
++		 * worker (CA 0xBD114) consume.  The body is the AP netdev MAC
++		 * (the VAP address cfg80211 created for this interface).  Fail
++		 * closed: a refused step aborts before any AP frame; a step
++		 * that is off (vap_set_mac=0) leaves the wire bytes exactly as
++		 * the beaconvar2g base. */
++		rc = hi5622_scan_post_vap_set_mac(
++			c->ctx, wdev_dev, dev->dev_addr,
++			(unsigned)hi5622_vap_add_index,
++			(unsigned)p->band, plan_n, wire, posted);
++		if (rc) {
++			dev_warn(wdev_dev,
++				 "cfg80211: start_ap beacon_static: VAP set-mac step refused (%d) - sequence aborted, no AP frame sent\n",
++				 rc);
++			return rc;
++		}
++		/* lane wifi-fw-admit D1: read-only admission-table evidence
++		 * right after the set_mac frame. */
++		if (hi5622_vap_wait_valid == 1u) {
++			struct hi5622_admission_probe aprobe;
++
++			hi5622_scan_admission_probe(c->ctx, &aprobe);
++			hi5622_scan_admission_log(wdev_dev, "post-set_mac",
++						  &aprobe);
++		}
++		/* lane wifi-vapmac-fire Rung 2/3: the vendor's per-VAP VAP
++		 * mode and FSM state syncs (keys 0x0069 / 0x0073) right after
++		 * the identity MAC, before every later step - the vendor's
++		 * create -> set_mac -> mode -> state order. */
++		rc = hi5622_scan_post_vap_set_mode(
++			c->ctx, wdev_dev, p->tail, p->tail_len,
++			(unsigned)hi5622_vap_add_index,
++			(unsigned)p->band, plan_n, wire, posted);
++		if (rc) {
++			dev_warn(wdev_dev,
++				 "cfg80211: start_ap beacon_static: VAP set-mode step refused (%d) - sequence aborted, no AP frame sent\n",
++				 rc);
++			return rc;
++		}
++		rc = hi5622_scan_post_vap_state_syn(
++			c->ctx, wdev_dev, (unsigned)hi5622_vap_add_index,
++			plan_n, wire, posted);
++		if (rc) {
++			dev_warn(wdev_dev,
++				 "cfg80211: start_ap beacon_static: VAP state-syn step refused (%d) - sequence aborted, no AP frame sent\n",
++				 rc);
++			return rc;
++		}
++	} else {
++		dev_info(wdev_dev,
++			 "cfg80211: start_ap beacon_static: %s - no structural user_add (latch already set)\n",
++			 restart_plain ? "restart after host-side stop"
++				       : "VAP base pre-existed this call");
++	}
++	/* lane wifi-5ghz-vap-msg (task-174): vendor order.  On the
++	 * one-radio/two-band profile (vap5g=1) the interface-creation user add
++	 * was deferred because no band was known there.  The structural VAP
++	 * add above has now carried the band into the firmware VAP object, so
++	 * post the deferred user add (g0 id7 + id8) here, BEFORE the AP config
++	 * frames - the vendor's own order is VAP create -> its users -> AP
++	 * config -> VAP start.  A failure aborts before any AP frame (fail
++	 * closed); the legacy path never reaches this because hcc_add_pending
++	 * was cleared by the interface-creation post. */
++	{
++		unsigned int dslot;
++
++		for (dslot = 0; dslot < HI5622_CFG_MAX_VAPS; dslot++)
++			if (c->vap_dev[dslot] == dev)
++				break;
++		if (dslot < HI5622_CFG_MAX_VAPS &&
++		    c->model.vap[dslot].hcc_add_pending) {
++			int urc;
++
++			dev_info(wdev_dev,
++				 "cfg80211: start_ap vendor order: posting the DEFERRED user_add (g0 id7/id8) after the VAP add (vap5g=1, band=%u vap=%u)\n",
++				 (unsigned)p->band, dslot);
++			urc = hi5622_vap_hcc_add_order(c, (u16)dslot, true);
++			if (urc) {
++				dev_warn(wdev_dev,
++					 "cfg80211: start_ap vendor order: deferred user_add failed (%d) after the VAP add - sequence aborted, no AP frame sent\n",
++					 urc);
++				return urc;
++			}
++		}
++	}
++	/* Read-only readback of module_ctx+0x190.  Bench correction
++	 * (task-140 fire, 2026-11-24): the firmware populates that field
++	 * asynchronously and it was observed ZERO after 100 ms even on a
++	 * SUCCESSFUL AP start (the stability final combined module b5dfb883
++	 * works with exactly that zero readback), so it is NOT a VAP-validity
++	 * indicator.  A base posted in THIS call therefore only LOGS the
++	 * readback; a genuinely stale pre-existing latch still fails closed
++	 * (same rule as the stability patch). */
++	*readback_ok = hi5622_scan_vap_wait_valid(c->ctx,
++						  HI5622_STAB_VAP_WAIT_MS);
++	if (base_was_posted && !restart_plain && !*readback_ok) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap beacon_static REFUSED - a pre-existing VAP base latch reads module_ctx+0x190 == 0 after %u ms (stale/dead VAP); no AP frame sent, power-cycle\n",
++			 HI5622_STAB_VAP_WAIT_MS);
++		return -EIO;
++	}
++	dev_info(wdev_dev,
++		 "cfg80211: start_ap beacon_static: VAP-object readback=%s after %u ms (%s, non-gating) - continuing the vendor order\n",
++		 *readback_ok ? "nonzero" : "ZERO", HI5622_STAB_VAP_WAIT_MS,
++		 base_was_posted && !restart_plain ?
++			"pre-existing latch" : "fresh base post");
++	return 0;
++}
++
+ int hi5622_scan_op_start_ap(struct wiphy *wiphy, struct net_device *dev,
+ 			    struct cfg80211_ap_settings *settings)
+ {
+@@ -3914,6 +4106,18 @@
+ 		rc = -EINVAL;
+ 		goto out;
+ 	}
++	/* lane wifi-vap-order (2026-11-28): FAIL-CLOSED parameter gates for the
++	 * key-0x0064 create reorder + the 0x0065 bind gate.  Runs BEFORE any
++	 * frame (no partial ladder). */
++	if (hi5622_beacon_order_fix_check(hi5622_vap_order_fix,
++					  hi5622_beacon_static,
++					  hi5622_vap_start_g0)) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - vap_order_fix=%u is not a valid order parameter (0=default R5 order, 1=create after the channel bring-up + the 0x0065 bind gate; needs beacon_static=1 and vap_start_g0=1); no frame sent\n",
++			 hi5622_vap_order_fix);
++		rc = -EINVAL;
++		goto out;
++	}
+ 	/* lane wifi-beacon-state-0065: hoist the 0x0065 plan decision (pure,
+ 	 * parametric - no device read) BEFORE any frame.  The G15c gate and
+ 	 * the single-post rule consume it. */
+@@ -3970,6 +4174,7 @@
+ 					    hi5622_vap_state_syn,
+ 					    hi5622_chan_tx_cali,
+ 					    hi5622_plan_chan_first,
++					    hi5622_vap_order_fix,
+ 					    plan, HI5622_BEACON_STEP_MAX);
+ 		dev_info(wdev_dev,
+ 			 "cfg80211: start_ap beacon_static=1 plan (%u steps):", plan_n);
+@@ -3990,150 +4195,27 @@
+ 			rc = -EINVAL;
+ 			goto out;
+ 		}
+-		/* Vendor order: the VAP add (the band-bearing VAP create - the
+-		 * AP workers dereference the firmware VAP object) first, then the
+-		 * channel config.  A base posted in THIS call is required; a
+-		 * PRE-EXISTING latch (a scan or an earlier AP start) is not
+-		 * re-posted, and a host-side stop restart keeps the live firmware
+-		 * VAP (no structural write). */
+-		if (!base_was_posted && !restart_plain) {
+-			rc = hi5622_scan_post_vap_add_frame(
+-				c->ctx, ops, (u8)dev->ieee80211_ptr->iftype,
+-				p->band, (u8)hi5622_vap_add_index,
+-				(u8)p->channel, 1u);
+-			if (rc) {
+-				dev_warn(wdev_dev,
+-					 "cfg80211: start_ap beacon_static: VAP add not posted (%d) - sequence aborted, no AP frame sent\n",
+-					 rc);
+-				goto out;
+-			}
+-			c->ctx->vap_base_posted = true;
+-			c->ctx->vap_base_iftype =
+-				(u8)dev->ieee80211_ptr->iftype;
+-			/* Read-only: prove whether the 0x0064 bind/list add ran. */
+-			hi5622_scan_vap_add_readback(c->ctx, wdev_dev,
+-						     (u8)hi5622_vap_add_index,
+-						     p->band);
+-			/* lane wifi-vapmac-fire (2026-11-28): the vendor's
+-			 * PER-VAP identity message - H2D g0-id1 key 0x0000
+-			 * set_mac_addr - immediately after the key-0x0064 VAP
+-			 * create (vendor order: create -> set-mac -> every later
+-			 * VAP message; hmac_config_add_vap_sync_all ->
+-			 * hmac_config_add_vap_mac_addr -> hmac_config_set_mac_addr).
+-			 * Its firmware worker CA 0x840B4 writes the VAP identity
+-			 * field the beacon builder (CA 0xA3A9C) and the 0x0065
+-			 * VAP-start worker (CA 0xBD114) consume.  The body is the
+-			 * AP netdev MAC (the VAP address cfg80211 created for this
+-			 * interface).  Fail closed: a refused step aborts before
+-			 * any AP frame; a step that is off (vap_set_mac=0) leaves
+-			 * the wire bytes exactly as the beaconvar2g base. */
+-			rc = hi5622_scan_post_vap_set_mac(
+-				c->ctx, wdev_dev, dev->dev_addr,
+-				(unsigned)hi5622_vap_add_index,
+-				(unsigned)p->band, plan_n, wire, &posted);
+-			if (rc) {
+-				dev_warn(wdev_dev,
+-					 "cfg80211: start_ap beacon_static: VAP set-mac step refused (%d) - sequence aborted, no AP frame sent\n",
+-					 rc);
+-				goto out;
+-			}
+-			/* lane wifi-fw-admit D1: read-only admission-table
+-			 * evidence right after the set_mac frame. */
+-			if (hi5622_vap_wait_valid == 1u) {
+-				struct hi5622_admission_probe aprobe;
+-
+-				hi5622_scan_admission_probe(c->ctx, &aprobe);
+-				hi5622_scan_admission_log(wdev_dev,
+-							  "post-set_mac",
+-							  &aprobe);
+-			}
+-			/* lane wifi-vapmac-fire Rung 2/3: the vendor's per-VAP VAP
+-			 * mode and FSM state syncs (keys 0x0069 / 0x0073) right
+-			 * after the identity MAC, before every later step - the
+-			 * vendor's create -> set_mac -> mode -> state order. */
+-			rc = hi5622_scan_post_vap_set_mode(
+-				c->ctx, wdev_dev, p->tail, p->tail_len,
+-				(unsigned)hi5622_vap_add_index,
+-				(unsigned)p->band, plan_n, wire, &posted);
+-			if (rc) {
+-				dev_warn(wdev_dev,
+-					 "cfg80211: start_ap beacon_static: VAP set-mode step refused (%d) - sequence aborted, no AP frame sent\n",
+-					 rc);
+-				goto out;
+-			}
+-			rc = hi5622_scan_post_vap_state_syn(
+-				c->ctx, wdev_dev,
+-				(unsigned)hi5622_vap_add_index,
+-				plan_n, wire, &posted);
+-			if (rc) {
+-				dev_warn(wdev_dev,
+-					 "cfg80211: start_ap beacon_static: VAP state-syn step refused (%d) - sequence aborted, no AP frame sent\n",
+-					 rc);
++		/* lane wifi-vap-order (2026-11-28): in the historic R5 order
++		 * (vap_order_fix=0) the key-0x0064 VAP-create group - the create,
++		 * its vendor-ordered identity/mode/state messages, the deferred
++		 * user_add and the bounded module_ctx+0x190 readback - runs as plan
++		 * step 1, BEFORE the channel bring-up.  With vap_order_fix=1 the
++		 * whole group is posted after the channel bring-up and immediately
++		 * before the AP config frames instead (see the call site below,
++		 * right before the ap_ssid/ap_cfg post): the create's conditional
++		 * bind (CA 0x44BBC/0x44BC2) is
++		 * gated on u32[bandobj+0x1A00] != 0 and returns 0x8B2D without a
++		 * store when the band object is still unpublished, after which the
++		 * 0x0065 worker's G1 gate (u32[mctx+0x4B8], log 0x51E) would skip
++		 * the beacon staging. */
++		if (hi5622_vap_order_fix == 0u) {
++			rc = hi5622_scan_post_vap_create_group(
++				c, ops, dev, wdev_dev, p, wire,
++				base_was_posted, restart_plain, plan_n,
++				&posted, &readback_ok);
++			if (rc)
+ 				goto out;
+-			}
+-		} else {
+-			dev_info(wdev_dev,
+-				 "cfg80211: start_ap beacon_static: %s - no structural user_add (latch already set)\n",
+-				 restart_plain ? "restart after host-side stop"
+-					       : "VAP base pre-existed this call");
+-		}
+-		/* lane wifi-5ghz-vap-msg (task-174): vendor order.  On the
+-		 * one-radio/two-band profile (vap5g=1) the interface-creation
+-		 * user add was deferred because no band was known there.  The
+-		 * structural VAP add above has now carried the band into the
+-		 * firmware VAP object, so post the deferred user add (g0 id7 +
+-		 * id8) here, BEFORE the channel/AP frames - the vendor's own
+-		 * order is VAP create -> its users -> channel -> SSID -> auth ->
+-		 * AP config -> VAP start.  A failure aborts before any AP frame
+-		 * (fail closed); the legacy path never reaches this because
+-		 * hcc_add_pending was cleared by the interface-creation post. */
+-		{
+-			unsigned int dslot;
+-
+-			for (dslot = 0; dslot < HI5622_CFG_MAX_VAPS; dslot++)
+-				if (c->vap_dev[dslot] == dev)
+-					break;
+-			if (dslot < HI5622_CFG_MAX_VAPS &&
+-			    c->model.vap[dslot].hcc_add_pending) {
+-				int urc;
+-
+-				dev_info(wdev_dev,
+-					 "cfg80211: start_ap vendor order: posting the DEFERRED user_add (g0 id7/id8) after the VAP add (vap5g=1, band=%u vap=%u)\n",
+-					 (unsigned)p->band, dslot);
+-				urc = hi5622_vap_hcc_add_order(c, (u16)dslot,
+-							       true);
+-				if (urc) {
+-					dev_warn(wdev_dev,
+-						 "cfg80211: start_ap vendor order: deferred user_add failed (%d) after the VAP add - sequence aborted, no AP frame sent\n",
+-						 urc);
+-					rc = urc;
+-					goto out;
+-				}
+-			}
+ 		}
+-		/* Read-only readback of module_ctx+0x190.  Bench correction
+-		 * (task-140 fire, 2026-11-24): the firmware populates that field
+-		 * asynchronously and it was observed ZERO after 100 ms even on a
+-		 * SUCCESSFUL AP start (the stability final combined module
+-		 * b5dfb883 works with exactly that zero readback), so it is NOT a
+-		 * VAP-validity indicator.  A base posted in THIS call therefore
+-		 * only LOGS the readback; a genuinely stale pre-existing latch
+-		 * still fails closed (same rule as the stability patch). */
+-		readback_ok = hi5622_scan_vap_wait_valid(c->ctx,
+-							 HI5622_STAB_VAP_WAIT_MS);
+-		if (base_was_posted && !restart_plain && !readback_ok) {
+-			dev_warn(wdev_dev,
+-				 "cfg80211: start_ap beacon_static REFUSED - a pre-existing VAP base latch reads module_ctx+0x190 == 0 after %u ms (stale/dead VAP); no channel/AP frame sent, power-cycle\n",
+-				 HI5622_STAB_VAP_WAIT_MS);
+-			rc = -EIO;
+-			goto out;
+-		}
+-		dev_info(wdev_dev,
+-			 "cfg80211: start_ap beacon_static: VAP-object readback=%s after %u ms (%s, non-gating) - continuing the vendor order\n",
+-			 readback_ok ? "nonzero" : "ZERO",
+-			 HI5622_STAB_VAP_WAIT_MS,
+-			 base_was_posted && !restart_plain
+-				 ? "pre-existing latch" : "fresh base post");
+ 		/* lane wifi-vapmac-fire turn 3: plan_chan_first hoists the
+ 		 * key-0x0124 channel step (with chan_tx_cali) to the stock's
+ 		 * FIRST start_ap position, directly after the VAP create and
+@@ -4347,6 +4429,24 @@
+ 		 * AP-ENABLED, no 5200 MHz beacon).  A trailing carrier-owned
+ 		 * VAP-start frame (WAL g2 sequence index 3) stays after the band
+ 		 * start - see the phase-B call after the 0x0242 block. */
++		/* lane wifi-vap-order (2026-11-28): vap_order_fix=1 - the VAP
++		 * create group is posted HERE: after the channel bring-up steps
++		 * (desc_table -> dfs_mode -> ap_chan, which publish the band
++		 * object u32[bandobj+0x1A00]) and immediately before the AP config
++		 * frames (whose 0x0127 worker fills the beacon template in the VAP
++		 * object the create makes/binds).  The 0x0065 step below then runs
++		 * the bounded u32[mctx+0x4B8]/u32[mctx+0x4B0] bind gate before
++		 * posting.  Param 0 keeps the historic step-1 placement above. */
++		if (hi5622_vap_order_fix == HI5622_BEACON_ORDER_FIX_MAX) {
++			rc = hi5622_scan_post_vap_create_group(
++				c, ops, dev, wdev_dev, p, wire,
++				base_was_posted, restart_plain, plan_n,
++				&posted, &readback_ok);
++			if (rc)
++				goto out;
++			dev_info(wdev_dev,
++				 "cfg80211: start_ap beacon_static: vap_order_fix=1 - key-0x0064 VAP create group posted AFTER desc_table/dfs_mode/ap_chan and BEFORE the AP config frames (the band object publish word is live at the create's conditional bind; the 0x0065 then runs the bounded bind gate)\n");
++		}
+ 		rc = hi5622_scan_post_ap_seq_frames(c, ops, p, wire, 0u,
+ 				HI5622_AP_START_MAX_FRAMES - 1u, plan_n,
+ 				&posted);
+@@ -4422,6 +4522,70 @@
+ 			if (vgp.post) {
+ 				hi5622_scan_vap_start_g0_probe(c->ctx, &vgprobe,
+ 							       (u8)hi5622_vap_add_index);
++				/* lane wifi-vap-order (2026-11-28): the bounded G1/G2
++				 * bind gate.  The 0x0065 worker's pre-allocation gates
++				 * are G1 = u32[mctx+0x4B8] != 0 (CA 0x463D4, log id
++				 * 0x51E, return 100) and G2 = u32[mctx+0x4B0] != 0
++				 * (CA 0x46450, log id 0xFA); both words are written by
++				 * the key-0x0064 create's conditional bind.  With the
++				 * vap_order_fix=1 reorder the create runs directly
++				 * before this step, so absorb the firmware's
++				 * asynchronous bind: poll both words every
++				 * HI5622_VAP_START_G0_BIND_POLL_MS for at most
++				 * HI5622_VAP_START_G0_BIND_WAIT_MS, log both words and
++				 * the decision, and fail closed (no 0x0065) on timeout.
++				 * Param 0 keeps the historic immediate precheck. */
++				if (hi5622_vap_order_fix ==
++				    HI5622_BEACON_ORDER_FIX_MAX) {
++					unsigned int bind_wait = 0u;
++					int bind_rc;
++
++					dev_info(wdev_dev,
++						 "cfg80211: vap_start_g0 bind gate: start b4b8=0x%08x b4b0=0x%08x - waiting up to %u ms for BOTH bind words (vap_order_fix=1; G1/u32[mctx+0x4B8] CA 0x463D4, G2/u32[mctx+0x4B0] CA 0x46450)\n",
++						 vgprobe.bandobject, vgprobe.b4b0,
++						 HI5622_VAP_START_G0_BIND_WAIT_MS);
++					for (;;) {
++						bind_rc = hi5622_vap_start_g0_bind_gate(
++								vgprobe.bandobject,
++								vgprobe.b4b0,
++								bind_wait);
++						if (bind_rc != -EAGAIN)
++							break;
++						msleep(HI5622_VAP_START_G0_BIND_POLL_MS);
++						bind_wait +=
++							HI5622_VAP_START_G0_BIND_POLL_MS;
++						/* re-read ONLY the two words (bounded; the
++						 * probe's G5 wait is not repeated) */
++						if (vgprobe.mctx) {
++							vgprobe.bandobject =
++								hi5622_fw_ram_read(c->ctx,
++									vgprobe.mctx +
++									HI5622_VAP_START_G0_MCTX_BAND_OBJ_OFF);
++							vgprobe.b4b0 =
++								hi5622_fw_ram_read(c->ctx,
++									vgprobe.mctx +
++									HI5622_VAP_START_G0_MCTX_LINK_OFF);
++						}
++					}
++					/* refresh the full pack now that both words are
++					 * live (the precheck/verdict below read it) */
++					if (!bind_rc)
++						hi5622_scan_vap_start_g0_probe(c->ctx,
++							&vgprobe,
++							(u8)hi5622_vap_add_index);
++					dev_info(wdev_dev,
++						 "cfg80211: vap_start_g0 bind gate: b4b8=0x%08x b4b0=0x%08x after %u ms -> %s\n",
++						 vgprobe.bandobject, vgprobe.b4b0,
++						 bind_wait,
++						 hi5622_vap_start_g0_bind_verdict(
++							vgprobe.bandobject,
++							vgprobe.b4b0));
++					if (bind_rc) {
++						hi5622_vap_start_g0_refusals++;
++						rc = bind_rc;
++						goto out;
++					}
++				}
+ 				vgrc = hi5622_vap_start_g0_precheck(&vgprobe);
+ 				vg16 = hi5622_vap_start_g0_g16_precheck(
+ 						vgprobe.b4b0,
+@@ -4430,7 +4594,7 @@
+ 						vgprobe.published,
+ 						vgprobe.plink6c6);
+ 				dev_info(wdev_dev,
+-					 "cfg80211: vap_start_g0 pre: mctx=0x%08x type=%u band=%u ch=%u field=%u state0=0x%02x state1=%u state4=0x%02x count=%u entry0=%u published=0x%08x d6e=%u ec8=%u b190=0x%08x b440=%u b4ac=0x%08x perlink=0x%08x pub=0x%08x plink6c6=%u (%s; G16 %s)\n",
++					 "cfg80211: vap_start_g0 pre: mctx=0x%08x type=%u band=%u ch=%u field=%u state0=0x%02x state1=%u state4=0x%02x count=%u entry0=%u published=0x%08x d6e=%u ec8=%u b190=0x%08x b4b8=0x%08x b440=%u b4ac=0x%08x perlink=0x%08x pub=0x%08x plink6c6=%u (%s; G16 %s)\n",
+ 					 vgprobe.mctx, (unsigned)vgprobe.type,
+ 					 (unsigned)vgprobe.band, (unsigned)vgprobe.ch,
+ 					 (unsigned)vgprobe.field,
+@@ -4441,6 +4605,7 @@
+ 					 (unsigned)vgprobe.entry0,
+ 					 vgprobe.published, (unsigned)vgprobe.d6e,
+ 					 (unsigned)vgprobe.ec8, vgprobe.b190,
++					 vgprobe.bandobject,
+ 					 (unsigned)vgprobe.b440, vgprobe.b4ac,
+ 					 vgprobe.b4b0, vgprobe.published,
+ 					 (unsigned)vgprobe.plink6c6,
+--- a/hi5622_vap_start_g0.h
++++ b/hi5622_vap_start_g0.h
+@@ -414,6 +414,22 @@
+  * the build would be skipped). */
+ int hi5622_vap_start_g0_g16_precheck(u32 b4b0, u32 pub1, u8 plink6c6);
+ 
++/* ---- lane wifi-vap-order (2026-11-28): the G1/G2 bind gate -----------
++ * The 0x0065 worker's pre-allocation gates are G1 = u32[mctx+0x4B8] != 0
++ * (CA 0x463D4, log id 0x51E, return 100) and G2 = u32[mctx+0x4B0] != 0
++ * (CA 0x46450, log id 0xFA).  Both words are written by the key-0x0064
++ * create's conditional bind (CA 0x44BBC/0x44BC2), which is skipped when
++ * u32[bandobj+0x1A00] == 0 at create time.  After the vap_order_fix
++ * reorder the create runs just before the 0x0065, so the kernel layer
++ * absorbs the firmware's asynchronous bind with this bounded gate: poll
++ * both words every BIND_POLL_MS for at most BIND_WAIT_MS before posting
++ * the frame.  The decision function is pure (host-tested). */
++#define HI5622_VAP_START_G0_BIND_WAIT_MS	300u	/* bounded wait */
++#define HI5622_VAP_START_G0_BIND_POLL_MS	10u	/* poll stride */
++int hi5622_vap_start_g0_bind_gate(u32 b4b8, u32 b4b0, unsigned int waited_ms);
++/* Human-readable bind-gate state for the dmesg line (never a wire input). */
++const char *hi5622_vap_start_g0_bind_verdict(u32 b4b8, u32 b4b0);
++
+ /* G16 post (P14b): the 0x0065 build must have landed at the ctx+0x4B0
+  * record: +0x6B8/+0x6C0 nonzero, +0x6C4 == 16, +0x6C6 == 1.  -EIO = the
+  * beacon state was not created there and the 0x0242 must NOT be posted
+--- a/hi5622_vap_start_g0.c
++++ b/hi5622_vap_start_g0.c
+@@ -355,6 +355,39 @@
+ 	return 0;
+ }
+ 
++/* ---- lane wifi-vap-order (2026-11-28): the G1/G2 bind gate -----------
++ * Both words are written by the key-0x0064 create's conditional bind
++ * (G1 = u32[mctx+0x4B8] = the band object, G2 = u32[mctx+0x4B0] = the
++ * published per-link).  After the vap_order_fix reorder the create runs
++ * directly before the 0x0065, so the kernel layer absorbs the firmware's
++ * asynchronous bind with a bounded poll of the two words.  Pure decision:
++ *   0       = both bind words are live - the 0x0065 may be posted;
++ *  -EAGAIN  = one/both are still zero and the 300 ms budget is not spent -
++ *             wait HI5622_VAP_START_G0_BIND_POLL_MS and poll again;
++ *  -EIO     = the budget is spent with a zero word - refuse fail-closed
++ *             (posting the 0x0065 here is exactly the G1/G2 skip).
++ */
++int hi5622_vap_start_g0_bind_gate(u32 b4b8, u32 b4b0, unsigned int waited_ms)
++{
++	if (b4b8 != 0u && b4b0 != 0u)
++		return 0;
++	if (waited_ms + HI5622_VAP_START_G0_BIND_POLL_MS <=
++	    HI5622_VAP_START_G0_BIND_WAIT_MS)
++		return -EAGAIN;
++	return -EIO;
++}
++
++const char *hi5622_vap_start_g0_bind_verdict(u32 b4b8, u32 b4b0)
++{
++	if (b4b8 != 0u && b4b0 != 0u)
++		return "OPEN - both bind words are live (the 0x0064 create bound the band object and the per-link)";
++	if (b4b8 == 0u && b4b0 == 0u)
++		return "CLOSED - u32[mctx+0x4B8] (G1) and u32[mctx+0x4B0] (G2) are both zero - the 0x0064 bind did not run";
++	if (b4b8 == 0u)
++		return "CLOSED - u32[mctx+0x4B8] (G1) is zero - the 0x0064 bind did not run";
++	return "CLOSED - u32[mctx+0x4B0] (G2) is zero - the create bound the band object but not the per-link";
++}
++
+ int hi5622_vap_start_g0_g16_postcheck(
+ 		const struct hi5622_vap_start_g0_post *p)
+ {
+--- a/hi5622_vapscan_provider.c
++++ b/hi5622_vapscan_provider.c
+@@ -297,6 +297,18 @@
+ 
+ 		vsf_vap_start_defaults(&gp);
+ 		gp.dst = p->dst;
++		/* wifi-vap-order (2026-11-28): FIELD B.  The g0-id1 dispatcher
++		 * resolves the worker context as 0xFE578(0, hdr[3]) and calls the
++		 * key-0x0065 worker with that ctx (CA 0x43D72-0x43D76); ours left
++		 * hdr[3] at the default 0, so a start whose module index is not 0
++		 * resolved a pristine context whose +0x4B8/+0x4B0 bind words are
++		 * zero and the worker skipped at G1 (log 0x51E) / G2 (log 0xFA).
++		 * Carry the SAME validated module index the provider already
++		 * checks (p->module <= VSF_MODULE_MAX, so the fail-closed bound is
++		 * enforced above) into hdr[3]; the vendor's own 0x0065 emitter is
++		 * per-VAP and carries the started VAP's index.  With module 0 the
++		 * frame bytes stay identical to the R5 KAT. */
++		gp.field_b = (u8)p->module;
+ 		/* wifi-beacon-static lane: the vendor hmac_config_do_start_vap
+ 		 * body[0] is the channel argument [V]; 0 keeps the legacy
+ 		 * bench-proven frame byte-identical. */
