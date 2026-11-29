@@ -753,3 +753,37 @@ at all.
    bits is the "engine start/arm" the vendor performs at probe.
 4. The exact `pcie_ete_init_dst_ring` sequence (0x727c) - including any calls the disassembly
    shows to a trigger/enable helper after the reg_init.
+
+---
+
+## 18. Addendum (round 200, ATTENDED): the vendor remap enable + the SR ctrl decode; the engine still idles
+
+### 18.1 More vendor ETE detail [V]
+
+* `pcie_ete_sr_reg_init` (0x14a48) programs group A exactly as our arm does (base via
+  `pcie_hostca_to_devva`, depth-1 into bits 0..9 of `+0x14`, producer `+0x18`) **plus one field our
+  arm leaves 0: `+0x08` bits 0..2 = the per-channel config's byte[5] & 7**. (The DR reg init has no
+  equivalent ctrl write.)
+* `pcie_ete_intr_init` (0x7528) only *masks/clears* the interrupt block (`& 0xffe0f8f8`) - it does
+  not start the engine.
+
+### 18.2 The multi-instance remap enable (implemented, verified, negative) [V]
+
+The boot-kick lane's probe step 4: when the probe counter > 1 the vendor calls
+`shuangta_pcie_enable_remap` which writes **CA 0x4003A200 = 1** (in the ETE block) before
+`pcie_ete_init`. Our driver never wrote it. Added it to `hcc_arm_rings()` (vendor order: after
+`hcc_ete_intr_init`, before the ring checks). Fire (round 209, control config, `rd_ab_write=1`):
+the arm log shows `ETE remap enable CA 0x4003a200 = 0x00000001 ... readback=0x00000001` (the write
+sticks) - **but the D2H still stalls at nodes=64 and the ETE A-side consumer never advances**;
+the scan window is unchanged (6/22, ~35-40 s). So the remap enable alone is not the engine gate.
+
+### 18.3 The decisive next step: the stock-vs-ours ETE register comparison
+
+The static path is nearly exhausted (only the SR `+0x08` ctrl remains of the ring init). The
+decisive data is the **stock's live ETE block state** after the vendor driver arms it and the
+device deposits: the global words (+0x00/+0x04/+0x08/+0x200/+0x2E8), and each of the 7 channel
+blocks' `+0x00` enable / `+0x08` ctrl / `+0x10..+0x1C` (group A) / `+0x30..+0x3C` (group B) /
+`+0x48`. Plan: (1) add a read-only `ete_dump` sysfs attr to the driver (BAR0-mapped ETE block);
+(2) a pair-A excursion reads the same registers on the beaconing stock via the stock's devmem;
+(3) diff - the registers the vendor sets that we do not are the engine-start candidates (including
+the SR `+0x08` ctrl value and any per-channel `+0x48`).
