@@ -1170,3 +1170,32 @@ auth frames inside the ~40-45 s burst (no AUTH reached the box). The staged tool
 run the control-config box script on the cold boot, poll the link for a match on
 `SSID: bench-ap`, and verify the box-side `AUTH`/`NEW_STATION` lines. It runs on the next cold
 power-cycle (the user at the bench).
+
+---
+
+## 29. Addendum (round 211): the DP block was fully configured (the `DPA=1` was a shell-status artifact); the AP re-trigger needs a fresh boot
+
+### 29.1 The DP block's full log [V]
+
+The round-218 `DPA=1` in the box script was a shell-status artifact, not a refusal: the same
+boot's kernel log shows the whole DP path commit - `DP probe: MAC band0 word 0x20 ... probe_ok=1`,
+`DP txrx: bound - TX frame buffer 1024 B devva 0x84814004 ... MSDU table CA 0x01060850`,
+`DP setup: OK - rings 256/512/4095, TXQ table 0x2524 devva 0x837fc000, tx rings 8x64x8,
+tx_ba_info 0x800 ... MSDU table 8 entries`, `H2D txq_addr_sync: frame 32 B ... committed`, and
+`DP txq_sync: g0 id1 key 0x0320 sent with TXQ-table devVA 0x837fc000 (9508 B table, 32 B frame)`.
+So the host TX path (the queue/MSDU/TXQ table the MAC would fetch) is fully configured, and the
+queued frames still do not leave - the drain gate is the MAC's own TXQ fetch, as concluded in
+§26.
+
+### 29.2 The AP re-trigger needs a fresh boot [V]
+
+Two re-trigger attempts on the live class-C boot failed:
+* a bare `hostapd` start: `hostapd_free_hapd_data: Interface wlan0 wasn't started`,
+  `wlan0: CTRL-EVENT-TERMINATING`;
+* the full `apstart-guard.sh start` (interface del/add + the ctx-create write + hostapd):
+  `FAIL: instances=0; log tail: ... (a wedged driver AP state needs a fresh boot - do NOT retry
+  the start loop)`.
+
+So the driver's AP-start state is single-shot per boot: every AP-start attempt (and therefore
+every client-association window) requires a **fresh boot**, and the cold power-cycle is the
+reliable way to get the class-C boot (soft reboots gave class B three times in a row).
