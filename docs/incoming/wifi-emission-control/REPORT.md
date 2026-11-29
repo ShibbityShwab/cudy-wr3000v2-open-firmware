@@ -1288,3 +1288,25 @@ firmware acknowledged it and with which response-object address (which should eq
 node's devva = the frame buffer's DMA address). That is the per-message handshake the goal's
 "missing firmware->host D2H ack" lead has been after; a positive would let the driver implement
 the vendor's synchronous release/wait and the AP-config worker completion path.
+
+---
+
+## 33. Addendum (round 215): the response-address matching (the vendor's per-message release check) implemented
+
+### 33.1 The matching [V]
+
+The frame-post path now records `ctx->last_h2d_devva` on every successful SR commit
+(`hi5622_frame_post.c`) - the devva of the just-posted frame buffer. The stock-parity sync-wait
+(`hi5622_scan_wait_config_syn()`) compares the config-syn response object's address (payload
++12/+16) with that devva and logs **MATCH - the per-message release path is live** or
+**MISMATCH - the response addresses a different object**. Build: 61 CC, 0 warnings, 89 params,
+KAT PASS; artifact sha `72ecee62...`.
+
+### 33.2 The staged fire, now fully instrumented
+
+`WAVE=build/linux-kbuild/waves/round232-configsyn-fire bash build/bench-armparity-fire.sh
+--attended --fw FIRMWARE.PD26-BASEMACSTAY.bin --stockparity2` - the stock route now shows per
+AP-start frame: the posted devva, whether a config-syn ack arrived and whether its response
+object address matches. This is the exact handshake (`wal_check_and_release_msg_resp`) the
+vendor's driver performs and the campaign's G18 lead has been reconstructing; a MATCH would let
+the driver implement the synchronous release and the AP-config worker completion.
