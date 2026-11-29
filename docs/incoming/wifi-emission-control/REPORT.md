@@ -1669,3 +1669,14 @@ arm (beaconvar2g, §42) -> state/template/arm words -> **sub-3 build path (this 
 frame per AC enqueued. The remaining gate is the **MAC's own TXQ/descriptor fetch and drain**
 (EV-382) - the only step left between the enqueued beacon frames and the air, and it is not
 host-writable (the DP/TXQ path is fully configured; the queues hold work).
+
+### 43.5 Record corrections (round 225)
+
+* The §37 "no HT IE" wording was imprecise: the bench hostapd config **does** carry
+  `ieee80211n=1` (the AP has an HT Capabilities IE), but it has **no `ht_capab` line** - so
+  no `SHORT-GI-40` and the HT-cap bit6 is 0. The `0x8B=0` is therefore still a config
+  difference (not a copy-rule bug); the conclusion stands, the reasoning is this one.
+* The PD29 fire's slot-zero firmware-RAM write (`bar0write3min 0x407D0AEC 0`) never landed:
+  that tool's viewport is the SMAC DTCM only (SLOT0=3, "outside the SMAC-DTCM viewport"). The
+  PD29 conclusion (no change from the slot-zero write) is unaffected - the write simply never
+  happened; the working firmware-RAM write path is the driver's `hi5622_fw_ram_write` (§43.2).
