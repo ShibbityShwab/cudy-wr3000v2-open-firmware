@@ -154,3 +154,10 @@ $PY $T --verify-artifact /home/shibbityshwab/fwpatch20/FIRMWARE.PD20-ARMKEEP.bin
 Evidence: [evidence/selftest.txt](evidence/selftest.txt),
 [evidence/decode.txt](evidence/decode.txt), [evidence/build.txt](evidence/build.txt).
 No vendor bytes, MACs or secrets are stored in this lane.
+
+## Tools
+- `tools/fw_arm_parity.py` - the sub-3/sub-2 arm-parity decode + the PD20-ARMKEEP candidate builder.
+- `tools/fw_macstay_patch.py` - the **tracked PD21-MACSTAY / PD26-BASEMACSTAY patch definitions**
+  (re-appliable, sha-verified; `--selftest/--build/--verify-artifact`).
+- `tools/clean-box.sh` - the validated clean fire line (no D2/F2r/F2c host register levers; `--ack1`
+  sets the stock's `+0x115 = 1`).

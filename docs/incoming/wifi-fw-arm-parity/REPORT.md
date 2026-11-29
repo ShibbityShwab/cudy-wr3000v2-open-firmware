@@ -161,3 +161,30 @@ would drop every post); (b) the firmware log (the g4 id0 OAM log / the wrapper's
 catalogue) for the post-rejection ids 0x643/0x17f and the build-return ids 0x370/0x11c/0x103;
 (c) read `R+0x5C0`/`R+0x5C4` once R's exact table is identified from a live message (the node
 index is runtime). The current fire wrapper's queue sampler is fixed (+0xDFC aligned word).
+
+## Session 2026-11-29 (ledger 1,336): the MAC-stay patches are TRACKED; the clean fire line is TRACKED
+
+The process rule from this session: **a validated fix lands in this tracked lane immediately** (as a
+re-appliable definition), never only in a gitignored work dir - the round-89 emitting module was lost
+that way.
+
+### Validated and now tracked
+- `tools/fw_macstay_patch.py` - the tracked definitions of **PD21-MACSTAY** (PD10 + five `nop.w` at
+  file 0x7E30C/0x7E316/0x7E320/0x7E32A/0x7E2FC: the CA 0xBE294 band-0 MAC-enable clears and the
+  MAC-start bit clear) and **PD26-BASEMACSTAY** (the same five NOPs on the bare vendor PD4 base).
+  `--selftest` re-verifies every base sha and site and rebuilds both to their pinned shas
+  (PD21 `7b3025c2…`, PD26 `756e697a…`); `--build` writes them to a local (gitignored) dir; the tool
+  never commits firmware bytes.
+- `tools/clean-box.sh` - the validated **clean fire line**: the standard box line + apstart + samplers
+  with **none** of the host register levers (D2/F2r/F2c). The round-182 finding: the firmware's own
+  `0x4004C8C4 = 0x4652D013` (exactly the stock's) once F2r is gone; F2r was writing a corrupt TBTT
+  word. The `--ack1` variant sets the stock's `+0x115 = 1`.
+
+### The results the patches stand on
+- Pair-A stock differential (EV-334): the stock beacons with `0x404C0214 = 0xF`, `0x404C880C = 0x5`,
+  timing `0x4652D013`, arm `0x4004C014 = 0x10290D5C`; SMAC entry `ctx[0x29]=0`, `+0x115=1`, `+0x116=0`.
+- PD21 fired attended (EV-336): the band-0 MAC stays enabled at rest, 98.4% of sampler samples (was
+  75-82%), readbacks `enable 0xF / start 0x5` - the stock resting state. No emission yet.
+- PD22/PD23/PD25 were fired and retired (negative, EV-337/338/341); PD26 (vendor wheel code + MAC-stay)
+  also did not emit (EV-344) - the remaining differential is the AP-start driver/firmware state or the
+  vendor beacon path, not the register/lever values.
