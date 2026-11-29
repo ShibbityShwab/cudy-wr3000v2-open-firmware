@@ -1772,3 +1772,35 @@ the firmware's AP VAP object is not populated. A zero VAP object means the id-0 
 the driver posts is discarded by the firmware**, which is exactly the client's
 `AUTH_TIMED_OUT`. The next decode round chases the VAP creation (the vap_add/create path and the
 object-array entry) so the handler's lookup can succeed.
+
+---
+
+## 47. Overnight round 28 (host-only + read-only probe): the VAP array entry is ZERO - the fix hypothesis
+
+### 47.1 The lookup's exact inputs [V]
+
+`FUN_000fe578(0, id)` -> `FUN_000943ac(0)` returns the firmware **global** `DAT_000943c8` (a
+runtime object pointer - not in the image, not host-readable) and `FUN_000fe558()` returns
+`DAT_000fe574`; the VAP pointer is `*(u32 *)(obj + (id + 0x18c)*4) + (u16)obj[0x6dc]` - i.e. an
+**offset entry plus a base u16**. Read-only probe of the live box's band object
+(`0x0015CA08`, host `0x40814A08`):
+* `bandobj+0x18c..0x198` (the VAP array [0..3]) = **all 0x00000000**;
+* `bandobj+0x6dc` (the base word) = `0x0015D0E4`;
+* the driver's start_ap readback names its VAP object `0x01010F18` and the band object
+  `0x0015CA08`.
+
+So if `DAT_000943c8` is the band object (the boot-table constant names `0x0015CA08` as the band-0
+object), the id-0 array entry is zero and the handler's lookup returns a bogus value / the drop
+path - consistent with the client's AUTH_TIMED_OUT.
+
+### 47.2 The host-side fix hypothesis (staged for the morning)
+
+The band object sits in the **host-writable firmware-RAM window** (`0x40814A08`), the same write
+class as the accepted `m4b_gate`/double-setmac helpers. A new parameterised attribute
+(`vap_array_fix=N`) would write the id-0 array entry after the AP start:
+* N=1: the offset form `0x01010F18 - 0x0015D0E4 = 0xEB3E34` if the entries are base-relative
+  offsets;
+* N=2: the direct pointer `0x01010F18` if the base is a no-op (0) at runtime.
+One value per fresh boot (the single-write rule); the client test then shows whether the
+mgmt-TX handler's lookup succeeds and the auth response leaves. This is the first concrete
+host-side candidate fix for the mgmt-TX last mile; staged as the morning's first rung.
