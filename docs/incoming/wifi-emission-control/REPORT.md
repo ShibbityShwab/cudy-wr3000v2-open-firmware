@@ -1721,3 +1721,28 @@ emission last mile as the sustained beacons (the MAC's own TXQ/descriptor fetch,
 overnight host-only work decodes the g0-id6 firmware handler and the 0x01F3 completion path +
 the frame's queued TX, and stages the next attended rungs. The goal: close the mgmt-TX
 transmission and/or the sustained emission, or document the hard block with the full record.
+
+---
+
+## 45. Overnight round 26 (host-only): the firmware decompilation base for the mgmt-TX transmission
+
+### 45.1 The tooling base [V]
+
+The vendor firmware (`FIRMWARE.bin`, 928,920 B, the pinned PD4 image) was imported into Ghidra
+12.2 headless (`-processor ARM:LE:32:v7 -loader BinaryLoader -loader-baseAddr 0x40000`, the
+CA = file + 0x40000 convention of TOOLING.md) and every function was decompiled:
+**1820 functions** to `/tmp/ghfw2/dump.c` (a local artifact; the run takes ~40 s). The
+`DumpFuncs.java` filter form (`... /tmp/out.c 0xA01FD`) wrote 0 functions - the filtered dump
+needs the Ghidra (CA) address of a **function entry**, and the g0-id6 catalogue handler
+(`fn 0x000601fd`, Thumb) is a **tail entry inside a larger function**, so the full dump + a
+programmatic search is the working method.
+
+### 45.2 The g0-id6 handler's home [V]
+
+The catalogue handler `fn 0x000601fd` (file) = CA `0xA01FD` sits inside
+**`FUN_0009f2c4`** (CA 0x9F2C4..0xA0A14, ~0x1750 B, 1211 decompiled lines) - the firmware's
+shared AP/mgmt dispatch function (the id-specific handlers are tail entries into it, the
+compiler's shared-code merging). Its 33 direct call targets are extracted; the previously
+catalogued TX-side functions (the beacon builder CA 0xBFE54, the sub-3 submit CA 0xA6F14) are
+**not** direct callees - the frame's enqueue path goes through the dispatch's relative-lookup
+tables rather than a direct call, which is the next decode step.
