@@ -1979,3 +1979,34 @@ chain is: the mgmt-TX handler (CA 0x601FC) -> the VAP lookup (`hdr[3]` -> `FUN_0
 the runtime global `DAT_000943c8` = `0x00170E28`, the id-0 array zero) -> the `0x972` drop -> the
 `vap_array_fix` (the global + the VAP pointer write) -> the `0x01F3` completion as the decision
 line.
+
+---
+
+## 54. Overnight round 36 (host-only): the timer callback / MAC-start state machine decompiled (the sustained-emission cadence)
+
+### 54.1 The function at CA 0x4C6DC (inside FUN_0004bdce) [V]
+
+The macair lane's "SMAC common timer -> callback CA 0x4C6DC" is the main firmware's
+`FUN_0004bdce` (CA 0x4BDCE..0x4C95C): the object's state bytes `+0x14D0` (a bitfield state),
+`+0x14D1`, `+0x14D4`; a getter `FUN_0004bdb8(param_1+0x14d0)`; the branches:
+* state 1/2 -> the frame/error paths (log ids 0x587/0x592/0x597);
+* **state 4/5 with `*(u8*)(param_1+0x14d1) == 3` -> `FUN_0004af0c(param_1, param_1+0x14d0)`** (the
+  known sub-2 MAC start, CA 0x4AF0C) + `FUN_0008f71c`;
+* then **`*(u8*)(param_1+0x14d0) = state & 0x1f | 0x20`** (the ARM bit5 - the campaign's F2b arm
+  word is this very store) and a 40000-unit deadline via `FUN_0010338c(...,40000,0)` stored at
+  `+0x1544`.
+
+So the firmware's own per-run state machine: the state advances to 4/5 -> the MAC start runs ->
+the arm bit5 is set -> a deadline (`+0x1544`) is stored (the next-run scheduling). The campaign's
+F2b (arm) and F2c (the wheel state) are the host-visible surfaces of this machine; the sustained
+beacon cadence needs this machine to re-run (the deadline expiring -> the callback scheduling the
+next run). That is the next decode: who schedules this callback and what the `+0x1544` deadline
+feeds.
+
+### 54.2 The relation to the observed burst
+
+The start burst = one pass of this machine (the MAC start + the arm + the deadlines). The burst
+ending = the machine not re-running (or the MAC TX gate closing). The overnight note records the
+machine's addresses/fields for the next round's scheduling decode; no host-writable lever is
+evident yet (the deadline store `+0x1544` is firmware RAM and readable by the host through the
+window - a candidate observation for the morning's fire's idle-boot post-burst).
