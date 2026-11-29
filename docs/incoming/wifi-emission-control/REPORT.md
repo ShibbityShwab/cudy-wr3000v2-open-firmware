@@ -318,3 +318,75 @@ keys our ladder never sends** (`0x003c`, `0x03e4`, `0x01cf`, `0x0052`, `0x000b`,
 `0x00f7`, `0x0078`, `0x011e`, ...). Next host-only step: byte-diff our 0x0127 body against the stock
 capture's body, then triage the missing keys against the firmware handlers; only then is another
 fire justified. Do **not** spend more host-lever fires before that diff.
+
+---
+
+## 9. Addendum (round 192, host-only): the key-0x0127 156-B body byte-diff - result
+
+**Method.** All five distinct stock `0x0127` bodies in `build/wifi-stock-h2d-census/h2d-stock.log`
+were extracted (the T4 field offsets of `../wifi-stock-diff/TABLES.md`), and our body's field values
+were read off `../stock-parity`'s builder (`stockparity/tree/hi5622_ap_frames.c:
+haf_build_body_ap_cfg`) for our fire's AP parameters (SSID `bench-ap` len 8, ch6, 20 MHz,
+beacon 100, DTIM 2, **privacy 0 (open AP)**, band 0, head 59 / tail 93, per the round-191 UART log).
+
+### 9.1 The stock bodies (T4 offsets) [V]
+
+| body (count) | interval | DTIM | privacy | RSN IE | WMM IE | 0x89 | 0x8A | 0x8B | 0x8C | 0x8D | 0x8E | 0x93 |
+| --- | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 (x3) | 0 | 0 | 1 | present | present | 0 | 1 | 1 | 0 | 0 | 0x0A | 0 |
+| 1 (x2) | 0 | 0 | 1 | present | - | 1 | 1 | 1 | 0 | 0 | 0x0A | 0 |
+| 2 (x1) | **100** | **2** | 1 | present | - | 1 | 1 | 1 | **1** | **1** | 0x0A | **1** |
+| 3 (x1) | 0 | 0 | 1 | present | present | 0 | 1 | 1 | 1 | 1 | 0x0A | 0 |
+| 4 (x1) | 0 | 0 | 1 | present | - | 1 | 1 | 1 | 1 | 1 | 0x0A | 0 |
+
+**Correction to `../wifi-stock-diff/TABLES.md` T4:** body 2 (the only *start* frame, interval 100 /
+DTIM 2 / start flag 1) has both VHT bits set (`0x8C=0x8D=1`), and the capture's ordering puts the
+follow-up 5G `0x0065` body `{00,0a,01,07,...}` right after it - so **body 2 is the 5G AP config,
+not the 2.4 one**. The 2.4 AP's `0x0127` posts in this capture are the interval-0 re-posts
+(bodies 0/1/3/4), i.e. the 2.4 start frame is not in the capture window (consistent with the
+lane's "two AP managers" caveat). T4's "2.4 value" column for `0x8C/0x8D` (0) matches the 2.4
+re-posts, and its `0x8B=1` for 2.4 is confirmed.
+
+### 9.2 Our body [V via the builder + the AP's privacy 0]
+
+`+0x00=100`, `+0x04=2`, `+0x08=0` (**privacy 0 → the RSN/WMM IE slots are empty**, by the vendor's
+own copy rule), `+0x89=0` (SSID not hidden), `+0x8A=1` (HT bit5 copied), `+0x8B=0`
+(**our builder gates this on `band != 0`; the stock copies it for 2.4 too** - the known
+`../wifi-stock-diff` T7 #4 field-rule delta), `+0x8C=+0x8D=0` (band-0 gate), `+0x8E=0x0A`,
+`+0x93=1`, MDID 0.
+
+### 9.3 Result: no 0x0127-content emission delta is demonstrated [V/I]
+
+- The layout matches (184-B frame, 156-B body, same field offsets, interval/DTIM/mode/start/MDID
+  identical in kind).
+- The byte differences are (a) the **AP security configuration** - the stock AP is WPA2
+  (`privacy=1`, RSN IE present), our bench AP is open (`privacy=0`, both IE slots empty); and
+  (b) the `0x89/0x8B/0x8C/0x8D` flag bytes, which the stock capture itself varies on (the T4/T7
+  lane already grades these `[U]`/uninitialised except the `0x8B` field-rule delta).
+- **Our own on-air proofs (rounds 63-65) used the same open bench AP**, so an open-AP `0x0127`
+  body is not a blocker by itself.
+- The `0x8B` field-rule delta is the one real copy-rule difference; its *value* depends on the
+  HT-capability bit6 of our AP's HT IE (an HT20 hostapd AP may legitimately have it 0), so it
+  cannot be called a blocker without reading our HT IE - a small host-only follow-up, not a fire.
+
+### 9.4 The missing-key triage (already decoded) [V*]
+
+The five keys the stock sends around the channel config that our ladder omits are already decoded
+by committed lanes: `0x01CF` = `hmac_config_set_mib_by_bw` (per-bandwidth MIB; `../wifi-5g-smac-keys`
+T3), `0x03E4` = channel-follow / down-VAP (`ctx+0x10..0x13`; same lane), `0x000B` = U-APSD enable
+(`ctx+0x18C`; same lane), `0x0052` = set_freq/channel update, `0x003C` = a 4-byte sync sibling of
+`0x015D`. All are channel/BW/MIB/regulatory glue with **no SMAC device-chain access** - the
+`wifi-5g-smac-keys` lane already grades them "not activation candidates". The vendor's interval
+re-stage (`0x0006`) is already in our ladder (round-191 log: `bcn_interval` posted,
+`band+0xdb8=0x64`), but its **G18 D2H wait times out (`out0=0`)** - the firmware never acks the
+AP-config message on our stack. That is the sharpest remaining difference on this line: the stock's
+driver relies on that per-message D2H response, and our firmware does not produce it.
+
+### 9.5 Next (host-only)
+
+1. Read our AP's HT-capability IE bit6 (the `0x8B` input) from the driver's beacon IE set - cheap,
+   settles the last 0x0127 field-rule delta.
+2. Trace the `0x0127` worker's completion: what should produce the D2H response the stock driver
+   waits for (`wal_check_and_release_msg_resp`), why `out0=0` on our stack, and whether the
+   AP-config worker (`0x84DA4`) exits before staging the template/arming the MAC. This is the
+   remaining firmware-side difference that the round-191b state comparison cannot see.
