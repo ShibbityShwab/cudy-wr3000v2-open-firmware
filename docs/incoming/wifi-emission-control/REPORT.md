@@ -1419,3 +1419,36 @@ acknowledges, and the range table gives the mapping without another vendor pull.
 The d2h decode's `(payload +0)` field is the request-family selector; the 466/612-byte responses
 observed in the PD29 boot are the larger families (the IE/config-block syncs). The staged
 config-syn fire with the enhanced decode now labels each response by family.
+
+---
+
+## 37. Addendum (round 219, GOAL ROUND 25): the AP-config `0x8B` HT-IE item CLOSED (config difference, not a copy-rule bug)
+
+### 37.1 The check [V]
+
+The bench hostapd config (`/etc/hi5622/hostapd-open-ax.conf` on the box) contains only
+`hw_mode=g` + `channel=6` - **no `ieee80211n=1` and no `ht_capab` line**. `ieee80211n=1` is what
+makes hostapd emit the HT Capabilities IE; without it our AP's beacon carries no HT IE at all,
+so the derived `0x8B` byte (the HT-capability bit6 = "short GI for 40 MHz" copy) is legitimately
+0. The stock's AP is HE40 (its vendor config), giving `0x8B=1`. **The `[0x8B]` delta is therefore
+a hostapd configuration difference, not a copy-rule bug or a blocker** - the item that was listed
+as the last host-only follow-up in the goal chain is closed.
+
+(If the parity experiment ever needs `0x8B=1`, adding `ieee80211n=1` + `ht_capab=[HT40+][SHORT-GI-40]`
+to the hostapd config changes our HT IE; that is a deliberate config choice, not a fix.)
+
+### 37.2 The campaign's final state after goal round 25
+
+* **The continuous-emission blocker stands**: the MAC's hard-MAC TBTT/descriptor fetch never
+  transmits (EV-382; every host-writable lever + the PD27/PD28/PD29 firmware patches tested).
+* **The goal's D2H "missing ack" lead is now closed/instrumented**: the firmware's acks were
+  arriving all along as chip-group-1-id-3 config_syn frames (EV-385, 18 frames in the PD29 boot,
+  correlated with the AP-start ladder); the real event id is decoded (the G18's 0x0152 was wrong),
+  the payload fields are logged, and the vendor's 32-range classification table is extracted
+  (EV-386).
+* **The client-association half is proven as far as the AP**: a real client radio hears the AP
+  during the burst and the box receives its probe requests (EV-383); the association needs a real
+  wpa_supplicant client on a fresh (cold) boot - staged as `build/supplicant-client-cold.sh`.
+* **The staged fires** for the next attended session: the config-syn fire
+  (`--fw FIRMWARE.PD29-CHAINBEACON.bin --pd29`) and the client-association test (cold power-cycle).
+* The `0x8B` HT-IE item is closed (this section).
