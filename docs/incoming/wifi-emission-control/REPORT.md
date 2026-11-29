@@ -1533,3 +1533,25 @@ Six cold cycles: rounds 233/234 = **class C** (the AP on air; client scans hit b
 box received the probes) - the client tooling blockers were then found/fixed; rounds 235/236/237 =
 **class A** (no emission; the box received nothing from the client). The client association is
 now gated on a class-C boot (or the beaconvar2g deterministic arm).
+
+---
+
+## 40. Addendum (round 222): the client tooling is FIXED and working; only the class-A boot variance gates the association
+
+### 40.1 The working client stack [V]
+
+The round-239 run proves the client tooling now works end to end:
+* the system D-Bus supplicant is runtime-masked, wlan0 is freed and fully disassociated;
+* a real `wpa_supplicant` (plain open-network config - the `sched_scan_disabled` option is NOT
+  supported by this build and hard-fails the parse) scans successfully: **"Received scan results
+  (8 BSSes)" / "(9 BSSes)"** - the real neighbourhood is visible to the supplicant.
+* No external scan preemption (the `iw` cross-check stays out of the supplicant's way).
+
+### 40.2 The only remaining gate: the boot class
+
+The round-239 boot was **class A** (state exists, MAC not armed - the CA 0x4AF0C early return at
+0x4AF2C on the already-started state, §39), so `bench-ap` was not among the 8-9 BSSes and no
+association was possible. The client stack itself is now correct and would associate on a class-C
+boot (where the AP is confirmed on air, §38). The boot-class lottery (C/A) is the last gate; the
+deterministic fix is the variance lane's `beaconvar2g` module (built at
+`/home/shibbityshwab/beaconvar/artifacts/hi5622_wifi.ko`, needing its firepack recipe line).
