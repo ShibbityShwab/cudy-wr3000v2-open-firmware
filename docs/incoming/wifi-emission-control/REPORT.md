@@ -567,3 +567,51 @@ periodic host keepalive after the AP start and test whether the beacons continue
 candidates: periodic `0x0127`/`0x0006` re-posts (beacon template/interval refresh, the vendor's
 `change_beacon` path) and/or the periodic EDCA (`g0 id29`) / `0x00D8` families; then the client
 association (the connect attempt still fails - the host's client TX is the known separate issue).
+
+---
+
+## 14. Addendum (round 196, ATTENDED): the beacon stops deterministically ~35-40 s after AP-up - it is firmware/engine-side
+
+### 14.1 The keepalive implementation and fire (negative) [V]
+
+Implemented the vendor's periodic beacon-template refresh: the driver caches the key-0x0127 ap_cfg
+wire that start_ap built (`hi5622_apcfg_cache_store()`) and a new **`apcfg_repost`** sysfs poke
+(`hi5622_cfg80211.c`) re-posts it in the vendor's `change_beacon` shape (body interval/DTIM 0, start
+flag 0, 184 B) through `hi5622_frame_post()`. The control box script loops the poke every 3 s after
+the AP start. Build 61 CC/0 warnings/89 params, KAT 116/0.
+Fire (round 201, control config + keepalive): **32 `apcfg_repost` posts accepted and posted** over
+the window (the UART log shows each `apcfg_repost: re-posted the cached key-0x0127 body`), yet the
+scan saw the AP in **5/22** scans over the same ~35-40 s window as before -> **the template refresh
+is not the keepalive.**
+
+### 14.2 A minimal-instrumentation fire rules out our own probes [V]
+
+To test whether the arm/q samplers or the variance classifier (high-rate firmware-RAM/DTCM reads)
+were stopping the beacon, a `minimal-box.sh` fire was run: the identical load line + boot ladder +
+AP start + `D2`+`F2c`, **no samplers, no classifier, no q-sample** (valid boot: golden page, C2=0,
+AP up, D2/F2c applied, s60=0x106). The scan still saw the AP in **4/22** scans over the same
+~35-40 s window -> **our instrumentation is not the cause.**
+
+### 14.3 The stop is deterministic and engine-side [V]
+
+Across fires 199/200/201/202b the on-air window is consistently **~32-40 s** after AP-up (control
+and stock routes, with/without keepalive, with/without samplers). The box log shows **no `stop_ap`,
+no AP-DOWN, no deauth/teardown** at the stop; hostapd stays alive (`ps` shows one instance); the
+`apcfg_repost` posts continue to be accepted after the stop. So the VAP/AP is up and the host is
+posting, but the **firmware/MAC beacon engine stops repeating** after ~35-40 s. The stock's firmware
+sustains indefinitely with no equivalent host traffic, so the difference is in a firmware/hardware
+state our AP start leaves behind - beyond the staged descriptor/CPU0 state we compared.
+
+### 14.4 Next leads (ranked)
+
+1. **Boot-variance sample:** run the control config on 3-5 boots and record the on-air duration; if
+   any boot sustains, the residual is the boot-state variance (the variance lane's classifier);
+   if all stop at ~35-40 s, the stop is deterministic.
+2. **The stock's periodic AC/EDCA traffic:** the stock's H2D capture carries `g0 id29` (a 72-B
+   direct EDCA/AC-queue message) in bursts with ~7-10 s gaps (214 frames in 86.5 s) and `0x00D8`
+   (AMSDU/AMPDU MIB) x39 - our driver posts neither after the AP start. Implement/replay the g0 id29
+   EDCA keepalive (a direct 72-B frame through `hi5622_frame_post`) and test whether the MAC's TX
+   path (and the beacon repeat) survives.
+3. **The SMAC beacon-refresh lifecycle:** the SMAC (second ARM core) fetches the per-slot descriptor;
+   decode what re-arms the `[slot+0x14]`/`[slot+0x8c4]` pair and whether the SMAC's own timer stops
+   without a CPU0/D2H refresh (the `wifi-smac-rev`/`wifi-beacon-driver-id` lanes are the base).
