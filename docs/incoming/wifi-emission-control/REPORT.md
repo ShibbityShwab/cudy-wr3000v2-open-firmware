@@ -1452,3 +1452,47 @@ to the hostapd config changes our HT IE; that is a deliberate config choice, not
 * **The staged fires** for the next attended session: the config-syn fire
   (`--fw FIRMWARE.PD29-CHAINBEACON.bin --pd29`) and the client-association test (cold power-cycle).
 * The `0x8B` HT-IE item is closed (this section).
+
+---
+
+## 38. Addendum (round 220, the physical client-association session): what the laptop-client tests proved and the real blockers
+
+### 38.1 Proven [V]
+
+The user cold power-cycled the box six times for the staged client tests. The client side was
+brought up properly: wlan0 freed from NM, the system D-Bus `wpa_supplicant` runtime-masked, and a
+real wpa_supplicant started with the open `bench-ap` network before the AP window.
+
+* **On the class-C boots the AP is genuinely on air to a real client radio**: the raw ch6 scans
+  hit `bench-ap` on **6 consecutive polls** (round 234) and the ch6 cross-check found it at
+  poll11-16 (round 233/234). The box also **received the laptop's probe requests**
+  (`rx_parse ... subtype 0x04 ... addr2=c0:f8:53:98:7c:eb rssi -37..-77`) - the RX path works
+  with a real client.
+* The AP's `ap_mlme` VAP-UP line appears on every boot (the in-driver auth/assoc MLME is armed).
+
+### 38.2 The blockers found (client tooling + boot variance)
+
+1. **The system's D-Bus-activated `wpa_supplicant -u`** reclaims wlan0 when NM is touched; it is
+   now runtime-masked for the tests (`systemctl mask --runtime wpa_supplicant`).
+2. **My own cross-check `iw scan` calls were canceling the supplicant's scans** - the debug log
+   shows `wlan0: External program started a scan` followed by
+   `Do not use results from externally requested scan operation for network selection`; the
+   supplicant then got "No suitable network found". The cross-check is removed.
+3. **The supplicant's own scans returned 0 BSSes** even with its ch6 filter; final variant
+   disables scheduled scans (`sched_scan_disabled=1`) so it uses regular scans.
+4. **The boot-class variance decided the result**: the last two cold boots were **class A**
+   (state exists, MAC NOT armed - no emission: the box's rx count was 0 and the supplicant's
+   scans found nothing), while rounds 233/234 were class C (emission confirmed). The class-A
+   fix is the variance lane's `beaconvar2g` module (the gated band-0 start + green_ap 0x0242 ->
+   CA 0x4AF0C); the built module exists at `/home/shibbityshwab/beaconvar/artifacts/hi5622_wifi.ko`
+   but is a firepack-tree build with its own recipe line, so using it for the client test is a
+   separate fire setup.
+
+### 38.3 The conclusion
+
+The client association is a **boot-variance lottery** without the beaconvar2g fix: on class-C
+boots everything up to the association is in place (the AP is on air and the client hears it),
+on class-A boots there is no emission at all. The next client attempt should either retry cold
+cycles for a class-C boot with the v4 script (`build/supplicant-client-cold.sh`), or move to the
+beaconvar2g module so the arm is deterministic. The emission-continuity blocker (EV-382) is
+unchanged.
