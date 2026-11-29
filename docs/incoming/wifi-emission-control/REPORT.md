@@ -925,3 +925,38 @@ next steps are therefore not more host levers but: (a) a **stock-vs-ours MAC-har
 comparison** during the window (the MAC TX/beacon counters, if host-readable through the IO
 window), and (b) the physical stock-boot + real-client test the campaign's earlier analysis
 identified (a human's step), each documented as such.
+
+---
+
+## 22. Addendum (round 204, ATTENDED): the high-rate wheel keep-alive (1,830 x 20 ms) is negative; the SMAC beacon-resume path is firmware-internal
+
+### 22.1 The 20 ms wheel_ka timer (implemented, fired, negative) [V]
+
+A driver timer (`wheel_ka` sysfs poke) re-clears state[0xb] (CA 0x15DEE3, the F2c gate) every
+20 ms - the TBTT cadence the shell loop could not reach. The fire (round 214, control config):
+the timer started at t=48.68 s and ran **1,830 re-clears** (ticks 1/501/1501 logged, stop at 104 s,
+`wheel_ka: stopped (ticks 1830)`), the wheel live throughout. The emission window is **unchanged**:
+scans 4-8 saw the AP (17:12:02-17:12:33, ~30-45 s after AP-up) then nothing. **So the wheel's
+state[0xb] gate is definitively not the sustain gate - even at exact wheel rate.**
+
+### 22.2 The SMAC beacon-resume message cannot be posted by the host [V]
+
+The 5G TX-scheduler lane (T9 [V]) decoded the only writers of the per-band beacon-TX gates as the
+four SMAC message processors (`beacon_tx_resume_req`/`suspend_req` etc., CA 0x122904/0x122928),
+invoked with a **firmware-internal SMAC message, not a host key** - "the host cannot post those
+(TA9) [V]". The gate words themselves are host-readable: `0x40101220` (run) = **0x0000000B** and
+`0x40101208` (suspend) = **0** on our stack, i.e. the 2.4 beacon-TX gate is **open** (bit1 = band0
+resume) - and the pair-A record shows the same values on the stock. The halt is not in the gate.
+
+### 22.3 The residual is not host-writable; two independent confirmations
+
+Rounds 203 and 204 both end with the same finding from independent mechanisms: the
+SMAC/DTCM path (write-faults), the wheel (state[0xb] held clear at 20 ms), the arm word (held set
+64.8%), the ETE engine (deposits bypass it), the mailbox/DR (self-contained firmware deposit), and
+the message surface (beacon resume is firmware-internal). The stock-vs-ours comparison shows every
+host-readable gate identical. The remaining difference is outside the host-writable machine:
+the SMAC's private DTCM (faults on write while running) and the MAC silicon's autonomous beacon
+repeat. The next moves are therefore external (a physical stock-boot + client session to observe
+the stock's MAC repeat from the client side, or ROM/JTAG-level access), or a firmware-blob
+modification approach (patch the SMAC's init to set its own gate from reset - a research-firmware
+change, not a host write).
