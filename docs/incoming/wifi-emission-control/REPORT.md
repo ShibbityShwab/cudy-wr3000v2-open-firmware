@@ -223,3 +223,40 @@ for ln in open('build/wifi-stock-h2d-census/h2d-stock.log', errors='replace'):
 for k,c in keys.most_common(): print(f"0x{k:04x} x{c} {sorted(lens[k])}")
 PY
 ```
+
+---
+
+## 7. Addendum (rounds 190/190b, ATTENDED): the control fire and the corrected SMAC-byte test
+
+Both fires attended (human at the bench), recovery door READY, one soft cycle each, one module load,
+no flash, no rmmod. Full records: `build/linux-kbuild/waves/round190-control-fire/ROUND.md` and
+`build/linux-kbuild/waves/round190b-control2-fire/ROUND.md`.
+
+1. **Round 190 - the control fire** (the emission-proven line minus the DP block: 89-param line +
+   `vap_two_cycle=1` + `D2`+`F2c`, no `F2r`, no `dp_*`; `FW=PD26-BASEMACSTAY`): **VALID** capture-first
+   90 s ch6 monitor (host journal: wlan0 untouched from monitor setup at 12:18:27 to the 12:20:38
+   restore), **0 frames** (no beacon, no probe_req, no auth, no assoc, no SSID bytes); boot
+   **CLASS C** (per-link beacon state EXISTS, bound VAP, MAC start marker 2, band0 enable 0xF, run
+   bit1, band0 TRX 0x40); arm sampler 0.4% armed / 98.4% enabled / **BOTH=0**; s60=300; per-AC queue
+   0.1%. => **the DP block is not the missing piece on this boot.**
+2. **Round 190b - the corrected stock SMAC word** (the same line + the stock's `+0x114` word
+   `0x00000100` written at host `0x401D6594` after the AP start, the validated `bar0write3min`
+   family): **VALID** capture, **0 frames**, class C, s60=326; post-run live read: the entry is back
+   to **`0x00190100`** (`+0x116=0x19`) — the CPU0 beacon staging **re-stamps** the byte (the
+   `wifi-smac-rev` decode: the CPU0 beacon submit stamps `+0x116`), so the stock's resting
+   `+0x116=0x00` is a transient/aftermath, not a host-settable gate.
+   **Correction to round 183's `--ack1` test:** it wrote `0x00010100` to the `+0x114` word, which
+   leaves `+0x115=0x01` (already the boot default) and sets `+0x116=0x01`; the stock's word is
+   `0x00000100` (`+0x116=0x00`). The earlier "+0x115" label was an offset mis-read of the LE word.
+3. **Consequence.** Every stock-comparable host-visible axis now matches on a failing boot (band0
+   enable 0xF, start 0x5, timing `0x4652D013`, arm `0x10290D5C`, SMAC entry `+0x48` staged,
+   `+0x115=1`, wheel head populated: node CA `0x0014a730`) and the residual is **firmware-internal**.
+   The bench-able next differential is the **stock-side F-pack + wheel/descriptor reads on a
+   beaconing pair-A boot**; that needs host-side address-map prep first (the stock's alias windows
+   differ). The primary work remains host-only: what stops the sub-3 build/submit after the start
+   window, and why the queued frames never reach the air.
+4. **Process fixes** (wrapper): the fire wrapper now keeps the full box-script output (`box-out.log`)
+   and per-run capture/CSV artifacts in a caller-chosen `WAVE` dir. The round-190 run used the old
+   fixed `/tmp` names, so its raw capture/CSVs were overwritten by 190b; the parsed results survive
+   in its `ROUND.md`/`FIRE.log`. **Capture-validity rule added:** record the host-journal check that
+   wlan0 stayed in monitor mode for the whole capture window (done for both rounds).
