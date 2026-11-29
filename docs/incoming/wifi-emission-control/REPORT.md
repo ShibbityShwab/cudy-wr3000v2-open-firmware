@@ -1496,3 +1496,40 @@ on class-A boots there is no emission at all. The next client attempt should eit
 cycles for a class-C boot with the v4 script (`build/supplicant-client-cold.sh`), or move to the
 beaconvar2g module so the arm is deterministic. The emission-continuity blocker (EV-382) is
 unchanged.
+
+---
+
+## 39. Addendum (round 221): the class-A boot decoded - our line posts the green_ap; the firmware worker early-returns without completing the arm
+
+### 39.1 The boot's own sequence [V]
+
+On the round-237 class-A boot (cold cycle #7) the kernel log shows:
+1. `0x0065 VAP start` posted (62.46 s);
+2. `G12 pass` - "the 0x0242 band start may be posted" (62.80 s);
+3. **`band_start` (0x0242, 33 B) posted** (62.86 s) - the control line carries `band_start=1`, so the
+   stock green_ap IS being posted by our driver;
+4. the post-read: `state[1]=2 state[4]=0x00 counter=1 ... (already started (state[1]=2) - CA 0x4AF0C
+   returns at 0x4AF2C)`.
+
+So the host posts the arm command, but the firmware's CA 0x4AF0C worker finds the MAC already
+"started" (`state[1]=2`) and **takes the early-return path at 0x4AF2C without completing the arm**.
+The later classifier read `state[1]=3` (the state machine advanced 2 -> 3 but did not settle to
+the armed state). The classifier rows: F1 exists, F2 state[4]=0 BOUND, F3 state[1]=**3**, F4
+0x40108214=0xF, F5 run bit1=1, F6 0x4010820C=0x40 -> class A ("state exists, MAC NOT armed").
+
+### 39.2 Consequence
+
+The variance lane's `beaconvar2g` fix targets exactly this: its G16 gates demand the beacon-state
+identity *before* the arm, its band-generic 0x0065/green_ap post, and the C2 band fix
+(`ctx_create_band`) prevent the silent class-A/A-in-progress boots by refusing -EIO instead of
+completing unarmed. Our current control line posts the green_ap but cannot force the worker's
+already-started early return to arm. So the class-A boots are not fixable from the current line's
+parameters - the next step is the beaconvar2g module/recipe (a firepack-tree build) or a
+driver-side workaround for the CA 0x4AF2C early return.
+
+### 39.3 The client session's tally
+
+Six cold cycles: rounds 233/234 = **class C** (the AP on air; client scans hit bench-ap 6x; the
+box received the probes) - the client tooling blockers were then found/fixed; rounds 235/236/237 =
+**class A** (no emission; the box received nothing from the client). The client association is
+now gated on a class-C boot (or the beaconvar2g deterministic arm).
