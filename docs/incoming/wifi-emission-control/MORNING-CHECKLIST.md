@@ -17,7 +17,7 @@ driver's `vap_id=0`) finds a NULL entry in the runtime global object (`DAT_00094
     nohup bash build/assoc-final-fire.sh > /tmp/assoc-vaf1.out 2>&1 &
     # then cold power-cycle the router (wall off ~5 s, on, no RESET)
 
-The rung: deploys `/tmp/assoc-build/hi5622_wifi.ko` (1,444,920 B sha `9fe5cba6...`), runs the
+The rung: deploys `build/assoc-build-artifacts/hi5622_wifi.mgmttx-vapfix.ko` (1,444,920 B sha `9fe5cba6...`; **persisted** - the `/tmp` build copy is volatile), runs the
 ladder + the interface add + C2 TYPE 1 + the WPA2 AP (`cudy-ap-test`), writes `vap_array_fix=1`,
 and the WPA2 supplicant tests the association.
 

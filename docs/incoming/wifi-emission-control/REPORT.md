@@ -2044,3 +2044,17 @@ beacon TX submissions (the SMAC hard-MAC's TBTT) to keep the machine/arm alive -
 silicon-side TBTT/descriptor fetch as EV-382, now with the exact firmware-side driver chain
 identified. The mgmt-TX completion path also feeding the machine is a useful lever for the
 association: an accepted `0x01F3` would both confirm the DMAC TX and tick the arm machine.
+
+---
+
+## 56. Overnight round 38: the staged package persisted (a host-reboot safety)
+
+The staged fire deployed the module from `/tmp/assoc-build/` - volatile across a host reboot.
+The module and the full source tree are now persisted under the workspace's gitignored build
+area:
+* `build/assoc-build-artifacts/hi5622_wifi.mgmttx-vapfix.ko` (1,444,920 B, sha `9fe5cba6...` -
+  the vap_array_fix build with the `0x01F3` observation);
+* `build/assoc-build-tree/` (the final association tree with the added helpers/attrs);
+* `build/assoc-final-fire.sh` now deploys the persisted artifact (and the earlier deploy of
+  `build/final-assoc-box.sh` was already persistent);
+* `MORNING-CHECKLIST.md` updated with the persisted paths.
