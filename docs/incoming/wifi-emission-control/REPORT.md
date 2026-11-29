@@ -467,3 +467,60 @@ enable `{01}`), `0x0052` (set_freq/channel: `{07}` for the 2.4 AP, `{24}` for 5G
 the open-AP bench line (attended).** If the emission turns on, the missing band-config/RF messages
 were the gate; if not, the residual is in the DMA/MAC-TX/RF layer below every firmware state we
 can read.
+
+---
+
+## 12. Addendum (round 194, ATTENDED): the band-config rung, the emission-era artifact, and a CAPTURE-VALIDITY CORRECTION
+
+### 12.1 The band-config rung implemented and fired (negative)
+
+Added the vendor's five AP-start band-config messages to the stock-parity AP-start plan
+(`hi5622_stock_parity_bandcfg_build()` in `hi5622_stock_parity.c`/`.h` + the posts in
+`hi5622_scan.c`'s channel step and stock-parity AP-up sequence), gated on `stock_parity=1` so the
+historic/two-cycle lines stay byte-identical. Build: 61 CC, 0 warnings, 89 params; host KAT 116/0
+PASS. The stock route (`--stockparity2`, `band_start=0`, PD26) posted all five on the wire with the
+stock bodies (`0x01CF` 30 B `{0,1}`, `0x03E4` 32 B `{0,1,6,0}`, `0x000B` 29 B `{1}`, `0x0052` 29 B
+`{6}`, `0x003C` 32 B `{1,0,0,0}`) - **0 frames, class A/B**. So the complete stock AP-start message
+set is not the gate either.
+
+### 12.2 The recovered emission-era module artifact [V]
+
+The box's `/lib/modules/6.18.60/hi5622_wifi.ko` was sha256
+**`8a3afdcdd6aef30f5fc2771cebeb744ecab1907d45dca4c47fc7ecde1bd6eee8`** (506,144 B) - the
+"lost" emission-era module the ledger (EV-345) had searched for **on the host only**. It was backed
+up and copied off the box before any overwrite:
+`/home/shibbityshwab/stockparity/artifacts/recovered/hi5622_wifi.emission-era.8a3afdcd.ko`.
+It has 89 params incl. `vap_two_cycle`/`stock_parity` and the `mode_words`/`wheel_arm` sysfs attrs
+(the F2c/D2 levers) but **not** `timing_word`/`smac_mask` - i.e. a build from the emission era
+(before the F2r/F2m attrs). It was fired with the emission-proven line (apmlme 67-param line +
+`vap_two_cycle=1` + `D2`+`F2c`, no F2r, no DP, `FW=PD13R` (= PD4, sha `cfe24bfb`)): **0 frames,
+class A-ish**. So the driver artifact + firmware are not sufficient to reproduce the on-air state.
+
+Also fired: the stock-base **PD4/PD13R** firmware with the stock-route line (0 frames, valid), and
+the **apmlme artifact** with the emission line - invalid because that build lacks `mode_words`/
+`wheel_arm` (the levers failed); noted, not evidence.
+
+### 12.3 CAPTURE-VALIDITY CORRECTION: the host monitor capture is BLIND [V]
+
+While validating an apparent zero: on the busy 2.4 GHz **channel 1** (a neighbour AP at 2412 MHz is
+visible to `iw scan`), the wrapper's monitor capture (`auth-sniff.py` on wlan0 monitor, ch1) and a
+raw AF_PACKET socket on the same interface both returned **0 packets in 12/10 s**. The host's
+monitor-mode RX is dead; the host radio itself is healthy (`iw scan` sees 2.4/5 GHz BSSes). The
+`auth-sniff` "0 frames" verdicts of the recent wrapper fires are therefore **invalid as air
+evidence** (the wrapper's pre-reboot `iw info` monitor check passes - it is a configuration check,
+not a receive check). The valid air instrument is a **managed-mode scan for the AP's SSID/BSSID**
+(`iw dev wlan0 scan` after restoring wlan0 to managed) - the method round 89 used via the laptop.
+Applying it to the round-198 boot (the emission-era config, AP started): **no `bench-ap`/BSSID in
+the scan** -> the negative holds for this boot. The wrapper's air check must switch to the scan
+method (and add a busy-channel monitor self-test) before the next air measurement.
+
+### 12.4 Next (host-only + one attended scan-verified fire)
+
+1. Fix the fire wrapper's air check: managed-mode scan for `bench-ap`/`02:00:68:69:35:01` after the
+   box script's AP start; add a busy-channel monitor self-test so a blind capture can never be
+   mistaken for no air again.
+2. Re-test the two most promising configurations under the scan instrument: the two-cycle
+   emission-proven line and the stock route - a boot that radiates will now be detectable.
+3. If still none: the residual is below every readable firmware state - the host transport/DMA/PCIe
+   programming or the device's RF calibration path; compare the vendor driver's init/register
+   programming against ours host-side.
