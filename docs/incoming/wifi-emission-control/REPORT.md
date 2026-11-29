@@ -615,3 +615,53 @@ state our AP start leaves behind - beyond the staged descriptor/CPU0 state we co
 3. **The SMAC beacon-refresh lifecycle:** the SMAC (second ARM core) fetches the per-slot descriptor;
    decode what re-arms the `[slot+0x14]`/`[slot+0x8c4]` pair and whether the SMAC's own timer stops
    without a CPU0/D2H refresh (the `wifi-smac-rev`/`wifi-beacon-driver-id` lanes are the base).
+
+---
+
+## 15. Addendum (round 197, ATTENDED): the D2H ring-full stall is real; the +0x1C consumer is engine-authored
+
+### 15.1 The boot-variance sample and the EDCA keepalive (both negative) [V]
+
+* **Variance sample #1** (plain control config, no keepalive; the scan loop now logs each scan's
+  total BSS count): the later scans returned **9-10 neighbour BSSes** while `bench-ap=0` -> the
+  scan path was live and **the ~35-40 s stop is real** (not an instrument artifact).
+* **EDCA keepalive**: the stock's post-start traffic includes `g0 id29` (the per-VAP EDCA-opt
+  frame: 72 B = the driver's `h2d_build_g0_id1d_edca_opt` shape, stock frames with dst 7/8/10/11
+  and a zero/FF body). The box script looped the driver's `h2d_send` grammar `edca` every 5 s;
+  the UART shows 9 `H2D edca: frame 72 B ... committed` posts -> **the emission window is
+  unchanged** (hits scans 4-8, ~32-45 s). The EDCA-opt traffic is not the keepalive either.
+
+### 15.2 The post-boot D2H stall = the depth-32 ring fills; +0x1C is engine-authored [V]
+
+Live ring state (rd_status) on a stalled boot: **nodes=64 frames=64** (the boot burst: dr0 32 +
+dr3 32), the firmware producer shadow stopped at its boot value, `cons(+0x1c)=0x00000000`, and
+`ab_writes=0` - the direct-read path never advances the device consumer because the vendor's ETE
+copy engine (the normal +0x1C writer) is **idle in our reachable boot**.
+The driver-side fix was implemented and fired: a continuous `rd_advance_consumer()` (gated on the
+`rd_ab_write=1` experiment param) that writes the host's read position to the device group-A
+consumer (+0x1C) on both the idle and post-walk paths. The fire (round 206/207, control config,
+`rd_ab_write=1`): the writes ran (**16,499 +0x1C writes**, logged as
+`consumer +0x1C advanced 0x00000000 -> 0x00000004 (post-walk)`) but **every readback is 0** - the
++0x1C register ignores host writes (hardware/engine-owned). The producer never resumes
+(nodes stay 64). **Conclusion: the D2H stall cannot be cured by the direct-read path; the device
+ETE DMA engine must be programmed/started so it drains the DR rings and updates +0x1C** - the
+vendor's D2H path is the engine path, not a host-written consumer.
+
+### 15.3 New lead: the boot is NOT "golden" - the firmware exception mask is non-zero [V]
+
+The `boot` attribute reproduces the gate: handshake page golden (+8==2, +C=0xabcd), gate 0xcece,
+state=1, **but mask CA 0x00040008 = 0x04000010** -> `golden:0`. The driver's strict golden gate is
+therefore off for our boot (it gated the +0x1C experiment). The mask records firmware exceptions;
+the stock boot's mask value is the comparison to make. The mask bits (0x04000000 + 0x00000010) and
+whether the exception is the AP-config worker's own timeout are the next host-only decode - a
+non-zero exception mask on our boot but zero on the stock would tie the ~35-40 s stop to a firmware
+fault path.
+
+### 15.4 Next
+
+1. Read the `wifi-d2h-direct`/transport lanes for the **ETE engine programming** (channel config,
+   doorbell/start) and implement the engine-driven D2H drain (host-only decode first).
+2. Decode the exception mask bits (`CA 0x00040008 = 0x04000010`) and compare against a stock boot
+   (pair-A excursion or the vendor-userspace boot): identify the faulting firmware path.
+3. If the ETE drain resumes the D2H stream, implement the per-message response wait (G18) and
+   re-test the AP-config worker completion / the beacon sustain.
