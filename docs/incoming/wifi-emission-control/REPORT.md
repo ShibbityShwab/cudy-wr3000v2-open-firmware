@@ -1,0 +1,161 @@
+# REPORT - the DSH pickup: the real driver tree, the vendor beacon path, and the fire-line confound
+
+**Lane:** `wifi-emission-control`, 2026-11-29 (host clock; the pickup of
+[`../../../HANDOFF-DSH.md`](../../../HANDOFF-DSH.md)). **HOST-ONLY**: no fire, no device write, no
+ssh/scp. The only device-side contact was the resident read-only status set
+(`tools/session-brief.sh`, `tools/bench-link.sh`, `tools/recovery-card.sh`) plus reading the
+already-running UART capture log; the box state matched the handoff (pair B PD26 clean boot, console
+heartbeat, recovery door READY, TFTP armed). **The Lead fires.**
+No vendor binary/firmware byte is reproduced here: symbol names, addresses, message ids, lengths and
+hashes only (the campaign publication rule).
+
+Grades: **[V]** verified in this lane from the named local artifact/command; **[V\*]** a committed
+lane or ledger datum re-cited; **[I]** inference; **[U]** needs a device read or a human.
+
+---
+
+## 0. Verdict (what the next session needs to know)
+
+1. **The handoff's driver-source premise is wrong (corrected).** The campaign driver that is actually
+   deployed is the **`stockparity/tree` lineage**, not
+   `/home/shibbityshwab/wifi-driver-port-work/driver/`. The module the ledger records on the box
+   (`/lib/modules/6.18.60/hi5622_wifi_mask.ko`, sha prefix `a47a4745`, "ALL GATES PASS") matches
+   exactly one host artifact - `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko`
+   - which `stockparity/tools/build.sh` builds from `stockparity/tree` (61 `CC [M]`, 89 params,
+   `hi5622_ap_frames.c` / `hi5622_stock_parity.c` / `hi5622_scan.c` / `hi5622_vap_start_g0.c`).
+   That tree **has** the AP-start/beacon-template code. The Nov-22 `wifi-driver-port-work/driver/`
+   tree is the **transport-only** port (`hi5622_hdpp_drv.ko`): `grep -n "start_ap\|beacon\|bcn"`
+   over its `.c/.h` returns zero hits because it has no cfg80211 AP path at all. Round 186's
+   "our driver has no beacon-frame code" is therefore true only of the wrong tree; EV-346/EV-347
+   must not drive the next session.
+
+2. **Handoff step (b) is answered: the stock does not radiate beacons from the host/algo module.**
+   The unstripped vendor driver (2.4.15 rootfs copy, 3,581,748 B, sha256 `22fa789a…c7d2`, 17,059
+   symbols) implements its AP start as
+   `wal_cfg80211_start_ap` -> `wal_cfg80211_start_ap_write_msg`:
+   `memcpy_s(dst, 588, src, 156)` **the 0x0127 AP-config body** (built by
+   `wal_cfg80211_fill_beacon_param` from the cfg80211 beacon head/tail IEs via
+   `wal_cfg80211_beacon_info_temp_memcpy`, `wal_parse_ht_vht_ie`, `wal_parse_md_ie`) ->
+   `wal_send_cfg_event(..., 1, 160, ...)` (**an H2D g0-id1 config event**) -> `wal_start_vap`
+   (the key-0x0065 VAP start). `hmac_config_set_beacon` likewise calls the config-event sender
+   (`hmac_config_send_event`), never a frame TX. The symbol census has **no host beacon TX
+   path**: no `*beacon*_get/_xmit/_tx` symbols; the xmit symbols are the data-plane family
+   (`hmac_vap_start_xmit`, `wal_*_packet_xmit`, ...). The stock's own captured H2D census shows
+   the same 0x0127 156-B body at AP start **[V\*]**. Our own stack confirms the second half: with
+   the two-cycle bind the firmware's event-0x1F sub-3 pass ran and a sniffer monitor captured
+   15/15 frames carrying our BSSID while our driver had no beacon TX; host-posted management frames
+   (probe responses) did not radiate **[V\*]**. => **the firmware-wheel-only model is the right
+   target**; the host's job is the template/params plus the state that keeps the wheel running.
+
+3. **The recent fires are not a controlled reproduction of the boots that radiated, and one
+   parameter is a trap.** The on-air proofs (rounds 63-65; the round-89 start burst) used the
+   apmlme 89-param line + `vap_two_cycle=1` + the **`D2` (`mode_words`) and `F2c` (`wheel_arm`)**
+   sysfs levers, on `FIRMWARE.PD13R.bin` (= PD4), with **no `F2r`** and **no DP ladder block**.
+   The current line differs in four places (§3). Round 113 already re-ran the emission-proven
+   line with the (now lost) old module and got 0 frames, so the drift is **not proven** to be the
+   cause - but no recent fire is a controlled reproduction, and the DP block (present since the
+   datapath work) has never been A/B'd against beacon emission. **Do not "fix" the clean line by
+   adding `stock_parity=1`:** it is mutually exclusive with `vap_two_cycle=1` **by design**
+   (`hi5622_stock_parity_check`: `vap_order_fix != 0 || vap_two_cycle != 0 -> -EINVAL`), and the
+   two-cycle rung is the route that produced the on-air beacon.
+
+---
+
+## 1. Evidence for result 1 (the driver tree)
+
+| check | result |
+| --- | --- |
+| the box module recorded by the ledger (`SESSION-HANDOVER.md` §1: `hi5622_wifi_mask.ko`, sha prefix `a47a4745`) | **[V]** exactly one host file has that prefix: `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko`, 507,140 B, sha256 `a47a47458b9f95e260ae8619515a06d651cba8f80d5ef7c455e7654c4c3b5f5c` |
+| its build provenance | **[V]** `/home/shibbityshwab/stockparity/tools/build.sh`: `TREE=/home/shibbityshwab/stockparity/tree`, `EXPECT_CC=61`, `EXPECT_PARAMS=89`, writes the unstripped + `--strip-debug` artifacts (never a plain strip) |
+| its parameter surface | **[V]** `modinfo` = 89 params incl. `stock_parity` (default 0), `vap_two_cycle`, `band_start`, `vap_start_fsm_mode`; the mask/timing/word levers are **sysfs device attributes** (`$P/mode_words`, `$P/timing_word`, `$P/smac_mask`, `$P/wheel_arm`), which is why they are not in `modinfo` |
+| the campaign tree really has the AP-start/beacon path | **[V]** `stockparity/tree/` carries `hi5622_cfg80211*.c`, `hi5622_ap_frames.c`, `hi5622_ap_mlme*.c`, `hi5622_stock_parity.c`, `hi5622_vap_start_g0.c`, `hi5622_beacon5g.c`, `hi5622_scan.c` (the `beacon_static` AP ladder) |
+| the round-185/186 "driver" tree | **[V]** `/home/shibbityshwab/wifi-driver-port-work/driver/` is the 2026-11-22 transport port; its module is `hi5622_hdpp_drv.ko`; `grep -n "start_ap\|beacon\|bcn\|BSS_CHANGED_BEACON\|cfg80211_ap"` over its `.c/.h` = **0 hits** |
+
+**Consequence for handoff step (a).** The differential is not "find our driver" and not "our driver
+has no beacon code"; it is the firmware wheel state left by the two different AP-start routes
+(stock-exact `stock_parity=1` vs the two-cycle bind workaround), which is what the rounds 173-183
+live reads were already comparing. The stock-exact rung's fire (EV-291) is recorded as a
+**client-auth timeout**, not an on-air beacon proof; the two-cycle rung is the only route with a
+committed on-air proof so far.
+
+## 2. Evidence for result 2 (vendor beacon path)
+
+Commands (all host-side, vendor objects local/gitignored):
+
+```sh
+TC=build/linux-kbuild/toolchain/bin/arm-none-linux-gnueabihf-
+KO=/home/shibbityshwab/recovery-extract/lib/hisilicon/ko/hi5622v100_wifi.ko
+$TC nm "$KO" | grep -E "wal_cfg80211_start_ap|wal_cfg80211_start_ap_write_msg|wal_cfg80211_fill_beacon_param|wal_send_cfg_event|wal_start_vap|hmac_config_set_beacon|hmac_config_send_event"
+$TC nm "$KO" | grep -iE "beacon.*(get|xmit|tx)"    # empty: no host beacon TX path
+sed -n '/<wal_cfg80211_start_ap_write_msg>:/,+60p' build/wifi-f1/hi5622v100_wifi.dis
+```
+
+Measured **[V]**: `wal_cfg80211_start_ap` (CA `0x10342c`) calls `wal_send_set_ssid_event` (0x0005),
+`wal_cfg80211_set_auth_mode`, `wal_cfg80211_fill_beacon_param` (CA `0x10156c`) and
+`wal_cfg80211_start_ap_write_msg` (CA `0x103340`). The latter copies **156 B** (the AP-config body)
+and calls `wal_send_cfg_event` (CA `0x126c98`) with `(..., 1, 160, ...)` - the g0-id1 config-event
+H2D frame - then `wal_start_vap` (CA `0x114e10`). `wal_send_cfg_event` -> `wal_send_cfg_event_msg_tx`
+(the H2D message-TX path). The beacon template is built by
+`wal_cfg80211_fill_beacon_param` -> `wal_cfg80211_beacon_info_temp_memcpy` (CA `0x101420`) +
+`wal_parse_ht_vht_ie` / `wal_parse_md_ie`. **Nothing in the chain transmits a beacon frame from the
+host.**
+
+Cross-checks: the stock's captured H2D census (`build/wifi-stock-h2d-census/h2d-stock.log`,
+1,129 records; lane `wifi-stock-diff`) carries the same 0x0127 156-B body; and our own emission proof
+(rounds 63-65) shows the beacons carried our BSSID while the driver had no beacon TX, with the
+firmware sub-3 pass running.
+
+## 3. The emission-proven configuration vs the current fires
+
+On-air proof boots (ledger rounds 63-65; the round-89 burst) vs the current line **[V\*]**:
+
+| element | emission-proven (rounds 63-65 / 89) | current fires (rounds 154-183) | in the tracked clean line? |
+| --- | --- | --- | --- |
+| driver module | old sha prefix `8a3afdcd` (**gone from disk**, EV-345) | `a47a4745` (stockparity build) | yes |
+| firmware | `FIRMWARE.PD13R.bin` (= PD4) | PD10 / PD20s / PD21 / PD26 (PD4+patches) | PD21/PD26 |
+| AP-start route | `vap_two_cycle=1` (the bind workaround) | `vap_two_cycle=1` | yes |
+| `D2`=`mode_words` sysfs lever | **written** | written only in the armparity line, **not** in `clean-box.sh` | **no** |
+| `F2c`=`wheel_arm` sysfs lever (state[0xb]=0 wheel gate) | **written** (the round-63 emission lever) | written in the armparity line, **not** in `clean-box.sh` | **no** |
+| `F2r`=`timing_word` sysfs lever | **not** written | written in the armparity line (round 182: it corrupts 0x4004C8C4) | no (round-182 fix) |
+| DP ladder block (`dp_probe`/`dp_setup`/`dp_txq_sync`) | **not** present | present (runs before every AP start) | **yes** |
+
+Round 113 re-ran the emission-proven line (old module + PD13R + D2 + F2c, no F2r) and got a golden
+boot with zero frames **[V\*]**, so the drift is a **confound to exclude**, not a proven cause. The
+one difference never A/B'd is the **DP block** on the current firmware lineup; the clean line also
+dropped `F2c` while every recent 0-frame boot has the wheel frozen after the start window (the same
+symptom the `F2c` lever addresses).
+
+## 4. What this changes in the handoff's ranked next steps
+
+1. **(a) AP-start firmware-state differential** - still the right question, now scoped correctly:
+   compare the firmware wheel/beacon state left by the **two-cycle** AP start (the emitting route)
+   with the **stock-parity** AP start (the stock-exact route, built and fire-ready but never an
+   on-air proof), on the fields the rounds 173-183 reads already pin (SMAC entry `ctx[0x29]`,
+   `+0x115`, `+0x48`; slot `+0x14` arm bit, `+0x8C4` TBTT; band-0 enable/start). Two-cycle's bind
+   forces `u32[ctx+0x4B0] != 0` as a workaround; if the emitting route leaves a wheel-state artifact
+   the stock route does not (or vice versa), that is the differential. **Needs the bench (human).**
+2. **(b) vendor beacon path** - **closed** (§2): firmware-generated; no host beacon TX on either
+   stack.
+3. **(c) the wheel's fire-bitmap source** - now the primary **host-only** front: what arms the SMAC
+   hardware fire bitmap (the slot timer vs the channel expiry), and why no bit is set after the
+   AP-start window. Starting points that already contain the decode: `wifi-beacon-driver-id`
+   (common timer -> ISR CA 0xAEB80 -> band state machine CA 0x4C6DC -> deadline wheel),
+   `wifi-fw-macair`, `wifi-5g-tbtt`, and the rounds 177/178/180 decodes of CA 0x405C8 (channel arm),
+   CA 0x4B120 (insert), CA 0x46938 (expiry walk).
+4. **Recommended next attended fire (stage only; do not fire without a human):** a validity control,
+   not a new patch - the **armparity line minus the DP block** (i.e. `D2`+`F2c`, no `F2r`, no
+   `dp_*` writes) on PD26 or PD21, capture-first, with the variance lane's one-boot classifier
+   ([`../wifi-beacon-variance/PROBE-PACK.md`](../wifi-beacon-variance/PROBE-PACK.md)) run on the same
+   boot. If it emits, re-add the DP block to bisect it; if it does not, the boot-variance /
+   firmware-side model stands and the next read is the wheel-state differential above.
+
+## 5. Honest limits
+
+* The emission-era module (`8a3afdcd`) is gone (EV-345), so no fire can reproduce the emitting
+  configuration byte-exactly; the closest control is the current artifact with the same line.
+* No device was written or fired by this lane; the box was not rebooted, and the resident PD26 boot
+  was only read through the status tools/UART log.
+* The ledger dates are clock-skewed; every claim above is cited to the appended entry's content, not
+  to its date.
+* "The stock-parity fire did not emit" is an inference from its recorded client-auth timeout, not a
+  sniffer capture; treat it as [I] until an attended stock-parity fire is sniffed.
