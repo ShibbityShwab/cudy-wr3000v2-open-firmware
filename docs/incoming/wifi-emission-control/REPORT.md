@@ -524,3 +524,46 @@ method (and add a busy-channel monitor self-test) before the next air measuremen
 3. If still none: the residual is below every readable firmware state - the host transport/DMA/PCIe
    programming or the device's RF calibration path; compare the vendor driver's init/register
    programming against ours host-side.
+
+---
+
+## 13. Addendum (round 195, ATTENDED): **THE AP RADIATES - the start burst is real; the monitor was blind**
+
+### 13.1 The air instrument is fixed and the emission is CONFIRMED [V]
+
+The wrapper's air check is now: a busy-channel monitor self-test (which reports the monitor blind),
+then a **managed-mode scan loop** over the fire window (`iw dev wlan0 scan`, grep `bench-ap` /
+`02:00:68:69:35:01`), then a client connect attempt + the box-side RX log. Two fires under this
+instrument:
+
+* **Control config** (the 89-param stockparity line + `vap_two_cycle=1` + `D2`+`F2c`, no F2r/DP,
+  PD26): **6/22 scans saw the AP** - BSS `02:00:68:69:35:01`, SSID `bench-ap`, freq **2437 MHz**,
+  beacon interval **100 TU**, signal **-37 dBm**, capability `0x1421`; sightings from
+  **13:31:19 to 13:31:58 (~40 s)** after the AP start, then none.
+* **Stock route** (stock_parity=1, band_start=0, the five band-config messages, PD26): **6/22
+  scans saw the AP** over a similar ~40-50 s window (s60=0 during it - the CPU0 wheel never ran).
+
+The `auth-sniff` "0 frames" verdicts of every recent wrapper fire were **invalid** (the monitor is
+blind, EV-362). The AP has been radiating start bursts all along; the campaign's "not reproducible"
+conclusion was instrument error.
+
+### 13.2 The on-air frames are the firmware beacons, not the probe responses [V]
+
+The box UART log for both fires shows only **2** `mgmt TX posted (subtype 0x05)` probe responses
+(triggered by the host's first scan; `PROBE 4a:ba:fe:... -> probe response posted (TX 1/2)`).
+Scans 5-9 therefore cannot have been answered by probe responses - they heard the **firmware's
+beacons** (the MAC's staged descriptor repeat). The host-posted mgmt-TX path and the firmware beacon
+path both work early; the emission stops after ~40-50 s.
+
+### 13.3 What remains: SUSTAIN the beacon
+
+The beacon stops ~40-50 s after AP-up on both routes. The beaconing stock **keeps** beacons going;
+its H2D capture shows **periodic host traffic** after the AP start that our driver does not send:
+`g0 id29` (EDCA) x181 in 86 s (~2/s), key `0x00D8` (AMSDU/AMPDU MIB) x39 (~0.45/s), key `0x07E8`
+x9, key `0x0073` x11, and repeated key-`0x0127` ap_cfg re-posts spread over ~55 s (t=80321/81482/
+81695/108554/128331/134337/135488/135700 ms in the census). Our driver posts the AP-start set once
+and then goes quiet -> the firmware's beacon engine stops after its start window. **Next rung: add a
+periodic host keepalive after the AP start and test whether the beacons continue** - first
+candidates: periodic `0x0127`/`0x0006` re-posts (beacon template/interval refresh, the vendor's
+`change_beacon` path) and/or the periodic EDCA (`g0 id29`) / `0x00D8` families; then the client
+association (the connect attempt still fails - the host's client TX is the known separate issue).
