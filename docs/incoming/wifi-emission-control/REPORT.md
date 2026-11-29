@@ -390,3 +390,80 @@ driver relies on that per-message D2H response, and our firmware does not produc
    waits for (`wal_check_and_release_msg_resp`), why `out0=0` on our stack, and whether the
    AP-config worker (`0x84DA4`) exits before staging the template/arming the MAC. This is the
    remaining firmware-side difference that the round-191b state comparison cannot see.
+
+---
+
+## 10. Addendum (round 193, host-only): the G18 D2H timeout explained - it is a frame-format artifact
+
+**Question.** The 0x0127 ap_cfg's G18 wait times out (`out0=0`) on every fire: is the firmware
+stalling the AP config, or is the ack missing for a host-side reason? `[V]` decode of the vendor
+driver:
+
+1. `wal_check_and_release_msg_resp` (CA `0x109370`) takes a pending message object, returns the
+   response at `[msg+0x10]` and frees the object; if the response is NULL it logs
+   (`oam_warning_log2`, line 0x4b7) and returns NULL - i.e. it is the *read* side of a
+   per-message ack, not the wait loop.
+2. The response is installed by `wal_set_dev_msg_response_by_addr` (CA `0x126908`, the host->device
+   direction) and `wal_set_host_msg_response_by_addr` (CA `0x1269d8`): both walk a global pending
+   list and match a **64-bit address** against the pending object's `[msg+8]`/`[msg+0xc]` before
+   writing the response at `[msg+0x18]`/`[msg+0x1c]`.
+3. The only callers are `hmac_event_config_syn` (CA `0x6b0e0`; the config-sync D2H event handler)
+   and `wal_recv_memory_cmd` (CA `0xfb9ac`). `hmac_event_config_syn` reads the event payload at
+   `[msg+0x118]`: the 64-bit address at payload `+12`/`+16` and the response values around
+   `+20`/`+22`.
+4. The vendor's H2D config-event path allocates that response object per message:
+   `wal_alloc_cfg_event` -> `hcc_msg_alloc` (the plat.ko message object; its +0x118 payload gains
+   the vendor's header fields) -> `wal_send_cfg_event_msg_tx` -> `hcc_msg_tx`; the response address
+   is part of the `hcc_msg` allocation, not a field of the raw HCC frame.
+
+**Conclusion [V/I].** The firmware acks a config event by echoing the **host response object's
+64-bit address** inside a config-syn D2H frame. Our clean-room driver posts raw HCC frames without a
+vendor `hcc_msg` response object, so the firmware has no address to echo (or our D2H reader never
+sees it because the frame is not generated). The G18 timeout is therefore **expected and benign**:
+the AP-config worker still runs (G15c proves `band+0xDB8=0x64` and the interval store), and the
+stock driver's per-message wait is a *host-side* completion mechanism, not a firmware processing
+precondition. **Do not treat G18 as the emission blocker; do not chase the post-boot D2H "stall" as
+the AP-config cause.** (This also explains the earlier rounds 146-151 "D2H goes silent after boot"
+without a firmware panic.)
+
+**What remains (the trail continues).** With the 191b stock-route boot reproducing the stock's
+device + idle CPU0 state and now the G18 question settled, the one class of data never compared is
+the **content of the staged per-slot beacon descriptor** (SMAC entry `+0x48`: stock
+`0x0201D088`, ours `0x0201D1A8`) - we compared pointers, not the descriptor/frame bytes. If the
+firmware builds a beacon frame, its bytes/valid bits/rate live behind that pointer. Next: read our
+live 191b boot's descriptor/frame (read-only), then the same on a stock boot (next attended pair-A
+window), and compare the frame length/valid/rate/template fields.
+
+---
+
+## 11. Addendum (round 193b, ATTENDED pair-A read): the staged beacon chain is IDENTICAL on the beaconing stock and our failing boot
+
+Follow-up to §10: the last un-compared data was the *content* of the staged per-slot beacon chain
+(SMAC entry `+0x48` -> record `+0x20` -> the 92-B descriptor). Read on both stacks at the same host
+windows (ACP `0x404D8000+(CA-0x02000000)`, PKTRAM `0x401D8000+(CA-0x01000000)`), same idle phase
+(a few minutes after boot, `s60=0` on both):
+
+| item | beaconing stock (pair A) | our 191b idle-route boot |
+| --- | --- | --- |
+| SMAC entry `+0x48` | `0x0201D088` | `0x0201D1A8` (different allocation, same role) |
+| record `+0x00..+0x1C` | `0,0,0,0x10,0,0x00200000,0,0` | identical values |
+| record `+0xB4` (descriptor dev addr) | `0x02006618` | `0x02006744` |
+| record `+0xB8` (length) | `0x10` | `0x10` |
+| 92-B descriptor content | `0xE4, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, then 0` | **identical** |
+
+=> the staged beacon record/descriptor chain is **not** the difference: the stock beacons with the
+same `0xE4/0xFFFFFFFF` descriptor values our stack has (so those bytes are a valid field pattern,
+not an uninitialised failure - correcting the working note that called them suspicious). With §10
+(G18 a frame-format artifact) and this, **every firmware-visible state we can read now matches on a
+beaconing stock boot and our non-beaconing boot**.
+
+**What is left.** The only host-side difference still known is that our AP-start ladder omits five
+vendor band-config messages the stock sends around the channel step: `0x01CF` (mib_by_bw; 2.4 body
+`{00,01}`, 5G `{01,07}` = `{band,bw}`), `0x03E4` (chan_follow; `{band,bw,ch,0}`), `0x000B` (U-APSD
+enable `{01}`), `0x0052` (set_freq/channel: `{07}` for the 2.4 AP, `{24}` for 5G), `0x003C`
+(`{01,0,0,0}` sync). The stock's captured order (per VAP): set_mac -> SSID/mode/FSM ->
+**0x01CF -> 0x03E4 -> 0x0124 -> 0x000B** -> 0x015D -> **0x0052** -> 0x0073{1} -> 0x0065 -> ...
+**Next rung: implement these five frames in the driver's AP-start plan in the stock order and fire
+the open-AP bench line (attended).** If the emission turns on, the missing band-config/RF messages
+were the gate; if not, the residual is in the DMA/MAC-TX/RF layer below every firmware state we
+can read.
