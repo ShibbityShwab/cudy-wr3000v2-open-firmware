@@ -1,4 +1,4 @@
-== wifi-stock-parity CLEAN build (2569-11-29T10:10:28Z)
+== wifi-stock-parity CLEAN build (2569-11-29T12:08:06Z)
 == tree:  /home/shibbityshwab/stockparity/tree
 == KDIR:  /home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
 == cross: /home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-gcc
@@ -7,8 +7,8 @@ make: Entering directory '/home/shibbityshwab/openwrt-lab-upstream-target/build_
 make[1]: Entering directory '/home/shibbityshwab/stockparity/tree'
   CC [M]  main.o
   CC [M]  transport.o
-  CC [M]  d2h.o
   CC [M]  ete.o
+  CC [M]  d2h.o
   CC [M]  hcc.o
   CC [M]  service.o
   CC [M]  hcc_core.o
@@ -52,8 +52,8 @@ make[1]: Entering directory '/home/shibbityshwab/stockparity/tree'
   CC [M]  hi5622_keys.o
   CC [M]  hi5622_sta_logic.o
   CC [M]  hi5622_sta_frames.o
-  CC [M]  hi5622_sta_ops_logic.o
   CC [M]  hi5622_sta.o
+  CC [M]  hi5622_sta_ops_logic.o
   CC [M]  hi5622_sta_ops.o
   CC [M]  hi5622_mgmt_logic.o
   CC [M]  hi5622_mgmt.o

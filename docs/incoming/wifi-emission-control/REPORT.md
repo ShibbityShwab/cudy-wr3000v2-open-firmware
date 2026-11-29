@@ -1229,3 +1229,33 @@ The staged next test: a **slow ladder** variant (a gap between the AP-start fram
 plus a bounded D2H-response observation after each frame) in the driver, to see whether the
 firmware starts generating the config-syn responses - the goal's G18 lead. A positive would also
 give the AP-config worker the acknowledgement path the chain has been missing.
+
+---
+
+## 31. Addendum (round 213): the G18 looked for a nonexistent D2H id - the real response is chip group 1 id 3 (config_syn)
+
+### 31.1 The G18's response id was wrong [V]
+
+The G18 bounded wait (the driver's `hi5622_scan_g18_gate`) polls for a D2H response **id
+0x0152**. The `wifi-hcc-re` lane's decode: the firmware's D2H config response is
+**`hmac_event_config_syn` = chip group 1 id 3** (not 0x0152; 0x0152 is the *wifi.ko worker/chain
+id* in the 0x0127 chain table, not a D2H frame id). And our D2H catalogue has been carrying
+**`g=1 id=3 count=12`** frames all along - logged as "unknown/not in the boot catalogue". So the
+config-syn responses were arriving; the G18 was waiting on the wrong identifier.
+
+### 31.2 The decode implemented [V]
+
+`d2h.c` now decodes the config-syn family: the catalogue names `g1_id3_config_syn`, and
+`rd_deliver()` extracts the **response-object address at payload +12/+16** (the per-message ack
+the vendor's `wal_check_and_release_msg_resp` waits on), counts it (`rd->config_syn`) and logs
+`D2H DIRECT: g1 id3 config_syn response object 0x...`. Build: 61 CC, 0 warnings, 89 params, KAT
+PASS; artifact sha `66f4b633...`.
+
+### 31.3 The staged fire
+
+`WAVE=build/linux-kbuild/waves/round232-configsyn-fire bash build/bench-armparity-fire.sh
+--attended --fw FIRMWARE.PD26-BASEMACSTAY.bin --stockparity2` - the stock route with the new
+decoder: the kernel log will show every config-syn response and its object address, so the
+AP-start ladder's per-message acks can be matched (the response address should equal the SR node
+word0 devva of the posted frame). This is the first direct observation of the goal's "missing
+firmware->host D2H ack" path.
