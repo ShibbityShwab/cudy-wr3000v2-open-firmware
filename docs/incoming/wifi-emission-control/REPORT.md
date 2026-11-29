@@ -2010,3 +2010,37 @@ ending = the machine not re-running (or the MAC TX gate closing). The overnight 
 machine's addresses/fields for the next round's scheduling decode; no host-writable lever is
 evident yet (the deadline store `+0x1544` is firmware RAM and readable by the host through the
 window - a candidate observation for the morning's fire's idle-boot post-burst).
+
+---
+
+## 55. Overnight round 37 (host-only): the state machine's event drivers - the TX submissions and the mgmt-TX completion
+
+### 55.1 The callers [V]
+
+The MAC-start/arm state machine `FUN_0004bdce` has exactly two call sites in the whole firmware:
+* **`FUN_000b8528` (param 1)** - a **frame TX submission** function: it validates/builds a frame
+  (log ids 0x925/0x928 on failure), fills it via `FUN_000b7208`, sets the object's `+0x20 |= 0x80`,
+  calls `FUN_000a7234`, then the state machine with the frame; the follow-ups set the
+  `+0x70 |= 0x800/0x1000` flags by the frame class. So every transmitted frame (the AP-start
+  frames, the beacons, the mgmt responses) runs the machine.
+* **`FUN_000b9780` (param 2)** - the **mgmt-TX completion path**: it builds the host-internal
+  message header `group 2 / id 0xD` (`*pbVar12 = *pbVar12 & 0xf0 | 1; pbVar12[6] = 0xd`) - the
+  vendor's `hmac_mgmt_tx_event_status` relay - and then calls the state machine. **So the
+  `0x01F3` mgmt-TX completion itself drives the MAC-start/arm machinery.**
+
+### 55.2 The deadline [V]
+
+The machine writes a 40000-unit deadline to the object's `+0x1544` (via
+`FUN_0010338c(now, now_hi, 40000, 0)`); a whole-firmware access scan finds no textual `+0x1544`
+read (the consumer uses computed addressing `add rX,#0x1540`-style, folded away by the
+decompiler), so the deadline's read site is a next decode (the objdump's computed-address
+patterns or a Ghidra reference scan).
+
+### 55.3 The consequence for the campaign
+
+The burst = the AP-start frames' TX submissions each running the machine; the machine's cadence
+is **TX-event-driven**, not free-running. The sustained beaconing therefore needs the periodic
+beacon TX submissions (the SMAC hard-MAC's TBTT) to keep the machine/arm alive - the same
+silicon-side TBTT/descriptor fetch as EV-382, now with the exact firmware-side driver chain
+identified. The mgmt-TX completion path also feeding the machine is a useful lever for the
+association: an accepted `0x01F3` would both confirm the DMAC TX and tick the arm machine.
