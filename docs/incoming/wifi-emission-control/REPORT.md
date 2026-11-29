@@ -1835,3 +1835,33 @@ the `vap_array_fix` strings present.
 
 The remaining risk is the entry semantics (the base-relative vs direct forms are both staged);
 the fire's readback and the client's auth are the deciding evidence.
+
+---
+
+## 49. Overnight round 30 (host-only): the mgmt-TX completion decoded + the `0x01F3` observation added
+
+### 49.1 The completion (vendor wifi.ko) [V]
+
+Ghidra-decompiled the vendor module's `hmac_mgmt_tx_event_status` (symbol 0x427e4; 4838
+functions dumped from `hi5622v100_wifi.ko`): the DMAC's config-syn event carries
+**`payload {u32 frame_id; u8 tx_status; u16 user_idx}`** (the log names
+"dmac tx mgmt status report.userindx[%d], tx mgmt status[%d], frame_id[%d]"); the handler then
+re-posts the **host-internal g2 id13** message to `cfg80211_mgmt_tx_status`
+(`hdr[0]=group2, hdr[6]=id 0xd`, payload +0xc = frame_id, +0x10 = status). So the D2H proof that
+a posted mgmt frame reached the DMAC is a **config-syn (g1 id3) frame with payload[0]=0x01F3**.
+
+### 49.2 The observation implemented [V]
+
+The final association tree's `d2h.c` now logs that event:
+`D2H DIRECT: config_syn 0x01F3 mgmt-TX STATUS (frame_id=... status=... user_idx=...) - the posted
+mgmt frame reached the DMAC`. The module was rebuilt (1,444,908 B) with both this observation and
+the `vap_array_fix` attribute; the staged fire's log greps now capture `vap_array_fix` and
+`0x01F3`.
+
+### 49.3 What the morning fire will prove
+
+After the `vap_array_fix` write and the client's auth attempt:
+* an `0x01F3` line -> the handler's VAP lookup succeeded and the frame reached the DMAC; the
+  remaining failure would be downstream (the DMAC/MAC TX or the client's reception);
+* no `0x01F3` line -> the handler still dropped the frame (the VAP-array entry fix did not
+  resolve, or the entry semantics differ) - the next iteration targets the entry form.
