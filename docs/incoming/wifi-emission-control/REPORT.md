@@ -1746,3 +1746,29 @@ compiler's shared-code merging). Its 33 direct call targets are extracted; the p
 catalogued TX-side functions (the beacon builder CA 0xBFE54, the sub-3 submit CA 0xA6F14) are
 **not** direct callees - the frame's enqueue path goes through the dispatch's relative-lookup
 tables rather than a direct call, which is the next decode step.
+
+---
+
+## 46. Overnight round 27 (host-only): the g0-id6 handler decoded - it DROPS the frame when the VAP lookup fails, and the VAP object reads zero
+
+### 46.1 The handler (CA 0x601FC) [V]
+
+The catalogue's g0-id6 entry (`fn 0x000601fd`, a CA) is the function at **CA 0x601FC** (file
+0x201FC; the earlier file/CA confusion is resolved: textbook CA = file + 0x40000, and the raw
+objdump's targets are FILE offsets while Ghidra's are CAs). Decompiled flow:
+1. validate the message pointer/length (log ids 0x957/0x95f on failure, return);
+2. `hdr[3]` (field B = the VAP id our builder sends as `p.vap_id = 0`) -> `FUN_000961ae` ->
+   `FUN_000fe578(0, id)`, the VAP object lookup: `id < 0x13` indexes the object's VAP array
+   (`+0x18c + id*4`) + the base `u16[+0x6dc]`; a NULL/out-of-range lookup logs **0x972** and the
+   handler **returns 100 (the frame is dropped)**;
+3. a valid VAP -> the band object at VAP`+0x4b8` -> the frame processing path.
+
+### 46.2 The consequence for the AUTH_TIMED_OUT [V]
+
+The AP-start log on the same class of boot reads
+**"start_ap beacon_static: VAP-object readback=ZERO after 100 ms (fresh base post, non-gating)"** -
+the firmware's AP VAP object is not populated. A zero VAP object means the id-0 lookup at
+`FUN_000fe578` returns NULL, so the g0-id6 handler takes the 0x972 drop path: **the auth response
+the driver posts is discarded by the firmware**, which is exactly the client's
+`AUTH_TIMED_OUT`. The next decode round chases the VAP creation (the vap_add/create path and the
+object-array entry) so the handler's lookup can succeed.
