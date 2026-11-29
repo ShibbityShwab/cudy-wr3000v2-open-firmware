@@ -1310,3 +1310,47 @@ AP-start frame: the posted devva, whether a config-syn ack arrived and whether i
 object address matches. This is the exact handshake (`wal_check_and_release_msg_resp`) the
 vendor's driver performs and the campaign's G18 lead has been reconstructing; a MATCH would let
 the driver implement the synchronous release and the AP-config worker completion.
+
+---
+
+## 34. Addendum (round 216): the config-syn acks DO arrive during the AP-start ladder (zero-fire log analysis)
+
+### 34.1 The correlation [V]
+
+Re-reading the round-218 (PD29) boot's UART log with the correct event id in mind: the D2H
+**g=1 id=3 config_syn frames arrive during and right after the AP-start ladder**:
+
+| time (s) | D2H event |
+| ---: | --- |
+| 29.47 | g1 id3 len 36 (boot) |
+| 39.39 | g1 id3 len 36 (right after the first posts) |
+| 40.48 | g1 id3 len **466** |
+| 40.62 | g1 id3 len 32 |
+| 41.48 | g1 id3 len **466** |
+| 41.51 | g1 id3 len 174 |
+| 41.53/41.56/41.58/41.61 | g1 id3 len **612** x4 |
+| 41.63 | g1 id3 len 48 |
+
+against the H2D posts: `mgmt_filter` 38.93-39.13, `vap_add` 39.32, `vap_set_mac` 39.44,
+`vap_set_mode` 40.06, `vap_state_syn` 40.35, `ap_chan` 40.69, `chan_tx_cali` 40.83, `ap_ssid`
+40.91, `ap_cfg` 41.02, `bcn_interval` 42.81, `vap_start_g0` 42.98. **The firmware's config-syn
+responses stream in throughout the ladder** - 18 g1/id3 frames in that boot. The G18's
+"no response" conclusion was an artifact of polling for the nonexistent D2H id 0x0152.
+
+### 34.2 The response presence is line/firmware-dependent [V]
+
+The same boot's D2H catalogue: `g=1 id=3 count=17` (the 612-byte family included). The current
+(round-228) cold boot's plain control config + PD26 shows **no g1 frames at all** in its
+catalogue/ring. So the config-syn responses are (at least partly) produced by the PD29 firmware
+line (PD16 chain-A/record + PD28 gate) - the acceptance/record worker path the beacon-chain lane
+reconstructed. This is the goal's "key-0x0127 AP-config worker completion and the missing
+firmware->host D2H ack" mechanism, observed for the first time.
+
+### 34.3 The staged fire (restaged)
+
+`WAVE=build/linux-kbuild/waves/round232-configsyn-fire bash build/bench-armparity-fire.sh
+--attended --fw FIRMWARE.PD29-CHAINBEACON.bin --pd29` - the PD29 boot (the one that produced the
+18 config-syn frames) with the new decoder: the kernel log will show each config-syn frame's
+**response-object address** (payload +12/+16), which can be matched to the posted H2D devvas
+(the frame-post lines print them). The per-frame sync-wait is stock-parity gated, so for this
+fire the decode + the manual address match is the instrument.
