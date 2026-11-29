@@ -992,3 +992,73 @@ the `cmp #1` accept the runtime value, or invert/NOP the branch - opens the beac
 regardless of the byte's writer race. That is a PD28 research-firmware change (still a host-only
 design + one attended fire), and it is the remaining in-reach path now that every host-writable
 lever has been exhausted (rounds 203-205).
+
+---
+
+## 24. Addendum (round 206, ATTENDED): **PD28 ACTIVATES THE SMAC BEACON BUILDER - the TX queue fills (96.6%); the remaining gate is the TX drain**
+
+### 24.1 The PD28 patch (built + verified + fired) [V]
+
+The SMAC pre-TX handler's gate: `ldrb r9,[bandctx+0xEE]; cmp r9, r0; beq.w 0x5346` where `r0` is
+set by `movs r0,#1` at SMAC ITCM 0x4FCC (the expected value; the lane's `==1`). The runtime
+`+0xEE` byte on our boots is **0** (the later writers' value). Patched the expected-value
+instruction `movs r0,#1` -> `#0` (halfword 0x2001 -> 0x2000, file 0x0DCB90 = ITCM 0x4FCC, one
+byte `0x01 -> 0x00`): the SMAC's pre-TX beacon branch now opens for our runtime gate state while
+the normal TX-event path stays for the other values. Built `FIRMWARE.PD28-SMACGATE.bin` (PD26 +
+that byte, sha256 `7a17ff6b...`), verified the disassembly (`movs r0,#0`).
+
+### 24.2 The fire: the beacon builder runs - the queues fill [V]
+
+Round-216 fire (control config + PD28): the boot is clean (class C, s60=206) but the scan saw the
+AP **0/22** (the start burst no longer reaches the air). **The decisive datum: the per-AC TX queue
+sampler went from all-zero (every prior fire) to `rows with ANY nonzero pending: 3488 (96.6%)`,
+per-queue max `q4=2, q8=1`** - the SMAC's beacon-build path *is now submitting frames into the
+per-AC queues*. The frames are built but **not drained to the MAC** - exactly the q-sample's
+documented signature: "nonzero => the queue has work and the flush/drain (or the MAC TX engine) is
+the gate". So the SMAC side of the beacon now works; the residual is the **TX drain / MAC TX
+engine path**.
+
+### 24.3 The next gate: the TX drain (the DP/TXQ configuration)
+
+The per-AC queues are drained by the MAC TX engine reading the queue/MSDU configuration - the
+campaign's data-path (DP) block: `txq_publish`, the MSDU/TXQ table, the TX ring setup
+(`hi5622_dp*`). Our control fire runs **no DP block** (the emission-era/historic lines didn't
+need it for the start burst; the SMAC builder path apparently does). Next: fire PD28 **with the
+DP/TXQ block enabled** (the wrapper's levers/DP mode or the control line + the dp_* setup) and
+scan - if the queues drain, the beacons radiate continuously. This is now the single remaining
+gate in the emission chain.
+
+---
+
+## 25. Addendum (round 207, ATTENDED): the DP/TXQ block and the PD16+PD28 firmware - the builder queues, the MAC still does not drain
+
+### 25.1 The DP/TXQ block (implemented + fired) [V]
+
+The PD28 fire left the SMAC-built frames queued. Added the host DP/TXQ block after the AP start:
+`dp_probe` -> `dp_setup` -> `dp_txq_sync` -> `h2d_txq_addr_sync` (the driver's data-plane setup:
+TXQ table, MAC regs, the ring/MSDU config). Round-217 fire (PD28 + the DP block): the block ran
+(`DPP=0 DPS=0 DPT=0`, `dp_status: probe_ok=1 setup_done=1 failed=0 txq_sent=1 mac_regs=14
+table_entries=8`), the queue occupancy dropped from 96.6% to 24.8% - but the AP stayed **0/22 on
+air**. So the DP setup is not the missing drain.
+
+### 25.2 The full combination: PD16 + the SMAC gate byte (PD29) [V]
+
+The beacon-chain lane's PD16 (the admission record + the SMAC chain-A per-chain words without the
+body6=2 mode flip; sha `41c75484...`) was combined with the PD28 gate byte: `FIRMWARE.PD29-
+CHAINBEACON.bin` (PD16 + ITCM 0x4FCC `movs r0,#1->#0`, sha `b2805d36...`), fired with the DP/TXQ
+block and PD16's mandatory W-PD12C slot-zero write (CA 0x118AEC -> phys 0x407D0AEC = 0; the
+bar0write3min tool deployed). Round-218 fire: the DP block ran, the slot-zero write executed, the
+queue occupancy stayed **89.2%** (`q4=2, q8=1`), the boot is class C (state[1]=2, enable 0xF, run
+word bit1=1) - and the AP is **0/22 on air**. The SMAC beacon builder runs and queues; the MAC TX
+engine does not drain the frames to the air.
+
+### 25.3 The single remaining gate: the MAC TX engine / hard-MAC drain
+
+The chain now reads: the host drives the AP start -> the CPU0 stages the beacon (the historic
+start burst) -> **PD28 opens the SMAC pre-TX beacon branch** (the frames are built and queued -
+96.6%/89.2% occupancy, the first time any fire showed queue work) -> **the DP/TXQ block configures
+the host TX path** -> the MAC's hard-MAC TX engine must fetch and transmit the queued frames. That
+last step does not happen: the queued frames (q4=2, q8=1) never leave. The remaining work is the
+MAC TX-engine/hard-MAC drain path (the firmware's macair work path - the SMAC's device-chain
+fetch/scheduling), which is the same "MAC silicon's repeat/TX state" the earlier analysis
+identified, now with the queue evidence pinning it to the drain.
