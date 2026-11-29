@@ -1106,3 +1106,44 @@ fetch (not derivable from the host-visible state).
 **What was achieved end-to-end**: the AP radiates start bursts on every configuration; the SMAC
 beacon builder was activated (PD28), the queues fill; the client-side association still fails on
 the host client TX (the campaign's separate known issue). The emission is not yet continuous.
+
+---
+
+## 27. Addendum (round 209, PHYSICAL BENCH SESSION): the first real-client-side confirmation of the emission
+
+### 27.1 The physical bench sequence [V]
+
+The user attended the bench. The box was switched between the stock (pair A) and our image
+(pair B) and cold power-cycled (wall off ~5 s, no RESET hold) to reset the Wi-Fi chip.
+
+**Stock side (read-only):** the stock boots its vendor stack; `vap0` = `Cudy-1C73`, BSSID
+`D4:0D:AB:64:1C:73`, **channel 6**, HE40, WPA/WPA2 PSK. (The stock AP needs the router label's
+Wi-Fi password; our own AP `bench-ap` is open.)
+
+**Our side (the client-association test):**
+1. The host's `wlan0` (the user's laptop Wi-Fi) was freed from NetworkManager/wpa_supplicant and
+   fully disassociated (the internet stays on the USB tether, route metric 100).
+2. The box was booted (a **cold** power-cycle gives **class C**; three consecutive soft reboots
+   gave **class B** - the known warm-chip boot variance), the control-config box script started,
+   and the client loop ran raw `iw dev wlan0 scan freq 2437` + `iw connect bench-ap` through the
+   AP-up window.
+3. **The client-side scan HEARD the AP**: `try2 ch6_bench_ap=1` - the last valid, independent
+   air confirmation of the emission from a real client radio.
+4. **The box RECEIVED the client's probe requests through the RX path**: `rx_parse ... subtype
+   0x04 ... addr2=14:ac:60:46:83:9d ... rssi=-37/-66/-70/-77` (the host's wlan0 MAC), delivered to
+   cfg80211 - the box's downlink RX works with a real client.
+5. The association did **not** complete: the `iw connect` attempts after the AP's MLME came up sent
+   no auth frames the box could hear (no `AUTH`/`NEW_STATION` in the box log), and the interface
+   stayed not-connected. The client tooling (raw `iw connect` in a scan/connect loop) is not
+   reliable enough for the ~40-45 s burst; a real wpa_supplicant client is the next tool (it
+   retries the association on its own and handles the scan/BSS state).
+
+### 27.2 Boot-state notes from the session
+
+* A **cold wall power-cycle** produced a clean class C boot (the AP path up); the preceding three
+  **soft reboots** each produced class B (the per-link build absent -> no AP) - the warm-chip boot
+  variance is strong after many soft reboots, so the client tests need a cold boot.
+* The UART capture had died at 18:08 (restarted read-only for the session); the box's LAN needs
+  ~30-40 s after a cold power-on.
+* The stock's 2.4 AP is on channel 6 (the same channel as ours) - the neighbour/co-channel
+  environment is real.
