@@ -1354,3 +1354,29 @@ firmware->host D2H ack" mechanism, observed for the first time.
 **response-object address** (payload +12/+16), which can be matched to the posted H2D devvas
 (the frame-post lines print them). The per-frame sync-wait is stock-parity gated, so for this
 fire the decode + the manual address match is the instrument.
+
+---
+
+## 35. Addendum (round 217): the config-syn payload fields - the pairing field is ambiguous in the lanes; the decode now prints all of it
+
+### 35.1 The field conflict [V]
+
+Two lane statements about the config-syn response's pairing field disagree:
+* `wifi-hcc-re` §6.2 (re-derived from the vendor artifacts): the response "carries the
+  **request-id word** (vendor convention `0x0d01xxxx`, 2g/5g variants) pairing it with the
+  pending request", and the wal glue has `wal_set_dev_msg_response_by_addr` (0x126908) - an
+  address-based pairing;
+* the earlier campaign note (compacted) said a 64-bit response-object address at payload +12/+16.
+
+Both may be in the payload: the request-id word at +0 and the address qword at +12. The bench
+decides.
+
+### 35.2 The decode enhanced
+
+`d2h.c`'s config-syn log now prints `total`, the payload dwords `+0/+4/+8` and the qword at
+`+12/+16`, with a `(request-id word 0x0d01xxxx - the pairing field)` annotation when `+0` matches
+the vendor convention. Build: 61 CC, 0 warnings, 89 params, KAT PASS; ko sha `d28e6879...`.
+
+The staged config-syn fire (`--fw FIRMWARE.PD29-CHAINBEACON.bin --pd29`) then shows both the
+pairing fields per response and the response-object qword, so the vendor's release path is fully
+determined on the bench.
