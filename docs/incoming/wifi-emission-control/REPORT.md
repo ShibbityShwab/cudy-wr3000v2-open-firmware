@@ -1147,3 +1147,26 @@ Wi-Fi password; our own AP `bench-ap` is open.)
   ~30-40 s after a cold power-on.
 * The stock's 2.4 AP is on channel 6 (the same channel as ours) - the neighbour/co-channel
   environment is real.
+
+---
+
+## 28. Addendum (round 210): the hostapd re-trigger is refused; the supplicant client is staged
+
+### 28.1 The AP re-trigger attempt (negative) [V]
+
+Tried to re-trigger the emission burst on the live class-C boot by starting hostapd alone (no
+reboot) and scanning from the host: hostapd reports **"Interface wlan0 wasn't started"**
+(`hostapd_free_hapd_data: Interface wlan0 wasn't started`, `wlan0: CTRL-EVENT-TERMINATING`) - the
+driver's start_ap path needs the full boot ladder / context-create sequence, so a bare hostapd
+start cannot re-arm the AP. A fresh boot (ideally a cold power-cycle - class C) is required for
+each AP-start attempt.
+
+### 28.2 The staged client attempt
+
+The physical session established that the host's raw `iw connect` loop does not reliably send the
+auth frames inside the ~40-45 s burst (no AUTH reached the box). The staged tool is
+`build/supplicant-client-cold.sh`: free `wlan0`, start a real **wpa_supplicant** with the open
+`bench-ap` network **before** the AP window (the supplicant retries the scan/association itself),
+run the control-config box script on the cold boot, poll the link for a match on
+`SSID: bench-ap`, and verify the box-side `AUTH`/`NEW_STATION` lines. It runs on the next cold
+power-cycle (the user at the bench).
