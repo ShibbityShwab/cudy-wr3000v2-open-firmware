@@ -260,3 +260,61 @@ no flash, no rmmod. Full records: `build/linux-kbuild/waves/round190-control-fir
    fixed `/tmp` names, so its raw capture/CSVs were overwritten by 190b; the parsed results survive
    in its `ROUND.md`/`FIRE.log`. **Capture-validity rule added:** record the host-journal check that
    wlan0 stayed in monitor mode for the whole capture window (done for both rounds).
+
+---
+
+## 8. Addendum (round 191, ATTENDED): the pair-A F-pack expedition + the two stock-route fires
+
+### 8.1 The stock's live firmware state on a beaconing boot [V]
+
+Attended pair-A expedition (pair switch via `next_pair=a` on our image, stock 2.4.15 up, root over
+the MQTT channel, reads via the stock's `/sbin/devmem`; restored to pair B and verified
+`raw=0x11/current_pair=b`). Evidence: `build/stock-diff/20261129-pairA-fpack-reads.txt`.
+The host-phys windows are the same as our stack's (the firmware-RAM window `0x406B8000+CA` works on
+the stock too; round 181 already proved it).
+
+| field | beaconing stock | our class-C boot (190b/191) |
+| --- | --- | --- |
+| band0 MAC enable `0x404C0214` | `0xF` | `0xF` |
+| band0 MAC start `0x404C880C` | `0x5` | `0x5` |
+| TBTT timing `0x4004C8C4` | `0x4652D013` | `0x4652D013` |
+| arm word `0x4004C014` | `0x10290D5C` | `0x10290D5C` |
+| SMAC entry `+0x48` staged | `0x0201D088` | `0x0201D1A8` |
+| SMAC entry `+0x114` word | `0x00000100` then `0x001F0100` | `0x00190100`/`0x001F0100` |
+| per-link `+0x6C4/+0x6C6` | `16 / 1` | `16 / 1` |
+| **band state `state[1]`** | **0** | **2** |
+| **band state `state[4]`** | **0xFF** | **0x00** |
+| band state `state[7]` | 4 | 4 |
+| **band state `state[8]`** | **0** | 0..4 |
+| **`state[0x60]` (s60, sub-3 counter)** | **0** | 0x116..0x28E (a burst then frozen) |
+| wheel head node | CA `0x0017F8E0` | CA `0x0014A730` |
+| wheel ctl `+8` | 0 | `0x84F3` |
+
+Key facts: the `+0x116` byte is **stamped live by the firmware on the stock too** (`0x00` on the
+first read, `0x1F` minutes later) — it is not a static differential. And the beaconing stock's
+**CPU0 sub-3 builder never ran** (s60 = 0) with the band state machine idle (`state1=0`,
+`state4=0xFF`, `state8=0`): its beacons are the MAC hardware's per-slot descriptor/TBTT repeats,
+not a firmware wheel cadence.
+
+### 8.2 The two stock-route fires (rounds 191/191b) [V]
+
+- **Round 191** (`stock_parity=1`, no two-cycle, no host levers): accepted — the 0x0065 body carries
+  the stock bandwidth byte 2 and `mctx[0x0f]=5`; right after the start_ap the UART log reads
+  **`state1=0 state4=0xff`** (the stock's idle state). Our own non-stock `0x0242` `band_start`
+  (which the stock census never shows) then flips it: `state[1]=2 state[4]=0x00`. 0 frames (valid
+  capture); s60=278.
+- **Round 191b** (`stock_parity=1`, `band_start=0`, i.e. no 0x0242): the boot reproduces the
+  **stock's exact device + CPU0 state** — band0 enable 0xF, start 0x5, timing 0x4652D013, per-link
+  state `+0x6C6=1`, `state[1]=0`, `state[4]=0xFF`, **s60=0** — and radiates **0 frames** on a valid
+  capture. Full records: `build/linux-kbuild/waves/round191*-fire/`.
+
+### 8.3 What it means / next
+
+The emission differential is now **beyond the host-visible state**: with the stock's exact device
+words and its exact idle CPU0 state reproduced, our AP still does not radiate. The remaining
+differences are the **contents** of the stock's AP-start payloads (above all the key-`0x0127`
+156-byte AP-config/beacon-template body — the stock capture has the exact bytes) and the **vendor
+keys our ladder never sends** (`0x003c`, `0x03e4`, `0x01cf`, `0x0052`, `0x000b`, `0x07e8`, `0x07d9`,
+`0x00f7`, `0x0078`, `0x011e`, ...). Next host-only step: byte-diff our 0x0127 body against the stock
+capture's body, then triage the missing keys against the firmware handlers; only then is another
+fire justified. Do **not** spend more host-lever fires before that diff.
