@@ -1199,3 +1199,33 @@ Two re-trigger attempts on the live class-C boot failed:
 So the driver's AP-start state is single-shot per boot: every AP-start attempt (and therefore
 every client-association window) requires a **fresh boot**, and the cold power-cycle is the
 reliable way to get the class-C boot (soft reboots gave class B three times in a row).
+
+---
+
+## 30. Addendum (round 212): the D2H response side - the alloc bit is set; the remaining lead is the per-message response object
+
+### 30.1 The alloc nibble is not the gap [V]
+
+`hcc_core_frame_build()` sets `buf[1] = (dst << 4) | 0x01` - the hcc_msg_alloc "allocated"
+nibble is present on every H2D frame our driver posts (the vendor's own convention [V]). So the
+firmware's response gating is not our message flag.
+
+### 30.2 The deposit half blind-wraps; the stall is the firmware's response generation [V]
+
+The `wifi-d2h-direct` lane's re-verified static decode: the firmware's D2H deposit code never
+consults the consumer or the ring occupancy - "the ring wraps silently at depth 32. Only a host
+slower than 32 deposits per channel loses frames". Our 64-frame boot burst = the firmware's
+own boot messages; after the AP-start ladder the firmware sends **no further D2H frames** - the
+deposit path is alive but there is nothing new to deposit, i.e. the firmware's **response
+generation** (the hmac_event_config_syn acks tied to H2D config events) is not firing for our
+ladder.
+
+### 30.3 The remaining lead: the vendor's synchronous per-message response wait
+
+The vendor's driver posts each H2D config event and **waits for its response object**
+(`wal_check_and_release_msg_resp`; the config-syn event carries the response object's 64-bit
+address at payload +12/+16). Our start_ap ladder posts every frame back-to-back and never waits.
+The staged next test: a **slow ladder** variant (a gap between the AP-start frames, e.g. 20-50 ms,
+plus a bounded D2H-response observation after each frame) in the driver, to see whether the
+firmware starts generating the config-syn responses - the goal's G18 lead. A positive would also
+give the AP-config worker the acknowledgement path the chain has been missing.
