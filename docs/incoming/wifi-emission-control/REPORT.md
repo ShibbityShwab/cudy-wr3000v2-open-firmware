@@ -1896,3 +1896,31 @@ the live base = 0 the offset and direct forms coincide. Rebuilt module:
 `vap_array_fix: mode=1 obj(CA 0x943c8)=0x00170e28 base=0x0000 vap=0x01010f18 entry was 0x0 ->
 0x01010f18 (readback 0x01010f18)`; then the client's auth should reach the handler's valid-VAP
 path, and the new `0x01F3` log line proves the frame reached the DMAC.
+
+---
+
+## 51. Overnight round 32 (host-only): the g0-id6 handler's post-lookup frame path mapped
+
+### 51.1 The checks and the dispatch [V]
+
+Disassembled the handler's continuation (file 0x202A2..0x20460, CA 0x602A2..0x60460):
+1. `sl` = the message payload (the 48-byte TX control + the frame); `[sl+4]` must equal **1**,
+   else the `0x20860` error path; `[sl+5]` is a **frame class <= 5** (else `0x20860`);
+   `u16[sl]` (the length) < 32 routes to the short-frame logs (`0x8de`/`0x924`), while the
+   `u16[sl]` in the > 31 range goes to the frame path.
+2. The frame pointer is computed from the payload (`ldrb [sl+2]` = 24, `u16[sl]`, `-32`,
+   `+ the payload getter r0` = the frame at **payload+48**, the sibling lane's layout).
+3. A **`tbh` jump table on `[sl+5]`** dispatches the frame classes 0..5 to the per-type TX
+   paths (the auth/assoc/beacon classes); the VAP-pointer `+0x4b8` (the band object) is checked
+   non-zero before the dispatch.
+
+### 51.2 The decision tree the morning fire resolves [V]
+
+* **an `0x01F3` line appears** -> the handler accepted the frame (the checks passed, the class
+  dispatched) and the DMAC reported a TX status: the mgmt-TX last mile is closed at the firmware;
+  any remaining failure is the DMAC/MAC TX or the client's reception.
+* **no `0x01F3`** -> the handler rejected/dropped the frame; the per-boot firmware's own log ring
+  (not the host kernel dmesg) carries the reject id (`0x913` = the null hdr, `0x8b7` = the class
+  check, `0x8de`/`0x924` = the short-frame path, `0x20860` = the field check) - the driver's
+  builder then needs the matching field (the `+4 = 1` / `+5 = class` fill) - a candidate
+  round-33 implementation.
