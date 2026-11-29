@@ -701,3 +701,55 @@ The vendor 2.4.15 `hi5622v100_plat.ko` (recovery-extract, **not stripped**) expo
 `hi5622_ete_ring_init()`, port the missing writes, and fire the engine-start test - then re-check
 whether the D2H stream resumes (new `out[1]` bits 3/6, DR producer advancing) and whether the
 AP-config worker's response events / the beacon sustain follow.
+
+---
+
+## 17. Addendum (round 199, ATTENDED): the vendor ETE engine functions decoded; the arm matches; the engine still idles
+
+### 17.1 The vendor ETE engine bring-up, from the symbolised 2.4.15 plat.ko [V]
+
+Disassembled `pcie_ete_init_src_ring` 0x7068, `pcie_ete_init_dst_ring` 0x727c,
+`pcie_ete_rings_init` 0x7680, `pcie_ete_chn_enable` 0x147dc, `pcie_ete_dr_reg_init` 0x1483c,
+`pcie_ete_sr_reg_init` 0x14a48, `pcie_ete_chn_res` 0x7490, `pcie_ete_intr_init` 0x7528:
+
+* **`pcie_ete_chn_enable(p)`** is exactly `*(u32 *)p |= 1` - the channel enable bit is a plain
+  read-modify-write of the channel block's +0x00 word (no separate "start" value).
+* **`pcie_ete_dr_reg_init`** programs the destination (group B) ring: `+0x30 = base devva`
+  (via `pcie_hostca_to_devva`), `+0x34 = depth-1` inserted into bits 0..9, `+0x38 = free index`.
+* `pcie_ete_chn_res` RMWs the ETE global word +0x2E8 with `(old & 0xfffffc20)` (clears bits
+  0..4 and 6..9) - the per-channel resource/status reset.
+* `pcie_ete_intr_init` sets up the interrupt block; `pcie_ete_sending_trigger` publishes the host
+  free index (`str r2,[r3,#0x38]`, 0x14430) and is the per-transfer host trigger.
+* `pcie_ete_init` itself performs no device writes - it only calls intr_init -> rings_init ->
+  chn_res; the device writes live in the ring/reg_init functions.
+
+### 17.2 Our arm already implements the vendor-exact programming (readbacks OK) [V]
+
+The arm log (round-208 boot): `hcc_ete_intr_init` then SR0-2 **group A** (base/depth/prod/ctrl,
+readback OK) and DR0-3 **group B** (base=node_dma, depth-1=0x1f, pub(free)=0x400,
+fill=0x10, readback OK on all seven channels). The firmware later sets the channel enable
+(`enable=0x1`) and the D2H mailbox drain runs. So the ring/destination programming is not the gap.
+
+### 17.3 The automatic DR free-index republish (negative) [V]
+
+The B-side contract: the host returns consumed destination buffers to the engine by advancing the
+group-B free index (`+0x38`), one slot per consumed frame (the reader's existing manual
+`rd_advance pub` does exactly that). The direct-read path only did it on an explicit sysfs poke,
+so the engine's pool ran dry. Implemented `rd_poll_chan()`'s automatic republish (gated on
+`rd_ab_write=1`, advancing +0x38 by the nodes just consumed). The fire (round 208, control config,
+`rd_ab_write=1`): the advance ran (32 slots on the boot burst) but **the ETE A-side consumer
+(+0x1C) still never moved and no new D2H frames arrived** (nodes=64); the A-side readbacks are
+correct and the channel enable is 1. So the engine is not merely pool-starved - it is not copying
+at all.
+
+### 17.4 Next decode targets (the engine start/trigger)
+
+1. `pcie_ete_sr_reg_init` (0x14a48) - the SR group-A extra ctrl writes (`+0x08` ctrl / `+0x48`
+   second enable per the port lane's notes) and whether the engine needs them.
+2. `pcie_ete_intr_init` (0x7528) - the ETE completion interrupt enable; the vendor's D2H flow is
+   interrupt-driven (`pcie_ete_d2h_isr_handle`), so the engine may be gated on its completion
+   interrupt being unmasked, not only on the rings.
+3. `pcie_ete_chn_res` (0x7490) - the +0x2E8 global RMW: confirm the CA and whether clearing those
+   bits is the "engine start/arm" the vendor performs at probe.
+4. The exact `pcie_ete_init_dst_ring` sequence (0x727c) - including any calls the disassembly
+   shows to a trigger/enable helper after the reg_init.
