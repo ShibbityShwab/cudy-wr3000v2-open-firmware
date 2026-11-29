@@ -1865,3 +1865,34 @@ After the `vap_array_fix` write and the client's auth attempt:
   remaining failure would be downstream (the DMAC/MAC TX or the client's reception);
 * no `0x01F3` line -> the handler still dropped the frame (the VAP-array entry fix did not
   resolve, or the entry semantics differ) - the next iteration targets the entry form.
+
+---
+
+## 50. Overnight round 31 (host-only + read-only probe): the lookup object corrected to the runtime global - the fix targets the right object
+
+### 50.1 The probe that corrected the record [V]
+
+The g0-id6 handler's lookup object is `FUN_000943ac(0)` = the firmware global `DAT_000943c8`,
+whose **runtime value is host-readable** at `0x406B8000 + 0x943C8`. Live read on the round-248
+boot: **`DAT_000943c8 = 0x00170E28`** - *not* the band object (`0x0015CA08`, whose own +0x18c
+region is unrelated), correcting §47's assumption. The real object's fields:
+* `+0x0 = 0x00000012` (the object type/id);
+* **the id-0 VAP array (`+0x18c`) is entirely zero** (the first six entries read 0);
+* the base `u16` at `+0x6dc = 0`, and `+0x4b8 = 0`.
+
+So the lookup is `0 + 0 = 0` -> the handler's `cbz` -> the **0x972 drop path** - the frame is
+dropped, exactly matching the client's `AUTH_TIMED_OUT`.
+
+### 50.2 The corrected `vap_array_fix` [V]
+
+The attribute now reads the **runtime global** `CA 0x943c8` for the lookup object and writes its
+id-0 VAP array entry with the VAP pointer the driver reads at `mctx+0x190` (`0x01010F18`); with
+the live base = 0 the offset and direct forms coincide. Rebuilt module:
+`/tmp/assoc-build/hi5622_wifi.ko`, 1,444,920 B, sha `9fe5cba6...`.
+
+### 50.3 The morning fire (unchanged command; the new module is picked up automatically)
+
+`nohup bash build/assoc-final-fire.sh > /tmp/assoc-vaf1.out 2>&1 &` then a cold cycle. Expected:
+`vap_array_fix: mode=1 obj(CA 0x943c8)=0x00170e28 base=0x0000 vap=0x01010f18 entry was 0x0 ->
+0x01010f18 (readback 0x01010f18)`; then the client's auth should reach the handler's valid-VAP
+path, and the new `0x01F3` log line proves the frame reached the DMAC.
