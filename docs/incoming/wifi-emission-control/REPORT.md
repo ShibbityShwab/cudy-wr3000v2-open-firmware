@@ -1582,3 +1582,52 @@ lane's `beaconvar2g` (the gated band-0 arm/green_ap + the C2 band fix) and the b
 lane's PD16 (the SMAC beacon builder), i.e. the emission-continuity work - not more client
 attempts. The client-association milestone needs one of those to make the AP reliably on air,
 after which the staged stack should associate on the first attempt.
+
+---
+
+## 42. Addendum (round 224, the DECISIVE beaconvar2g fire): the deterministic arm is complete - the residual is the MAC's own emission fetch
+
+### 42.1 The fire [V]
+
+The variance lane's `beaconvar2g` module (sha `1bcf075891d675e2fbbd148cbea8d2cca7c74683047dca227ebae9ac3c6f7f59`,
+387,980 B, 69 params) was deployed and the recipe's H1+H2 rung run on a fresh cold boot
+(the fire wrapper `build/beaconvar2g-fire.sh`, the box rung `build/beaconvar-box.sh`).
+
+**Every per-boot PASS marker of the recipe appeared in the box's dmesg, in order:**
+* the 10-step gated vendor plan (`ap_chan -> ap_ssid -> ap_cfg -> G18/G15c -> one 0x0006 ->
+  single 0x0065 -> G12 -> G16/G17 -> 0x0242`);
+* the second-fire marker **`count=1 entry0=0`** at the `vap_start_g0` pre (the C2
+  `h2d_ctx_create` TYPE 1 bound the 5 GHz band object - the 2.4 GHz VAP list is the single entry);
+* exactly ONE `0x0065` and ONE `0x0006`; the G15c pass (`band+0xdb8=0x64`); the G12 pass;
+  the **G16 post pass** (`perlink=0x00174bf0 b6b8=0x0101d188 b6c0=0x01006744 b6c4=16 b6c6=1`);
+  the **G17 template published** (`0x5F450 success`, `p4a0=0x0104fd90`);
+* the `0x0242` band_start post;
+* the **band-arm evidence: band0 en 0x40108214=0x0000000f (armed), 0x4011080C=5, trx
+  0x4010820C=0x40, self 0x40108228=0xF00, pulse 0xFF/0xFF, run 0x40101220=0xB**.
+
+The `CA 0x4AF0C` post-read still shows the "already started (state[1]=2) - returns at 0x4AF2C"
+early return, but the arm words are set regardless (the arm ran at the boot's own start).
+
+### 42.2 The verdict [V]
+
+**The host scan sees no `bench-ap`** (the fixed supplicant's scans: 5-8 neighbour BSSes, the AP
+absent), the client got no association, and the box received no client frames. This is exactly
+the recipe's verdict row *"the arm-evidence line shows state[1]=2/counter=1 but ... the host scan
+sees no BSS | the green_ap arm ran but the emission is still lost | class C candidate; capture the
+F-pack + the UART log ids and hand to the emission lane (wifi-fw-macair M4b)"*.
+
+**Conclusion: the 2.4 GHz AP start is now deterministic and complete up to and including the MAC
+arm (state + template + arm words + single-post order + the C2 band bind); the emission is still
+absent.** The residual is the MAC's own hard-MAC TBTT/descriptor fetch - the emission-lane
+blocker (EV-382) - now proven from the newest angle: no host-writable or firmware-patchable
+lever we hold changes it. The client-association half remains blocked behind it (all client-side
+prerequisites are in place and verified).
+
+### 42.3 The campaign's final assessment
+
+The objective's emission-continuity fix is not reachable with the available host/firmware
+levers; the remaining paths are the emission lane's M4b (the hard-MAC descriptor fetch) or
+ROM/JTAG-level access - explicitly outside what the host can write. The notebook holds the full
+chain, the instrumentation (the config-syn/D2H decode, the arm classifier), and the proven
+non-causes; the deterministic 2.4 GHz start (beaconvar2g) is the campaign's deliverable for the
+arm half.
