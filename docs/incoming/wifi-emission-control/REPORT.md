@@ -1804,3 +1804,34 @@ class as the accepted `m4b_gate`/double-setmac helpers. A new parameterised attr
 One value per fresh boot (the single-write rule); the client test then shows whether the
 mgmt-TX handler's lookup succeeds and the auth response leaves. This is the first concrete
 host-side candidate fix for the mgmt-TX last mile; staged as the morning's first rung.
+
+---
+
+## 48. Overnight round 29 (host-only): the `vap_array_fix` attribute implemented and built; the morning fires staged
+
+### 48.1 The implementation [V]
+
+In the final association tree (`/tmp/assoc-build`): the accepted gated firmware-RAM write helper
+(`hi5622_fw_ram_write`, the wifi-double-setmac class) + a new allowlisted `vap_array_fix`
+attribute. It reads `mctx+0x190` (the VAP object, the driver's `0x01010F18`), `mctx+0x4B8` (the
+band object), the base u16 at `bandobj+0x6DC` and the current id-0 entry, then writes the entry:
+**mode 1 = offset form** (`vap - base`) or **mode 2 = direct pointer** (`vap`), with the
+before/after readback logged. Build: 0 errors (the device.h ordering fixed by placing the attr
+definition before the attribute array); module `/tmp/assoc-build/hi5622_wifi.ko`, 1,443,920 B,
+the `vap_array_fix` strings present.
+
+### 48.2 The staged morning fires (single commands; each on a fresh cold cycle) [V]
+
+1. **VAP-array mode 1** - `nohup bash build/assoc-final-fire.sh > /tmp/assoc-vaf1.out 2>&1 &`
+   then cold-cycle the router: the rung deploys the new module, runs the ladder + the interface
+   add + C2 TYPE 1 + the WPA2 AP, writes `vap_array_fix=1`, and the fixed supplicant tests the
+   association. The box log line `vap_array_fix: mode=1 bandobj=... entry was 0x0 -> 0x...`
+   confirms the write; the client's `AUTHENTICATING -> CONNECTED` (or a new failure) is the
+   verdict.
+2. **mode 2** (if mode 1 fails): the same rung with the second argument 2 (`... FIRMWARE.PD4.bin
+   2`) on another fresh boot.
+3. The sustained-beacon variants stay staged: `build/beaconvar2g-fire.sh` (the deterministic arm)
+   and `build/m4b-fire.sh` (the control line with the sub-3 build gate).
+
+The remaining risk is the entry semantics (the base-relative vs direct forms are both staged);
+the fire's readback and the client's auth are the deciding evidence.
