@@ -1680,3 +1680,44 @@ host-writable (the DP/TXQ path is fully configured; the queues hold work).
   that tool's viewport is the SMAC DTCM only (SLOT0=3, "outside the SMAC-DTCM viewport"). The
   PD29 conclusion (no change from the slot-zero write) is unaffected - the write simply never
   happened; the working firmware-RAM write path is the driver's `hi5622_fw_ram_write` (§43.2).
+
+---
+
+## 44. Addendum (round 226, THE PROVEN-CONFIGURATION ASSOCIATION SESSION): the AP is on air and answers the auth - the last mile is the firmware's frame TX
+
+### 44.1 The proven module now boots and starts the AP [V]
+
+The final-image all-patch module (`f07dd505...`, 291,292 B, 47 params) was recovered from the
+image's extract (`wifi-final-image/build-evidence/work/verify/extract`) and fired with the image's
+fixtures (`hi5622-load`, `/etc/config/hi5622`, `hostapd-wpa2.conf` - the placeholder passphrase
+per the image policy). Two integration lessons:
+* the image loader assumes the boot ladder runs at module load, but the module's probe performs
+  no writes (`windows=0`): the explicit ladder (prepare/upload/verify/seed/hcc_arm/hcc_loop/
+  release 0x5A5A) is required;
+* the loader's C2-then-interface order with `h2d_ctx_create=3` closed the H2D lane
+  (`lane_closed=1`, the AP's VAP-add post refused -16); the variance lane's order - **interface
+  add BEFORE the C2 pair, TYPE 1** - keeps the lane open.
+
+With that: **wiphy registered, hostapd AP-ENABLED** (`ssid cudy-ap-test`), the full 5-frame
+vendor AP-start order posted, and the **client (the host's WPA2 supplicant) heard the AP at
+-38 dBm** with the RSN IE and **sent its auth frame** - the first time in the campaign the client
+reached the auth stage against our AP.
+
+### 44.2 The corrected mgmt-TX carrier works [V]
+
+The proven module's `.mgmt_tx` is fail-closed (the 03:00 blocker) -> `AUTH_TIMED_OUT`. The
+sibling lane's corrected raw-HCC g0-id6 carrier was built from the final association tree
+(`firepack/_basetrees/wifi-image-3-module`, already carrying `himg_build_hcc_mgmt_tx`; rebuilt
+against the luofu 6.18.60 KDIR: 64 params, sha `66966b3d...`) with the association params enabled
+(`mgmt_tx=1 mgmt_rx=1 sta_ops=1 data_tx=1 eapol_rx=1`). On the next boot the box's log shows
+**`frame post 'mgmt_tx': g0 id6 total 86 B ... posted`** - hostapd generated the auth response
+and the driver transmitted it through the corrected carrier. The client still timed out
+(`AUTH_TIMED_OUT`; the BSS vanished from scans after the start burst).
+
+### 44.3 The remaining gap (the overnight goal)
+
+The response frame is **posted to the firmware** but not received by the client - the same
+emission last mile as the sustained beacons (the MAC's own TXQ/descriptor fetch, EV-382). The
+overnight host-only work decodes the g0-id6 firmware handler and the 0x01F3 completion path +
+the frame's queued TX, and stages the next attended rungs. The goal: close the mgmt-TX
+transmission and/or the sustained emission, or document the hard block with the full record.
