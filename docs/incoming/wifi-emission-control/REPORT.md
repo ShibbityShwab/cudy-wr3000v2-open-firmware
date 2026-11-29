@@ -1967,3 +1967,15 @@ handler's `ctl+4 == 1` therefore comes from a field the lane's earlier table did
 morning fire's `0x01F3` line (with the current builder) decides whether the current control fill
 already satisfies the check; if not, the next round adds the `ctl+4 = 1` / `ctl+5 = class` fill as
 a parameterised builder variant.
+
+---
+
+## 53. Overnight round 34: the morning package consolidated
+
+`MORNING-CHECKLIST.md` (this lane) now carries the complete package: the one-line state, the two
+VAP-array fire forms with their exact commands and expected evidence (`vap_array_fix` readback +
+`0x01F3`), the sustained-beacon variants, and where to read the results. The overnight's decode
+chain is: the mgmt-TX handler (CA 0x601FC) -> the VAP lookup (`hdr[3]` -> `FUN_000fe578(0, id)`,
+the runtime global `DAT_000943c8` = `0x00170E28`, the id-0 array zero) -> the `0x972` drop -> the
+`vap_array_fix` (the global + the VAP pointer write) -> the `0x01F3` completion as the decision
+line.
