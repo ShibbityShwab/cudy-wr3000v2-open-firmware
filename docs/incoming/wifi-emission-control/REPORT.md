@@ -787,3 +787,46 @@ blocks' `+0x00` enable / `+0x08` ctrl / `+0x10..+0x1C` (group A) / `+0x30..+0x3C
 (2) a pair-A excursion reads the same registers on the beaconing stock via the stock's devmem;
 (3) diff - the registers the vendor sets that we do not are the engine-start candidates (including
 the SR `+0x08` ctrl value and any per-channel `+0x48`).
+
+---
+
+## 19. Addendum (round 201, ATTENDED): the ETE comparison attempt, the config table, and the emission-era config under the scan instrument
+
+### 19.1 The stock-vs-ours ETE register comparison via devmem is not possible [V]
+
+Both stacks return **0xFFFFFFFF** for CA 0x4003A000 (and +0x004/+0x008/+0x200/+0x2E8) through
+the host-phys identity window (`/sbin/devmem` on the stock, `bar0read3` on our box): the ETE block
+is not behind the host-phys mapping - only the driver's BAR0 ioremap (`HI5622_ETE_BAR0` +
+`chan_off`) reaches it. The `ete_dump` attribute (added to the driver, read-only: the global words
++ every SR/DR channel block's `+0x00/+0x08/+0x10..+0x1C/+0x30..+0x3C/+0x48`) gives *our* side, but
+the stock's vendor-driver ETE state has no host-readable path. The comparison must therefore be
+against the **vendor's static programming**, which is now fully known (below).
+
+### 19.2 The vendor channel config table closes the last static delta [V]
+
+`g_st_chn_cfg_arry` (.rodata 0x101c) holds 12-byte entries
+`{u32 active, u32 chan_off, u8 depth=0x20, u8 pad=0, u8 flags=0x80, u8 ctrl=0x06?}` with the seven
+channel offsets **0x400/0x450/0x4a0/0x590/0x5e0/0x630/0x680** (exactly our arm's SR/DR offsets).
+The byte `sr_reg_init` uses for the group-A ctrl (`byte[5] & 7`) is **0** - so our arm (ctrl=0) is
+byte-identical to the vendor's ring init: group A base/depth/prod, group B base/depth/free index,
+the enable bit, the remap enable, the intr masking. **There is no remaining static delta in the
+ETE ring programming.**
+
+### 19.3 The emission-era configuration under the valid scan instrument (negative) [V]
+
+The recovered emission-era module (sha `8a3afdcd`, the artifact the on-air proof used) + PD13R +
+the apmlme line + `D2`/`F2c`, fired under the scan instrument: **5/22 scans saw the AP** over the
+same ~35-45 s window as the control and stock-route configs. Combined with EV-363/366 this closes
+the "lost emission" question: every configuration - emission-era included - emits the same start
+burst and then stops; the stop is not config-specific.
+
+### 19.4 Next: the ETE completion/credit path
+
+The engine copied 16 frames into the B ring (fill `+0x3c = 0x10`) and then stopped with the A
+consumer at 0. The vendor's D2H flow is interrupt-driven: `pcie_ete_transfer_done_handle` (0x8730)
+calls `pcie_ete_d2h_isr_handle(chip, 0, 0x1f)`, and the intr block is at CA 0x40039508. The engine
+may be credit/ack-gated: each completed transfer batch must be acknowledged by the host through
+the ETE interrupt/status block, which our driver never touches (it only read the rings directly).
+Next: disassemble `pcie_ete_d2h_isr_handle` / `pcie_ete_transfer_done_handle` / the intr block
+write helper to extract the per-transfer ack writes (register + value), implement the ack in the
+direct-reader path, and re-test the D2H stream.
