@@ -876,3 +876,52 @@ And the primary emission lead stays the **SMAC / MAC per-slot descriptor/TTBT pa
 beacon burst then stop is common to every configuration and independent of the D2H path; the
 stock's SMAC sustains the hardware repeat while our stack's does not. Next: the `wifi-smac-rev`
 lane's SMAC beacon-timer decode plus a stock-vs-ours SMAC-state comparison.
+
+---
+
+## 21. Addendum (round 203, ATTENDED): the SMAC gates are read-safe but write-closed; the periodic arm/wheel keep-alives are negative
+
+### 21.1 The 2.4 SMAC beacon gates, read (DTCM window) [V]
+
+The T7/T8 mapping (`wifi-5g-tbtt/TABLES.md`: BAR0 offset X -> host phys 0x40000000+X; the SMAC
+DTCM at BAR0 0x1C0000..0x1D7FFF) makes the gates readable via the aligned-word tools:
+
+* `entry0+0x48` (beacon descriptor ptr) = **0x0201D1A8** (staged - and *identical* to the stock's
+  F1 read, wifi-emission-control §2026-11-28 22:45);
+* `entry0+0x116` (interval byte, in word 0x401D6594=0x00190100) = **0x19**;
+* `band0ctx+0xEE` (the pre-TX beacon branch gate, in word 0x401D199C=0x01000000) = **0** - and
+  the campaign's F1 history records the stock's value as the same 0.
+
+### 21.2 The SMAC DTCM write path is CLOSED by the campaign's own fault [V]
+
+The F2 fire (ledger 2026-11-28 22:00) wrote exactly these SMAC DTCM gate bytes
+(0x401D66AC/0x401D1CF8) and **faulted the chip** (mask 0x3db50010, golden:0). The lesson recorded
+then stands: the SMAC's DTCM is **not a safe host-write area while the SMAC runs**; the F1/F2
+recipes would need the SMAC halted (a pre-release boot window the host cannot reach). The
+CPU0-facing SMAC state is identical between the stock and our stack, so this path is closed by
+evidence on both safety and equivalence grounds.
+
+### 21.3 The periodic keep-alives are negative [V]
+
+* **F2c wheel re-arm** (`wheel_arm` = clear state[0xb], the wheel's deadline gate) every 3 s:
+  **41 writes** over the fire window, all accepted (the UART log shows each), the wheel ran
+  (s60=150) - the emission window is **unchanged** (~35-40 s; 5/22 scans).
+* **F2b per-slot TBTT arm** (`tbtt_arm` |= bit 0x20 on CA 0x4004C014) + F2c + D2 every 2 s: the
+  arm sampler for the first time shows **`slot_arm bit5 set: 3670 (64.8%)`, `BOTH` armed+enabled
+  `3643` samples** - the arm bit was verifiably held set across the window - yet the emission still
+  stops at ~35-40 s (6/22 scans). **The MAC repeat stop lies below the arm/wheel/mode-word gates.**
+
+### 21.4 Assessment: the host-writable lever set is exhausted
+
+Across rounds 194-203 every host-writable candidate has been tested with the valid scan
+instrument: the full stock AP-start message set + the available band-config messages, the stock
+firmware, the emission-era module, the stock-calibrated chip state, the apcfg/EDCA template
+refreshes, the ETE engine (closed - deposits bypass it), the DR free-index republish, the mailbox
+drain, and the periodic F2b/F2c/D2 re-arms (held set, no effect). The emission is a **start burst
+of ~35-45 s in every configuration**; the stock's MAC sustains the hardware repeat. The remaining
+difference is outside the host-writable state: the SMAC's private DTCM (write-faults while
+running) and the MAC silicon's repeat state (the campaign's 2026-11-24/28 closing analysis). The
+next steps are therefore not more host levers but: (a) a **stock-vs-ours MAC-hardware counter
+comparison** during the window (the MAC TX/beacon counters, if host-readable through the IO
+window), and (b) the physical stock-boot + real-client test the campaign's earlier analysis
+identified (a human's step), each documented as such.
