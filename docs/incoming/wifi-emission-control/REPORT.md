@@ -1380,3 +1380,42 @@ the vendor convention. Build: 61 CC, 0 warnings, 89 params, KAT PASS; ko sha `d2
 The staged config-syn fire (`--fw FIRMWARE.PD29-CHAINBEACON.bin --pd29`) then shows both the
 pairing fields per response and the response-object qword, so the vendor's release path is fully
 determined on the bench.
+
+---
+
+## 36. Addendum (round 218): the vendor's config-syn response classification table (host-only vendor decode)
+
+### 36.1 The dispatch [V]
+
+`hmac_event_config_syn` (vendor wifi.ko 0x6b0e0) reads the HCC header (`+0xc` payload pointer,
+`+0x10` len, `+3` id) and dispatches by id <= 18 to a handler table at ctx+0x614. The matched
+handler (`hmac_sync_dmac_alg_cfg_rsp_entry`, 0x87b58) classifies the response by the **first
+16-bit field of the payload** against a 32-entry (lo,hi) range table at `.data+0x99c` (the
+literal's addend), then calls the range's registered handler (the `+4` slots are filled at
+runtime by the get_entry registration; the file has no relocations there).
+
+### 36.2 The 32 ranges [V]
+
+The full table (payload[0] code ranges):
+
+```
+0x0191-0x01a6  0x02bd-0x02be  0x0320-0x0329  0x0385-0x0390
+0x03e9-0x03ed  0x0514-0x0519  0x044d-0x0463  0x0709-0x0711
+0x076d-0x0770  0x07d1-0x07da  0x0835-0x083d  0x0a28-0x0a30
+0x0961-0x0971  0x08fd-0x0903  0x0d49-0x0d49  0x00ce-0x00d6
+0x00c8-0x00cd  0x0c1c-0x0c2a  0x0ce4-0x0cec  0x0ed8-0x0edb
+0x0dad-0x0dc5  0x0e10-0x0e1d  0x0f3c-0x0f3e  0x012d-0x012e
+0x09c4-0x09cb  0x0af1-0x0af3  0x1036-0x103a  0x0fa0-0x0fa5
+0x06a4-0x06ab  0x10cc-0x10cf  0x10d0-0x10d4  0x1130-0x1132
+```
+
+Two ranges matter for the campaign: **0x012d-0x012e** (the 0x0127 AP-config chain's neighborhood)
+and **0x0320-0x0329** (the TXQ-sync request our DP block posts as key 0x0320). So the staged
+fire's config-syn payload dwords (`+0`) will identify which request family each response
+acknowledges, and the range table gives the mapping without another vendor pull.
+
+### 36.3 Practical consequence
+
+The d2h decode's `(payload +0)` field is the request-family selector; the 466/612-byte responses
+observed in the PD29 boot are the larger families (the IE/config-block syncs). The staged
+config-syn fire with the enhanced decode now labels each response by family.
