@@ -1555,3 +1555,30 @@ association was possible. The client stack itself is now correct and would assoc
 boot (where the AP is confirmed on air, §38). The boot-class lottery (C/A) is the last gate; the
 deterministic fix is the variance lane's `beaconvar2g` module (built at
 `/home/shibbityshwab/beaconvar/artifacts/hi5622_wifi.ko`, needing its firepack recipe line).
+
+---
+
+## 41. Addendum (round 223, session close): the client stack is correct; the boot-state variance is the wall
+
+### 41.1 The final attempts
+
+* Round-240 (v5): class C boot; the supplicant's scans worked but the supplicant switched
+  to **scheduled-scan offload**; the driver started it (`ret=0`) but **never reported a match**
+  (the mt7921 scan-offload path) - no association.
+* Round-241 (v6): class C boot; `disable_scan_offload=1` forced **regular scans** (23 scan results,
+  8-10 BSSes, the full neighbourhood visible) but `bench-ap` was never among them, and the box
+  received **zero frames** from the laptop (`rx_parse g1 id13` = 0) - this boot's radio was inert
+  in both directions. On the earlier C boots (rounds 233/234) the same client stack saw the AP
+  on 6 consecutive raw scans and the box received the probes at -37..-77 dBm.
+
+### 41.2 The conclusion
+
+The client tooling is now correct and complete (the plain open-network supplicant config, no
+scheduled-scan offload, the system supplicant masked, no external scans, 8-10 real BSSes per
+scan). The remaining gate is the **boot-state variance of the AP's own radio/emission**, which
+the client cannot influence: some C boots radiate (233/234, client scans hit), some do not
+(240/241, nothing on air and even the probe RX absent). The deterministic paths are the variance
+lane's `beaconvar2g` (the gated band-0 arm/green_ap + the C2 band fix) and the beacon-chain
+lane's PD16 (the SMAC beacon builder), i.e. the emission-continuity work - not more client
+attempts. The client-association milestone needs one of those to make the AP reliably on air,
+after which the staged stack should associate on the first attempt.
