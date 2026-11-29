@@ -1062,3 +1062,47 @@ last step does not happen: the queued frames (q4=2, q8=1) never leave. The remai
 MAC TX-engine/hard-MAC drain path (the firmware's macair work path - the SMAC's device-chain
 fetch/scheduling), which is the same "MAC silicon's repeat/TX state" the earlier analysis
 identified, now with the queue evidence pinning it to the drain.
+
+---
+
+## 26. Addendum (round 208): the emission chain is complete up to the MAC's hard-MAC TBTT fetch - the residual is not host/software-reachable
+
+### 26.1 The chain, with evidence at every stage [V]
+
+1. **Host AP start** -> the CPU0 stages the beacon; the historic ~35-45 s start burst radiates
+   (EV-363/366).
+2. **PD28** opens the SMAC pre-TX beacon branch -> the SMAC's builder submits frames into the
+   firmware's per-band TX scheduler; the per-AC queues load **89-96%** (EV-380) - the first queue
+   work any fire has shown.
+3. The **DP/TXQ block** configures the host TX path (`probe_ok=1 setup_done=1 txq_sent=1
+   mac_regs=14 table_entries=8`) - it is not the drain (EV-381).
+4. The **per-slot arm word** `[slot+0x14] |= 0x20` can be held set (the armkeep fire: 64.8% of
+   samples, `BOTH` armed+enabled 3643 - EV-376); the per-link beacon state exists
+   (`+0x6C6 = 1`, the classifier F1), the band0 TRX/self-test are healthy (`0x4010820C = 0x40`,
+   `0x40108228` low12 `0xF00`, `0x40108214 = 0xF`), the run word `0x40101220` bit1 = 1.
+5. **The MAC's hard-MAC TBTT/descriptor fetch never transmits the queued frames**: 0/22 scans on
+   air in every PD28/PD29/DP fire, even with the queue loaded and the arm held.
+
+The macair lane's model states this directly: "**what makes air is not firmware code** - the SMAC
+hard-MAC's TBTT transmits from the per-link beacon state staged in device memory, armed through
+the per-slot words, once the band MAC is re-armed... the residual is the SMAC hard-MAC's own
+TBTT/descriptor fetch and the next lane is the per-link device descriptor contents" - and the
+committed fires have exercised every host-side input to that path.
+
+### 26.2 The block (documented for the goal)
+
+The blocker is **the MAC's hard-MAC TBTT/descriptor fetch** - the silicon-internal transmit path
+that turns the staged/queued beacon into air frames. It is not addressable from the host: every
+host-writable lever (rounds 203-207: the SMAC DTCM gates write-fault, the wheel at 20 ms, the arm
+word, the template/EDCA refreshes, the ETE engine, the DP/TXQ block, the mailbox/DR paths) and the
+available research-firmware patches (PD27/PD28/PD29) have been tested with the valid scan
+instrument; the stock-vs-ours comparison shows every host-readable gate identical; the SMAC
+firmware's own beacon branch now builds and queues. The remaining paths are outside the
+host-writable/software-reachable machine: (a) the physical stock-boot + real-client session the
+campaign's earlier analysis identified (a human step at the bench), (b) ROM/JTAG-level access to
+the MAC/SMAC internals, or (c) a hardware-behaviour breakthrough on the hard-MAC's descriptor
+fetch (not derivable from the host-visible state).
+
+**What was achieved end-to-end**: the AP radiates start bursts on every configuration; the SMAC
+beacon builder was activated (PD28), the queues fill; the client-side association still fails on
+the host client TX (the campaign's separate known issue). The emission is not yet continuous.
