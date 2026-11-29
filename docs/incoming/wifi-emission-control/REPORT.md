@@ -665,3 +665,39 @@ fault path.
    (pair-A excursion or the vendor-userspace boot): identify the faulting firmware path.
 3. If the ETE drain resumes the D2H stream, implement the per-message response wait (G18) and
    re-test the AP-config worker completion / the beacon sustain.
+
+---
+
+## 16. Addendum (round 198, ATTENDED + host-only): the D2H mailbox drain runs; the residual is the ETE engine
+
+### 16.1 The mailbox drain is implemented and running, and it is not the stall [V]
+
+The portable core's `hcc_core_d2h_poll()` already implements the vendor's D2H mailbox contract
+(probe-read `out[1]`; `out[3]=1` ack; re-read; `out[1]=0` drain; `out[4]=1` re-arm; dispatch the
+lowest set bit). Live box state (`hcc_status`): `d2h[words=35 last=0x4 drop=0 stop=0 need_dr=34]`
+- the drain ran **35 times**, the last bitmap was **0x4 only** (bit2 = the platform-up/vector
+announce), and the id-3 "ETE done" dispatch asked for a DR drain 34 times. So the host *is*
+draining the mailbox; the device simply stopped publishing after the boot burst. The direct D2H
+reader shows `nodes=64 frames=64` (2 rings x depth 32), i.e. the DR rings filled and the device's
+deposit path (which waits on the ETE engine's consumer advance) stopped.
+
+### 16.2 The residual is the engine: the B-side/engine programming is the missing host work [V]
+
+Our driver allocates the ETE ring node arrays + host buffers (`hi5622_ete_ring_alloc`: node array,
+`bufs`, `buf_dma`, node `devva` fill) and programs the A-side ring registers, but the vendor's
+`pcie_ete_init` also arms the engine's B side (destination ring of host buffers) and the channel
+enable sequence the port lane marked [U]. With the engine idle, the A-side consumer (+0x1C) never
+advances (host writes are ignored - EV-367), the DR rings stay full, and the firmware never resumes
+the D2H deposit. The live channel registers show `enable=0x1` (P1, firmware-set) and the host
+free-index published (B_PRD 0x410) but no engine progress.
+
+### 16.3 The decode path is local and symbolised
+
+The vendor 2.4.15 `hi5622v100_plat.ko` (recovery-extract, **not stripped**) exposes
+`pcie_ete_init` 0x7820, `pcie_ete_rings_init` 0x7680, `pcie_ete_init_src_ring` 0x7068,
+`pcie_ete_init_dst_ring` 0x727c, `pcie_ete_chn_res` 0x7490, `pcie_ete_intr_init` 0x7528,
+`pcie_ete_sending_trigger` 0x13f90, `pcie_ete_read_sending_flag` 0xc124. Next: disassemble these
+(A/B base/depth/index/SR-ctrl writes + the enable/trigger writes), diff against our `ete.c`
+`hi5622_ete_ring_init()`, port the missing writes, and fire the engine-start test - then re-check
+whether the D2H stream resumes (new `out[1]` bits 3/6, DR producer advancing) and whether the
+AP-config worker's response events / the beacon sustain follow.
