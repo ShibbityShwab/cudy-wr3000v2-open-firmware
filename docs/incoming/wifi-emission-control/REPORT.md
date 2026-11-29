@@ -1924,3 +1924,46 @@ Disassembled the handler's continuation (file 0x202A2..0x20460, CA 0x602A2..0x60
   check, `0x8de`/`0x924` = the short-frame path, `0x20860` = the field check) - the driver's
   builder then needs the matching field (the `+4 = 1` / `+5 = class` fill) - a candidate
   round-33 implementation.
+
+---
+
+## 52. Overnight round 33 (host-only): the g0-id6 handler force-decompiled - the structure settled
+
+### 52.1 The tooling fix [V]
+
+The Ghidra analysis does not create a function at the handler entry (a "bad instruction data"
+boundary from the tail-entry dispatch). A new `tools/ghidra/ForceFunc.java` postscript (disassemble
++ createFunction + decompile at a given address) produced the handler's decompilation
+(`/tmp/ghfw3/mgmthandler.c`, 12,949 chars).
+
+### 52.2 The settled structure [V]
+
+```
+int FUN_000601fc(msg_obj *p):
+  if (!p) log(0x957), return 100;
+  hdr = get_hdr(p); q = lookup(1, hdr[4..5]);            /* the H2D queue/msg */
+  payload = get_payload(msg);                            /* the 48-byte TX control + frame */
+  vap = vap_lookup(hdr[3]);                              /* FUN_000961ae -> FUN_000fe578(0, id) */
+  if (!vap || !*(u32*)(vap+0x4b8)) log(0x972), drop;     /* the AP VAP + its band object */
+  if (!payload) log(0x913), drop;
+  if (payload[4] == 1) {                                 /* the type check */
+      len = u16[payload+0];
+      if (payload[5] != 0x0B) {                          /* the AUTH subtype is special-cased */
+          if (len < 0x20) log(0x8de), drop;
+          else { frame = get_frame(msg) + payload[1] + len - 0x20;
+                 switch (payload[5]) { case 0: case 5: ... the per-class TX path ... } }
+      } else { /* the 0x0B path */ }
+  }
+```
+So the earlier round-32 reading is corrected: the payload IS the TX control block; the checks
+are **`ctl+4 == 1`** and **`ctl+5` = the frame class** (0x0B = the auth subtype's special path),
+the frame at `payload+48`, the VAP drop condition is `VAP == NULL || VAP+0x4b8 == 0`.
+
+### 52.3 The open question the fire decides [V]
+
+The vendor's `hmac_wpas_mgmt_tx` memset+fill writes the control fields `+0x18..+0x22` (len-24,
+24, flags|3, cookie<<4, user id) and *does not* visibly write `+0x1c/+0x1d` (= ctl+4/+5); the
+handler's `ctl+4 == 1` therefore comes from a field the lane's earlier table did not name. The
+morning fire's `0x01F3` line (with the current builder) decides whether the current control fill
+already satisfies the check; if not, the next round adds the `ctl+4 = 1` / `ctl+5 = class` fill as
+a parameterised builder variant.
