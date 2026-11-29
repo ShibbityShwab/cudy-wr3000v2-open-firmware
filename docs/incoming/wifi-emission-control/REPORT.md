@@ -159,3 +159,67 @@ symptom the `F2c` lever addresses).
   to its date.
 * "The stock-parity fire did not emit" is an inference from its recorded client-auth timeout, not a
   sniffer capture; treat it as [I] until an attended stock-parity fire is sniffed.
+
+---
+
+## 6. Addendum (round 189b) - the stock H2D key census re-derived: `0x0242`/`0x0006` are NOT stock messages
+
+The stock capture itself (`build/wifi-stock-h2d-census/h2d-stock.log`, the 1,129-record raw
+sampler log behind `../wifi-stock-diff/`) was re-parsed for the g0-id1 config-event keys (frame
+`total == len`, key = u16 @ +20, payload len = u16 @ +22). Regeneration script in §6.3.
+
+### 6.1 What the stock actually posts at AP start [V]
+
+| key | total / payload | body (hex, first exemplar) | note |
+| ---: | ---: | --- | --- |
+| `0x0000` | 36 / 8 | `e81152c5176b0000` | set_mac (locally administered) |
+| `0x0005` | 64 / 36 | `098dbf43` + `437564792d31433733` (`Cudy-1C73`) + IEs | SSID |
+| `0x0069` | 32 / 4 | `0a0002c3` | protocol 10 (HE), band 0, bw **2** |
+| `0x0073` | 29 / 1 | `00` | FSM state (11 posts in the capture; states 0/1/3/4 across them) |
+| `0x0124` | 32 / 4 | `00010600` | band 0, channel-width enum **1**, ch 6 |
+| `0x0127` | **184 / 156** | `00000000…` (interval/DTIM + template; see `../wifi-stock-diff/`) | AP config / beacon template |
+| `0x015d` | 32 / 4 | `01000000` | the 40 M-intolerance sync |
+| `0x0065` | 40 / 12 | `010a0002` `740c06c0` `00000000` | VAP start: mode 0x0A, band 0, bw **2**, cookie |
+| `0x003c` | 32 / 4 | `01000000` | (stock AP-bring-up family) |
+| `0x03e4` | 32 / 4 | `00010600` | channel follow |
+| `0x01cf` | 30 / 2 | `0001` | - |
+| `0x0052` | 29 / 1 | `07` | - |
+| `0x000b` | 29 / 1 | `01` | - |
+| `0x07e8` | 29 / 1 | `00` | per-channel TX cali |
+| **`0x0242`** | - | **NOT SENT** | our green_ap band-arm extra |
+| **`0x0006`** | - | **NOT SENT** | our beacon-interval extra |
+
+### 6.2 What it changes
+
+* **The variance lane's M1 sentence is corrected.** `../wifi-beacon-variance/REPORT.md` §3 states the
+  stock AP-start sequence ends with `green_ap (0x0242)`; the stock's own capture contains no `0x0242`
+  (and no `0x0006`). The `0x0242` sub-command 7/8 path that writes the wheel counts
+  `state[5]/state[6]` (`../wifi-fw-wheel/TABLES.md` T9: "only if the ladder sends them") therefore
+  **cannot be validated against the stock** - the stock's counts come from the boot/default path.
+  The count-message differential is a dead end; the wheel-stop analysis must proceed from the
+  boot-default counts and the per-slot descriptor/TBTT side (§4 item 3).
+* **The stock-exact AP start is the §6.1 key set** with those exact length/body values; our ladder's
+  `0x0006`/`0x0242` are bench workarounds, not stock parity, and should be labelled as such in any
+  future "matches the stock" claim. The stock-diff lane already classified them as our extras; this
+  re-derives that from the raw log and pins the exact frame totals for a byte-diff against our
+  builders.
+* **No new fire is justified by this**: it is a host-only re-derivation. It narrows the next
+  attended control (the §4 item-0 fire) to the descriptor/TX side and removes the count-message
+  hypothesis before any boot is spent on it.
+
+### 6.3 Regenerate
+
+```sh
+python3 - <<'PY'
+import re, collections
+keys=collections.Counter(); lens=collections.defaultdict(set)
+for ln in open('build/wifi-stock-h2d-census/h2d-stock.log', errors='replace'):
+    m=re.search(r'group=(\d+) .*?id=(\d+) .*?hex=([0-9a-fA-F]+)', ln)
+    if not m: continue
+    b=bytes.fromhex(m.group(3)); g=int(m.group(1)); i=int(m.group(2))
+    if g==0 and i==1 and len(b)>=24 and int.from_bytes(b[4:6],'little')==len(b):
+        key=int.from_bytes(b[20:22],'little'); plen=int.from_bytes(b[22:24],'little')
+        keys[key]+=1; lens[key].add((len(b),plen))
+for k,c in keys.most_common(): print(f"0x{k:04x} x{c} {sorted(lens[k])}")
+PY
+```
