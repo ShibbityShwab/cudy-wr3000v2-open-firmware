@@ -1631,3 +1631,41 @@ ROM/JTAG-level access - explicitly outside what the host can write. The notebook
 chain, the instrumentation (the config-syn/D2H decode, the arm classifier), and the proven
 non-causes; the deterministic 2.4 GHz start (beaconvar2g) is the campaign's deliverable for the
 arm half.
+
+---
+
+## 43. Addendum (round 225, the M4b build-state gate fire): the gate writes, the builder runs (queues nonzero), the MAC still does not fetch
+
+### 43.1 The M4b discovery [V]
+
+The M4b probe (the macair lane's lead) asked whether the `0x0065` sub-3 handler (firmware CA
+0x4C246) actually builds the beacon or spins the busy path. The sub-3 disassembly: the handler
+builds only if **`u8[mctx+0x5C0] == 2`**; otherwise it logs 0x103, bumps `state[0x60]` and
+returns. Raw reads on the live boot: **`mctx+0x5C0 = 0`** (and the same word is the host-writable
+firmware-RAM window `0x406B8000 + 0x00119758 + 0x5C0 = 0x407D1D18`).
+
+### 43.2 The write path [V]
+
+The box's `bar0write3min` is restricted to the SMAC-DTCM viewport (`0x401C0000..0x401D7FFF`) and
+**refuses** the firmware-RAM window - which also means the PD29 fire's "slot-zero write"
+(`bar0write3min 0x407D0AEC 0`) **never landed** (its SLOT0=3; a record correction). The driver,
+however, already has the accepted gated firmware-RAM write helper (`hi5622_fw_ram_write`, the
+wifi-double-setmac class). A new allowlisted `m4b_gate` attribute was added (write `1` -> `u32
+CA 0x00119D18 = 2` + readback log); build 61 CC / 0 warnings / 89 params; KAT PASS.
+
+### 43.3 The fire [V]
+
+On a fresh cold boot with the rebuilt mask module: `m4b_gate: sub-3 build-state gate CA
+0x00119d18 was 0 -> 2 (readback 2)`; the AP VAP UP followed; the per-AC queue sampler (3636
+samples) then read **`0x00000001` in every one of the 10 queues** - the first control-line boot
+where the queues show work at all (the earlier control fires read all-zero). So the sub-3 handler
+**took the build path** and the beacon builder enqueued frames.
+
+### 43.4 The verdict [V]
+
+**The host scan/client still sees no `bench-ap`** (the fixed supplicant: 7-8 neighbour BSSes, the
+AP absent) and the client gets no association. The chain is now complete one step further:
+arm (beaconvar2g, §42) -> state/template/arm words -> **sub-3 build path (this round)** -> one
+frame per AC enqueued. The remaining gate is the **MAC's own TXQ/descriptor fetch and drain**
+(EV-382) - the only step left between the enqueued beacon frames and the air, and it is not
+host-writable (the DP/TXQ path is fully configured; the queues hold work).
