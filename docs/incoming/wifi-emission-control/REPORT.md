@@ -960,3 +960,35 @@ repeat. The next moves are therefore external (a physical stock-boot + client se
 the stock's MAC repeat from the client side, or ROM/JTAG-level access), or a firmware-blob
 modification approach (patch the SMAC's init to set its own gate from reset - a research-firmware
 change, not a host write).
+
+---
+
+## 23. Addendum (round 205, ATTENDED): the research-firmware SMAC-gate patch (PD27) - the init-site store is overridden
+
+### 23.1 The PD27 one-byte patch [V]
+
+The SMAC's own init code writes the per-band TX-mode gate: at SMAC ITCM 0x520..
+`movs r4,#0; movs r5,#1; ... ldrb [r0,#0xEC]; strb r4,[r0,#0xEE]` (ITCM 0x530). Patched the
+`movs r4,#0` (halfword 0x2400 -> 0x2401, file 0x0D80E4 = ITCM 0x520) so the SMAC's own init stores
+**1** into `[bandctx+0xEE]` from reset - the safe counterpart of the faulting host F2a write. Built
+`FIRMWARE.PD27-SMACEE.bin` (PD26 + that byte, sha256 `edefbcd0...`), verified the disassembly, and
+fired the control config with it (round 215, ATTENDED): the boot is clean (class C, s60=318) and the
+emission window is **unchanged** (4/22 scans, ~35-45 s).
+
+### 23.2 The gate byte is written by later runtime writers - the init-site patch is overridden [V]
+
+The post-boot DTCM read: the word at 0x401D199C (band0 ctx `+0xEC..+0xEF`) changed (pre-patch
+0x01000000 -> post-patch 0x00000c00) but the `+0xEE` byte itself (the byte at 0x401D199E) is
+**0 in both boots** - the init-site store is overwritten by the later runtime writers the smac-rev
+lane enumerated (ITCM 0x32C4=5, 0x337A=0, 0x3390=0, 0x3452=2), whose last write wins. So a
+one-byte init patch cannot open the gate.
+
+### 23.3 The next firmware target: the branch condition, not the byte
+
+The smac-rev lane's gate A: `FUN_00004FB4` (the per-band pre-TX handler) branches to the beacon
+block only when `u8[bandctx+0xEE] == 1`, at ITCM `0x5022..0x5030` (the compare against 1 and the
+conditional branch to the `0x5346` beacon block). Patching that **comparison/branch** - e.g. make
+the `cmp #1` accept the runtime value, or invert/NOP the branch - opens the beacon branch
+regardless of the byte's writer race. That is a PD28 research-firmware change (still a host-only
+design + one attended fire), and it is the remaining in-reach path now that every host-writable
+lever has been exhausted (rounds 203-205).
