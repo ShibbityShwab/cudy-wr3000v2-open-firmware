@@ -830,3 +830,49 @@ the ETE interrupt/status block, which our driver never touches (it only read the
 Next: disassemble `pcie_ete_d2h_isr_handle` / `pcie_ete_transfer_done_handle` / the intr block
 write helper to extract the per-transfer ack writes (register + value), implement the ack in the
 direct-reader path, and re-test the D2H stream.
+
+---
+
+## 20. Addendum (round 202, ATTENDED): the first complete ETE register readout - the engine path is not the D2H route
+
+### 20.1 The live ETE block, fully read (`ete_dump`) [V]
+
+The new read-only `ete_dump` attr (and the `ete_intr_ack` poke) gives the complete engine state. On
+the round-211 boot:
+
+* Global: `g+0x000 = 0x0000010a`, `g+0x200 = 0x00000001` (the remap enable holds),
+  `g+0x2e8 = 0`.
+* **SR0** (H2D): `enable=1`, A base `0x833c7000` (our node array), depth-1 `0x1f`,
+  **A producer `0x15` / consumer `0x15`** (the firmware consumed 21 of our H2D nodes - the SR
+  path is alive), B base `0x01060750` (the device side), B pub/fill `0x15`.
+* SR1/SR2: idle (0).
+* **DR0-3** (D2H): `enable=1`, A base `0x01060440/0x01060330/0x01060220/0x01060110` (the device's
+  PKTRAM rings), depth-1 `0x1f`, **A producer/consumer = 0 on every channel**, B base = our host
+  node arrays (`0x8347f000` etc.), B depth `0x1f`, B free/fill `0x10` (the arm-time initial
+  values; the fill never advanced).
+* Intr block (CA 0x40039500): `00=0, 04=0, 08=0x3f201818, 0c=0, 10=0x00000100`.
+
+### 20.2 The engine never engages - because the device's D2H deposits bypass it [V]
+
+The DR A-side producer register is **0** while the direct reader sees 64 frames in the PKTRAM
+rings tracked by the firmware shadow (record+0xc=0x400). So the firmware's D2H deposits do **not**
+go through the ETE engine hardware (no A-side producer), and therefore no ETE consumer advance /
+engine completion can ever happen for them. The `ete_intr_ack` poke confirms it: the interrupt
+status reads `0` (nothing to ack) - there is no engine completion to service. **The ETE-engine path
+is not the route to resuming the post-boot D2H stream**; the firmware's direct-deposit path is
+self-contained and stops at its own shadow-ring-full condition.
+
+### 20.3 What this closes and what remains
+
+Closes: the ETE-engine direction for the D2H stall (the deposits bypass the engine; the static
+programming is byte-identical to the vendor's; the intr/ack path has nothing to ack). The D2H stall
+is a firmware-side deposit-path condition on the shadow ring, not a host transport gap.
+
+Remains for the D2H: decode what the firmware's direct-deposit path checks before the next deposit
+(the shadow record's consumer field and/or the VAP/queue state), i.e. the firmware-side consumer
+update our direct reader cannot issue (the +0x1C register write is ignored - EV-367).
+
+And the primary emission lead stays the **SMAC / MAC per-slot descriptor/TTBT path**: the ~35-45 s
+beacon burst then stop is common to every configuration and independent of the D2H path; the
+stock's SMAC sustains the hardware repeat while our stack's does not. Next: the `wifi-smac-rev`
+lane's SMAC beacon-timer decode plus a stock-vs-ours SMAC-state comparison.
