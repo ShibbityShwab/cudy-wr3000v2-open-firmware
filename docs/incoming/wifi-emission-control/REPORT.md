@@ -1259,3 +1259,32 @@ decoder: the kernel log will show every config-syn response and its object addre
 AP-start ladder's per-message acks can be matched (the response address should equal the SR node
 word0 devva of the posted frame). This is the first direct observation of the goal's "missing
 firmware->host D2H ack" path.
+
+---
+
+## 32. Addendum (round 214): the corrected G18 gate + the vendor's synchronous per-message wait (implemented)
+
+### 32.1 The G18 gate corrected [V]
+
+`hi5622_scan_g18_gate()` now waits on the **`rd->config_syn`** counter (the chip-group-1-id-3
+config-syn responses decoded in §31) instead of the nonexistent D2H id `0x0152`, and logs the
+last response-object address (`rd->last_config_syn_addr`, payload +12/+16). The stale
+`hi5622_scan_d2h_id_count()` helper was removed.
+
+### 32.2 The vendor's synchronous per-message wait (stock-parity gated) [V]
+
+New `hi5622_scan_wait_config_syn()`: after each AP-start sequence frame, the stock-parity path
+waits (bounded, 250 ms, 10 ms poll) for the next config-syn response and logs the ack and its
+response object address. The historic lines are unchanged on the wire (the wait is gated on
+`hi5622_stock_parity`; the historic lines' byte-identical discipline holds). Build: 61 CC,
+0 warnings, 89 params, KAT PASS; artifact sha `213febb5...`.
+
+### 32.3 The staged fire and what it answers
+
+`WAVE=build/linux-kbuild/waves/round232-configsyn-fire bash build/bench-armparity-fire.sh
+--attended --fw FIRMWARE.PD26-BASEMACSTAY.bin --stockparity2` - the stock route with the new
+decoder + sync-wait + corrected G18: the kernel log will show, per AP-start frame, whether the
+firmware acknowledged it and with which response-object address (which should equal the posted SR
+node's devva = the frame buffer's DMA address). That is the per-message handshake the goal's
+"missing firmware->host D2H ack" lead has been after; a positive would let the driver implement
+the vendor's synchronous release/wait and the AP-config worker completion path.
