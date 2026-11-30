@@ -6175,3 +6175,24 @@ The line-A rung now reads the classification words through the mac_word attr bef
 The fire is armed with the complete config on PD13R; every fire now records its F1-F6 words,
 removing the boot-class ambiguity. Then the class-classified runs either tie the emission to a
 class or definitively leave the pre-release block's content as the final candidate.
+
+---
+
+## 234. ROUND 210: the classifier's readout needs the devmem (no mac_word in the stockparity module) - the complete config silent again
+
+### 234.1 The run [V]
+
+The classified fire ran with the complete config on PD13R: `F2c=0` (the wheel applied), the AP
+started, the scan window covered - ZERO sightings. The new `== classifier:` section failed:
+`can't create /sys/bus/pci/devices/0000:00:00.0/mac_word: Permission denied` - the stockparity
+module's attr set does NOT include `mac_word` (that is the current driver's attr; the stockparity
+carries the cfg80211/wheel_arm/mode_words family). So the F1-F6 readout must use the box's
+`devmem` (the stock image's busybox) or another route - the classifier path needs a one-line
+change from the mac_word attr to devmem of the CA->PA translates (e.g. CA 0x40108214 = PA
+0x404C0214, the window rule).
+
+### 234.2 The state [V]
+
+The complete emission-era config is silent again (the same result as every measured boot). The
+A/B's matrix is exhausted on the host-config/firmware axes; the two residual candidates stand:
+the boot class (now needing the devmem-based classifier) and the pre-release block's content.
