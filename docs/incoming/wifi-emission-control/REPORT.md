@@ -4750,3 +4750,28 @@ the cold power cycle loses that race.
    the stock's documented `boot_reg`/reboot recipe.
 The wrapper is re-armed with the staged module; the earlier attr-boot's fire had completed, so this
 round's cold cycle is the deploy trigger.
+
+---
+
+## 170. ROUND 151: the stock's calibration globals LOCATED (kallsyms works); /proc/kcore absent - the vmallocinfo/phys route is next
+
+### 170.1 The stock boot + the symbols [V]
+
+The warm `reboot -f` after the `sysctrl_pair = 0x10` write booted the stock exactly as the earlier
+successful attempt (§154): 192.168.10.1 answers, our image is gone. Through the stock's MQTT root
+channel:
+* the stock kernel: **5.10.201**; `kptr_restrict = 0` (the addresses visible);
+* `/proc/kallsyms`: **`hmac_rf_cali_host_addr = 0xbf8bf4d4`** and `_2g = 0xbf8bf4e4`, in
+  `[hi5622v100_plat]` - the calibration globals the vendor's plat publishes;
+* the loaded modules include `hi5622v100_wifi` (the vendor driver).
+
+### 170.2 The read-path obstacle [V]
+
+`/proc/kcore` does not exist on the stock image ("can't open '/proc/kcore': No such file or
+directory"), so the kernel-virtual read of the globals is unavailable through it. The next routes:
+(1) `/proc/vmallocinfo` (the vmalloc areas with their phys, for the module's vmalloc'd data); (2)
+the plat's buffer is a `dma_alloc_coherent`/noncache allocation (the linear-mapped DRAM), so once
+the pointer value is known the phys follows from the platform's VA->PA relation; (3) the vendor's
+own debugfs/proc entries (the platform's debug interfaces) as a fallback. The globals' addresses are
+the anchor: with any read path, four bytes at 0xbf8bf4d4 are the buffer pointer, and the buffer's
+first bytes are the parsed `mp1x_wlan_cali_data_para_stru` - the definitive layout answer.
