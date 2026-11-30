@@ -5735,3 +5735,25 @@ The A/B's Line A rung exists: `build/lineA-box.sh` = the current rung with:
 The line A fires next; its own caveats: the stockparity module predates the band-start arm (so
 the A run also tests whether the arm is required for emission) and its 89-param line must accept
 the rung's param names (the H2= echo is the check).
+
+---
+
+## 208. ROUND 184: the A run was INVALID (the stockparity module's insmod failed, H2=255) - the param set fixed and the A run re-armed
+
+### 208.1 The invalid A run [V]
+
+The line-A fire deployed the stockparity module (sha d7a310ec confirmed) but its insmod FAILED
+(`H2=255`): the line-A rung carried the CURRENT driver's parameter names (allow_frames, rx_enable,
+cfg80211_auto, ...) which the emission-era stockparity module (89 params, the old names: ap_mlme,
+ba_enable, mgmt_tx, vap_two_cycle, beacon_static, ...) does not accept - the module never loaded,
+the D2/F2c lever writes failed (D2=1, F2c=1 = the absent attributes), and the AP never started.
+The A run is therefore INVALID (the window scan gap was then moot).
+
+### 208.2 The fix [V]
+
+The line-A rung's insmod now uses ONLY the stockparity module's actual parameter set (the modinfo
+names): fw_path, wifi_block_path, vap_two_cycle=1, beacon_static=1, vap_start_first/mode/module,
+ap_mlme, mgmt_tx, mgmt_rx, sta_ops, data_tx, eapol_rx, wpa_keys, wpa_key_module, ba_enable,
+ap_start_mode. The D2/F2c levers + the no-DP block stand. Re-armed; the scan window will be
+captured by the fire wrapper's own timestamped loop (the 32-minute-gap lesson: the emission is
+the ~40 s post-up burst).
