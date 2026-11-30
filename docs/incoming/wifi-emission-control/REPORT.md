@@ -3879,3 +3879,26 @@ explicit; (b) use the probe mode (armed) to confirm the count on the clean basel
 count is 2 even with a single create, the extra entry predates the AP start (a boot-default or a
 firmware-side state) and the repair is the count/entry write the two-cycle lane's userland KAT
 already models.
+
+---
+
+## 133. ROUND 114: the double-bind confirmed on the clean baseline - the repair is the fix
+
+### 133.1 The probe fire [V]
+
+The AP came up (the probe mode proceeds) and the live state at the 0x0065 point:
+`b4b8=0x0015ca08 b4b0=0x00174bf0 bandobj=0x0015ca08 published=0x00174bf0 count=2 entry0=4
+plan_rc=-5` - the double-bind signature (`count=2`, entry0=4) is present on the clean single-start
+baseline too. The 0x0065 was posted and the live status word stayed `0x00000000`; the client still
+saw no RX (rx frames=0). The chain is closed: **the list's double-bind entry is why the G2/G3
+gates refuse the per-link staging, hence the empty status and the deaf receiver.**
+
+### 133.2 The repair [V]
+
+The two-cycle lane's model already contains the single-entry write (the count byte at
+`bandobj+0x12 = 1`, the entry `bandobj+0 = module`). The repair mode (bind mode 3): when the live
+state is the double-bind (bound pair `b4b8==bandobj`, `b4b0==published` nonzero, count>=2 with the
+driver's module present in the list), write the count back to 1 and the entry to the module - the
+single-bind state the G2/G3 gates accept - with readbacks and the same fail-closed gates. This is
+the first host-side change that touches firmware RAM in a *repair* direction, so it runs only in
+the explicit attended mode with the readback proof.
