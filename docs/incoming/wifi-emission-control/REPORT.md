@@ -5661,3 +5661,14 @@ the band-state `state[1]=2`; then the timestamped host scan oracle must show the
   values) and rebuild; re-fire; then the plan/build/post path becomes observable.
 * the manual module load on the box succeeded (`insmod` INS=0, cfg80211 + hi5622 loaded) - the
   harness is sound; only the arm's call path needs the instrumentation.
+
+---
+
+## 204. ROUND 180: the band_start call site instrumented and re-armed
+
+The helper now logs `band_start: entry param=... band=... module=...` before the plan, so the next
+fire proves whether the call executes and with which inputs (the absent arm line's cause: the call
+site's placement vs the 0x0065 rc, or an earlier ladder exit). Module sha `4ae8844f...`,
+persisted, preflight PASS, fire armed. The expected readout: the entry line + (if reached) the
+plan/build/post lines; the arm words `0x40108214=0xF` / `0x40101220.bit1=1` via mac_word; the
+timestamped host scan.
