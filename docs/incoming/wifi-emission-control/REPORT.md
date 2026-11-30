@@ -3778,3 +3778,17 @@ poll the publish word, and either complete the stores or fail closed with a logg
 single armed fire (`pid 617652`) waits for the cold cycle. This is the first boot that combines the
 complete calibration sequence, the TRX RX-enable words, the bind cycle, the driver keep-alive and
 the autonomous RX consumer.
+
+---
+
+## 129. ROUND 110: the armed bind path's static review (coherent; awaiting the cycle)
+
+The bind path the armed module will execute was re-read end-to-end: the mctx resolution is
+range-checked (`hi5622_beacon5g_mctx_ca`: slot0 + the u16 base, refused outside the fw-RAM window);
+the plan enforces its bounds (module <= 0x12, band <= 1, vap_two_cycle <= 1) and returns
+fail-closed verdicts (a bounded -EAGAIN poll on the publish word, -EIO on a lost/changed publish,
+the write verdicts only for the demonstrably-skipped-bind signature, the noop otherwise); the
+runner's stores use the tree's own `hi5622_fw_ram_write` with readbacks. The bind cycle is coherent
+with the current tree. The single armed fire (`pid 617652`, module `1864d808`) waits for the cold
+cycle; the readout is the `bind_cycle pre:` line, the live status word, the completion wptr, and
+the client's auth.
