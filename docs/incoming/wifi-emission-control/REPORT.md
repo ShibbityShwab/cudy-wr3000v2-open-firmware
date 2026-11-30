@@ -5990,3 +5990,19 @@ that has the programmed windows/bar0 (the two-function enumeration: the AP paths
   the ctx with a non-null bar0; the hunt is now a one-field question (bar0/ctx provenance);
 * the emission A/B remains incomplete until the wheel applies (or the D2-only negative stands
   with the wheel ruled out by the documented gate).
+
+---
+
+## 223. ROUND 199: the bar0 provenance - pcim_iomap_table(pdev)[BAR_MEM_WIN] on the probe's function; the 0001 path has no ctx
+
+`ctx->bar0` is set in the probe (main.c:134) as `pcim_iomap_table(pdev)[HI5622_BAR_MEM_WIN]`
+- the iomap belongs to the FUNCTION THE MODULE'S PROBE BOUND. The wheel store resolves
+`pci_get_drvdata(to_pci_dev(dev))` from whichever sysfs node it is written through:
+* the 0001 node has no bound ctx (the module probes 0000) -> `!ctx` -> -ENODEV (matches the v6
+  result);
+* the 0000 node has the ctx, but the v2-v5 boots still returned -ENODEV, implying THAT boot's
+  `ctx->bar0` was null or the store's dev resolved a different ctx - i.e. the 0000 probe's iomap
+  path (pcim) has a boot-order/attach subtlety.
+The next read is the probe's 0000 path: whether pcim_iomap_table() is valid at the time the
+sysfs store runs (the devm ordering), and whether the wheel's dev is the probed pdev. That is
+the final field before the wheel applies (or is documented as blocked by the iomap lifetime).
