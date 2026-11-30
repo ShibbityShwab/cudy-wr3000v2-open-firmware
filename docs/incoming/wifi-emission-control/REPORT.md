@@ -5084,3 +5084,47 @@ half the published buffers are null, the DMA goes nowhere, entries are consumed 
 ever land - exactly the observed "rptr advances, rx frames=0". ROUND 163 reverts:
 `DP_RX_RING_ENTRY_BYTES 8u -> 4u`, the u32 fills, the u32 completion reads, the plan stride 4.
 Module sha `b3b91385...`, persisted, preflight PASS, fire armed.
+
+---
+
+## 183. THE RF/PHY EXPERT: the cali payloads are zeros; the stock's cali reaches the firmware via the plat's PRE-RELEASE device-init path with host-DMA pointers
+
+### 183.1 The delivered-sequence defects [V]
+
+* the CTL/SLAVE payloads we send are `kzalloc` ZEROS (2,932/52,080 B) - the vendor builds them from
+  the `.kv` parse; `rc=0` only proves post acceptance;
+* the RF-cali params are a hardcoded 10-byte array with `band_5g_enable=0` (the vendor:
+  `mac_device_check_5g_enable_per_chip()`);
+* the RUN is posted BEFORE the CTL/SLAVE (vendor order: data -> params -> RUN);
+* never sent: `SET_CUS_RF_CFG=0` (FEM/antenna/LNA/PA), `SET_CUS_POW=3`, `SET_CUS_DYN_POW_CALI=4`,
+  `CUSTOM_CFGID_CAP_ID(4)` (the cap struct with `cali_mask=0x80` + `cali_data_h_phy_addr`),
+  `CUSTOM_CFGID_INI_ID(1)` (the device-init end trigger), the cali matrix, and the callback
+  registration (`register_wifi_customize(wlan_chip_hcc_customize_h2d_data_cfg)`).
+
+### 183.2 The stock's actual path [V]
+
+The shipped 2.4.15 wifi.ko has NO cali-send code (nm: only the save path; the plat globals are
+referenced only by the save path). The stock's per-unit cali reaches the firmware through the
+PLAT's pre-release device-init: `hwifi_rf_cali_file_load_2g/_5g` load the `.kv` into noncache DMA
+buffers at boot; `dev_custom_init` -> `hwifi_get_ini_customize_param` + the DTS build the
+**0x9A8-byte "wifi-custom" block at device CA 0x1B2860**; `dev_custom_send` writes it pre-release
+(CA 0x1B2800 0x60 B, CA 0x1B2860 0x9A8 B, then the release CA 0x40000108).
+
+### 183.3 The defect in our boot [V]
+
+Our transport seeds that block from a CAPTURED stock boot (`/lib/firmware/wifi_block.bin`), which
+carries the STOCK boot's host-DMA addresses in its words at offsets 0x17C (word 95 = 0x82807270),
+0x990 (word 612 = 0x844C0000), 0x998 (word 614 = 0x83DDA000) - per-boot allocations. Proof the
+firmware consumes them: the ETE door device register CA 0x4003A7C0 reads 0x844C0000 on our seeded
+boot = exactly block word 612 (a stock-boot allocation), while a working stock boot had its own
+live value. So the firmware's device-init/cali DMA is aimed at FOREIGN memory on our boot.
+### 183.4 The corrected plan (the experts' priorities)
+
+1. P0 (armed): the 4-byte ring entries - module `b3b91385`;
+2. P1: allocate the `.kv` DMA buffers, load both `.kv` BEFORE the release, and patch the 0x9A8
+   block's host-pointer words (0x17C/0x990/0x998) with the live buffer device-VAs at the seed
+   step; and/or send the CAP (syn_id=4, cali_mask + cali_data_h_phy_addr) + INI-end (syn_id=1);
+3. P2: build the CTL/SLAVE from the `.kv` parse (not zeros), the RF params from the INI,
+   data-before-RUN, the matrix, and the INI config messages;
+4. P3: re-measure the stock at the correctly-translated addresses (0x58408000 stock / 0x40408000
+   ours) before any further comparisons.
