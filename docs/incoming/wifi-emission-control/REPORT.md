@@ -2332,3 +2332,32 @@ The corrected module (`0b32b34f`, the attr-array fix) ran on a true power-cycle:
 Same module; the rung's order changed (interface add -> C2 -> **vap_array_fix** -> hostapd -> the
 client). Expected: the handler's lookup resolves at the client's first auth -> the `0x01F3` line
 (the DMAC TX status) -> the client's association attempt proceeds.
+
+---
+
+## 68. Fire 3 (ROUND 53): the fix must be INSIDE the start_ap - implemented as the driver auto-fix
+
+### 68.1 Fire 3's finding [V]
+
+The reordered rung wrote `vap_array_fix` before hostapd, but the log shows
+`vap=0x00000000` - **the firmware's VAP pointer (mctx+0x190) is still 0 before the AP start**
+(the start_ap creates it; the readback shows `vap=0x01010f18` at t=43.23). The client's auth
+frame posted at t=43.72 - ~0.1 s after the start commit. The window between "the VAP exists" and
+"the client's auth is consumed" is inside the driver's start_ap, not reachable from the box
+script.
+
+### 68.2 The auto-fix [V]
+
+The final association tree now writes the entry **inside the start_ap path**: after the
+`ap_vap_start` frame post, a bounded wait for the async VAP pointer (`hi5622_scan_vap_wait_valid`,
+200 ms) and then the entry write (the same read-global/write-entry logic) - before hostapd
+returns and a client can auth. New param `vap_fix_auto` (default 1; `MODULE_PARM_DESC`).
+Build 0 errors; module sha `8d277f28...` (1,448,396 B, 65 params), persisted; the rung no longer
+writes the attr externally; the preflight updated (the `vap_fix_auto` + the auto-fix string
+checks) - PASS. Fire 4 armed (the auto-fix module), waiting for the cold cycle.
+
+### 68.3 Expected
+
+`start_ap vap-array fix: obj=0x00170e28 ... entry was 0x00000000 -> 0x01010f18 (readback ...)`
+in the start_ap log, then at the client's first auth the handler's lookup resolves -> the
+**`0x01F3`** line -> the association proceeds. Fire 4 decides.
