@@ -5493,3 +5493,54 @@ ring/filter sampling + the rebased dp_rx_parity). P3: the TRX/exception reads + 
 P4: the cali device-init verification (the firmware's consumption of the .kv buffers).
 KILL LIST: no post-release CTL/SLAVE payloads (the stock never sends them), no blind CAP/INI-end
 fires, no ROM/JTAG narrative, no boot-ladder changes.
+
+---
+
+## 199. THE BEACON-ACTIVATION EXPERT: the missing per-band MAC-start arm (H2D key 0x0242/0x0243) - the deterministic explanation of no-beacon + deaf-RX
+
+### 199.1 The verdict [V]
+
+The AP-start MESSAGE SURFACE is right (the 5-message vendor order; the 0x0127 body = the 156-byte
+parameter block complete). What the current line NEVER SENDS is the per-band MAC-start ARMING
+family: H2D g0-id1 config-event **key 0x0242** (the WAL set_green_ap; worker CA 0x4C524 ->
+direct calls to the per-band start **CA 0x4AF0C** at 0x4C612/0x4C652) and the **0x0243** nudge.
+* CA 0x4AF0C is the ONLY code that sets the band enable/TRX bits: band0 `0x40108214 |= 0xF`,
+  `0x4011080C.bit0`, `0x40101220 |= 2` (and the 0x40110500/0x4011051C/20 resets); band1
+  `0x4010C220 |= 0x1029`, `0x4011480C.bit0`, `0x40101220 |= 1`; the band-state marker
+  `state[1]=2`.
+* The 0x0065 path does NOT reach it: its band-start tail CA 0x971D8 calls the runtime hook G+0x370,
+  which is NULL BY DESIGN.
+* So without 0x0242: the MAC RX/TX engines are never enabled - NO BEACONS and DEAF RX, exactly the
+  observed symptoms. This is the deterministic explanation of the campaign's central failure.
+* The current tree: the family is ABSENT (a comment only). The older lineage HAS IT:
+  `/home/shibbityshwab/stockparity/tree/hi5622_band_start.{c,h}` (a complete fail-closed builder:
+  the 33-byte 0x0242 sync-start, the 29-byte 0x0243, the forced/nudge rungs, the placement after
+  the 0x01F7/channel/0x0127/0x0065, the verification words) - ready to port.
+
+### 199.2 The secondary payload gaps [V]
+
+* the 0x0065 body: ours puts the channel in byte 0 (the vendor's mgmt-rate flag) and the channel
+  byte 0 - the vendor layout is `[0]=1, [1]=protocol, [2]=band, [3]=bandwidth, [4]=p2p_mode,
+  [5]=channel` (the worker stores body[4..7] into `mctx+0x444` - "the VAP context" the driver's log
+  asks to verify); the 0x0127 worker sets the protocol via CA 0xD4048, the 0x0065 worker re-inits
+  it from body[1];
+* the 0x0064 ADD_VAP body: our synthesized 20-byte create + the host-RAM patching (the double-bind
+  repair = a workaround) vs the vendor's `mac_cfg_add_vap_param_stru`;
+* the synchronous 0x0065/0x0127 waits (ours `start_ap_resp_ms=0`);
+* the `+0x5c/+0x6c` writes (now done) and the per-user TID MSDU-ring entries.
+
+### 199.3 The port plan (the single most likely fix) [V]
+
+1. Port `hi5622_band_start.{c,h}` into the current tree (the header IS the spec: the wire
+   constants HI5622_BAND_START_WIRE_LEN 33/29, the key/body/tag, the field B = the AP-start
+   module/context index - the same index the 0x0064 bind used).
+2. Add a BAND_START step to the beacon_static plan: after the VAP start (0x0065) + the bind, once
+   the band object (`ctx+0x4B8`) is non-zero; post through the existing hi5622_frame_post gate.
+3. Fix the 0x0065 body bytes to the vendor layout (protocol/band/bandwidth/p2p/channel).
+4. Verification (read-only, before any scan): band0 -> `0x40108214 = 0xF`, `0x4011080C.bit0=1`,
+   `0x40101220.bit1=1`, `0x4011051C/20 = 0xFF`, the band-state `state[1]=2`; band1 -> `0x4010C220`
+   contains 0x1029, `0x4011480C.bit0=1`, `0x40101220.bit0=1`. Pre-read `state[1]`/`state[4]`
+   (state[1]==2 = the designed no-op/class-A case; state[4]==0xFF = bind the band object first).
+5. Then the timestamped host scan on ch6 (the §197 instrument) - the BSS must appear if the arm
+   took; if the arm bits set but the air stays silent, the sustained-emission/MAC-fetch residual
+   stands (P4), not the AP-start surface.
