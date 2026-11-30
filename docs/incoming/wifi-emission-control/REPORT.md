@@ -3310,3 +3310,14 @@ is removed from the rung; the driver now owns the consumer.
 * the host MAC = the on-air BSSID (`base_mac`).
 Persisted, preflight PASS (now checks the consumer string), fire armed. The readout is the same:
 the RX completion wptr advancing + rx frames > 0 + the client's auth/assoc.
+
+---
+
+## 106. ROUND 87: the checkpoint before the decisive fire (one armed fire, the complete module, the bench ready)
+
+One fire is queued (module `d7b35822`, 70 params: the cali + the keep-alive + the autonomous RX
+consumer + the escalation + the 8-byte rings + the matching BSSID); the stale arms are gone. The
+bench is ready (the box on our image, the recovery door READY, the repo green). No host-only work
+remains before the fire: the next evidence is the cold cycle's readout (the RX completion wptr, the
+`rx frames` counter, the `cali:` lines, the client's auth/assoc). The fallback arms remain staged:
+`BVS=0` (the double-0x0065 beacon fix); the INI cali config (the cali_mask + the txpwr tables).
