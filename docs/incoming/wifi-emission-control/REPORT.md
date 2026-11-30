@@ -3612,3 +3612,26 @@ registration (the 0x0065/0x0073 FSM state posts, the per-link table binding) and
 path (the ladder) must reproduce more of the stock's plat/wifi-module init (the INI dev_custom_init
 + per-link setup) for the state to latch. The readout remains the live status word's bits +
 the completion wptr during the client's auth.
+
+---
+
+## 122. ROUND 103: the CLASS-C producer identified - `vap_two_cycle=1` (the emission-era VAP start), absent from our line
+
+### 122.1 The differential [V]
+
+The campaign's §7 control fire (the emission-proven old line minus the DP block) produced **boot
+CLASS C** - the stock-comparable device state with the per-link beacon state present, MAC start
+marker 2, band0 enable 0xF, run bit1 and band0 TRX 0x40 - using `vap_two_cycle=1` (the two-cycle
+VAP-start sequence) plus `D2`+`F2c`. Our current rung's load line has no `vap_two_cycle` parameter
+and the module tree has no such parameter, so our boot never runs the two-cycle VAP start - the
+most likely reason our live status word stays 0x00000000 (no per-link state) and the receive path
+never engages. Note the old control still radiated 0 frames (a different era, its own residual),
+but the DEVICE-STATE axis is the one that matters here: CLASS C is the state where the firmware's
+per-link/VAP registration exists.
+
+### 122.2 The next step
+
+Re-introduce the two-cycle VAP start in the current line: check the old tree
+(`build/assoc-build-tree/` history / the emission-era module) for the `vap_two_cycle` implementation
+and port it to the current driver's start sequence (or re-derive the second 0x0065 cycle), then
+re-fire and read the live status word (it should become CLASS-C-like) + the RX completion wptr.
