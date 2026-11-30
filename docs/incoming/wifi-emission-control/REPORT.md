@@ -5942,3 +5942,27 @@ complete emission-era A-side runs.
 The line-A rung now dumps the `iATU vp%u` prepare lines after the ladder (`== iATU:` + the dmesg
 grep), so the next fire names the failing viewport behind the wheel's -ENODEV. The v5 fire is
 armed with the automatic scan capture.
+
+---
+
+## 221. ROUND 197: THE WHEEL'S -ENODEV SOLVED: the iATU readbacks are ALL OK (windows_programmed=true), so the remaining term is !ctx/!bar0 - THE WRONG PCI DEVICE INSTANCE (the AP runs on 0001:00:00.0, the rung writes wheel_arm on 0000:00:00.0)
+
+### 221.1 The diagnostic [V]
+
+The v5 fire's `== iATU:` dump: ALL SIX viewports readback=OK (vp0..vp5, the correct
+base/limit/target pairs including vp5 = the fw-RAM region 0x6b8000..0x8cffff target
+0x01200000). So `hi5622_transport_prepare_windows` returned all_ok and
+`ctx->windows_programmed = true`. Yet the wheel still refused with -19 (-ENODEV), whose
+remaining terms are `!ctx || !ctx->bar0` - i.e. the CONTEXT/BAR0 of the device the sysfs path
+belongs to. The box enumerates TWO PCI functions: the dmesg shows the AP path on
+`0001:00:00.0` ("hi5622_wifi 0001:00:00.0: cfg80211: DEVICE AP SME advertised") while the rung's
+`$P` = `/sys/bus/pci/devices/0000:00:00.0` - the wheel write goes to the 0000 function, whose
+ctx->bar0 (or ctx) is not the programmed one. That is the final gate: the two-function
+enumerate.
+
+### 221.2 The fix [V]
+
+Write the wheel_arm (and the other fw-RAM/lever attrs) through `0001:00:00.0` (the AP's
+function) - or whichever node the fire's AP context lives on. The rung's `$P` must match the
+device the driver's context belongs to; the v6 rung will use both nodes with the wheel on the AP
+function, then the complete emission-era A-side runs.
