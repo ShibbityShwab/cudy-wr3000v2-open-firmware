@@ -3490,3 +3490,23 @@ sequence. The calibration path is no longer the blocker; the ranked remaining ca
 3. **the RX buffer/DMA setup beyond the entry size** - the buffer addresses/BSM layout the MAC
    expects (the 8-byte entry fix is in, but the buffer-descriptor fields were not re-verified
    against the vendor's).
+
+---
+
+## 116. ROUND 97: the goal retargeted; the RX/TRX comparison scoped to the band-start sequence
+
+### 116.1 The goal update
+
+The objective now records the cali delivery (data + params + RUN trigger, all rc=0) and ranks the
+remaining path: (1) the MAC-side RX/TRX configuration, (2) the cali lifecycle/timing, (3) the RX
+buffer/descriptor fields. Max rounds raised to 120.
+
+### 116.2 The comparison scoped [V]
+
+A sweep of the vendor host source finds **no host-side RX-enable cfg command** (`rx_enable` hits
+are BA-session fields only): the MAC receive start is device/band-start-side. So the comparison
+target is the **band-start sequence**: what the stock's band start (the documented 0x0065 family)
+does to turn the receive path on that our clean-room band start may not, plus the RX-mode/TRX
+words the campaign catalogued (the 0x4010820C family). The next round reads the campaign's
+band-start documents and the stock's band-start writes, and differences them against
+`hi5622_band_cfg.c` / the DP band path.
