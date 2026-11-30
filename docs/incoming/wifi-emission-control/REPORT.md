@@ -5844,3 +5844,15 @@ lever - the record's "round-63 emission lever" - has never actually applied).
 * if the mapping is the blocker, the wheel lever can be applied by the module's own path
   (the stockparity's fw_ram coverage) or a corrected CA - then the A/B's A-side becomes complete;
 * the A/B's decision matrix stays pending until the F2c=0 line appears.
+
+---
+
+## 214. ROUND 190: the A/B's next controlled step - the D2-only intermediate line + the wheel rc read
+
+The A/B's A-side cannot yet be the complete emission config (the wheel lever's fw-RAM gate refuses).
+The next controlled step is the D2-only line: the stockparity module + the 89-param set + the D2
+(mode_words) lever + the minimal DP phase + the AP start + the automatic scan - WITHOUT the wheel
+(the gated lever). If D2-only emits, the wheel is not the differentiator and the A/B's A-side is
+already meaningful; if D2-only is silent, the next probe is the wheel's exact refusal rc
+(the dmesg "fw-RAM write refused (%d)") and the hi5622_write32 gate, then a legal route for the
+CA 0x0015DEE3 word. The fire is re-armed.
