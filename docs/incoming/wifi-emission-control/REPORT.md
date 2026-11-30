@@ -5757,3 +5757,13 @@ ap_mlme, mgmt_tx, mgmt_rx, sta_ops, data_tx, eapol_rx, wpa_keys, wpa_key_module,
 ap_start_mode. The D2/F2c levers + the no-DP block stand. Re-armed; the scan window will be
 captured by the fire wrapper's own timestamped loop (the 32-minute-gap lesson: the emission is
 the ~40 s post-up burst).
+
+---
+
+## 209. ROUND 185: the timestamped scan loop integrated into the fire wrappers
+
+Both wrappers (the main + the line-A) now start a background scan loop before the deploy: 25
+scans over ~2.5 min, logging every `cudy-ap-test`/2437 MHz sighting plus the scan index timestamp
+to `/tmp/assoc-scan-<epoch>.log`. The emission is the ~40 s post-up burst, so the window is now
+captured automatically regardless of the operator's reaction time. The A run is re-armed with the
+corrected param set + the scan loop.
