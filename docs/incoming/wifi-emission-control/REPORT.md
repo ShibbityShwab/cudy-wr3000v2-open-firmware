@@ -2783,3 +2783,26 @@ The rung now repeats the probe for ~24 s (12 posts, 2 s apart) while the client 
 so a client that arrives on-channel during the window answers. The ACK-success status would prove
 the full TX including the client's acknowledgement; the next step after that is the client's
 association (the auth response the client actually consumes).
+
+---
+
+## 85. ROUND 67: the stale destination MAC found - the probe auto-targets the driver's station table
+
+### 85.1 The real-DA fire's lesson [V]
+
+The real-DA and repeated-probe fires showed two artifacts:
+* the 12 fast probes **overflowed the firmware's ~32-deep mgmt FIFO** (the radio retries each
+  frame, so a rapid loop exhausts it) - the one-frame probe's 7 status events became 0 under the
+  loop;
+* the destination `d6:0d:ab:64:1c:73` was **stale**: the laptop's wlan0 now uses a randomized MAC
+  (`72:95:d2:56:48:8c`, permaddr `14:ac:60:46:83:9d`) - so the seven no-ACKs were a frame aimed
+  at an address the client does not answer, not a broken TX path.
+
+### 85.2 The fix [V]
+
+`mgmt_probe` now takes its destination from the driver's **station table** (the first live entry -
+the client's real MAC as learned from its probe/auth frames; the static `mgmt_probe_da` param is
+only a fallback), and the rung posts **four spaced frames** instead of twelve rapid ones. Rebuilt
+module sha `813e57bc...` (1,454,648 B), persisted, preflight PASS, fire armed. If the client is
+on-channel for any of the four, the status flips off 24 (the ACK path is then complete) and the
+next step is the client's association.
