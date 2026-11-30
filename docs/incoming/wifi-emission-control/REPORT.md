@@ -3288,3 +3288,25 @@ permanent-architecture task with the exact plan:
 It was not attempted now: the split touches pointer-move/refill code and the decisive cali +
 keep-alive + RX fire is armed; the rung's shell drain covers the fire. The armed state is verified
 (module `b501a877`, one fire waiting, recovery READY, repo green).
+
+---
+
+## 105. ROUND 86: the autonomous RX consumer implemented - the permanent architecture is complete
+
+### 105.1 The feature [V]
+
+The drain was refactored per the §104 plan: the store's body became
+`static int dptx_rx_drain_run(t, dev)` (all the fail-closed gates preserved), the sysfs store a thin
+wrapper, and a new **delayed-work consumer** (`rx_poll_ms`, default 0/off, the bench uses 20 ms) is
+scheduled when `dp_rx_arm` validates the live bank - the vendor's NAPI analog. The shell drain loop
+is removed from the rung; the driver now owns the consumer.
+
+### 105.2 The complete configuration (module d7b35822, 70 params) [V]
+
+* the per-unit RF calibration sent as g0/0x18 (`cali_send`, before the AP);
+* the driver TX keep-alive (15 s, from the start_ap commit);
+* the autonomous RX consumer (20 ms) + the mgmt escalation (`cfg80211_rx_mgmt`);
+* the 8-byte RX ring entries (the vendor HAL_RX_ENTRY_SIZE);
+* the host MAC = the on-air BSSID (`base_mac`).
+Persisted, preflight PASS (now checks the consumer string), fire armed. The readout is the same:
+the RX completion wptr advancing + rx frames > 0 + the client's auth/assoc.
