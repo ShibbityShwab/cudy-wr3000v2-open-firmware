@@ -6028,3 +6028,12 @@ The wheel write (and its rc read) moved AFTER the ladder's prepare
 (`echo 1 > $P/prepare; ...; echo 1 > $P/seed`), so `windows_programmed` is true at the store's
 moment. The v7 fire is armed. Expected: `F2c=0` (the lever applies) and the complete
 emission-era A-side runs for the first time.
+
+---
+
+## 225. ROUND 201: the wheel = 0000 function + AFTER the prepare (the correct combination of the two fixes)
+
+The v7's wheel still refused (-19) because it wrote through 0001 (whose ctx is null - the v6
+lesson) even though the reorder fix was in. The correct combination: the 0000 function (the
+probe's ctx/bar0 live there) AND the wheel AFTER the prepare ladder (windows_programmed true).
+The rung is fixed and the v8 fire is armed; expected `F2c=0` at last.
