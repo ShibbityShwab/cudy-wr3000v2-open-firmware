@@ -4598,3 +4598,29 @@ decode), either by a header-only host compile or by the empirical boundary from 
 per-channel values ending at the `a5a5a5a5` marker. With the boundary known, the type-2 send is a
 payload slice on the existing g0/0x18 carrier (the type-1 full-blob send already proved the
 carrier and the chunking), and the type-3 slave is the dbdc slice.
+
+---
+
+## 163. ROUND 144: the per-type payload sizes located (`hmac_get_cali_data_size` - the sizeofs)
+
+### 163.1 The source [V]
+
+`hmac_get_cali_data_size` (hmac/cali/hmac_cali_mgmt.c:1819), the mp16 chip op:
+* the per-band saves: `sizeof(mp1x_wlan_cali_2g_20m_save_stru)` (the 2g 20m, C0-family index),
+  `sizeof(mp1x_wlan_cali_5g_20m_save_stru)`, the 5g 80m/160m, the 6g variants (feature-gated);
+* `WLAN_CALI_DATA_DBDC`: `sizeof(wlan_cali_dbdc_para_stru) * HD_EVENT_SLAVE_RF_NUM (2)`;
+* **`WLAN_CALI_DATA_COMMON`: `sizeof(mp1x_wlan_cali_common_para_stru)` - the CTL payload size**;
+* the COMMON_EXT: the ext struct.
+
+### 163.2 The final implementation recipe
+
+1. Compute the sizeofs with a header-only host compile of the committed vendor headers (the struct
+   chain is already decoded here; a small `sizeof` program against the headers gives the exact
+   numbers).
+2. The CTL payload = the `.kv` blob's last `sizeof(mp1x_wlan_cali_common_para_stru)` bytes +
+   `{open_wifi_cali=1, cali_cnt=1, fac_cali_chain}`; the type-3 slave payload = the `.kv`'s
+   `dbdc` section (`sizeof(wlan_cali_dbdc_para_stru)*2` bytes, located before the common section).
+3. Send the CTL/SLAVE through the existing type-1 chunked sender (the g0/0x18 carrier, the trans
+   header's cali_data_type per payload), and the matrix via its own carrier.
+4. Fire and read the machw array (`0x40050000...`) + the completion wptr - the two signals that
+   say whether the last missing init inputs populate the firmware's runtime.
