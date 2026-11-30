@@ -5306,3 +5306,25 @@ matter for the test are the AP-side RX ones (`rx frames`, the completion wptr, `
 latter = the AP's RX of the assoc request). The two client-attempted cycles so far showed
 `rx frames=0` and `asoc_syn=0` - the AP received nothing. The remaining testable variable is
 therefore the host/device RX path itself, not the client.
+
+---
+
+## 192. ROUND 173: the parity-lane integration attempted - the patch needs a rebase (4 conflicting hunks); the tree reverted to the last good build
+
+### 192.1 The attempt [V]
+
+The parity lane's `0001-rx-linux-parity.patch` (1,173 added lines across hi5622_dp.c,
+hi5622_dp_txrx.c/.h + the new hi5622_rx_parity.c/.h + the Kbuild) was applied to the working
+tree with the one-line include added manually. 4 of the 20 hunks FAILED (at 1510/1539/1644 and
+the include context) - exactly the regions the campaign has modified since the lane was written
+(the 4-byte ring revert, the header scrub, the W1C served-bits clear, the tail experiment). The
+build could not link. The tree was REVERTED from the pre-patch backups; the last good module
+(`40db7343`) is intact and matches the persisted artifact.
+
+### 192.2 The correct next step [V]
+
+The integration needs a real rebase: the parity lane's read-only `dp_rx_parity` probe + the
+`dp_rx_kick`/`dp_rx_ctl` experiments, the exact-width publish and the served-bits W1C, re-based
+onto the current dp files (the lane's report section 7 + the patch are the reference). That is a
+fresh-context task; the campaign's committed state is otherwise complete (the full corrected
+stack, the fire harness, the corrected record).
