@@ -3345,3 +3345,15 @@ after `dp_setup`.
 Module sha `671d3441...` persisted, preflight PASS; the rung now runs dp_probe -> dp_setup ->
 dp_txq_sync -> dp_rx_arm (the driver's autonomous consumer starts at the arm) -> the cali send ->
 the AP. Fire armed.
+
+---
+
+## 108. ROUND 89: the cali frame's arithmetic verified (total = length; within every bound)
+
+The fixed builder's frame for the first chunk: declared total 1555 B = the actual frame length
+(12 + sizeof(h2d_cali_trans_stru)=19 + chunk 1524); payload 1543 B <= H2D_MAX_PAYLOAD 1652;
+total 1555 <= H2D_MAX_TOTAL 1664; the firmware class field (total>>9)&7 = 3 <= 3. Every
+validator gate the live diagnosis could hit is satisfied. The rung order is also verified:
+dp_probe -> dp_setup -> dp_txq_sync -> dp_rx_arm (the autonomous consumer starts at arm) before the
+AP; the cali send at the custom-cali point after the C2/TXQ. The fire (module `671d3441`) is
+armed; the next evidence is the cold cycle's readout.
