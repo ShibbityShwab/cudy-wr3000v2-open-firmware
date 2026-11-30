@@ -3590,3 +3590,25 @@ arm/TRX/cali evidence (the box's dmesg at t=420 showed only drain lines). It is 
 (silent at the default loglevel), so the next fire keeps its evidence. Quiet module
 `c4271198` (71 params), persisted, preflight PASS, fire armed. The next leads are the band-mode
 block (0x40110500..0x401105BC) and the cali lifecycle.
+
+---
+
+## 121. ROUND 102: the device live-status-word comparison - our `status=0x00000000` vs the stock's CLASS-C state (`band0 TRX 0x40`)
+
+### 121.1 The comparison [V]
+
+Every fire of ours reads the live device status word (CA 0x40050000) as `0x00000000`. The
+campaign's §7 boot-classification of the stock's own boot records the working state as **CLASS C**:
+"per-link beacon state EXISTS, bound VAP, MAC start marker 2, band0 enable 0xF, run bit1, **band0
+TRX 0x40**" - i.e. the stock's live word carries real per-link/MAC-start bits, ours is empty. The
+stock's AP-start H2D census (§6.1) contains NO explicit RX-enable message either - so the device's
+receive path is gated by this device-side per-link state (the boot/VAP-start result), not by a
+host register write. Our 0x0065 VAP start and boot path do not produce it.
+
+### 121.2 The next step
+
+Investigate why our boot leaves the live per-link state empty: the device-side VAP-start
+registration (the 0x0065/0x0073 FSM state posts, the per-link table binding) and whether our boot
+path (the ladder) must reproduce more of the stock's plat/wifi-module init (the INI dev_custom_init
++ per-link setup) for the state to latch. The readout remains the live status word's bits +
+the completion wptr during the client's auth.
