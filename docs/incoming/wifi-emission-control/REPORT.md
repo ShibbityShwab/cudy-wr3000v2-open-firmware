@@ -2571,3 +2571,37 @@ makes the firmware invoke the submit path (CA `0x52FB4`) for the queued frames -
 state that releases them. That is pure static decode on the local firmware artifacts; the fix, once
 the condition is known, would be another state-prep through the same message surface we already
 drive - verifiable with the existing probes.
+
+---
+
+## 77. THE SOURCE ARRIVED: the HiSilicon Wi-Fi driver source tree (BSD, hi11xx/hi1105) - and it changes the picture
+
+### 77.1 The discovery [V]
+
+`/home/shibbityshwab/hongmengkernel-ref/kernel/linux-5.10-lts/drivers/connectivity/hi11xx/hi1105/wifi`
+is the **full HiSilicon Wi-Fi driver source** (2021-2024, BSD/open components of the Hongmeng
+kernel): the same WAL/HMAC/DPE architecture our vendor `hi5622v100_wifi.ko` implements, with the
+per-chip variants (gf61/mp12/mp13/mp16/mp16c/mp17c), the `dpe/tx/` ring TX, the `wal/` cfg80211
+ops, the `hmac/` MLME, and the HAL. This is the reference the GPL request never delivered.
+
+### 77.2 The revelation [V]
+
+The vendor's `.mgmt_tx` op (`wal_cfg80211_mgmt_tx`, `wal/wal_linux_cfg80211.c`) does **not** send
+the frame as a raw HCC g0/id6 control message: it hands it to the **normal host TX path**
+(`wal_cfg80211_start_req(..., WLAN_CFGID_CFG80211_MGMT_TX, ...)` -> the HMAC TX -> the DPE ->
+the **HOST TX RINGS** (`dpe/tx/hmac_host_ring_tx.c`: the MSDU info ring + addr ring per TID, the
+LUT, the devva base, the `hal_host_tx_ring_update_ops` register updates)). Our clean-room driver
+posts the mgmt frame through the g0/id6 control channel instead - which explains why the frame
+reaches the firmware handler (it accepts the control message) but never becomes a **descriptor
+submission** (`per-link+0x40` stays 0): the vendor's AP answers the client's auth/probe via the
+TX descriptor ring, not the control message.
+
+### 77.3 The next steps (all host-only, source-guided)
+
+1. Compare our `dp_rings.c`/`dp_txrx.c` ring setup (the base addresses, the LUT/TID, the
+   `hal_host_tx_ring_update_ops` equivalents, the doorbell) with `dpe/tx/hmac_host_ring_tx.c` +
+   `dpe/hal/product/*/host_tx_*.c` - the product variant for our chip (the hi5622's family).
+2. Trace the vendor's `hmac_tx` -> `dpe_tx_data` -> the ring submission and align our data/mgmt
+   TX path.
+3. Re-check the start_ap sequence against the source's `wal_cfg80211_start_ap` (the cfgids and
+   order are now readable rather than inferred).
