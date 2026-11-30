@@ -2977,3 +2977,31 @@ beacon test (`beacon_vap_start=0`, the double-0x0065 teardown) still untested; (
 (the root-only supplicant log; no external scans during the client window). The one-fire readout
 decides: the completion wptr (CA 0x40050010) advancing + rx frames>0 means the 8-byte fix was THE
 bug.
+
+---
+
+## 91. ROUND 72: the RF calibration data trail - `/usr/local/factory/wifi_cali_data*.kv` (per-unit, on the live stock)
+
+### 91.1 The discovery [V]
+
+The vendor's `hi5622v100_plat.ko` strings name the RF calibration data files:
+**`/usr/local/factory/wifi_cali_data.kv`** and **`/usr/local/factory/wifi_cali_data_2g.kv`** (the
+per-unit calibration the driver loads via `hmac_rf_cali_data_file_name`/`hmac_rf_cali_data_dma_addr`).
+The static stock rootfs extract has only an empty `/usr/local/factory/.gitkeep` - the files are
+**generated on the device** (the factory/first-boot calibration), so they exist on the **live
+stock** (pair A, the 2.4.15 with the MQTT root channel) and can be read over the MQTT shell.
+
+### 91.2 Why it matters [V]
+
+The PE review's primary hypothesis: our boot never loads the vendor's RF config/cali (the INI +
+these per-unit files), which matches the "TX works, RX deaf" signature (our beacons radiate, the
+client's probes/auth are never received/ACKed, the RX completion ring never moves even with the
+correct 8-byte entries). The stock works with them.
+
+### 91.3 The next steps
+
+1. Switch the box to pair A (the stock 2.4.15), read `/usr/local/factory/wifi_cali_data*.kv` over the
+   MQTT root (hex, saved locally), switch back to pair B.
+2. Load the cali data the vendor way in our boot (the file into host memory + the name/dma-addr
+   fields), and the INI config as needed, then re-run the RX test (the completion wptr during a
+   client auth).
