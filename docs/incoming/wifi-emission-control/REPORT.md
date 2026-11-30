@@ -4716,3 +4716,14 @@ running load is from the previous cycle. Consequence: the pair-A re-arm for the 
 observation needs ONE more armed fire cycle (the wrapper deploys + the loader loads 8e0d1a32, then
 the `sysctrl_pair` write 0x10 re-arms the mismatch, and the following cold boot reaches the stock).
 The recovery door is READY; no partial write occurred (the cell is still 0x11).
+
+---
+
+## 168. ROUND 149: the wrapper re-armed for the pair-A re-arm sequence
+
+The previous wrapper had completed (no fire was waiting), so the next cold cycle would have booted
+our image without deploying the attr module. The wrapper is re-armed with the staged module
+`8e0d1a32` (the sysctrl_pair/mac_word build): cycle 1 deploys + loads it and the operator writes
+`sysctrl_pair = 0x10`; cycle 2 boots the stock for the calibration-buffer observation
+(§166's kallsyms + devmem dump) and the switch-back. The fire pid is recorded in the runtime log
+(/tmp/assoc-vaf35.out); the recovery door is READY.
