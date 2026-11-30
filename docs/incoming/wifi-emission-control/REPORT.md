@@ -3141,3 +3141,32 @@ Module sha `9b0ec7a3...`, persisted, preflight PASS, fire armed. The decisive re
 unchanged: the RX completion wptr (CA 0x40050010) advancing + `rx frames > 0` while the client
 authenticates - if the receiver was only uncalibrated, this fire (plus the now-correct BSSID and
 the running RX drain) is the one that should produce the association.
+
+---
+
+## 97. ROUND 78: the INI's calibration keys (the cali_mask + the txpwr/Vref tables) - the config side of the cali path
+
+### 97.1 The keys [V]
+
+The vendor INI (`cfg_hi5622v100_hisi.ini`) carries the host-side calibration configuration:
+* **`cali_mask_2g = 0x00080`, `cali_mask_5g = 0x00080`** - the per-band calibration mask (which
+  calibrations the driver requests; the plat's exported `cali_data_mask` is this key);
+* the per-band target-power / Vref / PA-DC-ref tables (`cali_txpwr_pa_dc_ref_2g_val_*`,
+  `cali_txpwr_tpc_cali_*`), the cali protect limits, the temp-change power amend, the PLL ppm
+  threshold, etc. - the values the platform owner tunes per board (the INI comment says the target
+  power/Vref/dynamic-cali parameters must be re-flashed per board).
+
+### 97.2 The implication [V]
+
+Our `cali_send` currently posts the per-unit `.kv` calibration data (type 1 = WLAN_SCAN_ALL_CHN) as
+g0 id 0x18 - the DATA half. The INI's `cali_mask`/txpwr tables are the CONFIG half: if the firmware's
+calibration flow needs the mask/config (or the driver must request additional cali types per the
+mask), the data alone may be insufficient. The fire will show it: if the cali data is sent
+successfully (the dmesg `cali:` lines) but the RX stays deaf, the next step is the INI config
+application (the cali_mask + the per-band txpwr/Vref), which the vendor's
+`hwifi_get_ini_customize_param` -> the driver's `g_cust_cap` path applies.
+
+### 97.3 The state
+
+The cali-data fire is armed (module `9b0ec7a3`); the INI config application is the recorded next
+step behind it.
