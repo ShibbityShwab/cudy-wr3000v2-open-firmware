@@ -3170,3 +3170,31 @@ application (the cali_mask + the per-band txpwr/Vref), which the vendor's
 
 The cali-data fire is armed (module `9b0ec7a3`); the INI config application is the recorded next
 step behind it.
+
+---
+
+## 98. ROUND 79: the cali fire ran - the frame was REFUSED by the post validator; the drain's sleep bug found
+
+### 98.1 The fire [V]
+
+The rung ran the full pipeline: the ladder, the C2/TXQ, then the cali send:
+`cali: /usr/local/factory/wifi_cali_data_2g.kv = 2336 B; sending as g0 id 0x18 (band 0 type 1)`
+-> **`cali: chunk 0 post failed -1`** -> `done rc=-1 sent=0/2336`. The frame-post refused the cali
+message (EPERM; the two EPERM gates: the `h2d_frame_decode(H2D_VF_HANDLER)` validator or the
+firmware-handler lookup for group 0/id 0x18). The RX stayed deaf (`cmp_wptr=0`), the association
+absent - the cali data never reached the device.
+
+### 98.2 The second bug [V]
+
+The rung's background drain used `sleep 0.3`, which the busybox `sleep` rejects (`invalid number`)
+- the loop spun; and the drain's first calls were refused by `phase_or_ctx_or_txq_gate` (the
+dp_setup/txq not yet run at that point in the rung - the ordering note for the next rung edit).
+
+### 98.3 The next fixes
+
+1. Find the exact refusal reason for the g0/0x18 frame (the dmesg `frame rejected by the h2d_frames
+   validator (...)` / `no firmware handler for group/id` line) and satisfy it (register the id in
+   the driver's H2D handler/decode table, or use the WAL-cfg family path if that is the registered
+   surface for the cali message).
+2. Replace `sleep 0.3` with `sleep 1` in the background drain and move the drain start after the
+   dp_setup/txq point.
