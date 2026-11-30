@@ -4553,3 +4553,25 @@ sections and the type-2 payload from the `common_cali_data` + the runtime fields
 The implementation then reuses the existing type-1 sender with the derived payloads on the same
 g0/0x18 carrier, and the matrix send is the remaining chip-table decode. Then fire and read the
 machw array + the completion wptr.
+
+---
+
+## 161. ROUND 142: the .kv files' magic/end-marker structure (the CTL section is the tail before the a5a5a5a5 marker)
+
+### 161.1 The files [V]
+
+* `wifi_cali_data_2g.kv` (2336 B): head `5a 5a 5a 5a` (the magic) + the 2g cali data (0x8080
+  patterns); tail `... a5 a5 a5 a5` (**the end marker**), with the per-channel values (0x1fxx)
+  before it.
+* `wifi_cali_data.kv` (8912 B): the same magic head + the larger (5g-capable) data; the same
+  `a5 a5 a5 a5` end marker at the tail.
+
+### 161.2 The structure [V]
+
+The blob = `mp1x_wlan_cali_data_para_stru` serialized: the rf/dbdc sections then the
+`common_cali_data` (the CTL section) as the tail before the `a5a5a5a5` end marker. The exact
+CTL slice boundary is the `mp1x_wlan_cali_common_para_stru` size (host-computable from the vendor
+header's member sizes), and the CTL payload = that slice + `{open_wifi_cali=1, cali_cnt=1,
+fac_cali_chain}`. The next step is the exact size computation and the type-2/type-3 sends; the
+device accepted our type-1 full-blob send, so the same g0/0x18 carrier and the chunking already
+work.
