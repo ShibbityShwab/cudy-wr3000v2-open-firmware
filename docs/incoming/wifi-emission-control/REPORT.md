@@ -6142,3 +6142,25 @@ class-C complete-config boot emits, the boot class is the emission-era differenc
 pre-release block's non-pointer content is the final candidate. The record's own note confirms
 the mode: "soft reboots gave class B three times in a row" - only a wall power-cycle produces
 class C.
+
+---
+
+## 232. ROUND 208: the class-C test - the complete config silent again; the boot-class classifier readout is ambiguous
+
+### 232.1 The run [V]
+
+The fire ran with the complete emission-era config on PD13R: `F2c=0` (the wheel applied), the
+`== boot class:` readout present, the AP started (the AP SME), the scan window covered - ZERO
+sightings. The boot-class grep's lines show the wiphy allocation + the HCC ready-handshake
+context, but no explicit class letter (the record's F1-F6 classifier words were not in this
+dmesg) - so this run's class is UNCERTAIN (the operator's cycle may not have produced class-C,
+or the classifier fields are not surfaced by this build).
+
+### 232.2 The state [V]
+
+The complete emission-era config is silent on every measured boot so far. The campaign's
+emission A/B has now tested: the complete host config (the module, the 89-param set, the D2, the
+DP phase, the wheel, the no-txrx block), both firmware images (PD4-family, PD13R), with the
+automatic window capture - all silent. The remaining candidates: the boot class (not yet
+explicitly classified - the F1-F6 words need surfacing in the rung), and the pre-release block's
+non-pointer content (the stock's captured INI/DTS block vs this boot's).
