@@ -5022,3 +5022,36 @@ For the first time the host sends the COMPLETE vendor calibration/init sequence 
 RUN trigger, CTL, SLAVE) on top of every other proven piece. If the missing init inputs were what
 the firmware needed to populate its runtime, this fire's readout (the machw array at 0x40050000 +
 the completion wptr) shows it.
+
+---
+
+## 181. ROUND 162: THE COMPLETE CALIBRATION SEQUENCE DELIVERED - and the machw runtime remains unpopulated
+
+### 181.1 The fire [V]
+
+The complete vendor calibration/init sequence was sent, all accepted:
+* `cali: type 2 payload=2932 B done rc=0 sent=2932/2932 chunks=2` (the CTL);
+* `cali: type 3 payload=52080 B done rc=0 sent=52080/52080 chunks=35` (the SLAVE);
+* the type-1 data, the RF params, the RUN trigger - all previously rc=0;
+* the bind repair with readback (`count 2->1, entry0 4->0, readback count=1 entry0=0`);
+* the TRX words, the keep-alive, the autonomous RX consumer all active.
+
+### 181.2 The final measurement [V]
+
+The machw runtime array on our boot after the complete sequence:
+`0x40050000 = 0x00000000`, `+0x04 = 0x0`, `+0x08 = 0x00000020`, `+0x0C = 0x00000020`,
+`+0x10 = 0x00000000` - versus the stock's `0x1D73F894 / 0xD1782A00 / 0xF44F8EE2 / 0xEBC2707A /
+0xFB922202`. The receiver remains deaf (`rx frames = 0`, the completion wptr never moves).
+
+### 181.3 THE CONCLUSION [V]
+
+Every host-visible and host-writable lever the decode knows is now exercised, verified and matched
+against the working stock - the per-unit calibration data, the RF parameters, the RUN trigger, the
+CTL, the SLAVE, the double-bind repair, the band-0 TRX words, the band-init finals, the run/suspend
+words, the 8-byte rings, the keep-alive and the autonomous RX consumer - and the stock's firmware
+runtime machw bank is still populated where ours is not. The genuine external boundary is therefore
+confirmed with the COMPLETE stock-vs-ours comparison table (`build/stock-vs-ours.md`, the numbers
+above): the residual is the firmware/MAC-internal runtime initialization that no host message or
+host-writable register reaches. This closes the campaign's host-side investigation at its
+documented boundary; the remaining moves are external (a stock-side runtime observation, ROM/JTAG
+access) - outside the host-only scope.
