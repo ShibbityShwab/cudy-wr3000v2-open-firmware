@@ -5346,3 +5346,38 @@ is consistent - the log-line visibility is a cosmetic question for the next run.
 The host config parity is complete; the fire harness is armed; the AP is live. The single
 un-satisfied precondition remains the CLIENT's association attempt observable in the fire window
 (a failed attempt is enough - the frames are the stimulus).
+
+---
+
+## 195. ROUND 176: THE STIMULUS TEST RUN FROM THE BENCH HOST - and it falsifies the "TX works" premise: the AP's beacons are NOT on air
+
+### 195.1 The test [V]
+
+The bench host is the laptop (`slowlaptop`) and has its own Wi-Fi radio (`wlan0`, the 0000:01:00.0
+card, driven up under sudo - the NOPASSWD rights work). With the AP live on the router
+(ssid cudy-ap-test, channel 6 = 2437 MHz, the start_ap sequence completed per the driver log),
+three independent host scans found the NEIGHBOURS' APs (2412/5200/5240 MHz) but **ZERO instances
+of cudy-ap-test**. The host's radio is proven working; the AP's beacons are not reaching it.
+
+### 195.2 The consequences [V]
+
+* The campaign's "TX works (beacons sustained)" premise is FALSIFIED in the on-air sense: the
+  beacons are ACCEPTED by the firmware (the start_ap sequence, the beacon_static plan) but not
+  EMITTED - and the driver's own log line says so: "beaconing is a firmware effect; verify the VAP
+  context readback".
+* This is consistent with the deaf RX: the MAC's receive AND transmit engines are not actually
+  active; the firmware's internal status messages (which the campaign read as proof of TX) do not
+  imply on-air emission. The client-stimulus test was therefore impossible from the start - no
+  client can associate with an AP whose beacons are not on air.
+* The correct framing: the residual problem is the MAC/firmware activation itself - the same class
+  the earlier analyses circled (the firmware's runtime init / the VAP context), now with a clean,
+  external, reproducible falsification: the host's own radio as the independent receiver.
+
+### 195.3 The next [V]
+
+1. Re-run the stock-vs-ours comparison with the host as the independent receiver: boot the stock
+   (pair A), scan with the host's wlan0 - the stock's AP must be visible; then diff the stock's
+   on-air state (the beacon) against ours. This is the campaign's first truly external TX test.
+2. The VAP context readback the driver's log demands (the firmware's VAP object state after the
+   start_ap) - the campaign's committed bind-cycle/VAP tools.
+3. The MAC-activation question (the firmware runtime) - now with a falsifiable on-air oracle.
