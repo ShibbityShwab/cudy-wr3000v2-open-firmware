@@ -5720,3 +5720,18 @@ longer the question; the beacon EMISSION path (the firmware's TBTT/beacon fetch)
 The A/B is a rung/param change (the stockparity module + the D2/F2c levers + no dp_setup + the
 band_start's... the stockparity module predates the band_start, so the A run also tells whether
 the band arm is necessary for the emission). Both runs use the §197 timestamped scan protocol.
+
+---
+
+## 207. ROUND 183: the LINE A rung built (the emission-proven config ready to fire)
+
+The A/B's Line A rung exists: `build/lineA-box.sh` = the current rung with:
+* the insmod's `vap_two_cycle=1` (the bind workaround of the emission era);
+* the `D2` (`mode_words`) and `F2c` (`wheel_arm`) sysfs levers written after the load;
+* the **DP block commented out** (`dp_setup`/`dp_txq_sync`/`dp_rx_arm`) - the one difference
+  never A/B'd on the current firmware lineup;
+* the wrapper's `build/assoc-final-fire-lineA.sh` deploys the stockparity module
+  (`hi5622_wifi.stockparity.strip-debug.ko`, sha d7a310ec) + the line-A rung.
+The line A fires next; its own caveats: the stockparity module predates the band-start arm (so
+the A run also tests whether the arm is required for emission) and its 89-param line must accept
+the rung's param names (the H2= echo is the check).
