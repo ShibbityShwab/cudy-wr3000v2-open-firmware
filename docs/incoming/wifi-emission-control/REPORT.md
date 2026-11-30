@@ -3549,3 +3549,17 @@ Module sha `8f8ed7fa...` (70 params), persisted, preflight PASS (now checks the 
 rung sets `trx_enable=1`, fire armed. If the missing TRX RX-enable was the cause of the deaf
 receiver, this fire (which also carries the complete calibration sequence) should finally move the
 completion wptr and let the client's auth through.
+
+---
+
+## 119. ROUND 100: the next-lead register table recorded (if the TRX words alone do not wake the RX)
+
+The beacon-tx lane's R0 probe pack lists the stock's band-related CA block (38 entries): the band0
++0x500 reset/status / +0x51C/+0x520 status / +0x548/+0x54C mode / +0x550..+0x568 / +0x588 /
++0x594 / +0x5BC band-id words (and the band1 mirror), the CAM pair 0x4010C200/0x4010C220, the
+0x40101220, 0x4010E150/E154, the TRX pair 0x4010820C/0x40108214 (now written by
+`trx_enable`), and the 0x40002264/68/6C triple. If the TRX RX-enable fires negatively, the next
+comparison is the band0 mode/status block (which the stock's band start programs and our
+clean-room path may only partially) — the probe pack gives the exact addresses, all reachable
+through the driver's range-checked translation. The armed fire (module `8f8ed7fa`, the complete
+cali + the TRX words) waits for the cold cycle.
