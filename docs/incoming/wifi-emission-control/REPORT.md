@@ -3465,3 +3465,28 @@ the complete calibration sequence (data -> params -> trigger) should reach the d
 `054ce34e` (70 params, persisted, preflight PASS) is the single armed fire; the box awaits the
 cold cycle. No host-only work remains: the next evidence is the readout (the cali lines, the RX
 completion wptr, rx frames, the client's auth).
+
+---
+
+## 115. ROUND 96: the COMPLETE calibration sequence delivered (data + RF params + RUN trigger, all rc=0) - the RX is still deaf
+
+### 115.1 The fire [V]
+
+`cali: wifi_cali_data.kv (8912 B) done rc=0 sent=8912/8912 chunks=6`;
+`cali: custom data syn_id=1 len=10 posted rc=0` (the RF params);
+`cali: custom data syn_id=5 len=1 posted rc=0` (the RUN trigger). The vendor's complete
+custom-cali sequence is now delivered through the correct carriers. The datapath is healthy
+(`DP_TXQ=0`, `RX_ARM=0`, the autonomous consumer running).
+
+### 115.2 The remaining gap [V]
+
+`rx frames = 0`, `stations = 0`: the receiver is still deaf even with the complete calibration
+sequence. The calibration path is no longer the blocker; the ranked remaining candidates:
+1. **the cali lifecycle/timing** - the vendor runs custom-cali at the first netdev open and the RF
+   config may take effect only at a later re-init (a boot/reload cycle after the cali);
+2. **the MAC-side RX/TRX configuration** - the band RX enable / TRX words (the campaign's
+   0x4010820C / the band RX-mode word) that the clean-room AP-open path may not program the way
+   the vendor's does;
+3. **the RX buffer/DMA setup beyond the entry size** - the buffer addresses/BSM layout the MAC
+   expects (the 8-byte entry fix is in, but the buffer-descriptor fields were not re-verified
+   against the vendor's).
