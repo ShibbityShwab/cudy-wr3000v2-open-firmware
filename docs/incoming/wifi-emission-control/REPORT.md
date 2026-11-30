@@ -2713,3 +2713,28 @@ relay/status line whenever it fires. If the relay appears, its `{sub, frame_id, 
 user_idx}` gives the firmware's verdict; if it never appears, the handler never reaches the
 status-report path and the CB field conventions need the byte-for-byte comparison against
 `mac_cb_tx.h` (the expert's checklist step 1) before the next build.
+
+---
+
+## 82. ROUND 64: the deterministic mgmt-TX probe (`mgmt_probe`) - the client-timing variable removed
+
+### 82.1 Why [V]
+
+Two consecutive fires showed the firmware's `g1 id13` status relay is intermittent (tied to the
+client's scan/probe/auth pattern), and `per-link+0x40` stayed 0 - so the handler's verdict could
+not be read reliably from a client-driven fire.
+
+### 82.2 The probe [V]
+
+A new `mgmt_probe` attribute in the cfg80211 group posts a **canned 802.11 auth response**
+(fc 0xB0, DA 02:00:00:00:00:01, SA/BSSID = the AP MAC, auth seq 2/status 0) through the **exact
+same path hostapd's responses take** (`hi5622_mgmt_op_tx` -> the g0 id6 carrier), with
+mgmt_tx=1 required and every fail-closed gate intact. The rung runs it after the AP start and
+logs the result + the relay/post lines. Rebuilt module sha `41add177...` (1,452,816 B),
+persisted, preflight PASS (now checks the `mgmt_probe` string), fire armed.
+
+### 82.3 The expected read
+
+The fire prints `mgmt_probe: canned auth frame posted rc=...` and then either the `g1 id13` relay
+with its status or no relay - a deterministic yes/no on whether the firmware's g0-id6 handler
+accepts and answers our control block, independent of any client.
