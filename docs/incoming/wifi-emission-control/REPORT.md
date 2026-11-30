@@ -4140,3 +4140,19 @@ arming) is firmware-internal with no host trigger. The full record: lane §42-§
 evidence under `build/linux-kbuild/waves/`, the recovery door READY, the repo green. The next
 external move remains the pair-A stock observation (the §22.3 prescription) and, beyond that,
 ROM/JTAG-level access - both outside the current bench's host-only scope.
+
+---
+
+## 143. ROUND 124: the pair-A stock observation PREPARED (the read-only word plan + the script)
+
+The next external move is armed as a plan: `build/stock-obs.sh` runs, on the STOCK (pair A, its own
+root channel through the MQTT provision path with the unit's bdinfo), the same read-only word reads
+our diagnostic module performs on our boot: the TRX pair `0x4010820C/0x40108214` (phys
+0x404C020C/0x404C0214 per the campaign's probe pack), the run/suspend words
+`0x40101208/0x40101220` (phys 0x404B9208/0x404B9220), the live interrupt/status bank
+`0x40050000/08/0C/10`, and the host-interface `0x40041208/0x40041220`, plus `iw dev`/station dump
+for the association state. It performs NO device writes. The pair switch to A (the stock) is the
+operator's action per the documented recipe; the stock boots its AP, the script reads, the pair
+switches back. The comparison then decides: (a) the stock's TRX field live vs ours - the
+firmware-state path the host cannot reach; (b) the stock also 0x20C - timing/lifecycle, a further
+host experiment.
