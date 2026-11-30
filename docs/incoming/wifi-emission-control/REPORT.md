@@ -4676,3 +4676,29 @@ payload can be built: what layout the plat buffer actually has on THIS platform 
 compiled struct vs the file). The standalone sizeof program (the committed extraction) and the
 `.kv`'s field patterns are the tools to settle it: compare the `.kv`'s head (0x8080-filled
 channels) with the struct's first members' expected field sizes.
+
+---
+
+## 166. ROUND 147: the layout question's resolution path - read the STOCK's parsed cali buffer (the calibration struct in the vendor driver's memory)
+
+### 166.1 The plan [V]
+
+The stock runs the vendor stack: its driver parses the per-unit `.kv` into the
+`mp1x_wlan_cali_data_para_stru` and publishes the host buffer through the exported
+`hmac_rf_cali_host_addr` (the same global our §93 decode found in the plat). On a pair-A stock boot
+the root channel can: (1) read `/proc/kallsyms` to locate `hmac_rf_cali_host_addr` (and the
+parse's destination), (2) `devmem` that buffer, and (3) dump the actual parsed struct - the
+DEFINITIVE layout: the field boundaries follow from the .kv's known values as they appear in the
+struct. That settles the file-vs-struct contradiction (§165) with measured data and tells us exactly
+how to build the CTL/SLAVE payloads.
+
+### 166.2 The sequence
+
+1. A pair-A stock boot (the documented mismatch path - the recipe is proven, §154-155).
+2. The MQTT root channel: `cat /proc/kallsyms | grep hmac_rf_cali_host_addr` (the exported symbols
+   appear in the stock's kallsyms as the vendor module's), then `devmem` the pointer's target.
+3. Dump 256-512 bytes and compare the 0x8080 values' positions with the .kv's - the field layout
+   falls out.
+4. Switch back and build the CTL/SLAVE payloads from the measured layout; fire.
+The stock session's recipes (the switch, the root channel, the read-only discipline) are all
+proven and committed; this is one more observation on the same rails.
