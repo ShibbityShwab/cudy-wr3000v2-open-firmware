@@ -2222,3 +2222,37 @@ the TX`. The `beacon_tx_resume/suspend` processors (ids 7/8) toggle exactly thos
 bits. The morning `smac_table` probe reads the full gate word (all user bits) for both bands - so
 the fire decides whether the burst's end is the suspend bits set (the firmware path) or the
 descriptor TX/fetch (the hardware path).
+
+---
+
+## 64. Overnight round 46 (host-only): THE CONVERGENCE - both gaps submit into the same TX scheduler (CA 0xBFE54)
+
+### 64.1 The mgmt-TX handler's final submission [V]
+
+The forced handler decompilation's tail (CA 0x601FC):
+* the auth-specific branch: `if (((u16[payload+0x30] & 0xFC) == 0xB0) && ...)` - **the frame's
+  frame-control word at payload+0x30** (the frame start = payload+48) has the auth subtype 0xB ->
+  the SAE/auth user store (`FUN_00094728`/`FUN_0009488c`);
+* a control flag write (`ctl+7 = ... | 0x50`);
+* **`iVar15 = FUN_000bfe54(iVar22, pbVar9, iVar6)` - the CA 0xBFE54**, the campaign's known
+  **TX scheduler / beacon builder**: the handler submits the mgmt frame into the same firmware TX
+  scheduler the per-TBTT beacon descriptors feed.
+
+### 64.2 The convergence [V]
+
+So the two campaign gaps are **one wall**:
+* the per-TBTT beacons: `TBTT ISR -> the user loop -> the gate -> the descriptor -> the TX
+  scheduler (CA 0xBFE54)`;
+* the mgmt auth response: `the g0-id6 handler -> the checks -> the auth branch -> the TX scheduler
+  (CA 0xBFE54)`.
+Both enqueue into the same scheduler; the residual for both is the hard MAC's own fetch/drain of
+the scheduler's work (EV-382). That closes the host-visible decode of the campaign: every control
+path, every gate and every submission is now named, and the one remaining step is the silicon
+fetch - not addressable from the host or from a firmware patch of the surfaces we hold.
+
+### 64.3 The staged state
+
+The morning fire (`MORNING-CHECKLIST.md`, preflight PASS) answers the two actionable questions:
+the `vap_array_fix` -> the `0x01F3` line (the handler accepting and the DMAC reporting), and the
+`beacon-TX gate bits` (the firmware suspend vs the hardware fetch). The decode cannot go further
+host-side with evidence: the remaining experiments are the fire and, beyond it, the hardware edge.
