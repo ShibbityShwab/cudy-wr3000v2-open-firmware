@@ -3664,3 +3664,31 @@ port: add `hi5622_bind_cycle.c/.h` to `build/assoc-build-tree/` and call the bin
 current start sequence immediately before the 0x0065 post (the lane's 4 modified files show the
 exact call sites). This is the mechanism expected to make the live per-link state (CLASS C:
 MAC start marker 2, band0 TRX 0x40) latch - the state the receive path is gated by.
+
+---
+
+## 124. ROUND 105: the bind-cycle code extracted + compiled in the current tree (the call-site integration is the remaining step)
+
+### 124.1 The extraction [V]
+
+The `wifi-two-cycle` patch's new files were extracted verbatim into the current tree:
+`hi5622_bind_cycle.h` (168 lines: the plan struct - mctx/bandobj/b4b0/b4b8/published/count/entry0 -
+and the pure decision API) and `hi5622_bind_cycle.c` (173 lines: the plan decision code), and
+`hi5622_bind_cycle.o` was added to the Kbuild. The module now builds with the bind-cycle code
+(`a2578778...`): the extracted code is compatible with the current tree (the same 6.18 driver).
+
+### 124.2 The remaining integration [V]
+
+The call sites must be ported from the patch's four modified files into the current tree:
+* `hi5622_scan_logic.h`: the added `HI5622_BEACON_STEP_BIND_CYCLE` enum + the plan function's
+  `vap_two_cycle` parameter;
+* `hi5622_scan_logic.c`: the plan's step insertion (the bind cycle directly before the 0x0065
+  step) + its name;
+* `hi5622_scan.c`: the `vap_two_cycle` module parameter (fail-closed default 0), the bind-cycle
+  runner (the live reads of u32[mctx+0x4B0]/u32[mctx+0x4B8]/u32[bandobj+0x1A00]/the band-VAP list,
+ * the plan call, the gated firmware-RAM stores: u32[mctx+0x4B0] = u32[bandobj+0x1A00],
+  u32[mctx+0x4B8] = bandobj, and the list append only when the create demonstrably skipped the
+  bind), wired into the ladder immediately before the 0x0065 post.
+The current ladder's step enum matches the patch's base (VAP_ADD..VAP_START = 1..7), so the port is
+a straight extension; from there the next fire's live status word should latch CLASS C (per-link
+state, MAC start marker 2, band0 TRX 0x40) and the RX completion wptr should finally move.
