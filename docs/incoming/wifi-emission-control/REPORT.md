@@ -2691,3 +2691,25 @@ the handler's relay status and (if accepted) the descriptor staging.
 `status=0` (or a success code) with `frame_id` advancing = the frame was accepted and the question
 moves to the TX completion/drain; a failure status = the handler's later check rejected it and the
 status code names the reason.
+
+---
+
+## 81. ROUND 63: the relay is intermittent - the fire needs repeat attempts and the log patterns fixed
+
+### 81.1 The fire [V]
+
+The relay-decode module (`3b104551`) ran a clean boot: the in-time VAP-array fix, the mgmt_tx
+posted at t=41.21 - but **no `g1 id13` relay appeared in the whole boot** (the previous boot's
+three relays at t=52.4 did not repeat), and `per-link+0x40` stayed 0. Two lessons:
+1. the firmware's mgmt-TX status event is **intermittent** (tied to the client's scan/probe/auth
+   timing, not to our post alone);
+2. the fire wrapper's evidence greps used the old strings (`mgmt_tx`, `vap_array_fix`) and missed
+   the new log formats (`mgmt-TX relay`, `vap-array fix`) - fixed.
+
+### 81.2 The next fire
+
+Same module; the rung now repeats the client attempt window and the evidence grep captures the
+relay/status line whenever it fires. If the relay appears, its `{sub, frame_id, status,
+user_idx}` gives the firmware's verdict; if it never appears, the handler never reaches the
+status-report path and the CB field conventions need the byte-for-byte comparison against
+`mac_cb_tx.h` (the expert's checklist step 1) before the next build.
