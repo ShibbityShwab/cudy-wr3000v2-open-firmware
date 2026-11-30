@@ -3742,3 +3742,26 @@ The call site must be inserted into the ladder function that actually owns the s
 the first attempt landed in a different helper and was reverted cleanly. The next round locates the
 exact ladder function (the beacon_static block around `hi5622_scan_post_vap_start_frame`, scan.c
 ~2311/1411) and places the gated call, then fires with `vap_two_cycle=1`.
+
+---
+
+## 127. ROUND 108: the bind cycle is WIRED into the start_ap ladder (vap_two_cycle=1) - the fire is armed
+
+### 127.1 The wiring [V]
+
+The call site is the start_ap's beacon_static block immediately before the `0x0065`-bearing
+`hi5622_scan_post_vap_start_frame()`: with `vap_two_cycle=1` the driver first runs the bind cycle
+(`hi5622_scan_post_bind_cycle`, the module's band/publish/list checks and the gated stores) and a
+refusal aborts the start with no 0x0065 sent. A forward declaration covers the definition order.
+The module builds (`1864d808...`, 72 params, the bind-cycle code in the image) and with the default
+0 nothing changes.
+
+### 127.2 The armed fire [V]
+
+The rung sets `vap_two_cycle=1`; the module is persisted, preflight PASS (now checks the
+bind-cycle string), fire armed (`pid 617652`). This fire is the first that (a) sends the complete
+per-unit calibration sequence, (b) writes the band-0 TRX RX-enable words, (c) completes the
+per-link bind cycle that opens the 0x0065 worker's G1/G2 gates, and (d) keeps the driver-side
+keep-alive + autonomous RX consumer running. The readout: the `bind_cycle pre:` line and its
+verdict (`writes=N noops=N refusals=N`), the live status word (expecting CLASS-C-like bits), the
+completion wptr moving, and the client's auth.
