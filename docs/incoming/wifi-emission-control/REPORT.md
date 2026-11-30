@@ -3563,3 +3563,30 @@ comparison is the band0 mode/status block (which the stock's band start programs
 clean-room path may only partially) — the probe pack gives the exact addresses, all reachable
 through the driver's range-checked translation. The armed fire (module `8f8ed7fa`, the complete
 cali + the TRX words) waits for the cold cycle.
+
+---
+
+## 120. ROUND 101: the TRX writes executed (params confirmed) - the RX still 0; the log flooding fixed; a caveat on the probe pack
+
+### 120.1 The evidence [V]
+
+The box's module parameters confirm the fire loaded `trx_enable=1, rx_poll_ms=20, keepalive_ms=15000`,
+so the band-0 TRX writes (0x4010820C=0x404C020C, 0x40108214=0x404C0214) DID execute at the arm -
+and the receiver still produced `rx frames=0`, `stations=0`, `cmp_wptr=0`. The TRX enable bit alone
+is therefore insufficient.
+
+### 120.2 A caveat found [V]
+
+The beacon-tx lane's `probes.txt` is the campaign's PROBE PACK (the experiment addresses with the
+read/write test values), NOT the stock's actual AP-open write set: the 0x404C020C entry is the
+probe's test write (the bit-30 experiment), so it is not proof the stock sets that bit. The 0x404C
+value may be neutral or wrong; the stock's true AP-open values must come from the source or a
+stock-side readback, not from the probe pack.
+
+### 120.3 The flooding fixed [V]
+
+The drain's 20 ms "no new completion" log was rotated the dmesg ring and evicted the boot's
+arm/TRX/cali evidence (the box's dmesg at t=420 showed only drain lines). It is now `dev_dbg`
+(silent at the default loglevel), so the next fire keeps its evidence. Quiet module
+`c4271198` (71 params), persisted, preflight PASS, fire armed. The next leads are the band-mode
+block (0x40110500..0x401105BC) and the cali lifecycle.
