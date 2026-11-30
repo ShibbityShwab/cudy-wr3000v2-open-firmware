@@ -3357,3 +3357,13 @@ validator gate the live diagnosis could hit is satisfied. The rung order is also
 dp_probe -> dp_setup -> dp_txq_sync -> dp_rx_arm (the autonomous consumer starts at arm) before the
 AP; the cali send at the custom-cali point after the C2/TXQ. The fire (module `671d3441`) is
 armed; the next evidence is the cold cycle's readout.
+
+---
+
+## 109. ROUND 90: the bench-state verification (everything ready for the decisive fire)
+
+Verified: the recovery card passes (the bench link, the proven 2.5.24 image, the TFTP server); the
+box runs our 6.18.60 image with the two per-unit `.kv` files present at `/usr/local/factory/`; the
+armed fire (module `671d3441`, 70 params) is the only one waiting and will deploy the module on the
+next cold boot; the host's wlan0 is on its randomized MAC (as expected; the probe auto-targets the
+station table); the repo is green. Nothing host-side remains: the next evidence is the cycle.
