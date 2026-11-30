@@ -6006,3 +6006,25 @@ that has the programmed windows/bar0 (the two-function enumeration: the AP paths
 The next read is the probe's 0000 path: whether pcim_iomap_table() is valid at the time the
 sysfs store runs (the devm ordering), and whether the wheel's dev is the probed pdev. That is
 the final field before the wheel applies (or is documented as blocked by the iomap lifetime).
+
+---
+
+## 224. ROUND 200: THE WHEEL'S -ENODEV = A RUNG ORDERING BUG (the wheel write ran BEFORE the prepare that sets windows_programmed)
+
+### 224.1 The proof [V]
+
+The dmesg timestamps are unambiguous: the wheel_arm write fires at **46.147 s**, the iATU prepare
+(the `iATU vp` lines) at **46.190 s** - the wheel ran ~43 ms BEFORE the prepare. The rung wrote
+the levers at line 17 (right after the insmod) and ran the boot ladder (prepare/upload/verify/
+seed) at line 19. So at the wheel store's moment `ctx->windows_programmed` was still FALSE ->
+`hi5622_fw_ram_write` returned -ENODEV. The entire multi-round wheel hunt (the store's -EINVAL
+path, the fw_ram_write's -ENODEV/-ERANGE, the write32 NEVER-WRITE gate, the two PCI functions,
+the bar0/iomap provenance) all decode CORRECTLY but the actual cause was the RUNG'S ORDER: the
+lever ran before the ladder that makes it legal.
+
+### 224.2 The fix [V]
+
+The wheel write (and its rc read) moved AFTER the ladder's prepare
+(`echo 1 > $P/prepare; ...; echo 1 > $P/seed`), so `windows_programmed` is true at the store's
+moment. The v7 fire is armed. Expected: `F2c=0` (the lever applies) and the complete
+emission-era A-side runs for the first time.
