@@ -2519,3 +2519,27 @@ Pair B already holds our image, so this boots our 6.18.60 stack - then the stage
 
 The `tools/stock-luci-return.sh` §6a script was also prepared (dry-run works; the wizard/403
 page's exact login form differs on this image - the MQTT channel is the simpler and proven path).
+
+---
+
+## 75. THE FINAL FIRE (the RESP_MS A/B arm) - the response-wait hypothesis is NEGATIVE; the host-side surface is exhausted
+
+### 75.1 The return + the fire [V]
+
+The MQTT return channel (the stock 2.4.15 on pair A, MQTT 1883 open) provisioned the root telnetd
+and the box **booted our 6.18.60 image from pair B** (a fresh boot, uptime 0, the fire caught it).
+The fire ran the response-wait arm (`RESP_MS=50`, module `67ef2374`, 66 params):
+* the auto-fix landed in-time again (`start_ap vap-array fix ... entry was 0x0 -> 0x01010f18` at
+  t=64.356 vs the client's `mgmt_tx` at t=64.546);
+* the SMAC H2D table populated (ids 7/8), the beacon-TX gate CLEAR both bands, the per-link
+  descriptor staged (`48=0x0201D1A8`) - the healthy state repeated;
+* **no `0x01F3`** - the response waits changed nothing.
+
+### 75.2 The verdict [V]
+
+The vendor's `wal_check_and_release_msg_resp` model, tested, is **not** the missing host action.
+With it eliminated, every host-visible hypothesis has now been tested and the residual is
+conclusively the **hard MAC's TXQ/descriptor fetch and drain** (EV-382): the two gaps converge on
+the same firmware TX scheduler (CA 0xBFE54, EV-393), the firmware accepts and queues the work,
+and the MAC never drains it. The remaining routes are the hardware edge (ROM/JTAG) or a
+vendor-side fix (the GPL source request, unanswered).
