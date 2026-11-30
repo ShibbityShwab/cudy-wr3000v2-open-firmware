@@ -2058,3 +2058,26 @@ area:
 * `build/assoc-final-fire.sh` now deploys the persisted artifact (and the earlier deploy of
   `build/final-assoc-box.sh` was already persistent);
 * `MORNING-CHECKLIST.md` updated with the persisted paths.
+
+---
+
+## 57. Overnight round 39 (host-only): the 5G lane's "CA" addresses are the log STRINGS, not the code - a correction + the xref tooling
+
+### 57.1 The correction [V]
+
+The 5G-tx-scheduler lane's T1 table (`smac_msg_proc_beacon_tx_resume_req | 0x122904`, etc.) lists
+the firmware's **log-string addresses** (the .rodata: the bytes at CA 0x122904 decode as
+`"smac_msg_proc_beacon_tx_resume_req"`), not the processors' code addresses. The actual handlers
+are the code that references those strings; a new `tools/ghidra/FindRefs.java` postscript lists an
+address's xrefs with their containing functions. First run: the Ghidra reference database has no
+references to 0x122904 (the .rodata pointers are built by a table/relocation the analysis did not
+follow - the next step is the string-pointer table scan or the oam_log call sites' argument
+literal analysis).
+
+### 57.2 The state of the overnight package (morning)
+
+The morning package is complete and committed: the mgmt-TX last mile decoded (the handler CA
+0x601FC, the VAP lookup drop, the corrected runtime-global object 0x00170E28, the `vap_array_fix`
+fix, the `0x01F3` decision line), the sustained-emission driver chain identified (the TX-event
+driven arm machine, the two callers, the SMAC TBTT/string-address decode pending), and the
+staged fires persisted (`build/assoc-build-artifacts/`, `MORNING-CHECKLIST.md`).
