@@ -5455,3 +5455,41 @@ FRESH sightings, match the BSSID + DS channel; the A/B: the emission-proven conf
 Decision rule: refute "not on air" on ANY fresh beacon/BSS sighting in the window; confirm "not on
 air for this boot/config" only with the positive control + the covered window + the fresh-hit
 counts across >=3 cold boots and both lines.
+
+---
+
+## 198. THE CAMPAIGN-SYNTHESIS EXPERT: TX works and the stimulus was ALWAYS there - the committed client log proves it; the blocker is the AP-side RX
+
+### 198.1 The decisive evidence (verified, committed artifact) [V]
+
+The wrapper's own `supplicant.log` (6.5 MB, the round-249 wave dir) proves, in the very boot
+ROUND 176 scanned:
+* `wlan0: 5: 06:05:04:03:02:01 ssid='cudy-ap-test' wpa_ie_len=0 rsn_ie_len=20 caps=0x1431
+  level=-36 freq=2437` - THE HOST'S CLIENT RECEIVED THE AP AT -36 dBm on channel 6, WITH the RSN IE;
+* **182 `AUTH_TIMED_OUT`** events - the client transmitted its AUTH attempts (the stimulus was
+  present in every fire; the "no stimulus" conclusions of §188/§194/§195 were readout errors - the
+  wrapper reports association-only, and "no association" was misread as "no beacons").
+
+### 198.2 The corrected campaign state [V]
+
+* TX: WORKS - beacons received at -36 dBm by an independent receiver, on the same unit/silicon
+  firmware; the §195 falsification is retracted (the three manual scans ran outside the live
+  window; the committed client log contradicts them).
+* THE BLOCKER: the AP-side RX/auth - the client hears the AP and sends 7+ auths per run; the AP
+  never receives them (rx frames=0, no completion). The stimulus precondition is SATISFIED and has
+  always been.
+* The architecture is sound: the same PD4 firmware, the boot gate, the vendor-order AP start, the
+  config parity, the on-air TX. The strongest remaining hypothesis = the host driver's RX bring-up
+  (the parity lane: no RX-enable/filter word written; the ISR path unexercised) - H1/H2 of the
+  synthesis.
+
+### 198.3 The synthesis priorities [V]
+
+P0 (host-only): the record corrections + the air instrument (the timestamped scan loop, the labeled
+per-run artifacts, the rung's extra reads: the boot mask, the TRX pair with trx_enable=0, the live
+bank, the VAP). P1: the stock positive control (the stock's working RX state under a live
+association + the association contrast). P2: the RX fire (the client auth stimulus + the live-bank/
+ring/filter sampling + the rebased dp_rx_parity). P3: the TRX/exception reads + the archaeology.
+P4: the cali device-init verification (the firmware's consumption of the .kv buffers).
+KILL LIST: no post-release CTL/SLAVE payloads (the stock never sends them), no blind CAP/INI-end
+fires, no ROM/JTAG narrative, no boot-ladder changes.
