@@ -6087,3 +6087,26 @@ fire deploys `/home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin` (the emission-e
 PD13R fire runs the COMPLETE emission-era config (the wheel verified F2c=0) on the emission-era
 firmware, with the automatic scan capture. If it radiates, the firmware image is the difference;
 if silent, the boot class and the block's non-pointer content are the remaining candidates.
+
+---
+
+## 229. ROUND 205: the PD13R A/B NEGATIVE - the complete emission-era config on the emission-era firmware is ALSO SILENT; the A/B CLOSES
+
+### 229.1 The run [V]
+
+The PD13R fire deployed and verified the emission-era image (md5 580f22c8 confirmed on the box),
+loaded the stockparity module (`H2=0`), applied the D2 lever, and THE WHEEL FINALLY APPLIED on
+this boot too - `F2c=0` + `wheel_arm: F2c state[0xb] band0 CA 0x0015dee3 -> byte=0x00 (word
+0x00849e40)`. The complete emission-era configuration (the module + the 89-param set + the D2 +
+the minimal DP phase + the wheel + the no-txrx block) ran on the emission-era firmware. The
+automatic 25-scan capture: ZERO sightings.
+
+### 229.2 The A/B's conclusion [V]
+
+The COMPLETE emission-era configuration is silent on BOTH firmware images (the PD4-family and the
+PD13R). Combined with the verified band activation (0x40108214=0xF) and the proven on-air
+emission in the earlier eras, the conclusion: the missing emission is NOT a host config lever and
+NOT the firmware image - the residual candidates are only (a) the boot class (the cold-vs-warm
+emission variance documented in the record) and (b) the pre-release block's non-pointer content
+(the stock's captured INI/DTS block vs this boot's). The A/B - the campaign's long program to
+reproduce the emission-era configuration - is CLOSED with a complete, honest result.
