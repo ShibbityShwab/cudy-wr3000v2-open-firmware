@@ -3261,3 +3261,12 @@ tight session budget with the decisive fire already armed. The rung's background
 deferred to the permanent-architecture round. The armed state is verified: module `b501a877`
 (69 params, the cali + keep-alive + RX path), the fire waiting for a cold cycle, the recovery door
 READY, the repo green.
+
+---
+
+## 103. ROUND 84: the stale fire killed (one armed fire only)
+
+Two fire processes were queued (the superseded `f2a8de88` arm from round 80 and the current
+`b501a877` arm) - a race on the next cold boot (both would deploy different modules to the same
+boot). The stale one was killed; the current arm (module `b501a877`, the cali + keep-alive + RX
+path) is the only fire waiting, so the next cold cycle runs the intended configuration.
