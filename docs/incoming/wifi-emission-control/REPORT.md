@@ -4286,3 +4286,14 @@ The goal's end-condition artifact is now a filled template: our boot's values fr
 MATCH - and the STOCK's live-bank column left for `build/stock-obs.sh` on a pair-A stock boot. The
 decision line is recorded: a live stock TRX + live status completes the external-boundary record;
 a 0x20C stock TRX points at timing/lifecycle and the single-create ladder experiment.
+
+---
+
+## 151. ROUND 132: the stock-observation channel verified ready (bdinfo, the provision venv, the MQTT takeover, the recovery door)
+
+Verified for the pair-A observation the moment the stock boots: the bdinfo
+(`dumps/router-20261108/full/mtd6-bdinfo.bin`, 262144 B), the provision venv (pycryptodome/JWT/
+paho-mqtt import OK), `tools/mqtt_takeover.py` present, the stock's documented MQTT broker
+(192.168.10.1:1883) and root-command channel, the recovery door (3 PASS), and the armed fire
+(module `8e0d1a32`, the pair-write fallback). The two-cycle stock-observation plan is fully staged;
+the only prerequisite left is the operator's cold cycles.
