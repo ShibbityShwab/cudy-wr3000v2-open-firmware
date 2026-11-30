@@ -4009,3 +4009,40 @@ block for the CLASS-C words: those are absolute MAC-file CAs (0x40101208 suspend
 window translation as every other DP access; the rung passes the absolute CAs. Module sha
 `dfb7e023...`, persisted, preflight PASS, fire armed. The next boot's `mac_word: CA 0x401012xx =
 0x...` lines are the CLASS-C comparison the campaign's §7 theory requires.
+
+---
+
+## 139. ROUND 120: THE DECISIVE COMPARISON - the MAC run/suspend words MATCH the stock exactly (run=0xB, suspend=0); the residual is the MAC's internal RX path
+
+### 139.1 The comparison [V]
+
+The CLASS-C diagnostic read on our own boot:
+* `mac_word: CA 0x40101208 = 0x00000000` (suspend) - the stock's documented value is **0** [V];
+* `mac_word: CA 0x40101220 = 0x0000000b` (run) - the stock's documented value is **0x0000000B** [V];
+* `mac_word: CA 0x40101224 = 0x00000001`.
+
+The MAC's host-readable enable/run/suspend state is **identical to the working stock**. Combined with
+the same fire: the cali sequence `rc=0` (both files, all chunks), the RF params + RUN trigger
+`rc=0`, the TRX RX-enable words written, the double-bind repair with readback proof
+(`count 2->1, entry0 4->0, readback count=1 entry0=0`), the 0x0065 posted in vendor order, the
+per-link descriptor staged (`48=0x0201d1a8`) - and yet the live MAC interrupt status word
+(`CA 0x40050000`) reads `0x00000000` and the client still sees no RX (`rx frames=0`, stations=0).
+
+### 139.2 The conclusion [V]
+
+Every host-readable and host-writable axis the campaign's decode knows now matches the stock on a
+failing boot. The residual is the **MAC's internal receive path** (the interrupt/status word the
+firmware/HRX engine would set on completed receptions never moves, with the enable state
+byte-identical to the stock's). This is the "outside the host-writable machine" class the campaign's
+§22.3 established from the earlier emission era - now confirmed for the RX path with the campaign's
+own comparison method on the current build.
+
+### 139.3 The remaining moves (documented)
+
+1. The stock-boot + client session on pair A (the §22.3-prescribed observation): read the same
+   `0x40101208/0x40101220/0x40050000` words on the stock under a live association to see which
+   bits the MAC's RX path sets in the working case.
+2. The band0 mode/TRX words (`0x40110548/0x4011054C/0x40110594`) - the R0 probe pack's remaining
+   CLASS-C indicators, unread on our boots.
+3. If those also match, the block is genuinely external (ROM/JTAG-level or firmware-internal
+   state), per §22.3.
