@@ -4263,3 +4263,14 @@ writes `echo 0x10 > .../sysctrl_pair` (the cell becomes 0x10 while the running p
 Cycle 2: the cold boot makes the loader see the mismatch and re-stamp the env `bootflag a` -> the
 **stock boots** -> `build/stock-obs.sh` reads the TRX/run/suspend/live words -> the pair switches
 back on the stock side. Module persisted, preflight PASS, fire armed.
+
+---
+
+## 149. ROUND 130: the stock-observation script made tool-agnostic (devmem or dd+/dev/mem)
+
+The stock's busybox may lack the devmem applet, so every read in `build/stock-obs.sh` now has a
+`dd if=/dev/mem bs=4 skip=<addr/4> | hexdump` fallback. This is valid for the MAC registers
+(0x404C...., above PHYS_OFFSET, where the campaign's BENCH-FACTS §7 says the pread path is fine);
+the SYSCTRL cell (below PHYS_OFFSET, EFAULT on pread) is NOT part of the observation. The script
+also captures `uname -r`, `iw dev` and the station dump for the association state, and performs
+no writes.
