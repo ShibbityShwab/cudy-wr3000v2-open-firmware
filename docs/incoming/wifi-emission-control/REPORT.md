@@ -5164,3 +5164,40 @@ artifact (now 4-byte, §182), (b) the client's frames are proven on air (the aut
 instrumented. §184 also records the record-integrity corrections (the stock-vs-ours table rebuilt
 with the true parity values, the withdrawn boundary verdict, the STATUS/HANDOVER corrections).
 The armed fire: module `b2398a31` (the 4-byte rings + the header scrub).
+
+---
+
+## 185. THE DRIVER-PARITY AUDIT: the vendor's RX is ISR-driven (W1C status + +0x5c/6c + the ndo_open VAP start); our TRX writes are clobbering; the parity lane exists and is not integrated
+
+### 185.1 The parity findings [V]
+
+The fourth expert's audit (grounded in the SHIPPED 2.4.15 wifi.ko, sha 22fa789a - the hi1105
+source is a newer, different HAL):
+* no RX-enable message/register exists in the vendor driver: RX is enabled by the module-init ring
+  program + the firmware's band/VAP start; consumption is an ISR reading the live bank
+  (CA 0x40050000, mask, handle bits: bit2 = RX complete -> refill + read the 4-byte completion
+  entries + publish cmp rptr at cfg+0x40 + W1C the status at cfg+0x44) and writing the SIBLING
+  cfg block 0x40040000 (never the 0x40050000 block);
+* MISSING in our driver: (P0) the W1C of the served status bits (the MAC may gate its completion
+  engine on the host ack - the next deafness candidate; our clear was default-off and wrote the
+  raw status); (P0) cfg+0x5c/+0x6c=4 (the only vendor-non-zero MAC config words we never write);
+  (P1) the ndo_open VAP start; (P1) the PHY host-interrupt mask 0x1f at phy[7]+0x1b0; (P1) the
+  band-1 ring program;
+* our trx_enable=1 was actively CLOBBERING the stock's TRX state with the retracted probe values
+  (0x404C020C/0x404C0214; the stock's true = 0x40/0xF) on every fire;
+* the campaign's wifi-rx-linux-parity lane exists (report + patches) with the read-only
+  dp_rx_parity comparator against the vendor's own reg_all.txt - NOT integrated.
+
+### 185.2 The fixes this round [V]
+
+the W1C served-bits clear implemented (write `st & mask` to cfg+0x44);
+the rung: trx_enable=0 (stop clobbering) and rx_clear_status=1;
+the 4-byte rings + the 36-byte header scrub remain.
+Module sha `ad5cecd4...`, persisted, preflight PASS, fire armed with a real on-air client window.
+
+### 185.3 The next [V]
+
+Integrate the parity lane's `dp_rx_parity` (read-only) + diff our boot's MAC/PHY blocks against
+reg_all.txt; then `mac_tail_writes=1` (+0x5c/6c=4); then the ndo_open VAP start + the
+dp_setup-before-ifup order; the band-1/PHY-mask completeness; then the cali/TRX investigations -
+each with a device-side readback, not rc=0.
