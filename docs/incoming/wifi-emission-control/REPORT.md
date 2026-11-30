@@ -5286,3 +5286,23 @@ With the attribute name fixed, the next client-attempted cycle lands the +0x5c/+
 last vendor-non-zero MAC config words). The dominant open item is now the CLIENT STIMULUS: the
 association must be observed (the laptop's wpa_supplicant targeting the AP's SSID, or the
 monitor-mode auth-sniff confirmation) before the RX counters can be interpreted.
+
+---
+
+## 191. ROUND 172: the tail writes LANDED (MAC_TAIL=0) - and a key logical point about the client stimulus
+
+### 191.1 The fire [V]
+
+* `DP_SETUP=0`, **`MAC_TAIL=0`** (the fixed `dp_mac_tail_init` attribute - the +0x5c/+0x6c
+  writes now execute), `RX_ARM=0`; the corrected stack ran fully.
+* The counters: `rx frames=0`, `stations=0`, `asoc_syn=0`, `added=0`, `eapol_rx=1`.
+
+### 191.2 The CATCH-22 the campaign must record [V]
+
+An association attempt CANNOT succeed while the RX path is deaf - the AP must RECEIVE the client's
+auth/assoc frames to respond. So `stations=0` is the expected outcome of a client-attempted cycle
+with a broken AP RX; the client's frames are still ON AIR (the stimulus), and the counters that
+matter for the test are the AP-side RX ones (`rx frames`, the completion wptr, `asoc_syn` - the
+latter = the AP's RX of the assoc request). The two client-attempted cycles so far showed
+`rx frames=0` and `asoc_syn=0` - the AP received nothing. The remaining testable variable is
+therefore the host/device RX path itself, not the client.
