@@ -3635,3 +3635,32 @@ Re-introduce the two-cycle VAP start in the current line: check the old tree
 (`build/assoc-build-tree/` history / the emission-era module) for the `vap_two_cycle` implementation
 and port it to the current driver's start sequence (or re-derive the second 0x0065 cycle), then
 re-fire and read the live status word (it should become CLASS-C-like) + the RX completion wptr.
+
+---
+
+## 123. ROUND 104: the missing per-link bind mechanism exists - the `wifi-two-cycle` lane's bind_cycle
+
+### 123.1 The finding [V]
+
+The committed `opensource/docs/incoming/wifi-two-cycle/` lane is a COMPLETE 6.18 clean-room driver
+patch implementing the second (bind) cycle the firmware's 0x0065 worker requires. Its mechanism
+(patches/0001-wifi-two-cycle.patch, hi5622_bind_cycle.h):
+* the key-0x0064 VAP create's conditional bind stores `u32[ctx+0x4B0] = u32[bandobj+0x1A00]` and
+  `u32[ctx+0x4B8] = bandobj` (CA 0x44BBC/0x44BC2) only when the publish word is already non-zero;
+  when it is zero, the bind is SKIPPED and the 0x0065 worker's G1 (`u32[mctx+0x4B8]`, CA 0x463D4)
+  / G2 (`u32[mctx+0x4B0]`, CA 0x46450) gates then skip the beacon staging;
+* the bind_cycle (one kernel-side, no-frame step before the 0x0065 post) completes the two stores
+  through the gated firmware-RAM write helper, plus the band-VAP list append (the count byte at
+  `bandobj+0x12`, the entry at `bandobj+count`), with bandobj = CA 0x15CA08 + 0x1B68*band;
+* `vap_two_cycle=1` keeps the create-first order, forces `vap_order_fix=0`, and inserts the bind
+  cycle; default 0 is byte-identical to the base plan (proved over 4096 knob combinations).
+
+### 123.2 The port [V]
+
+The lane's artifact (`/home/shibbityshwab/twocycle/artifacts/hi5622_wifi.twocycle.ko`, 83 params)
+was built against the emission-era tree; the current assoc line's tree differs but the bind_cycle's
+code is device-side (address-stable: mctx words, bandobj CA, the list bytes), so the next step is a
+port: add `hi5622_bind_cycle.c/.h` to `build/assoc-build-tree/` and call the bind cycle in the
+current start sequence immediately before the 0x0065 post (the lane's 4 modified files show the
+exact call sites). This is the mechanism expected to make the live per-link state (CLASS C:
+MAC start marker 2, band0 TRX 0x40) latch - the state the receive path is gated by.
