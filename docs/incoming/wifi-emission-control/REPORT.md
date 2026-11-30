@@ -4372,3 +4372,37 @@ boot step initializes that bank (the firmware's own band/MAC init path - the ena
 neighborhood) and whether any host message can drive it. This is a much sharper lead than the
 probe-pack values: the stock's live state is now measured, and the difference is a whole runtime
 region, not a register bit.
+
+---
+
+## 155. ROUND 136: the stock session closed cleanly (the switch-back recipe works from the stock's root channel)
+
+### 155.1 The full external cycle [V]
+
+1. Our image (pair B): the `sysctrl_pair` mismatch write (cell 0x11 -> 0x10, readback).
+2. The loader's mismatch path booted the **stock** (5.10.201) - the MQTT broker + the root
+   command channel came up.
+3. The read-only observation ran through the stock's root: the TRX/enable/live-bank/per-link reads
+   (§154). The deeper live-bank reads: `0x40050000 = 0x1D73F894`, `+0x04 = 0xD1782A00`,
+   `+0x08 = 0xF44F8EE2`, `+0x0C = 0xEBC2707A`, `+0x10 = 0xFB922202`, `+0x14 = 0x428BF2F0` - the
+   firmware's runtime structures, all non-zero, against our boot's all-zero words at the same CAs.
+   The per-link at 0x4164C0 reads the 0x66CC66CC DRAM filler (the stock's runtime allocations sit
+   elsewhere; the campaign's entry0 CA is boot-specific).
+4. The switch-back from the stock's root: `echo -n 0x11 > /sys/devices/platform/sysenv/boot_reg;
+   sync; reboot` -> the cell 0x11, the reboot -> **our image is back** (6.18.60, verified up).
+
+### 155.2 The measured difference, final
+
+| CA | our boot | stock boot |
+| 0x40050000 | 0x00000000 | 0x1D73F894 |
+| 0x40050004 | 0x00000000 | 0xD1782A00 |
+| 0x40050008 | 0x00000000 | 0xF44F8EE2 |
+| 0x4005000C | 0x00000000 | 0xEBC2707A |
+| 0x4010820C (TRX) | 0x0000020C | 0x00000040 |
+| 0x40108214 (TRX) | 0x00000004 | 0x0000000F |
+| 0x40101208 (suspend) | 0 | 0 |
+| 0x40101220 (run) | 0xB | 0xB |
+
+The enable words match; the firmware's runtime MAC bank and the TRX words do not. The next host
+work is to find which boot step initializes the runtime bank (the firmware's band/MAC init path
+around the enable-TRX worker) and whether any host message can drive it.
