@@ -2841,3 +2841,38 @@ proven and the remaining fix is exactly the escalation + an autonomous consumer.
    drain.
 3. Route `g1 id13` to the mgmt-TX status path only (stop feeding the RX parser).
 Effort ~40-60 lines; the rings/arithmetic/refill already exist.
+
+---
+
+## 87. THE BEACON EXPERT VERDICT + the RX setup finding: the TX-event keep-alive is the missing cadence; the RX rings were never set up
+
+### 87.1 The beacon verdict [V]
+
+The vendor source confirms the **host role is configuration only** for an AP; the device emits per
+TBTT (the TBTT ISR -> the shared handler -> the per-user beacon descriptor). The supervisor is the
+firmware's MAC-start/arm state machine `FUN_0004bdce`: state 4/5 + `[+0x14D1]==3` -> MAC start
+(`0x4AF0C`) -> arm -> a **40000-unit deadline at `+0x1544`**. Its only callers are **TX events**
+(the frame submission `FUN_000b8528` and the mgmt-TX completion `FUN_000b9780`). The campaign's
+observed emission window (~35-45 s in every configuration) **matches the 40000-unit deadline**.
+The stock self-sustains because its SMAC's own beacon submissions keep the machine alive; our
+stack sends no TX events after the start, so the deadline expires and the beacons stop.
+**This corrects the earlier "the MAC never fetches" framing**: the mgmt-TX path (proven, §83)
+shows the MAC transmits; the missing piece is the **periodic TX event**.
+
+### 87.2 The RX setup finding [V]
+
+The RX experiment fire (`RX_ARM=1`, `RX_DRAIN_DONE`) captured nothing - and the `dp_status` dump
+shows why: **`host rings: txq_table=0x00000000 ... norm_ring=0x00000000 small_ring=0x0 ...`** - the
+RX/TX rings were **never set up** in any fire (the rung never ran `dp_probe`/`dp_setup`). The RX
+expert's verdict (no consumer, no mgmt escalation) stands, with this additional root cause.
+
+### 87.3 The combined rung (armed) [V]
+
+1. the **slow TX keep-alive**: one `mgmt_probe` post every ~15 s for ~3 min (the beacon expert's
+   decisive experiment; the fast loop was avoided - the FIFO overflow lesson), then the relay
+   readout;
+2. the **datapath setup**: `dp_probe` + `dp_setup` (the rings) + the `dp_rings` verification in the
+   same boot, then the RX arm/drain during the client window.
+The wrapper's rung timeout raised to 380 s. The fire is armed. Readout: does the BSS survive past
+~45 s while the keep-alives run (the beacon root cause confirmed) and do the rings come up
+nonzero with frames captured (the RX path proven)?
