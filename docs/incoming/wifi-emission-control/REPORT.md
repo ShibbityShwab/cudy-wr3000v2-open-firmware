@@ -3792,3 +3792,37 @@ runner's stores use the tree's own `hi5622_fw_ram_write` with readbacks. The bin
 with the current tree. The single armed fire (`pid 617652`, module `1864d808`) waits for the cold
 cycle; the readout is the `bind_cycle pre:` line, the live status word, the completion wptr, and
 the client's auth.
+
+---
+
+## 130. ROUND 111: the bind fire - the live state shows the bind ALREADY DONE (b4b8=bandobj); the band-VAP list (count=2, entry0=4) made the plan refuse and abort the 0x0065
+
+### 130.1 The fire [V]
+
+The plan executed with the bind step (`vap_add ap_chan ap_ssid ap_cfg bind_cycle ap_vap_start`)
+and the runner read the live state:
+`module=0 band=0 mctx=0x00119758 b4b8=0x0015ca08 b4b0=0x00174bf0 bandobj=0x0015ca08
+published=0x00174bf0 count=2 entry0=4`. The verdict: **REFUSED (-5), "inconsistent bind/list
+state - the driver must not fabricate it"**, and the AP start aborted BEFORE the 0x0065, so no AP
+came up and the client could not connect (rx frames=0, stations=0).
+
+### 130.2 The decisive reading [V]
+
+`b4b8 = 0x0015ca08 = bandobj` and `b4b0 = published = 0x00174bf0` (both nonzero): **the create's
+conditional bind HAD ALREADY RUN in this boot** - the two-cycle rung's premise ("the create skips
+its bind when the band object is published later") was FALSE here. The plan's bound-case check
+(`count == 1 && entry0 == module`) then saw the band-VAP list with 2 entries (entry0 = module 4,
+not 0) and refused to touch it - correct fail-closed behaviour, but it aborted the AP start. So the
+bind cycle is NOT the missing piece on this boot: the per-link bind exists and the empty live
+status word (status=0) that gates the RX must have a different cause.
+
+### 130.3 The next steps
+
+1. Verify what the two-cycle rung actually changes: with `vap_two_cycle=0` (the bind step absent)
+   the AP starts as before - re-fire to re-establish the basline and capture the live bind/list
+   words at the same point (the bind state may be boot-timing dependent; the stock's own path may
+   have the list count 1).
+2. Investigate the band-VAP list's 2 entries: which modules created them (the pre-AP starts, the
+   batch scans?) and what the stock's post-create list state is.
+3. Re-examine the live status word (CA 0x40050000) = 0 with the bind present: the CLASS-C bits
+   (MAC start marker 2, band0 TRX 0x40) are not the bind's effect - find what sets them.
