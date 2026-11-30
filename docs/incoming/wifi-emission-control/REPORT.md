@@ -4406,3 +4406,28 @@ region, not a register bit.
 The enable words match; the firmware's runtime MAC bank and the TRX words do not. The next host
 work is to find which boot step initializes the runtime bank (the firmware's band/MAC init path
 around the enable-TRX worker) and whether any host message can drive it.
+
+---
+
+## 156. ROUND 137: the zeroed region identified - the vendor machw array (the firmware/driver runtime at machw+0x20 = CA 0x40050000)
+
+### 156.1 What the region is [V]
+
+Our driver's own decode (hi5622_dp_txrx.c): "the live device-side ring/interrupt block (vendor
+machw array word 8) - the vendor's get_host_mac_int_status reads *[machw+0x20] = CA 0x40050000
+(band 0) and the RX ring binders store +8/+0xc/+0x10 of that word for the norm rptr, small rptr and
+completion wptr." The stock boot's reads of that area (`0x40050000 = 0x1D73F894`,
+`+4 = 0xD1782A00`, `+8 = 0xF44F8EE2`, `+0xC = 0xEBC2707A`, `+0x10 = 0xFB922202`,
+`+0x14 = 0x428BF2F0`) are the vendor's live machw array (the ring/interrupt runtime the driver's
+binders program), while our boot reads all zeros there.
+
+### 156.2 The implication [V]
+
+The stock's machw array is populated by the vendor stack's runtime programming; ours is untouched.
+That means the difference is not the firmware's own boot (the same firmware image boots) but the
+runtime initialization the vendor driver performs through the machw array - the ring binders and
+the host-interface setup that our clean-room path has not reproduced at that address. The next host
+work: decode the vendor's machw-array initialization (the writes at machw+0x20's neighborhood and
+the ring binders +8/+0xC/+0x10) and check whether our driver's own ring setup can be pointed at the
+same live-bank contract - i.e. whether the vendor firmware's RX interrupt/status path simply reads
+that array and ours is reading an uninitialized location.
