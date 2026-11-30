@@ -3029,3 +3029,36 @@ per-unit calibration our boot has never supplied, and the PE review's primary ca
    start (before/at the firmware boot handshake as the vendor does), send them on the vendor's
    path, then re-run the client test and read the RX completion wptr.
 3. Deploy the image (the files + the driver change) to pair B and fire.
+
+---
+
+## 93. ROUND 74: the vendor's cali load/send chain decoded (the plat.ko + the wifi.ko source)
+
+### 93.1 The chain [V]
+
+* **The load (plat.ko, which our boot replaced)**: `hwifi_rf_cali_file_load` -> `_2g`/`_5g`:
+  `oal_noncache_alloc(2336)` (2g) / the 5g size, `memset_s`, `filp_open`
+  (`/usr/local/factory/wifi_cali_data_2g.kv` / `...kv`), the kernel read into the noncache buffer,
+  then the CPU pointer/size stored into the plat's exported globals
+  (`hmac_rf_cali_host_addr`/`_2g`, `hmac_rf_cali_data_dma_addr`/`_2g`); `get_cali_file_path`
+  also present. `dev_custom_init` (0x3044) does the INI (`hwifi_get_ini_customize_param`) + the
+  DTS customization - the other thing our boot skips.
+* **The send (wifi.ko, source-verified)**: `wal_custom_cali_mp16` -> `wlan_chip_send_cali_data` ->
+  the chip op `send_cali_data` -> `hmac_send_cali_data_mp16` (`hmac/cali/hmac_cali_mgmt.c:1254`):
+  the param from `wlan_chip_get_cali_data_send_addr/len` (the chip op -> the plat's host address),
+  the transfer id, then a **chunked H2D event loop** `hmac_post_cali_data_event_mp16` carrying the
+  cali data (`h2d_cali_trans_stru`: cali_data_type, total_len, netbuf_idx, trans_id) - i.e. the
+  same HCC host->device message surface our driver already drives.
+* The per-band types: `WLAN_SCAN_ALL_CHN`, `WLAN_CALI_CTL`, etc. (`h2d_scan_cali_trans`), and the
+  matrix-data send (`wal_send_cali_matrix_data`).
+
+### 93.2 The implementation plan for our stack
+
+1. Ship `wifi_cali_data.kv` + `_2g.kv` in the image at `/usr/local/factory/` (the extracted
+   unit files).
+2. Load them at module/boot start into a noncache (DMA) buffer - the plat's role our `hi5622-load`
+   covers.
+3. Send the cali data through the H2D cali-trans messages (the same `hi5622_frame_post` carrier;
+   the message id/subtype per the campaign's h2d catalogue) at the point the vendor does (after the
+   device-ready, before/at the band start).
+4. The decisive readout stays: the RX completion wptr + rx frames>0 during a client auth.
