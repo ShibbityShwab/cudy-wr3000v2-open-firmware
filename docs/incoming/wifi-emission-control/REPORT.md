@@ -2106,3 +2106,28 @@ Scan the SMAC firmware blob (the main image's file 0xD7BC4.., ITCM offsets 0..0x
 45-entry dispatch table whose entries are the handler offsets in the name order, resolve the
 `beacon_tx_resume_req` (id 20) and `tbtt_2g_isr` (id 28) entries, and decompile them - the two
 remaining functions on the sustained-emission chain (the SMAC's per-TBTT beacon-TX gate handling).
+
+---
+
+## 59. Overnight round 41 (host-only + read-only probe): the SMAC dispatch table read path added; the raw-tool windows insufficient
+
+### 59.1 The SMAC dispatcher [V]
+
+The SMAC-rev lane already decoded the mechanism: the SMAC's H2D message dispatcher at ITCM
+0x02538 takes `{id <= 0x31, len <= 0x1E, body}` and indexes a **handler table at DTCM
+0x12238[id]**; the SMAC's DTCM per-link entry0 lives at DTCM 0x16480, and the CPU0-facing mirror
+of the DTCM is the CA 0x0041xxxx space (the smac_gate attr's reads: CA 0x004164C0 = DTCM
+0x16480+0x40). The names blob (CA 0x12266C..) is the log-name table (round 40), so the
+beacon_tx_resume processor (id 20) and tbtt_2g_isr (id 28) resolve through this handler table.
+
+### 59.2 The probe attempts [V]
+
+Raw-tool reads of the DTCM at the host windows (0x401C0000+local and 0x406B8000+CA) return
+0/0xFFFFFFFF depending on the window - the raw tool's formulas cannot reach the real mirror; the
+driver's `hi5622_reg_read_ca()` path (the smac_gate class) is the working reader. A new read-only
+**`smac_table`** attribute was added to the final association tree: it dumps the handler table
+(CA 0x00412238, ids 0..45) and the per-link entry0 (CA 0x00416480+). Rebuilt module (sha
+`a811e979...`, 1,446,560 B), persisted as the morning's `hi5622_wifi.mgmttx-vapfix.ko`, and the
+rung now prints the dump after the AP start - so the morning fire answers, in one boot, whether
+the SMAC's handler table is populated on our stack and which handler the beacon_tx_resume (id 20)
+resolves to.
