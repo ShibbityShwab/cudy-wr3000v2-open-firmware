@@ -3946,3 +3946,34 @@ counter stays 0. So the whole host-side chain is now proven complete and correct
 TRX written, bind/list repaired and readback-verified, 0x0065 in vendor order) and the residual is
 the firmware's per-link staging step - the same "residual is firmware-internal" class the earlier
 campaign era reached.
+
+---
+
+## 136. ROUND 117: the per-link state matches the campaign's documented normal; the residual is the live MAC status word (0 vs the stock's CLASS-C) - the campaign's own historical conclusion re-confirmed
+
+### 136.1 The per-link entry [V]
+
+Our dump: `per-link entry0 CA 0x00416480: 48=0201d1a8 114=00000100`. The campaign's §67.1 records the
+SAME `48 = 0x0201D1A8` as **the beacon descriptor staged** (normal) and the `u16[bandctx+0xF6]`
+beacon-TX gate CLEAR as **not the cause** ("the gate is already open", §67.2; "the halt is not in
+the gate", §22.2). So our per-link record is in the documented normal state.
+
+### 136.2 The remaining difference [V]
+
+The live status word (CA 0x40050000) reads `0x00000000` on our boot, while the campaign's §7 CLASS-C
+classification of the working stock boot lists the nonzero indicators (per-link beacon state,
+MAC start marker 2, band0 enable 0xF, run bit1, band0 TRX 0x40). The host-writable message surface
+is now fully exercised (cali sequence rc=0, TRX words, repaired single-bind list with readback,
+0x0065 in vendor order, descriptor staged) and the campaign's own earlier conclusion (§22.3)
+was that the residual lives **outside the host-writable machine** (the SMAC's private DTCM fails
+writes while running, the MAC silicon's autonomous path; the next moves are a stock-boot + client
+observation or ROM/JTAG access).
+
+### 136.3 The state
+
+The host-side campaign is complete to the documented edge: every host-postable message and every
+documented host-writable register is now sent/written and verified. The remaining difference is the
+MAC's live status/enable word, which the campaign's earlier era established is not host-writable.
+The next external move is a **stock-boot + client session on pair A** to capture the stock's live
+status word and MAC behavior under a real association - the observation the campaign's §22.3
+prescribes.
