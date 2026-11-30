@@ -5698,3 +5698,25 @@ seen), and this boot's `iw dev wlan0 info` shows NO CHANNEL line (the previous f
 start_ap return/channel state (why the wdev's channel is unset), the beacon-state readback, and
 the emission-proven-line A/B (the goal's next controlled step) - the band activation is no
 longer the question; the beacon EMISSION path (the firmware's TBTT/beacon fetch) is.
+
+---
+
+## 206. ROUND 182: the emission-proven A/B is the next controlled step (the artifacts are ready)
+
+### 206.1 The two lines [V]
+
+* LINE A (emission-proven): the stockparity module (`/home/shibbityshwab/stockparity/artifacts/
+  hi5622_wifi.stockparity.ko`, sha 22118c54...) + the documented config: the apmlme 89-param line,
+  `vap_two_cycle=1`, the `D2` (mode_words) and `F2c` (wheel_arm) sysfs levers, on PD13R/PD4, NO
+  `F2r`, NO DP ladder block.
+* LINE B (current): module 4ae8844f (the band_start arm + the DP + the full corrected stack) -
+  the arm hardware-verified (0x40108214=0xF), the air silent.
+### 206.2 The A/B's decision matrix [V]
+
+* A emits, B silent -> the difference set (the DP block vs the emission-era levers: D2/F2c/mode
+  words/apmlme 89-param) is the beacon-emission cause;
+* both silent -> the shared residual (the firmware's TBTT/beacon fetch, the boot class);
+* both emit -> the earlier observer issue only.
+The A/B is a rung/param change (the stockparity module + the D2/F2c levers + no dp_setup + the
+band_start's... the stockparity module predates the band_start, so the A run also tells whether
+the band arm is necessary for the emission). Both runs use the §197 timestamped scan protocol.
