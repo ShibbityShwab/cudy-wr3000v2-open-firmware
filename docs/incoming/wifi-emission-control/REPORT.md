@@ -3997,3 +3997,15 @@ internal fetch path as the campaign's §22.3 concluded.
 
 Module sha `19462433...` (73 params), persisted, preflight PASS, fire armed. The readout: the three
 mac_word lines + the existing bind/cali/status evidence, on the next cold cycle.
+
+---
+
+## 138. ROUND 119: the mac_word attr corrected to absolute CAs (0x40101208/0x1220/0x1224) + armed
+
+The first revision computed the CA as the band0 host-interface base + the offset, which is the WRONG
+block for the CLASS-C words: those are absolute MAC-file CAs (0x40101208 suspend / 0x40101220 run /
+0x40101224), outside the 0x40040xxx host-interface block. The attribute now takes the FULL device CA
+(the documented 0x40000000..0x4011ffff MAC window) and maps it through the same range-checked
+window translation as every other DP access; the rung passes the absolute CAs. Module sha
+`dfb7e023...`, persisted, preflight PASS, fire armed. The next boot's `mac_word: CA 0x401012xx =
+0x...` lines are the CLASS-C comparison the campaign's §7 theory requires.
