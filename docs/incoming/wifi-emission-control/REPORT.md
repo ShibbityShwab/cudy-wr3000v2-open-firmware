@@ -2543,3 +2543,31 @@ conclusively the **hard MAC's TXQ/descriptor fetch and drain** (EV-382): the two
 the same firmware TX scheduler (CA 0xBFE54, EV-393), the firmware accepts and queues the work,
 and the MAC never drains it. The remaining routes are the hardware edge (ROM/JTAG) or a
 vendor-side fix (the GPL source request, unanswered).
+
+---
+
+## 76. The framing correction (after the user's challenge): NOT a hardware fault - the firmware's TX-dispatch decision is the un-decoded link
+
+**The user is right and the record agrees.** The hardware is proven good: the stock boot's own
+consoles and this session's pair-A work show the vendor stack radiating, and the same silicon
+boots our image and starts the AP. The phrase "hard MAC fetch" in §75/EV-382/EV-396 was a mislabel:
+it is not a hardware fault but the **firmware's frame-submit/dispatch decision never running**.
+
+The precise, measured state:
+* the bootpath lane (2026-11-28) decoded the handshake: the SMAC response builder requires
+  `u8[per-link+0x115] == 0` and `u32[per-link+0x40] != 0`; `+0x40` is the descriptor device
+  address staged by the CPU0 frame-submit path (CA `0x52FB4` -> CA `0x9810A`), and `+0x115` is
+  cleared by its success path (CA `0x531B0`);
+* **our `smac_table` probes read `entry0+0x40 = 0` in every fire** - the submit path never stages
+  the mgmt frame even though our driver posts it and the handler accepts it;
+* the "TX scheduler" CA `0xBFE54` decompiled this round is the firmware's **queue manager** (the
+  frames queue at `+0xD78`, age out at 39 ticks, are freed) - not the publisher; the publish is
+  the submit path, whose caller/condition is the missing link.
+* the bootpath lane's bench update already refuted the simple "TX-prime" (the staging is
+  firmware-side).
+
+**So the remaining work is a firmware-internal dispatch condition, not hardware**: find what
+makes the firmware invoke the submit path (CA `0x52FB4`) for the queued frames - the SMAC/band/user
+state that releases them. That is pure static decode on the local firmware artifacts; the fix, once
+the condition is known, would be another state-prep through the same message surface we already
+drive - verifiable with the existing probes.
