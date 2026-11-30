@@ -5822,3 +5822,25 @@ The line-A rung now enables `dp_probe` + `dp_setup` (the minimal DP phase opener
 txrx block). The v2 line A = the stockparity module + the 89-param set + the D2 lever + the
 minimal DP phase + the wheel_arm (F2c) + the no-txrx block - the complete emission-proven config.
 The A run is re-armed with the automatic scan capture.
+
+---
+
+## 213. ROUND 189: the v2 A run - the F2c wheel lever STILL refused (the fw-RAM write gate is not the DP phase); the A/B A-side remains incomplete
+
+### 213.1 The v2 A run [V]
+
+`H2=0`, `D2=0` (the module + the D2 lever); the 25-scan loop ran with ZERO sightings; and
+**`F2c=1`** again - the `wheel_arm` store is refused. The source shows the store calls
+`hi5622_fw_ram_write()` (transport.c:191), whose gate is `ctx->windows_programmed` (satisfied -
+DP_PROBE/SETUP=0) plus `hi5622_fw_ram_bar0(cpu)` (the CA 0x0015DEE3 mapping) - so the refusal is
+the BAR0 mapping/range for that firmware-RAM address, NOT the DP phase. The v2's minimal DP phase
+was necessary but not sufficient. The A/B's A-side is therefore STILL INCOMPLETE (the wheel
+lever - the record's "round-63 emission lever" - has never actually applied).
+
+### 213.2 The next [V]
+
+* read the wheel_arm refusal's exact rc (the dmesg "fw-RAM write refused (%d)") and the
+  hi5622_fw_ram_bar0() mapping for CA 0x0015DEE3 - the gate;
+* if the mapping is the blocker, the wheel lever can be applied by the module's own path
+  (the stockparity's fw_ram coverage) or a corrected CA - then the A/B's A-side becomes complete;
+* the A/B's decision matrix stays pending until the F2c=0 line appears.
