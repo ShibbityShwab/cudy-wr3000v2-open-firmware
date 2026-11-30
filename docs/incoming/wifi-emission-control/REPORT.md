@@ -6076,3 +6076,14 @@ same firmware family. The residual candidates for the complete-config silence ar
    stock's captured block vs this boot's;
 3. the emission-era line's firmware-visible state at the exact AP-start order (the levers' effect
    combined with the boot class).
+
+---
+
+## 228. ROUND 204: the PD13R firmware A/B armed (the last documented emission-era difference)
+
+The wrapper's FW argument is now env-driven (`FW_ARG`, default FIRMWARE.PD4.bin) and the line-A
+fire deploys `/home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin` (the emission-era image, md5
+580f22c8, distinct from the recovery FIRMWARE.bin 0e530b97) to `/lib/firmware/hi_wifi/`. The
+PD13R fire runs the COMPLETE emission-era config (the wheel verified F2c=0) on the emission-era
+firmware, with the automatic scan capture. If it radiates, the firmware image is the difference;
+if silent, the boot class and the block's non-pointer content are the remaining candidates.
