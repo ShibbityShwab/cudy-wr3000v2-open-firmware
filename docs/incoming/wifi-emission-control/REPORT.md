@@ -4156,3 +4156,23 @@ operator's action per the documented recipe; the stock boots its AP, the script 
 switches back. The comparison then decides: (a) the stock's TRX field live vs ours - the
 firmware-state path the host cannot reach; (b) the stock also 0x20C - timing/lifecycle, a further
 host experiment.
+
+---
+
+## 144. ROUND 125: the pair switch needs a COLD boot (the warm reboot stays on our pair); the keepalive's frame budget exhausted
+
+### 144.1 The reboot attempt [V]
+
+A warm `reboot` of our image did NOT switch to the stock: the box came back on OUR image (the UART
+shows our `hi5622_wifi` module and its keepalive). Per BENCH-FACTS §8 the switch to the stock is
+the SYSCTRL selector reset, which a warm reboot does not perform here - the **cold power-cycle is
+required** (the operator's action). No harm was done: the recovery door was READY before the
+operation, our image is back up (192.168.1.1), and nothing was written to either pair.
+
+### 144.2 The keepalive budget finding [V]
+
+The UART also shows: `frame post 'keepalive': REFUSED (per-load frame budget exhausted)` - the
+driver keepalive (15 s cadence) consumes the 32-frame per-load budget over a long boot, so late
+keepalives are refused and the emission supervisor loses its cadence. A one-line fix (raise
+`allow_frames` to 0/unlimited or the keepalive's own budget) is needed for long-running boots;
+recorded for the next driver edit. The stock observation remains blocked on the cold cycle.
