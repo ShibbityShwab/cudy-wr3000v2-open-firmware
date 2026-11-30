@@ -4844,3 +4844,32 @@ switch-back) is committed. The fire's wrapper may catch this boot and deploy its
 * Alternative: a driver-side read of the vendor's parsed struct on the stock via any kernel-memory
   route that avoids the absent /proc/kcore (the vendor debugfs, or the plat's own save path
   triggered by a debug knob).
+
+---
+
+## 174. ROUND 155: the .kv writer is the WIFI DRIVER - the save path located in the source (the serializer's field map is next)
+
+### 174.1 The strings [V]
+
+The save strings live in `hi5622v100_wifi.ko` (not the plat):
+`save cali_data.kv file err: len:%u save_path:%s`, `save cali_data.kv file done`,
+`2g save cali_data.kv file`, **`saving cali_data.kv file`** - the exact log the stock's dmesg
+showed. So the driver itself serializes the calibration to the `.kv`.
+
+### 174.2 The source's save path [V]
+
+`chip/hisi_customize_wifi_mp16.c` (~2040): the save builds the per-band SAVE structures from
+`hmac_get_cali_data_save_addr()` (`mp1x_wlan_cali_2g_20m_save_stru`, the 5g 20m/80m/160m variants),
+and the strings' function writes them to the path. The save structs' committed sizes (8688 /
+20280 / 20272 / 5792) confirm the file (2336/8912 B) is a SERIALIZED/SELECTED subset of them -
+the serializer's field map is the open decode.
+`hmac_get_cali_data_save_addr` maps the cali data types to the save buffers (the counterpart of the
+send-addr function), so the source contains both directions of the `.kv` <-> driver-struct
+conversion:
+* the LOAD side we already decoded (`hmac_set_scan_cali_data`: the .kv buffer -> the
+  scan-all-chan/send structures);
+* the SAVE side (`hmac_get_cali_data_save_addr` + the customize save): the driver structs -> the
+  `.kv` file.
+The next round reads the save function's field-by-field writes: that mapping defines the `.kv`
+layout definitively, closing the §165 contradiction and enabling the CTL/SLAVE payload build (the
+payload = the driver's common struct as the driver builds it, the save side's inverse).
