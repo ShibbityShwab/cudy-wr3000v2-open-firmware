@@ -4575,3 +4575,26 @@ header's member sizes), and the CTL payload = that slice + `{open_wifi_cali=1, c
 fac_cali_chain}`. The next step is the exact size computation and the type-2/type-3 sends; the
 device accepted our type-1 full-blob send, so the same g0/0x18 carrier and the chunking already
 work.
+
+---
+
+## 162. ROUND 143: the common (CTL) struct's members enumerated - the payload is the .kv's tail
+
+### 162.1 The struct [V]
+
+`mp1x_wlan_cali_common_para_stru` (wlan_cali_mp16.h:356-375) = the .kv's LAST member (the tail
+before the `a5a5a5a5` end marker): the rc-r-c array [HAL_MAX_BAND_NUM=3][HD_EVENT_RF_NUM=4], the
+lna-blk array, the abb/lodiv arrays [4], the ppf 5g/6g arrays, the logen 2g/5g/6g arrays, the
+pa-current arrays, the `cali_ctl_data` (the `mp1x_wlan_cali_ctl_para_stru`: the update-info +
+check_hw_status[4] + the failure/fem/pll/bt flags + the lna counter), and the lp_rxdc arrays.
+The CTL payload for the type-2 send = this tail section + the three runtime bytes
+(`open_wifi_cali`, `cali_cnt`, `fac_cali_chain`).
+
+### 162.2 The size computation path [V]
+
+The section's start = the blob size minus the common struct's size; the size is host-computable
+from the vendor headers' member chain (the nested struct definitions are all committed in this
+decode), either by a header-only host compile or by the empirical boundary from the `0x1fxx`
+per-channel values ending at the `a5a5a5a5` marker. With the boundary known, the type-2 send is a
+payload slice on the existing g0/0x18 carrier (the type-1 full-blob send already proved the
+carrier and the chunking), and the type-3 slave is the dbdc slice.
