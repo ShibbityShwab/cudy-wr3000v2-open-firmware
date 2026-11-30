@@ -2463,3 +2463,30 @@ stays the same; `RESP_MS=50` selects the experiment). Rebuilt module sha `67ef23
 attended fire therefore has two arms: default (the current behaviour) and `RESP_MS=50` (the
 vendor's synchronous model); if the TX scheduler drains under the second, the missing host action
 was the response consumption.
+
+---
+
+## 73. ROUND 57: the return path - pair B already holds our image; the stock root via the LuCI channel
+
+### 73.1 The state [V]
+
+* **Pair B holds our 6.18.60 image** (the ledger 2026-11-29 00:20: pair B was installed and
+  booted; the current boot is pair A = the stock 2.5.24). So the return needs no reflash - only the
+  pair selection (`fw_setenv bootflag b` + `/sys/devices/platform/sysenv/boot_reg` = 0x11 in the
+  same command, then reboot), which requires the stock's root.
+* The stock 2.5.24 exposes no telnet/SSH/MQTT; its root path is the **LuCI config-restore
+  channel** (RUNBOOK §6a): the crafted encrypted backup -> the restore -> a telnetd payload ->
+  the root shell -> the pair switch. The LuCI answers HTTP 200, the local bdinfo
+  (`dumps/router-20261108/full/mtd6-bdinfo.bin`), `craft_backup.py`, and `tools/web_login.sh`
+  are present; the admin credential is in the ledger (set by the 2026-11-28 automation).
+* The recovery card is READY (the proven 2.5.24 image armed at `tftp/recovery.bin`, the TFTP
+  server running) - the RESET-hold door for a worst case.
+
+### 73.2 The plan
+
+1. The §6a automation (attended): the LuCI login -> the crafted backup (the telnetd payload) ->
+   the restore -> the telnet root -> the pair switch to B + the reboot.
+2. On pair B: the staged A/B fire (`RESP_MS=0` vs `RESP_MS=50`) with the response-wait module
+   (sha `67ef2374`) - the §71 hypothesis test.
+3. Fallback: the RESET-hold recovery (2.5.24), then the 2.4.15-MQTT route (the ledger's proven
+   pipeline) if the LuCI channel refuses.
