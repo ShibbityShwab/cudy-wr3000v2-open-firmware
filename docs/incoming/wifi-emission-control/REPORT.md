@@ -5613,3 +5613,28 @@ The arm's effects are read-only checkable on the device: band0 `0x40108214 = 0xF
 `0x4011080C.bit0 = 1`, `0x40101220.bit1 = 1` (the mac_word attr covers the first two windows),
 the band-state `state[1]=2`; then the timestamped host scan oracle must show the BSS. Module sha
 `c3bc95a4...`, persisted, preflight PASS, fire armed.
+
+---
+
+## 202. ROUND 178: the band-start fire - MIXED: the boot's RX interrupts FIRE (pie-trace sts=1), but the rung's module reload failed (the module unloaded; the band_start line unverifiable)
+
+### 202.1 What the fire showed [V]
+
+* THE POSITIVE SIGN: the boot's dmesg carries repeated `pie-trace RXIRQ irq=29 mask=00000000
+  sts=00000001` lines - THE MAC'S RX INTERRUPT IS FIRING (the receive engine generates
+  interrupts; the first such observation in the current line).
+* THE CONFOUND: the fire's rung ran (DP_SETUP=0, MAC_TAIL=0 from its dp reads), but at readout
+  time the module was UNLOADED (`lsmod` has no hi5622; `iw dev` says "nl80211 not found"), so the
+  new band-start module's arm could not be verified (the band_start line absent from the dmesg,
+  consistent with the boot's auto-loaded module pre-dating the fire's deploy).
+* The rung's reload step is `modprobe cfg80211; insmod $MOD ...` - the insmod's dependency state
+  (the cfg80211 built-in/module) needs checking in the next fire, and the fire harness's deploy
+  order needs the module load AFTER the deploy to be verifiable.
+
+### 202.2 The next [V]
+
+* Re-run the fire with the module-load verification BEFORE the rung (the wrapper deploys the .ko
+  and the rung's reload must be proven: `lsmod | grep hi5622` right after the insmod), then read
+  the band_start line + the arm words (0x40108214/0x40101220 via mac_word) + the timestamped scan.
+* The RXIRQ's firing is a strong positive lead for the arm's effect; the next fire must capture it
+  with the module correctly loaded and the AP started.
