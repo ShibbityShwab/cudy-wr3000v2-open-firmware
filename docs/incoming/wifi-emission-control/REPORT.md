@@ -3219,3 +3219,13 @@ The background drain now uses `sleep 1` (the busybox `sleep` refuses fractions).
 
 Module sha `f2a8de88...`, persisted, preflight PASS, fire armed. The cali data can now reach the
 device; the readout stays the RX completion wptr + rx frames > 0 + the client's auth.
+
+---
+
+## 100. ROUND 81: the beacon_vap_start=0 arm staged (the documented double-0x0065 fix, now env-selectable)
+
+The `wifi-beacon-state-0065` lane's one-parameter fix is now testable without editing: the rung's
+load line takes `beacon_vap_start=${BVS:-1}` and the fire wrapper passes `BVS` through; the
+default stays the current behaviour, and `BVS=0` selects the vendor's single-`0x0065` order (the
+documented teardown fix). The main cali-data fire (module `f2a8de88`) remains the primary arm
+waiting for the next cold cycle.
