@@ -3454,3 +3454,14 @@ band2=0; the 5g enable 0 for the single-band bench), then the RUN trigger
 and the RUN trigger (syn_id 5, bus 1), each logged. Module sha `054ce34e...` (70 params),
 persisted, preflight PASS, fire armed. The readout remains the RX completion wptr + rx frames > 0
 during a client auth.
+
+---
+
+## 114. ROUND 95: the custom-data path verified (the g0/0x23 handler exists); the fire armed
+
+The `g0 id 0x23` firmware handler exists (`0x0008d4bd`, the h2d catalogue) - both custom-data
+frames (the RF params syn_id=1 and the RUN trigger syn_id=5) pass the fail-closed handler gate, so
+the complete calibration sequence (data -> params -> trigger) should reach the device. Module
+`054ce34e` (70 params, persisted, preflight PASS) is the single armed fire; the box awaits the
+cold cycle. No host-only work remains: the next evidence is the readout (the cali lines, the RX
+completion wptr, rx frames, the client's auth).
