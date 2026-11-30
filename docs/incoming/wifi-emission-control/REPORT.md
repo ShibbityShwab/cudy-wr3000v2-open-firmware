@@ -3434,3 +3434,23 @@ HCC header group 0/id 0x23 + {5, 1}) through the same fail-closed frame-post car
 `cali: RUN trigger (...) posted rc=...`. Module sha `b9a46588...` (70 params), persisted,
 preflight PASS, fire armed (`pid 577694`). The readout remains the RX completion wptr + rx
 frames > 0: if the execution trigger was the missing piece, the receiver calibrates and wakes.
+
+---
+
+## 113. ROUND 94: the full custom-cali sequence implemented (data + RF params + RUN trigger)
+
+### 113.1 The RF params [V]
+
+The vendor's custom-cali also sends `WLAN_CFGID_SET_CUS_RF_CALI (=1)` with the
+`mac_cus_rf_cali_stru` (10 B: `u16 dyn_cali_dscr_interval[3]` per band + `band_5g_enable` + 3 B
+reserved) - the values from the INI (`dyn_cali_dscr_interval = 0x00050005`: band0=5, band1=5,
+band2=0; the 5g enable 0 for the single-band bench), then the RUN trigger
+(`WLAN_CFGID_SET_RF_CALI_RUN = 5`, bus PCIe). Both ride the same g0/0x23 custom-data path
+(`syn_id + data`).
+
+### 113.2 The implementation [V]
+
+`hi5622_cali.c` now sends, after the two cali files: the RF params (syn_id 1, the 10-byte struct)
+and the RUN trigger (syn_id 5, bus 1), each logged. Module sha `054ce34e...` (70 params),
+persisted, preflight PASS, fire armed. The readout remains the RX completion wptr + rx frames > 0
+during a client auth.
