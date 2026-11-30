@@ -2738,3 +2738,28 @@ persisted, preflight PASS (now checks the `mgmt_probe` string), fire armed.
 The fire prints `mgmt_probe: canned auth frame posted rc=...` and then either the `g1 id13` relay
 with its status or no relay - a deterministic yes/no on whether the firmware's g0-id6 handler
 accepts and answers our control block, independent of any client.
+
+---
+
+## 83. ROUND 65: THE PROBE ANSWERED - the whole chain works with a valid control block (status=24 = no ACK to the dummy DA)
+
+### 83.1 The deterministic result [V]
+
+The mgmt_probe fire posted the canned auth response (`frame post 'mgmt_tx': g0 id6 total 90 B`,
+`mgmt_probe: canned auth frame posted rc=0 cookie=2`) and the firmware answered:
+
+`D2H DIRECT: mgmt-TX relay g1 id13 (sub=0x0006 frame_id=0 status=24 user_idx=0 plen=78)`
+
+**This is the breakthrough**: the control block (with the §78 ctl[4]/ctl[5] fix) is ACCEPTED - the
+handler processes the frame, the submit runs, the radio attempts the TX, and the firmware reports
+a status. `status=24` is the TX result for a frame sent to a **dummy destination**
+(02:00:00:00:00:01 - no station to ACK): the no-ACK code. The client's own 86-byte frame still
+produced no relay, so its content differs in a way the handler treats differently - but our
+builder + carrier + handler path is now proven functional end-to-end.
+
+### 83.2 The next test [V]
+
+The canned probe's destination is now a module parameter (`mgmt_probe_da`, default the laptop's
+MAC d6:0d:ab:64:1c:73): a frame to the real, on-channel client should receive the ACK and report
+the success status - and the client's supplicant may consume the auth response itself. Rebuilt
+module sha `a61cc747...` (1,453,952 B, 67 params), persisted, preflight PASS, fire armed.
