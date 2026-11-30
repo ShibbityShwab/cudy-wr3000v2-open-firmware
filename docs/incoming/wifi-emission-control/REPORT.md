@@ -2081,3 +2081,28 @@ The morning package is complete and committed: the mgmt-TX last mile decoded (th
 fix, the `0x01F3` decision line), the sustained-emission driver chain identified (the TX-event
 driven arm machine, the two callers, the SMAC TBTT/string-address decode pending), and the
 staged fires persisted (`build/assoc-build-artifacts/`, `MORNING-CHECKLIST.md`).
+
+---
+
+## 58. Overnight round 40 (host-only): the SMAC handler-name blob confirmed; the dispatch-pointer table is the next target
+
+### 58.1 The findings [V]
+
+* The 5G lane's "CA 0x122904" etc. are the **log-name strings** (no literal pointers to them exist
+  in the image - a byte scan for the LE values found zero occurrences). The firmware-re lane's
+  §4.3/§4.4 places the same names as the **device-side H2D message-handler names** blob
+  (CA 0x122824..0x1229C8 = file 0xE2824..0xE29C8) and the ISR names blob
+  (CA 0x12266C..0x122B90 = file 0xE266C..0xE2B90), matching the 5G lane's table exactly.
+* The **handler code addresses are not in the name blob**: they live in the firmware's dispatch
+  tables (the h2d-catalog's `g0 table CA 0x10CCFC` {u16 id; u16 pad; u32 handler} entries - the
+  handler values like `fn 0x000601fd` are the CA code addresses, which is how the g0-id6
+  mgmt-TX handler was found and force-decompiled). The SMAC-side processors
+  (`smac_msg_proc_*`) are the **SMAC firmware's** own handlers (the SMAC blob inside the main
+  image, ITCM-offset addressing as established by the PD28 gate decode).
+
+### 58.2 The next target
+
+Scan the SMAC firmware blob (the main image's file 0xD7BC4.., ITCM offsets 0..0x4A967) for the
+45-entry dispatch table whose entries are the handler offsets in the name order, resolve the
+`beacon_tx_resume_req` (id 20) and `tbtt_2g_isr` (id 28) entries, and decompile them - the two
+remaining functions on the sustained-emission chain (the SMAC's per-TBTT beacon-TX gate handling).
