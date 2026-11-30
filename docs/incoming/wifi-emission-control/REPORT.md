@@ -2806,3 +2806,38 @@ only a fallback), and the rung posts **four spaced frames** instead of twelve ra
 module sha `813e57bc...` (1,454,648 B), persisted, preflight PASS, fire armed. If the client is
 on-channel for any of the four, the status flips off 24 (the ACK path is then complete) and the
 next step is the client's association.
+
+---
+
+## 86. THE RX EXPERT VERDICT: the RX rings have NO consumer and mgmt frames are never escalated
+
+### 86.1 The verdict [V]
+
+Our driver programs the MAC RX rings (the 12-write enable; `rx_enable=1`) but:
+* **the only consumer is the manual `dp_rx_drain` action** (gated on `dp_rx_arm`), which **no fire
+  ever runs** - and the drain delivers only data/EAPOL frames to the AP netdev; **management frames
+  are captured but never escalated** (no `cfg80211_rx_mgmt` anywhere in the RX path);
+* the driver's "mgmt RX" path (`mgmt_rx=1`, `g1 id13`) is a **misroute**: this campaign proved
+  `g1 id13` is the mgmt-**TX** status relay, not a received frame, so the RX parser rejects it.
+* Result: the client's probe/auth requests are received by the radio, written into the host RX
+  ring buffers, and never drained/escalated - the MLME is blind, hostapd never answers, no
+  `add_station` ever happens (the empty station table in every fire).
+
+The vendor source's exact chain (now our reference): `dpe/rx/hmac_rx_host.c` (the MSDU drain) ->
+`hmac/connect/hmac_mgmt_ap.c` (`hmac_ap_up_rx_probe_req`) -> `hmac_send_mgmt_to_host` ->
+`wal_send_mgmt_to_host` -> `oal_cfg80211_rx_mgmt` -> **`cfg80211_rx_mgmt`**.
+
+### 86.2 The decisive experiment (rung-only, no build) [V]
+
+The rung now runs the RX arm + a 30x drain loop in the client window + dumps `dp_rx_capture`/
+`dp_status`/`dp_rings`. If the client's probe/auth frames appear (subtype 0x04/0x0B), the rings are
+proven and the remaining fix is exactly the escalation + an autonomous consumer.
+
+### 86.3 The fix path [V]
+
+1. In the drain's per-frame block: classify the 802.11 type and call `cfg80211_rx_mgmt(wdev, freq,
+   0, mpdu, len)` for management frames (the AP wdev already exists) - the vendor chain above.
+2. Add a delayed-work RX consumer (10-20 ms) scheduled with `rx_enable=1`, replacing the manual
+   drain.
+3. Route `g1 id13` to the mgmt-TX status path only (stop feeding the RX parser).
+Effort ~40-60 lines; the rings/arithmetic/refill already exist.
