@@ -2665,3 +2665,29 @@ branch is the expected one - **if the handler reaches the 0xBFE54 call at all**.
 The firmware's oam logs (the accept vs the drop id) print on the **read-only UART console**. The
 fire wrapper now starts a console capture before the deploy, so the next fire shows the g0-id6
 handler's log id for our frame - the direct answer to "accepted or dropped, and where".
+
+---
+
+## 80. ROUND 62: the firmware DID answer - the g1 id13 mgmt-TX status relay; the decode added
+
+### 80.1 The console evidence [V]
+
+The fire's console capture (added in §79) shows that after our `mgmt_tx` post (t=50.13) the firmware
+sent **three `g=1 id=13` frames** (t=52.37/52.42/52.44, each 90 B, tag OK, payload 78 B) - the
+campaign's "host-internal g2 id13" relay of the vendor's `hmac_mgmt_tx_event_status`. So the
+firmware **did process our posted mgmt frame(s) and answered** - the open question is the status
+byte inside the relay (accepted/completed/failed). Our driver logged it as `frame_unknown`, and the
+`0x01F3` observation had been placed on `g1 id3` instead of `g1 id13`.
+
+### 80.2 The fix [V]
+
+The D2H decoder now recognizes `g1 id13` and logs the relay's `{sub, frame_id, status, user_idx,
+plen}` - the vendor's status report. Rebuilt module sha `3b104551...`, persisted, preflight PASS;
+the fire is armed. This module also carries the §78 control-block fix, so the next fire gives both:
+the handler's relay status and (if accepted) the descriptor staging.
+
+### 80.3 The reading
+
+`status=0` (or a success code) with `frame_id` advancing = the frame was accepted and the question
+moves to the TX completion/drain; a failure status = the handler's later check rejected it and the
+status code names the reason.
