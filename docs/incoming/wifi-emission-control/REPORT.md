@@ -5638,3 +5638,26 @@ the band-state `state[1]=2`; then the timestamped host scan oracle must show the
   the band_start line + the arm words (0x40108214/0x40101220 via mac_word) + the timestamped scan.
 * The RXIRQ's firing is a strong positive lead for the arm's effect; the next fire must capture it
   with the module correctly loaded and the AP started.
+
+---
+
+## 203. ROUND 179: the fire re-read - the module DID load (H2=0); the AP started; the band_start line is still absent (the next debug point)
+
+### 203.1 The corrected read [V]
+
+* `H2=0` in the fire's box-out - the module load SUCCEEDED (the earlier "unloaded" reading was
+  taken after the wrapper's teardown).
+* the fire's log: the hostapd AP process (2101) and the mgmt_probe canned-auth frames posted
+  rc=0 - the rung's AP start ran to the ap_vap_start (the deterministic handler test).
+* BUT the dmesg carries NO `band_start:` line - the ported arm did not post (or the plan refused
+  before the build). The next debug: the plan's inputs (the band / the beacon_static / the
+  module) and the call site's placement relative to the 0x0065 rc; the helper's dev_warn paths
+  ("plan refused"/"build refused") are not in the dmesg either - so the call likely did not
+  execute on this boot (the start_ap's beacon_static path's rc at the 0x0065 step).
+
+### 203.2 The next [V]
+
+* instrument the helper's entry (a dev_info at the call site with the band/beacon_static/param
+  values) and rebuild; re-fire; then the plan/build/post path becomes observable.
+* the manual module load on the box succeeded (`insmod` INS=0, cfg80211 + hi5622 loaded) - the
+  harness is sound; only the arm's call path needs the instrumentation.
