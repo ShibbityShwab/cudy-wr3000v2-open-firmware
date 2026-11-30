@@ -3062,3 +3062,33 @@ per-unit calibration our boot has never supplied, and the PE review's primary ca
    the message id/subtype per the campaign's h2d catalogue) at the point the vendor does (after the
    device-ready, before/at the band start).
 4. The decisive readout stays: the RX completion wptr + rx frames>0 during a client auth.
+
+---
+
+## 94. ROUND 75: the cali data message format decoded (the DMAC sub-event 24 + the transfer header + the chunk loop)
+
+### 94.1 The exact message [V]
+
+From the vendor source:
+* the event: `FRW_EVENT_TYPE_WLAN_CTX` + **`DMAC_WLAN_CTX_EVENT_SUB_TYPE_CALI_HMAC2DMAC = 24`**
+  (`inc/hd_common/mac_common_subevt.h:80`), registered in `hmac_main.c:596` with the tx adapter
+  `hmac_send_event_netbuf_tx_adapt` (the generic netbuf -> HCC event path);
+* the payload (`hmac_post_cali_data_event_mp16`, `hmac/cali/hmac_cali_mgmt.c:1198`):
+  `h2d_cali_trans_stru` (cali_data_type / cali_data_total_len / netbuf_idx / trans_id /
+  curr_send_data_len) followed by the cali chunk; the chunk = `min(WLAN_LARGE_NETBUF_SIZE -
+  header, remaining)` (~1.5 KB);
+* the loop (`hmac_send_cali_data_mp16`, `hmac_cali_mgmt.c:1254`): the transfer id increments per
+  send, and the loop repeats until remain_len == 0; the matrix send
+  (`DMAC_WLAN_CTX_EVENT_SUB_TYPE_CALI_MATRIX_HMAC2DMAC`) is the companion event;
+* the cali data source: the plat's exported `hmac_rf_cali_host_addr`/len (the per-unit .kv files
+  loaded into a noncache buffer) - exactly the files we extracted.
+
+### 94.2 The implementation (next rounds)
+
+Our driver needs: (a) the `.kv` files in the image at `/usr/local/factory/`; (b) a load at
+module start into a noncache buffer (dma_alloc_coherent) with the CPU/device addresses; (c) the
+cali send: build the `h2d_cali_trans_stru` header + the chunk, post the HCC message on the
+sub-event-24 path (the same `hi5622_frame_post` carrier; the g0 message id per the h2d
+catalogue), looping until the file is consumed; (d) the trigger point: after the device-ready /
+at the band start (the vendor's custom-cali point); (e) the readout: the RX completion wptr +
+rx frames > 0 during a client auth.
