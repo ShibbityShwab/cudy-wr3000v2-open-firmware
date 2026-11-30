@@ -6129,3 +6129,16 @@ remaining candidates:
 The next controlled runs should record the boot class explicitly and compare the emission across
 class-C fires with the complete config; if class-C complete-config fires emit, the variance is
 the answer; if not, the block content remains.
+
+---
+
+## 231. ROUND 207: the boot-class classifier instrumented + the class-C fire armed
+
+The line-A rung now dumps the boot-class evidence (`== boot class:` + the dmesg grep for the
+chip-booted/handshake/class lines), so every fire records its class explicitly. The fire is
+armed with the complete emission-era config on the PD13R image; the operator's cold cycle (the
+WALL power, the class-C trigger) makes the next run the documented variance test: if a
+class-C complete-config boot emits, the boot class is the emission-era difference; if not, the
+pre-release block's non-pointer content is the final candidate. The record's own note confirms
+the mode: "soft reboots gave class B three times in a row" - only a wall power-cycle produces
+class C.
