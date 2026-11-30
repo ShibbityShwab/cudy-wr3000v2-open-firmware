@@ -5055,3 +5055,32 @@ above): the residual is the firmware/MAC-internal runtime initialization that no
 host-writable register reaches. This closes the campaign's host-side investigation at its
 documented boundary; the remaining moves are external (a stock-side runtime observation, ROM/JTAG
 access) - outside the host-only scope.
+
+---
+
+## 182. ROUND 163: THE EXPERT REVIEW OVERTURNS THE CAMPAIGN'S CONCLUSION - the "machw populated" measurement read the chip's FIRMWARE ROM; the real bug is the 8-byte ring entries (the stock build is 4)
+
+### 182.1 The measurement error [V] (RETRACTION of §154-156/§181)
+
+The pair-A stock reads of "CA 0x40050000" used the PA 0x40050000 directly. The project's own
+window rule (HAZARDS.md: "resource0_offset = 0x3b8000 + (CA - 0x40000000)") means CA 0x40050000
+lives at PA **0x40408000**; PA 0x40050000 = BAR0 offset 0x50000 = **the chip's firmware image**.
+Verified locally: `build/stock-bar0.bin` @0x50000 and `build/FIRMWARE.BASE.bin` @0x10000 are
+byte-identical (the six "populated machw" words = FIRMWARE.BIN bytes; the neighbours are ARM
+Thumb-2 code). The TRUE stock register values are the campaign's own phase43 dump:
+`40050000=00000400 40050004=00000000 40050008=00000020 4005000c=00000020 40050010=00000000`
+(classed "static config") - and **our boot reads 0x0/—/0x20/0x20/0x0 = PARITY**. The +0x08/+0x0C
+0x20s are the MAC's free-ring consumer read pointers: the firmware's RX DMA is initialized and
+reading our published buffers. The "genuine external boundary" conclusion is WITHDRAWN.
+
+### 182.2 The real bug [V] (the deafness cause)
+
+The STOCK build's rings: disassembly of the stock wifi.ko's RX ring init (`mov r8,#4` stored to
+both entry-size fields; allocations 1024/2048/16380 B = 256/512/4095 entries) = **4-byte u32
+device-VA entries**. The campaign's round-71/§90 "fix" changed our rings to 8-byte u64 entries -
+sourced from the vendor SOURCE tree, which is a NEWER driver than the stock's 2.4.15 build. With
+a 4-byte MAC stride, our 8-byte entries make the MAC read every other entry as the high dword (0):
+half the published buffers are null, the DMA goes nowhere, entries are consumed but no completions
+ever land - exactly the observed "rptr advances, rx frames=0". ROUND 163 reverts:
+`DP_RX_RING_ENTRY_BYTES 8u -> 4u`, the u32 fills, the u32 completion reads, the plan stride 4.
+Module sha `b3b91385...`, persisted, preflight PASS, fire armed.
