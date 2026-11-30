@@ -5591,3 +5591,25 @@ THE GAPS:
 3. P1b: the RX ring reset pulse (CA 0x4004E13C) + the HWMAC-start readback (CA 0x4004E140).
 4. P2: the pair-A stock capture of 0x4004E13C/E140 + the boot D2H census (the baseline).
 5. Then the timestamped scan oracle + the A/B against the emission-proven line.
+
+---
+
+## 201. THE 0x0242 BAND-START ARM PORTED AND ARMED (the beacon-activation expert's fix)
+
+### 201.1 The implementation [V]
+
+`hi5622_scan.c` now includes the ported `hi5622_band_start.{c,h}` (from the older lineage) and
+posts the per-band MAC-start arm AFTER the 0x0065 + the bind (the documented placement):
+* the plan defaults `band_start=1` (the sync start); `=2` enables the forced/nudge fallback;
+* the module index = `hi5622_vap_start_module` (the same field B the 0x0064 bind uses);
+* the wire is the 33-byte 0x0242 sync start (the g0-id1 config event) posted through the ONE
+  wire path `hi5622_frame_post` (the same gate/budget);
+* the precheck (the worker/CA 0x4AF0C guards) supplies the evidence line;
+* the dmesg adds `band_start: 0x0242 sync start posted (...)` on every AP start.
+
+### 201.2 The verification plan [V]
+
+The arm's effects are read-only checkable on the device: band0 `0x40108214 = 0xF`,
+`0x4011080C.bit0 = 1`, `0x40101220.bit1 = 1` (the mac_word attr covers the first two windows),
+the band-state `state[1]=2`; then the timestamped host scan oracle must show the BSS. Module sha
+`c3bc95a4...`, persisted, preflight PASS, fire armed.
