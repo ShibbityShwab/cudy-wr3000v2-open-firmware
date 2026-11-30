@@ -4176,3 +4176,30 @@ driver keepalive (15 s cadence) consumes the 32-frame per-load budget over a lon
 keepalives are refused and the emission supervisor loses its cadence. A one-line fix (raise
 `allow_frames` to 0/unlimited or the keepalive's own budget) is needed for long-running boots;
 recorded for the next driver edit. The stock observation remains blocked on the cold cycle.
+
+---
+
+## 145. ROUND 126: the pair switch to the stock is NOT host-achievable from our image (the boot pair is the loader-owned env; no working userspace writer)
+
+### 145.1 The documented facts [V]
+
+BENCH-FACTS §8 and `opensource/docs/SELECTOR-0x21.md`:
+* **the boot pair is selected by the U-Boot env `bootflag`** (`bootcmd=mtd read
+  kernel${bootflag} ...`), not by the SYSCTRL cell (the cell is the loader's failure record and is
+  re-stamped by the loader on every boot);
+* the env is owned by the loader;
+* `opensource/docs/incoming/loader-re/REPORT.md:338`: "**`fw_setenv` is not usable on the running
+  image** (the project recorded `/tmp/fw_setenv -> /bin/fw_printenv` as a print-only trap); the env
+  is owned by the loader." [V]
+* our image has no `fw_printenv`/`fw_setenv` and the stock `boot_reg` node exists only under the
+  stock kernel; our image's `/sbin/reboot` is a plain busybox reboot (a warm reboot does not reset
+  the pair selection).
+
+### 145.2 The consequence [V]
+
+The pair B -> pair A (stock) switch cannot be performed from our running image: the pair selector is
+the loader-owned env, and the "safe mechanisms" the loader-re lane lists are loader/stock-side. The
+stock observation the goal prescribes is therefore blocked on an operator-side pair switch (the
+recovery-card / physical path the campaign documented, or a stock-side env writer when the stock
+runs). This is an external dependency, documented; the host-side observation script
+(`build/stock-obs.sh`) and the comparison plan are ready for the moment the stock is up.
