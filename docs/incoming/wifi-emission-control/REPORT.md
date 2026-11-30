@@ -3530,3 +3530,22 @@ Add the band TRX programming to the band-start path: write 0x4010820C = 0x404C02
 value, bit 30 = the RX enable) and the 0x40108214 pair value, through the driver's existing
 register-write path (the same fail-closed carrier the campaign's probes used), before the RX arm;
 then re-fire - the readout is the RX completion wptr + rx frames > 0 + the client's auth.
+
+---
+
+## 118. ROUND 99: the band-0 TRX RX-enable words IMPLEMENTED (0x4010820C=0x404C020C, 0x40108214=0x404C0214)
+
+### 118.1 The implementation [V]
+
+New module parameter `trx_enable` (default 0; the bench sets 1): in the RX arm, before the
+read-only validation, the driver writes the stock AP-open's band-0 TRX words through the existing
+range-checked MAC write helper: `0x4010820C = 0x404C020C` and `0x40108214 = 0x404C0214` (the
+campaign's probe evidence: read 0x004C020C / 0x004C0214, written with bit 30 = the RX enable).
+Logged as `DP rx_arm: band0 TRX RX-enable words written (...) rc=...`.
+
+### 118.2 The fire [V]
+
+Module sha `8f8ed7fa...` (70 params), persisted, preflight PASS (now checks the TRX string), the
+rung sets `trx_enable=1`, fire armed. If the missing TRX RX-enable was the cause of the deaf
+receiver, this fire (which also carries the complete calibration sequence) should finally move the
+completion wptr and let the client's auth through.
