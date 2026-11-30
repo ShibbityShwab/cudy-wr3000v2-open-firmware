@@ -4458,3 +4458,29 @@ The next host work: enumerate the vendor's INI-derived init messages (the source
 hwifi_config_init / wal_config_set_* path), implement the ones the runtime init needs, and fire.
 This is the last major host-writable input on the table, and it is the documented fallback arm
 already staged in the goal.
+
+---
+
+## 158. ROUND 139: the vendor's full custom-cali/init sequence enumerated - THREE message families we never sent
+
+### 158.1 The sequence [V]
+
+`wal_custom_cali_mp16` (chip/hisi_customize_wifi_mp16.c ~2770):
+1. `hwifi_config_init_ini_main_mp16(net_dev)` - the INI main init (the five config tables: HOST,
+   POW, RF_CALI, DYN_POW, CAP; loaded by `hwifi_config_init_mp16(tag)`);
+2. `wlan_chip_send_cali_data(net_dev)` - the per-unit cali data (WE SEND: the two .kv files);
+3. **`wal_send_cali_matrix_data(net_dev)` - the cali MATRIX data (WE NEVER SEND)**;
+4. `hwifi_cust_rf_cali_data_send` (WLAN_CFGID_SET_CUS_RF_CALI=1; we send);
+5. `hwifi_cust_rf_cali_event_send` (WLAN_CFGID_SET_RF_CALI_RUN=5; we send).
+And just before (the `hmac_set_scan_cali_data` block): **two additional cali data types we never
+send: `WLAN_SCAN_ALL_CHN_SLAVE` (the auxiliary-path scan cali) and `WLAN_CALI_CTL` (the
+control/comm cali)** - plus the TAS/DPD variants behind feature flags.
+
+### 158.2 The gap [V]
+
+Our cali path sends the data (type 1 = WLAN_SCAN_ALL_CHN), the RF params and the RUN trigger - the
+vendor also sends the SLAVE scan cali, the CALI_CTL comm cali and the cali MATRIX data. Those are
+exactly the kind of initialization inputs that would populate the device's runtime state (the
+machw array) and enable the RX calibration path. This is the concrete, enumerable host-side gap the
+§157 lead predicted, and it is implementable in the existing cali path (the same g0/0x18 carrier
+for the data types, the matrix send for the matrix).
