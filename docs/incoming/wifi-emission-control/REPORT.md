@@ -5789,3 +5789,26 @@ corrected param set + the scan loop.
 The A run is re-armed (the fixed scan capture). The F2c attr's actual name needs the stockparity
 module's sysfs listing (`ls /sys/bus/pci/devices/0000:00:00.0/` on a loaded boot) - the campaign's
 record names it `wheel_arm`, but the write failed; the attr may be `wheel`/`state0b`/other.
+
+---
+
+## 211. ROUND 187: the A run - VALID but NEGATIVE (zero sightings) AND INCOMPLETE (the F2c wheel lever is phase-gated by the DP block the line A omits)
+
+### 211.1 The A run [V]
+
+* `H2=0`, `D2=0` - the stockparity module loaded and the mode_words lever applied;
+* the scan loop RAN (25 scans over ~2.5 min, the window covered);
+* **ZERO cudy-ap-test/2437 sightings** - Line A did not emit on this boot;
+* `F2c=1` - the wheel_arm write FAILED. Root cause found: `wheel_arm` EXISTS in the
+  stockparity module (hi5622_cfg80211.c:1245 `DEVICE_ATTR_WO(wheel_arm)`) but its store is
+  **fw-RAM phase-gated** (the "wheel_arm: fw-RAM write refused" path) - the line A's no-DP
+  block leaves the DP phase gate closed, so the store refuses. The record calls F2c "the
+  round-63 emission lever": the A run therefore ran WITHOUT its key lever = the A/B is
+  INCOMPLETE, not a negative.
+
+### 211.2 The correction [V]
+
+The full emission-proven configuration needs the DP phase open for the wheel_arm store: run a
+MINIMAL DP setup (the probe/setup, NOT the full txrx block) before the wheel_arm write, then the
+AP start. The next A-line variant: dp_probe + dp_setup (the minimal phase opener) + the D2 +
+the wheel_arm + the no-txrx block. The decision matrix applies only to the FULL config.
