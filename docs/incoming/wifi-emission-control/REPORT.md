@@ -2876,3 +2876,35 @@ expert's verdict (no consumer, no mgmt escalation) stands, with this additional 
 The wrapper's rung timeout raised to 380 s. The fire is armed. Readout: does the BSS survive past
 ~45 s while the keep-alives run (the beacon root cause confirmed) and do the rings come up
 nonzero with frames captured (the RX path proven)?
+
+---
+
+## 88. ROUND 69: the datapath comes ALIVE (rings allocated, MAC consuming RX entries) + the RX escalation built + the BSS watcher armed
+
+### 88.1 The combined fire's two results [V]
+
+The keep-alive + dp-setup fire (`813e57bc`):
+* **THE DATAPATH SETUP SUCCEEDED - for the first time**: `DP_PROBE=0`, `DP_SETUP=0`; the rings are
+  live (`txq_table=0x83288000`, `tx_msdu_rings=0x8328b000`, `txba=0x83391000`,
+  `norm_ring=0x833d4000`, `small_ring=0x837a4000`, `cmp_ring=0x83224000`), the device-RAM MSDU
+  table entries programmed, and the RX arm verdict: **`norm_rptr=0x0020 small_rptr=0x0020`** - the
+  MAC CONSUMED the published free entries (the vendor stock's post-fill mirror). The RX bank is
+  alive. No RX completions yet (no frames received: the client never found the AP).
+* **The keep-alive test was inconclusive on the client side**: 13 canned posts over ~3 min posted
+  fine, but the laptop's supplicant never saw the BSS (`BSS` count 0 in its log; all "Not
+  connected" polls). The 15 s spacing may not refresh the supervisor enough, or the client's scan
+  windows never coincide - hence the host-side watcher.
+
+### 88.2 The RX escalation built [V]
+
+Per the RX expert: the drain's per-frame block now calls `hi5622_mgmt_deliver_rx()` (classified by
+the 802.11 type, delivered via `cfg80211_rx_mgmt` on the AP wdev at 2437 MHz) - the vendor chain
+`hmac_ap_up_rx_* -> hmac_send_mgmt_to_host -> oal_cfg80211_rx_mgmt`. Module sha `6fc4bbdb...`,
+persisted, preflight PASS.
+
+### 88.3 The BSS watcher [V]
+
+The fire wrapper now runs a host-side scan watcher (`sudo iw dev wlan0 scan | grep cudy-ap-test`
+every 15 s for ~4 min, logging to /tmp/bss-watch.log) while the rung's keep-alive runs - the
+beacon expert's decisive readout: does the BSS survive past the 40000-unit (~40 s) deadline while
+TX events keep arriving? Fire armed with all three (keep-alive, dp setup + RX drain, BSS watcher).
