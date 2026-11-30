@@ -2423,3 +2423,30 @@ CPU0 firmware**, not direct MMIO - so the vendor's MAC activation is the firmwar
 the campaign reconstructed. The remaining candidate for a missing host action is the exact
 **message set/order inside `wal_cfg80211_start_ap`** versus our driver's sequence - the next
 static comparison (the vendor Ghidra dump has the function).
+
+---
+
+## 71. ROUND 55: the vendor's start_ap model - synchronous config with response waits
+
+### 71.1 The comparison [V]
+
+The vendor's `wal_cfg80211_start_ap` (the .ko's 0x10342C, decompiled in the vendor Ghidra dump) is
+a **synchronous WAL/HMAC sequence**:
+`wal_cfg80211_change_virtual_intf -> wal_cfg80211_change_bss -> wal_cfg80211_fill_beacon_param ->
+wal_cfg80211_set_auth_mode -> wal_send_set_ssid_event -> wal_start_vap`, each config step
+followed by **`wal_check_and_release_msg_resp`** - the driver **waits for the firmware's
+response** to each request (a timeout-bounded release) before proceeding.
+
+Our clean-room start_ap posts the same classes of config messages (ap_chan/ap_ssid/ap_cfg/vap_add/
+vap_start) but **does not implement the WAL response-wait model** - the frames are posted
+fire-and-forget with the hcc queue drain. The start_ap's effects did land (the burst proved the
+beacon template + VAP start took), so this is a parity gap, not yet a proven cause: the
+candidate is that the firmware's config state machine expects each response to be consumed/released
+and our driver's poll does not release them in the WAL sense.
+
+### 71.2 The next hypothesis to test
+
+Add a response-wait/release step after each start_ap frame (a bounded poll on the D2H message
+counter/response, mirroring `wal_check_and_release_msg_resp`) in the association line, then
+re-run the fire: if the TX scheduler then drains the frames, the missing action was the
+response consumption; if not, the hard-MAC fetch remains the only explanation.
