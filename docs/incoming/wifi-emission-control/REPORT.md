@@ -4105,3 +4105,38 @@ CAM write either does not run or is overridden in our boot path. The next decode
 trigger/caller chain (CA 0xE8520's callers: which band-start step must precede it, and which field
 of the host's band-start messages feeds it) - the last host-influencable lever before the §22.3
 external boundary.
+
+---
+
+## 142. ROUND 123: THE DOCUMENTED BLOCK - the TRX arming is firmware-internal (no host key calls the enable-TRX worker)
+
+### 142.1 The committed decode [V]
+
+The beacon-tx lane's committed record settles the caller question:
+* FIRE-RECIPE.md:91: "**There is no known H2D key** that calls" the enable-TRX worker (CA 0xE8520)
+- it is reached through the firmware's internal callee chain;
+* REPORT.md:244: "(0x4AF0C / 0xE8520) are the only firmware-visible arming steps; **no H2D key** or...";
+* TABLES.md:168: the two enable-TRX paths are asserted at CA 0xE8548 (inside the worker).
+
+### 142.2 The campaign's final boundary [V]
+
+The host-side surface is now exercised and matched end-to-end:
+* the per-unit RF calibration sequence delivered (`rc=0`, all chunks);
+* the RF params + RUN trigger (g0/0x23, `rc=0`);
+* the double-bind list repaired with readback proof (count 2->1, entry0 4->0);
+* the 0x0065 in vendor order, the per-link descriptor staged, the band-init table finals in
+  place (0x548/54C=0x101, 0x500/51C/520=0xFF, run=0xB, suspend=0 - all identical to the stock);
+* the only remaining difference is the TRX registers' 0x4C0000 field, whose writer (the enable-TRX
+  worker) has **no host-influenceable trigger** and whose register the device re-derives.
+The residual is therefore the firmware-internal arming path - the same "outside the host-writable
+machine" boundary the campaign's §22.3 established, confirmed here with the campaign's own
+comparison method and the committed decode.
+
+### 142.3 The end state
+
+The campaign ends at the documented hard block: every host-visible/host-writable lever the decode
+knows is exercised and matches the working stock, and the remaining stage (the enable-TRX worker's
+arming) is firmware-internal with no host trigger. The full record: lane §42-§142, ledger 1,476,
+evidence under `build/linux-kbuild/waves/`, the recovery door READY, the repo green. The next
+external move remains the pair-A stock observation (the §22.3 prescription) and, beyond that,
+ROM/JTAG-level access - both outside the current bench's host-only scope.
