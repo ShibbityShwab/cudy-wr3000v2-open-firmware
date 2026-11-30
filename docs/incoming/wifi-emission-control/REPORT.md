@@ -5201,3 +5201,28 @@ Integrate the parity lane's `dp_rx_parity` (read-only) + diff our boot's MAC/PHY
 reg_all.txt; then `mac_tail_writes=1` (+0x5c/6c=4); then the ndo_open VAP start + the
 dp_setup-before-ifup order; the band-1/PHY-mask completeness; then the cali/TRX investigations -
 each with a device-side readback, not rc=0.
+
+---
+
+## 186. THE PRE-RELEASE CALI PATH (P1) IMPLEMENTED - the .kv buffers loaded and the 0x9A8 block's pointer words patched before the release
+
+### 186.1 The implementation [V]
+
+`transport.c` (the seed path): `hi5622_cali_bufs_load()` allocates the two per-unit
+`.kv` files into DMA-coherent buffers BEFORE the release, and `hi5622_cali_bufs_patch()`
+writes their live device-VAs into the wifi-custom block's host-pointer words (0x17C, 0x990,
+0x998) before the block is seeded - so the firmware's device-init/cali DMA targets OUR buffers,
+not the stock boot's captured allocations. The block is now patched from a kmemdup'd copy (the
+`request_firmware` data is const); the buffers are freed on the module release. If a `.kv` is
+absent the block keeps its captured pointer and a warning names the file.
+Module sha `3f3147ca...`, persisted, preflight PASS, fire armed.
+
+### 186.2 The fire's readout [V]
+
+The seed log lines now name the buffer device-VAs and the patched block words; the firmware's
+cali/device-init pass then runs against live host memory. Combined with the 4-byte rings +
+the header scrub + the W1C served-bits clear, this is the first fire with the host side of the
+calibration/DMA contract both correct AND verified. The watch items: the `cali seed:` lines,
+the machw live bank (+0x08/+0x0C rptrs advancing, the cmp wptr moving), `rx frames`, and the
+client's auth. A negative here is only meaningful with the on-air auth observer (the audit's
+method), which the next fire adds.
