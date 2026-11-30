@@ -4924,3 +4924,29 @@ decompile - the `.kv` serializer's layout, the last decode.
 The next round: the complete decompile reads (the save 5g/2g + the verify functions) → the field
 map → the .kv -> driver-struct mapping → the CTL/SLAVE payload build → the sends → the decisive
 fire (the machw array + the completion wptr).
+
+---
+
+## 177. ROUND 158: the save flow's semantics - the driver collects the DEVICE's cali report into the buffer's 2g/5g areas; the file writer's boundary needs the call-site
+
+### 177.1 The save-5g semantics [V]
+
+`hmac_save_cali_data_to_file_5g` decompile: the arguments are (the cali buffer, the message, the
+length/band fields); it selects the 2g or 5g save area (the buffer's +0x2628 / +0x2698), then
+copies the source message's entries into it with an 8-byte stride:
+`*(u32 *)(buf + i*8) = *(u32 *)(msg + 0xc + i*8)` and
+`*(u32 *)(buf + 4 + i*8) = *(u32 *)(msg + 0x10 + i*8)`, bounded by `*(u32 *)(msg + 8) >> 3` (the
+entry count). So the `.kv` data the driver saves is the DEVICE's calibration REPORT carried in a
+driver message - the 8-byte-entry pattern matches the same u64 device-VA shape the RX/TX rings use.
+The per-unit `.kv` is therefore the device's own calibration result, reported over the HCC message
+surface and stored by the driver - which is why our raw `.kv` type-1 send was accepted (it is the
+same device-originated data).
+
+### 177.2 The main save's boundary [V]
+
+The `hmac_save_cali_data_to_file` (0xc3e3c) decompile from the symbol address shows an unusual
+register-passing entry (unaff_r* args): the symbol points at the function's tail/shared entry, so
+the Ghidra function boundary must be taken from the CALL SITE (the xref), not the symbol address.
+The next decode step: the xrefs to the save functions from the message handlers (the WLAN_CFGID's
+save-request path) - which also names the driver message that carries the device's cali report and
+the exact save-area layout.
