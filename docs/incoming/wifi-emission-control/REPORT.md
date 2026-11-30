@@ -4624,3 +4624,29 @@ carrier and the chunking), and the type-3 slave is the dbdc slice.
    header's cali_data_type per payload), and the matrix via its own carrier.
 4. Fire and read the machw array (`0x40050000...`) + the completion wptr - the two signals that
    say whether the last missing init inputs populate the firmware's runtime.
+
+---
+
+## 164. ROUND 145: the cali struct sizes COMPUTED (the standalone sizeof program) - the .kv files are the DEVICE's file format, not the driver structures
+
+### 164.1 The computed sizes [V]
+
+A standalone `sizeof` program over the extracted vendor struct definitions (1,157 numeric
+constants imported, the struct chain self-contained) gives:
+* `mp1x_wlan_cali_common_para_stru` = **2932 B** (the CTL payload's driver-side size);
+* `mp1x_wlan_cali_2g_20m_save_stru` = 8688 B; the 5g 20m = 20280 B; the 5g 80m = 20272 B; the
+  5g 160m = 5792 B;
+* `wlan_cali_dbdc_para_stru` = 26040 B;
+* `mp1x_wlan_cali_rf_para_stru` = 121640 B; the full `mp1x_wlan_cali_data_para_stru` = 541572 B.
+
+### 164.2 The key distinction [V]
+
+The per-unit `.kv` files (2336 B / 8912 B) do NOT match any driver struct size: they are the
+DEVICE-SIDE calibration FILE format, read by the plat into its own buffers, while the driver's
+`hmac_set_scan_cali_data` parses them into the much larger driver structures (the save structs /
+the common). Our type-1 send transmits the raw `.kv` (the device accepted it - the device's type-1
+parser takes the file format). The CTL's payload must therefore be the DRIVER's common structure
+(2932 B) as the vendor builds it from the `.kv` parse - not a `.kv` slice, reversing the ROUND 142
+assumption. The next implementation step: build the CTL struct from the `.kv`'s parsed fields (the
+hmac_set_scan_cali_data logic - the per-field mapping) or use the hmac parse's own offsets; the
+size is now known exactly (2932 B + the 3 runtime bytes).
