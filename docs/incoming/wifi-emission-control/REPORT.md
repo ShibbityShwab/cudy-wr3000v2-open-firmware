@@ -5265,3 +5265,24 @@ The vendor writes cfg+0x5c/+0x6c = 4 (band0 and band1) - the only vendor-non-zer
 words our 14-write program never writes. The opt-in experiment existed but was never fired; the
 rung now loads with mac_tail_writes=1 and writes mac_tail_init after dp_setup (readback-verified).
 Fire armed: the module 40db7343 + the tail experiment.
+
+---
+
+## 190. ROUND 171: the fire with the tail experiment - the attr name was wrong (`dp_mac_tail_init`); the client still did not associate
+
+### 190.1 The fire [V]
+
+* `MAC_TAIL=1` with "can't create .../mac_tail_init: Permission denied" - the rung wrote the wrong
+  attribute name: the driver registers `dp_mac_tail_init` (0200, hi5622_dp.c:1015), not
+  `mac_tail_init`. FIXED in the rung for the next fire.
+* the corrected stack ran (`DP_SETUP=0`, `RX_ARM=0`, the cali seed lines, the D2H mgmt-TX relay
+  events visible), and the counters are unchanged: `rx frames=0`, `stations=0`, `asoc_syn=0`,
+  `added=0` - the client again did not complete an association, so the negative remains without
+  its stimulus.
+
+### 190.2 The next [V]
+
+With the attribute name fixed, the next client-attempted cycle lands the +0x5c/+0x6c writes (the
+last vendor-non-zero MAC config words). The dominant open item is now the CLIENT STIMULUS: the
+association must be observed (the laptop's wpa_supplicant targeting the AP's SSID, or the
+monitor-mode auth-sniff confirmation) before the RX counters can be interpreted.
