@@ -3229,3 +3229,23 @@ load line takes `beacon_vap_start=${BVS:-1}` and the fire wrapper passes `BVS` t
 default stays the current behaviour, and `BVS=0` selects the vendor's single-`0x0065` order (the
 documented teardown fix). The main cali-data fire (module `f2a8de88`) remains the primary arm
 waiting for the next cold cycle.
+
+---
+
+## 101. ROUND 82: the driver-side TX keep-alive implemented (the permanent beacon sustainment)
+
+### 101.1 The feature [V]
+
+New `hi5622_keepalive.c`: a delayed work that posts one benign canned auth frame through the
+proven g0/id6 carrier every `keepalive_ms` while the AP is started - the driver-side replacement of
+the shell's `mgmt_probe` loop (the bench proved a TX event every ~15 s keeps the BSS on air; the
+firmware's MAC-start/arm supervisor is TX-event driven with the 40000-unit deadline). The work is
+scheduled from the `start_ap` commit (after the AP is up) and cancelled on stop/unload; the module
+parameter defaults to 0 (off) and the rung sets `keepalive_ms=15000`.
+
+### 101.2 The state
+
+Module sha `b501a877...` persisted, preflight PASS (now checks the keep-alive string), fire armed.
+This fire combines the three fixes: the per-unit RF calibration (g0/0x18, the alloc nibble fixed),
+the driver TX keep-alive (the sustained emission), and the already-running RX drain + mgmt
+escalation with the matching BSSID.
