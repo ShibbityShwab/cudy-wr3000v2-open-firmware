@@ -5767,3 +5767,25 @@ scans over ~2.5 min, logging every `cudy-ap-test`/2437 MHz sighting plus the sca
 to `/tmp/assoc-scan-<epoch>.log`. The emission is the ~40 s post-up burst, so the window is now
 captured automatically regardless of the operator's reaction time. The A run is re-armed with the
 corrected param set + the scan loop.
+
+---
+
+## 210. ROUND 186: the A run's module LOADED (H2=0, D2=0) - the stockparity config is now valid; the SCANLOG set -u bug fixed; the F2c attr name to check
+
+### 210.1 The A run's results [V]
+
+* **H2=0** - the stockparity module LOADED with the corrected param set (the §208 fix works);
+* **D2=0** - the `mode_words` (D2) sysfs lever wrote successfully;
+* **F2c=1** - the `wheel_arm` attr write FAILED (the attr's name differs in the stockparity
+  module; the F2c lever remains unverified);
+* the AP: "cfg80211: DEVICE AP SME advertised (ap_mlme=1)" - the AP path active;
+* the scan loop: DID NOT RUN - the wrapper's `SCANLOG` variable was never assigned (my patch
+  targeted a non-existent `LOG=/tmp/assoc-vaf` line; the real `LOG=$W/fire.log` was elsewhere),
+  so `set -u` aborted the background subshell. FIXED: the SCANLOG is now assigned in both
+  wrappers (`/tmp/assoc-scan-$(date +%s).log` + truncate).
+
+### 210.2 The next [V]
+
+The A run is re-armed (the fixed scan capture). The F2c attr's actual name needs the stockparity
+module's sysfs listing (`ls /sys/bus/pci/devices/0000:00:00.0/` on a loaded boot) - the campaign's
+record names it `wheel_arm`, but the write failed; the attr may be `wheel`/`state0b`/other.
