@@ -4976,3 +4976,28 @@ the CTL's own source is the driver's `common_cali_data` structure assembled at t
 the precise build: the .kv's common-section parse (the `hmac_set_scan_cali_data` logic) -> the
 2,932-byte CTL -> send as type 2. The next round: implement exactly that parse in our driver (the
 source's hmac_set_scan_cali_data is the reference, already read).
+
+---
+
+## 179. ROUND 160: the .kv size relation - the file = the save structure + a header (the save and load layouts are different)
+
+### 179.1 The relation [V]
+
+`wifi_cali_data.kv` = 8,912 B; the driver's `mp1x_wlan_cali_2g_20m_save_stru` =
+**8,688 B** (the sizeof program) -> a **224-byte delta** = the file's header/trailer (the
+`5a5a5a5a` magic + the end `a5a5a5a5` marker + the leading fields). So the 5g `.kv` IS the save
+structure's serialization + the file header - the SAVE-side format, exactly as the save code writes
+it (the plat's load/save is a save-format container). The 2g `.kv` (2,336 B) is the smaller
+2g-only save variant (the mp12/mp13's 2g save structure or the 2g subset).
+
+### 179.2 The load/save layout split [V]
+
+The SAVE writes the save-struct + header format; the driver's LOAD parse
+(`hmac_set_scan_cali_data`) reads the buffer as the `mp1x_wlan_cali_data_para_stru` - the different
+(541,572-byte) layout. The two layouts are NOT the same, which explains the earlier contradiction
+and our raw type-1 send's acceptance (the DEVICE's parser takes the save format). For the CTL
+payload, the vendor's own build path is the reference: `hmac_set_scan_cali_data` assembles the
+2,932-byte CTL from the loaded structures plus the runtime fields - and the load's input is the
+plat's buffer (the save-format file). The implementation must therefore mirror the load's parse
+(the source, already read) rather than slice the file directly - the last specification piece for
+the CTL/SLAVE build.
