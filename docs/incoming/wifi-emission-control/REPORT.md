@@ -6037,3 +6037,25 @@ The v7's wheel still refused (-19) because it wrote through 0001 (whose ctx is n
 lesson) even though the reorder fix was in. The correct combination: the 0000 function (the
 probe's ctx/bar0 live there) AND the wheel AFTER the prepare ladder (windows_programmed true).
 The rung is fixed and the v8 fire is armed; expected `F2c=0` at last.
+
+---
+
+## 226. ROUND 202: THE WHEEL APPLIED (F2c=0) - the COMPLETE emission-era A-side ran for the first time - and the air is STILL SILENT
+
+### 226.1 The milestone [V]
+
+The v8 fire (the 0000 function + the wheel AFTER the prepare):
+* `F2c=0` - the wheel_arm write SUCCEEDED;
+* `wheel_arm: F2c state[0xb] band0 CA 0x0015dee3 -> byte=0x00 (word 0x00061ec0) - the wheel tail
+  may now insert the deadline` - the readback confirms the fw-RAM byte edit;
+* so the COMPLETE emission-era configuration finally ran: the stockparity module + the 89-param
+  set + the D2 lever + the minimal DP phase + the wheel_arm (F2c) + no-txrx block.
+
+### 226.2 The A/B's REAL negative [V]
+
+The automatic scan: ZERO sightings. The COMPLETE emission-era A-side does not radiate on this
+boot. This is the A/B's genuine complete-config negative - not an incomplete-config artifact
+(the five shadowing layers - the param names, the DP phase, the two PCI functions, the ordering,
+the ctx/bar0 - are all resolved and verified). The residual candidates are now precisely the
+emission-era line's remaining differences: the firmware build (PD13R vs the current PD4-family),
+the boot class, and the pre-release block's content beyond the three patched pointers.
