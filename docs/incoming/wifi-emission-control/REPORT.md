@@ -5672,3 +5672,29 @@ site's placement vs the 0x0065 rc, or an earlier ladder exit). Module sha `4ae88
 persisted, preflight PASS, fire armed. The expected readout: the entry line + (if reached) the
 plan/build/post lines; the arm words `0x40108214=0xF` / `0x40101220.bit1=1` via mac_word; the
 timestamped host scan.
+
+---
+
+## 205. ROUND 181: THE BAND-START ARM IS HARDWARE-VERIFIED (0x40108214 = 0xF) - the campaign's first proven band activation; the air is still silent (the next: the AP's channel/beacon state)
+
+### 205.1 The arm [V] (the beacon-activation expert's fix VERIFIED)
+
+The fire's dmesg:
+* `band_start: entry param=1 band=0 module=0` - the call site executes;
+* `frame post 'band_start': g0 id1 total 33 B in SR0 slot 23 ... posted 53/256` - the wire;
+* `band_start: 0x0242 sync start posted (33 B, band=0 module=0) rc=0`;
+* **`mac_word: CA 0x40108214 = 0x0000000F`** - THE EXPECTED 0xF (the band-0 enable/TRX bits);
+* `CA 0x4011080C = 0x00000005` (bit0 set), `CA 0x40101220 = 0x0B` (the run word);
+* the `pie-trace RXIRQ irq=29 ... sts=1` lines (the RX interrupt firing).
+So the band-start arm (CA 0x4AF0C) RAN for the first time: the hardware band activation is
+PROVEN. This is the campaign's single most important positive result on the activation path.
+
+### 205.2 The still-open air [V]
+
+The AP is up (ssid cudy-ap-test, type AP, hostapd running, the start_ap committed, the VAP object
+readback nonzero) but the host's four scans see NO AP at 2437 MHz (the neighbours' 2412 AP is
+seen), and this boot's `iw dev wlan0 info` shows NO CHANNEL line (the previous fire showed
+"channel 6 (2437 MHz)") - the wdev's channel state is absent this boot. The next: the cfg80211
+start_ap return/channel state (why the wdev's channel is unset), the beacon-state readback, and
+the emission-proven-line A/B (the goal's next controlled step) - the band activation is no
+longer the question; the beacon EMISSION path (the firmware's TBTT/beacon fetch) is.
