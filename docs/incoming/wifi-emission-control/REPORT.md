@@ -4702,3 +4702,17 @@ how to build the CTL/SLAVE payloads.
 4. Switch back and build the CTL/SLAVE payloads from the measured layout; fire.
 The stock session's recipes (the switch, the root channel, the read-only discipline) are all
 proven and committed; this is one more observation on the same rails.
+
+---
+
+## 167. ROUND 148: the state after the stock session - the deployed module has the attrs, the running load does not; one armed cycle re-establishes it
+
+The stock session (§154-155) closed cleanly and the box is back on our image, but the running
+boot's loaded module does not expose the `mac_word`/`sysctrl_pair` attributes (the `sysctrl_pair`
+write was permission-denied and the attr files are absent), while the deployed
+`/lib/modules/6.18.60/hi5622_wifi.ko` IS the attr build (sha 8e0d1a32, the sysctrl_pair strings
+present). The fire that deploys and loads the module completed (`== done`) before this boot, so the
+running load is from the previous cycle. Consequence: the pair-A re-arm for the calibration-buffer
+observation needs ONE more armed fire cycle (the wrapper deploys + the loader loads 8e0d1a32, then
+the `sysctrl_pair` write 0x10 re-arms the mismatch, and the following cold boot reaches the stock).
+The recovery door is READY; no partial write occurred (the cell is still 0x11).
