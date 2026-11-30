@@ -4899,3 +4899,28 @@ FindRefs.java) handles the relocatable .ko correctly. The decode sequence:
 That field map closes the §165 contradiction and lets our driver build the CTL/SLAVE payloads
 (the .kv -> the driver's common struct, the save side's inverse), then the sends and the fire.
 The goal's external-move capability is fully proven; this is the last host-side decode.
+
+---
+
+## 176. ROUND 157: THE .kv SERIALIZER DECOMPILED - the save functions' symbols found and Ghidra decompiling the wifi.ko
+
+### 176.1 The symbols [V]
+
+The wifi.ko's symbol table carries the save functions (the non-exported `t` symbols):
+* `hmac_save_cali_data_to_file` = 0x000c3e3c
+* `hmac_save_cali_data_to_file_2g` = 0x000c3d44
+* **`hmac_save_cali_data_to_file_5g` = 0x000c3c4c**
+* `hmac_save_cali_data_verify_2g/_5g` = 0x000c3b34 / 0x000c3a18
+and the imported plat globals (`hmac_rf_cali_host_addr`, `_2g`, `hmac_rf_cali_data_file_name`).
+
+### 176.2 The decompile [V]
+
+The Ghidra headless (the campaign's lane; the ET_REL handled by ForceFunc at the symbol addresses)
+decompiled `hmac_save_cali_data_to_file_5g`: it selects the 2g or 5g save area by the band
+(`param_1 + 0x2628` = the 2g region, `param_1 + 0x2698` = the 5g region - the SAVE structures'
+offsets in the cali buffer), checks the VAP/band, and writes the file's fields. The full field map
+(the writes between those offsets and the file length) is now directly readable from the
+decompile - the `.kv` serializer's layout, the last decode.
+The next round: the complete decompile reads (the save 5g/2g + the verify functions) → the field
+map → the .kv -> driver-struct mapping → the CTL/SLAVE payload build → the sends → the decisive
+fire (the machw array + the completion wptr).
