@@ -4950,3 +4950,29 @@ the Ghidra function boundary must be taken from the CALL SITE (the xref), not th
 The next decode step: the xrefs to the save functions from the message handlers (the WLAN_CFGID's
 save-request path) - which also names the driver message that carries the device's cali report and
 the exact save-area layout.
+
+---
+
+## 178. ROUND 159: the save flow's source (hmac_save_cali_data_end + the cali-event handlers) - the .kv is the DEVICE's cali event data
+
+### 178.1 The source flow [V]
+
+`hmac/cali/hmac_cali_mgmt.c`: `hmac_save_cali_data_end(uint16_t *cali_times)` (1655) is called at
+1721/1784/1809 from the cali save-event handlers - the driver's cali-save path that consumes the
+DEVICE's calibration events (the per-band/per-packet cali results reported over the H2D/D2H
+message surface), assembles them into the save structures (`+0x2628`/`+0x2698` per the decompile),
+and - on the final packet - writes the `.kv`. This is why the file's content is device-originated:
+the driver is saving what the device reported, not a host-side table.
+
+### 178.2 The implication for the CTL payload [V]
+
+The `.kv` (the device's report) and the CTL payload (the host's init structure, 2,932 B) are
+DIFFERENT data: the file is the device's saved calibration result; the CTL is the driver's
+configuration structure built at the init. The earlier plan's assumption (build the CTL from the
+.kv parse) is therefore only valid where the vendor's init does exactly that
+(`hmac_set_scan_cali_data` maps the file's fields into the scan structure for the type-1 send);
+the CTL's own source is the driver's `common_cali_data` structure assembled at the init
+(the `hmac_set_scan_cali_data`'s CTL part: the file's common section + the runtime fields). That is
+the precise build: the .kv's common-section parse (the `hmac_set_scan_cali_data` logic) -> the
+2,932-byte CTL -> send as type 2. The next round: implement exactly that parse in our driver (the
+source's hmac_set_scan_cali_data is the reference, already read).
