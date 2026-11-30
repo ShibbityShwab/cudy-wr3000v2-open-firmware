@@ -2168,3 +2168,31 @@ re-run: PASS. So the morning fire now reads, after the AP start: the SMAC handle
 per-link entry0, and **the beacon-TX suspend gate state per band** - the direct datum for the
 sustained emission (a set bit after the burst explains the silence; a clear bit moves the
 question to the TBTT handler's beacon build).
+
+---
+
+## 62. Overnight round 44 (host-only): the SMAC command surface + the TBTT handler structure completed
+
+### 62.1 The SMAC message-processor surface [V]
+
+The SMAC-rev lane's decode (id -> handler -> effect on the band context `0x118B0 + 0x35C*band`):
+* **id 7 `beacon_tx_resume_req` (ITCM 0x36D4): clears `1<<band` in `u16[ctx+0xF6]`**;
+* **id 8 `beacon_tx_suspend_req` (0x3724): sets that bit**;
+* id 3/4 (`enable_trx_req`/`tx_resume_req`) set the MAC "go" words (`+0x8F8 |= 1`, `+0x1C = -1`,
+  `+0x20 = 0xFFE009C0`); id 1 disables; id 9 (`clr_hw_fifo_req`) zeroes the 9 per-user queue
+  heads; the rest set the cali/AC parameters. **The SMAC's command interface: the CPU0 firmware is
+  the only legal producer** (matching the 5G lane's T9), i.e. the host cannot post these.
+
+### 62.2 The TBTT handler structure [V]
+
+The shared TBTT handler (file 0xDB774, the tbtt_2g/5g wrappers' target): the band-ctx constants
+`0x13AA0`/`0x118B0`/`0x35C`/`0x360`; an **8-iteration user loop** (the 8 user slots) reading the
+per-user state (`[ctx+0x4A4]` counter, the slot byte `+0xD9`, the `==1` active check), then the
+beacon build path at 0xDB7C6. So the per-TBTT beacon transmission = this user-slot scan -> the
+beacon build -> the gate (u16[ctx+0xF6]) checked by the hard MAC.
+
+### 62.3 The morning fire's coverage
+
+The morning probe (`smac_table`) already reads the gate bits; the open question it resolves: are
+the bits set after the burst (the suspend path active) or clear (the failure is the TBTT handler's
+build/fetch). No further host-only decode is needed for that read; the fire is the next step.
