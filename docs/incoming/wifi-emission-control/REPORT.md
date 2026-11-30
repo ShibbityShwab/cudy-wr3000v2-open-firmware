@@ -3249,3 +3249,15 @@ Module sha `b501a877...` persisted, preflight PASS (now checks the keep-alive st
 This fire combines the three fixes: the per-unit RF calibration (g0/0x18, the alloc nibble fixed),
 the driver TX keep-alive (the sustained emission), and the already-running RX drain + mgmt
 escalation with the matching BSSID.
+
+---
+
+## 102. ROUND 83: the NAPI-analog consumer deferred (the rung's drain covers the fire); the state verified
+
+The autonomous in-driver RX work would require refactoring the drain store's whole body (pointer
+moves, refills, the fail-closed gates) into a work-callable core - a risky change to make under a
+tight session budget with the decisive fire already armed. The rung's background `dp_rx_drain` loop
+(sleep 1, started before the AP) provides the consumer for the fire, so the driver-side work is
+deferred to the permanent-architecture round. The armed state is verified: module `b501a877`
+(69 params, the cali + keep-alive + RX path), the fire waiting for a cold cycle, the recovery door
+READY, the repo green.
