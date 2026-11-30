@@ -4046,3 +4046,29 @@ own comparison method on the current build.
    CLASS-C indicators, unread on our boots.
 3. If those also match, the block is genuinely external (ROM/JTAG-level or firmware-internal
    state), per §22.3.
+
+---
+
+## 140. ROUND 121: the live band/TRX readout - 0x4010820C reads 0x0000020C (the stock's 0x4C020C bits are absent; the device re-derives the register)
+
+### 140.1 The live reads [V]
+
+On the AP-up boot (module dfb7e023, the mac_word attr): `0x40110500/0x4011051C/0x40110520 =
+0x000000FF`, `0x40110548/0x4011054C = 0x00000101`, `0x40110550 = 0`, `0x40110594 = 0x00000020`,
+`0x401105BC = 1`, and crucially **`0x4010820C = 0x0000020C`** and **`0x40108214 = 4`**. The
+campaign's probe pack records the stock-era values `0x4010820C = 0x004C020C` (read) / `0x404C020C`
+(write) and `0x40108214 = 0x004C0214`. Our writes (0x404C020C / 0x404C0214, logged rc=0 at the
+arm) are NOT what the register reads later: the device keeps only `0x0000020C` - the `0x4C0000`
+bits AND our bit-30 write are absent, i.e. **the device re-derives/clears the TRX register after
+our write.**
+
+### 140.2 The implication [V]
+
+This is the first remaining host-visible difference on a MAC word (the run/suspend words matched
+exactly): the band-0 TRX register's `0x4C0000` field is absent on our boot and the register does
+not hold a host write. The `0x4C0000` bits are a real candidate for an RX/TX path enable the
+firmware's own band init sets - and the register is firmware-owned (it re-derives), which is
+consistent with the §22.3 "outside the host-writable machine" conclusion. The next moves:
+(1) the stock-side read of the same word under a live association (the pair-A observation);
+(2) the register's writers (the firmware band-init path) - decode whether the host can influence
+the re-derived value via any documented message.
