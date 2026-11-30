@@ -2908,3 +2908,38 @@ The fire wrapper now runs a host-side scan watcher (`sudo iw dev wlan0 scan | gr
 every 15 s for ~4 min, logging to /tmp/bss-watch.log) while the rung's keep-alive runs - the
 beacon expert's decisive readout: does the BSS survive past the 40000-unit (~40 s) deadline while
 TX events keep arriving? Fire armed with all three (keep-alive, dp setup + RX drain, BSS watcher).
+
+---
+
+## 89. ROUND 70: THE TWO EXPERT VERDICTS - the client SEES the AP (877 sightings) and times out on a BSSID MISMATCH; the beacon keep-alive is proven
+
+### 89.1 The breakthrough evidence (the BSS watcher fire) [V]
+
+The host-side watcher saw `cudy-ap-test` **FOUND continuously 11:24:36-11:26:05** (while the
+keep-alive posts ran) and absent after they stopped (11:26:41+). **The beacon expert's TX-event
+keep-alive theory is CONFIRMED**: the firmware's MAC-start/arm supervisor (40000-unit deadline)
+stays alive exactly as long as TX events keep arriving - the stock's own beacon submissions are
+what sustain it; our slow `mgmt_probe` posts reproduce that.
+
+### 89.2 The audit's root cause: a BSSID MISMATCH [V]
+
+The client's supplicant log (read by the AP-audit expert): **877 `cudy-ap-test` BSS sightings at
+-29 dBm with the RSN IE**, and **111 `SME: Authentication timed out`**. The client authenticates
+to the on-air BSSID **`06:05:04:03:02:01`** (the firmware VAP's MAC) while our host VAP is the
+hardcoded placeholder **`02:00:68:69:35:01`** - so our transmitted auth response carries the wrong
+BSSID/SA and the client discards it. Secondary: the RX rings/consumer only ran 4 minutes after the
+AP (the client's attempts got `sta-ops wire: rx frames=0`), and the BSS watcher itself made the
+supplicant discard scan results.
+
+### 89.3 The fixes built [V]
+
+* **`base_mac` module parameter**: overrides the wiphy perm_addr so the host VAP MAC equals the
+  firmware's on-air BSSID (`base_mac=06:05:04:03:02:00` -> the VAP last byte from the slot =
+  `06:05:04:03:02:01`).
+* **the rung restructured**: `dp_probe`/`dp_setup`/`dp_rx_arm` + a **background drain loop run
+  BEFORE the AP start and throughout the client's attempts** (the audit's B2), the keep-alive
+  after, the watcher removed.
+* the RX escalation (round 69) is in the same module: the drain now delivers management frames to
+  cfg80211, so the client's probe/auth reaches hostapd - and hostapd's response will carry the
+  corrected BSSID.
+Module sha `38607148...` (68 params), persisted, preflight PASS, fire armed.
