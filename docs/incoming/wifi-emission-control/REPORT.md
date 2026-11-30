@@ -4516,3 +4516,40 @@ structure from the .kv's `common_cali_data` plus runtime fields (`open_wifi_cali
 3. Send the matrix data (`wal_send_cali_matrix_data`) - the matrix's source is the chip's matrix
    table (the next decode).
 4. Fire and read the machw array (0x40050000...) + the completion wptr.
+
+---
+
+## 160. ROUND 141: the calibration blob's full layout extracted (the .kv = mp1x_wlan_cali_data_para_stru)
+
+### 160.1 The layouts [V]
+
+From `inc/hd_common/mp16/wlan_cali_mp16.h` and `hd_event_vap.h`:
+```
+mp1x_wlan_cali_data_para_stru {              // = the per-unit .kv file
+    mp1x_wlan_cali_rf_para_stru rf_cali_data[HD_EVENT_RF_NUM=4];
+        // each: 2g 20m [WLAN_2G_CALI_BAND_NUM] + 5g 20m/80m/160m + 6g 20m/80m/160m
+    wlan_cali_dbdc_para_stru dbdc_cali_data[HD_EVENT_SLAVE_RF_NUM=2];
+        // each: 2g/5g/6g dbdc
+    mp1x_wlan_cali_common_para_stru common_cali_data;   // the CTL's main part
+}
+mp1x_wlan_cali_data_20m_common_para_stru {   // the type-2 (CTL) payload
+    mp1x_wlan_cali_common_para_stru common_cali_data;
+    u8 open_wifi_cali; u8 cali_cnt; u16 fac_cali_chain;
+}
+```
+The vendor's `hmac_set_scan_cali_data` builds the type-1 payload from the rf_cali_data's 2g/5g 20m
+sections and the type-2 payload from the `common_cali_data` + the runtime fields.
+
+### 160.2 The exact payload plan
+
+* **CTL (type 2)**: the `.kv`'s `common_cali_data` section (at the offset
+  `sizeof(rf_cali_data[4]) + sizeof(dbdc_cali_data[2])` in the 8912-byte 5g blob / the analogous
+  offset in the 2336-byte 2g blob) + `{open_wifi_cali=1, cali_cnt=1, fac_cali_chain}` - the
+  runtime fields from the INI (the fac chain 0 on our bench).
+* **SLAVE (type 3)**: the `.kv`'s `dbdc_cali_data` section (if the board's cap requires it; the
+  2.4-only bench may not).
+* The struct sizes are host-computable from the vendor headers (the full struct definitions are in
+  the committed decode; the offsets follow from the member sizes).
+The implementation then reuses the existing type-1 sender with the derived payloads on the same
+g0/0x18 carrier, and the matrix send is the remaining chip-table decode. Then fire and read the
+machw array + the completion wptr.
