@@ -2285,3 +2285,15 @@ The array reordered (the new attrs before the NULL); rebuilt module sha `0b32b34
 (1,446,804 B), persisted as the morning module; a preflight check added ("the attr array's NULL
 is the last entry") - preflight now PASS. The fire relaunched with the fixed module and waits for
 the next cold cycle.
+
+---
+
+## 66. Round 50: the attr-array sweep (all staged modules verified) + the fire waiting on a real power-cycle
+
+* The NULL-placement bug (round 49) swept across the staged trees: the stockparity tree's
+  `hi5622_cfg11_attrs` (17 entries, incl. `m4b_gate`) and the fixed assoc tree's (6 entries) both
+  now terminate with `NULL` as the last entry - no other group in the two trees has the pattern.
+* The relaunched fire (`/tmp/assoc-vaf2.out`, the module `0b32b34f`) is armed and waiting; the
+  box has **not** power-cycled since the fire-1 boot (the uptime stays ~11 min with the old
+  module loaded), so the trigger has not fired. The wrapper's condition is correct (uptime
+  < 300 s and no `hi5622_wifi` module), so a real power-on will start the run.
