@@ -3198,3 +3198,24 @@ dp_setup/txq not yet run at that point in the rung - the ordering note for the n
    surface for the cali message).
 2. Replace `sleep 0.3` with `sleep 1` in the background drain and move the drain start after the
    dp_setup/txq point.
+
+---
+
+## 99. ROUND 80: the cali frame's refusal fixed (the alloc nibble) + the drain sleep
+
+### 99.1 The root cause of `post failed -1` [V]
+
+The transport validator requires the HCC header's low nibble at +1 to be the **alloc nibble 1**
+(`h2d_frames.h` `H2D_ALLOC_NIBBLE 0x01`, the vendor `hcc_msg_alloc` host nibble). Our cali builder
+wrote only `band << 4` -> alloc 0 -> `H2D_EALLOC` -> the post refused (`-1`). The g0/0x18 firmware
+handler EXISTS (`0x0005f8bd` in the catalogue), so the handler gate was never the problem. Fixed:
+`wire[1] = 0x01 | (band << 4)` and `wire[9]` (the dst byte) = the same high nibble.
+
+### 99.2 The drain [V]
+
+The background drain now uses `sleep 1` (the busybox `sleep` refuses fractions).
+
+### 99.3 The fire
+
+Module sha `f2a8de88...`, persisted, preflight PASS, fire armed. The cali data can now reach the
+device; the readout stays the RX completion wptr + rx frames > 0 + the client's auth.
