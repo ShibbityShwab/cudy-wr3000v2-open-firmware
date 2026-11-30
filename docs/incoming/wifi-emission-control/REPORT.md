@@ -2142,3 +2142,29 @@ rung syntax, the deploy paths, the association params (`mgmt_tx=1 mgmt_rx=1 ...`
 WPA2 fixture + the matching passphrase, the image loader/uci fixtures, the persisted source tree,
 the bench/recovery tools and the checklist itself. First run: **20/20 PASS**. The checklist now
 leads with the preflight command.
+
+---
+
+## 61. Overnight round 43 (host-only): the beacon-TX suspend gate decoded and added to the morning probe
+
+### 61.1 The SMAC TBTT/resume chain [V]
+
+From the SMAC-rev evidence (`isrs.txt` + `smacrev.py isrs`) and the raw Thumb disassembly of the
+SMAC blob (ITCM = main-image file 0xD7BC4 + offset):
+* **`smac_tbtt_2g_isr` (ITCM 0x3D88)** is a thin wrapper: it logs (id 0x11) and jumps to the shared
+  TBTT handler at **0xDB774** (file; ITCM 0x3BB0-ish region).
+* **`smac_msg_proc_beacon_tx_resume_req` (ITCM 0x36D4)** computes the band context from
+  `payload[1]`: **DTCM `0x118B0` + band x `0x35C`** (the exact band-ctx constants; band1 =
+  0x11C0C), logs (id 0x23), and **clears the bit `1<<band` in `u16[bandctx+0xF6]`** - the
+  per-band **beacon-TX suspend gate** (a set bit = the beacon TX suspended; the resume clears
+  it). The SMAC's `beacon_tx_suspend_req` sets it. This is the sustained-emission's gate.
+
+### 61.2 The morning probe extended [V]
+
+The `smac_table` attribute now also dumps the **beacon-TX gate words** (`u16[bandctx+0xF6]` for
+bands 0/1, read via the aligned CA words 0x004119A4/0x00411D00 and shifted). Rebuilt module (sha
+`06847568...`, 1,446,804 B), persisted as the morning module; the preflight pins updated and
+re-run: PASS. So the morning fire now reads, after the AP start: the SMAC handler table, the
+per-link entry0, and **the beacon-TX suspend gate state per band** - the direct datum for the
+sustained emission (a set bit after the burst explains the silence; a clear bit moves the
+question to the TBTT handler's beacon build).
