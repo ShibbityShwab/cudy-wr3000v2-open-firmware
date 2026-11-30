@@ -3510,3 +3510,23 @@ does to turn the receive path on that our clean-room band start may not, plus th
 words the campaign catalogued (the 0x4010820C family). The next round reads the campaign's
 band-start documents and the stock's band-start writes, and differences them against
 `hi5622_band_cfg.c` / the DP band path.
+
+---
+
+## 117. ROUND 98: the TRX band-word lead - our driver never writes 0x4010820C (the stock writes 0x404C020C, the RX-enable bit set)
+
+### 117.1 The comparison [V]
+
+The beacon-tx lane's probe evidence (`wifi-fw-beacon-tx/evidence/probes.txt:92`) records the
+stock's band-0 TRX register **0x4010820C: read 0x004C020C, written 0x404C020C** (bit 30 set - the
+RX-enable bit) and 0x40108214 as its pair. A grep of our clean-room driver shows **no write to
+0x4010820C/0x40108214 anywhere** - the band TRX/antenna+RX-enable words the stock programs at the
+band start are absent from our path. The TX half works (beacons radiate), which is consistent with
+the missing bits being the RX-enable half of the TRX word.
+
+### 117.2 The next step
+
+Add the band TRX programming to the band-start path: write 0x4010820C = 0x404C020C (the stock's
+value, bit 30 = the RX enable) and the 0x40108214 pair value, through the driver's existing
+register-write path (the same fail-closed carrier the campaign's probes used), before the RX arm;
+then re-fire - the readout is the RX completion wptr + rx frames > 0 + the client's auth.
