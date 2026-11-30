@@ -4484,3 +4484,35 @@ exactly the kind of initialization inputs that would populate the device's runti
 machw array) and enable the RX calibration path. This is the concrete, enumerable host-side gap the
 §157 lead predicted, and it is implementable in the existing cali path (the same g0/0x18 carrier
 for the data types, the matrix send for the matrix).
+
+---
+
+## 159. ROUND 140: the per-type cali payloads decoded - derived structures from the .kv, not raw slices
+
+### 159.1 The data sources [V]
+
+`hmac_get_cali_data_send_addr` (the default, hmac/cali/hmac_cali_mgmt.c:1136) maps each data type
+to a DRIVER structure: type 1 (`WLAN_SCAN_ALL_CHN`) -> `g_hmac_scan_all_ch_cali_data`, type 2
+(`WLAN_CALI_CTL`) -> `g_hmac_20m_cali_common_data`, plus the current-channel and ext variants.
+And `hmac_set_scan_cali_data(mac_vap)` (hmac_cali_mgmt.c:1013) builds them from the plat buffer
+(`get_cali_data_buf_addr()` = the per-unit .kv file) parsed as the STRUCTURED
+`mp1x_wlan_cali_data_para_stru`: it sets the per-band 20m cali data, then assembles the CTL
+structure from the .kv's `common_cali_data` plus runtime fields (`open_wifi_cali`, the fac chain,
+`cali_cnt`). So:
+* the .kv is a STRUCTURED calibration blob (the mp1x struct layout), not the raw payloads;
+* the type-1 payload is the scan-all-channel structure (our raw .kv send was accepted by the device,
+  so the type-1 expect layout matches the .kv's leading scan section);
+* the type-2 (CTL) payload must be the assembled `g_hmac_20m_cali_common_data` (the .kv's common
+  section + the runtime fields), and the type-3 (SLAVE) the auxiliary section - both DERIVED, not
+  raw slices.
+
+### 159.2 The implementation plan
+
+1. Extract the `mp1x_wlan_cali_data_para_stru` layout from the vendor headers (the offsets/sizes
+   of the 2g-20m, 5g-20m and common sections, and the CTL struct layout).
+2. In hi5622_cali.c, build the CTL payload from the .kv's common section + the runtime fields
+   (open_wifi_cali=1, the fac chain from the INI, cali_cnt) and send it as type 2 (the same
+   g0/0x18 carrier); the SLAVE (type 3) from the auxiliary section if the board's cap requires it.
+3. Send the matrix data (`wal_send_cali_matrix_data`) - the matrix's source is the chip's matrix
+   table (the next decode).
+4. Fire and read the machw array (0x40050000...) + the completion wptr.
