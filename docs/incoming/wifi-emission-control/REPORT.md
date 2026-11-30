@@ -2196,3 +2196,29 @@ beacon build -> the gate (u16[ctx+0xF6]) checked by the hard MAC.
 The morning probe (`smac_table`) already reads the gate bits; the open question it resolves: are
 the bits set after the burst (the suspend path active) or clear (the failure is the TBTT handler's
 build/fetch). No further host-only decode is needed for that read; the fire is the next step.
+
+---
+
+## 63. Overnight round 45 (host-only): the TBTT beacon-build path (the gate is per USER) - the sustained chain completed
+
+### 63.1 The build path [V]
+
+The shared TBTT handler's build section (file 0xDB7C6..): the band ctx (`0x18B0 + 0x35C*band`),
+an **8-iteration user loop** with per-user tests:
+* the per-user bitmap `u16[ctx+0x31C]` (bit r5);
+* **the gate `u16[ctx+0xF6]` bit = the USER index** (`ldrh [ctx+0xF6]; lsr by user; tst #1`) - so
+  the suspend gate is per (band, user), and the beacon_tx_resume/suspend `1<<payload[1]` selects
+  the user (payload[0] = the band);
+* the per-user object from the `ctx+0x980` pointer array (`[ctx+0x980][user]`); a NULL skips;
+* the **per-user beacon descriptor** built from the TBTT words `u16[ctx+0x25A]/[ctx+0x25C]`, the
+  `ctx+0x7AC` pointer's `+8` u16, and the 0x2064xxxx descriptor tags into the `ctx+0x878` area -
+  then the TX (the hard MAC's fetch of it = the residual wall, EV-382).
+
+### 63.2 The sustained chain, end to end [V]
+
+`SMAC TBTT timer -> tbtt_2g_isr (0x3D88 wrapper) -> 0xDB774 shared handler -> the 8-user loop ->
+the gate u16[ctx+0xF6] per-user bit -> the descriptor build (the TBTT words + the user object) ->
+the TX`. The `beacon_tx_resume/suspend` processors (ids 7/8) toggle exactly those per-user gate
+bits. The morning `smac_table` probe reads the full gate word (all user bits) for both bands - so
+the fire decides whether the burst's end is the suspend bits set (the firmware path) or the
+descriptor TX/fetch (the hardware path).
