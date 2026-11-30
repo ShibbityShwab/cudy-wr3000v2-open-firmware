@@ -5411,3 +5411,47 @@ a MAC/firmware activation (or VAP context) that our custom boot ladder does not 
   vs ours - the difference set;
 * the never-sent device-init triggers (the CAP/INI-end) and the boot-ladder structural diff - the
   experts' upcoming verdicts will rank these.
+
+---
+
+## 197. THE ON-AIR-VALIDITY EXPERT: §195 is a FALSE NEGATIVE - the AP DOES emit (a ~32-40 s start burst), the three scans ran after it
+
+### 197.1 The audit [V]
+
+The auditor's verdict: §195's claim ("the beacons are not on air; the MAC TX and RX engines are
+inactive") does not follow from three unsynchronised scans, and is CONTRADICTED by the campaign's
+own record:
+* the round-195/199/200 fires: the AP SIGHTED on ch6, 2437 MHz, -37 dBm, 100 TU, the live BSS
+  `bench-ap` (6/22 scans; the per-scan fresh-hit rate ~14% - so 3 scans have ~60% zero probability
+  even when the emission occurred);
+* §89: the host watcher saw `cudy-ap-test` FOUND CONTINUOUSLY 11:24:36-11:26:05 with 877 client
+  sightings at -29 dBm; §27.1/§44.1: the client heard the AP at -38 dBm and transmitted its auth;
+  §84: the mgmt-TX probes = 7 relay events, all status=24 (transmitted, no ACK); §2: 15/15 frames
+  carrying our BSSID captured by a sniffer.
+* **The emission is a DETERMINISTIC ~32-40 s START BURST after AP-up, then it stops** (§14.3,
+  engine-side). The §195 scans ran after the burst.
+* The host's monitor path is blind (EV-362; the managed scan is the only valid host instrument);
+  the instrument was never positive-controlled on ch6 in the §195 session; the boot/config of the
+  §195 boot was not recorded (the emission-proven line used vap_two_cycle=1 + D2 + F2c + PD13R/26
+  and no DP block; the round-176 line had the DP block and lacked the levers).
+
+### 197.2 The narrowed finding [V]
+
+§195 is RETRACTED to: "on that boot/config, three scans after the AP-up burst did not list the
+AP." The real, documented problem: **the beacon emission STOPS after the ~32-40 s start burst** -
+the MAC's beacon engine is not sustained. The stock's AP emits continuously (the on-air oracle:
+Cudy-1C73 at -30 dBm). The campaign's premise "TX works (a start burst radiates)" stands; the
+open question is the BURST'S PERSISTENCE (engine-side), plus the boot/config variance (class-B vs
+class-C).
+
+### 197.3 The definitive protocol (from the audit) [V]
+
+The lane's own validated instrument (build/bench-armparity-fire.sh): the managed-scan loop started
+BEFORE the AP-up, every ~8 s, 22 iterations, logging the timestamps/last-seen/fresh hits (+ the
+beacon count at the expected ~9.8/s from the 100 TU interval); the positive control = the stock AP
+on ch6 seen in the same session; the monitor only if the busy-channel self-test passes; count only
+FRESH sightings, match the BSSID + DS channel; the A/B: the emission-proven config line
+(vap_two_cycle=1 + D2 + F2c, PD13R/26, no F2r/DP) vs the round-176 line (the DP block).
+Decision rule: refute "not on air" on ANY fresh beacon/BSS sighting in the window; confirm "not on
+air for this boot/config" only with the positive control + the covered window + the fresh-hit
+counts across >=3 cold boots and both lines.
