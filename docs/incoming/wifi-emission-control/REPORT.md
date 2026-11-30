@@ -5812,3 +5812,13 @@ The full emission-proven configuration needs the DP phase open for the wheel_arm
 MINIMAL DP setup (the probe/setup, NOT the full txrx block) before the wheel_arm write, then the
 AP start. The next A-line variant: dp_probe + dp_setup (the minimal phase opener) + the D2 +
 the wheel_arm + the no-txrx block. The decision matrix applies only to the FULL config.
+
+---
+
+## 212. ROUND 188: the line-A v2 rung (the minimal DP phase opener for the wheel_arm lever)
+
+The line-A rung now enables `dp_probe` + `dp_setup` (the minimal DP phase opener required by the
+`wheel_arm` store's fw-RAM phase gate) while keeping `dp_txq_sync`/`dp_rx_arm` commented (no full
+txrx block). The v2 line A = the stockparity module + the 89-param set + the D2 lever + the
+minimal DP phase + the wheel_arm (F2c) + the no-txrx block - the complete emission-proven config.
+The A run is re-armed with the automatic scan capture.
