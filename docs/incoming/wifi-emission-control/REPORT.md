@@ -3270,3 +3270,21 @@ Two fire processes were queued (the superseded `f2a8de88` arm from round 80 and 
 `b501a877` arm) - a race on the next cold boot (both would deploy different modules to the same
 boot). The stale one was killed; the current arm (module `b501a877`, the cali + keep-alive + RX
 path) is the only fire waiting, so the next cold cycle runs the intended configuration.
+
+---
+
+## 104. ROUND 85: the NAPI-analog refactor plan recorded (not attempted under the current budget); the armed state verified
+
+The autonomous in-driver RX consumer needs a surgical refactor and is recorded as the next
+permanent-architecture task with the exact plan:
+1. split `hi5622_dp_rx_drain_store` at the `mutex_lock(&t->lock)` boundary into
+   `static int dptx_rx_drain_run(struct hi5622_dp_txrx *t, struct device *dev)` (the whole body:
+   the live-bank read, the ring-pending computation, the per-entry validation/refill, the pointer
+   publish) and a thin store wrapper that keeps the sysfs `buf == "1"` gate;
+2. add a delayed work (the vendor's NAPI analog) in `hi5622_dp_txrx.c`, scheduled when
+   `rx_enable=1` and `dp_rx_arm` succeeded, at a `rx_poll_ms` parameter (10-20 ms), calling the
+   core; cancel on remove;
+3. keep the fail-closed gates as they are (bound/failed/rx_enable/write-gate/armed).
+It was not attempted now: the split touches pointer-move/refill code and the decisive cali +
+keep-alive + RX fire is armed; the rung's shell drain covers the fire. The armed state is verified
+(module `b501a877`, one fire waiting, recovery READY, repo green).
