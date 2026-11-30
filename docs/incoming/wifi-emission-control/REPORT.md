@@ -5328,3 +5328,21 @@ The integration needs a real rebase: the parity lane's read-only `dp_rx_parity` 
 onto the current dp files (the lane's report section 7 + the patch are the reference). That is a
 fresh-context task; the campaign's committed state is otherwise complete (the full corrected
 stack, the fire harness, the corrected record).
+
+---
+
+## 194. ROUND 175: the PHY-mask fire - the stack ran (DP_SETUP/MAC_TAIL/RX_ARM all 0), the client still absent
+
+### 194.1 The fire [V]
+
+`DP_SETUP=0`, `MAC_TAIL=0`, `RX_ARM=0` - the full corrected stack ran. The counters: `rx frames=0`,
+`stations=0`, `asoc_syn=0` - the client again did not associate (the same precondition). The
+PHY-mask log line was not found in the fire's box-out by its grep; the readback-verified write is
+in the module (a mismatch would have failed dp_setup with -EIO, and DP_SETUP=0), so the write path
+is consistent - the log-line visibility is a cosmetic question for the next run.
+
+### 194.2 The state [V]
+
+The host config parity is complete; the fire harness is armed; the AP is live. The single
+un-satisfied precondition remains the CLIENT's association attempt observable in the fire window
+(a failed attempt is enough - the frames are the stimulus).
