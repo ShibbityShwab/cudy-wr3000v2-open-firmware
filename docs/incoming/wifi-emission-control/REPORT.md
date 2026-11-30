@@ -3977,3 +3977,23 @@ MAC's live status/enable word, which the campaign's earlier era established is n
 The next external move is a **stock-boot + client session on pair A** to capture the stock's live
 status word and MAC behavior under a real association - the observation the campaign's §22.3
 prescribes.
+
+---
+
+## 137. ROUND 118: the CLASS-C indicator reads wired (mac_word: 0x1208 suspend / 0x1220 run / 0x1224)
+
+### 137.1 The diagnostic [V]
+
+New `mac_word` (WO) attribute: one read-only MAC band-0 word at an operator-supplied offset
+through the same range-checked translation as every DP access. The rung now reads, after the AP
+start, the words the campaign's boot analysis uses as CLASS-C indicators: `0x40101208` (suspend,
+documented 0 on the stack), `0x40101220` (run, documented 0x0000000B) and `0x40101224` - logged as
+`mac_word: band0 CA 0x401012xx = 0x...` with no device write. This is the missing comparison: if
+our boot's run/suspend words differ from the stock's documented values, the difference is a
+host-readable (possibly host-writable) enable state; if they match, the residual is the MAC's
+internal fetch path as the campaign's §22.3 concluded.
+
+### 137.2 The armed fire [V]
+
+Module sha `19462433...` (73 params), persisted, preflight PASS, fire armed. The readout: the three
+mac_word lines + the existing bind/cali/status evidence, on the next cold cycle.
