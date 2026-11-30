@@ -5230,3 +5230,29 @@ method), which the next fire adds.
 ## 187. ROUND 168: THE CALI ORDER FIXED (data types -> params -> RUN)
 
 The RF/PHY expert: the vendor delivers ALL the calibration data types (type 1 scan-all-chan, type 2 CTL, type 3 SLAVE) before the companion params and the RUN trigger. Our sequence posted the RUN before the CTL/SLAVE. Fixed: the store now sends type 1 -> type 2 -> type 3 -> the RF params -> the RUN. Module sha 40db7343, persisted, preflight PASS, fire armed (the first fire with the corrected order + the pre-release cali buffers + the 4-byte rings + the scrub + the W1C clear).
+
+---
+
+## 188. ROUND 169: THE FULL-CORRECTED-STACK FIRE - the pre-release cali path WORKS (live buffers + patched pointers + the vendor order), the RX still zero with NO proven client stimulus
+
+### 188.1 The verified positives [V]
+
+The fire (module 40db7343) confirmed the new host-side machinery end-to-end:
+* `cali seed: wifi_cali_data.kv = 8912 B at device-VA 0x82704000` and
+  `_2g.kv = 2336 B at device-VA 0x833b3000` - the two `.kv` buffers are live in DMA memory
+  BEFORE the release;
+* `seed wifi: the block's cali pointers -> 0x82704000/0x833b3000 (live buffers)` - the 0x9A8
+  block's host-DMA pointer words are patched (no more stock-boot stale allocations);
+* `seed wifi-custom block: 2472 B to BAR0+0x86a860, readback diffs=0` - the block write verified;
+* the cali order: type 2 (2932 B, 2 chunks rc=0) -> type 3 (52080 B, 35 chunks rc=0) -> the RF
+  params (syn_id=1) -> the RUN (syn_id=5).
+
+### 188.2 The negative - and its precondition [V]
+
+`rx frames=0`, `stations=0`; the sta-ops line shows `eapol_rx=1` but `asoc_syn=0, added=0` - NO
+association completed, i.e. no proven client frames on air in the readout window. Per the
+evidence audit's corrected method, this negative is NOT evidence about the device: the client
+stimulus was not demonstrated (the on-air auth observer precondition again unmet). The ring
+geometry is now the stock's 4-byte form, the consumer is scrubbed + W1C-acked, and the cali/DMA
+contract is verified - so the next run must pair the fire with an OBSERVED association attempt
+(the laptop's auth on air) before any device-side conclusion.
