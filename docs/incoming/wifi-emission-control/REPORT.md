@@ -4330,3 +4330,45 @@ env copy (mtd3, the one with the valid data) carries `bootcmd=mtd read kernel${b
 the loader sees the recorded pair (B) against the cell (A), applies its failover path
 ("boot from kernelX failed, change to kernelY"), re-stamps the env and boots pair A - the stock.
 The pair-A observation is now gated only on the operator's cold cycle.
+
+---
+
+## 154. ROUND 135: THE STOCK OBSERVATION RAN - the stock's live MAC bank is POPULATED (0x1D73F894), ours is all ZERO; the TRX words differ (0x40/0xF vs 0x20C/0x4)
+
+### 154.1 The stock boot [V]
+
+The loader's mismatch path booted the stock pair A exactly as designed (the SYSCTRL cell 0x10 +
+the env bootflag=b). The stock came up: **Linux 5.10.201**, the vendor AP, the LAN 192.168.10.1
+(ping OK), the MQTT broker 1883 and the root command channel.
+
+### 154.2 The read-only observation [V]
+
+Through the stock's own root channel (`devmem` of the PCIe BAR phys), read-only:
+```
+0x404C020C (band-0 TRX reg 0)   = 0x00000040
+0x404C0214 (band-0 TRX reg 1)   = 0x0000000F
+0x404B9208 (suspend)            = 0x00000000
+0x404B9220 (run)                = 0x0000000B
+0x40050000 (live bank status)   = 0x1D73F894
+0x40050010 (live cmp wptr)      = 0xFB922202
+```
+
+### 154.3 The comparison [V]
+
+* the **enable words MATCH** (suspend 0, run 0xB) - as on our boot;
+* the **TRX registers DIFFER**: stock 0x40 / 0xF vs ours 0x20C / 0x4 (and neither is the probe
+  pack's test values 0x4C020C/0x4C0214 - that pack was experiment values, not the stock's live
+  state, as suspected in §120.2);
+* **THE DECISIVE DIFFERENCE: the stock's live MAC bank (CA 0x40050000) is POPULATED
+  (status 0x1D73F894, the +0x10 word 0xFB922202 - firmware runtime pointers/counters), while OUR
+  boot reads ALL ZEROS at the same addresses.** The firmware's runtime MAC/RX structures are
+  initialized on the stock boot and absent on ours.
+
+### 154.4 The implication
+
+The deaf-receiver signature has a concrete, measured cause: our boot never initializes the
+firmware's runtime MAC bank (and the TRX words differ accordingly). The remaining question is which
+boot step initializes that bank (the firmware's own band/MAC init path - the enable-TRX worker's
+neighborhood) and whether any host message can drive it. This is a much sharper lead than the
+probe-pack values: the stock's live state is now measured, and the difference is a whole runtime
+region, not a register bit.
