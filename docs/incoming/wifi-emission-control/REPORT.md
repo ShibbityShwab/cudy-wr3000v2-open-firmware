@@ -5226,3 +5226,7 @@ calibration/DMA contract both correct AND verified. The watch items: the `cali s
 the machw live bank (+0x08/+0x0C rptrs advancing, the cmp wptr moving), `rx frames`, and the
 client's auth. A negative here is only meaningful with the on-air auth observer (the audit's
 method), which the next fire adds.
+
+## 187. ROUND 168: THE CALI ORDER FIXED (data types -> params -> RUN)
+
+The RF/PHY expert: the vendor delivers ALL the calibration data types (type 1 scan-all-chan, type 2 CTL, type 3 SLAVE) before the companion params and the RUN trigger. Our sequence posted the RUN before the CTL/SLAVE. Fixed: the store now sends type 1 -> type 2 -> type 3 -> the RF params -> the RUN. Module sha 40db7343, persisted, preflight PASS, fire armed (the first fire with the corrected order + the pre-release cali buffers + the 4-byte rings + the scrub + the W1C clear).
