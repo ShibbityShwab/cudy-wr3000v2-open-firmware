@@ -4775,3 +4775,24 @@ the pointer value is known the phys follows from the platform's VA->PA relation;
 own debugfs/proc entries (the platform's debug interfaces) as a fallback. The globals' addresses are
 the anchor: with any read path, four bytes at 0xbf8bf4d4 are the buffer pointer, and the buffer's
 first bytes are the parsed `mp1x_wlan_cali_data_para_stru` - the definitive layout answer.
+
+---
+
+## 171. ROUND 152: the stock's plat .data section read (0xbf8f3000); the kallsyms symbols are functions - the data-global lookup continues
+
+### 171.1 The reads [V]
+
+* `/sys/module/hi5622v100_plat/sections/.data` = **0xbf8f3000** (the plat module's data section).
+* The kallsyms `hmac_rf_cali_host_addr`/`_2g` entries carry the **`t` (text/local function)**
+  type - they are the plat's getter functions, not the buffer-pointer globals.
+* The MQTT channel truncates/garbles LONG outputs (the /proc/vmallocinfo attempt returned
+  scrambled ranges), so the observation must use SHORT single-value commands.
+
+### 171.2 The stock session state
+
+The stock (5.10.201) is up on pair A, its MQTT root channel serving short commands. The remaining
+read: the DATA globals (`hmac_rf_cali_data_dma_addr`/`_file_name` - the §93 decode's
+`hmac_rf_cali_host_addr` VARIABLE at global+4 etc.) from the .data/.bss section (0xbf8f3000's
+neighbourhood, the kallsyms `d`/`b`-typed symbols), then the buffer pointer and its content. The
+switch-back recipe (the stock's `boot_reg` 0x11 + reboot) is proven and ready when the observation
+finishes.
