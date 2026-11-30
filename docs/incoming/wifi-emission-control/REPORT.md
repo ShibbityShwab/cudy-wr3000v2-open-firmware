@@ -3414,3 +3414,23 @@ exactly as observed. The next implementation: add the trigger (and, if needed, t
 params `g_cust_rf_cali` from the INI) to the cali path - the message is the WAL cfg-event family
 (the same carrier class as the mgmt cfg event, g2 id0); the exact `hmac_send_custom_data` message
 format is the next decode (wal_config.c:2302 -> hmac_send_custom_data).
+
+---
+
+## 112. ROUND 93: the calibration RUN trigger IMPLEMENTED (g0 id 0x23, {syn_id=5, bus=PCIE})
+
+### 112.1 The message [V]
+
+The vendor's custom-data chain: `hwifi_custom_data_send` -> `wal_send_custom_data` ->
+`hmac_send_custom_data` (`hmac/cmd/hmac_config.c:1694`): a netbuf of **1-byte syn_id + the data**,
+dispatched as `DMAC_WLAN_CTX_EVENT_SUB_TYPE_CUST_HMAC2DMAC = 35`, which maps to the **HCC group 0
+id 0x23** (the registered g0 table). The RUN trigger payload: syn_id = 5
+(`WLAN_CFGID_SET_RF_CALI_RUN`) + 1 byte bus type = `WLAN_BUS_PCIE` (=1; the enum SDIO=0, PCIE=1).
+
+### 112.2 The implementation [V]
+
+`hi5622_cali.c` now sends, after the two cali files, the RUN trigger: a 14-byte frame (the 12-byte
+HCC header group 0/id 0x23 + {5, 1}) through the same fail-closed frame-post carrier, logged as
+`cali: RUN trigger (...) posted rc=...`. Module sha `b9a46588...` (70 params), persisted,
+preflight PASS, fire armed (`pid 577694`). The readout remains the RX completion wptr + rx
+frames > 0: if the execution trigger was the missing piece, the receiver calibrates and wakes.
