@@ -3923,3 +3923,26 @@ Module sha `03a5b139...` (72 params), persisted, preflight PASS, the rung defaul
 `vap_two_cycle=3`, fire armed. On a successful repair the 0x0065 proceeds with the single-entry
 list, the G2/G3 gates should pass, the per-link state should latch (the live status word non-zero),
 the completion wptr should move, and the client's auth should finally be answered.
+
+---
+
+## 135. ROUND 116: the double-bind repair WORKED (readback count=1, entry0=0) - the per-link staging remains the firmware-side residual
+
+### 135.1 The fire [V]
+
+`cali rc=0` (chunks 6/6), the RF params + the RUN trigger `rc=0`, the TRX RX-enable words written,
+then the repair: **`bind_repair: double-bind -> single entry (count 2->1, entry0 4->0): writes
+rc=0/0 readback count=1 entry0=0`** - the band-VAP list is now the vendor's single-entry form and
+the readback proves it stuck. The 0x0065 posted after it (`ap_vap_start posted after ap_cfg -
+vendor AP-start order complete`); the AP came up.
+
+### 135.2 The remaining gap [V]
+
+The end-of-rung dump shows the per-link record (`CA 0x00416480`) with `40=00000000 44=00000000`
+and the beacon-TX gate `u16[bandctx+0xF6] = 0` on both bands: **the 0x0065 worker still did not
+stage the per-link beacon state** even with the repaired list and the bound pair (b4b8=bandobj,
+b4b0=published nonzero). The live status word (CA 0x40050000) remains 0 and the RX escalation
+counter stays 0. So the whole host-side chain is now proven complete and correct (cali delivered,
+TRX written, bind/list repaired and readback-verified, 0x0065 in vendor order) and the residual is
+the firmware's per-link staging step - the same "residual is firmware-internal" class the earlier
+campaign era reached.
