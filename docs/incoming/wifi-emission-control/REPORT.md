@@ -2639,3 +2639,29 @@ armed. Expected: the handler accepts (no 0x8de/0x972), the frame becomes a descr
 (`per-link entry0+0x40` nonzero), and the `0x01F3` mgmt-TX status arrives - then the client's
 auth response goes out and the association proceeds. The permanent plan (per the expert): keep
 the clean-room driver and the source as the specification - no source port, no ring rewrite.
+
+---
+
+## 79. ROUND 61: the control-block fix alone does not stage the descriptor - the firmware log is the next oracle
+
+### 79.1 The fire [V]
+
+The fixed builder (`ctl[4]=1`, `ctl[5]=subtype`; sha `c03ca056`) ran a clean boot: the AP start
+and the in-time VAP-array fix repeated; the client's `mgmt_tx` posted at t=38.99 - and **still no
+`0x01F3`, and `per-link entry0+0x40` still 0x00000000**. So the handler gate fix was necessary
+but not sufficient: either the handler still drops the frame at a later check (the firmware log ids
+0x8de/0x972/0x941 tell which), or the queue's submit branch is not reached.
+
+### 79.2 The queue manager's decoded logic [V]
+
+The 0xBFE54 function controls the submission: for the frames whose class nibble `bVar2 != 5` it
+falls through to `LAB_000bffb6` -> `FUN_000b8528` (the frame-submission/arm caller, the state
+machine's entry); the class-5 path runs a duplicate scan and then queues the frame
+(`FUN_00102662`) + `FUN_000b889e`. Our auth frame with `ctl[7]=0` gives `bVar2=0`, so the submit
+branch is the expected one - **if the handler reaches the 0xBFE54 call at all**.
+
+### 79.3 The next oracle
+
+The firmware's oam logs (the accept vs the drop id) print on the **read-only UART console**. The
+fire wrapper now starts a console capture before the deploy, so the next fire shows the g0-id6
+handler's log id for our frame - the direct answer to "accepted or dropped, and where".
