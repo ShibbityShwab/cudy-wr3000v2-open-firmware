@@ -3826,3 +3826,24 @@ status word (status=0) that gates the RX must have a different cause.
    batch scans?) and what the stock's post-create list state is.
 3. Re-examine the live status word (CA 0x40050000) = 0 with the bind present: the CLASS-C bits
    (MAC start marker 2, band0 TRX 0x40) are not the bind's effect - find what sets them.
+
+---
+
+## 131. ROUND 112: the probe-only bind mode (vap_two_cycle=2) - the AP starts, the live bind/list state is captured at the 0x0065 point
+
+### 131.1 The mode [V]
+
+New fail-closed mode 2: the bind runner still resolves the module context and reads the live
+bind/list state, but performs NO write and NO refusal - it logs `cfg80211: bind_probe:
+module=... b4b8=... b4b0=... bandobj=... published=... count=... entry0=... plan_rc=...` and
+returns 0, so the AP start continues to the 0x0065. Mode 1 stays the two-cycle write rung; mode 0
+stays the original plan.
+
+### 131.2 The armed fire [V]
+
+The rung defaults to `vap_two_cycle=2` (the probe). Module sha `5e536b07...` (72 params),
+persisted, preflight PASS, fire armed (`pid %%%%%%`). This boot starts the AP normally AND captures
+the live bind/list words at the exact 0x0065 point - the benchmark for the stock comparison and the
+first boot where the AP comes up with the complete calibration + TRX + keep-alive + autonomous RX
+configuration. The client should see the AP; the readout is the bind_probe line, the live status
+word, the completion wptr and the client's auth.
