@@ -3765,3 +3765,16 @@ per-link bind cycle that opens the 0x0065 worker's G1/G2 gates, and (d) keeps th
 keep-alive + autonomous RX consumer running. The readout: the `bind_cycle pre:` line and its
 verdict (`writes=N noops=N refusals=N`), the live status word (expecting CLASS-C-like bits), the
 completion wptr moving, and the client's auth.
+
+---
+
+## 128. ROUND 109: the armed fire's bind preconditions verified
+
+The bind runner's preconditions are satisfied by the rung: `beacon_static=1` (the runner is inside
+the beacon_static ladder), `vap_start_module=0` (<= HI5622_BIND_CYCLE_MODULE_MAX 0x12), band 0
+(<= HI5622_BIND_CYCLE_BAND_MAX 1), `vap_two_cycle=1`. The runner will resolve the module context,
+poll the publish word, and either complete the stores or fail closed with a logged refusal - no
+0x0065 in the refusal case. The module `1864d808` (72 params) is persisted, preflight PASS, the
+single armed fire (`pid 617652`) waits for the cold cycle. This is the first boot that combines the
+complete calibration sequence, the TRX RX-enable words, the bind cycle, the driver keep-alive and
+the autonomous RX consumer.
