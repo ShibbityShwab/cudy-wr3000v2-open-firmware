@@ -4650,3 +4650,29 @@ parser takes the file format). The CTL's payload must therefore be the DRIVER's 
 assumption. The next implementation step: build the CTL struct from the `.kv`'s parsed fields (the
 hmac_set_scan_cali_data logic - the per-field mapping) or use the hmac parse's own offsets; the
 size is now known exactly (2932 B + the 3 runtime bytes).
+
+---
+
+## 165. ROUND 146: the .kv parse mapping read - and the file-vs-struct size contradiction is now the open question
+
+### 165.1 The parse [V]
+
+`hmac_set_2g_20m_cali_data` (hmac_cali_mgmt.c:816): for each RF, it takes
+`cali_data->rf_cali_data[rf_idx].cali_data_2g_20m.cali_data[chn]` (from the plat's buffer parsed
+as `mp1x_wlan_cali_data_para_stru`) and copies it into
+`g_hmac_scan_all_ch_cali_data[rf_idx].cali_data_2g.chn_cali_data[chn]` (the type-1 send
+structure) via `hmac_set_20m_basic_cali_data` (the per-field mapping). The same pattern for 5g/6g
+and the common/CTL.
+
+### 165.2 The contradiction [U]
+
+The plat reads the `.kv` files into buffers of the FILE sizes (2336 B / 8912 B, the
+`hwifi_rf_cali_file_load`'s `oal_noncache_alloc(<file size>)`), while the driver's parse treats the
+same buffer as the 541,572-byte `mp1x_wlan_cali_data_para_stru`. Those cannot both be the same
+layout: either the platform's actual struct is the file format (the mp16's struct differs from the
+one in the committed mp16 header, or the vendor's buffer sizes differ), or the driver's parse reads
+only the leading fields that the file provides. This is the open question to resolve before the CTL
+payload can be built: what layout the plat buffer actually has on THIS platform (the mp16's
+compiled struct vs the file). The standalone sizeof program (the committed extraction) and the
+`.kv`'s field patterns are the tools to settle it: compare the `.kv`'s head (0x8080-filled
+channels) with the struct's first members' expected field sizes.
