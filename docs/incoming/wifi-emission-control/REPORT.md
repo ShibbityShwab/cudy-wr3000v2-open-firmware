@@ -3389,3 +3389,28 @@ configuration** (`cali_mask_2g/5g = 0x80`, the per-band txpwr/Vref/PA-DC-ref tab
 firmware which calibrations to run and how - the next step, already staged as the fallback: apply
 the INI via the plat's `hwifi_get_ini_customize_param` -> the driver's `g_cust_cap` path (the cali
 enable bits + the RF parameters), likely as the config messages the vendor's custom-cali emits.
+
+---
+
+## 111. ROUND 92: THE MISSING CALIBRATION TRIGGER found (`WLAN_CFGID_SET_RF_CALI_RUN`)
+
+### 111.1 The discovery [V]
+
+The vendor's custom-cali flow (`chip/hisi_customize_wifi_mp16.c:2772` `wal_custom_cali_mp16`)
+sends, after the cali data, **`hwifi_cust_rf_cali_event_send`**:
+`hwifi_custom_data_send(net_dev, &bus_type, 1, WLAN_CFGID_SET_RF_CALI_RUN)` - a one-byte payload
+(the bus type: `WLAN_BUS_PCIE`) with the cfg id **`WLAN_CFGID_SET_RF_CALI_RUN = 5`** ("前端rf校准执行"
+- the front-end RF calibration EXECUTION trigger, `inc/hd_common/wlan_customize.h:168`). It also
+sends the RF custom params (`g_cust_rf_cali` as `WLAN_CFGID_SET_CUS_RF_CALI = 1`) and the power/dyn
+params (`WLAN_CFGID_SET_CUS_POW`, `SET_CUS_DYN_POW_CALI`). The chain:
+`hwifi_custom_data_send` -> `wal_send_custom_data` -> `hmac_send_custom_data` -> the WLAN cfg-event
+HCC message.
+
+### 111.2 The implication [V]
+
+Our driver sends the cali DATA (both files accepted, rc=0) but **never the RUN trigger** - so the
+firmware has the calibration stored but was never told to execute it: the receiver stays deaf,
+exactly as observed. The next implementation: add the trigger (and, if needed, the RF custom
+params `g_cust_rf_cali` from the INI) to the cali path - the message is the WAL cfg-event family
+(the same carrier class as the mgmt cfg event, g2 id0); the exact `hmac_send_custom_data` message
+format is the next decode (wal_config.c:2302 -> hmac_send_custom_data).
