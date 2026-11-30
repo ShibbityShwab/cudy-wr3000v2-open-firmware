@@ -3367,3 +3367,25 @@ box runs our 6.18.60 image with the two per-unit `.kv` files present at `/usr/lo
 armed fire (module `671d3441`, 70 params) is the only one waiting and will deploy the module on the
 next cold boot; the host's wlan0 is on its randomized MAC (as expected; the probe auto-targets the
 station table); the repo is green. Nothing host-side remains: the next evidence is the cycle.
+
+---
+
+## 110. ROUND 91: THE PER-UNIT RF CALIBRATION REACHED THE DEVICE (both files, all chunks, rc=0)
+
+### 110.1 The fire [V]
+
+`cali: /usr/local/factory/wifi_cali_data_2g.kv (2336 B) done rc=0 sent=2336/2336 chunks=2` and
+`wifi_cali_data.kv (8912 B) done rc=0 sent=8912/8912 chunks=6` - the two per-unit calibration files
+from the live stock were accepted by the firmware through the vendor's HCC g0/0x18 CALI_HMAC2DMAC
+path. The alloc-nibble and the declared-total-length fixes (rounds 88-89) are confirmed by the
+device's acceptance; the DP is healthy (`DP_TXQ=0`, `RX_ARM=0`, the autonomous consumer running)
+and the rings are live.
+
+### 110.2 The remaining gap [V]
+
+The receiver is STILL deaf: `rx frames = 0`, no completion-ring movement, `stations = 0`. So the
+calibration DATA alone does not wake the RX. The vendor pairs the data with the **INI
+configuration** (`cali_mask_2g/5g = 0x80`, the per-band txpwr/Vref/PA-DC-ref tables) that tells the
+firmware which calibrations to run and how - the next step, already staged as the fallback: apply
+the INI via the plat's `hwifi_get_ini_customize_param` -> the driver's `g_cust_cap` path (the cali
+enable bits + the RF parameters), likely as the config messages the vendor's custom-cali emits.
