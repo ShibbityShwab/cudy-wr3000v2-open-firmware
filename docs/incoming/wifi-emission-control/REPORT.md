@@ -5934,3 +5934,11 @@ rung's ladder does `echo 1 > $P/prepare` - the next fire's dmesg must show the `
 readback=OK/MISMATCH` lines to see which viewport failed. That is the last diagnostic before the
 wheel lever can be applied: fix the prepare viewport bit, then the wheel write passes, then the
 complete emission-era A-side runs.
+
+---
+
+## 220. ROUND 196: the iATU readback instrumented + the v5 fire armed
+
+The line-A rung now dumps the `iATU vp%u` prepare lines after the ladder (`== iATU:` + the dmesg
+grep), so the next fire names the failing viewport behind the wheel's -ENODEV. The v5 fire is
+armed with the automatic scan capture.
