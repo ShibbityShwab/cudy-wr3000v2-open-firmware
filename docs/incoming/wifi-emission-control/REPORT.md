@@ -3692,3 +3692,27 @@ The call sites must be ported from the patch's four modified files into the curr
 The current ladder's step enum matches the patch's base (VAP_ADD..VAP_START = 1..7), so the port is
 a straight extension; from there the next fire's live status word should latch CLASS C (per-link
 state, MAC start marker 2, band0 TRX 0x40) and the RX completion wptr should finally move.
+
+---
+
+## 125. ROUND 106: the two-cycle plan integrated (the bind step + the vap_two_cycle parameter); the device-side runner is the remaining piece
+
+### 125.1 The integration [V]
+
+The current tree now carries the two-cycle plan: `HI5622_BEACON_STEP_BIND_CYCLE = 8`
+(MAX 9), the plan's `vap_two_cycle` parameter and the step insert directly before the 0x0065
+(`if (vap_two_cycle == 1 && n < max) out[n++] = BIND_CYCLE;`), the stable step name `bind_cycle`,
+and in `hi5622_scan.c` the fail-closed module parameter `vap_two_cycle` (0444, default 0) wired
+into the plan call. The module builds (`c5ef0a55...`, the parameter visible); with the default 0
+the plan and behaviour are byte-identical to before.
+
+### 125.2 The remaining piece [V]
+
+The device-side bind-cycle RUNNER at the step: read the live `u32[mctx+0x4B0]`/`u32[mctx+0x4B8]`/
+`u32[bandobj+0x1A00]`/the band-VAP list; call `hi5622_bind_cycle_plan()`; when it says
+`HI5622_BIND_WRITE_*`, complete the gated firmware-RAM stores (`u32[mctx+0x4B0] =
+u32[bandobj+0x1A00]`, `u32[mctx+0x4B8] = bandobj`, the list append only when the create skipped
+the bind); no-op when already bound; fail closed otherwise. The runner's store helper is the
+current tree's gated firmware-RAM write (the same helper the emission-era patch used); the exact
+addresses are in `hi5622_bind_cycle.h`. The next round ports the runner and wires it into the step
+executor, then fires.
