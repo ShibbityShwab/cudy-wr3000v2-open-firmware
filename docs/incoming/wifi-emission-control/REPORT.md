@@ -4820,3 +4820,27 @@ The remaining observation: the plat.ko's save/load path decode (the serializer's
 committed plat RE lane's tools apply; or the driver's own struct content via the loaded module.
 The stock session is being closed with the switch-back (the stock's sysenv boot_reg to 0x11 +
 reboot) and the box returns to our image.
+
+---
+
+## 173. ROUND 154: the stock session closed (switch-back verified); the state and the next path
+
+### 173.1 The session closure [V]
+
+The stock's `sysenv/boot_reg` was set to 0x11 and the reboot ran: **our image is back** (6.18.60,
+uptime 76 s verified). The full stock session (the boot, the symbols, the dmesg lifecycle, the
+switch-back) is committed. The fire's wrapper may catch this boot and deploy its module - harmless.
+
+### 173.2 The state and the next path [V]
+
+* The external moves are now routinely executable: the pair switch (the warm-reboot trigger), the
+  stock's root channel, the read-only observations, the switch-back.
+* The `.kv` calibration file is a plat-defined load/save format (the dmesg's "saving cali_data.kv"
+  proves the writer); the driver's CTL payload is its own 2,932-byte common struct built from the
+  `.kv` parse. THE definitive next decode: the plat.ko's load/save serializer (the field map of
+  the .kv format) - the plat RE lane's already-committed tools (the Ghidra/rizin lanes) apply, and
+  the plat.ko is local (the recovery extract). With the serializer's field map, the .kv → driver
+  struct parse is implementable in our driver, then the CTL/SLAVE sends and the fire.
+* Alternative: a driver-side read of the vendor's parsed struct on the stock via any kernel-memory
+  route that avoids the absent /proc/kcore (the vendor debugfs, or the plat's own save path
+  triggered by a debug knob).
