@@ -3118,3 +3118,26 @@ existing `hi5622_frame_post`; the rung calls it after the ladder (the device-rea
 stays the RX completion wptr + rx frames. The exact struct byte offsets are recoverable from the
 vendor `hi5622v100_wifi.ko`'s `hmac_send_cali_data_mp16` in the Ghidra dump if the source header is
 absent.
+
+---
+
+## 96. ROUND 77: the cali send IMPLEMENTED and armed (g0 id 0x18, the per-unit .kv files)
+
+### 96.1 The implementation [V]
+
+New driver feature `hi5622_cali.c` + the `cali_send` sysfs attribute: it reads the unit's
+`/usr/local/factory/wifi_cali_data.kv` (8912 B) and `wifi_cali_data_2g.kv` (2336 B), allocates a
+DMA-able buffer, builds the `h2d_cali_trans_stru` header (hd_event.h:505: mac_vap_id, band,
+bandwidth, subband_idx, center_freq, trans_id, curr_send_data_len, cali_data_total_len,
+cali_data_type = 1 (WLAN_SCAN_ALL_CHN), cali_data_subtype = 1, netbuf_idx) + a ~1524-B chunk, and
+posts them as **HCC group 0 id 0x18** through the existing fail-closed frame-post carrier, looping
+until the file is consumed (the vendor's `hmac_send_cali_data_mp16` model).
+
+### 96.2 The wiring [V]
+
+The fire wrapper deploys the two `.kv` files to the box's `/usr/local/factory/`; the rung calls
+`cali_send` after the C2/TXQ sync and **before the AP start** (the vendor's custom-cali point).
+Module sha `9b0ec7a3...`, persisted, preflight PASS, fire armed. The decisive readout is
+unchanged: the RX completion wptr (CA 0x40050010) advancing + `rx frames > 0` while the client
+authenticates - if the receiver was only uncalibrated, this fire (plus the now-correct BSSID and
+the running RX drain) is the one that should produce the association.
