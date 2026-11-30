@@ -5128,3 +5128,39 @@ live value. So the firmware's device-init/cali DMA is aimed at FOREIGN memory on
    data-before-RUN, the matrix, and the INI config messages;
 4. P3: re-measure the stock at the correctly-translated addresses (0x58408000 stock / 0x40408000
    ours) before any further comparisons.
+
+---
+
+## 184. THE EVIDENCE AUDIT: the "deaf receiver" is unproven (the MAC received and flagged frames); the final fires lacked a valid on-air stimulus; the "exercised levers" claim is false
+
+### 184.1 The audit's core findings [V]
+
+* **"rx frames=0" counts drained HOST completions, not receptions.** The campaign's own earlier
+  record shows the MAC receiving the client's auth frames and setting status bit 10
+  (0x182 -> 0x582) with the firmware faulting on the RX write (exception 0x04000010, page gate
+  lost), and the host receiving the laptop's probe requests as management frames with RSSI
+  (-32..-39). The RX path worked with a real client in earlier eras; the current "deafness" is a
+  diagnosis from a negative that lacked a valid stimulus.
+* **The final rung never proved client traffic on air during the readout** (the wrapper only polls
+  `iw dev wlan0 link`); the campaign's own earlier precondition demanded an auth-sniff observer.
+* **The "every host lever exercised" claim is false**: the stock's TRX values (0x40/0xF) were
+  never written (the probe test values 0x404C020C/0x404C0214 were, then concluded "re-derived");
+  our OWN earlier boots produced the stock's 0x40/0xF (so the TRX pair is not a fixed firmware
+  property); the CTL/SLAVE payloads were zeros; the INI config and the cali matrix were never
+  sent; `rc=0` is host-side acceptance only; 28 stock H2D message families were never tried; the
+  bind repair's effect was already falsified by the campaign's next fire (§135-136).
+* **The status word 0x0 is partly a rung-order artifact** (the arm runs before the AP start; the
+  AP-start path clears the status): not evidence of an uninitialized device - especially since
+  +0x08/+0x0C = 0x20 prove the free-ring consumers are running at the stock's prefetch watermark.
+* **The consumer obligations that remain**: the per-publish 36-byte header re-scrub (the vendor's
+  D1 obligation - IMPLEMENTED this round), the instrumented +0x40 publish, the fail-closed
+  single-bad-entry closure, the legacy rx_poll paths.
+
+### 184.2 The corrected method [V]
+
+A negative RX result is only evidence about the device if (a) the ring geometry matches the chip
+artifact (now 4-byte, §182), (b) the client's frames are proven on air (the auth-sniff observer),
+(c) the device status/page state is sampled before/during/after, and (d) the host consumer path is
+instrumented. §184 also records the record-integrity corrections (the stock-vs-ours table rebuilt
+with the true parity values, the withdrawn boundary verdict, the STATUS/HANDOVER corrections).
+The armed fire: module `b2398a31` (the 4-byte rings + the header scrub).
