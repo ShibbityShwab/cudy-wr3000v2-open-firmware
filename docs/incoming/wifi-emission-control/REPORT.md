@@ -5381,3 +5381,33 @@ of cudy-ap-test**. The host's radio is proven working; the AP's beacons are not 
 2. The VAP context readback the driver's log demands (the firmware's VAP object state after the
    start_ap) - the campaign's committed bind-cycle/VAP tools.
 3. The MAC-activation question (the firmware runtime) - now with a falsifiable on-air oracle.
+
+---
+
+## 196. ROUND 177: THE STOCK ON-AIR ORACLE - THE STOCK'S AP IS ON AIR, OURS IS NOT (the decisive external comparison)
+
+### 196.1 The test [V]
+
+The warm-reboot pair switch put the stock up (192.168.10.1; the proven recipe). The bench host's
+own radio (`wlan0`, proven working) scanned:
+* **the stock's AP `Cudy-1C73` = ON AIR: channel 6 (2437 MHz), signal -30 dBm, seen 2.4 s ago** -
+  and `Cudy-1C73-5G` on channel 36 (-22 dBm);
+* the stock's `iw dev` shows its multi-VAP set (vap3/8/9/11: the vendor's 2.4/5G/generic SSIDs).
+
+### 196.2 The comparison [V]
+
+SAME host radio, SAME channel, minutes apart:
+* STOCK: `Cudy-1C73` at 2437 MHz, -30 dBm, VISIBLE (its MAC genuinely emits beacons);
+* OURS: `cudy-ap-test` at 2437 MHz, INVISIBLE across three scans (its MAC does not emit).
+The campaign's "TX works" premise is conclusively falsified; the stock's MAC activity is
+conclusively proven. The difference is real, external, and reproducible: the stock's boot carries
+a MAC/firmware activation (or VAP context) that our custom boot ladder does not reproduce.
+
+### 196.3 The next [V]
+
+* The stock session can now be interrogated for the MAC/VAP activation state (the stock's VAP set
+  is richer: the vendor's multi-VAP model; the campaign runs a single base VAP);
+* the stock's beacon/firmware interface state at the moment its AP is on air (the dmesg/registers)
+  vs ours - the difference set;
+* the never-sent device-init triggers (the CAP/INI-end) and the boot-ladder structural diff - the
+  experts' upcoming verdicts will rank these.
