@@ -2763,3 +2763,23 @@ The canned probe's destination is now a module parameter (`mgmt_probe_da`, defau
 MAC d6:0d:ab:64:1c:73): a frame to the real, on-channel client should receive the ACK and report
 the success status - and the client's supplicant may consume the auth response itself. Rebuilt
 module sha `a61cc747...` (1,453,952 B, 67 params), persisted, preflight PASS, fire armed.
+
+---
+
+## 84. ROUND 66: the real-DA probe - the radio TRANSMITS (7 attempts, all ACK-timeout) - the client is not on the channel
+
+### 84.1 The fire [V]
+
+The real-DA probe fire (module `a61cc747`, `mgmt_probe_da=d6:0d:ab:64:1c:73`) posted the
+canned auth response at t=34.08 and the firmware produced **seven relay events** (t=36.16/36.20/
+36.24 and 39.22/39.28/39.32/39.37), every one `status=24` = the **no-ACK** code. So the TX path
+transmits and retries (the vendor's `is_needretry`), and the radio is on air - the laptop simply
+does not acknowledge, because at that moment it is scanning/off-channel (its supplicant's window),
+not the beacon-starved AP's sustained state being fixed.
+
+### 84.2 The refinement [V]
+
+The rung now repeats the probe for ~24 s (12 posts, 2 s apart) while the client scans/auths on ch6,
+so a client that arrives on-channel during the window answers. The ACK-success status would prove
+the full TX including the client's acknowledgement; the next step after that is the client's
+association (the auth response the client actually consumes).
