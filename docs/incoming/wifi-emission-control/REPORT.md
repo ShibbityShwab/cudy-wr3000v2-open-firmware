@@ -4203,3 +4203,29 @@ stock observation the goal prescribes is therefore blocked on an operator-side p
 recovery-card / physical path the campaign documented, or a stock-side env writer when the stock
 runs). This is an external dependency, documented; the host-side observation script
 (`build/stock-obs.sh`) and the comparison plan are ready for the moment the stock is up.
+
+---
+
+## 146. ROUND 127: the keepalive budget fixed; the pair-switch mismatch path is refused by our image's selector driver (the remaining options)
+
+### 146.1 The keepalive budget [V]
+
+The rung's `allow_frames` raised 32 -> 256: the driver keepalive (15 s) plus the rung's own frames
+now fit any bench boot (the observed `frame post 'keepalive': REFUSED (per-load frame budget
+exhausted)` was a 32-frame budget over a long boot). No driver rebuild needed; the change is in
+build/final-assoc-box.sh.
+
+### 146.2 The pair-switch mismatch path [V]
+
+The loader-re lane's preferred mechanism is the MISMATCH path: write the opposite recorded pair to
+the SYSCTRL selector and the loader re-stamps the env on the next boot (no raw env write). Our
+image's selector interfaces: `raw` (RO, 0x00000011 = pair B), `current_pair`, `next_pair` (WO). The
+`next_pair` store REFUSES every tested form (`a`, `b`, `0x10`, `0x11`) - the driver leaves it empty
+and the cell unchanged (the 2026-11-26 permission-denied note was the same symptom; the driver's
+validation refuses it). The remaining paths for the pair A switch:
+1. the raw SYSCTRL byte write at 0x10100C08 (the mismatch path at register level; needs a
+   read-modify-write of the low byte, the upper 24 bits preserved - the driver's own boot-time RMW
+   shows the shape; the recovery door READY and the UART read-only capture are the prerequisites);
+2. the operator-side pair switch (the documented recovery-card/physical path).
+Both are bench operations with the human present; this round documented the state and the fixed
+budget.
