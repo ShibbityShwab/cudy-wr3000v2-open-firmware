@@ -4431,3 +4431,30 @@ work: decode the vendor's machw-array initialization (the writes at machw+0x20's
 the ring binders +8/+0xC/+0x10) and check whether our driver's own ring setup can be pointed at the
 same live-bank contract - i.e. whether the vendor firmware's RX interrupt/status path simply reads
 that array and ours is reading an uninitialized location.
+
+---
+
+## 157. ROUND 138: the machw/runtime gap points at the host's init-message sequence - the vendor INI config is the one major input we never applied
+
+### 157.1 The HAL decode [V]
+
+The vendor source's host HAL (dpe/hal/) shows the IRQ/mask programming is host-driven
+(hal_get/set_host_mac_int_mask, the clear/recover pair), i.e. the host stack actively programs the
+device's interrupt/runtime surface around the machw array. The stock's populated machw array
+(§154-156) is therefore the RESULT of the vendor host stack's full initialization sequence - and
+our clean-room boot runs only the raw firmware boot (the ladder + the C2/TXQ + the AP messages),
+not the vendor's broader init sequence.
+
+### 157.2 The one major input never applied: the vendor INI config [V]
+
+The baseline documented this long ago (§97): the vendor stack parses
+`cfg_hi5622v100_hisi.ini` (894 keys: cali_*, alg_*, the RF/power tables) through the plat
+(`hwifi_get_ini_customize_param`) and the driver applies the derived parameters as configuration
+messages. Our campaign applied the per-unit calibration data + params + the RUN trigger (the
+cali-specific subset) but never the general INI-derived configuration. If the device's machw/runtime
+initialization depends on those init parameters (the dynamic-cali switch, the power/antenna tables,
+the algorithm enables), the all-zero machw array and the deaf RX follow directly.
+The next host work: enumerate the vendor's INI-derived init messages (the source's
+hwifi_config_init / wal_config_set_* path), implement the ones the runtime init needs, and fire.
+This is the last major host-writable input on the table, and it is the documented fallback arm
+already staged in the goal.
