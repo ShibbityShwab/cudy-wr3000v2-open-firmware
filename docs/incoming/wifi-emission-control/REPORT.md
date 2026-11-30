@@ -5921,3 +5921,16 @@ may use a different prepare semantic than the current line's driver).
   rung's ordering (prepare before the lever) is already right, so the check's element to verify is
   the module's `windows_programmed` setter.
 * this is the FINAL emission-era lever; once applied, the A-side is complete.
+
+---
+
+## 219. ROUND 195: the windows_programmed setter = the iATU prepare readback (all_ok); the -ENODEV names a prepare failure on this boot
+
+The `ctx->windows_programmed` setter is `hi5622_transport_prepare_windows` (transport.c:301):
+it programs the six inbound viewports through BAR2 and VERIFIES each one (ctrl2/base/limit/target
+readbacks), setting `windows_programmed = all_ok`. So the wheel's `-ENODEV` means the
+prepare's iATU verification FAILED on this boot (or the prepare attr was not the one run). The
+rung's ladder does `echo 1 > $P/prepare` - the next fire's dmesg must show the `iATU vp%u: ...
+readback=OK/MISMATCH` lines to see which viewport failed. That is the last diagnostic before the
+wheel lever can be applied: fix the prepare viewport bit, then the wheel write passes, then the
+complete emission-era A-side runs.
