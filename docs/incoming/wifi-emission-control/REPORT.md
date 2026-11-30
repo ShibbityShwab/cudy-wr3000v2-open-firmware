@@ -6059,3 +6059,20 @@ boot. This is the A/B's genuine complete-config negative - not an incomplete-con
 the ctx/bar0 - are all resolved and verified). The residual candidates are now precisely the
 emission-era line's remaining differences: the firmware build (PD13R vs the current PD4-family),
 the boot class, and the pre-release block's content beyond the three patched pointers.
+
+---
+
+## 227. ROUND 203: the PD13R firmware check - the firmware build is NOT the emission difference (PD13R = the PD4-family); the residual narrows to the boot class and the block's non-pointer content
+
+### 227.1 The check [V]
+
+`/home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin` exists (928,920 B, the same size as the
+stock's FIRMWARE.bin and the PD4-family). The record's own emission-era note says "FIRMWARE.PD13R
+(= PD4)", so the firmware build was never the emission difference - the campaign always ran the
+same firmware family. The residual candidates for the complete-config silence are therefore:
+1. THE BOOT CLASS (the record: "some class-C boots radiate, some do not"; the cold vs warm boot
+   timing/state);
+2. THE PRE-RELEASE BLOCK's non-pointer content (beyond the three patched .kv pointers) - the
+   stock's captured block vs this boot's;
+3. the emission-era line's firmware-visible state at the exact AP-start order (the levers' effect
+   combined with the boot class).
