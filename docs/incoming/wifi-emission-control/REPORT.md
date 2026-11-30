@@ -3716,3 +3716,29 @@ the bind); no-op when already bound; fail closed otherwise. The runner's store h
 current tree's gated firmware-RAM write (the same helper the emission-era patch used); the exact
 addresses are in `hi5622_bind_cycle.h`. The next round ports the runner and wires it into the step
 executor, then fires.
+
+---
+
+## 126. ROUND 107: the bind runner ported (builds green); the ladder wiring needs the right function context
+
+### 126.1 The port [V]
+
+The 150-line bind runner (`hi5622_scan_post_bind_cycle`) was extracted from the patch and appended
+to the current `hi5622_scan.c`: it resolves the module context (the STAB module table slot ->
+`hi5622_beacon5g_mctx_ca`), reads the live `u32[mctx+0x4B0]/u32[mctx+0x4B8]`, the band object's
+publish word/count/entry0, polls the publish up to 100 ms, calls the (already-compiled)
+`hi5622_bind_cycle_plan()`, and on the write verdicts completes the stores through the current
+`hi5622_fw_ram_write` (CA 0x44BBC/0x44BC2/0x44BF8-0x44C32) with readbacks; no-op/fail-closed
+otherwise. The missing helpers were supplied from the current tree (the `hi5622_fw_ram_read/write`
+pair already exists; the bind_cycle.c provides `hi5622_bind_cycle_bandobj`; the emission-era
+`HI5622_FW_RAM_HOST_PHYS` log macro was folded into the CA values). The tree builds green
+(`36b9bb73...`) with the runner present but marked `__maybe_unused` (the compiler drops it until
+wired - the current module has no behavioural change).
+
+### 126.2 The remaining wiring [V]
+
+The call site must be inserted into the ladder function that actually owns the start_ap context
+(`wdev_dev`, `p`, `out` exist there) immediately before the `hi5622_scan_post_vap_start()` post -
+the first attempt landed in a different helper and was reverted cleanly. The next round locates the
+exact ladder function (the beacon_static block around `hi5622_scan_post_vap_start_frame`, scan.c
+~2311/1411) and places the gated call, then fires with `vap_two_cycle=1`.
