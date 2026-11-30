@@ -3005,3 +3005,27 @@ correct 8-byte entries). The stock works with them.
 2. Load the cali data the vendor way in our boot (the file into host memory + the name/dma-addr
    fields), and the INI config as needed, then re-run the RX test (the completion wptr during a
    client auth).
+
+---
+
+## 92. ROUND 73: THE PER-UNIT RF CALIBRATION DATA EXTRACTED FROM THE LIVE STOCK
+
+### 92.1 The extraction [V]
+
+The stock (pair A, the 2.4.15) was switched in, its MQTT root shell used to host the files to our
+TFTP server (`--allow-wrq`), producing the unit's own RF calibration:
+* **`/usr/local/factory/wifi_cali_data.kv` = 8912 B** (magic `5a5a5a5a`; sha256 `9b8c1166...`),
+* **`/usr/local/factory/wifi_cali_data_2g.kv` = 2336 B** (magic `5a5a5a5a`; sha256 `9899b626...`).
+Staged in `build/stock-cali/` (gitignored). These are the exact files the vendor's
+`hi5622v100_plat.ko` loads via `hmac_rf_cali_data_file_name`/`hmac_rf_cali_data_dma_addr` - the
+per-unit calibration our boot has never supplied, and the PE review's primary candidate for the
+"TX works, RX deaf" signature.
+
+### 92.2 The next steps
+
+1. Decode the vendor's cali send path from the source (`hwifi_rf_cali_file_load` -> the host-memory
+   buffer -> the `send_cali_data` chip op -> the device message) and its exact message/format.
+2. Implement: copy the `*.kv` files into our image's `/usr/local/factory/`, load them at module
+   start (before/at the firmware boot handshake as the vendor does), send them on the vendor's
+   path, then re-run the client test and read the RX completion wptr.
+3. Deploy the image (the files + the driver change) to pair B and fire.
