@@ -5966,3 +5966,27 @@ Write the wheel_arm (and the other fw-RAM/lever attrs) through `0001:00:00.0` (t
 function) - or whichever node the fire's AP context lives on. The rung's `$P` must match the
 device the driver's context belongs to; the v6 rung will use both nodes with the wheel on the AP
 function, then the complete emission-era A-side runs.
+
+---
+
+## 222. ROUND 198: the wheel via the AP function - the -19 persists: the remaining -ENODEV term is ctx->bar0 (the ioremap state), not the instance
+
+### 222.1 The v6 result [V]
+
+The wheel write via the AP's function (0001:00:00.0) ALSO refuses with -19:
+`hi5622_wifi 0001:00:00.0: wheel_arm: fw-RAM write refused (-19) at CA 0x0015dee0`. The iATU
+readbacks are all OK (windows_programmed=true), so the surviving -ENODEV term is
+`!ctx || !ctx->bar0` - the driver context's bar0 pointer. The ctx exists (the store resolved
+dev->drvdata), so `ctx->bar0` is the null/odd one, OR the store's ctx is not the same instance
+that has the programmed windows/bar0 (the two-function enumeration: the AP paths live on the
+0001 function, the module's other state on 0000).
+
+### 222.2 The next [V]
+
+* read the stockparity module's bar0 setup (pci_iomap / the BAR_MEM_WIN) and which function's
+  probe owns the context the store resolves - the store's `pci_get_drvdata(to_pci_dev(dev))` on
+  the 0001 device vs the module's probe on 0000;
+* the wheel lever's path requires the store's dev to be the SAME function whose probe produced
+  the ctx with a non-null bar0; the hunt is now a one-field question (bar0/ctx provenance);
+* the emission A/B remains incomplete until the wheel applies (or the D2-only negative stands
+  with the wheel ruled out by the documented gate).
