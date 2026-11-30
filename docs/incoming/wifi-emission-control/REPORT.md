@@ -4229,3 +4229,15 @@ validation refuses it). The remaining paths for the pair A switch:
 2. the operator-side pair switch (the documented recovery-card/physical path).
 Both are bench operations with the human present; this round documented the state and the fixed
 budget.
+
+---
+
+## 147. ROUND 128: the raw SYSCTRL fallback is not executable on the box (no devmem applet; the selector driver refuses the write)
+
+The documented fallback for the pair switch is a read-modify-write of the SYSCTRL cell 0x10100C08
+(the mismatch path at register level). On the box this is not executable with the current image:
+`devmem` is not present (the busybox applet is not built in), the image has no mmap helper, and the
+selector driver's `next_pair` store refuses every form. The recovery door is READY and the UART is
+read-only-captured, but the write needs either (a) a small /dev/mem mmap helper added to the image
+or the driver, or (b) the operator-side pair switch through the documented physical path. The box
+was left unchanged (cell 0x00000011, pair B); no partial write occurred.
