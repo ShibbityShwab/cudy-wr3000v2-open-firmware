@@ -2256,3 +2256,32 @@ The morning fire (`MORNING-CHECKLIST.md`, preflight PASS) answers the two action
 the `vap_array_fix` -> the `0x01F3` line (the handler accepting and the DMAC reporting), and the
 `beacon-TX gate bits` (the firmware suspend vs the hardware fetch). The decode cannot go further
 host-side with evidence: the remaining experiments are the fire and, beyond it, the hardware edge.
+
+---
+
+## 65. Morning fire 1 (ROUND 49): THE ATTR-ARRAY BUG - the new attributes never registered
+
+### 65.1 The fire's result [V]
+
+The first morning fire ran on the cold cycle (the AP-ENABLED, the mgmt_tx frame posted at t=45.1),
+but the new probes failed:
+* `vap_array_fix: Permission denied` - **the attribute did not exist**;
+* `smac_table:` empty.
+Both new attrs (`vap_array_fix` from round 29, `smac_table` from round 41) had been appended to
+`hi5622_cfg11_attrs[]` **after the group's `NULL` terminator**:
+
+```
+&dev_attr_cfg80211_status.attr, &dev_attr_data_tx_status.attr, &dev_attr_data_tx_probe.attr,
+NULL,                                   <- the group ends here
+&dev_attr_vap_array_fix.attr, &dev_attr_smac_table.attr,
+```
+
+So the attrs were never registered in ANY build since round 29 - the `vap_array_fix` fix has
+never actually been exercised; the fire's failure is explained by this, not by the fix's logic.
+
+### 65.2 The fix [V]
+
+The array reordered (the new attrs before the NULL); rebuilt module sha `0b32b34f...`
+(1,446,804 B), persisted as the morning module; a preflight check added ("the attr array's NULL
+is the last entry") - preflight now PASS. The fire relaunched with the fixed module and waits for
+the next cold cycle.
