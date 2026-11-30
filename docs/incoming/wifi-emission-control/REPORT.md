@@ -2361,3 +2361,30 @@ checks) - PASS. Fire 4 armed (the auto-fix module), waiting for the cold cycle.
 `start_ap vap-array fix: obj=0x00170e28 ... entry was 0x00000000 -> 0x01010f18 (readback ...)`
 in the start_ap log, then at the client's first auth the handler's lookup resolves -> the
 **`0x01F3`** line -> the association proceeds. Fire 4 decides.
+
+---
+
+## 69. Fire 4 (ROUND 54): THE DECISIVE RESULT - the auto-fix lands before the auth; the frame still never reaches the DMAC
+
+### 69.1 The fire [V]
+
+The auto-fix module (`8d277f28`) ran on a true cold cycle. The start_ap log:
+* t=55.82 `vap=0x01010f18` (the VAP exists);
+* t=56.12 `ap_vap_start` posted (the AP begins);
+* **t=56.145 `start_ap vap-array fix: obj=0x00170e28 base=0x0000 vap=0x01010f18 entry was
+  0x00000000 -> 0x01010f18 (rc=0, readback 0x01010f18)`** - the fix inside the start_ap, before
+  any client can auth;
+* t=56.326 the client's auth -> `frame post 'mgmt_tx': g0 id6 total 86 B ... posted`;
+* **no `0x01F3`** - the DMAC/TX-status event never arrived; the client's association did not
+  proceed (`AUTH_TIMED_OUT` class).
+
+### 69.2 The verdict [V]
+
+With **every host-side condition satisfied** - the handler's VAP-array entry correct before the
+auth, the SMAC command table populated (ids 7/8 = the beacon resume/suspend processors), the
+beacon-TX gate clear, the mgmt frame posted, and the convergence (both paths submit into the same
+TX scheduler CA 0xBFE54, EV-393) - **the frame still does not leave**: the residual is the
+**hard MAC's TXQ/descriptor fetch and drain**, the documented external edge (EV-382). The only
+remaining host-adjacent check would be the VAP object's `+0x4b8` band-object field, which lives
+at CA 0x01010F18 - **outside the host-readable/writable firmware-RAM window** (the campaign's
+standing constraint), so it is not host-verifiable.
