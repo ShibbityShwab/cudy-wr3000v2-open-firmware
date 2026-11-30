@@ -5544,3 +5544,50 @@ direct calls to the per-band start **CA 0x4AF0C** at 0x4C612/0x4C652) and the **
 5. Then the timestamped host scan on ch6 (the §197 instrument) - the BSS must appear if the arm
    took; if the arm bits set but the air stays silent, the sustained-emission/MAC-fetch residual
    stands (P4), not the AP-start surface.
+
+---
+
+## 200. THE MAC-RUNTIME EXPERT: the pre-release ladder is parity; the gaps are the post-release device-init GATE, the RX ring reset pulse, and the HWMAC-start readback
+
+### 200.1 The verdict [V]
+
+The vendor's chip activation (`plat.ko` wlan_power_on): BAL/HCC init -> the .kv DMA buffers ->
+the firmware to CA 0x01240000 -> the 0x60 INI descriptor (CA 0x1b2800) + the 0x9A8 block
+(CA 0x1b2860) -> the release CA 0x40000108 <- 0x5A5A (32-bit) -> the IRQ enable. OUR LADDER DOES
+EXACTLY THAT SET (the same addresses/magic; the .kv pointers patched since round 167) = PARITY.
+THE GAPS:
+* **the post-release device-init gate**: the vendor driver blocks on the firmware's BOOT-CALI-
+  COMPLETION D2H event (host_rf_cali_init: a 15 s wait_for_completion, signalled by
+  hmac_save_cali_data_end -> hmac_first_powon_cali_completed); NOTHING (no VAP, no band start, no
+  netdev) happens until it arrives. OUR DRIVER HAS NO CALI-EVENT HANDLER AND NO GATE - the AP
+  ladder can race the firmware's own device init. This is the top candidate: it explains the
+  firmware accepting messages while the VAP/band context never materialises (the older
+  zero-VAP-array finding, and the "verify the VAP context readback" log line).
+* **the RX ring reset pulse**: the vendor's hal_rx_d2h_init_dscr_queue writes 0x30 (NORM|SMALL)
+  to the SMAC ring-reset ctrl (CA 0x4004E13C), programs the ring regs, then 0 - our 14-write
+  program never performs it (grep: no E13C/E140 in the tree).
+* **the HWMAC-start readback** (CA 0x4004E140 bit0, firmware-owned): never read by us - a
+  readback candidate, not a host write.
+* RULED OUT: the CAP/INI syn_id=1 path - the 2.4.15 customize sender is key 0x0262 and its
+  firmware worker (CA 0x080E6F) is a 2-instruction NO-OP STUB; the shipped stack delivers the
+  customize data pre-release in the plat block (which we replicate).
+
+### 200.2 The combined missing set (the two experts)
+
+* the **0x0242/0x0243 band-start arm** (the beacon-activation expert) - the only host-reachable
+  trigger of CA 0x4AF0C, which sets the band enable/TRX bits;
+* **the post-release cali-completion gate** (the mac-runtime expert) - the firmware's device-init
+  completion before any host config;
+* **the RX ring reset pulse** (0x30 -> the regs -> 0 at CA 0x4004E13C) in dp_setup;
+* the 0x0065 body bytes (protocol/band/bandwidth/p2p/channel), the 0x0064 body, the synchronous
+  waits, the per-user TID MSDU rings.
+
+### 200.3 The next sequence (both experts agree) [V]
+
+1. P0: the post-release gate - capture the D2H stream FROM t=0 (before the release) and look for
+   the firmware's boot-cali event (fail-closed, <=15 s); then dp_setup. If absent: the cali-DMA/
+   pre-release-block contract (the 0x9A8's non-pointer per-boot fields - P3).
+2. P1: the 0x0242 band-start arm (the stockparity module port) after the 0x0065 + the bind.
+3. P1b: the RX ring reset pulse (CA 0x4004E13C) + the HWMAC-start readback (CA 0x4004E140).
+4. P2: the pair-A stock capture of 0x4004E13C/E140 + the boot D2H census (the baseline).
+5. Then the timestamped scan oracle + the A/B against the emission-proven line.
