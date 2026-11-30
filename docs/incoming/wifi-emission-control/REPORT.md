@@ -4297,3 +4297,24 @@ paho-mqtt import OK), `tools/mqtt_takeover.py` present, the stock's documented M
 (192.168.10.1:1883) and root-command channel, the recovery door (3 PASS), and the armed fire
 (module `8e0d1a32`, the pair-write fallback). The two-cycle stock-observation plan is fully staged;
 the only prerequisite left is the operator's cold cycles.
+
+---
+
+## 152. ROUND 133: THE PAIR-SELECTOR CELL WRITTEN (0x11 -> 0x10) - the loader's mismatch path is armed for the stock boot
+
+### 152.1 The write [V]
+
+With the recovery door READY (3 PASS) and the diagnostic module loaded (8e0d1a32), the
+`sysctrl_pair` attribute performed the documented mismatch-path fallback: the SYSCTRL cell
+0x10100C08 read 0x00000011 (pair B) -> written 0x10 -> readback 0x00000010, the upper 24 bits
+preserved, the value one of the two permitted pair markers. The driver log records the transition.
+The running pair is still B (the boot record); the cell now names A, the loader's mismatch
+condition.
+
+### 152.2 The next boot [V]
+
+Per the loader-re lane's preferred mechanism: the cold boot sees the recorded pair (B) vs the cell
+(A) mismatch, re-stamps the env `bootflag` to a and boots pair A - the **stock**. The stock then
+comes up with its own AP and MQTT root channel; `build/stock-obs.sh` runs the read-only word
+observation; the pair switches back from the stock side (the documented recipe). The recovery door
+stays READY throughout.
