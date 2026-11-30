@@ -2490,3 +2490,32 @@ was the response consumption.
    (sha `67ef2374`) - the §71 hypothesis test.
 3. Fallback: the RESET-hold recovery (2.5.24), then the 2.4.15-MQTT route (the ledger's proven
    pipeline) if the LuCI channel refuses.
+
+---
+
+## 74. ROUND 58: the return path found - the stock on pair A is the 2.4.15 with the MQTT root channel live
+
+### 74.1 The correction [V]
+
+The stock on pair A is **2.4.15-20251030-114751** (the live web page's FW line), not 2.5.24: the
+box is in the vendor's first-boot wizard state ("Create an administrator password", the wizard
+page with the `_csrf` + `salt=c4de1041...` fields), and **the vendor MQTT broker on port 1883 is
+OPEN** - the campaign's proven root channel (the box-provision JWT path). A `tools/box-provision.sh
+--dry-run` over MQTT returned the device's command output (`code:0`) - the channel is live.
+
+### 74.2 The ready return (one attended command)
+
+```
+tools/box-provision.sh --bdinfo dumps/router-20261108/full/mtd6-bdinfo.bin \
+    --host 192.168.10.1 --stage base --telnetd      # the telnetd (the documented exploit)
+# then via the root shell (tools/telnet-exec.py):
+ln -sf /bin/fw_printenv /tmp/fw_setenv; /tmp/fw_setenv bootflag b; \
+  echo 0x11 > /sys/devices/platform/sysenv/boot_reg; sync; reboot -f
+```
+Pair B already holds our image, so this boots our 6.18.60 stack - then the staged A/B fire
+(`RESP_MS=0` vs `RESP_MS=50`, module `67ef2374`).
+
+### 74.3 Note
+
+The `tools/stock-luci-return.sh` §6a script was also prepared (dry-run works; the wizard/403
+page's exact login form differs on this image - the MQTT channel is the simpler and proven path).
