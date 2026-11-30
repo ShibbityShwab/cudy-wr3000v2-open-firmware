@@ -5898,3 +5898,26 @@ dmesg ("wheel_arm: fw-RAM write refused (%d)") on a loaded boot; that number (th
 The line-A rung now reads the wheel_arm refusal's exact rc from the dmesg in the loaded window
 ("== wheel rc:" + the grep), so the next fire's log names the failing layer (the -19/-34/
 -EPERM/-EIO) without a separate session. The v4 fire is armed with the automatic scan capture.
+
+---
+
+## 218. ROUND 194: THE WHEEL RC = -19 (-ENODEV) - the last gate identified: the fw-RAM write's ctx/bar0/windows_programmed check
+
+### 218.1 The diagnostic [V]
+
+The v4 fire's instrumented read produced:
+`wheel_arm: fw-RAM write refused (-19) at CA 0x0015dee0` - the rc is **-ENODEV**, the
+`!ctx || !ctx->bar0 || !ctx->windows_programmed` gate of `hi5622_fw_ram_write`
+(transport.c:195). So the wheel lever fails at the driver's own context/window state, not at the
+mapping or the write. The line A's rung runs `echo 1 > $P/prepare` in its ladder - the question is
+whether that attr sets `windows_programmed` in THIS boot's module instance (the stockparity module
+may use a different prepare semantic than the current line's driver).
+
+### 218.2 The next [V]
+
+* read the stockparity module's prepare/dp_probe stores and what sets windows_programmed (the
+  tree source) - then apply the correct opener before the wheel write;
+* alternatively, the wheel write needs the ctx's bar0/windows state at the exact moment - the v4
+  rung's ordering (prepare before the lever) is already right, so the check's element to verify is
+  the module's `windows_programmed` setter.
+* this is the FINAL emission-era lever; once applied, the A-side is complete.
