@@ -3902,3 +3902,24 @@ driver's module present in the list), write the count back to 1 and the entry to
 single-bind state the G2/G3 gates accept - with readbacks and the same fail-closed gates. This is
 the first host-side change that touches firmware RAM in a *repair* direction, so it runs only in
 the explicit attended mode with the readback proof.
+
+---
+
+## 134. ROUND 115: the double-bind REPAIR implemented (bind mode 3) - the fire is armed
+
+### 134.1 The repair [V]
+
+`vap_two_cycle=3` (attended-only, fail-closed): at the 0x0065 point the runner verifies the exact
+double-bind signature (the fully-bound pair `b4b8==bandobj`, `b4b0==published` nonzero, `count>=2`),
+then rewrites the band-VAP list to the vendor single-entry form through the gated fw-RAM helper:
+the count byte (`bandobj+0x12`) -> 1 and the entry (`bandobj+0`) -> the driver's module, with the
+readbacks and a mismatch refusal (no 0x0065). Any other live state is refused with no write. This
+is the direct fix for the documented double-bind state that the 0x0065 worker's G2/G3 gates refuse
+- the proven cause of the empty per-link status and the deaf receiver.
+
+### 134.2 The armed fire [V]
+
+Module sha `03a5b139...` (72 params), persisted, preflight PASS, the rung defaults to
+`vap_two_cycle=3`, fire armed. On a successful repair the 0x0065 proceeds with the single-entry
+list, the G2/G3 gates should pass, the per-link state should latch (the live status word non-zero),
+the completion wptr should move, and the client's auth should finally be answered.
