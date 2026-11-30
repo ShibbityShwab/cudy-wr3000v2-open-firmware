@@ -5890,3 +5890,11 @@ Static decode of the wheel_arm refusal path:
 So by static analysis the write should succeed - the refusal's true rc must be read from the
 dmesg ("wheel_arm: fw-RAM write refused (%d)") on a loaded boot; that number (the -19/-34/
 -EPERM/-EIO) names the failing layer precisely.
+
+---
+
+## 217. ROUND 193: the wheel rc read instrumented + the v4 fire armed
+
+The line-A rung now reads the wheel_arm refusal's exact rc from the dmesg in the loaded window
+("== wheel rc:" + the grep), so the next fire's log names the failing layer (the -19/-34/
+-EPERM/-EIO) without a separate session. The v4 fire is armed with the automatic scan capture.
