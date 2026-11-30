@@ -6164,3 +6164,14 @@ DP phase, the wheel, the no-txrx block), both firmware images (PD4-family, PD13R
 automatic window capture - all silent. The remaining candidates: the boot class (not yet
 explicitly classified - the F1-F6 words need surfacing in the rung), and the pre-release block's
 non-pointer content (the stock's captured INI/DTS block vs this boot's).
+
+---
+
+## 233. ROUND 209: the F1-F6 classifier words surfaced in the rung + the fire armed
+
+The line-A rung now reads the classification words through the mac_word attr before the scan:
+`0x40108214` (band0 enable/TRX), `0x40101220` (run), `0x4011080C` (bit0), `0x4010820C` (TRX),
+`0x40050000` (the live status), `0x40050008` (the free-ring rptr) - the record's classifier set.
+The fire is armed with the complete config on PD13R; every fire now records its F1-F6 words,
+removing the boot-class ambiguity. Then the class-classified runs either tie the emission to a
+class or definitively leave the pre-release block's content as the final candidate.
