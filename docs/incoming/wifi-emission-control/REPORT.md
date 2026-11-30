@@ -4727,3 +4727,26 @@ our image without deploying the attr module. The wrapper is re-armed with the st
 `sysctrl_pair = 0x10`; cycle 2 boots the stock for the calibration-buffer observation
 (§166's kallsyms + devmem dump) and the switch-back. The fire pid is recorded in the runtime log
 (/tmp/assoc-vaf35.out); the recovery door is READY.
+
+---
+
+## 169. ROUND 150: the stock-boot mechanism clarified - the cold cycle's bootfip overwrites the cell; the WARM reboot after the write is the proven trigger
+
+### 169.1 The observed behaviour [V]
+
+The cold cycle after the `sysctrl_pair = 0x10` write booted OUR image, not the stock: the loader's
+`bootfip` re-stamps the selector cell on every boot (the cell is the loader's FAILURE record, not a
+switch request), and our image's pair recorder then set it back to 0x11 - so the cold path does not
+honour the pre-written cell. The EARLIER successful stock boot (§154) used the same pattern but with
+a WARM `reboot -f` immediately after the write, and it worked. The mechanism: the warm reboot runs
+the loader's failover against the just-written cell before the userspace recorder can re-stamp it;
+the cold power cycle loses that race.
+### 169.2 The corrected sequence
+
+1. One cold cycle with the wrapper armed (the fire deploys/loads the attr module 8e0d1a32).
+2. The agent writes `sysctrl_pair = 0x10` and immediately issues the warm `reboot -f` (the
+   earlier-proven path) - the stock boots.
+3. The calibration-buffer observation (kallsyms + devmem) runs on the stock; the switch-back uses
+   the stock's documented `boot_reg`/reboot recipe.
+The wrapper is re-armed with the staged module; the earlier attr-boot's fire had completed, so this
+round's cold cycle is the deploy trigger.
