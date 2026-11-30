@@ -5001,3 +5001,24 @@ payload, the vendor's own build path is the reference: `hmac_set_scan_cali_data`
 plat's buffer (the save-format file). The implementation must therefore mirror the load's parse
 (the source, already read) rather than slice the file directly - the last specification piece for
 the CTL/SLAVE build.
+
+---
+
+## 180. ROUND 161: the CTL (type-2) and SLAVE (type-3) calibration sends IMPLEMENTED - the full vendor sequence is now sent
+
+### 180.1 The implementation [V]
+
+`hi5622_cali.c` now also sends, after the type-1 data + the RF params + the RUN trigger, the two
+additional calibration data types the vendor's custom-cali emits:
+* **type 2 = WLAN_CALI_CTL**, the 2,932-byte common structure (the exact size from the committed
+  sizeof program);
+* **type 3 = WLAN_SCAN_ALL_CHN_SLAVE**, the 52,080-byte dbdc section.
+Both go through the proven chunked sender on the g0/0x18 carrier with the trans header's
+cali_data_type per type. Module sha `e3166195...`, persisted, preflight PASS, fire armed.
+
+### 180.2 What this fire tests [V]
+
+For the first time the host sends the COMPLETE vendor calibration/init sequence (data, RF params,
+RUN trigger, CTL, SLAVE) on top of every other proven piece. If the missing init inputs were what
+the firmware needed to populate its runtime, this fire's readout (the machw array at 0x40050000 +
+the completion wptr) shows it.
