@@ -5856,3 +5856,20 @@ The next controlled step is the D2-only line: the stockparity module + the 89-pa
 already meaningful; if D2-only is silent, the next probe is the wheel's exact refusal rc
 (the dmesg "fw-RAM write refused (%d)") and the hi5622_write32 gate, then a legal route for the
 CA 0x0015DEE3 word. The fire is re-armed.
+
+---
+
+## 215. ROUND 191: the D2-only line - VALID and NEGATIVE (25 scans, zero sightings)
+
+The D2-only controlled line ran complete and clean: `H2=0` (the stockparity module loaded), `D2=0`
+(the mode_words lever applied), the minimal DP phase opened, the AP started (the cfg80211 AP SME
+advertised), and the automatic 25-scan loop covered the window - with **ZERO cudy-ap-test/2437
+sightings** (`F2c=1` expected: the wheel write is still exercised but gated). The D2-only
+emission-era configuration does NOT radiate on this boot either.
+
+The A/B's A-side now covers the reachable emission-era levers: the module, the 89-param set, the
+D2 lever, the minimal DP phase, the AP start - NO emission. The ONE emission-era lever never
+applied remains the wheel_arm (F2c) fw-RAM write (gated at CA 0x0015DEE3). The next controlled
+step is the wheel's exact refusal rc + the hi5622_write32 gate, then the legal fw-RAM route - or,
+if that gate proves closed by design, the emission-era line's remaining differences (the
+firmware build PD13R vs PD4, the boot class) become the residual candidates.
