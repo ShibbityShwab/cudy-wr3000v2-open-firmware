@@ -2388,3 +2388,38 @@ TX scheduler CA 0xBFE54, EV-393) - **the frame still does not leave**: the resid
 remaining host-adjacent check would be the VAP object's `+0x4b8` band-object field, which lives
 at CA 0x01010F18 - **outside the host-readable/writable firmware-RAM window** (the campaign's
 standing constraint), so it is not host-verifiable.
+
+---
+
+## 70. The stock-parity session (ROUND 54): the vendor stack on air via the console; the vendor driver is mac80211; the return path via LuCI
+
+### 70.1 The stock boot [V]
+
+The box was switched to pair A (the selector cell 0x10) and booted the vendor stack; the read-only
+UART capture (`build/uart-logs/20261130T021623Z-uart-stock-parity.log`) shows the vendor's own
+bring-up:
+* the vendor driver logs `hwifi_config_init` / `excp wifi callback register chip0` /
+  `hmac_softnp_woe_hook_init: succ` - the vendor's WAL/HMAC layers;
+* **`drv_mac80211_setup`, `mac80211_prepare_vif`, the VAP creation** - the vendor's
+  `hi5622v100_wifi.ko` is a **mac80211 driver**, the same framework our clean-room driver
+  reimplements;
+* **`hostapd_setup: channel=6, htmode=HE40, hwmode=g, ht_capab=[HT40+]`** and
+  `channel=36, htmode=HE160` - the vendor's 2.4 AP runs **802.11ax 40 MHz**, our fixture runs
+  neither HE nor HT40 (a config parity datum, not the association blocker);
+* the vendor VAP layout: vap0/vap1/vap3 (2g), vap8/vap9/vap11 (5g).
+
+### 70.2 The access/return [V]
+
+The stock exposes no root channel this boot (SSH/telnet/MQTT all refused), so the console is the
+only live window. The return to our image is available through the documented config-restore
+channel (RUNBOOK §6a): the stock LuCI answers HTTP 200, the unit bdinfo dump
+(`dumps/router-20261108/full/mtd6-bdinfo.bin`) and `craft_backup.py` are present.
+
+### 70.3 The vendor driver's writes [V]
+
+The vendor's start_ap path is `wal_cfg80211_start_ap` -> the `hmac_config_*` WAL/HMAC layers; its
+"reg_write" helpers (`hmac_config_reg_write`, `wal_config_reg_write`) are **H2D messages to the
+CPU0 firmware**, not direct MMIO - so the vendor's MAC activation is the firmware message surface
+the campaign reconstructed. The remaining candidate for a missing host action is the exact
+**message set/order inside `wal_cfg80211_start_ap`** versus our driver's sequence - the next
+static comparison (the vendor Ghidra dump has the function).
