@@ -4873,3 +4873,29 @@ conversion:
 The next round reads the save function's field-by-field writes: that mapping defines the `.kv`
 layout definitively, closing the §165 contradiction and enabling the CTL/SLAVE payload build (the
 payload = the driver's common struct as the driver builds it, the save side's inverse).
+
+---
+
+## 175. ROUND 156: the .kv save-decode plan (the relocatable .ko needs the Ghidra lane; the source's save path is the NV side)
+
+### 175.1 What was established [V]
+
+The save strings live in the wifi.ko (`save cali_data.kv file ...`, `saving cali_data.kv file`).
+The source's `hmac_get_cali_data_save_addr` + the customize save structures are the driver-side
+save data model, but the function that WRITES the `.kv` bytes is not named in the source walk done
+so far (the hisi_customize_wifi_mp16.c ~2040 region is the NV read path, not the file writer).
+
+### 175.2 The decode method [V]
+
+The wifi.ko is an **ARM 32-bit RELOCATABLE** ELF: the sections' vaddrs are 0 and the string
+references are REL relocations, so a raw-offset xref (rizin `axt @ <file offset>`) does not resolve
+them. The campaign's committed Ghidra lane (TOOLING.md: the headless decompiler, ForceFunc.java,
+FindRefs.java) handles the relocatable .ko correctly. The decode sequence:
+1. load hi5622v100_wifi.ko in the Ghidra headless project (the campaign's lane scripts);
+2. find the function referencing `saving cali_data.kv file` (the string at its .rodata offset via
+   the relocations);
+3. decompile it - the field-by-field writes to the file are the `.kv` serializer's layout;
+4. the same for the load side (`file broken start/end` magic check) if the save side is thin.
+That field map closes the §165 contradiction and lets our driver build the CTL/SLAVE payloads
+(the .kv -> the driver's common struct, the save side's inverse), then the sends and the fire.
+The goal's external-move capability is fully proven; this is the last host-side decode.
