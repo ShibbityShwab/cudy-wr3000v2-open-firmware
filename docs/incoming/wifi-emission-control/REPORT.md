@@ -5873,3 +5873,20 @@ applied remains the wheel_arm (F2c) fw-RAM write (gated at CA 0x0015DEE3). The n
 step is the wheel's exact refusal rc + the hi5622_write32 gate, then the legal fw-RAM route - or,
 if that gate proves closed by design, the emission-era line's remaining differences (the
 firmware build PD13R vs PD4, the boot class) become the residual candidates.
+
+---
+
+## 216. ROUND 192: the wheel gate's static analysis - all the visible gates PASS; the true refusal is the store's rc (the dmesg read is the next)
+
+Static decode of the wheel_arm refusal path:
+* the store (hi5622_cfg80211.c:1214) rejects only a non-"1" buffer (-EINVAL), then calls
+  hi5622_fw_ram_write(aligned = 0x0015DEE0, the word with the byte 0xFF at the shift 0x18);
+* hi5622_fw_ram_write (transport.c:191) fails on: !ctx->bar0 / !ctx->windows_programmed
+  (-ENODEV) or a zero fw_ram_bar0 mapping (-ERANGE). The windows are programmed (the rung's
+  prepare) and CA 0x0015DEE3 is inside the fw-RAM region (0x00100000..0x0217FFFF, the BAR0
+  offset 0x715EE3) - both gates should PASS;
+* the shared hi5622_write32's NEVER-WRITE check (WARN_ON_ONCE on the CA 0x400392F0's BAR0
+  offset) is irrelevant for 0x715EE3.
+So by static analysis the write should succeed - the refusal's true rc must be read from the
+dmesg ("wheel_arm: fw-RAM write refused (%d)") on a loaded boot; that number (the -19/-34/
+-EPERM/-EIO) names the failing layer precisely.
