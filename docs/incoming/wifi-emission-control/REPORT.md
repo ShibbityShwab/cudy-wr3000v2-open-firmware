@@ -4072,3 +4072,36 @@ consistent with the §22.3 "outside the host-writable machine" conclusion. The n
 (1) the stock-side read of the same word under a live association (the pair-A observation);
 (2) the register's writers (the firmware band-init path) - decode whether the host can influence
 the re-derived value via any documented message.
+
+---
+
+## 141. ROUND 122: the TRX bits' origin decoded - the enable-TRX worker (CA 0xE8520) and the band-0 MAC init table; our band init matches the documented final values
+
+### 141.1 The decode [V]
+
+The beacon-tx lane's decode (§8):
+* each band's MAC block is initialised from a **23-entry `{u16 offset, u16 value}` table**
+  (band0 CA 0x105714, applied by CA 0x9F2C6 with base 0x40110000);
+* CA 0x4AF0C resets/starts the band (write 0x55 then 0xFF to base+0x500, read base+0x51C/0x520,
+  set 0x4010C220 bits, write 0x40101220 = 1 (band1) or 2 (band0), clear per-link/RX bits);
+* the **enable-TRX worker CA 0xE8520** writes the band-0 TRX registers 0x4010820C/0x40108214
+  through the CAM 0x4010C200/0x4010C220 (plus the SoC INTC 0x40002264/68/6C).
+
+### 141.2 Our boot vs the table [V]
+
+Our live reads match the documented band-init finals exactly: 0x40110548/4C = **0x101** (the
+table's 0x0000/0x0001/**0x0101** sequence), 0x40110500/51C/520 = **0xFF** (0x55 then 0xFF), and the
+run word = 0xB. The ONE remaining mismatch is the TRX registers: ours read **0x0000020C** /
+**0x00000004** where the stock's worker writes **0x004C020C** / **0x004C0214** - the 0x4C0000 /
+0x4C0000 field (the RX/TX enable/chain config the worker sets) is absent, and the register does not
+hold a host write (the device re-derives it).
+
+### 141.3 The implication
+
+The band init ran (the table's finals are in place) but the **enable-TRX worker's full writes did
+not land** in our boot: our earlier TRX host-write (0x404C020C) was re-derived away and the
+firmware's own worker value (0x4C020C) is not what the live register shows, i.e. the worker's
+CAM write either does not run or is overridden in our boot path. The next decode is the worker's
+trigger/caller chain (CA 0xE8520's callers: which band-start step must precede it, and which field
+of the host's band-start messages feeds it) - the last host-influencable lever before the §22.3
+external boundary.
