@@ -2943,3 +2943,37 @@ supplicant discard scan results.
   cfg80211, so the client's probe/auth reaches hostapd - and hostapd's response will carry the
   corrected BSSID.
 Module sha `38607148...` (68 params), persisted, preflight PASS, fire armed.
+
+---
+
+## 90. THE RX-COMPLETION EXPERT: a 4-byte vs 8-byte ring-entry mismatch - THE FIX
+
+### 90.1 The mismatch [V]
+
+The vendor's RX rings use **8-byte u64 device-VA entries** (`dpe/hal/host_hal_dscr.h:51`
+`HAL_RX_ENTRY_SIZE 8`; the free-ring write at `host_hal_ring.c:631` stores a u64 per entry; the
+three rings are allocated `depth * 8`). Our driver used **4-byte u32 entries**
+(`dp_rings.h` `DP_RX_RING_ENTRY_BYTES 4u`, the fill writing u32s, the drain reading u32s at a
+4-byte stride). Consequence: the MAC read each buffer address as
+`{word[2i] | word[2i+1] << 32}` - a garbage 64-bit device address - so it consumed the published
+free entries (rptr advanced to 0x20) and DMA'd every received frame to an invalid address: **no
+completions, rx frames=0, nothing to escalate** - exactly the long-standing symptom.
+
+### 90.2 The fix [V]
+
+`DP_RX_RING_ENTRY_BYTES 4u -> 8u` (the ring sizes follow: 2 KB / 4 KB / 32 KB), the free-ring fill
+writes u64 entries, the completion stride/bounds become 8 bytes everywhere (the plan, the capacity,
+the drain's u64 read with the 32-bit buffer address in the low half). Rebuilt module sha
+`dc51f5a4...` (68 params), persisted, preflight PASS, fire armed. This is the vendor-verified
+simplest fix; the drain cadence and the rest of the ring code were already correct.
+
+### 90.3 The principal-engineer review [V]
+
+The independent review additionally flags: (1) our boot path never loads the vendor's RF INI/cali
+data (`cfg_hi5622v100_hisi.ini` 32 KB + `cfg_device_hisi.ini` + the per-unit cali) - the vendor's
+`wlan_power_on` sequence does; a TX-works/RX-deaf signature matches that gap too, so it is the
+secondary hypothesis if the 8-byte fix alone does not restore RX; (2) the documented one-parameter
+beacon test (`beacon_vap_start=0`, the double-0x0065 teardown) still untested; (3) test hygiene
+(the root-only supplicant log; no external scans during the client window). The one-fire readout
+decides: the completion wptr (CA 0x40050010) advancing + rx frames>0 means the 8-byte fix was THE
+bug.
