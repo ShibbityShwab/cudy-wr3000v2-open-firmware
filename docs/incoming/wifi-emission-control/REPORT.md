@@ -6110,3 +6110,22 @@ NOT the firmware image - the residual candidates are only (a) the boot class (th
 emission variance documented in the record) and (b) the pre-release block's non-pointer content
 (the stock's captured INI/DTS block vs this boot's). The A/B - the campaign's long program to
 reproduce the emission-era configuration - is CLOSED with a complete, honest result.
+
+---
+
+## 230. ROUND 206: the boot-class residual - the documented cold-vs-warm emission variance is the last scoped candidate
+
+The A/B closed (the complete emission-era config, both firmware images: silent). The two
+remaining candidates:
+1. THE BOOT CLASS. The record documents the emission-era variance: "some class-C boots radiate,
+   some do not" and the class-B boots starting the AP without the per-link/arm path. The
+   class-C = a true cold power-cycle (the wall power), the class-B = a warm/software reboot.
+   The emission-era positives ran on class-C boots. The current fires' boot class was never
+   classified per-run - that classification is the next host-side datum: the boot's
+   `chip_booted_at_probe`/handshake page state + the F1-F6 classifier words (the record's
+   §38-§42) on each fire.
+2. THE PRE-RELEASE BLOCK's non-pointer content: the stock's captured INI/DTS 0x9A8 block vs this
+   boot's build - the three .kv pointers are patched, but the rest is the captured stock copy.
+The next controlled runs should record the boot class explicitly and compare the emission across
+class-C fires with the complete config; if class-C complete-config fires emit, the variance is
+the answer; if not, the block content remains.
