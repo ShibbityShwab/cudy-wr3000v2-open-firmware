@@ -4796,3 +4796,27 @@ read: the DATA globals (`hmac_rf_cali_data_dma_addr`/`_file_name` - the §93 dec
 neighbourhood, the kallsyms `d`/`b`-typed symbols), then the buffer pointer and its content. The
 switch-back recipe (the stock's `boot_reg` 0x11 + reboot) is proven and ready when the observation
 finishes.
+
+---
+
+## 172. ROUND 153: the stock's calibration lifecycle logged - the loads succeed and the driver SAVES cali_data.kv (the plat's save path is the .kv serializer)
+
+### 172.1 The dmesg evidence [V]
+
+The stock's boot dmesg (26 cali-related lines):
+* `{hwifi_rf_cali_file_load_2g succ!}` / `{hwifi_rf_cali_file_load_5g succ!}` - the plat loaded
+  the two per-unit files (13.86 s);
+* **`saving cali_data.kv file`** (15.1 s) - the vendor stack then SAVES the calibration back to a
+  `.kv` file. That save is the serializer whose output equals the `wifi_cali_data.kv` we extracted:
+  the file format therefore has a driver-side writer, and its layout is defined by the plat's save
+  path (the binary; the source's string is not in the wifi.ko, so it lives in the plat.ko).
+
+### 172.2 What it settles and what it opens [V]
+
+The `.kv` file is a CALIBRATION SAVE-GAME format shared by the plat's load and save - not the
+driver's `mp1x_wlan_cali_data_para_stru` serialization. The CTL payload must be the driver struct
+(the 2,932-byte common) as the driver builds it, and the file gives no direct layout mirror.
+The remaining observation: the plat.ko's save/load path decode (the serializer's field map) - the
+committed plat RE lane's tools apply; or the driver's own struct content via the loaded module.
+The stock session is being closed with the switch-back (the stock's sysenv boot_reg to 0x11 +
+reboot) and the box returns to our image.
