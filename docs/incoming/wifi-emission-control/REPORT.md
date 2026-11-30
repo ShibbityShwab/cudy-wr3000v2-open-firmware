@@ -4241,3 +4241,25 @@ selector driver's `next_pair` store refuses every form. The recovery door is REA
 read-only-captured, but the write needs either (a) a small /dev/mem mmap helper added to the image
 or the driver, or (b) the operator-side pair switch through the documented physical path. The box
 was left unchanged (cell 0x00000011, pair B); no partial write occurred.
+
+---
+
+## 148. ROUND 129: the SYSCTRL pair-write attribute implemented (the mismatch-path fallback in our own driver)
+
+### 148.1 The attribute [V]
+
+New `sysctrl_pair` (WO) in the DP layer: a read-modify-write of the boot-selector cell
+(SYSCTRL+0xC08, 0x10100C08) that accepts ONLY the two known pair values (0x10/0x11), preserves the
+upper 24 bits (the same shape as the loader/driver boot-time RMW), logs the before/after with a
+readback, and is a no-op if the cell already holds the value. This provides the documented
+mismatch-path fallback the image otherwise lacks (no devmem applet, the selector driver refuses its
+next_pair store). Bench operation: the recovery door READY and the U-Boot capture are the
+prerequisites; a cold power cycle follows.
+
+### 148.2 The two-cycle plan [V]
+
+Cycle 1: the fire deploys module `8e0d1a32` and runs the rung; after the module load the operator
+writes `echo 0x10 > .../sysctrl_pair` (the cell becomes 0x10 while the running pair record is B).
+Cycle 2: the cold boot makes the loader see the mismatch and re-stamp the env `bootflag a` -> the
+**stock boots** -> `build/stock-obs.sh` reads the TRX/run/suspend/live words -> the pair switches
+back on the stock side. Module persisted, preflight PASS, fire armed.
