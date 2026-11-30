@@ -2450,3 +2450,16 @@ Add a response-wait/release step after each start_ap frame (a bounded poll on th
 counter/response, mirroring `wal_check_and_release_msg_resp`) in the association line, then
 re-run the fire: if the TX scheduler then drains the frames, the missing action was the
 response consumption; if not, the hard-MAC fetch remains the only explanation.
+
+---
+
+## 72. ROUND 56: the response-wait experiment staged (`start_ap_resp_ms`)
+
+The §71 hypothesis is now A/B-testable in one boot: a new module parameter `start_ap_resp_ms`
+(default 0) inserts a bounded wait after each start_ap sequence frame, mirroring the vendor's
+`wal_check_and_release_msg_resp` release. The rung passes it from `RESP_MS` (the single command
+stays the same; `RESP_MS=50` selects the experiment). Rebuilt module sha `67ef2374...`
+(1,448,548 B) persisted; preflight updated (the sha pin + the experiment string) - PASS. The next
+attended fire therefore has two arms: default (the current behaviour) and `RESP_MS=50` (the
+vendor's synchronous model); if the TX scheduler drains under the second, the missing host action
+was the response consumption.
