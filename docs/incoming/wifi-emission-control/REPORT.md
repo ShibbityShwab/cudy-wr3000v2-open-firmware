@@ -3321,3 +3321,27 @@ bench is ready (the box on our image, the recovery door READY, the repo green). 
 remains before the fire: the next evidence is the cold cycle's readout (the RX completion wptr, the
 `rx frames` counter, the `cali:` lines, the client's auth/assoc). The fallback arms remain staged:
 `BVS=0` (the double-0x0065 beacon fix); the INI cali config (the cali_mask + the txpwr tables).
+
+---
+
+## 107. ROUND 88: the cali refusal root cause found LIVE (the declared total vs the packed header) + the dp_txq_sync gate
+
+### 107.1 The live diagnosis [V]
+
+Triggering `cali_send` on the booted module and reading dmesg immediately gave the exact reason:
+**`frame post 'cali': frame rejected by the h2d_frames validator (bad declared total length)`** -
+`H2D_ELEN`. The builder declared `12 + 20 + chunk` but the `__packed` `h2d_cali_trans_stru` is
+**19 B**, so `total != len` and the validator refused. Fixed: the declared total uses
+`sizeof(t)`.
+
+### 107.2 The drain gate [V]
+
+The `dp_rx_drain` refusals (`phase_or_ctx_or_txq_gate`) show the rung needs the DP's own
+**`dp_txq_sync`** (the TXQ-table publish), not only the H2D `txq_sync72` message. Added to the rung
+after `dp_setup`.
+
+### 107.3 The armed state [V]
+
+Module sha `671d3441...` persisted, preflight PASS; the rung now runs dp_probe -> dp_setup ->
+dp_txq_sync -> dp_rx_arm (the driver's autonomous consumer starts at the arm) -> the cali send ->
+the AP. Fire armed.
