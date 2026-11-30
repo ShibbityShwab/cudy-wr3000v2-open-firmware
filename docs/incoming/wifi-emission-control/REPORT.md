@@ -5256,3 +5256,12 @@ stimulus was not demonstrated (the on-air auth observer precondition again unmet
 geometry is now the stock's 4-byte form, the consumer is scrubbed + W1C-acked, and the cali/DMA
 contract is verified - so the next run must pair the fire with an OBSERVED association attempt
 (the laptop's auth on air) before any device-side conclusion.
+
+---
+
+## 189. ROUND 170: the parity audit's +0x5c/+0x6c experiment enabled
+
+The vendor writes cfg+0x5c/+0x6c = 4 (band0 and band1) - the only vendor-non-zero MAC config
+words our 14-write program never writes. The opt-in experiment existed but was never fired; the
+rung now loads with mac_tail_writes=1 and writes mac_tail_init after dp_setup (readback-verified).
+Fire armed: the module 40db7343 + the tail experiment.
