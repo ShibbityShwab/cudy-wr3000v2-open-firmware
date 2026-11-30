@@ -4274,3 +4274,15 @@ The stock's busybox may lack the devmem applet, so every read in `build/stock-ob
 the SYSCTRL cell (below PHYS_OFFSET, EFAULT on pread) is NOT part of the observation. The script
 also captures `uname -r`, `iw dev` and the station dump for the association state, and performs
 no writes.
+
+---
+
+## 150. ROUND 131: the stock-vs-ours comparison table prepared (`build/stock-vs-ours.md`)
+
+The goal's end-condition artifact is now a filled template: our boot's values from the live
+`mac_word` reads (TRX 0x0000020C/0x4, run/suspend 0xB/0, band finals 0x101/0xFF, the live bank
+0x40050000=0 with the rptrs 0x20 and the cmp wptr 0) vs the campaign's documented stock values (TRX
+0x004C020C/0x004C0214, run 0xB, suspend 0, 0x101/0xFF) - the TRX pair DIFFERS, the enable words
+MATCH - and the STOCK's live-bank column left for `build/stock-obs.sh` on a pair-A stock boot. The
+decision line is recorded: a live stock TRX + live status completes the external-boundary record;
+a 0x20C stock TRX points at timing/lifecycle and the single-create ladder experiment.
