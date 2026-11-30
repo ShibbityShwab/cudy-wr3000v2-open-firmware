@@ -12,6 +12,13 @@ carrier; the firmware's g0-id6 handler DROPS the frame because its VAP lookup (`
 driver's `vap_id=0`) finds a NULL entry in the runtime global object (`DAT_000943c8` =
 `0x00170E28`; its id-0 VAP array is zero). The `vap_array_fix` attribute writes that entry.
 
+## 0b. Host preflight (no device contact)
+
+    bash build/morning-preflight.sh      # expect: MORNING PREFLIGHT: PASS (0 failures)
+
+It checks the staged module's sha/attrs, the scripts' syntax, the deploy paths, the hostapd/WPA2
+passphrase consistency, the image fixtures and the source tree.
+
 ## 1. Fire 1 - the VAP array fix (mode 1; the live base is 0, so modes coincide)
 
     nohup bash build/assoc-final-fire.sh > /tmp/assoc-vaf1.out 2>&1 &

@@ -2131,3 +2131,14 @@ driver's `hi5622_reg_read_ca()` path (the smac_gate class) is the working reader
 rung now prints the dump after the AP start - so the morning fire answers, in one boot, whether
 the SMAC's handler table is populated on our stack and which handler the beacon_tx_resume (id 20)
 resolves to.
+
+---
+
+## 60. Overnight round 42: the morning preflight (host-side QA of the staged fire)
+
+`build/morning-preflight.sh` validates the whole morning package with NO device contact: the
+staged module (sha `a811e979...`, the `smac_table`/`vap_array_fix`/`0x01F3` strings), the fire and
+rung syntax, the deploy paths, the association params (`mgmt_tx=1 mgmt_rx=1 ...`), the hostapd
+WPA2 fixture + the matching passphrase, the image loader/uci fixtures, the persisted source tree,
+the bench/recovery tools and the checklist itself. First run: **20/20 PASS**. The checklist now
+leads with the preflight command.
