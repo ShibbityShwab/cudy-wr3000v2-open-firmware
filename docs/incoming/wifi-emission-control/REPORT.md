@@ -2605,3 +2605,37 @@ TX descriptor ring, not the control message.
    TX path.
 3. Re-check the start_ap sequence against the source's `wal_cfg80211_start_ap` (the cfgids and
    order are now readable rather than inferred).
+
+---
+
+## 78. THE EXPERT VERDICT + THE REAL FIX: the control block's ctl+4 / ctl+5
+
+### 78.1 §77 RETRACTED [V]
+
+The ring-path reading of §77 is **wrong**: the expert review against the newly found source proves the
+vendor's management frames travel the **same HCC message carrier we already use**. The chain:
+`wal_config.c` registers `WLAN_CFGID_CFG80211_MGMT_TX -> wal_config_mgmt_tx -> hmac_wpas_mgmt_tx`;
+`hmac_tx_mgmt_send_event` allocates a FRW event whose DMAC sub-type is registered with
+`.p_func = NULL` in the DPE (the DPE does not consume mgmt frames - no host ring descriptor), and
+`hmac/hmac_hcc_adapt.c` routes that event into the **HCC adapt -> the device message**. The
+serialization comment `HCC[5] PAD[1] FRW[3] + CB[19] + MAC HEAD[36]` matches the campaign's
+12-byte header + 48-byte control block + inline frame exactly. Our interface choice was right.
+
+### 78.2 The real defect [V]
+
+The firmware's g0-id6 handler (CA 0x601FC) gates on **`(char)ctl[4] == 1`** (the vendor CB's
+`mpdu_num:7 | netbuf_num:1` = 0x01) and reads **`ctl[5]` as the frame class = the 802.11 subtype**
+(0x0B = auth takes the special path that skips the `u16[ctl+0] >= 0x20` length check). Our builder
+(`himg_build_hcc_mgmt_tx`) left **both bytes zero** - every mgmt frame was dropped at the
+handler's first gate (log 0x8de/0x972). That is exactly why "+0x40 never staged, no 0x01F3" - the
+campaign's own §32/§33 notes had predicted this control-field question and it had never been
+tested.
+
+### 78.3 The fix (built) [V]
+
+`ctl[4] = 0x01; ctl[5] = (frame[0] >> 4) & 0x0f` (the subtype from the frame's frame-control
+byte). Rebuilt module sha `c03ca056...` (1,449,052 B), persisted, preflight PASS; the fire is
+armed. Expected: the handler accepts (no 0x8de/0x972), the frame becomes a descriptor
+(`per-link entry0+0x40` nonzero), and the `0x01F3` mgmt-TX status arrives - then the client's
+auth response goes out and the association proceeds. The permanent plan (per the expert): keep
+the clean-room driver and the source as the specification - no source port, no ring rewrite.
