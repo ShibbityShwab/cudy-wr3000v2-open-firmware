@@ -4318,3 +4318,15 @@ Per the loader-re lane's preferred mechanism: the cold boot sees the recorded pa
 comes up with its own AP and MQTT root channel; `build/stock-obs.sh` runs the read-only word
 observation; the pair switches back from the stock side (the documented recipe). The recovery door
 stays READY throughout.
+
+---
+
+## 153. ROUND 134: the mismatch condition verified from BOTH sides (env bootflag=b vs cell 0x10)
+
+The read-only env dump confirms the loader's mismatch condition is now fully set up: the active
+env copy (mtd3, the one with the valid data) carries `bootcmd=mtd read kernel${bootflag} ...` and
+**`bootflag=b`**, while the SYSCTRL selector cell reads **0x10** (pair A). The second env copy
+(mtd4) carries the bootcmd but no bootflag line (the inactive/stale copy). On the next cold boot
+the loader sees the recorded pair (B) against the cell (A), applies its failover path
+("boot from kernelX failed, change to kernelY"), re-stamps the env and boots pair A - the stock.
+The pair-A observation is now gated only on the operator's cold cycle.
