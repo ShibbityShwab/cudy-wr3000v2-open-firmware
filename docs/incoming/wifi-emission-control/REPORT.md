@@ -3092,3 +3092,29 @@ sub-event-24 path (the same `hi5622_frame_post` carrier; the g0 message id per t
 catalogue), looping until the file is consumed; (d) the trigger point: after the device-ready /
 at the band start (the vendor's custom-cali point); (e) the readout: the RX completion wptr +
 rx frames > 0 during a client auth.
+
+---
+
+## 95. ROUND 76: the cali message id pinned (g0 id 0x18) + the transfer struct fields
+
+### 95.1 The id [V]
+
+The h2d catalogue's group-0 table (CA 0x10CCFC, 40 registered ids) includes **id `0x18`** - the
+DMAC sub-event 24 (CALI_HMAC2DMAC) maps to the group-0 message id 0x18. So the cali send is:
+**HCC group 0, id 0x18, payload = the `h2d_cali_trans_stru` header + the cali chunk**.
+
+### 95.2 The struct fields [V]
+
+From the vendor source's usage (`hmac_post_cali_data_event_mp16`): `cali_data_type`,
+`cali_data_total_len`, `netbuf_idx`, `trans_id`, `curr_send_data_len` - the header the device uses
+to reassemble the chunks (max ~1544 - header per chunk; the loop increments the transfer id per
+send).
+
+### 95.3 The implementation (next round)
+
+The driver's `cali_send` feature: read the `.kv` files (deployed to `/usr/local/factory/`),
+allocate the DMA buffer, build the header + chunks and post them as g0 id 0x18 through the
+existing `hi5622_frame_post`; the rung calls it after the ladder (the device-ready); the readout
+stays the RX completion wptr + rx frames. The exact struct byte offsets are recoverable from the
+vendor `hi5622v100_wifi.ko`'s `hmac_send_cali_data_mp16` in the Ghidra dump if the source header is
+absent.
