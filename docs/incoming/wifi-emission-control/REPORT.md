@@ -3847,3 +3847,35 @@ the live bind/list words at the exact 0x0065 point - the benchmark for the stock
 first boot where the AP comes up with the complete calibration + TRX + keep-alive + autonomous RX
 configuration. The client should see the AP; the readout is the bind_probe line, the live status
 word, the completion wptr and the client's auth.
+
+---
+
+## 132. ROUND 113: THE DEAF-RX ROOT CAUSE - the live bind/list state is the documented DOUBLE-BIND state (count=2) that the G2/G3 gates refuse
+
+### 132.1 The crossing [V]
+
+The bind fire's live reads were `b4b8=bandobj (bound), b4b0=published (the pair complete),
+count=2, entry0=4`. The `wifi-two-cycle` lane documents EXACTLY this signature: "whenever the first
+create DID bind ..., the list becomes `count=2, entry0=4/0`, **the exact double-bind state the
+beacon-variance lane proved CA 0x4AE7C and the driver's G2/G3 refuse**" (two-cycle REPORT §2.3,
+and §3: the G2/G3 precheck needs exactly one list entry). Our boots carry the double-bind state, so
+the 0x0065 worker's G2/G3 pre-allocation gates refuse the beacon staging - which is why the live
+status word stays `0x00000000` (no per-link/MAC-start bits) and why the receiver never gets its
+per-link registration: **the deaf RX is the double-bind state, not the calibration, not the TRX**.
+
+### 132.2 Where the second entry comes from
+
+The bind fire was the first boot that READ the list, and it already had count=2 with b4b8=bandobj:
+the create's bind ran once AND a second list append happened (the list has two entries). The
+candidates on our ladder: more than one 0x0064-bearing path per boot (the mode-1 VAP base plus the
+beacon_static VAP add), or a create attempt re-run across the start sequence.
+
+### 132.3 The fix
+
+The ladder must produce the single-bind state the G2/G3 gates accept: exactly ONE 0x0064 create
+(one bind + one list entry, count=1) before the 0x0065. Next: (a) enumerate the ladder's creates
+(the mode-1 VAP base post + the beacon_static's vap_add) and make the one-per-boot invariant
+explicit; (b) use the probe mode (armed) to confirm the count on the clean baseline; (c) if the
+count is 2 even with a single create, the extra entry predates the AP start (a boot-default or a
+firmware-side state) and the repair is the count/entry write the two-cycle lane's userland KAT
+already models.
