@@ -2297,3 +2297,38 @@ the next cold cycle.
   box has **not** power-cycled since the fire-1 boot (the uptime stays ~11 min with the old
   module loaded), so the trigger has not fired. The wrapper's condition is correct (uptime
   < 300 s and no `hi5622_wifi` module), so a real power-on will start the run.
+
+---
+
+## 67. Morning fire 2 (ROUND 51-52): the probes WORK - the gate is CLEAR, the fix lands but too late, the SMAC table is populated
+
+### 67.1 The fire's evidence [V]
+
+The corrected module (`0b32b34f`, the attr-array fix) ran on a true power-cycle:
+* **`vap_array_fix: mode=1 obj(CA 0x943c8)=0x00170e28 base=0x0000 vap=0x01010f18 entry was
+  0x00000000 -> 0x01010f18 (readback 0x01010f18)`** - the corrected fix lands on the real object;
+* **`smac_table` now reads**: the SMAC H2D handler table is **fully populated** with exactly the
+  SMAC-rev's 13 processors (ids 1/3/4/5/**7 = 0x36d5 = beacon_tx_resume**/**8 = 0x3725 =
+  suspend**/9..15/17); the per-link entry0 shows the **beacon descriptor staged**
+  (`48 = 0x0201D1A8`); and the **beacon-TX gate `u16[bandctx+0xF6]` reads CLEAR (0x0000) for
+  both bands**;
+* the client's auth attempt posted the `mgmt_tx` frame at t=57.2 s, the `vap_array_fix` write
+  landed at t=61.4 s - **4 s after the handler had already dropped the frame**; no `0x01F3`
+  arrived (the client made no further auth attempt once the start burst ended).
+
+### 67.2 What it answers [V]
+
+* **The sustained emission's gate is NOT the cause**: the per-(band,user) suspend bits are clear
+  with the AP up and the descriptor staged. Combined with the convergence (EV-393), the residual
+  for the sustained beacons is the **hard MAC's TXQ/descriptor fetch** - the documented external
+  edge (EV-382). No host-side gate/suspend fix is warranted (the gate is already open).
+* **The mgmt-TX fix is active but must precede the client's auth**: the handler consumes the
+  posted frame immediately (at the driver's post), so the VAP-array entry must be in place
+  **before start_ap** - the rung now writes `vap_array_fix` **before** starting hostapd (reordered,
+  fire 3 armed).
+
+### 67.3 Fire 3
+
+Same module; the rung's order changed (interface add -> C2 -> **vap_array_fix** -> hostapd -> the
+client). Expected: the handler's lookup resolves at the client's first auth -> the `0x01F3` line
+(the DMAC TX status) -> the client's association attempt proceeds.
