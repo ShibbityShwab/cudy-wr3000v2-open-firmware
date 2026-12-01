@@ -32,6 +32,18 @@ armed (only the D2/D4/D5 start-settling fields changed). So the arm **extended**
 did not sustain it: the next continuity experiment is F1, and the client association now has a
 ~54-57 s window to use (the round-218 wrapper timing fix starts the client inside it).
 
+## The deadline-model test now built into every fire (round 219)
+
+The lane's supervisor decode (§54/§55) has the MAC-start/arm machine writing a **40000-unit
+deadline to the band object's `+0x1544`** and re-running on every frame TX submission (and on the
+mgmt-TX completion). The rung now carries a **read-only machine-timeline sampler**: every ~1.5 s
+across the emission window it prints `state` (+0x14D0), `s4` (+0x14D4), `ctr` (+0x64), `mir`
+(+0xDB8), `deadline` (+0x1544) and `p1540`. The addresses are band-object CA 0x0015CA08 ->
+host phys 0x40814A08; verified read-only on the post-fire boot (state 0x219, counter 0xF1=241,
+mirror 0x64, deadline word readable = 0x5785 idle). **Interpretation:** if `deadline` is
+refreshed/advanced by the 5 s keepalive posts, F1 density should extend the window; if it is set
+once and runs down to the ~57 s stop, the bound IS the deadline and F1 cannot help (go to F3/F4).
+
 ## F1 - keepalive density variants (no rebuild; one cold boot each)
 
 The wrapper exposes the arm as env, so no artifact change is needed:

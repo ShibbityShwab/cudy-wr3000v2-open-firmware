@@ -107,7 +107,25 @@ if [ -e $P/mgmt_probe ]; then
   echo "KEEPALIVE_LOOP_DONE"
 else
   echo "KEEPALIVE_LOOP=skipped (no mgmt_probe attr on this module)"
-  sleep 90
+  # ROUND 219: the MAC-start/arm machine TIMELINE SAMPLER (read-only).  The supervisor decode
+  # (lane §54/§55) has the firmware machine writing a 40000-unit deadline to the band object's
+  # +0x1544 and the arm state at +0x14D0/+0x14D4; it re-runs on every frame TX submission.  The
+  # sampler reads those words + the counter (+0x64) and interval mirror (+0xDB8) every ~1.5 s
+  # across the emission window, so the next fire shows whether the keepalive TX events REFRESH
+  # the deadline (F1 density would extend the window) or the deadline is FIXED (the ~57 s bound
+  # IS the deadline).  band0 object CA 0x0015CA08 (boot-constant per the classifier A7) -> host
+  # phys 0x406B8000+CA = 0x40814A08; the addresses were verified read-only on the post-fire boot
+  # (state 0x219, counter 0xF1=241, mirror 0x64, deadline word readable).
+  MACH=0x40814A08
+  echo "== machine sampler (READ-ONLY, band object 0x0015ca08): state s4 ctr mir deadline p1540"
+  for i in $(seq 1 55); do
+    printf "  smp %02d up=%ss state=%s s4=%s ctr=%s mir=%s dead=%s p1540=%s\n" "$i" \
+      "$(cut -d. -f1 /proc/uptime)" \
+      "$($READER 0x40815ED8 2>/dev/null)" "$($READER 0x40815EDC 2>/dev/null)" \
+      "$($READER 0x40814A6C 2>/dev/null)" "$($READER 0x408157C0 2>/dev/null)" \
+      "$($READER 0x40815F4C 2>/dev/null)" "$($READER 0x40815F48 2>/dev/null)"
+    sleep 1.5
+  done
 fi
 dmesg | grep -aE "mgmt.TX relay|frame post" | tail -4
 # ROUND 216: the POST-WINDOW firmware snapshot.  The same read-only devmem classifier, taken

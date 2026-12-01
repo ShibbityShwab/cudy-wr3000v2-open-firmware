@@ -6706,3 +6706,36 @@ Both need only one cold cycle each and no further code change:
 No device action this round; the box is on the round-217 fresh boot (uptime ~7 min, pair B, our
 image, module loaded, `cudy-ap-test` configured but silent; no rmmod/reboot; TFTP not armed).
 Both next fires are staged; one human cold cycle each.
+
+---
+
+## 243. ROUND 219 (2026-12-01 19:40, HOST-ONLY): THE SUPERVISOR DEADLINE MODEL MADE TESTABLE - A READ-ONLY MACHINE-TIMELINE SAMPLER IS NOW IN EVERY FIRE
+
+### 243.1 The model [V*]
+
+The lane's existing decode (§54/§55) says the MAC-start/arm machine (`FUN_0004bdce`) runs on every
+frame TX submission (and on the mgmt-TX completion), sets the arm bit5, and writes a
+**40000-unit deadline to the band object's `+0x1544`** via `FUN_0010338c`. The round-217 window
+(~57 s) is a strong candidate to be exactly that deadline: the keepalive posts continued past the
+stop, but if the deadline is set once (not refreshed by the posts), a density change cannot extend
+it; if the posts refresh it, F1 density should.
+
+### 243.2 The sampler (read-only) [V]
+
+`build/lineA-box.sh` now replaces the blind 90 s post-AP sleep with a **read-only machine
+timeline sampler**: 55 samples at ~1.5 s intervals, each printing the box uptime and
+`state`(+0x14D0), `s4`(+0x14D4), `ctr`(+0x64), `mir`(+0xDB8), `deadline`(+0x1544) and
+`p1540`, read through the existing `/root/bar0read3` helper. The addresses: band0 object CA
+0x0015CA08 (boot-constant per the classifier A7) -> host phys `0x406B8000+CA = 0x40814A08`;
+**the offsets were validated read-only on the live post-fire boot**: state 0x219, s4 byte0=0x00,
+counter dword byte0=0xF1 (241 - matches the classifier B5), mirror 0x64 (matches B6), and the
+deadline word reads 0x5785 in the idle post-window state. The sampler adds no write path.
+
+### 243.3 The fire it now runs in [U]
+
+The next fire (client-inside-window, `CLIENT=1`) now also records the machine timeline across the
+AP start, the emission window and the stop. Reading it tells us: when the deadline word is
+written, whether the 5 s keepalive posts refresh it, and what value it holds when the air stops.
+That decides the next continuity arm: **F1 density** if the deadline tracks the posts (cheap,
+no rebuild), or **F3/F4** (the SMAC beacon-update pair / firmware lines) if the deadline is a
+fixed bound. The sampler replaces a blind wait, so it costs no extra fire time.
