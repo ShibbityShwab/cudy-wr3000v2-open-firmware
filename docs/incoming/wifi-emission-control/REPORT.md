@@ -6897,3 +6897,46 @@ Retry on a **class-C** boot with the fixed rig (the variance is a lottery: the p
 boots were class C, this one class A), or move to the variance lane's deterministic class-A arm
 (`beaconvar2g` - the gated band-0 green_ap/0x0242 + C2 band) so the client test is not gated on the
 boot class. The client-inside-window fire is otherwise unchanged and staged.
+
+---
+
+## 247. ROUND 223 (2026-12-01 20:35, HOST-ONLY): THE CLASS-A MECHANISM NARROWED - THE ARM IS WRITTEN THEN REVERTED WITHIN ~200 ms (state[1]=3, the worker never completes)
+
+### 247.1 The measurement [V]
+
+Re-reading the round-222 class-A fire's `box-out.log` against the corrected clock model:
+
+* the driver's own AP-start arm-evidence line (t=98.093 s) printed the **armed** values -
+  `band0 en 0x40108214=0x0000000f start=5 trx=0x40 self=0xF00 pulse=0xFF/0xFF run=0xB` - i.e. at
+  the moment the `0x0242` band start returned, the arm words read armed;
+* the read-only devmem classifier, ~200-300 ms later (the rung's next step), read
+  **`D1 0x40108214 = 0x00000000`, `D4 = 0x00000000`, `D5 = 0x00000000`, and `F3 state[1] = 3`**
+  - the arm enable and the self-test/pulse readbacks had **reverted**, and the machine state is
+  3 ("in progress"), not 2 ("armed").
+* the sampler (class-A fingerprint) saw the state word oscillate `0x219` (state[1]=2) and
+  `0x319` (state[1]=3) during the window.
+
+### 247.2 The mechanism [V]/[I]
+
+The MAC-start worker's decompiled entry (`FUN_0004af0c`) is:
+`if (state[1] == 2) return;` (the "already started" early return at CA 0x4AF2C) and
+`if (state[4] == 0xff) return;`, then the start path (**pulse regs 0x55/0xff**, the arm bits, the
+per-link adjustments) and at the end `state[1] = 2; counter[0x64]++`. The worker is reached from
+the machine only in the `(category 4/5) && (state[1] == 3)` branch.
+
+So the class-A boot's failure is not "the host posted nothing": the `0x0242` path **transiently
+writes the arm** (the 0xF read at the post) but the state machine leaves `state[1] = 3` and the
+arm **reverts** within ~200 ms - the worker never reached its completion store (`state[1]=2`).
+That is the class-A "silent unarmed completion" (§39): the state is in-progress, the arm transient,
+and the host reads a valid AP with no sustained emission. The candidate host-side workaround
+(named by the variance lane) is exactly to get the worker's completion path executed with
+`state[1] == 3` (the machine's branch) rather than the already-started early return - i.e. a
+driver-side arm that runs the worker in the machine's category-4/5/state-3 window.
+
+### 247.3 State [V]
+
+No device action beyond the read-only analysis; the class-C retry fire is armed (the wrapper
+waits for the operator cold cycle; the recovery door is armed by the wrapper's fail-closed gate).
+The class-A workaround remains the "kill the lottery" path (the variance lane's firepack module
+or a driver-side early-return workaround); the class-C retry remains the immediate client
+association test.
