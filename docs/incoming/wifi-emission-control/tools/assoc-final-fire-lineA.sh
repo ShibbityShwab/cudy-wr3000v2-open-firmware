@@ -147,6 +147,9 @@ if [ "$CLIENT" = "1" ]; then
     sleep 2
   done
   echo "   client: $CLIENT_RESULT" | tee -a "$LOG"
+  # ROUND 221 fix: wpa_supplicant runs as root and creates the log 0600 -> the extraction below
+  # (as the normal user) silently saw nothing (the round-221 class-A fire). Make it readable first.
+  sudo chmod 644 "$W/supplicant.log" 2>/dev/null
   # ROUND 218: extract the association evidence from the supplicant debug log (the poll loop only
   # reports the final link state; the supplicant log carries the auth/assoc/4-way timeline).
   CLIENT_EVENTS=$(grep -aE "CTRL-EVENT-CONNECTED|CTRL-EVENT-DISCONNECTED|Trying to associate|Associated with|4-Way Handshake|Authentication|Associating" "$W/supplicant.log" 2>/dev/null | tail -8 | tr '\n' ' ' | cut -c1-500)

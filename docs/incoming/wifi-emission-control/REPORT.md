@@ -6843,3 +6843,57 @@ division appears at the other call sites), not a delay.
 The function bodies are in `build/linux-kbuild/waves/round219-scheduler-decode/` (`FUN_001033c8.c`
 - the division core - `FUN_00103538.c`/`FUN_00103560.c` - the clz helpers - and the machine's
 `FUN_0004bdce.c`). Regenerate with the Ghidra command in that directory's `NOTES.md`.
+
+---
+
+## 246. ROUND 222 (2026-12-01 19:14-19:19, ATTENDED): A CLASS-A BOOT - THE VARIANCE HIT; AP_START=OK BUT THE MAC NEVER ARMED; TWO STAGING BUGS FIXED
+
+### 246.1 The run [V]
+
+The box was found freshly rebooted at ~19:14:58 (the operator cold cycle - no crash evidence:
+pstore empty, no panic/reset lines, the watchdog healthy and the boot log clean). The wrapper was
+armed inside the fresh-boot window (detected at uptime 82 s) and ran the round-218 combined fire:
+`CLIENT=1` (bounded 14-scan phase, so the client starts inside the window), module `e1a9f99c...`
+(91 params, `keepalive_ms=5000` + `vap_fix_auto=1`), firmware `FIRMWARE.PD13R.bin`; no flash, no
+rmmod. Evidence: `waves/round221-combined-fire/` (ROUND.md + fire.log + box-out.log + scan.log +
+client.log + supplicant.log + MANIFEST.sha256).
+
+```
+AP_START      : AP_START=OK
+BOOT CLASS    : CLASS A     <- the variance lane's "state exists, MAC NOT armed"
+SCANS RUN     : 14/14
+AP SIGHTINGS  : scans 12-14 only (the brief start window)
+KEEPALIVE POSTS: 25
+VAP-ARRAY FIX : entry 0x0 -> 0x01010f18 (rc=0 readback match)
+CLIENT        : no-assoc (the client evidence extraction was broken - see 246.3)
+RESULT        : VALID RUN - AP EXISTS AND IS ON AIR
+```
+
+### 246.2 What it establishes [V]
+
+* **A class-A boot still starts the AP and emits briefly** - the three fresh Probe Responses
+  (`last seen` 147-164 ms) at the start window, then nothing: the class-A early return (the MAC
+  arm never ran) means **no sustained window even with the keepalive (25 posts) and the VAP fix**.
+  This is the documented class-C requirement for the client test, now measured with the corrected
+  rig.
+* **The class-A machine fingerprint** (sampler): the state word alternates `0x219`/`0x319`
+  (state[1] 2<->3 - the class-A early-return marker) and the `+0x1544` machine-last-run timestamp
+  is **0** (the machine's store never ran on this boot; after §245 this field is `now/40000`).
+* **The VAP-array fix and the keepalive run correctly on a class-A boot** - they are not the
+  class-A blocker.
+
+### 246.3 Two staging bugs found and fixed [V]
+
+1. **The sampler cadence**: BusyBox `sleep 1.5` is unsupported (integer sleeps only without
+   FANCY_SLEEP), so all 55 samples were taken in ~2 s (the trace's uptimes are 100-101 s). Fixed:
+   `sleep 2` (the sampler then covers the window as intended).
+2. **The supplicant log was unreadable**: `wpa_supplicant` runs as root and creates the `-dd` log
+   0600; the verdict's CLIENT SCANS/EVENTS extraction ran as the normal user and silently saw
+   nothing (`none`). Fixed: the wrapper `sudo chmod 644`s the log before extracting.
+
+### 246.4 Next [U]
+
+Retry on a **class-C** boot with the fixed rig (the variance is a lottery: the previous two cold
+boots were class C, this one class A), or move to the variance lane's deterministic class-A arm
+(`beaconvar2g` - the gated band-0 green_ap/0x0242 + C2 band) so the client test is not gated on the
+boot class. The client-inside-window fire is otherwise unchanged and staged.

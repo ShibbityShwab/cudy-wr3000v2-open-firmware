@@ -124,7 +124,7 @@ else
       "$($READER 0x40815ED8 2>/dev/null)" "$($READER 0x40815EDC 2>/dev/null)" \
       "$($READER 0x40814A6C 2>/dev/null)" "$($READER 0x408157C0 2>/dev/null)" \
       "$($READER 0x40815F4C 2>/dev/null)" "$($READER 0x40815F48 2>/dev/null)"
-    sleep 1.5
+    sleep 2
   done
 fi
 dmesg | grep -aE "mgmt.TX relay|frame post" | tail -4
