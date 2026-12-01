@@ -6592,3 +6592,78 @@ fire, `RUN INVALID` is never a negative.
 No device action this round; the box is unchanged (pair B, our image, module loaded, AP
 configured but silent; no rmmod/reboot; TFTP not armed). The combined fire from round 215 is
 still the next step: one human-attended cold boot.
+
+---
+
+## 241. ROUND 217 (2026-12-01 18:57-19:03, ATTENDED COLD FIRE): THE SUSTAIN ARM EXTENDS THE EMISSION WINDOW ~5x (11 s -> 54-57 s); THE VAP-ARRAY FIX IS EFFECTIVE; THE CLIENT PHASE MISSED THE WINDOW (TIMING FIXED)
+
+### 241.1 The run [V]
+
+The combined sustain arm (`bash build/assoc-final-fire-lineA.sh`, CLIENT=1) was fired on a human
+cold cycle (the wrapper was armed first and caught the boot at uptime 24 s). Deployed module
+`hi5622_wifi.stockparity.strip-debug.ko` sha256 `e1a9f99c...` (520,840 B, 91 params:
+`keepalive_ms=5000` + `vap_fix_auto=1`), firmware `FIRMWARE.PD13R.bin`; no flash, no rmmod, one
+module load. Evidence: `waves/round216-combined-sustain-fire/` (ROUND.md + fire.log + box-out.log
++ scan.log + uart-fire-lineA.log + client.log + MANIFEST.sha256).
+
+```
+AP_START      : AP_START=OK
+BOOT CLASS    : CLASS C
+SCANS RUN     : 76/120
+AP SIGHTINGS  : max 1 per scan
+SIGHT WINDOW  : first scan12@1796126312 last scan50@1796126366
+KEEPALIVE POSTS: 43 (param keepalive_ms=5000; 0 = baseline)
+VAP-ARRAY FIX : obj=0x00170e28 vap=0x01010f18 entry was 0x00000000 -> 0x01010f18 (rc=0 readback 0x01010f18)
+CLIENT        : no-assoc (phase started after the air stopped - a timing defect, fixed)
+RESULT        : VALID RUN - AP EXISTS AND IS ON AIR (max 1 sightings/scan)
+```
+
+### 241.2 The window [V]
+
+**39 consecutive scans with sightings** (first scan12, the AP start; last scan50), a span of
+**54 s** at the ~1.49 s fast-scan cadence (max gap 1 scan) - versus the round-212 baseline of
+**~11 s**. The AP answered the scans with fresh **Probe Response** frames ("Information elements
+from Probe Response frame", `last seen` in the low ms) throughout: the on-air activity is real,
+not cached BSS data. Only 2 of those responses are host-posted `mgmt TX posted` frames; the bulk
+are the AP's own (firmware-side) responses. The window is still bounded (the keepalive posts
+continued through t=167.97 s in the UART while the air stopped at ~57 s from the AP start), so the
+arm **extended** the window but does not sustain it indefinitely.
+
+### 241.3 The VAP-array fix is effective [V]
+
+`start_ap vap-array fix: obj=0x00170e28 vap=0x01010f18 entry was 0x00000000 -> 0x01010f18 (rc=0,
+readback 0x01010f18)` at t=40.74 s - the g0-id6 handler's runtime global id-0 entry is now
+populated (the association line's hardware-verified fix ported in round 215 works in this tree).
+
+### 241.4 The keepalive and the stop fingerprint [V]
+
+52 `frame post 'keepalive'` lines in the UART (90-B g0 id6 frames every ~5.1 s, t=45.8 s onward);
+43 posts at verdict time. The post-window devmem classifier snapshot (uptime 133 s) differs from
+the AP-start snapshot (uptime 43 s) in only the three expected settling fields - D2 band0
+MAC-start 0x4 -> 0x5, D4 self-test 0x0 -> 0xF00, D5 reset pulse 0x0 -> 0xFF/0xFF. All the rest is
+identical after the air stopped: F1 per-link state EXISTS, band state 0x219 (state[1]=2), interval
+mirror +0xDB8=0x64, arm words en=0xF / start=5 / trx=0x40 / self=0xF00 / pulse 0xFF/0xFF,
+run=0xB, per-link frame buffer 0x0101d188. **The stop is not a visible state regression** - the
+firmware still reads fully armed after the air stops.
+
+### 241.5 The client phase timing defect (fixed) [V]
+
+The wrapper ran the client phase after `wait $BOX` - the rung's ~150 s command - so the
+supplicant came up at ~t=155 s, long after the air had stopped at ~57 s: `CLIENT: no-assoc` is a
+timing defect, not an association result. **Fix (round 218, applied):** with `CLIENT=1` the scan
+phase is bounded (default `SCAN_N=14`) and the client phase starts as soon as the scan loop ends
+(during the window), with `wait $BOX` moved after the client phase. The next fire is
+`bash build/assoc-final-fire-lineA.sh` with CLIENT=1 and no other change - the client then has the
+~54-57 s window to associate.
+
+### 241.6 What this proves / what remains [V]/[U]
+
+* **Proves:** the correct class-C cold boot + the corrected rung + the handler VAP-array fix + the
+  driver keepalive produce an **~5x longer emission window (54 s vs 11 s)**, keeping the AP on air
+  and answering scans; the keepalive posts are visible and the TX-event deadline model is
+  directionally confirmed (a host TX-event stream extends the window).
+* **Remains:** the window is still bounded (~57 s) despite continuing posts -> the next continuity
+  arm is **F1** in `sustain-arm/FALLBACK-ARMS.md` (denser keepalive: `KEEPALIVE_MS=2000/1000`, no
+  rebuild, one cold boot each) to determine whether the deadline is reset-per-event; then F3 (the
+  SMAC beacon-update pair) if density does not extend it. And milestone 3: the client association
+  during the window (the timing-fixed fire).

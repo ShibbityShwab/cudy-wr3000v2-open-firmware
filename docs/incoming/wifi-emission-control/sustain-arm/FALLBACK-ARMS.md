@@ -22,6 +22,16 @@ Confirm from the fire's `box-out.log`/`fire.log`:
 * the preflight lines (`preflight: keepalive_ms=1 vap_fix_auto=1 param(s) present`).
 If any is missing, the next step is a staging fix + one re-fire - do not record a firmware result.
 
+## Round-217 datum (the current starting point)
+
+The combined arm (keepalive 5000 ms + the VAP-array fix) was fired on a class-C cold boot: the
+emission window went from **~11 s to ~54-57 s** of continuous on-air activity (39 consecutive
+scans), with the AP answering scans throughout, the VAP-array fix landing, and 43-52 keepalive
+posts; the posts continued past the stop, and the post-window firmware snapshot still read fully
+armed (only the D2/D4/D5 start-settling fields changed). So the arm **extended** the window but
+did not sustain it: the next continuity experiment is F1, and the client association now has a
+~54-57 s window to use (the round-218 wrapper timing fix starts the client inside it).
+
 ## F1 - keepalive density variants (no rebuild; one cold boot each)
 
 The wrapper exposes the arm as env, so no artifact change is needed:

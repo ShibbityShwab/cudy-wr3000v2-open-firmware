@@ -73,7 +73,11 @@ echo "== the timestamped scan loop (the emission window capture)" | tee -a "$LOG
 # the filtered ch6 scan takes ~0.33 s, so this loop samples every ~1.5 s and can time the
 # emission window to ~1 s instead of ~9 s (the phone hotspot 'slowphone' is co-channel ch6;
 # only the cudy-ap-test SSID counts).  SCAN_N/SLEEP_S are overridable for a longer window.
-SCAN_N=${SCAN_N:-120}; SLEEP_S=${SLEEP_S:-1.2}
+# ROUND 218: with CLIENT=1 the scan phase is deliberately SHORT (the client must be up while
+# the AP is still on air; the post-window phase in round 217 proved a long scan phase misses the
+# ~57 s window).  A dedicated emission fire (CLIENT=0) keeps the long 120-scan window.
+if [ "${CLIENT:-0}" = "1" ]; then SCAN_N=${SCAN_N:-14}; else SCAN_N=${SCAN_N:-120}; fi
+SLEEP_S=${SLEEP_S:-1.2}
 ( for i in $(seq 1 "$SCAN_N"); do
     out=$(sudo -n iw dev wlan0 scan freq 2437 2>/dev/null)
     [ -n "$out" ] || out=$(sudo -n iw dev wlan0 scan 2>/dev/null)
@@ -121,15 +125,15 @@ sleep 2
 echo "== run the rung" | tee -a "$LOG"
 timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
 BOX=$!
-wait $BOX 2>/dev/null
 # ---------------------------------------------------------------- phase 2: the client
-# ROUND 213: CLIENT=1 now runs AFTER the emission scan window (the old design started the
-# host supplicant concurrently, which cancelled the raw scan loop).  The AP/rung stay up, so
-# this same attended boot can test both milestones: sustained emission, then a real association.
+# ROUND 218 timing fix: the round-217 fire showed the emission window is ~57 s, and the old
+# design started the client only after `wait $BOX` (the rung's ~150 s command) - i.e. after the
+# air had stopped.  With CLIENT=1 the scan phase is bounded (SCAN_N=14) and the client phase now
+# starts as soon as the scan loop ends, so the supplicant is up DURING the emission window.
 CLIENT_RESULT='not-run'
 if [ "$CLIENT" = "1" ]; then
-  kill $SCANPID 2>/dev/null; wait $SCANPID 2>/dev/null
-  echo "== phase 2: the host WPA2 client (scan loop stopped)" | tee -a "$LOG"
+  wait $SCANPID 2>/dev/null
+  echo "== phase 2: the host WPA2 client (scan loop finished, $(date +%H:%M:%S)) - the AP is still in its window" | tee -a "$LOG"
   printf 'disable_scan_offload=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
   sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
   sleep 2
@@ -142,6 +146,7 @@ if [ "$CLIENT" = "1" ]; then
   done
   echo "   client: $CLIENT_RESULT" | tee -a "$LOG"
 fi
+wait $BOX 2>/dev/null
 echo "== box rung output (tail):" | tee -a "$LOG"
 tail -40 "$W/box-out.log" 2>/dev/null | tee -a "$LOG"
 # ---------------------------------------------------------------- THE RUN VERDICT
