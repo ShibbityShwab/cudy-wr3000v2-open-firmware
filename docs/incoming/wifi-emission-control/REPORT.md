@@ -18,8 +18,11 @@ lane or ledger datum re-cited; **[I]** inference; **[U]** needs a device read or
 > conclusion "the complete emission-era configuration is silent on both firmware images" is a
 > false negative and is withdrawn.** The fix is in round 211 (`build/lineA-box.sh`: the full
 > 89-param emission-proven line + a printed `AP_START=OK/FAILED` assertion + the devmem boot
-> classifier); the A/B has **not** been tested with an AP up yet. Evidence:
-> `build/linux-kbuild/waves/round210-lineA-aprefused/` (README + logs + the host validator proof).
+> classifier). Evidence: `build/linux-kbuild/waves/round210-lineA-aprefused/` (README + logs +
+> the host validator proof). **UPDATE 2026-12-01 16:48 +07: the fixed rung was fired on a fresh
+> cold boot - `AP_START=OK`, boot **CLASS C**, and the AP was **ON AIR** (`cudy-ap-test`, ch 6,
+> -29..-35 dBm on 5 consecutive host scans, a bounded ~11 s start burst). The A/B's first valid
+> A-side is **POSITIVE**; the residual is **emission continuity**. See §236.**
 
 ---
 
@@ -6319,3 +6322,68 @@ complete-config negative (then the residual candidates of §230 become testable 
 `AP_START=OK` + any sighting = the A/B's **positive** (the reproduction works; move to
 sustained-emission/timeout work); `AP_START=FAILED` = stop and fix the rung, do not scan-record.
 Record the run here (§236) and in the ledger with the AP_START / CLASS / sightings triple.
+
+---
+
+## 236. ROUND 212 (2026-12-01 16:48, ATTENDED COLD FIRE): THE FIRST VALID LINE-A EMISSION A-SIDE IS POSITIVE - THE AP STARTS AND RADIATES; THE A/B'S FALSE NEGATIVE IS REFUTED ON HARDWARE
+
+### 236.1 The run and the verdict [V]
+
+The round-211 fixed rung (`build/lineA-box.sh`, wrapper `build/assoc-final-fire-lineA.sh`, module
+`hi5622_wifi.stockparity.strip-debug.ko` sha256 `d7a310ec`, firmware `FIRMWARE.PD13R.bin`) was
+fired on a fresh **cold** boot at 16:48-16:56 +07; the user cold power-cycled while the wrapper
+waited (uptime 45 s, module unloaded at detection). No flash, no rmmod, one module load.
+Evidence dir: `build/linux-kbuild/waves/round211-lineA-fixed-fire/` (ROUND.md, fire.log,
+box-out.log, scan.log, uart-fire-lineA.log, MANIFEST.sha256).
+
+```
+AP_START      : AP_START=OK
+BOOT CLASS    : CLASS C
+AP SIGHTINGS  : max 1 per scan
+RESULT        : VALID RUN - AP EXISTS AND IS ON AIR (max 1 sightings/scan)
+```
+
+The withdrawn conclusion of §226/§229/§234 ("the complete emission-era configuration is silent on
+both firmware images") is now refuted by hardware, not just by the code argument of §235.
+
+### 236.2 The chain [V]
+
+* **Params loaded:** `vap_two_cycle=1 beacon_static=1 vap_start_g0=1 band_start=1` (`H2=0`).
+* **AP start:** `hostapd=0`, `wlan0: AP-ENABLED`; driver:
+  `start_ap beacon_static: AP config posted BEFORE the 0x0065 VAP start / 0x0242 band start`;
+  `G18 wait: 6 config_syn response(s)`; `G15c poll: band+0xdb8=0x64 == 100 (pass)`;
+  `frame 8/15 'vap_start_g0' posted (0x0065)`; `frame 9/15 'band_start' posted (0x0242)`;
+  `band arm evidence: run=0xB susp=0 | band0 en=0xF start=5 trx=0x40 self=0xF00 pulse=0xFF/0xFF`;
+  `ap_mlme: AP VAP 'wlan0' UP (ch 6, bssid 02:00:68:69:35:01, 106 beacon IE bytes)`;
+  `start_ap committed; firmware VAP object readback=nonzero`.
+* **Boot class:** devmem classifier after the AP start: F1 per-link EXISTS (`+0x6C6=1`),
+  F2 `state[4]=0` BOUND, F3 `state[1]=2` (CA 0x4AF0C ran), F4 `0x40108214=0xF` armed,
+  F5 run bit1=1, F6 `0x4010820C=0x40`, interval mirror `+0xDB8=0x64` -> **CLASS C**.
+* **On air** (host `iw scan` loop, 8.8 s cadence; the AP is `cudy-ap-test`):
+  16:52:50 -35.0 dBm (`last seen 2.4 s`), 16:52:59 -29.0 dBm, then cached entries aging out
+  (11.2 / 20.0 / 28.8 s) and 0 sightings from 16:53:34. A bounded **~11 s start burst** after
+  `start_ap committed` (last fresh frame ~16:52:57), then silence.
+* **Driver TX burst visible:** `frame post 'mgmt_tx': g0 id6 total 238 B ... posted 21..24+/64`
+  at `allow_frames=64 frame_gap_ms=100`, `handler risk=PTR_DEREF` - the host posts a bounded
+  burst; the MAC/TBTT path radiates ~6 s beyond it, to ~11 s total.
+
+### 236.3 What this changes [V]
+
+1. The §235 correction is **hardware-confirmed**: `vap_start_g0=1` makes the AP start; the
+   pre-fix fires could not have been an emission test.
+2. The emission-era A/B is **not closed as a negative**; its first valid A-side is **positive**
+   (start burst present on a class-C boot).
+3. The residual is now precisely **emission continuity**: why the burst stops after ~11 s. The
+   round-210 residual candidates (boot class; pre-release block content) are superseded: this
+   boot was class C and radiated.
+4. Next experiments (host-side first): the bounded `mgmt_tx` burst (`allow_frames`/`frame_gap_ms`
+   and the `PTR_DEREF` handler note) as a sustain lever; the SMAC beacon-update/TRX/descriptor
+   gates of the macair lane (EV-382); and a finer burst measurement than the 8.8 s scan cadence
+   (monitor-mode capture or the UART OAM ids) to pin the stop time and its trigger.
+
+### 236.4 The state after the run [V]
+
+The box is on OUR image (pair B), healthy, `cudy-ap-test` configured (hostapd up) but no longer
+radiating beyond the burst; the module stayed loaded (no rmmod, no reboot). The wrapper restored
+the host observation interface; the TFTP door was stopped after the run (no unattended service
+left). Recovery image `bc405809...` unchanged.
