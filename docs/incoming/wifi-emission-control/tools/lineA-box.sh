@@ -85,6 +85,7 @@ fi
 # ROUND 211: the boot class, read AFTER the AP start with the read-only devmem classifier
 # (the variance lane's probe; run it on ANY module, it never writes).
 if [ -f /root/beaconvar-2g-probe.sh ]; then
+  echo "== snapshot uptime: $(cut -d. -f1 /proc/uptime)s (AP-start)"
   echo "== boot classifier (READ-ONLY devmem probe):"
   BV2G_READER=${BV2G_READER:-$READER} sh /root/beaconvar-2g-probe.sh 2>&1 | sed -n '/A. module ctx/,$p'
 else
@@ -109,6 +110,15 @@ else
   sleep 90
 fi
 dmesg | grep -aE "mgmt.TX relay|frame post" | tail -4
+# ROUND 216: the POST-WINDOW firmware snapshot.  The same read-only devmem classifier, taken
+# after the emission window - a diff against the AP-start snapshot above shows what changed in
+# the firmware when the air stopped (band state, interval mirror, SMAC timers B11/B12, arm
+# words, per-link state).  Read-only; never writes.
+if [ -f /root/beaconvar-2g-probe.sh ]; then
+  echo "== snapshot uptime: $(cut -d. -f1 /proc/uptime)s (post-window)"
+  echo "== post-window classifier (READ-ONLY devmem probe, after the emission window):"
+  BV2G_READER=${BV2G_READER:-$READER} sh /root/beaconvar-2g-probe.sh 2>&1 | sed -n '/A. module ctx/,$p'
+fi
 echo "== dp_rx_capture:"; cat $P/dp_rx_capture 2>/dev/null | tail -12
 echo "== dp_status:"; cat $P/dp_status 2>/dev/null | tail -6
 echo "== dp_rings:"; cat $P/dp_rings 2>/dev/null | tail -6

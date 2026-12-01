@@ -6554,3 +6554,41 @@ client phase (which needs the handler fix to have any chance).
 Next: one human-attended cold boot (`CLIENT=1 bash build/assoc-final-fire-lineA.sh` + cold
 power-cycle). Observables: `frame post 'keepalive'` every ~5 s; `start_ap vap-array fix: ...
 (readback ...)`; sightings persisting past the ~11 s round-212 window; then the client result.
+
+---
+
+## 240. ROUND 216 (2026-12-01 20:20, HOST-ONLY): THE FIRE NOW TAKES A POST-WINDOW FIRMWARE SNAPSHOT; THE RANKED FALLBACK ARMS ARE PRE-STAGED
+
+### 240.1 The post-window snapshot [V]
+
+The round-212 egress (and every fire since) records only the firmware state at the AP start - yet
+the interesting event is the **stop**. The rung now runs the same read-only devmem classifier
+**twice**, each stamped with the box uptime:
+
+* `== snapshot uptime: <t>s (AP-start)` + the existing classifier output (A-F sections);
+* `== snapshot uptime: <t>s (post-window)` + the full classifier output taken after the emission
+  window (after the rung's ~90 s post-AP sleep).
+
+A diff between the two snapshots is the firmware-side fingerprint of the stop: the band state
+(F1-F6), the interval mirror `+0xDB8`, the SMAC timers B11/B12 (CB9 common-timer / CC2 event
+counters), the arm words D1-D10, the per-link/beacon state and the wheel/`s60` fields. Read-only;
+no write path added. Staged in `build/lineA-box.sh` (tracked copy synced).
+
+### 240.2 The fallback arms, pre-staged [V]
+
+`FALLBACK-ARMS.md` (this lane's `sustain-arm/`) ranks the arms after the next fire, driven by its
+RUN VERDICT: **F0** staging check (a missing arm is a staging defect, not a firmware finding);
+**F1** keepalive-density variants (env-only: `KEEPALIVE_MS=2000/1000`, no rebuild); **F2** the
+keepalive frame shape/subtype (one rebuild; the handler's auth branch matches the current 0xB0
+shape, so this is only if F1 fails); **F3** the SMAC beacon-update command pair (0x40201/0x40605,
+decode + driver rebuild); **F4** the firmware-side lines (local sha-pinned patches;
+`FW_ARG` already deploys one per fire); **F5** the boot-class variance batch (cold boots only;
+the `beaconvar2g` module is the deterministic class-A arm); **F6** ROM/JTAG, out of the host bench
+scope. Each arm lists its cost, the evidence it needs and what it would prove; one change per
+fire, `RUN INVALID` is never a negative.
+
+### 240.3 State [V]
+
+No device action this round; the box is unchanged (pair B, our image, module loaded, AP
+configured but silent; no rmmod/reboot; TFTP not armed). The combined fire from round 215 is
+still the next step: one human-attended cold boot.

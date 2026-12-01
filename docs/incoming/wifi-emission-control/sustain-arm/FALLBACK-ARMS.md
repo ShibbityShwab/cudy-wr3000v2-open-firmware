@@ -1,0 +1,86 @@
+# FALLBACK-ARMS - the ranked next arms if the keepalive does not sustain the emission
+
+**Lane:** `wifi-emission-control`, round 216 (host-only planning; no device action).
+**Use:** after the next fire's RUN VERDICT. Read **F0 first** - a missing arm is a staging defect,
+not a firmware finding.
+
+## The decision tree (from the fire's verdict)
+
+| fire result | reading | next |
+| --- | --- | --- |
+| `KEEPALIVE POSTS = 0` / no `start_ap vap-array fix:` line / `RUN INVALID` | the arm did not run | **F0** (fix staging, re-fire; not a firmware datum) |
+| posts present, `AP_START=OK`, sightings persist across the window | **sustained** | milestone 3: the client association (the same fire's client line + a tuned fire if needed) |
+| posts present, `AP_START=OK`, air still dies ~11 s | the TX-event/deadline model is falsified | **F1**, then **F2**, then **F3/F4**, with **F5** quantifying class variance |
+| `CLASS A` (state exists, MAC not armed) on a cold boot | the class-A early-return documented in the variance lane (CA 0x4AF2C) | **F5** (and the variance lane's `beaconvar2g` module as the deterministic arm) |
+
+## F0 - staging check (no rebuild, no fire needed)
+
+Confirm from the fire's `box-out.log`/`fire.log`:
+* `param keepalive_ms=<n>` and `param vap_fix_auto=1` lines (the rung's param proof);
+* `frame post 'keepalive'` lines with `posted N/4096` (the keepalive posts);
+* `start_ap vap-array fix: ... (rc=0 readback ...)` (the handler fix landed);
+* the preflight lines (`preflight: keepalive_ms=1 vap_fix_auto=1 param(s) present`).
+If any is missing, the next step is a staging fix + one re-fire - do not record a firmware result.
+
+## F1 - keepalive density variants (no rebuild; one cold boot each)
+
+The wrapper exposes the arm as env, so no artifact change is needed:
+
+```
+KEEPALIVE_MS=2000 CLIENT=0 bash build/assoc-final-fire-lineA.sh   # denser event stream
+KEEPALIVE_MS=1000 CLIENT=0 bash build/assoc-final-fire-lineA.sh   # denser still
+```
+
+Rationale: if the supervisor's deadline is shorter than 5 s (or counts a different event), a
+denser post stream should extend the window. Evidence: posts at the new cadence + the sighting
+window length in `scan.log` (the post-window classifier snapshot adds the firmware side).
+Decision: the window tracking `KEEPALIVE_MS` = the deadline model holds; tune to the longest
+interval that sustains (fewer posts = less overhead).
+
+## F2 - the keepalive frame shape/subtype (one rebuild + one cold boot)
+
+If F1 fails, the posts may be consumed but not counted as the supervisor's TX events (the
+firmware may require a *transmitted* frame, not a submitted one). The keepalive frame is a 30-B
+auth-response shape (0xB0) with DA `02:00:00:00:00:01`; the handler's auth branch matches
+`payload+0x30 & 0xFC == 0xB0`, so it should be accepted now that the vap-array fix landed.
+Variant options, in order: (a) a beacon-shaped/subtype-0x08 frame, (b) a probe-response shape
+(0x50), (c) a data/null frame. Each is a `hi5622_keepalive.c` frame-content change + rebuild
+(pins + the fail-closed preflights already handle a new artifact); the rung's post-window
+snapshot shows any firmware-state change.
+
+## F3 - the SMAC beacon-update command pair (decode + driver rebuild; larger)
+
+The lane's decode found the firmware's two beacon-state builders (`FUN_000F5E74` command word
+`0x40201`, `FUN_000F4AA4` command word `0x40605`) posting the SMAC mailbox with the band + a
+100-unit interval. If the host could post the equivalent g0/id1 frames (or drive the same
+mailbox), the SMAC beacon state would be refreshed independently of the MAC supervisor. Needs:
+the command-body decode, a builder in the driver, a new arm + rebuild. The lane `wifi-fw-macair`
+carries the decode basis (EV-382/393).
+
+## F4 - the firmware-side lines (local firmware patches; one cold boot each)
+
+The earlier campaign built local research-firmware variants for this path, e.g.
+`FIRMWARE.PD22-WHEELDRIVE.bin` (the sub-3 drive patch; sha `ca9aaa05…` was the wheel-drive build)
+and the PD28 SMAC-gate patch (`FIRMWARE.PD28-SMACGATE.bin` sha `7a17ff6b`). These are local,
+gitignored, sha-pinned artifacts; deploying one is a firmware change on the fire's boot (the
+wrapper's `FW_ARG` already supports it). Use only if F1-F3 are exhausted: they change the device's
+own code, so the record must state the firmware sha and the patch provenance.
+
+## F5 - boot-class variance (cold-boot batch; no rebuild)
+
+The corrected rung records `CLASS A/B/C` and the emission every fire. If the keepalive result is
+inconclusive, run N cold boots of the same arm and tally: class C + emission? class A + no
+emission? The variance lane's `beaconvar2g` module (the gated band-0 arm + the 0x0242 post) is the
+deterministic class-A fix; the 2026-11-29 client session measured class A on some cold cycles.
+This arm costs only cold boots.
+
+## F6 - ROM/JTAG (out of the host bench scope)
+
+The documented external boundary: if every host arm and the firmware lines fail, the remaining
+access path is ROM/JTAG (no host-writable route). Not a bench-campaign arm; named for completeness.
+
+## Rules
+
+One change per fire; a missing arm is F0; every fire records `AP_START / CLASS / sightings /
+keepalive posts / vap-array fix` (the RUN VERDICT); a `RUN INVALID` is never a negative; the
+recovery door is armed and a human is at the bench for every fire.
