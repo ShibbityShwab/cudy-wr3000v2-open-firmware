@@ -6238,6 +6238,13 @@ MANIFEST there):
 * the round-210 run's own box log, copied before any later fire could overwrite the wave dir:
   `hostapd=1` with `Failed to set beacon parameters` / `AP-DISABLED`, and **no `AP-ENABLED`
   anywhere** (`round210-box-out.log`, `round210-fire.log`);
+* **the fire-window UART captures** (read-only consoles taken during the fires): the round-210
+  capture `build/uart-logs/20261130T151257Z-uart-fire-ctl.log:806` carries the refusal at
+  `[35.033798]`; across the round-187-210 window nine `*-uart-fire-ctl.log` captures each contain
+  exactly one `start_ap REFUSED` line - the refusal is contemporaneous evidence, not a
+  reconstruction. The only AP-ish line the record ever quoted, `DEVICE AP SME advertised
+  (ap_mlme=1)` (at wiphy registration), is not an AP start; that misread is the origin of the
+  "the AP started" claims in §196-§234;
 * the round-210 boot was still running on 2026-12-01; its loaded instance reports
   `vap_two_cycle=1`, `beacon_static=1`, **`vap_start_g0=0`**
   (`/sys/module/hi5622_wifi/parameters/`), and its dmesg still carries the fire's own refusal at
@@ -6253,7 +6260,11 @@ MANIFEST there):
   (`live-classifier-probe.log`);
 * the emission-proven reference line `build/apmlme-box.sh` (the rounds 63-65 / round-89 on-air
   proof) **does** set `vap_start_g0=1` and the full 89-param set - the rung's reduced line was a
-  transcription defect introduced when LINE A was written.
+  transcription defect introduced when LINE A was written. The reduction was not harmless even
+  beyond the gate: `band_start`, `desc_table`, `dfs_mode`, `vap_set_mac`, `chan_tx_cali`,
+  `set_mode_event`, `vap_start_fsm_mode`, `vap_state_syn` and `band_start_fallback` are all
+  **0-default** stockparity params, so those ladder steps were OFF in the lineA fires - the old
+  rung was not even the "complete emission-era configuration" it was recorded as.
 
 ### 235.2 What is withdrawn [V]
 
