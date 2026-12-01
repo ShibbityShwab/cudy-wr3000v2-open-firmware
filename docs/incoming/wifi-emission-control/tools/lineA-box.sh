@@ -32,12 +32,16 @@ READER=${BAR0_READER:-/root/bar0read3}
 KA_MS=${KEEPALIVE_MS:-0}
 ALLOW=${ALLOW_FRAMES:-4096}
 GAP=${FRAME_GAP_MS:-100}
+# ROUND 215: the g0-id6 handler VAP-array fix (the association line's hardware-verified fix,
+# ported): without it the in-driver auth/assoc responses and the keepalive frames are dropped by
+# the handler's NULL id-0 entry.  1 = on (default), 0 = off (the pre-round-215 behavior).
+VAP_FIX=${VAP_FIX_AUTO:-1}
 
 modprobe cfg80211 2>/dev/null
-insmod "$MOD" fw_path=hi_wifi/$FW wifi_block_path=hi_wifi/wifi_block.bin allow_frames=$ALLOW frame_gap_ms=$GAP keepalive_ms=$KA_MS h2d_send_budget=10 vap_start_first=1 vap_start_mode=1 vap_start_module=0 vap_add_index=0 vap_start_g0=1 scan_dwell_ms=60 hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 rx_refill_wm=75 beacon_static=1 beacon_vap_start=1 wpa_keys=1 wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 scan_band_cfg=0 band5g=1 vap5g=1 ap_chan_wait_ms=300 desc_table=1 dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=1 mgmt_tx=1 mgmt_rx=1 rx_parse=2 mgmt_filter=1 sta_ops=1 eapol_rx=1 sta_user_del=0 data_tx=1 data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1 vap_add_body6=0 vap_wait_valid=0 set_mac_twice=1 rx_chan_check=0 state4_post_start=0 ap_mlme=1 ap_mlme_user_cfg=0 ap_mlme_verbose=1 vap_two_cycle=1 2>&1
+insmod "$MOD" fw_path=hi_wifi/$FW wifi_block_path=hi_wifi/wifi_block.bin allow_frames=$ALLOW frame_gap_ms=$GAP keepalive_ms=$KA_MS vap_fix_auto=$VAP_FIX h2d_send_budget=10 vap_start_first=1 vap_start_mode=1 vap_start_module=0 vap_add_index=0 vap_start_g0=1 scan_dwell_ms=60 hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 rx_refill_wm=75 beacon_static=1 beacon_vap_start=1 wpa_keys=1 wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 scan_band_cfg=0 band5g=1 vap5g=1 ap_chan_wait_ms=300 desc_table=1 dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=1 mgmt_tx=1 mgmt_rx=1 rx_parse=2 mgmt_filter=1 sta_ops=1 eapol_rx=1 sta_user_del=0 data_tx=1 data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1 vap_add_body6=0 vap_wait_valid=0 set_mac_twice=1 rx_chan_check=0 state4_post_start=0 ap_mlme=1 ap_mlme_user_cfg=0 ap_mlme_verbose=1 vap_two_cycle=1 2>&1
 echo H2=$?
 # ROUND 211: the param proof.  vap_start_g0=0 here is the round-210 defect; it must read 1.
-for p in vap_two_cycle beacon_static vap_start_g0 band_start keepalive_ms allow_frames; do
+for p in vap_two_cycle beacon_static vap_start_g0 band_start keepalive_ms vap_fix_auto allow_frames; do
   printf "  param %s=" $p; cat /sys/module/hi5622_wifi/parameters/$p 2>/dev/null; echo
 done
 # LINE A lever order (rounds 194-201): D2 before the ladder; the wheel AFTER the prepare
@@ -111,6 +115,7 @@ echo "== dp_rings:"; cat $P/dp_rings 2>/dev/null | tail -6
 sleep 4
 echo "== iw: $(iw dev wlan0 info 2>/dev/null | grep -E 'type|ssid' | tr '\n' ' ')"
 echo "== keepalive witness: param=$(cat /sys/module/hi5622_wifi/parameters/keepalive_ms 2>/dev/null) posts=$(dmesg | grep -ac "frame post 'keepalive'") (the sustain arm posts every keepalive_ms; round-212 baseline = 0)"
+echo "== vap-array fix: $(cat /sys/module/hi5622_wifi/parameters/vap_fix_auto 2>/dev/null) $(dmesg | grep -a 'start_ap vap-array fix' | tail -1)"
 dmesg | grep -a "frame post 'keepalive'" | tail -3
 echo "== frame posts: total=$(dmesg | grep -ac 'frame post') refused=$(dmesg | grep -ac 'frame post.*REFUSED')"
 echo "== mgmt path: rx_delivered=$(dmesg | grep -ac 'mgmt RX delivered') tx_posted=$(dmesg | grep -ac 'mgmt TX posted') probe_resp=$(dmesg | grep -ac 'subtype 0x05')"

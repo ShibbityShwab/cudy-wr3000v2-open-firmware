@@ -1,0 +1,88 @@
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -1840,6 +1840,71 @@
+ }
+ 
+ /* =====================================================================
++ * ROUND 215 (lane wifi-emission-control): the g0-id6 handler's VAP-array
++ * entry.  The firmware mgmt-TX handler resolves the AP VAP by hdr[3]
++ * through the runtime global object (CA 0x943C8) id-0 array entry; the
++ * firmware fills the VAP pointer asynchronously after the 0x0065, and the
++ * handler DROPS a frame when the entry is NULL.  The association line's
++ * driver writes the entry inside start_ap (hardware-verified there: entry
++ * 0x0 -> the VAP pointer, readback match, lane wifi-emission-control
++ * EV-391/392/395).  This port brings that fix to the stockparity tree so
++ * the in-driver auth/assoc responses and the keepalive frames are actually
++ * handled.  One gated firmware-RAM u32 write (the accepted class, read
++ * back); a power-cycle undoes it; no wire change, no flash write.
++ * ===================================================================*/
++#define HI5622_EMISSION_VAP_ARRAY_OBJ_CPU	0x943C8u
++#define HI5622_EMISSION_VAP_ARRAY_OFF		0x18Cu
++#define HI5622_EMISSION_VAP_ARRAY_BASE_OFF	0x6DCu
++
++static unsigned int hi5622_vap_fix_auto = 1u;
++module_param_named(vap_fix_auto, hi5622_vap_fix_auto, uint, 0644);
++MODULE_PARM_DESC(vap_fix_auto,
++		 "start_ap: write the g0-id6 handler's VAP-array entry once the AP VAP is valid (1=on default, 0=off)");
++
++static void hi5622_scan_emission_vap_array_fix(struct hi5622_pci *ctx,
++					       struct device *dev)
++{
++	u32 table, base, mctx, obj, vap, before, ent;
++	int rc;
++
++	if (!hi5622_vap_fix_auto)
++		return;
++	if (!ctx || !ctx->windows_programmed)
++		return;
++	table = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(table, base);
++	if (!mctx) {
++		dev_warn(dev,
++			 "start_ap vap-array fix: module table/mctx not readable (table=0x%08x base=0x%08x) - skipped\n",
++			 table, base);
++		return;
++	}
++	vap = hi5622_fw_ram_read(ctx, mctx + HI5622_STAB_VAP_PTR_OFF);
++	obj = hi5622_fw_ram_read(ctx, HI5622_EMISSION_VAP_ARRAY_OBJ_CPU);
++	if (!vap || !obj) {
++		dev_warn(dev,
++			 "start_ap vap-array fix: vap=0x%08x obj=0x%08x not valid yet - skipped\n",
++			 vap, obj);
++		return;
++	}
++	ent = vap - (hi5622_fw_ram_read(ctx,
++			obj + HI5622_EMISSION_VAP_ARRAY_BASE_OFF) & 0xFFFFu);
++	before = hi5622_fw_ram_read(ctx, obj + HI5622_EMISSION_VAP_ARRAY_OFF);
++	if (before == ent) {
++		dev_info(dev,
++			 "start_ap vap-array fix: entry already 0x%08x (vap=0x%08x) - no write\n",
++			 ent, vap);
++		return;
++	}
++	rc = hi5622_fw_ram_write(ctx, obj + HI5622_EMISSION_VAP_ARRAY_OFF, ent);
++	dev_info(dev,
++		 "start_ap vap-array fix: obj=0x%08x vap=0x%08x entry was 0x%08x -> 0x%08x (rc=%d readback 0x%08x)\n",
++		 obj, vap, before, ent, rc,
++		 hi5622_fw_ram_read(ctx, obj + HI5622_EMISSION_VAP_ARRAY_OFF));
++}
++
++/* =====================================================================
+  * lane wifi-fw-admit D1 (2026-11-29), DEFAULT-INERT (0 = the current
+  * combined-module behavior).  The PD13R bench probe showed the key-0x0000
+  * set_mac worker running with u8[mctx+0x3E9] == 0: the key-0x0064 create
+@@ -6024,6 +6089,13 @@
+ 	/* ROUND 213 sustain arm: keep the firmware's TX-event-driven MAC-start/
+ 	 * arm supervisor alive (one benign mgmt frame every keepalive_ms). */
+ 	hi5622_keepalive_start(c->ctx);
++	/* ROUND 215: the g0-id6 handler's VAP-array entry fix (see the function
++	 * above): without it the in-driver auth/assoc responses and the keepalive
++	 * frames hit the NULL id-0 entry and are dropped. */
++	if (hi5622_vap_fix_auto) {
++		(void)hi5622_scan_vap_wait_valid(c->ctx, 200u);
++		hi5622_scan_emission_vap_array_fix(c->ctx, wdev_dev);
++	}
+ 	c->ctx->ap_seq_frames = (u8)posted;
+ 	posted = 0;	/* committed: not a dirty abort */
+ 	/* wifi-ap-mlme lane (2026-11-29): arm the in-driver AP MLME on a

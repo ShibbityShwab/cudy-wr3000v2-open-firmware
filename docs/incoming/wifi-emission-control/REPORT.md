@@ -6507,3 +6507,50 @@ beacon-update/TRX/descriptor gates (EV-382).
   so the next fire records whether the AP's RX→hostapd→mgmt_tx path kept answering probes;
 * syntax clean; the tracked `tools/` copies are refreshed; the preflight negative case was
   exercised against the archived module (no `keepalive_ms` -> refuses).
+
+---
+
+## 239. ROUND 215 (2026-12-01 19:55, HOST-ONLY): THE g0-id6 HANDLER VAP-ARRAY FIX PORTED AS THE SUSTAIN ARM'S SECOND COMPONENT - THE COMBINED FIRE IS STAGED
+
+### 239.1 Why [V]
+
+The stockparity tree lacked the association line's **g0-id6 handler VAP-array fix**: the firmware
+mgmt-TX handler resolves the AP VAP by `hdr[3]` through the runtime global object's id-0 array
+entry and **DROPS the frame when that entry is NULL** (the association lane's decoded and
+hardware-verified finding: EV-391/392/395 - "entry was 0x0 -> the VAP pointer, readback match").
+Without it, the new keepalive frames - and the in-driver auth/assoc responses the client milestone
+needs - would be posted and consumed but dropped at the handler; the round-212 evidence supports
+it (only the first four probe responses ever appeared, and the later scans saw no fresh probe
+responses). The association line's auto-fix is exactly this port.
+
+### 239.2 What [V]
+
+`hi5622_scan_emission_vap_array_fix()` + the **`vap_fix_auto`** parameter (0644, default **1**;
+0 = the pre-round-215 behavior) in `hi5622_scan.c`, wired in `start_ap` immediately after the
+keepalive start: bounded VAP wait -> read the module table + the mctx VAP pointer -> read the
+runtime global object (CA 0x943C8) -> compute `ent = vap - (u16[obj+0x6DC])` -> **skip the write
+when the entry already equals it** -> else the gated `hi5622_fw_ram_write(obj+0x18C, ent)` with a
+readback log (`start_ap vap-array fix: ... entry was ... -> ... (rc, readback)`). Same accepted
+gated firmware-RAM write class as the association line; read back; undone by a power-cycle; no
+wire change, no flash. Tracked as `sustain-arm/0002-driver-vap-array-fix.patch` (88 lines).
+
+### 239.3 The build and the staged fire [V]/[U]
+
+Build pins: `EXPECT_CC=62` (unchanged), `EXPECT_PARAMS 90 -> 91` (+ `vap_fix_auto`);
+`CC=62 warnings=0 errors=0`, **KAT 116/116 PASS**, default-identity PASS. Artifacts:
+`hi5622_wifi.stockparity.ko` 1,833,232 B sha256 `340c5633…` (unstripped);
+`hi5622_wifi.stockparity.strip-debug.ko` **520,840 B sha256 `e1a9f99c…`, 91 params** (deploy
+form). The round-213 keepalive-only artifact (`bffce0c5…`) and the round-212 module (`d7a310ec…`)
+are archived in the wave dirs. `FIRE-RECIPE.md` and `sustain-arm/README.md` pins updated.
+
+Staging: the rung now passes + witnesses `vap_fix_auto` (`== vap-array fix: <param> <last dmesg
+line>`) alongside the keepalive; the wrapper exports `VAP_FIX_AUTO=1`, **fails closed if the
+deployed module lacks either new parameter** (stale-artifact negative case exercised: the
+round-212 module is refused), and its RUN VERDICT adds the vap-array-fix line. The fire is now a
+**combined test**: emission continuity (keepalive, the beacons/MAC path - the vap fix does not
+touch it, so the emission measurement is not confounded) and, in the same attended boot, the
+client phase (which needs the handler fix to have any chance).
+
+Next: one human-attended cold boot (`CLIENT=1 bash build/assoc-final-fire-lineA.sh` + cold
+power-cycle). Observables: `frame post 'keepalive'` every ~5 s; `start_ap vap-array fix: ...
+(readback ...)`; sightings persisting past the ~11 s round-212 window; then the client result.

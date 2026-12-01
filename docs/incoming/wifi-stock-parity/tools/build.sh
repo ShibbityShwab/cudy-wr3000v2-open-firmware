@@ -29,7 +29,7 @@ LOG="$OUT/02-clean-build.log"
 ERR="$OUT/02-clean-build.err"
 TMPDIR=/home/shibbityshwab/stockparity/tmp
 EXPECT_CC=62		# the 60-file apmlme base + hi5622_stock_parity.o + hi5622_keepalive.o
-EXPECT_PARAMS=90	# the 88-param apmlme lineage + stock_parity + keepalive_ms
+EXPECT_PARAMS=91	# the 88-param apmlme lineage + stock_parity + keepalive_ms + vap_fix_auto
 export TMPDIR STAGING_DIR
 mkdir -p "$OUT" "$ART" "$TMPDIR"
 bad() { echo "FAIL: $*"; exit 1; }

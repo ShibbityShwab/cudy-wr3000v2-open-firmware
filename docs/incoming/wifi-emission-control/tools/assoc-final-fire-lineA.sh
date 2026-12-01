@@ -37,21 +37,25 @@ CLIENT=${CLIENT:-0}
 RESP_MS=${RESP_MS:-0}; BVS=${BVS:-1}; export RESP_MS BVS
 # ROUND 213 sustain arm (KEEPALIVE_MS=0 reproduces the round-212 baseline exactly)
 KEEPALIVE_MS=${KEEPALIVE_MS:-5000}; ALLOW_FRAMES=${ALLOW_FRAMES:-4096}; FRAME_GAP_MS=${FRAME_GAP_MS:-100}
-export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS
+# ROUND 215: the handler VAP-array fix (1=on default; ported from the association line)
+VAP_FIX_AUTO=${VAP_FIX_AUTO:-1}
+export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO
 EX=opensource/docs/incoming/wifi-final-image/build-evidence/work/verify/extract
 MOD=/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko   # LINE A (the emission-proven stockparity module)
 PROBE=opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
 echo "== proven module: $(sha256sum $MOD | cut -c1-64) $(stat -c %s $MOD) B ($(modinfo $MOD 2>/dev/null | sed -n 's/^parm:[[:space:]]*\([A-Za-z0-9_]*\).*/\1/p' | wc -l) params)" | tee -a "$LOG"
 # ROUND 214 preflight: a non-zero KEEPALIVE_MS fire REQUIRES the sustain-arm module (the new
 # keepalive_ms param).  Fail closed BEFORE the wait/deploy if a stale module is on disk.
-if [ "${KEEPALIVE_MS:-0}" != "0" ]; then
-  if ! modinfo "$MOD" 2>/dev/null | grep -q '^parm: *keepalive_ms:'; then
-    echo "== SUSTAIN PREFLIGHT FAILED: KEEPALIVE_MS=$KEEPALIVE_MS but $MOD has no keepalive_ms param (stale artifact)" | tee -a "$LOG"
-    exit 5
-  fi
-  echo "== sustain preflight: keepalive_ms present in the module; KEEPALIVE_MS=$KEEPALIVE_MS" | tee -a "$LOG"
+if [ "${KEEPALIVE_MS:-0}" != "0" ] && ! modinfo "$MOD" 2>/dev/null | grep -q '^parm: *keepalive_ms:'; then
+  echo "== SUSTAIN PREFLIGHT FAILED: KEEPALIVE_MS=$KEEPALIVE_MS but $MOD has no keepalive_ms param (stale artifact)" | tee -a "$LOG"
+  exit 5
 fi
-echo "== emission=$EMISSION client=$CLIENT wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS" | tee -a "$LOG"
+if [ "${VAP_FIX_AUTO:-1}" != "0" ] && ! modinfo "$MOD" 2>/dev/null | grep -q '^parm: *vap_fix_auto:'; then
+  echo "== VAP-FIX PREFLIGHT FAILED: VAP_FIX_AUTO=$VAP_FIX_AUTO but $MOD has no vap_fix_auto param (stale artifact)" | tee -a "$LOG"
+  exit 6
+fi
+echo "== preflight: keepalive_ms=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *keepalive_ms:') vap_fix_auto=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *vap_fix_auto:') param(s) present" | tee -a "$LOG"
+echo "== emission=$EMISSION client=$CLIENT wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO" | tee -a "$LOG"
 echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
 FRESH=0
 for i in $(seq 1 240); do
@@ -115,7 +119,7 @@ sudo iw dev wlan0 set type managed 2>/dev/null
 sudo ip link set wlan0 up
 sleep 2
 echo "== run the rung" | tee -a "$LOG"
-timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
+timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
 BOX=$!
 wait $BOX 2>/dev/null
 # ---------------------------------------------------------------- phase 2: the client
@@ -145,6 +149,7 @@ APSTART=$(grep -aoE "AP_START=(OK|FAILED)" "$W/box-out.log" 2>/dev/null | tail -
 CLASS=$(grep -aoE "=> CLASS [A-Za-z/]+" "$W/box-out.log" 2>/dev/null | sed 's/^=> //' | tail -1)
 SIGHT=$(grep -ac "ap_sightings=" "$SCANLOG" 2>/dev/null)
 SIGHTMAX=$(sed -n 's/.*ap_sightings=\([0-9]*\).*/\1/p' "$SCANLOG" 2>/dev/null | sort -n | tail -1)
+VAPARRAY=$(grep -ao "start_ap vap-array fix: .*" "$W/box-out.log" 2>/dev/null | tail -1 | cut -c1-150)
 TOTALSCANS=$(grep -ac "== scan" "$SCANLOG" 2>/dev/null)
 SIGHTFIRST=$(grep -a "ap_sightings=[1-9]" "$SCANLOG" 2>/dev/null | head -1 | sed 's/^== scan \([0-9]*\) \([0-9]*\).*/scan\1@\2/')
 SIGHTLAST=$(grep -a "ap_sightings=[1-9]" "$SCANLOG" 2>/dev/null | tail -1 | sed 's/^== scan \([0-9]*\) \([0-9]*\).*/scan\1@\2/')
@@ -164,6 +169,7 @@ KEEPALIVE_POSTS=$(timeout 15 tools/rsh.sh "dmesg | grep -ac \"frame post 'keepal
   echo "   AP SIGHTINGS  : max ${SIGHTMAX:-0} per scan"
   echo "   SIGHT WINDOW  : first ${SIGHTFIRST:--} last ${SIGHTLAST:--} (round-212 baseline: the burst died at ~11 s)"
   echo "   KEEPALIVE POSTS: ${KEEPALIVE_POSTS:-?} (param keepalive_ms=${KEEPALIVE_MS}; 0 = baseline)"
+  echo "   VAP-ARRAY FIX : ${VAPARRAY:-unread} (VAP_FIX_AUTO=$VAP_FIX_AUTO; the g0-id6 handler lookup)"
   if [ "$CLIENT" = "1" ]; then echo "   CLIENT        : ${CLIENT_RESULT:-not-run}"; fi
   if [ "${APSTART:-}" = "AP_START=OK" ]; then
     if [ "${SIGHTMAX:-0}" -gt 0 ] 2>/dev/null; then
