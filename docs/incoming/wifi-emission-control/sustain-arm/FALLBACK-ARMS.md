@@ -44,11 +44,12 @@ mirror 0x64, deadline word readable = 0x5785 idle). **Interpretation:** if `dead
 refreshed/advanced by the 5 s keepalive posts, F1 density should extend the window; if it is set
 once and runs down to the ~57 s stop, the bound IS the deadline and F1 cannot help (go to F3/F4).
 
-**Round-220 decode update:** the deadline is not a passive timeout - the machine **schedules its
-own re-run** through the firmware timer wheel (`FUN_0010338c` -> `FUN_001033c8`, a 40000-unit
-delta). So the sampler trace reads two different ways: a **refreshed/moved** deadline near the stop
-means the wheel fired and the machine re-ran (the residual is the re-run's MAC/TX gate); a
-**static** deadline means the wheel never fired (the residual is the wheel drain/expiry consumer).
+**Round-221 CORRECTION (supersedes the round-220 text that stood here):** `FUN_0010338c` is a
+**64-bit division** (`udiv64`; `FUN_001033c8` is its division core, `FUN_00103538/560` are clz
+helpers), so the machine's call is **`now / 40000`** and the stored `+0x1544` is a **coarse
+timestamp of the machine's last run**, not a scheduled deadline. The sampler trace therefore
+reads: **advancing** during the window and the dead period = the machine keeps running (residual =
+the MAC/TX gate); **frozen at the stop** = the machine stopped being invoked. See lane §245.
 
 ## F1 - keepalive density variants (no rebuild; one cold boot each)
 

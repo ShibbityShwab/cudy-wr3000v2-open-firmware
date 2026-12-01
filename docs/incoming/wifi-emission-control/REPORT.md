@@ -2043,7 +2043,8 @@ The MAC-start/arm state machine `FUN_0004bdce` has exactly two call sites in the
 ### 55.2 The deadline [V]
 
 The machine writes a 40000-unit deadline to the object's `+0x1544` (via
-`FUN_0010338c(now, now_hi, 40000, 0)`); a whole-firmware access scan finds no textual `+0x1544`
+`FUN_0010338c(now, now_hi, 40000, 0)`) **[CORRECTED §245: `FUN_0010338c` is `udiv64`, so this is
+`now / 40000` - a coarse timestamp, not a deadline]**; a whole-firmware access scan finds no textual `+0x1544`
 read (the consumer uses computed addressing `add rX,#0x1540`-style, folded away by the
 decompiler), so the deadline's read site is a next decode (the objdump's computed-address
 patterns or a Ghidra reference scan).
@@ -6744,6 +6745,8 @@ fixed bound. The sampler replaces a blind wait, so it costs no extra fire time.
 
 ## 244. ROUND 220 (2026-12-01 19:45, HOST-ONLY): THE MACHINE SCHEDULES ITS OWN RE-RUN - THE 40000-UNIT DEADLINE IS A TIMER-WHEEL INSERT; THE SAMPLER NOW DISCRIMINATES WHY THE WINDOW STOPS
 
+> **SUPERSEDED by §245 (round 221): this section misread a 64-bit division helper as a timer-wheel insert. `FUN_0010338c(now, 40000, 0)` is `now / 40000` (a coarse timestamp), NOT `now + 40000`; the machine does not schedule its own re-run.**
+
 ### 244.1 The scheduler path [V]
 
 Ghidra 12.2 headless (the TOOLING.md flow: 3.5 MB decompiler dump of the pinned vendor firmware
@@ -6792,3 +6795,51 @@ the regeneration command). A reusable `FindScalars.java` helper is promoted to `
 the computed-address limitation documented: the `+0x1544` store is `str [rP,#0x74]` with
 `rP = obj+0x14D0`, so a scalar search for `0x1544` finds only the write - a useful negative result
 for future offset searches.
+
+---
+
+## 245. CORRECTION (2026-12-01 20:10, round 221): `+0x1544` IS `now / 40000` (A COARSE TIMESTAMP) - `FUN_0010338c` IS A 64-BIT DIVISION, NOT A TIMER-WHEEL INSERT; §244 AND THE OVERNIGHT §54.1 ARE CORRECTED
+
+### 245.1 The proof [V]
+
+The round-220 and overnight-round-36 readings interpreted `FUN_0010338c(now_lo, now_hi, 40000, 0,
+ctx)` as "schedule a 40000-unit deadline". The remaining functions in the same cluster show it is
+a **64-bit unsigned division**:
+
+* `FUN_00103560` is a **clz32** (leading-zero-count) helper: a shifts + byte-table
+  (`DAT_00103598`) implement the 32-bit count;
+* `FUN_00103538` is **clz64** = `hi == 0 ? clz32(lo) + 32 : clz32(hi)`;
+* `FUN_001033c8` is the **restoring 64-bit division core**: it normalizes by the clz delta, runs
+  the shift-subtract loop, writes the **remainder** to `param_5`, and returns the **quotient**
+  (`CONCAT44(uVar8,uVar7)`);
+* `FUN_0010338c` is the division **wrapper**: if the divisor `(param_3,param_4)` is non-zero it
+  divides and returns the quotient; otherwise it returns `-1` (non-zero dividend) or `0` - the
+  classic udiv64 entry, not a scheduler.
+
+So the machine's call is `now / 40000`: the value stored at the band object's `+0x1544` (as
+`str r0,[rP,#0x74]`, `rP = obj+0x14D0`) is a **coarse timestamp of the machine's last run**, not
+a deadline it scheduled. `40000` is a fixed clock-granularity divisor (the same `now/40000`
+division appears at the other call sites), not a delay.
+
+### 245.2 What this changes [V]
+
+* **The machine does not re-schedule itself.** Per §55 it runs on frame TX submissions (and the
+  mgmt-TX completion); `+0x1544` records *when* (in coarse clock units) it last ran.
+* **The round-220 sampler interpretation is corrected**: the `+0x1544` trace is a **machine
+  last-run timestamp**, so the next fire reads it as: does the value advance during the window
+  and the dead period (the machine keeps running on the keepalive/MAC TX submissions) or does it
+  freeze at the stop (the machine itself stopped being invoked)?
+  - advancing through the dead period -> the machine runs but the MAC/TX path does not emit
+    (residual = the MAC TX gate; the direction of the round-212-era EV-382);
+  - frozen at the stop -> the machine stopped being run (residual = whatever stops the TX
+    submissions from driving it).
+* **No host lever is claimed from this decode** (the round-220 record claimed none either, now for
+  the right reason).
+* The F1 keepalive-density arm, the client-inside-window fire and the firmware-line fallbacks are
+  unaffected by the correction; the sampler's trace simply has a different, still useful meaning.
+
+### 245.3 The evidence [V]
+
+The function bodies are in `build/linux-kbuild/waves/round219-scheduler-decode/` (`FUN_001033c8.c`
+- the division core - `FUN_00103538.c`/`FUN_00103560.c` - the clz helpers - and the machine's
+`FUN_0004bdce.c`). Regenerate with the Ghidra command in that directory's `NOTES.md`.
