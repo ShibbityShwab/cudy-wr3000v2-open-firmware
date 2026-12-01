@@ -17,6 +17,15 @@
 # The operator cold power-cycles the box while this runs (the fresh-boot wait below); recovery
 # card must be READY first (AGENTS.md hard rules: no fire without a human at the bench).
 set -u
+# HARD RULE GATE: no fire without the recovery door armed.  --arm is idempotent (starts the
+# TFTP server on UDP 69 if it is not running); the human at the bench is still required for the
+# physical RESET-hold step.  Fail closed before anything is captured/deployed/run.
+if ! tools/recovery-card.sh --arm > build/fire-lineA-recovery-card.out 2>&1; then
+  echo "== RECOVERY DOOR NOT READY - refusing to fire (nothing staged, nothing run):"
+  sed 's/^/   /' build/fire-lineA-recovery-card.out
+  exit 4
+fi
+echo "== recovery door armed: $(grep -aE '^STATUS:' build/fire-lineA-recovery-card.out | tail -1)"
 # the firmware's own oam logs reach the read-only UART; capture for the duration of the fire
 tools/uart-capture.sh start --label "fire-lineA" --timeout 420 2>/dev/null | tail -1
 export ROUTER_HOST=root@192.168.1.1

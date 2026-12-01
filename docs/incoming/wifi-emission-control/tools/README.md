@@ -22,3 +22,9 @@ a false negative. The full record, evidence and the withdrawn conclusion are in
 The wrapper prints `RUN VERDICT`: `AP_START`, `BOOT CLASS`, `SCANS RUN`, `AP SIGHTINGS`, and
 `RESULT: VALID RUN ...` / `RESULT: RUN INVALID ...`. Never record a `RUN INVALID` as an emission
 negative.
+
+**Safety gate (round 211).** The wrapper now refuses to fire unless the recovery door is armed
+first: it runs `tools/recovery-card.sh --arm` (idempotent; starts the UDP-69 TFTP server) and
+exits 4 if that card is not READY - nothing is captured, deployed or run in that case. The human
+at the bench is still required for the physical RESET-hold step; stop the door after the session
+with `tools/recovery-card.sh --stop`.
