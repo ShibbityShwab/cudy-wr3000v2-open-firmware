@@ -12,6 +12,15 @@ hashes only (the campaign publication rule).
 Grades: **[V]** verified in this lane from the named local artifact/command; **[V\*]** a committed
 lane or ledger datum re-cited; **[I]** inference; **[U]** needs a device read or a human.
 
+> **2026-12-01 CORRECTION (read §235 first).** The emission-era A/B fires (rounds 183-210) never
+> started an AP: the LINE A rung omitted `vap_start_g0=1`, the stockparity module's two-cycle
+> validator refused every `start_ap` (-EINVAL), and hostapd failed. **The §226/§229/§234
+> conclusion "the complete emission-era configuration is silent on both firmware images" is a
+> false negative and is withdrawn.** The fix is in round 211 (`build/lineA-box.sh`: the full
+> 89-param emission-proven line + a printed `AP_START=OK/FAILED` assertion + the devmem boot
+> classifier); the A/B has **not** been tested with an AP up yet. Evidence:
+> `build/linux-kbuild/waves/round210-lineA-aprefused/` (README + logs + the host validator proof).
+
 ---
 
 ## 0. Verdict (what the next session needs to know)
@@ -6196,3 +6205,106 @@ change from the mac_word attr to devmem of the CA->PA translates (e.g. CA 0x4010
 The complete emission-era config is silent again (the same result as every measured boot). The
 A/B's matrix is exhausted on the host-config/firmware axes; the two residual candidates stand:
 the boot class (now needing the devmem-based classifier) and the pre-release block's content.
+
+---
+
+## 235. CORRECTION (2026-12-01, host clock): THE EMISSION-ERA A/B NEVER STARTED AN AP - "THE COMPLETE CONFIG IS SILENT ON BOTH FIRMWARE IMAGES" IS A FALSE NEGATIVE (withdrawn)
+
+### 235.1 The defect [V]
+
+Every LINE A fire from round 183 to round 210 ran `build/lineA-box.sh` (deployed by
+`build/assoc-final-fire-lineA.sh` together with the stockparity module
+`hi5622_wifi.stockparity.strip-debug.ko`, sha256 prefix `d7a310ec`). That rung's insmod line set
+`vap_two_cycle=1` and `beacon_static=1` but **omitted `vap_start_g0=1`**. The module's two-cycle
+validator (`hi5622_bind_cycle_check`, `/home/shibbityshwab/stockparity/tree/hi5622_bind_cycle.c`)
+returns `-EINVAL` when `vap_two_cycle==1` and either `beacon_static!=1` or `vap_start_g0!=1`;
+`hi5622_vap_start_g0` is a module param with the C default **0**
+(`hi5622_scan.c`: `static unsigned int hi5622_vap_start_g0;`, `module_param_named(..., 0444)`).
+Therefore every `start_ap` was refused:
+
+```
+cfg80211: start_ap REFUSED - vap_two_cycle=1 is not a valid two-cycle parameter (0=off, 1=the
+original order + the bind cycle before the 0x0065; needs beacon_static=1 and vap_start_g0=1);
+no frame sent
+```
+
+and hostapd failed (`Failed to set beacon parameters`, `Interface initialization failed`,
+`AP-DISABLED`, rc=1). **No AP existed on any of those boots**, so no beacon could exist and the
+A/B's zero-sighting result was guaranteed by construction, not measured.
+
+The evidence, preserved under `build/linux-kbuild/waves/round210-lineA-aprefused/` (README +
+MANIFEST there):
+
+* the round-210 run's own box log, copied before any later fire could overwrite the wave dir:
+  `hostapd=1` with `Failed to set beacon parameters` / `AP-DISABLED`, and **no `AP-ENABLED`
+  anywhere** (`round210-box-out.log`, `round210-fire.log`);
+* the round-210 boot was still running on 2026-12-01; its loaded instance reports
+  `vap_two_cycle=1`, `beacon_static=1`, **`vap_start_g0=0`**
+  (`/sys/module/hi5622_wifi/parameters/`), and its dmesg still carries the fire's own refusal at
+  **t=35.02 s** (`loaded-params.log`);
+* re-running the rung's exact hostapd command on that boot reproduces the refusal
+  (`live-reproduction.log`, t=10119 s and t=10293 s) - the failure is the parameter set, not boot
+  timing;
+* a host compile of the module's own portable validator proves the gate: `(vap_two_cycle,
+  beacon_static, vap_start_g0) = (1,1,0) -> -EINVAL` while `(1,1,1) -> 0`
+  (`bind-cycle-gate-test.c` / `.txt`, `RESULT: PASS`);
+* the read-only devmem boot classifier on the AP-less boot reads per-link/beacon-state
+  **ABSENT** (`A5 mctx+0x4B0 = 0`), i.e. the 0x0065 VAP-start path never ran
+  (`live-classifier-probe.log`);
+* the emission-proven reference line `build/apmlme-box.sh` (the rounds 63-65 / round-89 on-air
+  proof) **does** set `vap_start_g0=1` and the full 89-param set - the rung's reduced line was a
+  transcription defect introduced when LINE A was written.
+
+### 235.2 What is withdrawn [V]
+
+The §226 / §229 / §234 conclusion - *"the COMPLETE emission-era configuration (the module + the
+89-param set + the D2 + the minimal DP phase + the wheel + the no-txrx block) ran on BOTH
+firmware images ... and the air is silent; the A/B closes"* - **is withdrawn**: on those runs the
+AP did not start, so the A/B tested no AP configuration at all. The §230 residual framing ("the
+boot class; the pre-release block's non-pointer content") is premature: neither candidate has
+been tested by a valid A/B. The sentences built on the withdrawn result in `STATUS.md`,
+`SESSION-HANDOVER.md` and ledger entries 1,560-1,568 are corrected by this section and by the
+round-211 ledger entry.
+
+Independent corroboration at the time this section was written: the round-210 boot was
+re-inspected read-only (never rebooted, never re-flashed), the loaded module instance's params
+read as above, and the failure reproduced on demand.
+
+### 235.3 The fix (round 211) [V]
+
+* `build/lineA-box.sh` now carries the **full emission-proven 89-param insmod line** from
+  `build/apmlme-box.sh` (including `vap_start_g0=1` and `band_start=1`); all 67 parameter names
+  exist on the stockparity module (`modinfo` set difference empty; the 22 unset stockparity
+  params keep their emission-era defaults) - so the load cannot fail on an unknown param;
+* the rung prints the loaded `vap_two_cycle / beacon_static / vap_start_g0 / band_start` values,
+  asserts the AP start (`hostapd==0` and no `start_ap REFUSED` / `sequence aborted` line) and
+  prints `AP_START=OK` or `AP_START=FAILED - RUN INVALID`;
+* the §234 "classifier needs devmem" fix is implemented by running the variance lane's read-only
+  classifier probe (`beaconvar-2g-probe.sh` + its `bar0read` helper) after the AP start - it
+  never needed a module attr and produces F1-F6 + the interval mirror. The `CA -> PA` rule used
+  is the committed one: region-3 IO `PA = CA + 0x3B8000` (e.g. `0x40108214 -> 0x404C0214`);
+* `build/assoc-final-fire-lineA.sh` deploys the probe + reader, makes the raw host scan loop the
+  primary instrument (the host supplicant is now opt-in: a running supplicant cancels the raw
+  `iw scan` loop), and prints an explicit `RUN VERDICT` = AP_START + boot class + scans + max
+  sightings + RUN VALID/INVALID. A no-AP run can never again be recorded as "silent";
+* the fixed rung and wrapper are tracked byte-identically in this lane's `tools/` directory
+  (`tools/lineA-box.sh`, `tools/assoc-final-fire-lineA.sh`).
+
+### 235.4 The next fire - the first VALID emission A/B A-side [U]
+
+Operator: with the recovery card READY (human at the bench, TFTP armed, UART capture read-only),
+start `bash build/assoc-final-fire-lineA.sh` and **cold power-cycle** the box while it waits
+(wall power off ~5 s, on, no RESET). The wrapper waits for uptime < 300 s and no module, deploys,
+runs the fixed rung, and prints the verdict. The same boot records, in one place:
+
+* `AP_START=OK` - the fixed rung's own assertion (a `FAILED` here is a **new defect**, not an
+  emission negative);
+* the boot class from the devmem classifier (`=> CLASS A|B|C`, with F1-F6 and the interval
+  mirror `+0xDB8`);
+* the host scan loop's sightings over the ~35-45 s start window.
+
+Decision rules: `AP_START=OK` + class C + zero sightings = the campaign's **first valid**
+complete-config negative (then the residual candidates of §230 become testable again);
+`AP_START=OK` + any sighting = the A/B's **positive** (the reproduction works; move to
+sustained-emission/timeout work); `AP_START=FAILED` = stop and fix the rung, do not scan-record.
+Record the run here (§236) and in the ledger with the AP_START / CLASS / sightings triple.

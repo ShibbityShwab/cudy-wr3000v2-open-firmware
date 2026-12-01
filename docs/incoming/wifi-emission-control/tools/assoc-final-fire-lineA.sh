@@ -1,0 +1,133 @@
+#!/bin/bash
+# assoc-final-fire-lineA.sh - the LINE A fire wrapper (the emission-era reproduction).
+#
+# ROUND 211 (2026-12-01 host clock) changes, after the AP-start defect was found:
+#  * the rung build/lineA-box.sh now carries the FULL emission-proven 89-param insmod line
+#    (vap_start_g0=1 included) and asserts AP_START=OK/FAILED - see the rung's header;
+#  * the read-only boot-class classifier (variance lane's beaconvar-2g-probe) is deployed and
+#    runs in the rung after the AP start (the stockparity module has no mac_word attr);
+#  * the host scan loop is the PRIMARY instrument (EMISSION=1 default) and the host WPA2 client
+#    is opt-in (CLIENT=1): a running supplicant cancels the raw `iw scan` loop - the round-230s
+#    lesson - and the client test is a separate fire on a confirmed class-C boot;
+#  * the wrapper reads the rung's AP_START marker and prints an explicit RUN VALID / RUN INVALID
+#    verdict, so a refused AP start can never again be recorded as an emission negative;
+#  * evidence goes to a fresh wave dir (the round-210 AP-refused evidence is preserved in
+#    build/linux-kbuild/waves/round210-lineA-aprefused/).
+#
+# The operator cold power-cycles the box while this runs (the fresh-boot wait below); recovery
+# card must be READY first (AGENTS.md hard rules: no fire without a human at the bench).
+set -u
+# the firmware's own oam logs reach the read-only UART; capture for the duration of the fire
+tools/uart-capture.sh start --label "fire-lineA" --timeout 420 2>/dev/null | tail -1
+export ROUTER_HOST=root@192.168.1.1
+W=${W:-build/linux-kbuild/waves/round211-lineA-fixed-fire}
+mkdir -p "$W"; LOG=$W/fire.log; : > "$LOG"
+SCANLOG=$W/scan.log; : > "$SCANLOG"
+EMISSION=${EMISSION:-1}
+CLIENT=${CLIENT:-0}
+RESP_MS=${RESP_MS:-0}; BVS=${BVS:-1}; export RESP_MS BVS
+EX=opensource/docs/incoming/wifi-final-image/build-evidence/work/verify/extract
+MOD=/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko   # LINE A (the emission-proven stockparity module)
+PROBE=opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
+echo "== proven module: $(sha256sum $MOD | cut -c1-64) $(stat -c %s $MOD) B ($(modinfo $MOD 2>/dev/null | sed -n 's/^parm:[[:space:]]*\([A-Za-z0-9_]*\).*/\1/p' | wc -l) params)" | tee -a "$LOG"
+echo "== emission=$EMISSION client=$CLIENT wave=$W" | tee -a "$LOG"
+echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
+FRESH=0
+for i in $(seq 1 240); do
+  up=$(timeout 6 tools/rsh.sh 'cat /proc/uptime 2>/dev/null | cut -d" " -f1' 2>/dev/null | tr -d '[:space:]')
+  upi=${up%%.*}
+  mod=$(timeout 6 tools/rsh.sh 'grep -c hi5622_wifi /proc/modules 2>/dev/null' 2>/dev/null | tr -d '[:space:]')
+  if [ -n "${upi:-}" ] && [ "${upi:-999}" -lt 300 ] 2>/dev/null && [ "${mod:-1}" = "0" ]; then
+    echo "  fresh boot: uptime ${upi}s, module not loaded" | tee -a "$LOG"; FRESH=1; break
+  fi
+  sleep 5
+done
+[ "$FRESH" = 1 ] || { echo "  NO FRESH BOOT inside the wait window - aborting (nothing deployed/run)" | tee -a "$LOG"; exit 3; }
+echo "== the timestamped scan loop (the emission window capture)" | tee -a "$LOG"
+( for i in $(seq 1 25); do
+    out=$(sudo -n iw dev wlan0 scan 2>/dev/null)
+    n=$(printf '%s\n' "$out" | grep -acE "SSID: cudy-ap-test|SSID: bench-ap")
+    nall=$(printf '%s\n' "$out" | grep -ac "SSID:")
+    echo "== scan $i $(date +%s) ap_sightings=$n total_bss=$nall" >> "$SCANLOG"
+    printf '%s\n' "$out" | grep -aE "SSID: cudy-ap-test|SSID: bench-ap" -B2 -A2 >> "$SCANLOG"
+    sleep 6
+  done ) &
+SCANPID=$!
+echo "  scan loop pid $SCANPID, log $SCANLOG" | tee -a "$LOG"
+echo "== deploy: module + loader + uci + WPA2 fixture + classifier probe/reader" | tee -a "$LOG"
+tools/rscp.sh "$MOD" root@192.168.1.1:/lib/modules/6.18.60/hi5622_wifi.ko >/dev/null 2>&1
+# ROUND 204: the PD13R firmware (the emission-era image); FW_ARG overrides
+tools/rscp.sh /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin root@192.168.1.1:/lib/firmware/hi_wifi/FIRMWARE.PD13R.bin >/dev/null 2>&1
+tools/rscp.sh $EX/usr/sbin/hi5622-load root@192.168.1.1:/usr/sbin/hi5622-load >/dev/null 2>&1
+tools/rscp.sh $EX/etc/hi5622/hostapd-wpa2.conf root@192.168.1.1:/etc/hi5622/hostapd-wpa2.conf >/dev/null 2>&1
+tools/rscp.sh $EX/etc/hi5622/hostapd-open.proven.conf root@192.168.1.1:/etc/hi5622/hostapd-open.proven.conf >/dev/null 2>&1
+[ -f /tmp/hi5622-uci.txt ] && tools/rscp.sh /tmp/hi5622-uci.txt root@192.168.1.1:/etc/config/hi5622 >/dev/null 2>&1
+# ROUND 211: the boot classifier + the read-only devmem reader (CA->PA needs no module attr)
+tools/rscp.sh "$PROBE" root@192.168.1.1:/root/beaconvar-2g-probe.sh >/dev/null 2>&1
+tools/rscp.sh tftp/bar0read3 root@192.168.1.1:/root/hi5622-bar0read >/dev/null 2>&1
+# deploy the per-unit RF cali files (round 77; kept for completeness - the stockparity module
+# has no cali_send attr, the rung reports CALI=1 and the emission-era line never needed it)
+timeout 20 tools/rsh.sh 'mkdir -p /usr/local/factory' >/dev/null 2>&1
+tools/rscp.sh build/stock-cali/wifi_cali_data.kv root@192.168.1.1:/usr/local/factory/wifi_cali_data.kv >/dev/null 2>&1
+tools/rscp.sh build/stock-cali/wifi_cali_data.kv root@192.168.1.1:/lib/firmware/wifi_cali_data.kv >/dev/null 2>&1
+tools/rscp.sh build/stock-cali/wifi_cali_data_2g.kv root@192.168.1.1:/lib/firmware/wifi_cali_data_2g.kv >/dev/null 2>&1
+tools/rscp.sh build/stock-cali/wifi_cali_data_2g.kv root@192.168.1.1:/usr/local/factory/wifi_cali_data_2g.kv >/dev/null 2>&1
+echo "  cali files deployed: $(timeout 10 tools/rsh.sh 'ls /usr/local/factory/*.kv 2>/dev/null | wc -l' 2>/dev/null)" | tee -a "$LOG"
+tools/rscp.sh build/lineA-box.sh root@192.168.1.1:/root/final-assoc-box.sh >/dev/null 2>&1
+echo "  box module: $(timeout 10 tools/rsh.sh 'sha256sum /lib/modules/6.18.60/hi5622_wifi.ko' 2>/dev/null | cut -c1-64)" | tee -a "$LOG"
+timeout 10 tools/rsh.sh 'chmod +x /usr/sbin/hi5622-load /root/hi5622-bar0read /root/beaconvar-2g-probe.sh; ls -l /usr/sbin/hi5622-load /etc/config/hi5622 /etc/hi5622/hostapd-wpa2.conf /root/beaconvar-2g-probe.sh; uci -q get hi5622.ap.enabled; uci -q get hi5622.ap.config' 2>/dev/null | tail -6 | tee -a "$LOG"
+# the observer interface: managed mode, no supplicant unless CLIENT=1
+sudo systemctl mask --runtime wpa_supplicant 2>/dev/null
+sudo pkill -f "[w]pa_supplicant" 2>/dev/null
+sudo iw dev wlan0 disconnect 2>/dev/null
+sudo ip link set wlan0 down 2>/dev/null
+sudo iw dev wlan0 set type managed 2>/dev/null
+sudo ip link set wlan0 up
+sleep 2
+if [ "$CLIENT" = "1" ]; then
+  printf 'disable_scan_offload=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
+  sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
+  sleep 2
+fi
+echo "== run the rung" | tee -a "$LOG"
+timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
+BOX=$!
+if [ "$CLIENT" = "1" ]; then
+  ( for i in $(seq 1 110); do
+      link=$(sudo iw dev wlan0 link 2>/dev/null | tr '\n' ' ')
+      echo "$(date +%H:%M:%S) poll$i: $link" >> "$W/client.log"
+      case "$link" in *"SSID: cudy-ap-test"*) echo "CLIENT ASSOCIATED TO cudy-ap-test at poll$i" >> "$W/client.log"; break;; esac
+      sleep 2
+    done ) &
+  CLIENTPID=$!
+  wait $CLIENTPID 2>/dev/null
+fi
+wait $BOX 2>/dev/null
+echo "== box rung output (tail):" | tee -a "$LOG"
+tail -40 "$W/box-out.log" 2>/dev/null | tee -a "$LOG"
+# ---------------------------------------------------------------- THE RUN VERDICT
+APSTART=$(grep -aoE "AP_START=(OK|FAILED)" "$W/box-out.log" 2>/dev/null | tail -1)
+CLASS=$(grep -aoE "=> CLASS [A-Z/ ]+" "$W/box-out.log" 2>/dev/null | tail -1)
+SIGHT=$(grep -ac "ap_sightings=" "$SCANLOG" 2>/dev/null)
+SIGHTMAX=$(sed -n 's/.*ap_sightings=\([0-9]*\).*/\1/p' "$SCANLOG" 2>/dev/null | sort -n | tail -1)
+TOTALSCANS=$(grep -ac "== scan" "$SCANLOG" 2>/dev/null)
+{
+  echo "== RUN VERDICT:"
+  echo "   AP_START      : ${APSTART:-MISSING}"
+  echo "   BOOT CLASS    : ${CLASS:-UNCLASSIFIED}"
+  echo "   SCANS RUN     : ${TOTALSCANS:-0}/25"
+  echo "   AP SIGHTINGS  : max ${SIGHTMAX:-0} per scan"
+  if [ "${APSTART:-}" = "AP_START=OK" ]; then
+    if [ "${SIGHTMAX:-0}" -gt 0 ] 2>/dev/null; then
+      echo "   RESULT        : VALID RUN - AP EXISTS AND IS ON AIR (max ${SIGHTMAX} sightings/scan)"
+    else
+      echo "   RESULT        : VALID RUN - AP EXISTS, ZERO SIGHTINGS = a REAL emission negative"
+    fi
+  else
+    echo "   RESULT        : RUN INVALID - the AP did not start; do NOT record this as a negative"
+  fi
+} | tee -a "$LOG"
+sudo pkill -f "[w]pa_supplicant .*wpa2-client" 2>/dev/null
+sudo systemctl unmask --runtime wpa_supplicant 2>/dev/null; sudo systemctl start wpa_supplicant 2>/dev/null
+sudo nmcli dev set wlan0 managed yes >/dev/null 2>&1
+echo "== done"

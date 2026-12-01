@@ -1,0 +1,106 @@
+#!/bin/sh
+# lineA-box.sh - LINE A: the emission-era reproduction rung.  Runs ON THE BOX on a fresh boot.
+#
+# ROUND 211 FIX (2026-12-01 host clock).  Rounds 183-210 shipped this rung with a reduced insmod
+# parameter set that set vap_two_cycle=1 but OMITTED vap_start_g0=1.  The deployed stockparity
+# module's two-cycle validator (hi5622_bind_cycle_check: vap_two_cycle=1 requires beacon_static=1
+# AND vap_start_g0=1, else -EINVAL) therefore REFUSED every start_ap:
+#   cfg80211: start_ap REFUSED - vap_two_cycle=1 is not a valid two-cycle parameter ...
+#   (needs beacon_static=1 and vap_start_g0=1); no frame sent
+# so hostapd failed ("Failed to set beacon parameters", rc=1, AP-DISABLED), NO AP ever existed,
+# and the A/B's "the complete emission-era configuration is silent on both firmware images"
+# result was a FALSE NEGATIVE (a config with no AP cannot emit).  Evidence + the live
+# reproduction: build/linux-kbuild/waves/round210-lineA-aprefused/, lane
+# wifi-emission-control REPORT.md section 235.
+#
+# THE FIX: the insmod line below is now the FULL emission-proven 89-param line (the line in
+# build/apmlme-box.sh that produced the rounds 63-65 / round-89 on-air proof), which includes
+# vap_start_g0=1 and band_start=1.  All 67 names exist on the stockparity module (verified with
+# modinfo; the 22 unset stockparity params keep their emission-era defaults).  The rung also
+# asserts the AP start and prints AP_START=OK/FAILED so a no-AP run can never again be recorded
+# as "silent", and it records the boot class with the read-only devmem classifier (the
+# stockparity module has no mac_word attr; CA->PA for the region-3 IO block is +0x3B8000).
+P=/sys/bus/pci/devices/0000:00:00.0
+MOD=/lib/modules/6.18.60/hi5622_wifi.ko
+FW=${1:-FIRMWARE.PD4.bin}
+READER=${BAR0_READER:-/root/bar0read3}
+
+modprobe cfg80211 2>/dev/null
+insmod "$MOD" fw_path=hi_wifi/$FW wifi_block_path=hi_wifi/wifi_block.bin allow_frames=64 frame_gap_ms=100 h2d_send_budget=10 vap_start_first=1 vap_start_mode=1 vap_start_module=0 vap_add_index=0 vap_start_g0=1 scan_dwell_ms=60 hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 rx_refill_wm=75 beacon_static=1 beacon_vap_start=1 wpa_keys=1 wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 scan_band_cfg=0 band5g=1 vap5g=1 ap_chan_wait_ms=300 desc_table=1 dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=1 mgmt_tx=1 mgmt_rx=1 rx_parse=2 mgmt_filter=1 sta_ops=1 eapol_rx=1 sta_user_del=0 data_tx=1 data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1 vap_add_body6=0 vap_wait_valid=0 set_mac_twice=1 rx_chan_check=0 state4_post_start=0 ap_mlme=1 ap_mlme_user_cfg=0 ap_mlme_verbose=1 vap_two_cycle=1 2>&1
+echo H2=$?
+# ROUND 211: the param proof.  vap_start_g0=0 here is the round-210 defect; it must read 1.
+for p in vap_two_cycle beacon_static vap_start_g0 band_start; do
+  printf "  param %s=" $p; cat /sys/module/hi5622_wifi/parameters/$p 2>/dev/null; echo
+done
+# LINE A lever order (rounds 194-201): D2 before the ladder; the wheel AFTER the prepare
+# (windows_programmed must be true), on the 0000 function (the probe's ctx/bar0 live there).
+echo 1 > $P/mode_words 2>/dev/null; echo "D2=$?"
+echo 1 > $P/prepare; echo 1 > $P/upload; echo 1 > $P/verify; echo 1 > $P/seed
+echo 1 > $P/wheel_arm 2>/dev/null; echo "F2c=$?"
+echo "== wheel rc:"; dmesg | grep -iE "wheel_arm.*refused|wheel_arm.*F2c" | tail -2
+echo 1 > $P/hcc_arm; echo 1 > $P/hcc_loop; echo 0x5A5A > $P/release
+sleep 3
+echo "status: $(cat $P/status 2>/dev/null | head -1)"
+for i in $(seq 1 30); do [ -e /sys/class/ieee80211/phy0 ] && break; sleep 1; done
+echo "wiphys: $(ls /sys/class/ieee80211/ 2>/dev/null | tr '\n' ' ')"
+# the C2 pair: interface add BEFORE the ctx create, then txq_sync72 (the proven order)
+iw reg set US 2>/dev/null
+iw phy phy0 interface add wlan0 type __ap 2>&1; echo "ifadd=$?"
+echo 1 > $P/h2d_ctx_create; echo "C2=$? $(cat $P/h2d_status 2>/dev/null | head -1)"
+echo 1 > $P/h2d_txq_sync72; echo "TXQ=$?"
+# the per-unit RF calibration (round 77 path; the stockparity module has no cali_send attr -
+# the attr failure is reported, not hidden, and the emission-era line never needed it)
+echo 1 > $P/cali_send 2>/dev/null; echo "CALI=$?"
+ip link set wlan0 up
+# the complete-config DP phase (round 188): the minimal phase opener, no RX/TXQ block
+echo 1 > $P/dp_probe 2>/dev/null; echo "DP_PROBE=$?"
+echo 1 > $P/dp_setup 2>/dev/null; echo "DP_SETUP=$?"
+echo 1 > $P/dp_mac_tail_init 2>/dev/null; echo "MAC_TAIL=$?"
+echo "== rings before AP:"; cat $P/dp_rings 2>/dev/null | grep -iE "host rings" | head -1
+# THE AP START.  hostapd's rc is the definitive evidence: a refused start_ap makes it fail
+# (round 210: rc=1, "Failed to set beacon parameters") and the driver logs a start_ap REFUSED /
+# sequence-aborted line instead of the vendor-order-complete line.
+/usr/sbin/hostapd -B -t -P /var/run/hi5622-hostapd.pid /etc/hi5622/hostapd-wpa2.conf 2>&1; HAPD=$?
+echo "hostapd=$HAPD"
+sleep 2
+echo "== AP start evidence:"
+dmesg | grep -aE "start_ap|AP-ENABLED|provider gate|ap_vap_start|two-cycle" | tail -10
+if [ "$HAPD" = "0" ] && ! dmesg | grep -aqE "start_ap REFUSED|sequence aborted"; then
+  echo "AP_START=OK - the AP exists; a zero-sighting scan on this run IS an emission negative"
+else
+  echo "AP_START=FAILED - RUN INVALID: no AP exists, so a zero-sighting scan is NOT an emission negative"
+fi
+# ROUND 211: the boot class, read AFTER the AP start with the read-only devmem classifier
+# (the variance lane's probe; run it on ANY module, it never writes).
+if [ -f /root/beaconvar-2g-probe.sh ]; then
+  echo "== boot classifier (READ-ONLY devmem probe):"
+  BV2G_READER=${BV2G_READER:-$READER} sh /root/beaconvar-2g-probe.sh 2>&1 | sed -n '/A. module ctx/,$p'
+else
+  echo "== boot classifier: probe not deployed (expected /root/beaconvar-2g-probe.sh)"
+fi
+# the arm words via the devmem reader (region-3 IO CA -> PA = CA + 0x3B8000)
+echo "== arm words (CA=value):"
+printf "  0x40108214=%s 0x4010820C=%s 0x4011080C=%s 0x40101220=%s 0x40101208=%s\n" \
+  "$($READER 0x404C0214 2>/dev/null)" "$($READER 0x404C020C 2>/dev/null)" \
+  "$($READER 0x404C880C 2>/dev/null)" "$($READER 0x404B9220 2>/dev/null)" \
+  "$($READER 0x404B9208 2>/dev/null)"
+# the TX keep-alive (only on modules that carry mgmt_probe; the stockparity module does not).
+# The sleep keeps the run open so the host scan window covers the whole emission window.
+if [ -e $P/mgmt_probe ]; then
+  for i in $(seq 1 12); do
+    echo 1 > $P/mgmt_probe 2>/dev/null || break
+    sleep 15
+  done
+  echo "KEEPALIVE_LOOP_DONE"
+else
+  echo "KEEPALIVE_LOOP=skipped (no mgmt_probe attr on this module)"
+  sleep 90
+fi
+dmesg | grep -aE "mgmt.TX relay|frame post" | tail -4
+echo "== dp_rx_capture:"; cat $P/dp_rx_capture 2>/dev/null | tail -12
+echo "== dp_status:"; cat $P/dp_status 2>/dev/null | tail -6
+echo "== dp_rings:"; cat $P/dp_rings 2>/dev/null | tail -6
+sleep 4
+echo "== iw: $(iw dev wlan0 info 2>/dev/null | grep -E 'type|ssid' | tr '\n' ' ')"
+echo "== AP-ENABLED dmesg verdict: $(dmesg | grep -acE 'start_ap REFUSED|sequence aborted') refusal/aborted line(s)"
+echo "== dmesg AP: $(dmesg | grep -iE 'AP VAP|AP-ENABLED|start_ap|band_start|wiphy registered' | tail -6 | tr '\n' ' ')"
