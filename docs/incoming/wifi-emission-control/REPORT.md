@@ -6450,3 +6450,60 @@ Decision: sightings persist -> the TX-event/deadline model holds and the next wo
 tuning + the client association; posts appear but the air still stops at ~11 s -> the model is
 falsified and the residual moves to the firmware-internal SMAC beacon-update/TRX/descriptor gates
 (EV-382).
+
+---
+
+## 238. ROUND 214 (2026-12-01 19:40, HOST-ONLY): THE ROUND-212 BURST FORENSICS FROM THE UART CAPTURE - THE LAST HOST TX EVENT IS ~11 s BEFORE THE AIR DIES; NO DRIVER OR FIRMWARE LOG MARKS THE STOP
+
+### 238.1 The question [I]
+
+Round 212 (§236) proved the AP starts and radiates for a bounded ~11 s window. This round reads
+the fire's read-only UART capture (`waves/round211-lineA-fixed-fire/uart-fire-lineA.log`, 117,652 B,
+covering the boot and the fire through box t~216 s) to answer: *what is the last host TX action
+before the air stops, and does the driver log anything at the stop?*
+
+### 238.2 The measured sequence [V]
+
+* **The 24 frame posts of the fire** (all `hi5622_frame_post` g0 frames, t = box uptime):
+  t=56.89-60.72 s: the AP-start plan - `mgmt_filter` x3, `vap_add`, `vap_set_mac` x2,
+  `vap_set_mode`, `vap_state_syn`, `user_add`, `user_add_notify`, `ap_chan`, `chan_tx_cali`,
+  `ap_ssid`, `ap_cfg`, `bcn_interval`, `vap_start_g0` (0x0065), `band_start` (0x0242),
+  `ap_mlme_mgmt_filter`, `key_add`, `key_default` (posts 1-20);
+  then **`mgmt_tx` x4 at t=60.823 / 60.933 / 61.043 / 61.153** (posts 21-24), each
+  `cfg80211: mgmt TX posted (subtype 0x05 len 178 ch 6 ...) - probe response`.
+* **The AP's RX path was delivering probe requests to the host** before the start:
+  `cfg80211: mgmt RX delivered (subtype 0x04 ... rssi -62..-82)` on ch 6 and action frames
+  subtype 0x0d at t=58.06-59.4 - so the four probe responses are hostapd answering those
+  requests after the VAP start.
+* **After t=61.173 s the driver posted nothing for the rest of the capture** (the next logged
+  lines are the `hcc-core: cece_write`/`vector_capture` heartbeat at t=80.14 and then only the
+  userspace `HB` prints). There is **no `start_ap`, SMAC, beacon, TX or error line at or near
+  the emission stop**.
+* **The emission stop is ~11 s after the last host TX event**: the host scan loop's last fresh
+  `cudy-ap-test` frames were received ~16:52:57 host clock (§236), and the AP start committed at
+  box t=60.577; the last host TX event is t=61.173 box -> the air dies roughly 11 s later with
+  no host activity in between.
+* **Separate observation (not a device death):** the driver's `D2H DIRECT` heartbeat logging
+  stops at t=69 s - the known EV-367 "direct D2H path stalls at the ~64-frame boot burst"
+  behaviour (the ETE engine is not draining); the device is alive (the userspace `HB` prints
+  continue and the firmware answers the keepalive-armed design's premise).
+
+### 238.3 Consequence [V]/[I]
+
+The stop has **no host-side trigger and no driver/firmware log**: the last host TX event is ~11 s
+before the air dies, which is exactly the TX-event-driven supervisor/deadline model the sustain
+arm targets (one benign post every `keepalive_ms` = 5000 ms, the first landing at ~t=65 - well
+before the ~11 s deadline). The round-213/214 fire will test it; if the posts appear
+(`frame post 'keepalive'`, now also witnessed in the rung/verdict) but the air still stops at
+~11 s, the model is falsified and the residual moves to the firmware-internal SMAC
+beacon-update/TRX/descriptor gates (EV-382).
+
+### 238.4 Round-214 host-side hardening [V]
+
+* the wrapper now **fails closed on a stale artifact**: a non-zero `KEEPALIVE_MS` fire requires
+  the module to expose the `keepalive_ms` parameter (the archived round-212 module does not), so
+  a stale deploy cannot silently run the baseline arm;
+* the rung's `mgmt path` witness now prints `rx_delivered`, `tx_posted` and `probe_resp` counts,
+  so the next fire records whether the AP's RX→hostapd→mgmt_tx path kept answering probes;
+* syntax clean; the tracked `tools/` copies are refreshed; the preflight negative case was
+  exercised against the archived module (no `keepalive_ms` -> refuses).

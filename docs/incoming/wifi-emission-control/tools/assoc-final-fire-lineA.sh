@@ -42,6 +42,15 @@ EX=opensource/docs/incoming/wifi-final-image/build-evidence/work/verify/extract
 MOD=/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko   # LINE A (the emission-proven stockparity module)
 PROBE=opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
 echo "== proven module: $(sha256sum $MOD | cut -c1-64) $(stat -c %s $MOD) B ($(modinfo $MOD 2>/dev/null | sed -n 's/^parm:[[:space:]]*\([A-Za-z0-9_]*\).*/\1/p' | wc -l) params)" | tee -a "$LOG"
+# ROUND 214 preflight: a non-zero KEEPALIVE_MS fire REQUIRES the sustain-arm module (the new
+# keepalive_ms param).  Fail closed BEFORE the wait/deploy if a stale module is on disk.
+if [ "${KEEPALIVE_MS:-0}" != "0" ]; then
+  if ! modinfo "$MOD" 2>/dev/null | grep -q '^parm: *keepalive_ms:'; then
+    echo "== SUSTAIN PREFLIGHT FAILED: KEEPALIVE_MS=$KEEPALIVE_MS but $MOD has no keepalive_ms param (stale artifact)" | tee -a "$LOG"
+    exit 5
+  fi
+  echo "== sustain preflight: keepalive_ms present in the module; KEEPALIVE_MS=$KEEPALIVE_MS" | tee -a "$LOG"
+fi
 echo "== emission=$EMISSION client=$CLIENT wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS" | tee -a "$LOG"
 echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
 FRESH=0

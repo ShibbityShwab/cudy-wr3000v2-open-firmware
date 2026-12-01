@@ -113,5 +113,6 @@ echo "== iw: $(iw dev wlan0 info 2>/dev/null | grep -E 'type|ssid' | tr '\n' ' '
 echo "== keepalive witness: param=$(cat /sys/module/hi5622_wifi/parameters/keepalive_ms 2>/dev/null) posts=$(dmesg | grep -ac "frame post 'keepalive'") (the sustain arm posts every keepalive_ms; round-212 baseline = 0)"
 dmesg | grep -a "frame post 'keepalive'" | tail -3
 echo "== frame posts: total=$(dmesg | grep -ac 'frame post') refused=$(dmesg | grep -ac 'frame post.*REFUSED')"
+echo "== mgmt path: rx_delivered=$(dmesg | grep -ac 'mgmt RX delivered') tx_posted=$(dmesg | grep -ac 'mgmt TX posted') probe_resp=$(dmesg | grep -ac 'subtype 0x05')"
 echo "== AP-ENABLED dmesg verdict: $(dmesg | grep -acE 'start_ap REFUSED|sequence aborted') refusal/aborted line(s)"
 echo "== dmesg AP: $(dmesg | grep -iE 'AP VAP|AP-ENABLED|start_ap|band_start|wiphy registered' | tail -6 | tr '\n' ' ')"
