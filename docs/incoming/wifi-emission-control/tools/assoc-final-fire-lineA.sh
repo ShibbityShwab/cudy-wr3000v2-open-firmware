@@ -131,6 +131,8 @@ BOX=$!
 # air had stopped.  With CLIENT=1 the scan phase is bounded (SCAN_N=14) and the client phase now
 # starts as soon as the scan loop ends, so the supplicant is up DURING the emission window.
 CLIENT_RESULT='not-run'
+CLIENT_EVENTS=''
+CLIENT_SCANS=''
 if [ "$CLIENT" = "1" ]; then
   wait $SCANPID 2>/dev/null
   echo "== phase 2: the host WPA2 client (scan loop finished, $(date +%H:%M:%S)) - the AP is still in its window" | tee -a "$LOG"
@@ -145,6 +147,15 @@ if [ "$CLIENT" = "1" ]; then
     sleep 2
   done
   echo "   client: $CLIENT_RESULT" | tee -a "$LOG"
+  # ROUND 218: extract the association evidence from the supplicant debug log (the poll loop only
+  # reports the final link state; the supplicant log carries the auth/assoc/4-way timeline).
+  CLIENT_EVENTS=$(grep -aE "CTRL-EVENT-CONNECTED|CTRL-EVENT-DISCONNECTED|Trying to associate|Associated with|4-Way Handshake|Authentication|Associating" "$W/supplicant.log" 2>/dev/null | tail -8 | tr '\n' ' ' | cut -c1-500)
+  CLIENT_SCANS=$(grep -aoE "Received scan results \([0-9]+ BSSes\)" "$W/supplicant.log" 2>/dev/null | tail -1)
+  {
+    echo "== client events (supplicant log, last 8):"
+    printf '%s\n' "$CLIENT_EVENTS"
+    echo "== client scans: ${CLIENT_SCANS:-none}"
+  } >> "$LOG" 2>/dev/null
 fi
 wait $BOX 2>/dev/null
 echo "== box rung output (tail):" | tee -a "$LOG"
@@ -175,7 +186,11 @@ KEEPALIVE_POSTS=$(timeout 15 tools/rsh.sh "dmesg | grep -ac \"frame post 'keepal
   echo "   SIGHT WINDOW  : first ${SIGHTFIRST:--} last ${SIGHTLAST:--} (round-212 baseline: the burst died at ~11 s)"
   echo "   KEEPALIVE POSTS: ${KEEPALIVE_POSTS:-?} (param keepalive_ms=${KEEPALIVE_MS}; 0 = baseline)"
   echo "   VAP-ARRAY FIX : ${VAPARRAY:-unread} (VAP_FIX_AUTO=$VAP_FIX_AUTO; the g0-id6 handler lookup)"
-  if [ "$CLIENT" = "1" ]; then echo "   CLIENT        : ${CLIENT_RESULT:-not-run}"; fi
+  if [ "$CLIENT" = "1" ]; then
+    echo "   CLIENT        : ${CLIENT_RESULT:-not-run}"
+    echo "   CLIENT SCANS  : ${CLIENT_SCANS:-none}"
+    echo "   CLIENT EVENTS : ${CLIENT_EVENTS:-none}"
+  fi
   if [ "${APSTART:-}" = "AP_START=OK" ]; then
     if [ "${SIGHTMAX:-0}" -gt 0 ] 2>/dev/null; then
       echo "   RESULT        : VALID RUN - AP EXISTS AND IS ON AIR (max ${SIGHTMAX} sightings/scan)"

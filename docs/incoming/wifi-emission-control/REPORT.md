@@ -6667,3 +6667,42 @@ phase is bounded (default `SCAN_N=14`) and the client phase starts as soon as th
   rebuild, one cold boot each) to determine whether the deadline is reset-per-event; then F3 (the
   SMAC beacon-update pair) if density does not extend it. And milestone 3: the client association
   during the window (the timing-fixed fire).
+
+---
+
+## 242. ROUND 218 (2026-12-01 19:20, HOST-ONLY): THE ROUND-217 STOP ANALYSED; THE CLIENT-PHASE EVIDENCE EXTRACTED; THE TWO NEXT FIRES DEFINED
+
+### 242.1 The round-217 stop in the UART [V]
+
+The fire's read-only UART capture (`waves/round216-combined-sustain-fire/uart-fire-lineA.log`)
+shows: the keepalive posts continued every ~5.1 s from t=45.8 s to **t=427.6 s** (7+ minutes, 52+
+posts) with `coalesced announce consumed after 0-1 polls` throughout; the only non-heartbeat lines
+in the whole air-stop window (t=90-120) are those keepalive posts; the `D2H DIRECT` heartbeat
+logging stalls at t=49 s (the known EV-367 direct-D2H boot-burst stall, unrelated to the air
+stop). So **there is still no host-side or driver-side event that marks the stop** - the firmware
+received TX events (keepalive posts) before and after the air died at ~57 s from the AP start, and
+the post-window devmem snapshot still reads fully armed (§241.4). The ~57 s bound is
+firmware-internal; the F1 density A/B is the discriminating test (reset-per-event vs absolute
+deadline).
+
+### 242.2 The next two fires, defined [V]
+
+Both need only one cold cycle each and no further code change:
+
+1. **Client association inside the window** (milestone 3):
+   `bash build/assoc-final-fire-lineA.sh` with `CLIENT=1` (the wrapper's round-218 timing fix
+   bounds the scan phase to `SCAN_N=14` and starts the supplicant as soon as it ends - i.e. inside
+   the ~57 s window). New evidence extraction: the wrapper now appends the supplicant's
+   auth/assoc/4-way timeline (`Trying to associate`, `Associated with`, `4-Way Handshake`,
+   `CTRL-EVENT-CONNECTED`, ...) and the last `Received scan results (N BSSes)` line to the fire
+   log, and the RUN VERDICT reports `CLIENT SCANS` / `CLIENT EVENTS` next to the link result.
+2. **F1 keepalive density** (continuity): the same rung with `KEEPALIVE_MS=2000` (then `1000` if
+   needed) - no rebuild; it tests whether the ~57 s bound is reset-per-event (the window tracks
+   the denser posts) or absolute (it does not), which selects the next arm (F3 the SMAC
+   beacon-update pair, or the firmware-line arms F4).
+
+### 242.3 State [V]
+
+No device action this round; the box is on the round-217 fresh boot (uptime ~7 min, pair B, our
+image, module loaded, `cudy-ap-test` configured but silent; no rmmod/reboot; TFTP not armed).
+Both next fires are staged; one human cold cycle each.
