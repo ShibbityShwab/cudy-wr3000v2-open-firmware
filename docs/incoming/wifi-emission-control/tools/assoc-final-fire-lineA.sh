@@ -35,11 +35,14 @@ SCANLOG=$W/scan.log; : > "$SCANLOG"
 EMISSION=${EMISSION:-1}
 CLIENT=${CLIENT:-0}
 RESP_MS=${RESP_MS:-0}; BVS=${BVS:-1}; export RESP_MS BVS
+# ROUND 213 sustain arm (KEEPALIVE_MS=0 reproduces the round-212 baseline exactly)
+KEEPALIVE_MS=${KEEPALIVE_MS:-5000}; ALLOW_FRAMES=${ALLOW_FRAMES:-4096}; FRAME_GAP_MS=${FRAME_GAP_MS:-100}
+export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS
 EX=opensource/docs/incoming/wifi-final-image/build-evidence/work/verify/extract
 MOD=/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko   # LINE A (the emission-proven stockparity module)
 PROBE=opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
 echo "== proven module: $(sha256sum $MOD | cut -c1-64) $(stat -c %s $MOD) B ($(modinfo $MOD 2>/dev/null | sed -n 's/^parm:[[:space:]]*\([A-Za-z0-9_]*\).*/\1/p' | wc -l) params)" | tee -a "$LOG"
-echo "== emission=$EMISSION client=$CLIENT wave=$W" | tee -a "$LOG"
+echo "== emission=$EMISSION client=$CLIENT wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS" | tee -a "$LOG"
 echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
 FRESH=0
 for i in $(seq 1 240); do
@@ -53,13 +56,19 @@ for i in $(seq 1 240); do
 done
 [ "$FRESH" = 1 ] || { echo "  NO FRESH BOOT inside the wait window - aborting (nothing deployed/run)" | tee -a "$LOG"; exit 3; }
 echo "== the timestamped scan loop (the emission window capture)" | tee -a "$LOG"
-( for i in $(seq 1 25); do
-    out=$(sudo -n iw dev wlan0 scan 2>/dev/null)
+# ROUND 213: the burst-resolution scan loop.  A full scan takes ~2.8 s (8.8 s cadence);
+# the filtered ch6 scan takes ~0.33 s, so this loop samples every ~1.5 s and can time the
+# emission window to ~1 s instead of ~9 s (the phone hotspot 'slowphone' is co-channel ch6;
+# only the cudy-ap-test SSID counts).
+( for i in $(seq 1 120); do
+    out=$(sudo -n iw dev wlan0 scan freq 2437 2>/dev/null)
+    [ -n "$out" ] || out=$(sudo -n iw dev wlan0 scan 2>/dev/null)
     n=$(printf '%s\n' "$out" | grep -acE "SSID: cudy-ap-test|SSID: bench-ap")
+    rssi=$(printf '%s\n' "$out" | grep -A1 "SSID: cudy-ap-test" | grep -aoE "signal: [-0-9.]+ dBm" | head -1)
     nall=$(printf '%s\n' "$out" | grep -ac "SSID:")
-    echo "== scan $i $(date +%s) ap_sightings=$n total_bss=$nall" >> "$SCANLOG"
-    printf '%s\n' "$out" | grep -aE "SSID: cudy-ap-test|SSID: bench-ap" -B2 -A2 >> "$SCANLOG"
-    sleep 6
+    echo "== scan $i $(date +%s) ap_sightings=$n ${rssi:-signal: none} total_bss=$nall" >> "$SCANLOG"
+    printf '%s\n' "$out" | grep -aE "SSID: cudy-ap-test|SSID: bench-ap" -B2 -A3 >> "$SCANLOG"
+    sleep 1.2
   done ) &
 SCANPID=$!
 echo "  scan loop pid $SCANPID, log $SCANLOG" | tee -a "$LOG"
@@ -99,7 +108,7 @@ if [ "$CLIENT" = "1" ]; then
   sleep 2
 fi
 echo "== run the rung" | tee -a "$LOG"
-timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
+timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
 BOX=$!
 if [ "$CLIENT" = "1" ]; then
   ( for i in $(seq 1 110); do

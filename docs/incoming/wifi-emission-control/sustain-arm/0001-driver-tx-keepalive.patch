@@ -1,0 +1,179 @@
+--- a/Kbuild
++++ b/Kbuild
+@@ -38,6 +38,7 @@
+ 		 hi5622_vap_start_g0.o hi5622_vap_set_mac.o hi5622_vap_fsm.o \
+ 		 hi5622_chan_txcali.o hi5622_stock_parity.o hi5622_he_caps.o \
+ 		 hi5622_key_frames.o hi5622_keys.o \
++		 hi5622_keepalive.o \
+ 		 hi5622_sta_logic.o hi5622_sta_frames.o hi5622_sta.o \
+ 		 hi5622_sta_ops_logic.o hi5622_sta_ops.o \
+ 		 hi5622_mgmt_logic.o hi5622_mgmt.o \
+--- a/main.c
++++ b/main.c
+@@ -23,6 +23,7 @@
+ #include "hi5622_hcc.h"
+ #include "hi5622_cfg80211.h"
+ #include "hi5622_dp.h"
++#include "hi5622_keepalive.h"
+ #include "h2d_send.h"
+ 
+ /* ---------------------------------------------------------------------
+@@ -170,6 +171,17 @@
+ 		return dev_err_probe(dev, ret, "dp probe\n");
+ 	}
+ 
++	/* ROUND 213 sustain arm: the driver TX keep-alive (post one benign mgmt
++	 * frame every keepalive_ms while the AP is up; 0 = off, the stock-parity
++	 * default).  Started on a committed start_ap, stopped on stop_ap/remove. */
++	ret = hi5622_keepalive_init();
++	if (ret) {
++		hi5622_dp_remove(ctx);
++		hi5622_cfg80211_remove(ctx);
++		hi5622_hcc_remove(ctx);
++		return dev_err_probe(dev, ret, "keepalive init\n");
++	}
++
+ 	ret = hi5622_add_all_attrs(dev);
+ 	if (ret) {
+ 		hi5622_dp_remove(ctx);
+@@ -190,6 +202,7 @@
+ {
+ 	struct hi5622_pci *ctx = pci_get_drvdata(pdev);
+ 
++	hi5622_keepalive_stop();
+ 	hi5622_del_all_attrs(&pdev->dev);
+ 	/* Reverse of probe order (stability hardening): cfg80211 teardown cancels
+ 	 * the scan work and unregisters the VAPs, so it must run BEFORE the HCC
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -46,6 +46,7 @@
+ #include "hi5622_dfs_mode.h"
+ #include "hi5622_vap_start_g0.h"
+ #include "hi5622_bind_cycle.h"
++#include "hi5622_keepalive.h"
+ #include "hi5622_vap_set_mac.h"
+ #include "hi5622_vap_fsm.h"
+ #include "hi5622_stock_parity.h"
+@@ -6020,6 +6021,9 @@
+ 		 "cfg80211: start_ap sequence posted to provider '%s' - EXPERIMENTAL: beaconing is a firmware effect; verify the VAP context readback\n",
+ 		 ops->name);
+ 	c->ctx->ap_started = true;
++	/* ROUND 213 sustain arm: keep the firmware's TX-event-driven MAC-start/
++	 * arm supervisor alive (one benign mgmt frame every keepalive_ms). */
++	hi5622_keepalive_start(c->ctx);
+ 	c->ctx->ap_seq_frames = (u8)posted;
+ 	posted = 0;	/* committed: not a dirty abort */
+ 	/* wifi-ap-mlme lane (2026-11-29): arm the in-driver AP MLME on a
+@@ -6107,6 +6111,7 @@
+ 				 "cfg80211: stop_ap_mode=1 DISABLED - user_del (g0 id9) of an AP-started firmware VAP crashes the firmware (bench E2 mask 0x04000010); use stop_ap_mode=0 (default), or power-cycle\n");
+ 			return -EOPNOTSUPP;
+ 		}
++		hi5622_keepalive_stop();
+ 		c->ctx->ap_started = false;
+ 		c->ctx->ap_seq_dirty = false;
+ 		c->ctx->ap_seq_frames = 0;
+--- /dev/null
++++ b/hi5622_keepalive.c
+@@ -0,0 +1,92 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * hi5622_keepalive.c - the driver-side TX keep-alive (lane wifi-emission-control
++ * round 82).  The firmware's MAC-start/arm supervisor is TX-event driven with a
++ * 40000-unit deadline; the stock's own beacon submissions keep it alive.  The
++ * bench proved a canned mgmt frame every ~15 s keeps the BSS on air, so the
++ * driver now does it itself: a delayed work posts one benign auth frame through
++ * the proven g0/id6 carrier while the AP is started.
++ */
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/errno.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/pci.h>
++#include <linux/workqueue.h>
++
++#include "hi5622_driver.h"
++#include "hi5622_frame_post.h"
++#include "hi5622_mgmt_logic.h"
++#include "hi5622_keepalive.h"
++#include "hi5622_cfg80211.h"
++
++static struct delayed_work hi5622_keepalive_work;
++static struct hi5622_pci *hi5622_keepalive_ctx;
++static unsigned int hi5622_keepalive_ms;
++module_param_named(keepalive_ms, hi5622_keepalive_ms, uint, 0644);
++MODULE_PARM_DESC(keepalive_ms,
++		 "driver TX keep-alive: post one benign mgmt frame every N ms while the AP is up (0=off default; the bench uses 10000-15000)");
++
++static void hi5622_keepalive_fn(struct work_struct *w)
++{
++	struct hi5622_pci *ctx = hi5622_keepalive_ctx;
++	struct hi5622_cfg80211 *c;
++	u8 frame[30];
++	himg_u8 wire[512];
++	size_t wire_len = 0;
++	struct himg_tx_params hp;
++	struct wireless_dev *wdev;
++
++	(void)w;
++	if (!ctx || !ctx->cfg)
++		return;
++	c = ctx->cfg;
++	if (!c->wiphy || !c->vap_wdev[0] || !c->vap_dev[0])
++		return;
++	wdev = c->vap_wdev[0];
++	memset(frame, 0, sizeof(frame));
++	frame[0] = 0xB0;				/* auth response */
++	frame[4] = 0x02; frame[9] = 0x01;		/* DA 02:00:00:00:00:01 */
++	memcpy(frame + 10, c->vap_dev[0]->dev_addr, ETH_ALEN);
++	memcpy(frame + 16, c->vap_dev[0]->dev_addr, ETH_ALEN);
++	frame[24] = 0x00; frame[27] = 0x02;
++	memset(&hp, 0, sizeof(hp));
++	hp.frame = frame;
++	hp.frame_len = sizeof(frame);
++	hp.band = 0;
++	hp.vap_id = 0;
++	hp.dst = 0;
++	hp.cookie = (u16)(jiffies & 0x0f);
++	hp.user_id = 0;
++	if (himg_build_hcc_mgmt_tx(wire, sizeof(wire), &wire_len, &hp) == 0)
++		(void)hi5622_frame_post(ctx, wire, wire_len, "keepalive", NULL);
++	if (hi5622_keepalive_ms)
++		schedule_delayed_work(&hi5622_keepalive_work,
++				      msecs_to_jiffies(hi5622_keepalive_ms));
++}
++
++int hi5622_keepalive_start(struct hi5622_pci *ctx)
++{
++	if (!hi5622_keepalive_ms || !ctx)
++		return 0;
++	hi5622_keepalive_ctx = ctx;
++	cancel_delayed_work_sync(&hi5622_keepalive_work);
++	schedule_delayed_work(&hi5622_keepalive_work,
++			      msecs_to_jiffies(hi5622_keepalive_ms));
++	dev_info(&ctx->pdev->dev, "keepalive: driver TX keep-alive started (%u ms)\n",
++		 hi5622_keepalive_ms);
++	return 0;
++}
++
++void hi5622_keepalive_stop(void)
++{
++	cancel_delayed_work_sync(&hi5622_keepalive_work);
++	hi5622_keepalive_ctx = NULL;
++}
++
++int hi5622_keepalive_init(void)
++{
++	INIT_DELAYED_WORK(&hi5622_keepalive_work, hi5622_keepalive_fn);
++	return 0;
++}
+--- /dev/null
++++ b/hi5622_keepalive.h
+@@ -0,0 +1,7 @@
++#ifndef _HI5622_KEEPALIVE_H
++#define _HI5622_KEEPALIVE_H
++#include "hi5622_driver.h"
++int hi5622_keepalive_init(void);
++int hi5622_keepalive_start(struct hi5622_pci *ctx);
++void hi5622_keepalive_stop(void);
++#endif

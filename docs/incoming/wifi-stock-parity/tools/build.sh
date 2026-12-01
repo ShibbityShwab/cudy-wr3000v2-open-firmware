@@ -28,8 +28,8 @@ ART="${ART:-/home/shibbityshwab/stockparity/artifacts}"
 LOG="$OUT/02-clean-build.log"
 ERR="$OUT/02-clean-build.err"
 TMPDIR=/home/shibbityshwab/stockparity/tmp
-EXPECT_CC=61		# the 60-file apmlme base + hi5622_stock_parity.o
-EXPECT_PARAMS=89	# the 88-param apmlme lineage + stock_parity
+EXPECT_CC=62		# the 60-file apmlme base + hi5622_stock_parity.o + hi5622_keepalive.o
+EXPECT_PARAMS=90	# the 88-param apmlme lineage + stock_parity + keepalive_ms
 export TMPDIR STAGING_DIR
 mkdir -p "$OUT" "$ART" "$TMPDIR"
 bad() { echo "FAIL: $*"; exit 1; }

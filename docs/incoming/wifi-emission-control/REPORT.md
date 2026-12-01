@@ -6387,3 +6387,53 @@ The box is on OUR image (pair B), healthy, `cudy-ap-test` configured (hostapd up
 radiating beyond the burst; the module stayed loaded (no rmmod, no reboot). The wrapper restored
 the host observation interface; the TFTP door was stopped after the run (no unattended service
 left). Recovery image `bc405809...` unchanged.
+
+---
+
+## 237. ROUND 213 (2026-12-01 18:55, HOST-ONLY): THE EMISSION-CONTINUITY SUSTAIN ARM IS BUILT AND STAGED
+
+### 237.1 The arm [V]
+
+Round 212 proved the AP starts and radiates a bounded **~11 s** start burst on a class-C boot
+(§236). The campaign decode says the firmware's MAC-start/arm supervisor is **TX-event driven** -
+the stock's own beacon submissions keep it alive; our stack sends no TX events after the AP start.
+The sustain arm therefore posts benign mgmt frames from the driver: the round-82 keep-alive design
+(a delayed work, one 30-B auth-response-shaped frame through the proven `hi5622_frame_post()`
+g0/id6 carrier, `keepalive_ms` interval) was rescued from the association-line build tree and
+ported into the stockparity tree, with `keepalive_ms` as a new module parameter (0 = off = the
+round-212 behavior; the bench uses 5000 ms so the first post lands well inside the burst).
+
+Wiring (tracked as `sustain-arm/0001-driver-tx-keepalive.patch`, 5 files): the new
+`hi5622_keepalive.c/.h`; `hi5622_keepalive_init()` in the PCI probe; `hi5622_keepalive_start(ctx)`
+after a committed `start_ap`; `hi5622_keepalive_stop()` in the host-side `stop_ap` and the remove
+path; `hi5622_keepalive.o` added to Kbuild. Posts count against the `frame_post` budget, so an
+armed rung must raise `allow_frames` (64 -> 4096); `frame_gap_ms=100` is unchanged.
+
+### 237.2 The build [V]
+
+`bash /home/shibbityshwab/stockparity/tools/build.sh` (host-only; no device contact): the build
+script's pins moved to **62 CC** / **90 params**; result `CC=62 warnings=0 errors=0`,
+**KAT 116/116 PASS**, default-identity PASS. Artifacts:
+`hi5622_wifi.stockparity.ko` 1,831,064 B sha256 `3fdd2301…` (unstripped) and
+`hi5622_wifi.stockparity.strip-debug.ko` **519,512 B sha256 `bffce0c5…`, 90 params** (the deploy
+form). The round-212 artifact (`d7a310ec…`, 517,572 B) is archived in the wave dir. Pins updated
+in `../wifi-stock-parity/FIRE-RECIPE.md`; the sources, patch and recipe are tracked under
+`sustain-arm/`.
+
+### 237.3 The fire recipe [U]
+
+`bash build/assoc-final-fire-lineA.sh` (the wrapper arms/verifies the recovery door) then cold
+power-cycle the box. The wrapper now exports `KEEPALIVE_MS=5000 ALLOW_FRAMES=4096
+FRAME_GAP_MS=100` and uses a **filtered ch-6 scan loop** (`iw scan freq 2437`, ~0.33 s per scan,
+sampled every ~1.5 s for ~3 min) so the burst stop is timed to ~1 s instead of ~9 s.
+`KEEPALIVE_MS=0` reproduces the round-212 baseline exactly.
+
+### 237.4 Expected and decision [U]
+
+Observables: `frame post 'keepalive'` (g0 id6, 30-B body) every ~5 s in the rung dmesg/UART
+(`posted N/4096`); `AP_START=OK`; `CLASS C`; and `cudy-ap-test` sightings persisting **beyond the
+~11 s** round-212 window (small `last seen` ages across the scan log) = sustained emission.
+Decision: sightings persist -> the TX-event/deadline model holds and the next work is rate/interval
+tuning + the client association; posts appear but the air still stops at ~11 s -> the model is
+falsified and the residual moves to the firmware-internal SMAC beacon-update/TRX/descriptor gates
+(EV-382).
