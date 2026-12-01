@@ -6739,3 +6739,56 @@ written, whether the 5 s keepalive posts refresh it, and what value it holds whe
 That decides the next continuity arm: **F1 density** if the deadline tracks the posts (cheap,
 no rebuild), or **F3/F4** (the SMAC beacon-update pair / firmware lines) if the deadline is a
 fixed bound. The sampler replaces a blind wait, so it costs no extra fire time.
+
+---
+
+## 244. ROUND 220 (2026-12-01 19:45, HOST-ONLY): THE MACHINE SCHEDULES ITS OWN RE-RUN - THE 40000-UNIT DEADLINE IS A TIMER-WHEEL INSERT; THE SAMPLER NOW DISCRIMINATES WHY THE WINDOW STOPS
+
+### 244.1 The scheduler path [V]
+
+Ghidra 12.2 headless (the TOOLING.md flow: 3.5 MB decompiler dump of the pinned vendor firmware
+`FIRMWARE.bin`, md5 `0e530b97…`, CAs = file + 0x40000) resolves the deadline store's value:
+
+* `FUN_00041844()` returns the current time (a 64-bit value, read through `FUN_000fdf8e` /
+  `FUN_00040dec`);
+* the machine then calls `FUN_0010338c(now, 40000, 0, ctx)` (the decompiler's 4-param signature
+  loses the 5th `ctx` argument; the call site passes `iVar6` = the machine's parameter 2);
+* `FUN_0010338c` forwards to `FUN_001033c8(now, delta, ctx)` - the **timer-wheel insert**: the
+  function body is the 64-bit fixed-point/rotating arithmetic of a timing wheel (it computes the
+  slot/expiry from `now` + a 40000-unit delta and returns the resulting absolute deadline);
+* the returned deadline is stored at the band object's `+0x1544`; the instruction is
+  `movw r6,#0x14d0; adds r5,r0,r6; str r0,[r5,0x74]` - i.e. `obj+0x1540+0x4` via computed
+  addressing (which is why the decompiler's only textual `0x1544` reference is this store and a
+  scalar search for `0x1544` finds no reader: the reader uses the `+0x14D0` base + `+0x74`).
+
+So the machine **re-schedules itself** ~40000 units ahead every time it runs; the deadline is a
+self-re-run, not merely a timeout. `40000` is a firmware-wide common deadline (the same
+`FUN_0010338c(now,40000,0[,…])` pattern appears at dump lines 6028/7885/7892/7922/7942/8725/8786).
+The unit is not yet pinned: ~1 ms/tick would give 40 s and ~1.4 ms/tick would give the observed
+~57 s window; both are consistent with the measured stop.
+
+### 244.2 The decisive test is already staged [V]
+
+The round-219 machine-timeline sampler reads `+0x1544` every ~1.5 s across the emission window, so
+the next fire turns the decode into a measurement:
+
+* **the deadline word is refreshed/moved near the stop (~57 s)** -> the wheel fired and the
+  machine re-ran; the residual is then the re-run's MAC/TX gate (the machine re-arms but the air
+  stays off);
+* **the deadline word stays static** -> the wheel never fired: the timer-wheel drain/expiry
+  consumer (not yet identified; the insert is `FUN_001033c8`) is the residual, and the next decode
+  target is that consumer.
+
+Either outcome selects the next continuity arm (F1 density vs the wheel-consumer decode vs the
+firmware-line arms). No host lever is claimed yet.
+
+### 244.3 Tooling [V]
+
+The dump + the extracted functions are kept as local evidence under
+`build/linux-kbuild/waves/round219-scheduler-decode/` (dump.c, FUN_0004bdce/FUN_0010338c/
+FUN_001033c8/FUN_00041844/FUN_00103538/FUN_00103560 dumps, the scalar-search log, NOTES.md with
+the regeneration command). A reusable `FindScalars.java` helper is promoted to `tools/ghidra/`
+(it prints every instruction with a scalar operand in a range and its containing function) with
+the computed-address limitation documented: the `+0x1544` store is `str [rP,#0x74]` with
+`rP = obj+0x14D0`, so a scalar search for `0x1544` finds only the write - a useful negative result
+for future offset searches.
