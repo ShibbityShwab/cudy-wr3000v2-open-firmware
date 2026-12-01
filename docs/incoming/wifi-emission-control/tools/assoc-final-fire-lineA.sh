@@ -29,7 +29,7 @@ echo "== recovery door armed: $(grep -aE '^STATUS:' build/fire-lineA-recovery-ca
 # the firmware's own oam logs reach the read-only UART; capture for the duration of the fire
 tools/uart-capture.sh start --label "fire-lineA" --timeout 420 2>/dev/null | tail -1
 export ROUTER_HOST=root@192.168.1.1
-W=${W:-build/linux-kbuild/waves/round211-lineA-fixed-fire}
+W=${W:-build/linux-kbuild/waves/round213-sustain-arm-fire}
 mkdir -p "$W"; LOG=$W/fire.log; : > "$LOG"
 SCANLOG=$W/scan.log; : > "$SCANLOG"
 EMISSION=${EMISSION:-1}
@@ -59,8 +59,9 @@ echo "== the timestamped scan loop (the emission window capture)" | tee -a "$LOG
 # ROUND 213: the burst-resolution scan loop.  A full scan takes ~2.8 s (8.8 s cadence);
 # the filtered ch6 scan takes ~0.33 s, so this loop samples every ~1.5 s and can time the
 # emission window to ~1 s instead of ~9 s (the phone hotspot 'slowphone' is co-channel ch6;
-# only the cudy-ap-test SSID counts).
-( for i in $(seq 1 120); do
+# only the cudy-ap-test SSID counts).  SCAN_N/SLEEP_S are overridable for a longer window.
+SCAN_N=${SCAN_N:-120}; SLEEP_S=${SLEEP_S:-1.2}
+( for i in $(seq 1 "$SCAN_N"); do
     out=$(sudo -n iw dev wlan0 scan freq 2437 2>/dev/null)
     [ -n "$out" ] || out=$(sudo -n iw dev wlan0 scan 2>/dev/null)
     n=$(printf '%s\n' "$out" | grep -acE "SSID: cudy-ap-test|SSID: bench-ap")
@@ -68,7 +69,7 @@ echo "== the timestamped scan loop (the emission window capture)" | tee -a "$LOG
     nall=$(printf '%s\n' "$out" | grep -ac "SSID:")
     echo "== scan $i $(date +%s) ap_sightings=$n ${rssi:-signal: none} total_bss=$nall" >> "$SCANLOG"
     printf '%s\n' "$out" | grep -aE "SSID: cudy-ap-test|SSID: bench-ap" -B2 -A3 >> "$SCANLOG"
-    sleep 1.2
+    sleep "$SLEEP_S"
   done ) &
 SCANPID=$!
 echo "  scan loop pid $SCANPID, log $SCANLOG" | tee -a "$LOG"
@@ -94,7 +95,9 @@ echo "  cali files deployed: $(timeout 10 tools/rsh.sh 'ls /usr/local/factory/*.
 tools/rscp.sh build/lineA-box.sh root@192.168.1.1:/root/final-assoc-box.sh >/dev/null 2>&1
 echo "  box module: $(timeout 10 tools/rsh.sh 'sha256sum /lib/modules/6.18.60/hi5622_wifi.ko' 2>/dev/null | cut -c1-64)" | tee -a "$LOG"
 timeout 10 tools/rsh.sh 'chmod +x /usr/sbin/hi5622-load /root/hi5622-bar0read /root/beaconvar-2g-probe.sh; ls -l /usr/sbin/hi5622-load /etc/config/hi5622 /etc/hi5622/hostapd-wpa2.conf /root/beaconvar-2g-probe.sh; uci -q get hi5622.ap.enabled; uci -q get hi5622.ap.config' 2>/dev/null | tail -6 | tee -a "$LOG"
-# the observer interface: managed mode, no supplicant unless CLIENT=1
+# the observer interface: release wlan0 from NetworkManager for the whole fire so neither the
+# raw scan loop nor the standalone client supplicant is preempted (restored at the end)
+sudo nmcli dev set wlan0 managed no 2>/dev/null
 sudo systemctl mask --runtime wpa_supplicant 2>/dev/null
 sudo pkill -f "[w]pa_supplicant" 2>/dev/null
 sudo iw dev wlan0 disconnect 2>/dev/null
@@ -102,25 +105,30 @@ sudo ip link set wlan0 down 2>/dev/null
 sudo iw dev wlan0 set type managed 2>/dev/null
 sudo ip link set wlan0 up
 sleep 2
-if [ "$CLIENT" = "1" ]; then
-  printf 'disable_scan_offload=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
-  sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
-  sleep 2
-fi
 echo "== run the rung" | tee -a "$LOG"
 timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
 BOX=$!
-if [ "$CLIENT" = "1" ]; then
-  ( for i in $(seq 1 110); do
-      link=$(sudo iw dev wlan0 link 2>/dev/null | tr '\n' ' ')
-      echo "$(date +%H:%M:%S) poll$i: $link" >> "$W/client.log"
-      case "$link" in *"SSID: cudy-ap-test"*) echo "CLIENT ASSOCIATED TO cudy-ap-test at poll$i" >> "$W/client.log"; break;; esac
-      sleep 2
-    done ) &
-  CLIENTPID=$!
-  wait $CLIENTPID 2>/dev/null
-fi
 wait $BOX 2>/dev/null
+# ---------------------------------------------------------------- phase 2: the client
+# ROUND 213: CLIENT=1 now runs AFTER the emission scan window (the old design started the
+# host supplicant concurrently, which cancelled the raw scan loop).  The AP/rung stay up, so
+# this same attended boot can test both milestones: sustained emission, then a real association.
+CLIENT_RESULT='not-run'
+if [ "$CLIENT" = "1" ]; then
+  kill $SCANPID 2>/dev/null; wait $SCANPID 2>/dev/null
+  echo "== phase 2: the host WPA2 client (scan loop stopped)" | tee -a "$LOG"
+  printf 'disable_scan_offload=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
+  sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
+  sleep 2
+  CLIENT_RESULT='no-assoc'
+  for i in $(seq 1 60); do
+    link=$(sudo iw dev wlan0 link 2>/dev/null | tr '\n' ' ')
+    echo "$(date +%H:%M:%S) poll$i: $link" >> "$W/client.log"
+    case "$link" in *"SSID: cudy-ap-test"*) CLIENT_RESULT="ASSOCIATED at poll$i"; echo "CLIENT ASSOCIATED TO cudy-ap-test at poll$i" >> "$W/client.log"; break;; esac
+    sleep 2
+  done
+  echo "   client: $CLIENT_RESULT" | tee -a "$LOG"
+fi
 echo "== box rung output (tail):" | tee -a "$LOG"
 tail -40 "$W/box-out.log" 2>/dev/null | tee -a "$LOG"
 # ---------------------------------------------------------------- THE RUN VERDICT
@@ -129,12 +137,25 @@ CLASS=$(grep -aoE "=> CLASS [A-Za-z/]+" "$W/box-out.log" 2>/dev/null | sed 's/^=
 SIGHT=$(grep -ac "ap_sightings=" "$SCANLOG" 2>/dev/null)
 SIGHTMAX=$(sed -n 's/.*ap_sightings=\([0-9]*\).*/\1/p' "$SCANLOG" 2>/dev/null | sort -n | tail -1)
 TOTALSCANS=$(grep -ac "== scan" "$SCANLOG" 2>/dev/null)
+SIGHTFIRST=$(grep -a "ap_sightings=[1-9]" "$SCANLOG" 2>/dev/null | head -1 | sed 's/^== scan \([0-9]*\) \([0-9]*\).*/scan\1@\2/')
+SIGHTLAST=$(grep -a "ap_sightings=[1-9]" "$SCANLOG" 2>/dev/null | tail -1 | sed 's/^== scan \([0-9]*\) \([0-9]*\).*/scan\1@\2/')
+# the keepalive witness: the full post count is read from the box after the run (the rung's own
+# witness only covers its first ~90 s; the module keeps posting while hostapd is up)
+KEEPALIVE_POSTS=$(timeout 15 tools/rsh.sh "dmesg | grep -ac \"frame post 'keepalive'\"" 2>/dev/null | tr -d '[:space:]')
+[ -n "${KEEPALIVE_POSTS:-}" ] || KEEPALIVE_POSTS='?'
+{
+  echo "== keepalive post lines (box dmesg, last 3):"
+  timeout 15 tools/rsh.sh "dmesg | grep -a \"frame post 'keepalive'\" | tail -3" 2>/dev/null | tee -a "$LOG"
+} >> "$W/fire.log" 2>/dev/null
 {
   echo "== RUN VERDICT:"
   echo "   AP_START      : ${APSTART:-MISSING}"
   echo "   BOOT CLASS    : ${CLASS:-UNCLASSIFIED}"
-  echo "   SCANS RUN     : ${TOTALSCANS:-0}/25"
+  echo "   SCANS RUN     : ${TOTALSCANS:-0}/${SCAN_N}"
   echo "   AP SIGHTINGS  : max ${SIGHTMAX:-0} per scan"
+  echo "   SIGHT WINDOW  : first ${SIGHTFIRST:--} last ${SIGHTLAST:--} (round-212 baseline: the burst died at ~11 s)"
+  echo "   KEEPALIVE POSTS: ${KEEPALIVE_POSTS:-?} (param keepalive_ms=${KEEPALIVE_MS}; 0 = baseline)"
+  if [ "$CLIENT" = "1" ]; then echo "   CLIENT        : ${CLIENT_RESULT:-not-run}"; fi
   if [ "${APSTART:-}" = "AP_START=OK" ]; then
     if [ "${SIGHTMAX:-0}" -gt 0 ] 2>/dev/null; then
       echo "   RESULT        : VALID RUN - AP EXISTS AND IS ON AIR (max ${SIGHTMAX} sightings/scan)"

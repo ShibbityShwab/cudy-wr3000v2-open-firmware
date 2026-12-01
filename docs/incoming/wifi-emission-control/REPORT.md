@@ -6423,10 +6423,23 @@ in `../wifi-stock-parity/FIRE-RECIPE.md`; the sources, patch and recipe are trac
 ### 237.3 The fire recipe [U]
 
 `bash build/assoc-final-fire-lineA.sh` (the wrapper arms/verifies the recovery door) then cold
-power-cycle the box. The wrapper now exports `KEEPALIVE_MS=5000 ALLOW_FRAMES=4096
-FRAME_GAP_MS=100` and uses a **filtered ch-6 scan loop** (`iw scan freq 2437`, ~0.33 s per scan,
-sampled every ~1.5 s for ~3 min) so the burst stop is timed to ~1 s instead of ~9 s.
+power-cycle the box. The wrapper exports `KEEPALIVE_MS=5000 ALLOW_FRAMES=4096 FRAME_GAP_MS=100`
+and uses a **filtered ch-6 scan loop** (`iw scan freq 2437`, ~0.33 s per scan, sampled every
+~1.5 s for ~3 min) so the burst stop is timed to ~1 s instead of ~9 s.
 `KEEPALIVE_MS=0` reproduces the round-212 baseline exactly.
+
+Round-1 goal refinement (host-only, before the fire): (a) the keepalive's `frame_post` gates were
+re-verified against the driver source - it passes every gate once the rung has done the C2
+ctx-create + TXQ sync (`allow_frames` budget, `windows_programmed`, `h->armed`,
+`boot_latched`, `released`, `phase==ACTIVE`, no closed H2D lane, the 100 ms gap); (b) the rung
+now prints a **keepalive witness** (`keepalive_ms`, `posts=<n>`, `frame posts total/refused`) so a
+missing arm is visible, and the wrapper reads the full post count from the box after the run;
+(c) **`CLIENT=1` now runs AFTER the emission scan window** (the old design started the host
+supplicant concurrently and cancelled the raw scan loop): the same attended boot can test both
+milestones - sustained emission, then a real association; the verdict adds the sighting window
+(first/last scan@epoch), the keepalive post count and the client result; (d) NetworkManager is
+released from wlan0 for the whole fire so neither the scan loop nor the standalone supplicant is
+preempted.
 
 ### 237.4 Expected and decision [U]
 
