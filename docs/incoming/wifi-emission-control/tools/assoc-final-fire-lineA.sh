@@ -116,7 +116,7 @@ echo "== box rung output (tail):" | tee -a "$LOG"
 tail -40 "$W/box-out.log" 2>/dev/null | tee -a "$LOG"
 # ---------------------------------------------------------------- THE RUN VERDICT
 APSTART=$(grep -aoE "AP_START=(OK|FAILED)" "$W/box-out.log" 2>/dev/null | tail -1)
-CLASS=$(grep -aoE "=> CLASS [A-Z/ ]+" "$W/box-out.log" 2>/dev/null | tail -1)
+CLASS=$(grep -aoE "=> CLASS [A-Za-z/]+" "$W/box-out.log" 2>/dev/null | sed 's/^=> //' | tail -1)
 SIGHT=$(grep -ac "ap_sightings=" "$SCANLOG" 2>/dev/null)
 SIGHTMAX=$(sed -n 's/.*ap_sightings=\([0-9]*\).*/\1/p' "$SCANLOG" 2>/dev/null | sort -n | tail -1)
 TOTALSCANS=$(grep -ac "== scan" "$SCANLOG" 2>/dev/null)
