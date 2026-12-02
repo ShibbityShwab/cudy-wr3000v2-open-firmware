@@ -191,7 +191,13 @@ sleep 2
 # time) - before the 64-node D2H stall (~t=65).  The round-224/225/226 fires started the
 # supplicant AFTER the rung and its auth arrived at the stall instead.
 if [ "${CLIENT_EARLY:-0}" = "1" ] && [ "${CLIENT:-0}" = "1" ]; then
-  printf 'ctrl_interface=/var/run/wpa_supplicant\ndisable_scan_offload=1\np2p_disabled=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
+  # ROUND 244: PIN the client's BSSID.  The client's scans see TWO beacons for the SSID - the
+  # real one (02:00:68:69:35:01) AND a PHANTOM with BSSID 00:00:00:00:00:00 (the firmware's beacon
+  # template with a zeroed BSSID field); wpa_supplicant sometimes selects the phantom and
+  # authenticates into the void (the observed failure).  Pinning the bssid makes the selection
+  # deterministic: the auth always goes to the real BSSID.
+  CLIENT_BSSID=${CLIENT_BSSID:-02:00:68:69:35:01}
+  printf 'ctrl_interface=/var/run/wpa_supplicant\ndisable_scan_offload=1\np2p_disabled=1\nnetwork={\n\tssid="cudy-ap-test"\n\tbssid=%s\n\tpsk="test-passphrase-121"\n}\n' "$CLIENT_BSSID" > /tmp/wpa2-client.conf
   sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
   echo "== phase 2 PRE: the host WPA2 client started BEFORE the rung ($(date +%H:%M:%S)) - its first scan finds the AP as it comes up" | tee -a "$LOG"
 fi

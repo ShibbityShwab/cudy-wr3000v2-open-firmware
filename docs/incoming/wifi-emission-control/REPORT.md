@@ -7649,3 +7649,40 @@ AP started by the stock's own five band-config messages + forced state + re-post
 4. The next discriminating experiment: the **pair-B address-entry fire** (`PAIRB=1`, a class-C
    golden boot; the rung writes pair B 0x403FA0F4/0x403FA0F8 with a readback) + the client - if
    the MAC's unicast address filter needs pair B, the auth frames would be delivered.
+
+---
+
+## 267. ROUND 244 (2026-12-02 16:05-16:07, ATTENDED COLD FIRE): THE PHANTOM ZERO-BSSID BEACON - THE CLIENT AUTHENTICATES TO 00:00:00:00:00:00
+
+### 267.1 The discovery [V]
+
+In the round-244 pair-B fire's supplicant log the client's scan table contains **two entries for
+`cudy-ap-test` at -42 dBm**:
+
+```
+wlan0: 4: 00:00:00:00:00:00 ssid='cudy-ap-test' ... caps=0x1531 level=-42 freq=2437
+wlan0: 6: 02:00:68:69:35:01 ssid='cudy-ap-test' ... caps=0x1431 level=-42 freq=2437
+wlan0:    selected BSS 00:00:00:00:00:00 ssid='cudy-ap-test'
+wlan0: SME: Trying to authenticate with 00:00:00:00:00:00 (SSID='cudy-ap-test' freq=2437 MHz)
+```
+
+The AP emits a **second beacon whose BSSID field is zeroed** (a different capabilities word -
+0x1531 vs the real 0x1431 - so it is a different frame source/template). wpa_supplicant sometimes
+selects the phantom and authenticates into the void: a **host-observable firmware identity bug in
+the beacon template**, not an RX-forwarding failure. The MAC's address entries are CORRECT at the
+same time (live read: pair A 0x403FA0EC/F0 = 0x00000200/0x68693501, pair B 0x403FA0F4/F8 = the
+same - both present); so the phantom beacon's zero BSSID comes from a template/other path, not
+from the address filter.
+
+### 267.2 The failure modes now separated [V]/[I]
+
+- **Mode A (this fire):** the client selects the phantom zero-BSSID entry -> the auth goes to
+  00:00:00:00:00:00 -> guaranteed timeout. The round-230 "zero-BSSID early-scan race" was this.
+- **Mode B (round 242, stock-parity):** the client selects the CORRECT BSSID
+  (`selected BSS 02:00:68:69:35:01`) and the auth still times out - the firmware's response /
+  delivery of the unicast auth exchange fails. This remains the deep frontier (the frame-record /
+  forward-flag layer).
+
+**The fix now staged:** the wrapper pins the client's BSSID (`bssid=02:00:68:69:35:01` in the
+supplicant config, `CLIENT_BSSID` env) so the selection is deterministic and Mode A is excluded
+from the next fires - a clean test of Mode B.
