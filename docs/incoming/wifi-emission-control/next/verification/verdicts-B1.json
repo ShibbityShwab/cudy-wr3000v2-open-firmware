@@ -1,0 +1,274 @@
+{
+  "agent": "v-b1",
+  "role": "adversarial verifier",
+  "date": "2026-12-02",
+  "mode": "HOST-ONLY static verification; no device contact, no build, no git",
+  "target": "opensource/docs/incoming/wifi-emission-control/next/trackB/B1-mac-filter.md + claims.json (28 claims) + b1_mac_filter_kat.py",
+  "pins": {
+    "firmware": "/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin 928920 B sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b (CA = file+0x40000)",
+    "driver_tree": "/home/shibbityshwab/stockparity/tree (the tree/artifact has been rebuilt after B1: current artifact 527488 B sha256 138553e8..; B1's round-245 pin 521360 B c6536119.. is still recorded in the wave fire.log lines)",
+    "b1_kat": "127 PASS / 0 FAIL (run once, not the verification source)"
+  },
+  "tool": {
+    "path": "opensource/docs/incoming/wifi-emission-control/next/verification/tools/v_b1_re.py",
+    "result": "240 PASS / 0 FAIL",
+    "method": "own capstone decode + call census + dispatch-table walker + driver-source regex + committed bench-file greps; never imports the B1 KAT"
+  },
+  "task_claims": [
+    {
+      "id": "TASK-1",
+      "claim": "pair writers: slot = u32[bandctx+0x2A0]+idx*0x80; band0 base 0x40042000; pair A +0xEC/+0xF0 via CA 0xBD038 (stores 0xBD0AC/0xBD0B0); pair B +0xF4/+0xF8 via CA 0xBC830 (stores 0xBC8A2/0xBC8A6)",
+      "verdict": "PASS",
+      "evidence": "0xBD038/0xBC830 full walks: ldr.w r2,[r0,0x2a0] at 0xBD08C/0xBC882; add.w r2,r2,rN,lsl #7 at 0xBD0A0/0xBC896; stores at exactly the named CAs; getter 0xF4F48 movw #0xE28 + literal 0xF4F60=0x174BF0 + mla; call census exactly {0x44988,0x4516A,0x5E1C6,0x5E244,0x6483C,0x8416E} / {0x5E2CA,0x62F5A,0x8417C,0x84192,0x93A6E} / {0x84164,0x989F4}; encoding 0x200/0x68693501; base 0x40042000 corroborated by bench pair-A read 0x403FA0EC and probe-pack P15",
+      "regen": ".provision-venv/bin/python next/verification/tools/v_b1_re.py  (sections B); rizin -m 0x40000 -c 's 0xbd038; pd 40' FIRMWARE.bin",
+      "comment": ""
+    },
+    {
+      "id": "TASK-2",
+      "claim": "set_mac worker 0x840B4 structure + with vap_add_body6=0 the first key-0x0000 post takes the chain branch and writes BOTH pairs for an AP VAP",
+      "verdict": "PASS",
+      "evidence": "instruction-exact: 0x840DE ldrb [mctx+0x3E9]; 0x840E2 cmp #2; 0x840E4 bne 0x8416A; 0x8416E pair A; 0x84172/74/76 type==2 -> 0x8417C pair B; 0x84186 u8[mctx+0x52E]; 0x84192 STA pair B; mode==2 record at 0x84164 and b 0x84156 at 0x84168. Create continuation 0x44C68 ldrb r3,[r7,#6] -> 0x44C6C strb.w r3,[r4,0x3e9]. Driver: hi5622_vap_add_gate6 no initializer (=0), set_mac_twice refuses gate3e9!=0, lineA-box.sh carries vap_set_mac=1 vap_add_body6=0; round-245 classifier mctx+0x04 = 2 (AP type)",
+      "regen": "v_b1_re.py sections C/D; rizin 's 0x840b4; pd 40'; grep -n 'expected 0 = the chain-A' stockparity/tree/hi5622_scan.c",
+      "comment": "Static chain [V]; per-round Dec-2 pair-readback itself is [V*] ledger text (see TASK-6)."
+    },
+    {
+      "id": "TASK-3",
+      "claim": "the prior macrx-admit probe computed CA 0x400420EC + 0xF4 = 0x400421E0 instead of pair-B word0 0x400420F4; CA->BAR0 translation is correct (region3 0x3B8000/0x40000000; region2 0x1D8000/0x01000000)",
+      "verdict": "PASS (scope corrected)",
+      "evidence": "hi5622_vap_set_mac.h:124 CHAIN_B0=0x400420ec, :127 IDX0_HI_OFF=0xf4; probe adds them (hi5622_scan.c:2229-2238) -> 0x400421E0; struct comment names 0x400420F4; hi5622_regions[] six-region table and hi5622_ca_to_bar0() re-read; round-86 probe-190523 P1-P4 = 0x200/0x68693501 x2 via probe-pack addresses 0x403FA0EC/F0/F4/F8; same boot's vapid-191133 prints pair B = 0",
+      "regen": "v_b1_re.py sections D/I; sed -n '220,280p' opensource/docs/incoming/wifi-macadmit-final/evidence/probe-pack.txt",
+      "comment": "The pair-B field is explained by the +0xEC arithmetic slip, and the CA translation is correct (the ledger's missing-+0x3B8000 diagnosis is wrong). BUT the same dmesg line's fw_mac=06:05:04:03:02:01 and ctx494=0 are NOT explained by this bug; they are a separate [U] probe-derivation issue. Do not treat the whole line as 'mis-addressed'."
+    },
+    {
+      "id": "TASK-4",
+      "claim": "class-byte source: packer 0x46F84 loads RC base 0x40000280 + template 0x16FBB8; getter FUN_00040D60 reads u8[0x400002A8]; type-1 path 0x4710A-0x47110 writes template+0x1F = ubfx(u32[0x400002C4],12,4); other path 0x4752C writes +0x1F = ubfx(u32[0x400002CC],9,4) and +0x1D = bits 1-4",
+      "verdict": "CORRECTED",
+      "evidence": "instruction facts PASS: literals u32(0x4719C)=0x40000280, u32(0x471A0)=0x16FBB8; 0x470B0 bl 0x40D60; 0x470B4 cmp r0,sl; 0x46EC8 mov.w sl,#1; 0x470B6 bne.w 0x4752C; 0x4710A/0x4710C/0x47110; 0x47586/0x47588/0x4758C; 0x475C4/0x475C6/0x475CA; getter literal 0x40D84=0x40000280, ldr [r3,0x28], uxtb, map 2/0x34->1, 5/0x85->2, else 3. Corrections: (a) 0x46F84 is not a function head (no push prologue, no direct caller; enclosing init prologue CA 0x46970, prior class-gate KAT itself bounds 0x46970<0x46F84<0x4758C); (b) template record host phys = 0x40827BB8 (class byte 0x40827BD7), NOT B1's 0x4082BBB8; (c) the template is an init/TX-side record - the live received-frame class is MAC-stamped node+0x1F (re-stamped at 0xB2DCC from the SMAC completion container per B2), and B1 itself concedes class-7 config vs class-1 probes",
+      "regen": "v_b1_re.py section E; rizin 's 0x46f84; pd 100', 's 0x4752c; pd 60', 's 0x40d60; pd 12'",
+      "comment": "Keep the path branch (type-1 vs variant) finding; drop the 'class-byte source for the live RX class' wording until an on-air/capture datum or a proven template->SMAC link exists."
+    },
+    {
+      "id": "TASK-5",
+      "claim": "block mode words +0x50/+0x54 writers (0x017D/0x0104/user-family/0x13D1 sites) and no stock AP-start key writes them; RX-mode CA 0xF4EF4 decode (0x83A66/0x5FB5E): u32[rxctx+0x2CC] bit0 + 16 words u32[rxctx+0x2A4]+i*0x40+0x54 bits25:26, rxctx = u32[bandobj+0x1A00]",
+      "verdict": "CORRECTED",
+      "evidence": "writers/keys PASS: table-A 0x017D->0x43A48 (0x43ABC +0xC0 bit0; 0x43ACA +0x54 bit0), 0x0104->0xAE8A4 (0xF3B5037B @0xAE968/0xAE942; 0xF3BF037B @0xAE9C4/0xAE99E), user-family handlers 0x62EC0/0x5E28C (0x62FD4/0x62FE0 OR 0x20000/0x10000; 0x631A4; 0x63202), 0x13D1 handler 0x81A88/0x81AC8 (per-slot bit27 at 0x81B0C/0x81B10); stock T3 (26 keys) contains none of 0x017d/0x0104/0x13d1; F4EF4 decode exact (band0 bit26=1, band1 bit25=1, other bands no write; control bit0 0/1), F4DEC stores exact. Correction: a THIRD F4EF4 call site exists at 0xA57DA inside CA 0xA5788 (channel program; r7=bandobj+0x1A00, r0=u32[r7]) besides 0x83A66 and 0x5FB5E; and B1's 'bandobj+0x2A0' should be rxctx/per-link+0x2A0 (addresses 0x4082CE90/94 are right)",
+      "regen": "v_b1_re.py sections F/G/B2b; rizin 's 0xf4ef4; pd 24', 's 0xa5788; pd 30', 's 0x4dea0; pd 8', 's 0x43ac0; pd 4'",
+      "comment": "Family/stock-census conclusion stands; add the 0xA57DA caller to any call-site table."
+    },
+    {
+      "id": "TASK-6",
+      "claim": "pair B was present on the decisive boots (firmware-written by the first set_mac post) and is NOT the cause of the unicast-auth drop; the g0-id1 key 0x02EA has no handler in the firmware key dispatch tables",
+      "verdict": "CORRECTED (pair-B retraction) / FAIL (0x02EA no-handler)",
+      "evidence": "(a) pair-B: EV-417 (ROUND 233, 2026-12-02) / EV-419 and the 2026-11-28 PD18+19:45 ledger entries say pair B present and the auth still timed out; round-86 direct bar0read3 read both pairs; static default line writes both pairs. (b) 0x02EA: g0-id1 handler 0x43D58 searches table A @0x10C23C (217 entries, literal 0x43E18, bound 0x6C8) AND table B @0x103BF8 (88 entries, literal 0x43E1C, bound 0x2C0); key 0x02EA IS in table B -> worker 0x49E54, which ORs the body word into u16[ctx+0x188]. The driver's own hi5622_mgmt_logic.c sec 2c documents key 0x02EA -> 0x49E54. The host-route dispatcher 0x914CC reads the bitmap at 0x918EC and only sets rxinfo[5] bit5 (0x918FE-0x91904): implemented but non-gating. B1's 'no handler' census missed table B and misread the group-0 H2D dispatch table as a 'user family' table",
+      "regen": "v_b1_re.py sections B2b/H; rizin 's 0x43d58; pd 40', 's 0x49e54; pd 12'; grep -n '0x49E54' stockparity/tree/hi5622_mgmt_logic.c; grep -n 'EV-417' EVIDENCE-INDEX.md",
+      "comment": "Retraction stands with data-label corrections: EV-417 is round 233 not the 2026-11-28 19:45 test; PD18 is not a clean falsifier (19:20 ackpath: client never transmitted); round-245 supplicant has 5 auth timeouts not 4; Dec-2 pair reads are [V*] ledger text (no wave file). Round-246 still exonerated, but because the 0x02EA bitmap is non-gating - not because the message is a no-op."
+    },
+    {
+      "id": "TASK-7",
+      "claim": "proposed read-only driver change (mac_filter_probe=1 + rxmode_probe + mode_words_probe, fail-closed, no writes) and on-air observer precondition (captured DA=02:00:68:69:35:01 subtype 0x0b before interpreting box-side silence)",
+      "verdict": "CORRECTED",
+      "evidence": "corrected pair-B constants 0x400420F4/0x400620F4 are right; read-only/no-write/fail-closed direction is sound; mode_words no-write advice right; observer precondition [V] (round-87 ledger item 4; no round-242..247 box log contains the client MAC, only supplicant.log does). Defects: (a) u32[mctx+0x4AC] is a PKTRAM CA (live 0x010067A8) -> region-2 read 0x401DE7A8 / hi5622_reg_read_ca(); B1's 0x406B8000+helper = 0x416BE7A8 is outside the BAR0 region-5 window and would make the fail-closed gate refuse on a garbage helper[0]; (b) tools/auth-sniff.py does not exist (only build/iw-client-test.sh, build/nm-client-test.sh, build/wifi-onair-observer/ artifacts); restage the observer",
+      "regen": "v_b1_re.py section J; grep -n 'A10 mctx+0x4AC helper' build/linux-kbuild/waves/round245-pinned/box-out.log; find . -name '*sniff*'",
+      "comment": "Keep the corrected constants and the fail-closed design; fix the helper window and restage the observer."
+    }
+  ],
+  "b1_claims": [
+    {
+      "id": "B1-01",
+      "verdict": "PASS",
+      "comment": "encoders, base/stride, getter, encoding, census re-derived"
+    },
+    {
+      "id": "B1-02",
+      "verdict": "PASS",
+      "comment": "call census exactly reproduced; no pair-B writer in create range"
+    },
+    {
+      "id": "B1-03",
+      "verdict": "PASS",
+      "comment": "worker branch structure instruction-exact"
+    },
+    {
+      "id": "B1-04",
+      "verdict": "PASS",
+      "comment": "static default line right; 'on every recent fire' is [I, high] from line config + fire.logs (no committed Dec-2 wave pair readback)"
+    },
+    {
+      "id": "B1-05",
+      "verdict": "PASS",
+      "comment": "probe arithmetic bug real"
+    },
+    {
+      "id": "B1-06",
+      "verdict": "PASS",
+      "comment": "translation correct; ledger's +0x3B8000-missing diagnosis wrong; does NOT explain fw_mac/ctx494 anomalies"
+    },
+    {
+      "id": "B1-07",
+      "verdict": "PASS",
+      "comment": "both pairs present [V*]; band1 factory-MAC attribution [I] as graded"
+    },
+    {
+      "id": "B1-08",
+      "verdict": "CORRECTED",
+      "comment": "EV-417 is ROUND 233, not the 2026-11-28 19:45 test; PD18 not a clean falsifier (client never transmitted); round245 has 5 timeouts, not 4"
+    },
+    {
+      "id": "B1-09",
+      "verdict": "PASS",
+      "comment": "pair-B necessity remains [U]"
+    },
+    {
+      "id": "B1-10",
+      "verdict": "PASS",
+      "comment": "client MAC only in supplicant logs; on-air precondition unmet"
+    },
+    {
+      "id": "B1-11",
+      "verdict": "PASS",
+      "comment": "independent 100-insn census: 148 load sites, one store per pair word, zero loads at pair offsets, no +0x40/+0x44 writer"
+    },
+    {
+      "id": "B1-12",
+      "verdict": "PASS",
+      "comment": "cross-feed [V*]; C1-writer.md exists; not re-derived here"
+    },
+    {
+      "id": "B1-13",
+      "verdict": "PASS",
+      "comment": "writers/literals/bench mode words re-derived"
+    },
+    {
+      "id": "B1-14",
+      "verdict": "PASS",
+      "comment": "[V*] D2 all-ones fire values and confound; literals not vendor values"
+    },
+    {
+      "id": "B1-15",
+      "verdict": "PASS",
+      "comment": "+0x91C field-by-field RMW; derived final 0x3000012C consistent"
+    },
+    {
+      "id": "B1-16",
+      "verdict": "FAIL",
+      "comment": "0x02EA HAS a handler: g0-id1 table B @0x103BF8 -> 0x49E54 ORs body into u16[ctx+0x188]; non-gating marker explains round 246, not a no-op; B1's 198-key/24-key table census is wrong"
+    },
+    {
+      "id": "B1-17",
+      "verdict": "CORRECTED",
+      "comment": "decode exact; call-site list incomplete - third site 0xA57DA in CA 0xA5788"
+    },
+    {
+      "id": "B1-18",
+      "verdict": "PASS",
+      "comment": "F4DEC stores exact (timing/RF program)"
+    },
+    {
+      "id": "B1-19",
+      "verdict": "CORRECTED",
+      "comment": "addresses/phys right; prose 'bandobj+0x2A0' should be rxctx/per-link +0x2A0 (bandobj=u32[mctx+0x4B8]=0x15CA08; rxctx=u32[bandobj+0x1A00]=0x174BF0)"
+    },
+    {
+      "id": "B1-20",
+      "verdict": "PASS",
+      "comment": "band bits + bit0 + bit27 writers re-derived (bit27 at 0x81B0C/0x81B10)"
+    },
+    {
+      "id": "B1-21",
+      "verdict": "PASS",
+      "comment": "SPLIT and raw route copy instruction-exact; consistent with B2"
+    },
+    {
+      "id": "B1-22",
+      "verdict": "CORRECTED",
+      "comment": "facts pass; 0x46F84 is a mid-function block (prologue 0x46970); template host phys 0x40827BB8 (class byte 0x40827BD7), not 0x4082BBB8"
+    },
+    {
+      "id": "B1-23",
+      "verdict": "CORRECTED",
+      "comment": "gates/class reasoning consistent with B2, but cited regen grep class=1 in round245 yields nothing; the class=1 datum is round-86 rx_parse subtype 0x04"
+    },
+    {
+      "id": "B1-24",
+      "verdict": "CORRECTED",
+      "comment": "RMW failure [V*] and read-only-first design fine; C6 template phys 0x40827BB8 (+0x1F 0x40827BD7); writability [U]"
+    },
+    {
+      "id": "B1-25",
+      "verdict": "PASS",
+      "comment": "no other pre-auth host-written MAC accept register; 'invented 0x02EA' framing wrong (implemented/vendor-defined) but target is not a MAC accept register"
+    },
+    {
+      "id": "B1-26",
+      "verdict": "PASS",
+      "comment": "release re-writes pair B from identity MAC and clears +0x52E; does not zero it"
+    },
+    {
+      "id": "B1-27",
+      "verdict": "PASS",
+      "comment": "B1 KAT 127/127, siblings 88/88 and 8/8; report header '113/113' is stale"
+    },
+    {
+      "id": "B1-28",
+      "verdict": "CORRECTED",
+      "comment": "retraction right; 'present on decisive boots' rests on [V*] ledger/EV text; EV-417 mislabelled; ranking superseded by B2 route/class/AUTH-gate decode"
+    }
+  ],
+  "kat_runs": {
+    "b1": "127 PASS / 0 FAIL",
+    "b2": "111/111 PASS",
+    "macrx_admit": "88/88 PASS"
+  },
+  "new_findings_vs_b1": [
+    "0x02EA is implemented (0x49E54 in g0-id1 key table B @0x103BF8; the handler ORs body into u16[ctx+0x188]); round 246 is explained by the non-gating marker at 0x918EC/0x918FE-0x91904, not by a no-op.",
+    "The true host-settable chip+0x501-bit1 auth-block gate is g0-id1 key 0x0FDC (worker 0x84A44 bfi bit1=body[0]&1), not key 0x02C2 (whose worker 0x427D0 writes VAP+0x59 bit0).",
+    "8F77C's first argument is the BAND object (914CC: sb=u32[module_ctx+0x4B8] passed at 0x91940), so the last-auth snapshot is bandobj 0x15CA08+0x1AC4 -> host phys 0x408164CC (SA 0x408164D2, seq/dur 0x408164D0), not B2's rxctx-based 0x4082E6B4.",
+    "F4EF4 has a third call site at 0xA57DA (CA 0xA5788 channel program).",
+    "Template record host phys is 0x40827BB8 (class byte 0x40827BD7), not 0x4082BBB8.",
+    "The helper object u32[mctx+0x4AC] = 0x010067A8 is a PKTRAM CA -> region-2 phys 0x401DE7A8, not 0x406B8000+helper.",
+    "EV-417 is ROUND 233 (2026-12-02), not the 2026-11-28 19:45 pair-B test."
+  ],
+  "decisive": "See V-B1.md section 2.",
+  "one_read_only_probe": {
+    "name": "band-object last-auth snapshot + chip+0x501 gate (no driver change, no writes; observer-gated)",
+    "addresses_host_phys": [
+      {
+        "what": "band0 band object (u32 == rxctx 0x174BF0)",
+        "phys": "0x40814A08",
+        "width": 4
+      },
+      {
+        "what": "last-auth ts (+0x1AC4)",
+        "phys": "0x408164CC",
+        "width": 4
+      },
+      {
+        "what": "last-auth seq/dur (+0x1AC8)",
+        "phys": "0x408164D0",
+        "width": 2
+      },
+      {
+        "what": "last-auth SA[6] (+0x1ACA..+0x1ACF)",
+        "phys": "0x408164D2",
+        "width": 6
+      },
+      {
+        "what": "last-auth dur (+0x1AD0)",
+        "phys": "0x408164D8",
+        "width": 2
+      },
+      {
+        "what": "chip auth gate u8[chip+0x501]",
+        "phys": "0x40829329",
+        "width": 1
+      }
+    ],
+    "interpretation": "SA == client MAC + recent ts => the auth passed the SPLIT (route != 8) and the class==1 gate and reached the host-route mgmt processor; zero/unchanged => it never did (route 8 / class != 1 / never on air). If it reached the processor, the only host lever to test next is g0-id1 key 0x0FDC body {0} (clear chip+0x501 bit1), default-off/fail-closed."
+  },
+  "limits": [
+    "Static host-only; comparator and frame-time stamps remain silicon/capture facts.",
+    "The boot-init u32[ctx+0x2A0] store is in a decode-desynchronising region; base 0x40042000 is bench-corroborated [V*], not re-proved from init instructions.",
+    "Dec-2 pair-B present data are [V*] ledger/EV text; raw bar0read3 output is not in wave directories.",
+    "No device contact."
+  ]
+}

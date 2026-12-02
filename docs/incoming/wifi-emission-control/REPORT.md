@@ -7883,6 +7883,24 @@ delivery decision; the read-only probe pack (`mac_filter_probe`, all 16 slots x 
 words `+0x50/+0x54`, the RX-mode table `0x403FC054+0x40*i`, rxctx words) and the on-air observer
 precondition (a captured client auth DA=AP before interpreting box-side silence) are specified.
 
+**Verifier V-B1 (240/240 independent checks; all B1 claims PASS, four scope corrections).** The
+pair writers, the set_mac worker branch structure, the probe-arithmetic bug and the translation
+code all re-derive exactly (the `hi5622_ca_to_bar0()` regions are correct - the ledger's "missing
++0x3B8000" diagnosis is wrong; the `fw_mac=06:05:04:03:02:01`/`ctx494=0` anomaly is separate
+[U]). Corrections carried into the record: (1) the RC-config template record's host phys is
+**`0x40827BB8`** (class byte `0x40827BD7`), not `0x4082BBB8`; `0x46F84` is a mid-block of the
+init (prologue `0x46970`), so the "live RX class source" attribution stays unproven (B1's template
+is init-side; B2's `node+0x1F`/`0xB2DCC` re-stamp is the received-frame class); (2) the RX-mode
+config `CA 0xF4EF4` has a **third call site at `0xA57DA` (CA `0xA5788`)** and the words are at
+`rxctx+0x2A0/+0x2A4` (bandobj `0x15CA08` -> rxctx `0x174BF0`); (3) **key `0x02EA` DOES have a
+handler** (g0-id1 handler `0x43D58` searches table A 217 entries + table B 88 entries; key `0x02EA`
+-> worker `0x49E54`, which ORs the body into `u16[ctx+0x188]`; `0x914CC` reads that bitmap at
+`0x918EC` and only sets `rxinfo[5]` bit5 - non-gating - which explains round-246's null without a
+no-op message); (4) `u32[mctx+0x4AC]` is a PKTRAM CA (live `0x010067A8`) whose phys is
+`0x401DE7A8` via `hi5622_reg_read_ca()`, not `0x406B8000+helper`. **Driver note for the next
+build:** the pair-B readback constants in the driver must become `0x400420F4`/`0x400620F4` (the
+current `0x400420EC+0xF4` arithmetic prints a false "pair B=0" line - do not judge a boot by it).
+
 ### 271.2 B2 - the SPLIT route bits and the CPU0 auth-forward block [V]
 
 `next/trackB/B2-rx-classify.md`: the CRX builder's per-frame host/local decision is the **SPLIT at

@@ -72,7 +72,7 @@ Why: localise Mode B in one attended boot without guessing. All items are reads 
    plus the auth-gate byte `0x40829329` (expect `0x02`). **SA == client MAC + recent ts** -> the
    auth reached the host-route mgmt processor (`0x8F77C`) and was lost after the SPLIT;
    **zero/stale** -> the MAC stamp/route kept it off the host path.
-2. **B1 mac-filter probe pack** (read-only): all 16 slots x both bands at
+2. **B1 mac-filter probe pack** (read-only; V-B1 corrections: `u32[mctx+0x4AC]` is a PKTRAM CA -> phys `0x401DE7A8` via `hi5622_reg_read_ca()`; and the driver's pair-B dmesg line is buggy - do not judge the boot by it, read the pairs directly): first a sanity read of the band0 band object `0x40814A08` (expect `0x174BF0`); all 16 slots x both bands at
    `0x403FA0EC/F0/F4/F8 + idx*0x80` and `0x4041A0EC/...`; the mode words `0x403FA050/54` and
    `0x4041A050/54`; the RX-mode table `0x403FC054 + 0x40*i` (16) / `0x4041C054 + ...` and the
    controls `0x40438800/0x40468800`; the rxctx words `0x4082CE90/94` and `0x4082DCB8/BC`.

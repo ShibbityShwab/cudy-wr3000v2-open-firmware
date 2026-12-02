@@ -14,9 +14,10 @@ is the concrete plan for the next session.
 > no unexplained post-start message; the vendor host writes no MAC accept register). The one
 > capture-proven stock path that was never validly fired is the single key-`0x0000` set_mac with
 > mode byte 0 - implemented as the fail-closed `stock_setmac_once` param + fire recipe
-> (93-param module `65137ebd...`, deploy `138553e8...`, KAT 75/75, patch tracked). One untested
-> H2D carrier remains - the generic register-write key `0x014D` - under decode in
-> `trackA/A6-h2d-regwrite.md`. **Track B answers the DA-match question**: the match is not a
+> (93-param module `65137ebd...`, deploy `138553e8...`, KAT 75/75, patch tracked). The
+> generic register-write key `0x014D` was decoded and **closed as the missing lever**
+> (`trackA/A6-h2d-regwrite.md`): a debug-only `wifi_debug.ko` escape hatch the working vendor AP
+> never uses, kept only as a fail-closed bench instrument. **Track B answers the DA-match question**: the match is not a
 > software compare; the MAC stamps the descriptor route (SPLIT `0xB9D1E`) and the firmware consumes
 > it; pair A/B are written and exonerated as the cause (the old "pair B=0" datum was a probe bug);
 > the surviving levers are the class/route state and the CPU0 auth-forward block (`0x8F77C`, gate
