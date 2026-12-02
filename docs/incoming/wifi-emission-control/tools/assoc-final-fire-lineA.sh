@@ -258,6 +258,17 @@ if [ "$CLIENT" = "1" ]; then
     echo "== client scans: ${CLIENT_SCANS:-none}"
   } >> "$LOG" 2>/dev/null
 fi
+# ROUND 255: THE D2H OAM-LOG DIAGNOSTIC.  The firmware's own log output is the D2H type
+# g4 id0 "oam dev log" (the driver's catalogue); its CRX builder drops mgmt frames with the log
+# ids 0x49F (the forward flag clear), 0xA4E (no RX ctx) and 0x497 - the exact place the client's
+# unicast auth would be dropped.  Pump the D2H ring once (rd_poll = a driver-side decode, no
+# device write) and dump the decode log (rd_decode): the oam-log frames' payloads carry the
+# firmware's log text (ascii field).
+timeout 30 tools/rsh.sh 'P=/sys/bus/pci/devices/0000:00:00.0; echo 1 > $P/rd_poll 2>/dev/null; sleep 3; cat $P/rd_decode 2>/dev/null' > "$W/client-d2h-decode.txt" 2>&1
+D2H_OAM=$(grep -ac 'g=4 id=0' "$W/client-d2h-decode.txt" 2>/dev/null)
+D2H_OAM_PAYLOADS=$(grep -a 'g=4 id=0' "$W/client-d2h-decode.txt" 2>/dev/null | grep -ao 'ascii="[^"]*"' | head -6 | tr '
+' ' ' | cut -c1-400)
+echo "   d2h oam-log: ${D2H_OAM:-0} frame(s); payloads: ${D2H_OAM_PAYLOADS:-none}" | tee -a "$LOG"
 wait $BOX 2>/dev/null
 echo "== box rung output (tail):" | tee -a "$LOG"
 tail -40 "$W/box-out.log" 2>/dev/null | tee -a "$LOG"
