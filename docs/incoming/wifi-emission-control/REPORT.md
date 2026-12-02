@@ -7579,3 +7579,31 @@ the host`.
 
 The remaining unexplained step is exactly the producer's caller that builds the frame record for
 the received mgmt frames (and sets/clears the forward flag) - the RX-completion path itself.
+
+---
+
+## 265. ROUND 246 (2026-12-02 15:31, HOST-ONLY): CORRECTION TO THE PRODUCER IDENTIFICATION - `FUN_00085914` IS THE NOTIFICATION-EVENT POSTER, NOT THE RX-FRAME PRODUCER
+
+### 265.1 The correction [V]
+
+Rounds 243/244 identified `FUN_00085914` (the only deposit caller writing `hdr[6]=3`) as the
+"missing RX producer" because the dispatch table maps id 3 to the RX-complete handler 0xBBC9C.
+Examining its 9 call sites shows they post **small metadata events (4-8 byte payloads)**, not
+frame lists: e.g. `FUN_00086be4` (event 0x7d1) sends 4 bytes from `param_2`'s +0x18/+0x3a/+0x3b/
++0x3c/+0x23/+0x24; `FUN_00086b78` (0x7e2) 4 bytes from +0x18/+0x204; `FUN_00042740` (0x7e9) 4
+bytes; `FUN_000a3fc0` (0x7d6) 8 bytes from +0x18/+0x23/+0x25/+0x3b/+0x3c/+0x56. So the id-3
+channel is the firmware's **notification/status family** (rate/status/PS events, the mgmt-TX
+status 0x1F3, etc.), and the frame records those events reference are processed by the id-3
+dispatch (0xBBC9C -> 0xBA1C8) - but the **received-frame payload itself is deposited inside the
+CRX builder** `0xB9780` (the direct `bl 0x102760` at 0xBA17A with the host-visible g1 id13
+header built at 0xBA14A), not through `FUN_00085914`.
+
+### 265.2 So where the unicast-auth decision is [V]/[I]
+
+The RX frame path is: the RX completion -> a frame record -> the id-3 event (the small metadata) ->
+the dispatch 0xBBC9C -> the per-frame decoder 0xBA1C8 -> the per-frame group2/id2 message -> the
+CRX builder 0xB9780 -> the host g1 id13. The forward-flag gate (`info[+6]`) sits in the builder,
+fed from the frame record built upstream (the RX completion path) - which remains the one
+un-decoded layer, now with a precise target: the producer of the **frame record** (not the id-3
+notification). The CAMpaign's knowledge of the RX-completion entry (the SMAC RX ISR, not
+recoverable from the name table) remains the entry point for that last layer.
