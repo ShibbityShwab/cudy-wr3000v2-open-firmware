@@ -8544,3 +8544,12 @@ R1/R2/R3 decision is unchanged and remains a one-read test: the next entry-witne
 `cat poststate` decides it (id13-stats delta 0 while the snapshot updates -> R3; +1 with queue0
 drained and the D2H side stuck -> R1; +1 with queue0 elevated -> R2). No writes, no firmware
 patch; the bench was left clean.
+
+**Fifth attempt (round273, 2026-12-03 00:41).** Class A, VALID, client 1 auth, lastauth ZERO,
+`auth30=0` (census: 6 id13 events with one 116-B probe request - probes delivered again).
+`poststate` clean as before (`queue0 count=0`, `g1id13_stats=17`, g1id3 37, latch/shadow/out1 0).
+So rounds 269-273 are five consecutive no-entry boots after round268's entry, and every one of
+them was a QUICK power cycle; round268 - the only entry-witness boot in this stretch - followed a
+minutes-long power-off. Working hypothesis (not yet proven): **the auth-entry witness correlates
+with a longer power-OFF interval**, not with the golden-page boot class or a quick cycle. That is
+cheap to test next session: leave the box unplugged ~10 minutes, then cycle once.

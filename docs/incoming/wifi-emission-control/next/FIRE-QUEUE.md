@@ -230,3 +230,12 @@ blocker to the decision:** the auth entered the `0x8F77C` block on only ~3 of ~1
 session (259/262/268), independent of the boot class. The fire recipe below is unchanged; the only
 requirement is a boot where the last-auth snapshot updates (read it live before/after; if it stays
 zero, record the boot as non-interpretable and retry).
+
+### FIFTH ATTEMPT (round273, 2026-12-03 00:41) - five no-entry boots, longer power-off hypothesis
+
+Round273 was VALID class A with a clean `poststate` read but lastauth ZERO (`auth30=0`; one 116-B
+probe request delivered). Rounds 269-273 are five consecutive no-entry boots, all QUICK power
+cycles, after round268's entry witness (which followed a minutes-long power-off). Working
+hypothesis: the entry witness correlates with a LONGER POWER-OFF interval, not the boot class or
+cycle type. Next session: leave the box unplugged ~10 minutes, then cycle once and run the same
+fire; check the live `rx_attrib` lastauth first, and only then read `poststate` for the decision.
