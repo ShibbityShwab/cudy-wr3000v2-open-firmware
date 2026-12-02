@@ -1,0 +1,31 @@
+== V-I1 g1-id13 D2H totals in the archived UART logs (frame_len = wire - 60)
+count total_hex frame_len
+69 0x5a 30
+48 0xfb 191
+26 0x19d 353
+22 0x91 85
+11 0x66 42
+10 0xb0 116
+7 0x1a8 364
+5 0xac 112
+5 0x6c 48
+5 0x180 324
+4 0xa0 100
+3 0xe0 164
+2 0xad 113
+2 0x74 56
+2 0x72 54
+2 0x2c3 647
+2 0x2a6 618
+1 0xf1 181
+1 0xea 174
+1 0xc5 137
+1 0x8f 83
+1 0x82 70
+1 0x81 69
+1 0x17f 323
+distinct totals: 24
+one total=0x5a line (payload 78 = 48 RX-info + 30-B frame):
+[   62.001499] hi5622_wifi 0000:00:00.0: D2H DIRECT dr0[27]: node=0x0202aba8 len=90 hdr g=1 id=13 rsrc=0 dst=0 total=0x5a tag=0x5a5a tag=OK len=OK unknown payload[78]=................
+one total=0xfb line (payload 239 = 48 + 191-B frame):
+[   61.292299] hi5622_wifi 0000:00:00.0: D2H DIRECT dr0[18]: node=0x0202b8b0 len=251 hdr g=1 id=13 rsrc=0 dst=0 total=0xfb tag=0x5a5a tag=OK len=OK known payload[239]=................

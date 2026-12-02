@@ -1,0 +1,50 @@
+== A7 PHASE2 pins (V-I1-fixed revision) (2569-12-02T11:29:38Z)
+== build determinism (builds 10 and 11 identical)
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build10-gates.txt:  size=1866360 sha256=c7ca788a2bc9706b8bbdbfebbeaee8555657cc3d3621a9dc1abdc49e6a05e5a6
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build10-gates.txt:  symtab_symbols=3700 params=93
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build10-gates.txt:  size=536000 sha256=f854311cebcb5a5ba890e9c036d477bf84b16d1543cad53e9d19d808bdf79a40
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build10-gates.txt:  symtab_symbols=3639 params=93
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build10-gates.txt:sha256=c7ca788a2bc9706b8bbdbfebbeaee8555657cc3d3621a9dc1abdc49e6a05e5a6 size=1866360 params=93 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build11-gates.txt:  size=1866360 sha256=c7ca788a2bc9706b8bbdbfebbeaee8555657cc3d3621a9dc1abdc49e6a05e5a6
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build11-gates.txt:  symtab_symbols=3700 params=93
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build11-gates.txt:  size=536000 sha256=f854311cebcb5a5ba890e9c036d477bf84b16d1543cad53e9d19d808bdf79a40
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build11-gates.txt:  symtab_symbols=3639 params=93
+/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/evidence/A7-build11-gates.txt:sha256=c7ca788a2bc9706b8bbdbfebbeaee8555657cc3d3621a9dc1abdc49e6a05e5a6 size=1866360 params=93 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+== module (kbuild output)
+c7ca788a2bc9706b8bbdbfebbeaee8555657cc3d3621a9dc1abdc49e6a05e5a6  /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+size=1866360
+params=93 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+== unstripped deploy artifact
+c7ca788a2bc9706b8bbdbfebbeaee8555657cc3d3621a9dc1abdc49e6a05e5a6  /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+size=1866360
+== strip-debug deploy artifact
+f854311cebcb5a5ba890e9c036d477bf84b16d1543cad53e9d19d808bdf79a40  /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+size=536000
+params=93
+== patch
+74eae4e87d41485e7875d59dff5eefa7518764c1950fb32ab5ac36a3c4cfd149  /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0002-rx-attrib-instrument.patch
+size=41660
+lines=893
+== edited source shas (tree)
+0d893fbeb0be15fad4ab498b9a36c69eb1696a251dd747715f3f2d81af0743e0  hcc.c
+de38f1aec9304926d9a4bc48b31dc256df489383ef9ce685dca08baceeed5508  hi5622_cfg80211.c
+c38b4205a8624d907ef7e2d6eab82714cea553d09f517894f8aaa0d5969d32b5  hi5622_mgmt.c
+8ebd5e76d8af561cc695406990e346dc9d0e4bbc0af66069ee8398a2e0df1834  hi5622_mgmt.h
+399ab5fac4b2e326acfdcdf650a3999c04d6a3c58ae7c2c858ac586143719697  hi5622_mgmt_logic.c
+1f3ba796da7fc35f3912788febb704da88b9ea8d2fae626a183aea2514d7125e  hi5622_mgmt_logic.h
+3ce03e2345192b0a19355cf441c5940d378904f2e7782c2e1f12ecd24b082e34  hi5622_scan.c
+902e6e673dbe80a11a28723c9eed3c505e912b9a133831f91a66bd1fc4f4f4c6  hi5622_vap_set_mac.h
+== pre-edit baseline
+65137ebd1d7acc7f84bce844f17de967b6fd918efcd8f7c25b7b77e13d050c5a  /home/shibbityshwab/stockparity/tree.phase2base/hi5622_wifi.ko
+== KAT pins (host binaries)
+3174a42472ae136ad2df6ba0b14374881e867f7d477d95852377c04a2fad9109  /home/shibbityshwab/stockparity/tools/host_kat
+aac2051d7a1876601fb7bc6d5039ad22089aa0acf084b7ef78d3eea8488edaf1  /home/shibbityshwab/stockparity/tools/host_kat_stock_setmac_once
+769182bc31a4dbbcfa231e7bada08430912d4d8e9ece1b02611eaa433cb1b37a  /home/shibbityshwab/stockparity/tools/host_kat_rx_attrib
+== new symbols in the module (symtab)
+00000674 d dev_attr_rx_attrib
+0002b9ec T hi5622_mgmt_id13_census
+0002b33c T himg_auth_snapshot_decode
+0002b2b8 T himg_id13_size_class
+0002b398 T himg_mac_to_str
+0002b428 T himg_vap_set_mac_pairb_constants_ok
+00014760 t rx_attrib_show

@@ -1,0 +1,22 @@
+entries audited: 202
+unmapped: NONE
+problems: NONE
+unaligned base CAs: NONE
+key mappings:
+  ('cpu', '0x15ca08', '0x40814a08', 'FWRAM5', True)
+  ('cpu', '0x15e408', '0x40816408', 'FWRAM5', True)
+  ('cpu', '0x15e4cc', '0x408164cc', 'FWRAM5', True)
+  ('cpu', '0x15e4d4', '0x408164d4', 'FWRAM5', True)
+  ('cpu', '0x174e90', '0x4082ce90', 'FWRAM5', True)
+  ('cpu', '0x174e94', '0x4082ce94', 'FWRAM5', True)
+  ('cpu', '0x174ebc', '0x4082cebc', 'FWRAM5', True)
+  ('cpu', '0x1758b0', '0x4082d8b0', 'FWRAM5', True)
+  ('cpu', '0x1758bc', '0x4082d8bc', 'FWRAM5', True)
+  ('cpu', '0x171328', '0x40829328', 'FWRAM5', True)
+  ('cpu', '0x17d398', '0x40835398', 'FWRAM5', True)
+  ('dev', '0x400420ec', '0x403fa0ec', 'IO3', True)
+  ('dev', '0x400420ec', '0x403fa0ec', 'IO3', True)
+  ('dev', '0x400420f4', '0x403fa0f4', 'IO3', True)
+  ('dev', '0x400420f4', '0x403fa0f4', 'IO3', True)
+  ('dev', '0x40080800', '0x40438800', 'IO3', True)
+  ('dev', '0x400b0800', '0x40468800', 'IO3', True)

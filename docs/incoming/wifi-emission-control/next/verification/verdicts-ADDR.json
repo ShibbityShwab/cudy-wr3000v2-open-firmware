@@ -1,0 +1,296 @@
+[
+ {
+  "id": "ADDR-01",
+  "verdict": "PASS",
+  "evidence": "transport.c:45-60 hi5622_regions[] = {bar_base,bar_limit,ca_target}: region3 (0x03b8000,0x04d7fff,0x40000000), region5 (0x06b8000,0x08cffff,0x01200000), 6 regions. hi5622_contract.h: HI5622_BAR0_CA=0x3b8000+(ca-0x40000000); FW_RAM_BAR_BASE 0x6b8000, CPU_LO 0x100000, CPU_HI 0x0217ffff. [V]",
+  "regen": "tools/v_addr_re.py (checks 1-8)",
+  "comment": "The mapping contract is exactly as the plan assumes: device host phys = CA+0x3B8000; firmware-RAM host phys = 0x406B8000+CPU."
+ },
+ {
+  "id": "ADDR-02",
+  "verdict": "PASS",
+  "evidence": "All 25 planned firmware-RAM CAs (0x15CA08..0x17D50C) are inside region 5's mapped CPU window 0..0x217fff; fw_ram_bar0(cpu)=0x6b8000+cpu != 0 for every one. [V]",
+  "regen": "tools/v_addr_re.py ROWS loop",
+  "comment": "Census: every planned CPU CA maps; worst-case BAR0 offset 0x6b8000+0x17d50c=0x82e50c < region5 bar_limit 0x8cffff."
+ },
+ {
+  "id": "ADDR-03",
+  "verdict": "PASS",
+  "evidence": "All 21 planned device CAs (0x40042000..0x400B0800) are inside region 3 CA window 0x40000000..0x4011ffff; ca_to_bar0 != 0 for every one. [V]",
+  "regen": "tools/v_addr_re.py ROWS loop",
+  "comment": "Census: every planned device CA maps; worst-case CA 0x400b0800 -> phys 0x40468800, all < 16 MiB BAR0."
+ },
+ {
+  "id": "ADDR-04",
+  "verdict": "PASS",
+  "evidence": "hi5622_fw_ram_read(ctx,cpu) = readl(bar0 + 0x6b8000 + cpu), taking the CPU CA AS-IS. Correct for 0x15CA08 -> phys 0x40814A08. Subtracting HI5622_FW_RAM_CPU_LO would read 0x40714A08 (mapped but wrong). [V]",
+  "regen": "tools/v_addr_re.py (planned-set + '-0x100000' checks)",
+  "comment": "C4: the task-18 text 'fw_ram_read(0x15CA08-0x100000)' is wrong; the implemented code (passing 0x15CA08) is right. Retire the plan wording."
+ },
+ {
+  "id": "ADDR-05",
+  "verdict": "PASS",
+  "evidence": "FIRMWARE.bin CA 0xA4FC8 (capstone): movw r1,#0x1b68; ldr r0,[0xA4FF4]=0x15CA08; mla. Band0 band object = 0x15CA08. Boot-zeroed at 0x4852E (0x36D0 B) per wifi-boot-gate REPORT sec.3/sec.6 row11. Live: A7 classifier line 'A7 mctx+0x4B8 band object = 0x0015ca08' in round245-pinned/box-out.log:59 and round247-setmaconce/box-out.log:59 [V*]; fire-script machine sampler MACH=0x40814A08 reads it [V*].",
+  "regen": "tools/v_addr_re.py fw bandobj checks; rizin -c 's 0xa4fc8; pd 20' FIRMWARE.bin; grep 'A7 mctx+0x4B8' waves/round24{5,7}*/box-out.log",
+  "comment": "Grade [V] decode + [V*] live. Boot-constant (fixed firmware-RAM array, not per-boot). The object's head word is the band-VAP list head, NOT a pointer."
+ },
+ {
+  "id": "ADDR-06",
+  "verdict": "PASS",
+  "evidence": "Band1 band object = 0x15CA08 + 0x1B68 = 0x15E570 (same accessor decode) [V]. Never observed live: the A7 line only names it as the classifier's expectation ('0x0015e570 = band1!'); all decisive boots bind band0. [I]/[U] live.",
+  "regen": "tools/v_addr_re.py; grep 'A7 mctx+0x4B8' waves/",
+  "comment": "Address sound; value never bench-verified. Band1 = informational in the instrument. Also see ADDR-32/33."
+ },
+ {
+  "id": "ADDR-07",
+  "verdict": "PASS",
+  "evidence": "u32[bandobj+0x1A00] = CA 0x15E408 -> phys 0x40816408, expected 0x174BF0. HI5622_BEACON5G_BAND0_PUBLISH_CPU 0x15e408 (BAR0 0x816408) is a committed in-tree constant; boot-gate REPORT sec.6 row11 states the same expectation. [V] decode / [V*] expected.",
+  "regen": "tools/v_addr_re.py ROWS band0 publish",
+  "comment": "This is the address where the 0x174BF0 expectation belongs. The instrument's band0 line wrongly also prints it against the object head (C1)."
+ },
+ {
+  "id": "ADDR-08",
+  "verdict": "PASS",
+  "evidence": "u32[bandobj+0x1A00] for band1 = CA 0x15FF70 -> phys 0x40817F70, expected 0x175A18 (HI5622_BEACON5G_BAND1_PUBLISH_CPU 0x15ff70; 0x174BF0+0xE28). Never bench-read. [V] decode / [I] value.",
+  "regen": "tools/v_addr_re.py ROWS band1 publish",
+  "comment": "Decode-derived expectation only; do not treat a mismatch as a boot failure."
+ },
+ {
+  "id": "ADDR-09",
+  "verdict": "PASS",
+  "evidence": "Band0 last-auth snapshot: CA 0x15E4CC (+0x1AC4), 0x15E4D0 (+0x1AC8), 0x15E4D4 (+0x1ACC), 0x15E4D8 (+0x1AD0) -> phys 0x408164CC/D0/D4/D8 (V-B2 lists 0x408164CC/D0/D2/D8; the SA is an unaligned 6-byte field starting at 0x15E4D2 -> word-extract from the D0/D4 words). Writer CA 0x8F77C: capstone at 0x8F880-0x8F968 shows movw 0x1AC4/0x1AC8/0x1ACA..0x1ACF/0x1AD0 and the str/strh/strb stores. [V] decode, [V*] committed probe pack.",
+  "regen": "tools/v_addr_re.py snapshot checks; rizin -c 's 0x8f880; pd 60'",
+  "comment": "PASS; the instrument's four aligned words are the correct way to read it (never readl 0x15E4D2)."
+ },
+ {
+  "id": "ADDR-10",
+  "verdict": "PASS",
+  "evidence": "Band1 snapshot arithmetic: 0x15E570+0x1AC4 = 0x160034 -> phys 0x40818034; words 0x160034/0x160038/0x16003C/0x160040 -> 0x40818034/38/3C/40 (V-B2 lists /38/3A/40; 0x16003A is the unaligned SA byte start, so read the 0x160038 and 0x16003C words). Same writer offsets apply to any band object. [V] arithmetic.",
+  "regen": "tools/v_addr_re.py band1 snapshot checks",
+  "comment": "Address arithmetic PASS; values never bench-read ([U]). Informational only."
+ },
+ {
+  "id": "ADDR-11",
+  "verdict": "PASS",
+  "evidence": "Chip auth gate: chip base literal CA 0x943C8 = 0x170E28 [V]; CA 0x171329 = chip+0x501 [V]; host phys 0x40829329 [V]; the byte is UNALIGNED (mod 4 = 1) so it must be read as the aligned word 0x171328 and shifted >>8 (CA 0x40829328). Gate semantics: 0x8F800 ldrb.w r3,[r3,0x501]; lsls r2,r3,#0x1e; bpl (bit1) [V]. Expect 0x02 on a boot that ran the chip init. [V] decode / [V*] expected.",
+  "regen": "tools/v_addr_re.py authgate checks; rizin -c 's 0x8f7f0; pd 12'",
+  "comment": "The implemented instrument reads 0x171328 and shifts - correct. Warning W5."
+ },
+ {
+  "id": "ADDR-12",
+  "verdict": "PASS",
+  "evidence": "RX counter ladder on the band0 per-link (CA 0x174BF0): bytes CC0/CC1 = 0x1758B0/B1, CC5 = 0x1758B5, CCC/CCD/CCE = 0x1758BC/BD/BE (C1-writer sec.7) -> phys 0x4082D8B0/B1/B5/BC/BD/BE. The instrument must read the aligned words 0x1758B0, 0x1758B4 (byte1=CC5), 0x1758BC. Implemented exactly that. [V] decode / [V*] fire-script P5=0x4082D8B4 and P8=0x4082D8B0 reads.",
+  "regen": "tools/v_addr_re.py ladder checks + grep 'P8_START\\|PACK_START' build/lineA-box.sh",
+  "comment": "PASS. Hardening W6: derive the base as rxctx+0xCC0 instead of the band0-hardcoded 0x1758B0 if a band1-bound boot ever matters."
+ },
+ {
+  "id": "ADDR-13",
+  "verdict": "PASS",
+  "evidence": "Band0 per-link/rxctx CA 0x174BF0 -> phys 0x4082CBF0; accessor CA 0xF4F48: movw r0,#0xE28, literal CA 0xF4F60 = 0x174BF0, mla [V] (re-derived). rxctx words: chain base rxctx+0x2A0 = 0x174E90 -> 0x4082CE90; RX-mode table rxctx+0x2A4 = 0x174E94 -> 0x4082CE94; control ptr rxctx+0x2CC = 0x174EBC -> 0x4082CEBC. Expected values 0x40042000 / 0x40044000 / 0x40080800 (V-B1 sec.8.2; chain base bench-corroborated by the 0x403FA0EC pair read). [V]/[V*]",
+  "regen": "tools/v_addr_re.py rxctx checks",
+  "comment": "PASS; expectation labels are decode-derived (0x40044000/0x40080800 never bench-read; 0x40042000 bench-corroborated)."
+ },
+ {
+  "id": "ADDR-14",
+  "verdict": "PASS",
+  "evidence": "Band1 rxctx 0x175A18 = 0x174BF0+0xE28 -> phys 0x4082DA18; chain word 0x175CB8 -> 0x4082DCB8 (expect 0x40062000); table word 0x175CBC -> 0x4082DCBC (expect 0x40064000). [V] arithmetic; expected values [I]; never bench-read [U].",
+  "regen": "tools/v_addr_re.py band1 rxctx checks",
+  "comment": "Addresses PASS; values never observed. A mismatch is a band1-binding datum, not a boot failure."
+ },
+ {
+  "id": "ADDR-15",
+  "verdict": "PASS",
+  "evidence": "C2 registration words: handler record base 0x17D398 -> phys 0x40835398 (count word, expect 0x60); per-band RX slot id 0x31 = 0x17D398+0x98+4*0x31 = 0x17D4F4 -> 0x408354F4 (expect 0x000B54C9); id 0x37 = 0x17D50C -> 0x4083550C (expect 0x000B54BD). [V] decode (C2-intc/V-C2); [U] live.",
+  "regen": "tools/v_addr_re.py C2 checks; next/trackC/C2-intc.md decode",
+  "comment": "PASS address; expectations are decode-only (never bench-read)."
+ },
+ {
+  "id": "ADDR-16",
+  "verdict": "PASS",
+  "evidence": "Chain/address block band0 base CA 0x40042000 -> phys 0x403FA000: bench pair-A word read at 0x403FA0EC (CA 0x400420EC) on the round-86 boot; pair A/B word0/word1 CAs 0x400420EC/F0/F4/F8 -> 0x403FA0EC/F0/F4/F8; mode words 0x40042050/54 -> 0x403FA050/54 (bench 0xF3BD027B/0x00000002) [V*].",
+  "regen": "tools/v_addr_re.py ROWS; grep 'P1-P8' waves/round86-macadmit-probe/probe-190523.txt",
+  "comment": "PASS. Slot loop (16 x 0x80 + 0xEC/F0/F4/F8) stays inside region 3: last band0 CA 0x40042878 -> phys 0x403FA878."
+ },
+ {
+  "id": "ADDR-17",
+  "verdict": "PASS",
+  "evidence": "Chain/address block band1 base CA 0x40062000 -> phys 0x4041A000: bench band1 pair-A word0 read at phys 0x4041A0EC = 0x00000605 (round-86 pack) [V*]; band1 pair A 0x400620EC -> 0x4041A0EC; pair B 0x400620F4/F8 -> 0x4041A0F4/F8; mode words 0x40062050/54 -> 0x4041A050/54. Band1 pair B/mode words never bench-read [U].",
+  "regen": "tools/v_addr_re.py ROWS; wifi-macadmit-final/evidence/probe-pack.txt",
+  "comment": "PASS addresses; band1 values [U]. Slot loop last CA 0x40062878 -> phys 0x4041A878, mapped."
+ },
+ {
+  "id": "ADDR-18",
+  "verdict": "PASS",
+  "evidence": "RX-mode table band0: u32[rxctx+0x2A4] -> device CA 0x40044000; 16 words at 0x40044054+0x40*i -> phys 0x403FC054+0x40*i (last 0x403FC414). Bench word 0x14000809 (bit26 set) at 0x403FC054 on the 2026-11-28 15:45 boot [V*]; F4EF4 decode writes bits25:26 only [V].",
+  "regen": "tools/v_addr_re.py ROWS; B1 sec.8.3",
+  "comment": "PASS. Band1 mirror 0x40064054+0x40*i -> 0x4041C054+... is address-sound [I], never read [U]."
+ },
+ {
+  "id": "ADDR-19",
+  "verdict": "PASS",
+  "evidence": "Control/band-select device words: CA 0x40080800 -> phys 0x40438800; CA 0x400B0800 -> phys 0x40468800. Band0 read 0x0 on the 2026-11-28 15:45 boot (band select, not RX enable) [V*]; band1 address is decode-derived [I], never read [U].",
+  "regen": "tools/v_addr_re.py ROWS; B1 sec.4/8.2",
+  "comment": "The DEVICE word is not expected to equal 0x40080800 - the pointer word u32[rxctx+0x2CC] is (C2)."
+ },
+ {
+  "id": "ADDR-20",
+  "verdict": "PASS",
+  "evidence": "Pair-B encoder CA 0xBC830 (capstone): ldr.w r2,[r0,0x2a0] -> add.w r2,r2,r7,lsl #7 -> str.w r0,[r2,0xf4] / str.w r3,[r2,0xf8]; pair-A encoder CA 0xBD038 stores +0xEC/+0xF0. Therefore pair-B word0 CAs = chain base+0xF4: 0x400420F4 band0, 0x400620F4 band1 -> phys 0x403FA0F4/0x4041A0F4. [V]",
+  "regen": "tools/v_addr_re.py pair-encoder checks; rizin -c 's 0xbc870; pd 20'",
+  "comment": "The planned fix constants are the correct pair-B word0 CAs. W1 offset (word1) = +0x04 = +0xF8."
+ },
+ {
+  "id": "ADDR-21",
+  "verdict": "CORRECTED",
+  "evidence": "Pre-fix source: hi5622_scan.c read CHAIN_B0 (0x400420EC) + IDX0_HI_OFF (0x00F4) = 0x400421E0 and CHAIN_B1 + 0xF4 = 0x400621E0. 0x400421E0 = slot1 (0x40042100) + 0xE0, not a pair word - this is why the dmesg pair-B field printed 0. [V] source + arithmetic.",
+  "regen": "tools/v_addr_re.py arith checks; git-free grep of hi5622_scan.c / hi5622_vap_set_mac.h",
+  "comment": "The bug is real. The current tree (task-18) fixes it with explicit PAIR_B0/B1 constants + word1 offset and updates both dmesg lines; the bug pattern 0x00f4u is gone. Conditional PASS on build/KAT."
+ },
+ {
+  "id": "ADDR-22",
+  "verdict": "PASS",
+  "evidence": "Pair-B read-site census (whole driver tree): only hi5622_scan_vap_set_mac_probe() had the +0xF4 arithmetic; the two dmesg lines (vap_set_mac post, set_mac_twice post2) consume the struct. hi5622_scan_set_mac_twice_obs() reads PAIR A only (base+0x00=0x400420EC and HI5622_SET_MAC_TWICE_SMAC_F0_OFF=0x04 -> 0x400420F0) and contains no pair-B arithmetic. [V]",
+  "regen": "grep -n 'SMAC_CHAIN_B\\|IDX0_HI_OFF\\|PAIR_B\\|SMAC_F0_OFF' hi5622_scan.c hi5622_vap_set_mac.h",
+  "comment": "The new constants cover every pair-B site. CORRECTION: the task-18 line range 2504-2515 is the pair-A read and must NOT be changed; the real second site is inside the same probe function."
+ },
+ {
+  "id": "ADDR-23",
+  "verdict": "PASS",
+  "evidence": "Safety: no planned target is CA 0x400392F0; the RC-misc window 0x10160000..0x1016FFFF is not reachable through any of the six inbound regions (no planned phys falls in it); the intc CA 0x40160000 is outside every region - ca_to_bar0(0x40160000)=0 and hi5622_reg_read_ca() refuses with a warning. [V]",
+  "regen": "tools/v_addr_re.py safety checks",
+  "comment": "None of the forbidden targets is read; no target is unmapped."
+ },
+ {
+  "id": "ADDR-24",
+  "verdict": "PASS",
+  "evidence": "Read-only: rx_attrib_show() uses only hi5622_fw_ram_read()/hi5622_reg_read_ca() (readl); the function body contains no hi5622_fw_ram_write, no hi5622_write32, no writel(). windows_programmed guard first. DEVICE_ATTR_RO. [V] source",
+  "regen": "tools/v_addr_re.py instrument-source checks; grep -n 'rx_attrib' hi5622_cfg80211.c",
+  "comment": "PASS now; must remain true after the fixes (W9)."
+ },
+ {
+  "id": "ADDR-25",
+  "verdict": "CORRECTED",
+  "evidence": "Instrument defect 1: the band0 line prints word0=u32[0x15CA08] with '(expect 0x00174bf0)'. u32[0x15CA08+0] is the band-VAP list head (count byte at +0x12, module-id bytes from +0), never 0x174BF0; 0x174BF0 is u32[bandobj+0x1A00] at CA 0x15E408 / phys 0x40816408 - which the same line correctly prints as rxctx@+0x1a00. [V] decode",
+  "regen": "tools/v_addr_re.py (expected-FAIL check 'band0 word0 expectation')",
+  "comment": "Change request C1: remove the head-word expectation. The same conflation is in V-B1 sec.2's probe table and FIRE-QUEUE Q3 item 2 - fix the record wording there too."
+ },
+ {
+  "id": "ADDR-26",
+  "verdict": "CORRECTED",
+  "evidence": "Instrument defect 2: the per-band line prints 'ctrl dev 0x40080800=0x%08x (expect 0x40080800)' - it compares the DEVICE control register to its own CA. The register read 0x0 on the 2026-11-28 15:45 boot (B1 sec.4; band select). The pointer word u32[rxctx+0x2CC] is the one that must equal 0x40080800 (printed correctly on ctlptr@+0x2cc). [V*] bench + [V] decode",
+  "regen": "tools/v_addr_re.py (expected-FAIL check 'control word value expectation')",
+  "comment": "Change request C2: fix or drop the device-value expectation."
+ },
+ {
+  "id": "ADDR-27",
+  "verdict": "FAIL",
+  "evidence": "Census wiring: hi5622_mgmt_id13_census() is called at the top of hi5622_mgmt_deliver() only. The accepted fire line runs AP_MLME=1 (build/lineA-box.sh:41 AP_MLME=${AP_MLME:-1}; assoc-final-fire-lineA.sh:56); hi5622_hcc_deliver() calls hi5622_ap_mlme_deliver() first and that function CLAIMS every management g1-id13 frame (hap.rx_queued++; return 1), so mgmt_deliver - and the census - is skipped for exactly the probe/auth events Q2/T2 measures. hi5622_mgmt_deliver is only reached for frames ap_mlme does not claim (e.g. before hap.up). [V] source",
+  "regen": "grep -n 'hi5622_ap_mlme_deliver\\|hi5622_mgmt_deliver' hcc.c; grep -n 'rx_queued++\\|return 1' hi5622_ap_mlme.c",
+  "comment": "MUST FIX before the record: move the census to hi5622_hcc_deliver() before the dispatch (or call from both paths). Otherwise Q2/T2 reads 0 on the decisive line. This is a wiring defect, not an address defect."
+ },
+ {
+  "id": "ADDR-28",
+  "verdict": "PASS",
+  "evidence": "g1-id13 wire length: HIMG_RX_INFO_LEN=48 + HI5622_HCC_HDR_LEN=12 => HIMG_RX_FRAME_OFF=60 (hi5622_mgmt_logic.h; same 60 in hi5622_rx_parse_logic.h); the RX-info block carries the frame length at payload+17 (u16 == wire total - 60) [V]. Old logs: 'len=90 hdr g=1 id=13 total=0x5a payload[78]' = 48+30 [V*].",
+  "regen": "tools/v_addr_re.py decoded checks; grep 'total=0x5a' build/uart-logs",
+  "comment": "PASS: frame_len = wire_len - 60 is sound and self-checkable at zero cost."
+ },
+ {
+  "id": "ADDR-29",
+  "verdict": "PASS",
+  "evidence": "Auth-request class: 24-B MAC header + 6-B auth body = 30-B frame -> wire 90 (0x5a); probe sample 191 B -> wire 251 (0xfb). Arithmetic [V]; 0x5a and 0xfb both observed in committed UART logs [V*].",
+  "regen": "tools/v_addr_re.py log-total checks; grep -rh 'hdr g=1 id=13' build/uart-logs | grep -o 'total=0x[0-9a-f]*' | sort | uniq -c",
+  "comment": "Sound as an arithmetic class. SEMANTIC CAVEAT: 30 B is auth-shaped in both directions; the historic keepalive posts a canned 30-B auth-class frame; 0x5a appears 69x archive-wide including non-client windows. Keep KEEPALIVE_MS=0 + the on-air observer."
+ },
+ {
+  "id": "ADDR-30",
+  "verdict": "CORRECTED",
+  "evidence": "The probe class is variable, not 251: the archive's g1-id13 totals show 24 distinct values (0x5a(69), 0xfb(48), 0x19d(26)=353-B frame, 0x91(22)=85-B, 0x66(11)=42-B, 0xb0(10), 0x1a8(7), up to 0x2c3=647-B). [V] log census",
+  "regen": "grep -rh 'hdr g=1 id=13' build/uart-logs 2>/dev/null | grep -o 'total=0x[0-9a-f]*' | sort | uniq -c | sort -rn",
+  "comment": "Recommended bucket set (and what the implementer coded): exact auth30 (frame==30), exact probe191 as a SAMPLE counter, frame-length histogram 24-39/40-79/80-159/160-511/other, wire min/max. Never label 251 as 'the probe class'."
+ },
+ {
+  "id": "ADDR-31",
+  "verdict": "PASS",
+  "evidence": "Band1+0x1AC4 arithmetic: 0x15E570+0x1AC4=0x160034; phys 0x40818034 (V-B2 band1 0x40818034/38/3A/40 validated arithmetically). [V]",
+  "regen": "tools/v_addr_re.py band1 checks",
+  "comment": "Address PASS; the band1 values themselves were never bench-read ([U])."
+ },
+ {
+  "id": "ADDR-32",
+  "verdict": "PASS",
+  "evidence": "Band0 band object boot-constant status: the boot task zeroes the 2-object array at CA 0x15CA08 (0x36D0 = 2 x 0x1B68) and the A7 classifier/fire scripts read it on live boots (round245/247: 0x15CA08) [V*]; the 'A7 classifier lane' referenced in the task is the /root/beaconvar-2g-probe.sh A7 block whose output line is in the wave box-outs (no separate lane doc exists). [V]",
+  "regen": "grep -n 'A7 mctx+0x4B8' build/linux-kbuild/waves/round245-pinned/box-out.log; grep -n 'A7' build/lineA-box.sh",
+  "comment": "PASS. Note: I could not find a lane document literally named 'A7 classifier'; the evidence is the deployed box probe's A7 output (cited). If the Lead meant a different artifact, name it and I will re-derive."
+ },
+ {
+  "id": "ADDR-33",
+  "verdict": "PASS",
+  "evidence": "Band1 derived list: 0x15E570 (obj), 0x15FF70->0x40817F70 (publish, [I] 0x175A18), 0x175A18->0x4082DA18 (rxctx), 0x175CB8->0x4082DCB8 ([I] 0x40062000), 0x175CBC->0x4082DCBC ([I] 0x40064000), snapshot 0x160034/38/3C/40->0x40818034/38/3C/40, pair A idx0 0x400620EC->0x4041A0EC (bench [V*]), pair B 0x400620F4/F8->0x4041A0F4/F8 ([U]), mode words 0x4041A050/54 ([U]), slots idx1..15 ([U]), RX-mode 0x4041C054+0x40i ([U]), control 0x40468800 ([U]). [V] addresses / [U] values",
+  "regen": "tools/v_addr_re.py band1 checks; V-ADDR.md sec.6",
+  "comment": "Every band1 address is sound and mapped; NONE of the band1 values except pair A idx0 has ever been bench-read. Band1 reads are informational."
+ },
+ {
+  "id": "ADDR-34",
+  "verdict": "PASS",
+  "evidence": "Loop bounds: 16 slots x 0x80 + pair offsets -> band0 last CA 0x40042878 -> phys 0x403FA878; band1 last 0x40062878 -> 0x4041A878; RX-mode band0 last 0x40044414 -> 0x403FC414; band1 last 0x40064414 -> 0x4041C414. All inside region 3; all 4-byte aligned. [V]",
+  "regen": "tools/v_addr_re.py loop checks",
+  "comment": "The slot/table loops cannot leave the mapped window as long as the base word is one of the two expected values (W7)."
+ },
+ {
+  "id": "ADDR-35",
+  "verdict": "PASS",
+  "evidence": "All planned u32 targets are 4-byte aligned; the u8/u16 fields are reached by aligned-word extraction: gate 0x171328>>8, ladder words 0x1758B0/0x1758B4/0x1758BC, snapshot words 0x15E4D0/0x15E4D4, band1 0x160038/0x16003C. Unaligned CAs (0x171329, 0x1758B1/BD/B5/BE, 0x15E4D2, 0x16003A) must never be readl'd. [V] arithmetic",
+  "regen": "tools/v_addr_re.py alignment checks",
+  "comment": "PASS for the implemented code; W5 keeps it that way."
+ },
+ {
+  "id": "ADDR-36",
+  "verdict": "CORRECTED",
+  "evidence": "Plan text 'fw_ram_read(0x15CA08-0x100000)' would read CA 0x5CA08 -> BAR0 0x714A08 -> phys 0x40714A08 instead of 0x40814A08: mapped, no fault, silently wrong. The helper's convention is BAR0=0x6b8000+cpu with the CPU address as-is; implemented code passes 0x15CA08 (correct). [V]",
+  "regen": "tools/v_addr_re.py '-0x100000' check; sed -n '1006,1020p' hi5622_cfg80211.c",
+  "comment": "Stale instruction; do not follow. Already avoided by the implementer."
+ },
+ {
+  "id": "ADDR-37",
+  "verdict": "CORRECTED",
+  "evidence": "V-B1 sec.2 probe table and FIRE-QUEUE Q3 item 2 say 'band object 0x40814A08 (expect 0x174BF0)'. Wrong expectation at that address: 0x174BF0 is u32[bandobj+0x1A00] = phys 0x40816408; the head word at 0x40814A08 is the band-VAP list head. [V] decode",
+  "regen": "tools/v_addr_re.py; V-ADDR.md sec.3",
+  "comment": "Fix the record wording; a nonzero head word is not a band-object error."
+ },
+ {
+  "id": "ADDR-38",
+  "verdict": "PASS",
+  "evidence": "Ladder base hardening (W6): the C1 ladder is defined on the per-link object (CA 0x174BF0, rxctx+0xCC0), and the instrument hardcodes 0x1758B0 - correct on every band0-bound boot (all decisive boots bind band0: mctx+0x4B8=0x15CA08 [V*]) but stale on a hypothetical band1-bound boot. [V]/[V*]",
+  "regen": "grep '0x1758b0' hi5622_cfg80211.c; grep 'rxctx+0xCC0' next/trackC/C1-writer.md",
+  "comment": "Recommend deriving ladder_cpu = rxctx+0xCC0 and printing the rxctx value; low risk given the A7 evidence."
+ },
+ {
+  "id": "ADDR-39",
+  "verdict": "PASS",
+  "evidence": "Computed-base hardening (W7): the instrument skips a loop when hi5622_ca_to_bar0(chain/rxtab)==0, but that only proves 'some mapped region' - PKTRAM (region 2) and IO (region 3) are both mapped, so a corrupted published base could be read as a chain. The line prints '(expect 0x40042000)' as a discriminator. [V] source",
+  "regen": "grep -n 'hi5622_ca_to_bar0(chain' hi5622_cfg80211.c",
+  "comment": "Recommend exact-match guards {0x40042000,0x40062000} / {0x40044000,0x40064000} and a SKIPPED/UNEXPECTED marker."
+ },
+ {
+  "id": "ADDR-40",
+  "verdict": "PASS",
+  "evidence": "Snapshot coherence (W8): the four snapshot words are read non-atomically while CA 0x8F77C may write a new snapshot (ts then seq/SA then dur); a torn read could mix two frames. [V] writer decode",
+  "regen": "next/trackB/B2-rx-classify.md; V-B2 sec.notes",
+  "comment": "Recommend a double-read/compare (or report both) before the 'SA == client MAC' decision; read-only change."
+ },
+ {
+  "id": "ADDR-41",
+  "verdict": "PASS",
+  "evidence": "FW CPU HI latent typo (C9): HI5622_FW_RAM_CPU_HI = 0x0217ffff is 16x the region-5 size 0x218000; hi5622_fw_ram_bar0 bounds cpu <= HI-LO = 0x207ffff and does not enforce the documented 0..0x217fff. Every planned CA <= 0x17D50C, so the read set is unaffected. [V]",
+  "regen": "tools/v_addr_re.py contract checks; sed -n '80,86p' hi5622_contract.h",
+  "comment": "Driver hygiene only; not a blocker for the instrument."
+ },
+ {
+  "id": "ADDR-42",
+  "verdict": "PASS",
+  "evidence": "The final safe read set (V-ADDR.md sec.9): 24 firmware-RAM words + chain/mode block words + 2x16 slot words + 2x(50/54) + 2x16 RX-mode words + 2 control words; all mapped, all read-only, none forbidden. [V]",
+  "regen": "tools/v_addr_re.py; V-ADDR.md sec.9",
+  "comment": "Carry the sec.9 set, not a superset: every extra address added later must repeat this audit."
+ }
+]

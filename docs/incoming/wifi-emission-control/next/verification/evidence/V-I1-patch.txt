@@ -1,0 +1,41 @@
+== V-I1 independent patch reproduction + apply (final V-ADDR-fixed revision)
+พ.  2 ธ.ค. 2569 11:23:19 UTC
+-- tracked patch pin:
+b467afed7df342c54512c810f1079856e29e6ea2f40254ea40c6977dd847ecd0  /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0002-rx-attrib-instrument.patch
+  887 41352 /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0002-rx-attrib-instrument.patch
+-- independent re-generation from tree.phase2base -> tree (normalized to a/ b/):
+b467afed7df342c54512c810f1079856e29e6ea2f40254ea40c6977dd847ecd0  /tmp/v-i1/vi1-repro2.patch
+  887 41352 /tmp/v-i1/vi1-repro2.patch
+PATCH_BYTE_IDENTICAL
+-- binary-hunk scan (expect 0):
+0
+-- files touched:
+--- a/hcc.c	2026-11-28 14:44:45.375053566 +0700
+--- a/hi5622_cfg80211.c	2026-11-29 21:44:07.892259376 +0700
+--- a/hi5622_mgmt.c	2026-11-27 19:17:18.000105156 +0700
+--- a/hi5622_mgmt.h	2026-11-27 19:17:18.000362932 +0700
+--- a/hi5622_mgmt_logic.c	2026-11-27 19:17:18.000451358 +0700
+--- a/hi5622_mgmt_logic.h	2026-11-27 19:17:18.000663407 +0700
+--- a/hi5622_scan.c	2026-12-02 17:30:42.941597799 +0700
+--- a/hi5622_vap_set_mac.h	2026-11-27 19:17:17.997011271 +0700
+-- fresh copy of tree.phase2base + patch -p1:
+checking file hcc.c
+checking file hi5622_cfg80211.c
+checking file hi5622_mgmt.c
+checking file hi5622_mgmt.h
+checking file hi5622_mgmt_logic.c
+checking file hi5622_mgmt_logic.h
+checking file hi5622_scan.c
+checking file hi5622_vap_set_mac.h
+dry-run rc=0
+patching file hcc.c
+patching file hi5622_cfg80211.c
+patching file hi5622_mgmt.c
+patching file hi5622_mgmt.h
+patching file hi5622_mgmt_logic.c
+patching file hi5622_mgmt_logic.h
+patching file hi5622_scan.c
+patching file hi5622_vap_set_mac.h
+apply rc=0
+-- source compare (patched fresh baseline vs built tree):
+SOURCES_IDENTICAL (all 8 files byte-equal)

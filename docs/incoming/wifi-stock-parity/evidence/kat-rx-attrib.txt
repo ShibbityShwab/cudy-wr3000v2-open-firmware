@@ -1,0 +1,2 @@
+== PHASE2 rx-attrib host KAT ==
+PHASE2 rx-attrib host KAT: 85 passed, 0 failed, 85 total

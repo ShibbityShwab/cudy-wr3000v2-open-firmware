@@ -1,0 +1,85 @@
+== V-I1 static checks (independent) ==
+พ.  2 ธ.ค. 2569 11:22:42 UTC
+
+== 1. phase-2 source-file census (tree.phase2base vs tree, build products excluded)
+files in tree.phase2base: 124 ; tree: 124
+changed source files:
+./hcc.c
+./hi5622_cfg80211.c
+./hi5622_mgmt.c
+./hi5622_mgmt.h
+./hi5622_mgmt_logic.c
+./hi5622_mgmt_logic.h
+./hi5622_scan.c
+./hi5622_vap_set_mac.h
+
+== 2. source diff stats + forbidden tokens in changed lines
+diff lines: 887 ; hunks: 19 ; files: 8
+added(+)/removed(-) lines containing write/post/param/raw-MMIO tokens:
+0
+
+== 3. write/frame-post call-site counts (scan.c + whole tree)
+baseline scan.c fw_ram_write=12 frame_post=29
+tree     scan.c fw_ram_write=12 frame_post=29
+whole-tree write/helper call lines baseline=117 tree=117
+
+== 4. module parameters (baseline A5 module vs final phase-2 module)
+baseline params=93 final params=93
+PARAM SETS IDENTICAL (no new param)
+
+== 5. rx_attrib_show(): read-only / bounded
+show-region lines: 231
+write/lock tokens in show region: 0
+read helper call sites:
+     17 hi5622_fw_ram_read(
+      9 hi5622_reg_read_ca(
+guard:
+30:	if (!ctx || !ctx->windows_programmed)
+loop bounds:
+13:	u32 slot[2][HI5622_RX_ATTRIB_SLOTS][4];
+14:	u32 rxmode[2][HI5622_RX_ATTRIB_SLOTS];
+40:	for (band = 0; band <= HI5622_RX_ATTRIB_BAND_MAX; band++) {
+101:			for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i++) {
+117:			for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i++)
+155:	for (band = 0; band <= HI5622_RX_ATTRIB_BAND_MAX; band++) {
+179:	for (band = 0; band <= HI5622_RX_ATTRIB_BAND_MAX; band++) {
+196:		for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i += 4u) {
+223:		for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i++)
+
+== 6. census wiring
+call sites:
+tree/hcc.c:110:	hi5622_mgmt_id13_census(hdr, wire_len);
+tree/hi5622_mgmt.c:411:void hi5622_mgmt_id13_census(const u8 *hdr, u32 wire_len)
+tree/hi5622_mgmt.h:75:void hi5622_mgmt_id13_census(const u8 *hdr, u32 wire_len);
+hcc dispatch order:
+105:	 * because at the accepted AP_MLME=1 fire line hi5622_ap_mlme_deliver()
+107:	 * - including hi5622_mgmt_deliver() - never see it (V-ADDR C3/W1).
+110:	hi5622_mgmt_id13_census(hdr, wire_len);
+115:	hi5622_scan_deliver(ctx, hdr, payload, payload_avail);
+123:	if (!hi5622_ap_mlme_deliver(ctx, hdr, payload, payload_avail,
+128:		hi5622_mgmt_deliver(ctx, hdr, payload, payload_avail,
+134:		hi5622_rx_parse_deliver(ctx, hdr, payload, payload_avail,
+mgmt_deliver early-return neighbours (census must already have run in hcc.c):
+484:	rc = himg_parse_rx_mgmt(hdr, payload, avail, wire_len, &rx);
+486:		if (rc == -ENODATA)
+
+== 7. pair-B constants and no stale +0xF4-on-chain reads
+127:#define HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF	0x0004u	/* pair-A idx0 word1 (chain base +0x04) */
+133:#define HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA	0x400420f4u /* band0 pair-B word0 (+0xF4) */
+134:#define HI5622_VAP_SET_MAC_SMAC_PAIR_B1_CA	0x400620f4u /* band1 pair-B word0 (+0xF4) */
+135:#define HI5622_VAP_SET_MAC_SMAC_PAIR_B_W1_OFF	0x0004u	/* pair-B word1 = word0 +0x04 (+0xF8) */
+baseline probe pair-B arithmetic:
+2247:			HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 +
+2252:			HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 +
+baseline pair-A-only set_mac_twice site:
+2399:#define HI5622_SET_MAC_TWICE_SMAC_F0_OFF	0x04u	/* chain-A idx0: +0xEC/+0xF0 pair */
+2514:				base + HI5622_SET_MAC_TWICE_SMAC_F0_OFF);
+tree remaining CHAIN_B0 + 0xF4 arithmetic:
+tree/hi5622_mgmt_logic.c:533:	if (HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 + 0x00f4u != 0x400421e0u ||
+tree/hi5622_mgmt_logic.c:534:	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 + 0x00f4u != 0x400621e0u)
+tree/hi5622_mgmt_logic.c:537:	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 + 0x00f4u ||
+tree/hi5622_mgmt_logic.c:539:	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 + 0x00f4u)
+
+== 8. registration + no new .c file
+1933:	&dev_attr_rx_attrib.attr,	/* PHASE2: read-only RX attribution */
+.c files baseline=62 tree=62 (CC=63 both)

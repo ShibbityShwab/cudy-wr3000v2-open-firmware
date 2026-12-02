@@ -34,7 +34,8 @@ CLIENT=1 CLIENT_EARLY=1 KEEPALIVE_MS=0 D2H_KICK_S=2 \
 bash build/assoc-final-fire-lineA.sh
 ```
 
-* module: tree sha `65137ebd...` (93 params), deploy strip-debug `138553e8...` (527,488 B).
+* module: **PHASE-2 FINAL artifact** - tree sha `c7ca788a...` (1,866,360 B, 93 params), deploy strip-debug `f854311c...` (536,000 B), patch `0002-rx-attrib-instrument.patch` `74eae4e8...` (41,660 B, 893 lines, 8 files), KAT 116/116 + 75/75 + 85/85, two identical clean builds. The phase-2 tree also carries the A5 rung; the change is additive read-only instrumentation only. It supersedes the plain A5 pin `138553e8...`/`65137ebd...` and the interim phase-2 pins (`ec178fd8...`/`2f1fc652...`/`b467afed...`).
+* **fire line:** `AP_MLME=1` (the accepted default in-driver MLME) - do not override it in Q1; the census is wired to work on that path.
 * **PASS:** `mgmt RX delivered` subtype `0x0b` and/or `ap-mlme wire: auth_rsp_tx>0 / rx queued>0`,
   hostapd `authenticated`, post-read `gate3e9==0`, band0 chain pairs
   `0x403FA0EC/F0/F4/F8 = 0x200/0x68693501`, admission bitmap `0x40865A40` = 0.
@@ -46,16 +47,19 @@ bash build/assoc-final-fire-lineA.sh
 
 ## Q2 - the two zero-cost discriminators in the same boot (Track A / Track C)
 
-**T2 - the g1-id13 size census (free, no code change):** during the client window, on the UART
-console:
-```
-grep -aE 'hdr g=1 id=13' <uart log> | grep -oE 'total=0x[0-9a-f]+' | sort | uniq -c
-```
-Today's fires show only `0xfb` (251-B node = 191-B mgmt frames, the probe requests). A `0x5a`
-(90-B node = 30-B frame = an auth request) appearing **in the client's auth window** would be the
-first-ever proof that the firmware delivered the unicast auth to the host; then the break is the
-host dispatch/parse, not the MAC. (T3 - a logging-only raw id13 audit behind `rx_audit=0` - only
-if T2 shows `0x5a` but no subtype `0x0b`.)
+**T2 - the g1-id13 size census (now in the driver counters, no UART needed):** after the
+pinned-client auth burst read `cfg80211_status` (the `mgmt:` line) and look at
+`id13_events auth30 probe191 b24_39 b40_79 b80_159 b160_511 b_other min_wire max_wire`.
+Verified facts (V-ADDR/V-I1): `wire_len = 60 + 802.11 frame_len`, the archive holds **24 distinct
+id13 wire totals**, and a 30-B frame (wire_len 90, `auth30`) is **auth-SHAPED only** - it can also
+be a 30-B auth response or the canned keepalive class, so a counter is a **localiser, not proof**
+(keep `KEEPALIVE_MS=0` and the on-air observer precondition). Interpretation: a non-zero `auth30`
+in the client's auth window means the firmware delivered an auth-shaped frame to the host - then the
+break is host dispatch/parse, not the MAC; ZERO `auth30` keeps the frontier at the MAC/SPLIT.
+`probe191` is a **sample** class, not "the probe class" (probe frame sizes vary). UART cross-check
+(optional): `grep -aE 'hdr g=1 id=13' <uart log> | grep -oE 'total=0x[0-9a-f]+' | sort | uniq -c`.
+(T3 - a raw per-event id13 FC/SA audit behind a default-off `rx_audit` param - is queued only if
+`auth30` shows events but no subtype `0x0b`.)
 
 **T1 - the AP_MLME=0 A/B control:** `AP_MLME=0 KEEPALIVE_MS=0 CLIENT=1 CLIENT_EARLY=1` on the same
 module (default params). PASS = an auth response is generated (hostapd `authenticated` or
@@ -64,29 +68,28 @@ Full detail: `next/trackA/A3-regression.md` §3.
 
 ## Q3 - the read-only attribution pass (Track B + Track C) - one boot, no writes
 
-Why: localise Mode B in one attended boot without guessing. All items are reads from the resident
-`bar0read` helper (physical addresses, O_RDONLY), plus one UART log with the firmware log ring.
+Why: localise Mode B in one attended boot without guessing. **Phase 2 made this one read**
+(the instrument is in the module, everything is read-only, no `bar0read` helper needed):
 
-1. **B2 last-auth snapshot** (band0 object `0x15CA08`; corrected by V-B2): host phys
-   `0x408164CC` (u32 ts), `0x408164D0` (u16 seq), `0x408164D2` (SA[6]), `0x408164D8` (u16 dur);
-   plus the auth-gate byte `0x40829329` (expect `0x02`). **SA == client MAC + recent ts** -> the
-   auth reached the host-route mgmt processor (`0x8F77C`) and was lost after the SPLIT;
-   **zero/stale** -> the MAC stamp/route kept it off the host path.
-2. **B1 mac-filter probe pack** (read-only; V-B1 corrections: `u32[mctx+0x4AC]` is a PKTRAM CA -> phys `0x401DE7A8` via `hi5622_reg_read_ca()`; and the driver's pair-B dmesg line is buggy - do not judge the boot by it, read the pairs directly): first a sanity read of the band0 band object `0x40814A08` (expect `0x174BF0`); all 16 slots x both bands at
-   `0x403FA0EC/F0/F4/F8 + idx*0x80` and `0x4041A0EC/...`; the mode words `0x403FA050/54` and
-   `0x4041A050/54`; the RX-mode table `0x403FC054 + 0x40*i` (16) / `0x4041C054 + ...` and the
-   controls `0x40438800/0x40468800`; the rxctx words `0x4082CE90/94` and `0x4082DCB8/BC`.
-3. **C1 counter ladder** (read before/after the auth burst): `0x4082D8B0/B1/BC/BD/B5/BE`
-   (dev+`0xCC0/CC1/CCC/CCD/CC5/CCE`). Interpretation: +`0xCC0` without +`0xCC1` = the record/
-   descriptor never reaches `0xBA1C8` (upstream MAC admit/intake); +`0xCC1` with
-   +`0xCC5/CCC/CCD` zero = the builder/forwarding decision; +`0xCCE` = producer post failure.
-4. **Firmware log ring** during the auth burst: the builder gate codes `0xA6A` (class {0,3}
+1. **The single attribution read (Q3.1-Q3.3, Q3.5):**
+   `cat /sys/bus/pci/devices/0000:00:00.0/rx_attrib` after the pinned-client auth burst, plus the
+   existing `cfg80211_status`. It prints the B2 last-auth snapshot + gate, the B1 filter/mode/RX-mode
+   pack, the C1 counter ladder and the C2 registration words with all expected values inline.
+   Interpretation: **snapshot SA == client MAC + a recent ts + gate `0x02`** -> the auth passed the
+   SPLIT/class gate and reached the host-route mgmt processor (`0x8F77C`), i.e. the loss is
+   post-SPLIT (then the A7 Q3 counters say where); **zero/stale snapshot** -> the MAC stamp/route
+   kept it off the host path (Track A/observer owns it). Any ZERO/OUT-OF-RANGE band object/rxctx/
+   chain/table means the window/boot state is wrong - do NOT read those as data. V-ADDR/V-I1 read
+   rules: the band-object **head word has NO expected value** (only `rxctx@+0x1A00` expects
+   `0x174BF0`); the **control REGISTER** `0x40080800` has no expectation (the pointer word
+   `u32[rxctx+0x2CC]` is the one expected to be `0x40080800`); band1 rows are `[informational]/[U]`
+   (the VAP is band0-bound; zero = "not bound"); honour the `SNAPSHOT CHANGED - NOT trustworthy`
+   flag; SKIPPED/UNEXPECTED base rows mean no reads were taken.
+2. **Firmware log ring** during the auth burst: the builder gate codes `0xA6A` (class {0,3}
    drop-all), `0x984` (mgmt class != 1), `0x49F` (dest NULL), `0x6FC` (route-8 D2 gate). Which code
-   appears names the exact drop.
-5. **C2 registration probes** (optional sanity): `0x40835398` count word expect `0x60`;
-   `0x408354F4` expect `0x000B54C9`; `0x4083550C` expect `0x000B54BD`; `0x4082D8B0` ISR entry
-   counter.
-* Full detail: `next/trackB/B1-mac-filter.md` §9/§13.3, `next/trackB/B2-rx-classify.md` §probe,
+   appears names the exact drop. (UART read-only; Q3.4 remains UART-only.)
+* Full detail: `next/trackA/A7-rx-attrib-instrument.md` (the instrument + expected values),
+  `next/trackB/B1-mac-filter.md` §9/§13.3, `next/trackB/B2-rx-classify.md` §probe,
   `next/trackC/C1-writer.md` §7, `next/trackC/C2-intc.md` §7.
 
 ## Q4 - the H2D regwrite experiment (Track A-6) - only if grounded

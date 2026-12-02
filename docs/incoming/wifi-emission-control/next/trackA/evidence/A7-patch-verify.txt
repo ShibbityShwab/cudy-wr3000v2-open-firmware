@@ -1,0 +1,36 @@
+== A7 patch verification (V-I1-fixed revision) (2569-12-02T11:29:38Z)
+patch: /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0002-rx-attrib-instrument.patch
+74eae4e87d41485e7875d59dff5eefa7518764c1950fb32ab5ac36a3c4cfd149  /home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0002-rx-attrib-instrument.patch
+size=41660
+lines=893
+files touched: 8
++++ b/hcc.c	2026-12-02 18:17:26.777793307 +0700
++++ b/hi5622_cfg80211.c	2026-12-02 18:28:55.735866758 +0700
++++ b/hi5622_mgmt.c	2026-12-02 18:17:26.774793308 +0700
++++ b/hi5622_mgmt.h	2026-12-02 18:17:26.757793312 +0700
++++ b/hi5622_mgmt_logic.c	2026-12-02 18:02:25.804697371 +0700
++++ b/hi5622_mgmt_logic.h	2026-12-02 18:28:55.748866743 +0700
++++ b/hi5622_scan.c	2026-12-02 18:01:53.948671647 +0700
++++ b/hi5622_vap_set_mac.h	2026-12-02 18:01:39.810659395 +0700
+== patch -p1 --dry-run against a FRESH copy of tree.phase2base
+checking file hcc.c
+checking file hi5622_cfg80211.c
+checking file hi5622_mgmt.c
+checking file hi5622_mgmt.h
+checking file hi5622_mgmt_logic.c
+checking file hi5622_mgmt_logic.h
+checking file hi5622_scan.c
+checking file hi5622_vap_set_mac.h
+dry-run rc=0
+apply rc=0
+== SOURCE comparison: patched fresh baseline vs the BUILT tree
+source-diff lines (0 == SOURCES_IDENTICAL): 0
+== source sha256 (patched fresh baseline == built tree)
+0d893fbeb0be15fad4ab498b9a36c69eb1696a251dd747715f3f2d81af0743e0  hcc.c
+de38f1aec9304926d9a4bc48b31dc256df489383ef9ce685dca08baceeed5508  hi5622_cfg80211.c
+c38b4205a8624d907ef7e2d6eab82714cea553d09f517894f8aaa0d5969d32b5  hi5622_mgmt.c
+8ebd5e76d8af561cc695406990e346dc9d0e4bbc0af66069ee8398a2e0df1834  hi5622_mgmt.h
+399ab5fac4b2e326acfdcdf650a3999c04d6a3c58ae7c2c858ac586143719697  hi5622_mgmt_logic.c
+1f3ba796da7fc35f3912788febb704da88b9ea8d2fae626a183aea2514d7125e  hi5622_mgmt_logic.h
+3ce03e2345192b0a19355cf441c5940d378904f2e7782c2e1f12ecd24b082e34  hi5622_scan.c
+902e6e673dbe80a11a28723c9eed3c505e912b9a133831f91a66bd1fc4f4f4c6  hi5622_vap_set_mac.h

@@ -8085,3 +8085,109 @@ The full recipes with env lines, prerequisites, PASS/FAIL/invalid classes and st
 * Whether the client's auth is ACKed at all (C1: the SMAC ACK path is permanently blocked by
   `+0x115==1`/`+0x40==0`; a firmware-side writer would be needed).
 
+---
+
+## 276. PHASE 2 (2026-12-02 18:20, HOST-ONLY BUILD): THE TURNKEY ATTRIBUTION INSTRUMENT - pair-B fix, `rx_attrib`, and the g1-id13 size census
+
+**What this is.** The decode round (§269-§275) left the next attended fire needing three things: a
+correct pair-B readback line, one read-only pass that measures the Track B/C decisive state, and a
+UART-free way to answer "did the firmware deliver a 30-B auth-class frame?". Phase 2 implements all
+three as an additive, default-off host-only driver change: no new module parameter, no new
+behavioural path, no device writes, and the accepted fire line is byte-identical in what it posts.
+
+### 276.1 Part 1 - the pair-B address fix [V]
+
+The driver's set_mac evidence probe read pair B as `CHAIN_B0 + 0xF4` = `0x400420EC + 0xF4 =
+0x400421E0` (the false "pair B = 0" line). New explicit constants
+`HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA 0x400420F4` / `_B1_CA 0x400620F4` (+ word1 `+0x04`) are now
+used at every pair-B read site, and the evidence lines print pair A and pair B, word0/word1, both
+bands with correct labels. Re-derivation correction: `hi5622_scan_set_mac_twice_obs` was already
+correct (it reads pair-A word1 at `base + 0x04`); the only mis-addressed site was the probe.
+
+### 276.2 Part 2 - `rx_attrib`: the read-only attribution sysfs attribute [V]
+
+A new `DEVICE_ATTR_RO(rx_attrib)` beside `cfg80211_status` prints, in one read and with
+**reads only** (no writes, no locks, no `/dev/mem`; `windows_programmed` guard; bounded loops of
+2 bands x 16 slots x 16 words; < PAGE_SIZE):
+
+* the conventions line + the fail-closed interpretation (ZERO/OUT-OF-RANGE = window/boot state is
+  wrong, never data) + the pair-B constant self-check;
+* band0/band1 band object CA (`HI5622_BIND_CYCLE_BAND_OBJ_BASE 0x15CA08` + `0x1B68*band`) with the
+  head word printed **without** an expectation (it is the band-VAP list head), and its published
+  rxctx at `+0x1A00` (expect `0x00174BF0` band0 / `0x00175A18` band1 [I]), plus the control
+  **pointer** at `rxctx+0x2CC` (expect `0x40080800`/`0x400B0800` [I]; the control register read at
+  `0x40080800` is printed with no expectation);
+* the **last-auth snapshot** at `bandobj+0x1AC4`: u32 ts, u16 seq, SA[6], u16 dur (band0 host phys
+  `0x408164CC/D0/D2/D8`, band1 `0x40818034/38/3A/40`) - an SA == client MAC with a recent ts means
+  the auth passed the SPLIT/class gate and reached the host-route mgmt processor;
+* the chip auth gate `0x171329` (expect `0x02`); the RX counter ladder
+  `0x1758B0/B1/BC/BD/B5/BE`; the C2 registration probes `0x17D398/0x17D4F4/0x17D50C`
+  (expect `0x60`/`0x000B54C9`/`0x000B54BD`);
+* both bands' chain base (`rxctx+0x2A0`, expect `0x40042000`/`0x40062000`), mode words `+0x50/+0x54`,
+  the 16 slots x pair A/pair B words (`+0xEC/F0/F4/F8`, AP slot expect `0x00000200/0x68693501`),
+  the RX-mode table (`rxctx+0x2A4`, expect `0x40044000`/`0x40064000`) and its 16 words at
+  `table+0x54+i*0x40`, and the band controls `0x40080800`/`0x400B0800`.
+
+Safety details verified by the address audit: every unaligned byte is read through its enclosing
+aligned word (gate `0x171328>>8`, ladder `0x1758B0/B4/BC`, SA words `0x15E4D0/D4`); the counter
+ladder is derived from `rxctx+0xCC0` (not hardcoded) and only when rxctx is the expected per-link
+CA; the 16-slot/mode/RX-mode loops run only when the chain/table base is exactly the expected
+`0x40042000/0x40062000` / `0x40044000/0x40064000` (an unexpected nonzero base prints
+`UNEXPECTED - no reads`); the last-auth snapshot is read ts -> fields -> ts again and flagged
+`SNAPSHOT CHANGED - NOT trustworthy` if torn (V-ADDR W6-W8). Band1 values beyond pair-A idx0 are
+labelled `[informational]/[U]` - on the decisive boots the VAP is band0-bound, so zero band1
+means "not bound", not a fault.
+
+**Mapping convention [V]** (verified against the driver contract): `hi5622_fw_ram_read()` takes the
+firmware **CPU CA as-is** (host phys = `0x40000000 + 0x6B8000 + cpu`); device/IO CAs go through
+`hi5622_reg_read_ca()` (host phys = `CA + 0x3B8000`). The probe reads only mapped, read-only-safe
+targets and never the intc `0x40160000` (not host-visible) or the forbidden windows.
+
+### 276.3 Part 3 - the g1-id13 RX size census [V]
+
+At the **top of `hi5622_hcc_deliver()`** - before the AP-MLME/scan/mgmt dispatch, which is
+essential because the accepted fire line runs `AP_MLME=1` and `hi5622_ap_mlme_deliver()` claims
+every management g1-id13 frame before the legacy hooks (V-ADDR's blocker fix; the wiring is proven
+in `evidence/A7-census-wiring.txt`) - every D2H group-1/id-13 event is counted exactly once and
+classified from
+`frame_len = wire_len - 60`: `auth30` (exactly 30 B = an 802.11 auth request class), `probe191`
+(191 B, the Dec-2 probe class), and the frame-length buckets `b24_39/b40_79/b80_159/b160_511/b_other`
+plus `min_wire/max_wire`. The counters are exposed on the existing `mgmt:` line in
+`cfg80211_status` (`id13_events auth30 probe191 ... min_wire max_wire`). This is the free **T2**
+discriminator: a 90-byte id13 node (`auth30`) in the client's auth window is the first-ever proof
+the firmware delivered the unicast auth to the host - now visible in driver counters, no UART read
+needed. The classifier/decoder are pure functions (`hi5622_mgmt_logic.c`) with host-KAT cases.
+
+### 276.4 Build, KAT, patch and pins [V]
+
+Two independent clean builds are identical (after the V-ADDR + V-I1 fixes): **CC=63, 0 warnings,
+ALL GATES PASS, 93 params**;
+module `c7ca788a2bc9706b8bbdbfebbeaee8555657cc3d3621a9dc1abdc49e6a05e5a6` (1,866,360 B);
+strip-debug deploy artifact `f854311cebcb5a5ba890e9c036d477bf84b16d1543cad53e9d19d808bdf79a40`
+(536,000 B, 93 params, `.symtab` kept); accepted-line KAT 116/116 + TrackA-5 KAT 75/75 + Phase-2
+KAT 85/85 (all `-Werror` clean); tracked patch
+[`next/trackA/patches/0002-rx-attrib-instrument.patch`](next/trackA/patches/0002-rx-attrib-instrument.patch)
+sha `74eae4e87d41485e7875d59dff5eefa7518764c1950fb32ab5ac36a3c4cfd149` (41,660 B, 893 lines,
+8 files, adds `hcc.c`/`hi5622_mgmt.h`), which applies clean to the pre-edit baseline
+`tree.phase2base` (= A5's `65137ebd...`) and reproduces the built sources exactly. The optional `rx_audit` raw-audit parameter was
+deliberately **not** added (params stay 93 for the Q1 fire; the size census already answers the
+first-order question; the raw audit is queued for a later default-off rung).
+
+### 276.5 What this changes for the next fire [V]
+
+The fire queue's **Q1 pin is superseded**: use the Phase-2 artifact (`f854311c...`, 93 params) -
+the Q1 env line is unchanged (`STOCK_PARITY=1 VAP_TWO_CYCLE=0 SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=1
+CLIENT=1 CLIENT_EARLY=1 KEEPALIVE_MS=0 D2H_KICK_S=2`). **Q3 collapses into one read:** after the
+pinned-client auth burst, `cat /sys/bus/pci/devices/0000:00:00.0/rx_attrib` (plus the existing
+`cfg80211_status`) supplies the B2 snapshot + gate, the B1 filter/mode/RX-mode pack and the C1
+counter ladder - no `bar0read` helper needed; only Q3's firmware log ring (UART) remains separate.
+The pair-B dmesg line now prints the true pair B, so a future boot can be judged on it.
+
+### 276.6 Verification
+
+Independent adversarial verification: the address/mapping audit (`next/verification/V-ADDR.md`)
+and the implementation verification (`next/verification/V-I1.md`) re-derived the read set, the
+default-off identity, the read-only properties, the histogram placement, the build/KAT/patch pins
+and the publish checklist. [See the verification directory for the final verdicts and the
+corrections the Lead applied.]
+

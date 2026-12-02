@@ -14,7 +14,9 @@ is the concrete plan for the next session.
 > no unexplained post-start message; the vendor host writes no MAC accept register). The one
 > capture-proven stock path that was never validly fired is the single key-`0x0000` set_mac with
 > mode byte 0 - implemented as the fail-closed `stock_setmac_once` param + fire recipe
-> (93-param module `65137ebd...`, deploy `138553e8...`, KAT 75/75, patch tracked). The
+> (93-param module `65137ebd...`, deploy `138553e8...`, KAT 75/75, patch tracked - **superseded by the
+> phase-2 artifact `c7ca788a...`/`f854311c...`**: the `rx_attrib` instrument + g1-id13 census + pair-B
+> fix, patch `74eae4e8...`, KAT 116/75/85; see REPORT §276). The
 > generic register-write key `0x014D` was decoded and **closed as the missing lever**
 > (`trackA/A6-h2d-regwrite.md`): a debug-only `wifi_debug.ko` escape hatch the working vendor AP
 > never uses, kept only as a fail-closed bench instrument. **Track B answers the DA-match question**: the match is not a

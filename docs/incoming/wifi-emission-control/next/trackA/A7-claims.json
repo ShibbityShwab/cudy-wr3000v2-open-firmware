@@ -1,0 +1,282 @@
+[
+  {
+    "id": "A7-01",
+    "claim": "The pair-B readback bug is fixed: HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA=0x400420F4 and _B1_CA=0x400620F4 are explicit constants and every pair-B read site uses them; the historic chain-base +0xF4 arithmetic (0x400421E0 / 0x400621E0) is gone.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_vap_set_mac.h:123-135; tree/hi5622_scan.c:2248-2272; patch hunks; KAT 85/85",
+    "regen": "grep -n 'SMAC_PAIR_B0_CA|SMAC_PAIR_B1_CA' /home/shibbityshwab/stockparity/tree/hi5622_vap_set_mac.h /home/shibbityshwab/stockparity/tree/hi5622_scan.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-02",
+    "claim": "The post-set_mac probe reads both words of both pairs on both bands (pair A at chain base +0x00/+0x04, pair B at the explicit CA +0x00/+0x04) and the dmesg label names them pairA/pairB; the probe stays read-only.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_scan.c:2198-2212 (struct), :2248-2272 (8 reads), :2300-2305 and :2783-2788 (labels); built module string 'pairA idx0=0x%08x/0x%08x pairB idx0=0x%08x/0x%08x'",
+    "regen": "strings -a /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep 'pairB idx0'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-03",
+    "claim": "The pair-A reads are unchanged: chain base +0x00 (0x400420EC/0x400620EC) and +0x04 (0x400420F0/0x400620F0); hi5622_scan_set_mac_twice_obs reads ONLY pair-A word1 (base+0x04) and is correct as-is (V-ADDR C6).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_scan.c:2418-2421 (F0 offset = HI_OFF = 0x04, 'NOT pair B' comment) and :2521-2536 (obs reads base and base+0x04); V-ADDR sec 5",
+    "regen": "grep -n 'SMAC_F0_OFF|SMAC_IDX0_HI_OFF' /home/shibbityshwab/stockparity/tree/hi5622_scan.c /home/shibbityshwab/stockparity/tree/hi5622_vap_set_mac.h",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-04",
+    "claim": "Expected corrected pair-B readback for the bench MAC 02:00:68:69:35:01 at band0 idx0 is word0/word1 = 0x00000200/0x68693501; the round-86 direct read showed both pairs present while the old probe printed pair B=0.",
+    "grade": "[V*]",
+    "evidence": "next/trackB/B1-mac-filter.md sec 2.1/3.1; next/verification/V-B1.md claim 3; V-ADDR sec 5",
+    "regen": "sed -n '/3.1 What the bench actually read/,/3.2/p' opensource/docs/incoming/wifi-emission-control/next/trackB/B1-mac-filter.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-05",
+    "claim": "A read-only DEVICE_ATTR_RO(rx_attrib) is registered once in hi5622_cfg11_attrs[] beside cfg80211_status; no new .c file and no new module param were added (CC stays 63, params stay 93).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c (attr list, DEVICE_ATTR_RO, show); build CC=63 warnings=0 params=93; evidence/A7-pins.txt",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/build.sh build/linux-kbuild/waves/a7-verify/check && modinfo /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep -c '^parm:'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-06",
+    "claim": "rx_attrib_show() performs ONLY reads: 0 writel/writeb/writew/hi5622_fw_ram_write/hi5622_reg_write tokens and 0 mutex_lock in its source region; reads go through hi5622_fw_ram_read()/hi5622_reg_read_ca() only (no /dev/mem).",
+    "grade": "[V]",
+    "evidence": "evidence/A7-readonly-source.txt (17 hi5622_fw_ram_read() + 9 hi5622_reg_read_ca() call sites in the region; all forbidden write/lock tokens 0); KAT source checks",
+    "regen": "awk '/^static ssize_t rx_attrib_show/{f=1} f{print} /^static DEVICE_ATTR_RO\\(rx_attrib\\);/ {f=0}' /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c | grep -cE 'writel\\(|writeb\\(|writew\\(|hi5622_fw_ram_write\\(|hi5622_reg_write|mutex_lock\\('   # expect 0",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-07",
+    "claim": "The rx_attrib guard is fail-closed: if ctx is NULL or windows_programmed is false it prints 'rx_attrib: windows not programmed; no reads' and returns without any device access.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c show function; built module string 'rx_attrib: windows not programmed; no reads'",
+    "regen": "strings -a /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep 'windows not programmed; no reads'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-08",
+    "claim": "Firmware-CPU addresses are passed to hi5622_fw_ram_read() AS-IS (host phys = 0x40000000+0x6b8000+cpu); the band object 0x15CA08 maps to host phys 0x40814A08. No CPU-offset subtraction convention exists in the code or the report (V-ADDR C4/W4).",
+    "grade": "[V]",
+    "evidence": "tree/transport.c hi5622_fw_ram_read/hi5622_fw_ram_bar0; tree/d2h.c rd_fw_u32 uses the same; V-ADDR sec 1.1; A7 sec 2.2 has no subtraction wording",
+    "regen": "grep -n 'BAR_BASE + cpu' /home/shibbityshwab/stockparity/tree/transport.c; grep -c '100000' opensource/docs/incoming/wifi-emission-control/next/trackA/A7-rx-attrib-instrument.md   # expect 0",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-09",
+    "claim": "rx_attrib band rows print: bandobj head word with NO expectation ('band-VAP list head; not a pointer'), rxctx@+0x1A00 expecting 0x00174BF0 (band1 0x00175A18 [I]), and the ctlptr pointer word at rxctx+0x2CC expecting 0x40080800/0x400B0800 (band1 [I]) (V-ADDR C1/C5/C7).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c band0/band1 print lines; module strings; V-ADDR C1/C5 and sec 3",
+    "regen": "strings -a /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep 'band-VAP list head'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-10",
+    "claim": "The device control REGISTER is printed without an expectation: 'ctrl reg 0x40080800=0x... (control register; value not the pointer)' (band0 read 0x0 on the committed boot; band1 0x400B0800 never read [U]); the pointer word carries the 0x40080800/0x400B0800 expectation (V-ADDR C2).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c chain print line; module string; B1 sec 4; V-ADDR C2/sec 1 row 32",
+    "regen": "strings -a /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep 'control register; value not the pointer'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-11",
+    "claim": "The counter ladder is resolved from rxctx+0xCC0 (aligned words rxctx+0xCC0/+0xCC4/+0xCCC; band0 = CPU 0x1758B0/0x1758B4/0x1758BC) and only when rxctx is exactly 0x174BF0 (band0) or 0x175A18 (band1 [I]); the chip auth gate is byte 1 of the aligned word 0x171328 (V-ADDR W6/W5).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c ladder constants/read/print; module strings 'b%u ctr rxctx+0xcc0'; V-ADDR sec 1 rows 10-13",
+    "regen": "strings -a /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep 'ctr rxctx+0xcc0'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-12",
+    "claim": "The slot/mode/RX-mode loops run ONLY when chain == exactly 0x40042000/0x40062000 and table == exactly 0x40044000/0x40064000; another nonzero base prints 'UNEXPECTED ... - no reads', zero prints 'SKIPPED'; slot rows are emitted only inside the chain_ok branch and RX-mode rows only inside the rxtab_ok branch, so a skipped/unexpected base produces no zero-filled data rows (V-ADDR W7 + V-I1 C1).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c exact-match guards and UNEXPECTED/SKIPPED lines; V-I1 C1 placement inside the chain_ok/rxtab_ok branches; module strings; report sec 2.3",
+    "regen": "strings -a /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep -E 'UNEXPECTED|SKIPPED'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-13",
+    "claim": "The last-auth snapshot is read non-atomically as ts -> seq/SA/dur -> ts and the row is flagged 'SNAPSHOT CHANGED during read - NOT trustworthy' when the two ts reads differ, so an SA==client decision is made only on a stable snapshot (V-ADDR W8).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c ts re-read + snap_stable flag; module string 'SNAPSHOT CHANGED during read - NOT trustworthy'",
+    "regen": "strings -a /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep 'SNAPSHOT CHANGED'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-14",
+    "claim": "All rx_attrib loops are compile-time bounded (2 bands, 16 slots, 16 RX-mode words) and the worst-case output is 3,818 B (< one PAGE_SIZE, simulated from the exact format strings); sysfs_emit_at is bounded regardless.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c show function; report sec 2.3 (simulation); A7-claim regen: re-run the format-length simulation",
+    "regen": "grep -n 'HI5622_RX_ATTRIB_SLOTS|HI5622_RX_ATTRIB_BAND_MAX' /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-15",
+    "claim": "The g1-id13 size census is wired at the TOP of hi5622_hcc_deliver() (hcc.c), before hi5622_ap_mlme_deliver()/hi5622_mgmt_deliver(), and has exactly ONE call site; the old hi5622_mgmt_deliver() call was removed so every id13 frame is counted exactly once even at AP_MLME=1 (V-ADDR C3/W1 BLOCKER).",
+    "grade": "[V]",
+    "evidence": "tree/hcc.c:101-110 (census call before dispatch); tree/hi5622_mgmt.c (definition only); tree/hi5622_mgmt.h (declaration); evidence/A7-census-wiring.txt; KAT source-order checks",
+    "regen": "grep -n -B6 -A2 'hi5622_mgmt_id13_census(hdr, wire_len);' /home/shibbityshwab/stockparity/tree/hcc.c; grep -c 'hi5622_mgmt_id13_census(' /home/shibbityshwab/stockparity/tree/hcc.c /home/shibbityshwab/stockparity/tree/hi5622_mgmt.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-16",
+    "claim": "Dispatch verification: hi5622_hcc_deliver() calls hi5622_ap_mlme_deliver() first; that function claims every management g1-id13 MPDU (hap.rx_queued++ then return 1) so the legacy hooks (incl. hi5622_mgmt_deliver()) never see it at AP_MLME=1; both receive paths (d2h.c, service.c, hi5622_dp_txrx.c) call hi5622_hcc_deliver(), so the top-of-hcc census sees every frame.",
+    "grade": "[V]",
+    "evidence": "tree/hcc.c:113-130; tree/hi5622_ap_mlme.c:986-1051; evidence/A7-census-wiring.txt",
+    "regen": "grep -n 'hap.rx_queued\\+\\+|return 1;' /home/shibbityshwab/stockparity/tree/hi5622_ap_mlme.c | head; grep -rn 'hi5622_hcc_deliver(' /home/shibbityshwab/stockparity/tree/*.c | grep -v 'int hi5622_hcc_deliver'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-17",
+    "claim": "The pure classifier in hi5622_mgmt_logic.c maps frame_len=wire_len-60: 30 -> AUTH30 (auth-shaped class), 24..39 -> B24_39, 40..79 -> B40_79, 80..159 -> B80_159, 160..511 -> B160_511 (191 -> B160_511), else OTHER; guards wire_len<60 and >0xffff; wire 60 -> frame 0 -> OTHER. KAT asserts all cases and bucket boundaries.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_mgmt_logic.c classifier/bucket; next/trackA/tools/stockparity_kat_rx_attrib.c (85/85)",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-18",
+    "claim": "The census is exposed in the existing 'mgmt:' line of cfg80211_status with id13_events, auth30, probe191, b24_39, b40_79, b80_159, b160_511, b_other, min_wire, max_wire; kernel counters are rx_id13_* (hi5622_mgmt.c state).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_mgmt.c status format + state; built module string; KAT status-field check",
+    "regen": "strings -a /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep 'id13_events='",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-19",
+    "claim": "The last-auth SA extraction/format helper is pure and KAT-tested: himg_auth_snapshot_decode() assembles ts(u32)/seq(u16)/SA[6]/dur(u16) from the aligned words (SA[0..1] = bits 31:16 of the +0x1AC8 word, SA[2..5] = the +0x1ACC word); himg_mac_to_str() formats lower-case colon MACs and refuses NULL/short buffers.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_mgmt_logic.c; tree/hi5622_mgmt_logic.h; KAT 85/85",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-20",
+    "claim": "The pair-B constant regression guard himg_vap_set_mac_pairb_constants_ok() is pure and KAT-covered (asserts the explicit CAs, the pair-A +0x04 relation, that the historic +0xF4 arithmetic is 0x400421E0/0x400621E0 and that pair B does not alias it).",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_mgmt_logic.c; tree/hi5622_mgmt_logic.h; KAT 85/85",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-21",
+    "claim": "The census semantics are labelled per V-ADDR W11/W12: auth30 is an auth-SHAPED 30-B class counter (also a 30-B auth response / canned keepalive class), not proof of delivery; probe191 is a sample, not the probe class (probe sizes vary; 24 distinct g1-id13 totals in the archive); the on-air observer and KEEPALIVE_MS=0 preconditions are stated as mandatory.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_mgmt.c census comment, tree/hi5622_mgmt_logic.h interpretation block; report sec 3.2/6 item 3",
+    "regen": "grep -n 'auth-SHAPED|AUTH-SHAPED|LOCALISER' /home/shibbityshwab/stockparity/tree/hi5622_mgmt.c /home/shibbityshwab/stockparity/tree/hi5622_mgmt_logic.h",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-22",
+    "claim": "Build pins (final V-I1-fixed revision): CC=63, warnings=0, errors=0, params=93, ALL GATES PASS; module sha256 c7ca788a2bc9706b8bbdbfebbeaee8555657cc3d3621a9dc1abdc49e6a05e5a6 size 1,866,360 B; strip-debug artifact sha256 f854311cebcb5a5ba890e9c036d477bf84b16d1543cad53e9d19d808bdf79a40 size 536,000 B (93 params); two independent clean builds identical.",
+    "grade": "[V]",
+    "evidence": "next/trackA/evidence/A7-build10-gates.txt, A7-build11-gates.txt, A7-build-determinism.txt, A7-pins.txt",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/build.sh build/linux-kbuild/waves/a7-verify/build-a; bash /home/shibbityshwab/stockparity/tools/build.sh build/linux-kbuild/waves/a7-verify/build-b; sha256sum /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-23",
+    "claim": "Host KAT: accepted 116/116 PASS (unchanged), TrackA-5 75/75 PASS, new PHASE2 rx-attrib 85/85 PASS (84 behaviour checks + the pinned count assertion), all compiles -Wall -Wextra -Werror with 0 warnings.",
+    "grade": "[V]",
+    "evidence": "next/trackA/evidence/A7-kat.txt; next/trackA/tools/stockparity_kat_rx_attrib.c",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-24",
+    "claim": "Tracked text-only patch next/trackA/patches/0002-rx-attrib-instrument.patch sha256 74eae4e87d41485e7875d59dff5eefa7518764c1950fb32ab5ac36a3c4cfd149, 41,660 B, 893 lines, 8 files (hcc.c, hi5622_cfg80211.c, hi5622_mgmt.c, hi5622_mgmt.h, hi5622_mgmt_logic.c, hi5622_mgmt_logic.h, hi5622_scan.c, hi5622_vap_set_mac.h), no binary hunks; patch -p1 --dry-run clean on a fresh tree.phase2base and a real apply reproduces the built tree sources exactly (source-diff 0 lines).",
+    "grade": "[V]",
+    "evidence": "next/trackA/evidence/A7-patch-verify.txt; the patch file",
+    "regen": "see report sec 7 step 3",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-25",
+    "claim": "Default-path identity: the patch adds no wire byte, no firmware-RAM write and no new frame-post call site (hi5622_scan.c still 12 hi5622_fw_ram_write()/29 hi5622_frame_post() call sites); the default-visible changes are corrected read-only dmesg text, 4 extra read-only probe reads in the existing post-set_mac evidence path, the read-only sysfs attribute and the counter-only census (plus the dispatch-layer census hook, which only counts).",
+    "grade": "[V]",
+    "evidence": "evidence/A7-readonly-source.txt; unchanged A5 KAT 75/75 (asserts 12/29); CC=63/params=93",
+    "regen": "grep -c 'hi5622_fw_ram_write(' /home/shibbityshwab/stockparity/tree/hi5622_scan.c; grep -c 'hi5622_frame_post(' /home/shibbityshwab/stockparity/tree/hi5622_scan.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-26",
+    "claim": "Q3 integration: one 'cat rx_attrib' + the existing cfg80211_status replaces Q3 items 1 (B2 snapshot+gate), 2 (B1 filter/mode/rxmode pack), 3 (C1 ladder) and 5 (C2 words); no Q3 item still needs the bar0read helper. Q3.4 (firmware log ring) still needs the UART drain. The T2 census is dispatch-independent after the W1/C3 fix.",
+    "grade": "[I]",
+    "evidence": "report sec 5 mapping; rx_attrib field list sec 2.3; FIRE-QUEUE Q3 items",
+    "regen": "sed -n '/## Q3/,/## Q4/p' opensource/docs/incoming/wifi-emission-control/next/FIRE-QUEUE.md; sed -n '/## 5. How this feeds/,/## 6/p' opensource/docs/incoming/wifi-emission-control/next/trackA/A7-rx-attrib-instrument.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-27",
+    "claim": "The new module artifact (93 params, c7ca788a...) supersedes the A5 artifact pin 138553e8.../65137ebd... for the Q1 fire while keeping the A5 rung unchanged; the Q1 env line still applies and the Lead should update the FIRE-QUEUE Q1 module/artifact pins.",
+    "grade": "[I]",
+    "evidence": "A5-stock-setmac-once.md pins; A7 module sha; tree.phase2base already carried A5",
+    "regen": "sha256sum /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko",
+    "confidence": "medium"
+  },
+  {
+    "id": "A7-28",
+    "claim": "The optional T3 rx_audit=1 raw id13 audit was NOT implemented (params stay 93); it is deferred to a next-round default-off rung. V-ADDR's optional FC/SA capture suggestion for the auth30 class is likewise a candidate for that rung, not part of this patch.",
+    "grade": "[V]",
+    "evidence": "modinfo param count 93 and no 'parm: rx_audit'; report sec 6 item 8",
+    "regen": "modinfo /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep -c '^parm:'; modinfo /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko | grep rx_audit || echo 'no rx_audit param'",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-29",
+    "claim": "All live rx_attrib and census values are [U]: no device contact was made; expected values are committed-lane [V*] data or source-derived address/arithmetic facts, and zero/out-of-range values must be interpreted as a wrong window/boot state, never as data (the fail-closed rule is printed in the attribute).",
+    "grade": "[U]",
+    "evidence": "MASS-ULTRAWORK host-only rule; report sec 6; the rule is in the first rx_attrib line",
+    "regen": "n/a until the attended fire; then cat /sys/bus/pci/devices/0000:00:00.0/rx_attrib",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-30",
+    "claim": "V-ADDR + V-I1 compliance: all demanded corrections are applied in the final revision - C1/C5 head-word expectation removed; C2 control-register expectation removed; C3/W1 census moved to the hcc dispatch top; C4 stale CPU-offset wording retired; C6 pair-B line-range correction acknowledged; C7 band1 expectations marked [I]/[U]; W5-W10 alignment/read-only/band1/interpretation rules kept; W11/W12 labelling applied; V-I1 C1 slot/RX-mode rows only inside the valid-base branches; V-I1 C2 stale hi5622_mgmt_logic.h sec 2d comment reworded and A7/claims wording harmonised.",
+    "grade": "[V]",
+    "evidence": "report sec 0.1 compliance table; source/module strings; KAT 85/85; evidence/A7-census-wiring.txt",
+    "regen": "see report sec 0.1 and sec 7",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-31",
+    "claim": "The FIRE-QUEUE shared doc was re-integrated by the Lead and no longer contains the band-object 'expect 0x174BF0' conflation; this lane did not edit that shared (Lead-owned) document.",
+    "grade": "[V]",
+    "evidence": "grep of next/FIRE-QUEUE.md Q2/Q3 text; report sec 5 note",
+    "regen": "grep -n '174BF0|40814A08' opensource/docs/incoming/wifi-emission-control/next/FIRE-QUEUE.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-32",
+    "claim": "Band1 values beyond pair-A idx0 are [U]/informational: the AP binds band0 on every decisive boot (mctx+0x4B8 = 0x15CA08 [V*]); a zero band1 read means 'band1 not bound', not a fault; band1 expectations 0x175A18/0x40062000/0x40064000/0x400B0800 are decode-derived [I], never bench-read.",
+    "grade": "[V*]/[U]",
+    "evidence": "V-ADDR sec 6/§3; report sec 2.3/6 item 6; band1 rows carry [informational]",
+    "regen": "sed -n '/## 6. Band1/,/## 7/p' opensource/docs/incoming/wifi-emission-control/next/verification/V-ADDR.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-33",
+    "claim": "The census classifier stays pure and host-tested after the wiring move (HIMG_ID13_CLASS_* / BUCKET_* / guards unchanged; the KAT asserts 30/191/42/24/600/wire60/wire59/>0xffff and the bucket boundaries 511/512/0) and the status counter names are unchanged.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_mgmt_logic.c/.h unchanged classifier; KAT 85/85; built module status string",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-34",
+    "claim": "V-I1 C1 (publish-blocking output): is fixed - the 4 zero-filled slot rows per band and any RX-mode rows are now printed ONLY inside the chain_ok[band]/rxtab_ok[band] branches, so a SKIPPED/UNEXPECTED base emits only its explanatory line; on a valid base the output is unchanged.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_cfg80211.c print loop (slot loop inside the chain_ok else-branch; RX-mode inside the rxtab_ok else-branch); evidence/A7-readonly-source.txt; report sec 2.3",
+    "regen": "sed -n '/Slot rows are printed ONLY/,/rxmode table=0x%08x SKIPPED/p' /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A7-35",
+    "claim": "V-I1 C2 (publish-blocking stale comment): hi5622_mgmt_logic.h section 2d has been reworded to the verified facts - the archive has 24 distinct id13 wire totals, wire_len = 60 + 802.11 frame_len, a 30-B frame (wire 90) is AUTH-SHAPED only (it can also be a 30-B auth response or the canned keepalive class), and the census is a localiser, not proof of delivery (on-air observer + KEEPALIVE_MS=0 preconditions apply). The A7 report/claims carry the same wording; the retired claims no longer appear in tracked text.",
+    "grade": "[V]",
+    "evidence": "tree/hi5622_mgmt_logic.h section 2d; report sec 3.2; grep for the retired phrases returns none",
+    "regen": "sed -n '/2d. g1-id13 RX SIZE CENSUS/,/2e. BAND-OBJECT/p' /home/shibbityshwab/stockparity/tree/hi5622_mgmt_logic.h; grep -c 'AUTH-SHAPED only' /home/shibbityshwab/stockparity/tree/hi5622_mgmt_logic.h   # expect 1",
+    "confidence": "high"
+  }
+]

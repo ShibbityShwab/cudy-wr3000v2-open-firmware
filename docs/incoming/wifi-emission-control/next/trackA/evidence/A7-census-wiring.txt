@@ -1,0 +1,45 @@
+== A7 census wiring proof (V-ADDR C3/W1: the AP_MLME=1 blocker) (2569-12-02T11:18:40Z)
+== 1. hi5622_hcc_deliver(): census call site precedes the ap_mlme/mgmt dispatch
+104-	 * census.  Counted HERE, before the ap_mlme/mgmt/parse dispatch,
+105-	 * because at the accepted AP_MLME=1 fire line hi5622_ap_mlme_deliver()
+106-	 * claims every management MPDU (returns 1) and the legacy hooks below
+107-	 * - including hi5622_mgmt_deliver() - never see it (V-ADDR C3/W1).
+108-	 * The helper filters group/id itself and only updates counters (no
+109-	 * device access, no frame change); this is its ONLY call site. */
+110:	hi5622_mgmt_id13_census(hdr, wire_len);
+111-	/* cfg80211 scan/AP events (g1 15/16/17, g2 2) are outside the core
+112-	 * groups: hand every frame to the scan layer first.  It filters by
+
+== 2. the ap_mlme delivery call (claims management id13 frames when AP_MLME=1)
+123:	if (!hi5622_ap_mlme_deliver(ctx, hdr, payload, payload_avail,
+20:	if ((hdr[0] & 0x0fu) != HIMG2_RX_GROUP) {
+24:	if (((u16)hdr[6] | ((u16)hdr[7] << 8)) != HIMG2_RX_ID) {
+40:	hap.rx_queued++;
+56:		return 1;		/* still ours: never double-deliver */
+
+== 3. census call-site census (exactly one authoritative call, no double counting)
+hcc.c   hi5622_mgmt_id13_census( occurrences: 1
+mgmt.c  hi5622_mgmt_id13_census( occurrences: 1  (the definition only)
+mgmt.h  declaration: 1
+
+== 4. both receive paths call hi5622_hcc_deliver() (so the census sees every frame)
+/home/shibbityshwab/stockparity/tree/d2h.c:364:	(void)hi5622_hcc_deliver(ctx, HCC_SRC_DIRECT, fr->hdr,
+/home/shibbityshwab/stockparity/tree/hi5622_dp_txrx.c:1509:				hi5622_hcc_deliver(t->ctx, HCC_SRC_DIRECT, mhdr, mpdu,
+/home/shibbityshwab/stockparity/tree/hi5622_mgmt.c:397: * the TOP of hi5622_hcc_deliver() (hcc.c) BEFORE the ap_mlme/mgmt dispatch:
+/home/shibbityshwab/stockparity/tree/hi5622_mgmt.c:476:	 * once at the TOP of hi5622_hcc_deliver() (hcc.c) BEFORE the ap_mlme
+/home/shibbityshwab/stockparity/tree/service.c:307:	(void)hi5622_hcc_deliver(ctx, HCC_SRC_ENGINE, va,
+
+== 5. KAT source-order assertions (from the PHASE2 KAT run)
+ *      census hook sits at the TOP of hi5622_hcc_deliver() (hcc.c) BEFORE
+ *      C3/W1: AP_MLME=1 claims management id13 frames, so a census inside
+	check(count_str(filebuf, "hi5622_mgmt_id13_census(") == 1,
+	      "src: hi5622_mgmt.c has ONLY the census definition (no call site -> no double counting)");
+	      "src: the census uses the pure size classifier");
+	      "src: the census uses the pure bucket histogram");
+	      "src: hi5622_mgmt_status prints every census counter (the mgmt: line)");
+	/* V-ADDR C3/W1 (the AP_MLME=1 blocker): the census must run at the TOP
+	 * at the accepted fire line, so a census inside hi5622_mgmt_deliver()
+		const char *census = strstr(filebuf,
+
+NOTE: this is a SOURCE-LEVEL proof; the live AP_MLME=1 bench confirmation (id13_events
+moves during a probe burst) remains [U] until the attended fire.

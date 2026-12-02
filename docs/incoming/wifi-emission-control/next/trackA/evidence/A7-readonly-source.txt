@@ -1,0 +1,30 @@
+== A7 read-only property of the new instrument (source level, V-I1-fixed tree)
+-- rx_attrib_show() region: forbidden write/lock tokens (expect 0)
+writel(                      0
+writeb(                      0
+writew(                      0
+hi5622_fw_ram_write(         0
+hi5622_reg_write             0
+mutex_lock(                  0
+hi5622_fw_ram_read(          17
+hi5622_reg_read_ca(          9
+windows_programmed           1
+no reads                     3
+exp_chain                    4
+exp_rxtab                    4
+exp_rxctx                    3
+snap_stable                  4
+-- slot rows are inside the chain_ok branch, RX-mode rows inside rxtab_ok (V-I1 C1)
+1276:			/* Slot rows are printed ONLY on the exact decoded chain
+1277-			 * base: a SKIPPED/UNEXPECTED base must not emit zero-filled
+1278-			 * rows that could be misread as data (V-I1 C1). */
+1279-			for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i += 4u) {
+-- pure hi5622_mgmt_logic.c: device-access count (must be 0)
+0
+-- scan.c write/post call-site counts (the accepted line's 12/29, unchanged)
+fw_ram_write=12 frame_post=29
+-- module params (must stay 93; no rx_audit)
+93
+0
+-- cfg80211 attr list (rx_attrib registered once)
+1

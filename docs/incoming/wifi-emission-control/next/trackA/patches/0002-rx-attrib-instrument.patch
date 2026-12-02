@@ -1,0 +1,893 @@
+--- a/hcc.c	2026-11-28 14:44:45.375053566 +0700
++++ b/hcc.c	2026-12-02 18:17:26.777793307 +0700
+@@ -100,6 +100,14 @@
+ {
+ 	if (!ctx->hcc)
+ 		return -ENODEV;
++	/* lane wifi-emission-control PHASE2 (2026-12-02): the g1-id13 RX-size
++	 * census.  Counted HERE, before the ap_mlme/mgmt/parse dispatch,
++	 * because at the accepted AP_MLME=1 fire line hi5622_ap_mlme_deliver()
++	 * claims every management MPDU (returns 1) and the legacy hooks below
++	 * - including hi5622_mgmt_deliver() - never see it (V-ADDR C3/W1).
++	 * The helper filters group/id itself and only updates counters (no
++	 * device access, no frame change); this is its ONLY call site. */
++	hi5622_mgmt_id13_census(hdr, wire_len);
+ 	/* cfg80211 scan/AP events (g1 15/16/17, g2 2) are outside the core
+ 	 * groups: hand every frame to the scan layer first.  It filters by
+ 	 * group/id, never writes and uses a trylock, so the HCC service thread
+--- a/hi5622_cfg80211.c	2026-11-29 21:44:07.892259376 +0700
++++ b/hi5622_cfg80211.c	2026-12-02 18:28:55.735866758 +0700
+@@ -43,7 +43,9 @@
+ 
+ #include "hi5622_driver.h"
+ #include "hi5622_beacon5g.h"
++#include "hi5622_bind_cycle.h"
+ #include "hi5622_hcc.h"
++#include "hi5622_mgmt_logic.h"
+ #include "hi5622_cfg80211.h"
+ #include "hi5622_keys.h"
+ #include "hi5622_mgmt.h"
+@@ -1001,6 +1003,319 @@
+ }
+ static DEVICE_ATTR_RO(cfg80211_status);
+ 
++/* =====================================================================
++ * lane wifi-emission-control PHASE2 (2026-12-02): READ-ONLY RX attribution
++ *
++ * ONE sysfs read for the next attended fire's Q3 pass: the TrackB-2 last-auth
++ * snapshot (both bands), the chip auth gate, the TrackC-1 counter ladder, the
++ * TrackB-1 mac-filter slot block + mode words, the per-link RX-mode table, the
++ * band control word and the C2 registration words.  EVERY access below is a
++ * read; this function contains no write path and takes no lock (a read-only
++ * diagnostic must never be able to deadlock the AP state machine).
++ *
++ * CORRECTIONS adopted from the independent address audit (V-ADDR):
++ *  - the band-object HEAD word is the band-VAP list head, NOT a pointer -
++ *    the only "expect 0x00174BF0" is rxctx = u32[bandobj+0x1A00];
++ *  - the device control REGISTER at 0x40080800 is not expected to equal its
++ *    own CA (it read 0x0 on the committed boot); the POINTER word
++ *    u32[rxctx+0x2CC] is the one expected to be 0x40080800/0x400B0800;
++ *  - firmware-CPU addresses are passed to hi5622_fw_ram_read() AS-IS (host
++ *    phys = 0x40000000 + 0x6b8000 + cpu);
++ *  - the counter ladder is resolved from rxctx+0xCC0 (0x1758B0/B4/BC for
++ *    band0) and only when rxctx is the exact expected value;
++ *  - slot/table loops run ONLY when the derived base is exactly the decoded
++ *    expected device CA; another nonzero base prints "UNEXPECTED - no
++ *    reads" instead of reading arbitrary mapped CAs;
++ *  - the last-auth snapshot is non-atomic (the firmware can write a new auth
++ *    while it is read): ts is read before and after the seq/SA/dur words and
++ *    the row is flagged if it changed mid-read.
++ *
++ * Address conventions (also printed in the first output line):
++ *   dev      = device IO CA          -> host phys = CA + 0x3b8000 (region 3)
++ *   cpu      = firmware-RAM CPU addr -> host phys = 0x40000000+0x6b8000+cpu
++ *              (hi5622_fw_ram_read() takes this value AS-IS)
++ * A ZERO / OUT-OF-RANGE value means the windows or the boot state are wrong -
++ * never data (fail-closed interpretation; see the A7 report).
++ * =================================================================== */
++#define HI5622_RX_ATTRIB_SLOTS		16u
++#define HI5622_RX_ATTRIB_BAND_MAX	1u	/* band0 + band1 */
++/* band-object offsets (firmware-CPU); bandobj = hi5622_bind_cycle_bandobj() */
++#define HI5622_RX_ATTRIB_PUBLISHED_OFF	HI5622_BIND_CYCLE_BANDOBJ_PUBLISHED_OFF
++#define HI5622_RX_ATTRIB_LASTAUTH_TS_OFF	0x1ac4u	/* u32 ts (ms) */
++#define HI5622_RX_ATTRIB_LASTAUTH_SEQ_OFF	0x1ac8u	/* u16 seq | SA[0..1]<<16 */
++#define HI5622_RX_ATTRIB_LASTAUTH_SA_OFF	0x1accu	/* SA[2..5] */
++#define HI5622_RX_ATTRIB_LASTAUTH_DUR_OFF	0x1ad0u	/* u16 dur */
++/* per-link (rxctx) device-base chain words */
++#define HI5622_RX_ATTRIB_CHAIN_BASE_OFF	0x2a0u	/* -> expect 0x40042000 */
++#define HI5622_RX_ATTRIB_RXMODE_TABLE_OFF	0x2a4u	/* -> expect 0x40044000 */
++#define HI5622_RX_ATTRIB_CTRL_PTR_OFF	0x2ccu	/* -> expect 0x40080800 */
++/* chain block: slot stride 0x80, pair A +0xEC/+0xF0, pair B +0xF4/+0xF8 */
++#define HI5622_RX_ATTRIB_SLOT_STRIDE	0x80u
++#define HI5622_RX_ATTRIB_SLOT_PAIR_A0	0x0ecu
++#define HI5622_RX_ATTRIB_SLOT_PAIR_A1	0x0f0u
++#define HI5622_RX_ATTRIB_SLOT_PAIR_B0	0x0f4u
++#define HI5622_RX_ATTRIB_SLOT_PAIR_B1	0x0f8u
++#define HI5622_RX_ATTRIB_MODE50_OFF	0x50u
++#define HI5622_RX_ATTRIB_MODE54_OFF	0x54u
++/* 16-entry RX-mode table: stride 0x40, mode field +0x54 */
++#define HI5622_RX_ATTRIB_RXMODE_STRIDE	0x40u
++#define HI5622_RX_ATTRIB_RXMODE_OFF	0x54u
++/* fixed read-only firmware-CPU words (chip-level, not per-band) */
++#define HI5622_RX_ATTRIB_AUTHGATE_CPU	0x171328u	/* byte1 = u8 CA 0x171329 */
++#define HI5622_RX_ATTRIB_C2_COUNT_CPU	0x17d398u	/* expect 0x60 */
++#define HI5622_RX_ATTRIB_C2_WORD1_CPU	0x17d4f4u	/* expect 0x000b54c9 */
++#define HI5622_RX_ATTRIB_C2_WORD2_CPU	0x17d50cu	/* expect 0x000b54bd */
++/* C1 counter ladder, resolved from rxctx (not hardcoded 0x1758B0; W6):
++ * cc0/cc1 = bytes 0/1 of rxctx+0xCC0 (0x1758B0 band0), cc5 = byte1 of
++ * rxctx+0xCC4 (0x1758B4), ccc/ccd/cce = bytes 0/1/2 of rxctx+0xCCC
++ * (0x1758BC).  Aligned-word reads only. */
++#define HI5622_RX_ATTRIB_CNT_CC0_OFF	0x0cc0u
++#define HI5622_RX_ATTRIB_CNT_CC4_OFF	0x0cc4u
++#define HI5622_RX_ATTRIB_CNT_CCC_OFF	0x0cccu
++/* fixed band control device CAs: the REGISTER read (not the pointer word) */
++#define HI5622_RX_ATTRIB_CTRL_B0_CA	0x40080800u
++#define HI5622_RX_ATTRIB_CTRL_B1_CA	0x400b0800u
++/* firmware-CPU -> host physical (region-5 window) */
++#define HI5622_RX_ATTRIB_HOST_PHYS(cpu)	\
++	(0x40000000u + HI5622_FW_RAM_BAR_BASE + (cpu))
++
++static ssize_t rx_attrib_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	static const u32 exp_chain[2] = { 0x40042000u, 0x40062000u };
++	static const u32 exp_rxtab[2] = { 0x40044000u, 0x40064000u };
++	static const u32 exp_ctrl[2] = { 0x40080800u, 0x400b0800u };
++	static const u32 exp_rxctx[2] = { 0x00174bf0u, 0x00175a18u };
++	struct hi5622_pci *ctx = pci_get_drvdata(to_pci_dev(dev));
++	struct himg_auth_snapshot snap[2];
++	u32 bandobj[2], band_head[2], rxctx[2], chain[2], rxtab[2], ctlptr[2];
++	u32 snapw[2][4], ts_again[2];
++	u32 mode[2][2];
++	u32 slot[2][HI5622_RX_ATTRIB_SLOTS][4];
++	u32 rxmode[2][HI5622_RX_ATTRIB_SLOTS];
++	u32 ctrl[2];
++	u32 cnt[2][3];
++	u32 authgate_w;
++	u32 c2_count, c2_w1, c2_w2;
++	bool chain_ok[2] = { false, false };
++	bool rxtab_ok[2] = { false, false };
++	bool cnt_ok[2] = { false, false };
++	bool snap_stable[2] = { false, false };
++	unsigned int band, i, j;
++	char sastr[2][18];
++	int n = 0;
++
++	(void)attr;
++	/* Fail-closed guard: without the programmed iATU windows there is no
++	 * valid read address at all - print and return without any device read. */
++	if (!ctx || !ctx->windows_programmed)
++		return sysfs_emit(buf,
++				 "rx_attrib: windows not programmed; no reads\n");
++	memset(snap, 0, sizeof(snap));
++	memset(slot, 0, sizeof(slot));
++	memset(rxmode, 0, sizeof(rxmode));
++	memset(sastr, 0, sizeof(sastr));
++	memset(mode, 0, sizeof(mode));
++	memset(ctrl, 0, sizeof(ctrl));
++	memset(cnt, 0, sizeof(cnt));
++	for (band = 0; band <= HI5622_RX_ATTRIB_BAND_MAX; band++) {
++		sastr[band][0] = '?';
++		sastr[band][1] = '?';
++		sastr[band][2] = '\0';
++		bandobj[band] = hi5622_bind_cycle_bandobj(band);
++		band_head[band] = bandobj[band] ?
++			hi5622_fw_ram_read(ctx, bandobj[band]) : 0u;
++		rxctx[band] = bandobj[band] ?
++			hi5622_fw_ram_read(ctx,
++				bandobj[band] + HI5622_RX_ATTRIB_PUBLISHED_OFF) :
++			0u;
++		/* Non-atomic snapshot: ts -> seq/SA/dur -> ts again (W8). */
++		snapw[band][0] = bandobj[band] ?
++			hi5622_fw_ram_read(ctx, bandobj[band] +
++				HI5622_RX_ATTRIB_LASTAUTH_TS_OFF) : 0u;
++		snapw[band][1] = bandobj[band] ?
++			hi5622_fw_ram_read(ctx, bandobj[band] +
++				HI5622_RX_ATTRIB_LASTAUTH_SEQ_OFF) : 0u;
++		snapw[band][2] = bandobj[band] ?
++			hi5622_fw_ram_read(ctx, bandobj[band] +
++				HI5622_RX_ATTRIB_LASTAUTH_SA_OFF) : 0u;
++		snapw[band][3] = bandobj[band] ?
++			hi5622_fw_ram_read(ctx, bandobj[band] +
++				HI5622_RX_ATTRIB_LASTAUTH_DUR_OFF) : 0u;
++		ts_again[band] = bandobj[band] ?
++			hi5622_fw_ram_read(ctx, bandobj[band] +
++				HI5622_RX_ATTRIB_LASTAUTH_TS_OFF) : 0u;
++		snap_stable[band] = (ts_again[band] == snapw[band][0]);
++		if (himg_auth_snapshot_decode(snapw[band][0], snapw[band][1],
++					      snapw[band][2], snapw[band][3],
++					      &snap[band]) == 0)
++			(void)himg_mac_to_str(snap[band].sa, sastr[band],
++					      sizeof(sastr[band]));
++		chain[band] = 0u;
++		rxtab[band] = 0u;
++		ctlptr[band] = 0u;
++		if (rxctx[band]) {
++			chain[band] = hi5622_fw_ram_read(ctx, rxctx[band] +
++				HI5622_RX_ATTRIB_CHAIN_BASE_OFF);
++			rxtab[band] = hi5622_fw_ram_read(ctx, rxctx[band] +
++				HI5622_RX_ATTRIB_RXMODE_TABLE_OFF);
++			ctlptr[band] = hi5622_fw_ram_read(ctx, rxctx[band] +
++				HI5622_RX_ATTRIB_CTRL_PTR_OFF);
++		}
++		/* C1 ladder resolved from rxctx+0xCC0 (W6): only when the
++		 * rxctx is exactly the decoded per-band value. */
++		if (rxctx[band] == exp_rxctx[band]) {
++			cnt[band][0] = hi5622_fw_ram_read(ctx, rxctx[band] +
++				HI5622_RX_ATTRIB_CNT_CC0_OFF);
++			cnt[band][1] = hi5622_fw_ram_read(ctx, rxctx[band] +
++				HI5622_RX_ATTRIB_CNT_CC4_OFF);
++			cnt[band][2] = hi5622_fw_ram_read(ctx, rxctx[band] +
++				HI5622_RX_ATTRIB_CNT_CCC_OFF);
++			cnt_ok[band] = true;
++		}
++		/* W7: exact-match the decoded device bases before ANY loop. */
++		if (chain[band] == exp_chain[band]) {
++			mode[band][0] = hi5622_reg_read_ca(ctx,
++				chain[band] + HI5622_RX_ATTRIB_MODE50_OFF);
++			mode[band][1] = hi5622_reg_read_ca(ctx,
++				chain[band] + HI5622_RX_ATTRIB_MODE54_OFF);
++			for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i++) {
++				u32 base = chain[band] +
++					   i * HI5622_RX_ATTRIB_SLOT_STRIDE;
++
++				slot[band][i][0] = hi5622_reg_read_ca(ctx,
++					base + HI5622_RX_ATTRIB_SLOT_PAIR_A0);
++				slot[band][i][1] = hi5622_reg_read_ca(ctx,
++					base + HI5622_RX_ATTRIB_SLOT_PAIR_A1);
++				slot[band][i][2] = hi5622_reg_read_ca(ctx,
++					base + HI5622_RX_ATTRIB_SLOT_PAIR_B0);
++				slot[band][i][3] = hi5622_reg_read_ca(ctx,
++					base + HI5622_RX_ATTRIB_SLOT_PAIR_B1);
++			}
++			chain_ok[band] = true;
++		}
++		if (rxtab[band] == exp_rxtab[band]) {
++			for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i++)
++				rxmode[band][i] = hi5622_reg_read_ca(ctx,
++					rxtab[band] +
++					HI5622_RX_ATTRIB_RXMODE_OFF +
++					i * HI5622_RX_ATTRIB_RXMODE_STRIDE);
++			rxtab_ok[band] = true;
++		}
++	}
++	/* fixed chip-level words + the band control REGISTER reads (C2). */
++	authgate_w = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_AUTHGATE_CPU);
++	c2_count = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_C2_COUNT_CPU);
++	c2_w1 = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_C2_WORD1_CPU);
++	c2_w2 = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_C2_WORD2_CPU);
++	ctrl[0] = hi5622_reg_read_ca(ctx, HI5622_RX_ATTRIB_CTRL_B0_CA);
++	ctrl[1] = hi5622_reg_read_ca(ctx, HI5622_RX_ATTRIB_CTRL_B1_CA);
++
++	n += sysfs_emit_at(buf, n,
++		"rx_attrib: READ-ONLY RX attribution (hi5622_cfg80211.c; no writes, no /dev/mem; no lock). CA: dev=IO CA (host phys=CA+0x3b8000); cpu=fw-RAM CA (host phys=0x40000000+0x6b8000+cpu; hi5622_fw_ram_read takes cpu AS-IS). ZERO/OUT-OF-RANGE => window/boot state WRONG, never data. pairB consts=%s\n",
++		himg_vap_set_mac_pairb_constants_ok() == 0 ? "OK" : "WRONG");
++	n += sysfs_emit_at(buf, n,
++		"band0 bandobj cpu=0x%08x head=0x%08x (band-VAP list head; not a pointer) rxctx@+0x1a00=0x%08x (expect 0x00174bf0) ctlptr@+0x2cc=0x%08x (expect 0x40080800)\n",
++		bandobj[0], band_head[0], rxctx[0], ctlptr[0]);
++	n += sysfs_emit_at(buf, n,
++		"band1 bandobj cpu=0x%08x head=0x%08x (band-VAP list head; not a pointer) rxctx@+0x1a00=0x%08x (expect 0x00175a18 [I]) ctlptr@+0x2cc=0x%08x (expect 0x400b0800 [I]) [informational]\n",
++		bandobj[1], band_head[1], rxctx[1], ctlptr[1]);
++	n += sysfs_emit_at(buf, n,
++		"band0 lastauth (cpu ts 0x15e4cc / seq 0x15e4d0 / SA 0x15e4d2 / dur 0x15e4d8): ts=0x%08x seq=0x%04x sa=%s dur=0x%04x%s\n",
++		snap[0].ts, snap[0].seq, sastr[0], snap[0].dur,
++		snap_stable[0] ? " [stable]" :
++		" [SNAPSHOT CHANGED during read - NOT trustworthy]");
++	n += sysfs_emit_at(buf, n,
++		"band1 lastauth (cpu ts 0x160034 / seq 0x160038 / SA 0x16003a / dur 0x160040; informational): ts=0x%08x seq=0x%04x sa=%s dur=0x%04x%s\n",
++		snap[1].ts, snap[1].seq, sastr[1], snap[1].dur,
++		snap_stable[1] ? " [stable]" :
++		" [SNAPSHOT CHANGED during read - NOT trustworthy]");
++	n += sysfs_emit_at(buf, n,
++		"authgate chip+0x501 cpu 0x171329=0x%02x (expect 0x02)\n",
++		(unsigned int)((authgate_w >> 8) & 0xffu));
++	for (band = 0; band <= HI5622_RX_ATTRIB_BAND_MAX; band++) {
++		if (!cnt_ok[band]) {
++			n += sysfs_emit_at(buf, n,
++				"b%u ctr rxctx+0xcc0 SKIPPED (rxctx 0x%08x != expected 0x%08x%s; band%s)\n",
++				band, rxctx[band], exp_rxctx[band],
++				band ? " [I]" : "",
++				band ? "1 may be unbound [informational]" :
++				       "0 - window/boot state wrong");
++			continue;
++		}
++		n += sysfs_emit_at(buf, n,
++			"b%u ctr rxctx+0xcc0 (cpu 0x%08x/0xcc4/0xccc): cc0=%u cc1=%u ccc=%u ccd=%u cc5=%u cce=%u%s\n",
++			band, rxctx[band] + HI5622_RX_ATTRIB_CNT_CC0_OFF,
++			(unsigned int)(cnt[band][0] & 0xffu),
++			(unsigned int)((cnt[band][0] >> 8) & 0xffu),
++			(unsigned int)(cnt[band][2] & 0xffu),
++			(unsigned int)((cnt[band][2] >> 8) & 0xffu),
++			(unsigned int)((cnt[band][1] >> 8) & 0xffu),
++			(unsigned int)((cnt[band][2] >> 16) & 0xffu),
++			band ? " [informational]" : "");
++	}
++	n += sysfs_emit_at(buf, n,
++		"c2 regs cpu 0x17d398=0x%08x (expect 0x00000060) 0x17d4f4=0x%08x (expect 0x000b54c9) 0x17d50c=0x%08x (expect 0x000b54bd)\n",
++		c2_count, c2_w1, c2_w2);
++	for (band = 0; band <= HI5622_RX_ATTRIB_BAND_MAX; band++) {
++		if (!chain_ok[band]) {
++			if (chain[band])
++				n += sysfs_emit_at(buf, n,
++					"b%u chain dev base=0x%08x UNEXPECTED (expected 0x%08x; NOT the decoded chain base) - no slot/mode reads\n",
++					band, chain[band], exp_chain[band]);
++			else
++				n += sysfs_emit_at(buf, n,
++					"b%u chain dev base=0x00000000 SKIPPED (zero; window/boot state wrong) - no slot/mode reads\n",
++					band);
++		} else {
++			n += sysfs_emit_at(buf, n,
++				"b%u chain dev base=0x%08x (expect 0x%08x) mode+0x50=0x%08x mode+0x54=0x%08x ctrl reg 0x%08x=0x%08x (control register; value not the pointer)\n",
++				band, chain[band], exp_chain[band],
++				mode[band][0], mode[band][1], exp_ctrl[band],
++				ctrl[band]);
++			/* Slot rows are printed ONLY on the exact decoded chain
++			 * base: a SKIPPED/UNEXPECTED base must not emit zero-filled
++			 * rows that could be misread as data (V-I1 C1). */
++			for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i += 4u) {
++				n += sysfs_emit_at(buf, n,
++					"b%u slot %02u..%02u A0/A1/B0/B1:",
++					band, i, i + 3u);
++				for (j = 0; j < 4u; j++)
++					n += sysfs_emit_at(buf, n,
++						" %02u=%08x/%08x/%08x/%08x",
++						i + j,
++						slot[band][i + j][0],
++						slot[band][i + j][1],
++						slot[band][i + j][2],
++						slot[band][i + j][3]);
++				n += sysfs_emit_at(buf, n, "\n");
++			}
++		}
++		if (!rxtab_ok[band]) {
++			if (rxtab[band])
++				n += sysfs_emit_at(buf, n,
++					"b%u rxmode table=0x%08x UNEXPECTED (expected 0x%08x; NOT the decoded table base) - no reads\n",
++					band, rxtab[band], exp_rxtab[band]);
++			else
++				n += sysfs_emit_at(buf, n,
++					"b%u rxmode table=0x00000000 SKIPPED (zero; window/boot state wrong) - no reads\n",
++					band);
++		} else {
++			n += sysfs_emit_at(buf, n,
++				"b%u rxmode table=0x%08x (expect 0x%08x) words +0x54:+0x40*i:",
++				band, rxtab[band], exp_rxtab[band]);
++			for (i = 0; i < HI5622_RX_ATTRIB_SLOTS; i++)
++				n += sysfs_emit_at(buf, n, " %08x",
++					rxmode[band][i]);
++			n += sysfs_emit_at(buf, n, "\n");
++		}
++	}
++	n += sysfs_emit_at(buf, n,
++		"rx_attrib: END (read-only; 2 bands, slot loops bounded to 16)\n");
++	return n;
++}
++static DEVICE_ATTR_RO(rx_attrib);
++
+ /* wifi-data-tx (task-150): read-only lane evidence + the synthetic EAPOL-Key
+  * probe action (same builder/ring post as ndo_start_xmit, for the attended
+  * ladder before an association is possible).  The attribute objects must live
+@@ -1620,6 +1935,7 @@
+ 
+ static struct attribute *hi5622_cfg11_attrs[] = {
+ 	&dev_attr_cfg80211_status.attr,
++	&dev_attr_rx_attrib.attr,	/* PHASE2: read-only RX attribution */
+ 	&dev_attr_data_tx_status.attr,
+ 	&dev_attr_data_tx_probe.attr,
+ 	&dev_attr_smac_gate.attr,
+--- a/hi5622_mgmt.c	2026-11-27 19:17:18.000105156 +0700
++++ b/hi5622_mgmt.c	2026-12-02 18:17:26.774793308 +0700
+@@ -90,6 +90,26 @@
+ 	u32		rx_no_wdev;
+ 	u32		rx_freq_fallback;	/* channel unknown -> AP chandef */
+ 	u32		rx_diag;		/* diagnostic dumps emitted */
++	/* lane wifi-emission-control PHASE2 (2026-12-02): the g1-id13 RX-size
++	 * census - every D2H group-1 id-13 event is classified by wire_len
++	 * (frame_len = wire_len-60) BEFORE any parse early return, so a 30-B
++	 * auth-class frame (wire 90) is visible even if the parsers reject it.
++	 * Pure classification; no device access, no behaviour change. */
++	u32		rx_id13_events;
++	u32		rx_id13_auth30;		/* frame_len == 30: auth-SHAPED class (also
++						 * a 30-B auth response or the canned
++						 * keepalive class) - a localiser, not
++						 * proof of delivery */
++	u32		rx_id13_probe191;	/* frame_len == 191 (wire 251) - a
++						 * SAMPLE, not the probe class: the
++						 * probe size varies with IEs (V-ADDR) */
++	u32		rx_id13_b24_39;
++	u32		rx_id13_b40_79;
++	u32		rx_id13_b80_159;
++	u32		rx_id13_b160_511;
++	u32		rx_id13_other;		/* <24, >511 or the wire_len guard */
++	u32		rx_id13_min_wire;
++	u32		rx_id13_max_wire;
+ 	u32		filter_posts;		/* key-0x02EA frames posted */
+ 	u32		filter_errors;		/* build/post refusals */
+ 	u32		filter_last_bitmap;	/* last bitmap accepted by the gate */
+@@ -370,6 +390,73 @@
+ 	return true;
+ }
+ 
++/* lane wifi-emission-control PHASE2 (2026-12-02): the FREE g1-id13 RX-size
++ * census (FIRE-QUEUE Q2/T2).  Counts EVERY D2H HCC group-1 id-13 event and
++ * classifies its wire length into the auth-SHAPED 30-B class plus a frame-
++ * length bucket histogram; also tracks the wire-length min/max.  Called from
++ * the TOP of hi5622_hcc_deliver() (hcc.c) BEFORE the ap_mlme/mgmt dispatch:
++ * at the accepted fire line AP_MLME=1 claims every management id13 frame and
++ * hi5622_mgmt_deliver() is never reached for it (V-ADDR C3/W1), so this hook
++ * is the only dispatch-independent site.  The classification is the pure
++ * hi5622_mgmt_logic.c function - no device access, no wire input, no change
++ * to any delivered byte.
++ *
++ * INTERPRETATION (V-ADDR W11/W12): auth30 counts 30-B mgmt frames; that size
++ * is auth-SHAPED in both directions (a 30-B auth response and the historic
++ * canned keepalive are also 30 B), so it is a LOCALISER, not proof that the
++ * client's auth was delivered.  Probe191 is a sample, not the probe class
++ * (the probe size varies with the IEs); the bucket histogram is the class
++ * instrument.  The on-air observer and KEEPALIVE_MS=0 fire preconditions
++ * still apply. */
++void hi5622_mgmt_id13_census(const u8 *hdr, u32 wire_len)
++{
++	u32 frame_len = 0u;
++	int cls;
++
++	if (!hdr)
++		return;
++	if ((hdr[0] & 0x0fu) != HIMG_RX_GROUP ||
++	    hi5622_mgmt_get16(hdr + 6) != HIMG_RX_ID)
++		return;
++	mgmt_state.rx_id13_events++;
++	if (mgmt_state.rx_id13_events == 1u) {
++		mgmt_state.rx_id13_min_wire = wire_len;
++		mgmt_state.rx_id13_max_wire = wire_len;
++	} else {
++		if (wire_len < mgmt_state.rx_id13_min_wire)
++			mgmt_state.rx_id13_min_wire = wire_len;
++		if (wire_len > mgmt_state.rx_id13_max_wire)
++			mgmt_state.rx_id13_max_wire = wire_len;
++	}
++	cls = himg_id13_size_class(wire_len, &frame_len);
++	if (cls < 0) {
++		/* wire_len < 60 or > 0xffff: not a real id13 frame */
++		mgmt_state.rx_id13_other++;
++		return;
++	}
++	if (cls == HIMG_ID13_CLASS_AUTH30)
++		mgmt_state.rx_id13_auth30++;
++	if (frame_len == HIMG_ID13_PROBE_FRAME_LEN)
++		mgmt_state.rx_id13_probe191++;
++	switch (himg_id13_bucket(frame_len)) {
++	case HIMG_ID13_BUCKET_B24_39:
++		mgmt_state.rx_id13_b24_39++;
++		break;
++	case HIMG_ID13_BUCKET_B40_79:
++		mgmt_state.rx_id13_b40_79++;
++		break;
++	case HIMG_ID13_BUCKET_B80_159:
++		mgmt_state.rx_id13_b80_159++;
++		break;
++	case HIMG_ID13_BUCKET_B160_511:
++		mgmt_state.rx_id13_b160_511++;
++		break;
++	default:
++		mgmt_state.rx_id13_other++;
++		break;
++	}
++}
++
+ /* Device->host delivery (both receive paths).  Runs in the HCC service
+  * thread: trylock only, bounded reads, no retry. */
+ void hi5622_mgmt_deliver(struct hi5622_pci *ctx, const u8 *hdr,
+@@ -385,6 +472,12 @@
+ 
+ 	if (!ctx || !hdr || !payload)
+ 		return;
++	/* NOTE: the PHASE2 g1-id13 size census is NOT called here - it runs
++	 * once at the TOP of hi5622_hcc_deliver() (hcc.c) BEFORE the ap_mlme
++	 * dispatch.  At the accepted AP_MLME=1 fire line the MLME claims every
++	 * management id13 frame and this function is never reached for it
++	 * (V-ADDR C3/W1); a second call here would double-count every frame
++	 * the MLME does not claim. */
+ 	/* Observe the vendor mgmt-TX completion event (log-only, see above). */
+ 	(void)hi5622_mgmt_cfg_syn(ctx, hdr, payload, avail);
+ 
+@@ -468,7 +561,7 @@
+ 	if (!buf || !len)
+ 		return -EINVAL;
+ 	return scnprintf(buf, len,
+-			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u\n",
++			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u\n",
+ 			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
+ 			 mgmt_state.filter_posts, mgmt_state.filter_errors,
+ 			 (unsigned int)(mgmt_state.filter_valid ?
+@@ -478,7 +571,13 @@
+ 			 mgmt_state.rx_events, mgmt_state.rx_delivered,
+ 			 mgmt_state.rx_malformed, mgmt_state.rx_relaxed,
+ 			 mgmt_state.rx_busy, mgmt_state.rx_no_wdev,
+-			 mgmt_state.rx_freq_fallback, mgmt_state.rx_diag);
++			 mgmt_state.rx_freq_fallback, mgmt_state.rx_diag,
++			 mgmt_state.rx_id13_events, mgmt_state.rx_id13_auth30,
++			 mgmt_state.rx_id13_probe191, mgmt_state.rx_id13_b24_39,
++			 mgmt_state.rx_id13_b40_79, mgmt_state.rx_id13_b80_159,
++			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
++			 mgmt_state.rx_id13_min_wire,
++			 mgmt_state.rx_id13_max_wire);
+ }
+ 
+ void hi5622_mgmt_remove(struct hi5622_pci *ctx)
+--- a/hi5622_mgmt.h	2026-11-27 19:17:18.000362932 +0700
++++ b/hi5622_mgmt.h	2026-12-02 18:17:26.757793312 +0700
+@@ -65,6 +65,15 @@
+ void hi5622_mgmt_deliver(struct hi5622_pci *ctx, const u8 *hdr,
+ 			 const u8 *payload, u32 avail, u32 wire_len);
+ 
++/* lane wifi-emission-control PHASE2 (2026-12-02): the FREE g1-id13 RX-size
++ * census (FIRE-QUEUE Q2/T2).  Called ONCE per decoded device->host frame from
++ * the TOP of hi5622_hcc_deliver() (hcc.c), BEFORE the ap_mlme/mgmt dispatch:
++ * the accepted fire line runs AP_MLME=1 and hi5622_ap_mlme_deliver() claims
++ * every management g1-id13 frame, so a census living in hi5622_mgmt_deliver()
++ * would never run for the probe/auth events Q2/T2 measures.  Filters group/id
++ * itself; pure counters, no device access, no frame change. */
++void hi5622_mgmt_id13_census(const u8 *hdr, u32 wire_len);
++
+ /* One-line counter summary for cfg80211_status (never NULL/negative). */
+ int hi5622_mgmt_status(struct hi5622_pci *ctx, char *buf, size_t len);
+ 
+--- a/hi5622_mgmt_logic.c	2026-11-27 19:17:18.000451358 +0700
++++ b/hi5622_mgmt_logic.c	2026-12-02 18:02:25.804697371 +0700
+@@ -9,6 +9,7 @@
+  * decoded wire layouts and evidence markers.
+  */
+ #include "hi5622_mgmt_logic.h"
++#include "hi5622_vap_set_mac.h"
+ 
+ #ifdef __KERNEL__
+ #include <linux/errno.h>
+@@ -400,3 +401,147 @@
+ 	out->subtype = (himg_u8)(fc0 >> 4);
+ 	return 0;
+ }
++
++/* ------------------------------------------------------------------ */
++/* 5. g1-id13 RX size census (pure counters support)                  */
++/* ------------------------------------------------------------------ */
++/* The values are decoded facts of hi5622_mgmt_logic.h section 2d; no
++ * device access and no wire input lives in this function. */
++int himg_id13_frame_len(himg_u32 wire_len, himg_u32 *frame_len)
++{
++	if (wire_len < HIMG_RX_FRAME_OFF || wire_len > HIMG_ID13_WIRE_MAX)
++		return -EINVAL;
++	if (frame_len)
++		*frame_len = wire_len - HIMG_RX_FRAME_OFF;
++	return 0;
++}
++
++int himg_id13_bucket(himg_u32 frame_len)
++{
++	if (frame_len >= 24u && frame_len <= 39u)
++		return HIMG_ID13_BUCKET_B24_39;
++	if (frame_len < 40u)
++		return HIMG_ID13_BUCKET_BOTHER;	/* 0..23: not a mgmt frame */
++	if (frame_len <= 79u)
++		return HIMG_ID13_BUCKET_B40_79;
++	if (frame_len <= 159u)
++		return HIMG_ID13_BUCKET_B80_159;
++	if (frame_len <= 511u)
++		return HIMG_ID13_BUCKET_B160_511;
++	return HIMG_ID13_BUCKET_BOTHER;
++}
++
++int himg_id13_size_class(himg_u32 wire_len, himg_u32 *frame_len)
++{
++	himg_u32 fl = 0u;
++	int rc;
++
++	rc = himg_id13_frame_len(wire_len, &fl);
++	if (rc)
++		return rc;
++	if (frame_len)
++		*frame_len = fl;
++	if (fl == 30u)
++		return HIMG_ID13_CLASS_AUTH30;	/* the auth-request class */
++	switch (himg_id13_bucket(fl)) {
++	case HIMG_ID13_BUCKET_B24_39:
++		return HIMG_ID13_CLASS_B24_39;
++	case HIMG_ID13_BUCKET_B40_79:
++		return HIMG_ID13_CLASS_B40_79;
++	case HIMG_ID13_BUCKET_B80_159:
++		return HIMG_ID13_CLASS_B80_159;
++	case HIMG_ID13_BUCKET_B160_511:
++		return HIMG_ID13_CLASS_B160_511;
++	default:
++		return HIMG_ID13_CLASS_OTHER;
++	}
++}
++
++/* ------------------------------------------------------------------ */
++/* 6. band-object last-auth snapshot + MAC formatting (pure)          */
++/* ------------------------------------------------------------------ */
++int himg_auth_snapshot_decode(himg_u32 ts_word, himg_u32 seq_sa01_word,
++			      himg_u32 sa25_word, himg_u32 dur_word,
++			      struct himg_auth_snapshot *out)
++{
++	if (!out)
++		return -EINVAL;
++	out->ts = ts_word;
++	out->seq = (himg_u16)(seq_sa01_word & 0xffffu);
++	out->sa[0] = (himg_u8)((seq_sa01_word >> 16) & 0xffu);
++	out->sa[1] = (himg_u8)((seq_sa01_word >> 24) & 0xffu);
++	out->sa[2] = (himg_u8)(sa25_word & 0xffu);
++	out->sa[3] = (himg_u8)((sa25_word >> 8) & 0xffu);
++	out->sa[4] = (himg_u8)((sa25_word >> 16) & 0xffu);
++	out->sa[5] = (himg_u8)((sa25_word >> 24) & 0xffu);
++	out->dur = (himg_u16)(dur_word & 0xffffu);
++	return 0;
++}
++
++int himg_mac_to_str(const himg_u8 *mac, char *buf, size_t cap)
++{
++	static const char hex[] = "0123456789abcdef";
++	size_t p = 0u;
++	unsigned int i;
++
++	if (!mac || !buf)
++		return -EINVAL;
++	if (cap < 18u)
++		return -ENOSPC;
++	for (i = 0u; i < 6u; i++) {
++		if (i)
++			buf[p++] = ':';
++		buf[p++] = hex[(mac[i] >> 4) & 0x0fu];
++		buf[p++] = hex[mac[i] & 0x0fu];
++	}
++	buf[p] = '\0';
++	return (int)p;
++}
++
++/* ------------------------------------------------------------------ */
++/* 7. pair-B constant assertion (PART 1 regression guard)             */
++/* ------------------------------------------------------------------ */
++int himg_vap_set_mac_pairb_constants_ok(void)
++{
++	/* The decoded chain bases and the explicit pair-B word0 CAs [V]
++	 * (TrackB-1 sections 2.1/3.2). */
++	if (HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 != 0x400420ecu ||
++	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 != 0x400620ecu)
++		return -EINVAL;
++	if (HI5622_VAP_SET_MAC_SMAC_CHAIN_A_CA != 0x400420ecu)
++		return -EINVAL;
++	if (HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA != 0x400420f4u ||
++	    HI5622_VAP_SET_MAC_SMAC_PAIR_B1_CA != 0x400620f4u)
++		return -EINVAL;
++	/* pair B = chain base +0x08, pair A word1 = chain base +0x04 */
++	if (HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA !=
++	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 + 0x08u)
++		return -EINVAL;
++	if (HI5622_VAP_SET_MAC_SMAC_PAIR_B1_CA !=
++	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 + 0x08u)
++		return -EINVAL;
++	if (HI5622_VAP_SET_MAC_SMAC_IDX0_OFF != 0x00ecu ||
++	    HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF != 0x0004u)
++		return -EINVAL;
++	if (HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 +
++	    HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF != 0x400420f0u ||
++	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 +
++	    HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF != 0x400620f0u)
++		return -EINVAL;
++	/* The historic bug arithmetic must be the wrong address, and pair B must
++	 * never alias it (a regression that reintroduces it fails the KAT). */
++	if (HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 + 0x00f4u != 0x400421e0u ||
++	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 + 0x00f4u != 0x400621e0u)
++		return -EINVAL;
++	if (HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA ==
++	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 + 0x00f4u ||
++	    HI5622_VAP_SET_MAC_SMAC_PAIR_B1_CA ==
++	    HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 + 0x00f4u)
++		return -EINVAL;
++	if (HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA +
++	    HI5622_VAP_SET_MAC_SMAC_PAIR_B_W1_OFF != 0x400420f8u ||
++	    HI5622_VAP_SET_MAC_SMAC_PAIR_B1_CA +
++	    HI5622_VAP_SET_MAC_SMAC_PAIR_B_W1_OFF != 0x400620f8u)
++		return -EINVAL;
++	return 0;
++}
+--- a/hi5622_mgmt_logic.h	2026-11-27 19:17:18.000663407 +0700
++++ b/hi5622_mgmt_logic.h	2026-12-02 18:28:55.748866743 +0700
+@@ -275,4 +275,95 @@
+ 			       himg_u32 avail, himg_u32 wire_len,
+ 			       struct himg_rx_frame *out, himg_u16 *info_len);
+ 
++/* ===================================================================
++ * 2d. g1-id13 RX SIZE CENSUS (lane wifi-emission-control PHASE2, 2026-12-02)
++ *
++ * The free Mode-B LOCALISER (FIRE-QUEUE Q2/T2): every D2H HCC group-1 id-13
++ * event is a received management frame staged after the 60-byte prefix
++ * (12-byte header + 48-byte RX info), so
++ *     wire_len = 60 + 802.11 frame_len
++ * The archive has 24 distinct id13 wire totals (probe frames vary with the
++ * IEs); a 30-byte frame (wire_len 90) is AUTH-SHAPED only - it can also be a
++ * 30-B auth response or the historic canned keepalive class.  The census is a
++ * localiser, NOT proof that the client's auth was delivered; the on-air
++ * observer and KEEPALIVE_MS=0 preconditions apply (V-ADDR W11/W12).
++ *
++ * The classifier is PURE (host KAT: himg_id13_size_class()/himg_id13_bucket()
++ * cases 30/191/42/24/600/wire 60/wire 59); the kernel layer only increments
++ * counters - no device access, no parse change.
++ *
++ * INTERPRETATION (V-ADDR W11/W12): a 30-B frame is auth-SHAPED, not proof of
++ * the client's auth - a 30-B auth response and the historic canned keepalive
++ * class are also 30 B.  probe191 is a sample, not the probe class (probe
++ * sizes vary with the IEs; 24 distinct g1-id13 totals exist in the archive).
++ * The bucket histogram is the class instrument; the census is a LOCALISER.
++ * The on-air observer and KEEPALIVE_MS=0 fire preconditions still apply.
++ * =================================================================== */
++#define HIMG_ID13_WIRE_MAX		0xffffu	/* the HCC total field is u16 */
++#define HIMG_ID13_FRAME_LEN(wire_len)	((himg_u32)(wire_len) - HIMG_RX_FRAME_OFF)
++/* Frame-length buckets (no auth special-case: the 30-B auth frame falls in
++ * B24_39 and is additionally counted by the AUTH30 one-class classifier). */
++#define HIMG_ID13_BUCKET_B24_39		0
++#define HIMG_ID13_BUCKET_B40_79		1
++#define HIMG_ID13_BUCKET_B80_159	2
++#define HIMG_ID13_BUCKET_B160_511	3
++#define HIMG_ID13_BUCKET_BOTHER		4
++/* One-class classifier: AUTH30 wins over the bucket; OTHER for <24 or >511. */
++#define HIMG_ID13_CLASS_AUTH30		0
++#define HIMG_ID13_CLASS_B24_39		1
++#define HIMG_ID13_CLASS_B40_79		2
++#define HIMG_ID13_CLASS_B80_159		3
++#define HIMG_ID13_CLASS_B160_511	4
++#define HIMG_ID13_CLASS_OTHER		5
++#define HIMG_ID13_PROBE_FRAME_LEN	191u	/* wire_len 251 = 191-B frame */
++
++/* wire_len -> frame_len.  -EINVAL when wire_len cannot be a real id13 event
++ * (wire_len < 60, or > 0xffff: the HCC total is a u16).  Pure. */
++int himg_id13_frame_len(himg_u32 wire_len, himg_u32 *frame_len);
++
++/* Frame-length bucket (B24_39..BOTHER).  Pure; every u32 maps. */
++int himg_id13_bucket(himg_u32 frame_len);
++
++/* One-class classifier for the census counter switch: AUTH30 for exactly
++ * 30-B frames, else the bucket (OTHER for <24 / >511).  On success
++ * *frame_len (optional) receives wire_len-60.  -EINVAL on the wire guard. */
++int himg_id13_size_class(himg_u32 wire_len, himg_u32 *frame_len);
++
++/* ===================================================================
++ * 2e. BAND-OBJECT LAST-AUTH SNAPSHOT decode (TrackB-2 corrected addresses)
++ *
++ * The CPU0 auth block CA 0x8F77C snapshots every auth frame that reaches it at
++ * bandobj+0x1AC4..+0x1AD0 BEFORE its duplicate/rate drops (V-B2):
++ *   +0x1AC4 u32 ms timestamp, +0x1AC8 u16 seq (MPDU+0x1A),
++ *   +0x1ACC u32 = SA[2..5], +0x1AD0 u16 duration (MPDU+0x18);
++ * SA[0..1] are the top half of the +0x1AC8 word.  The kernel reads four
++ * 4-byte-aligned firmware-RAM words (Device memory must not be read
++ * unaligned); this pure helper assembles the snapshot.  SA == the client MAC
++ * + a recent ts => the auth reached the host-route management processor.
++ * =================================================================== */
++struct himg_auth_snapshot {
++	himg_u32	ts;	/* u32 word at bandobj+0x1AC4 */
++	himg_u16	seq;	/* low u16 of the +0x1AC8 word */
++	himg_u8		sa[6];	/* +0x1AC8[31:16] = SA[0..1]; +0x1ACC = SA[2..5] */
++	himg_u16	dur;	/* low u16 of the +0x1AD0 word */
++};
++
++/* Decode the four aligned words; 0 = decoded, -EINVAL on NULL out.  Pure. */
++int himg_auth_snapshot_decode(himg_u32 ts_word, himg_u32 seq_sa01_word,
++			      himg_u32 sa25_word, himg_u32 dur_word,
++			      struct himg_auth_snapshot *out);
++
++/* Lower-case colon MAC ("02:00:68:69:35:01") into buf; returns the string
++ * length (17), or -EINVAL/-ENOSPC.  Pure (kernel and host KAT). */
++int himg_mac_to_str(const himg_u8 *mac, char *buf, size_t cap);
++
++/* ===================================================================
++ * 2f. PAIR-B CONSTANT ASSERTION (PART 1 of PHASE2; the host KAT compiles it)
++ *
++ * The pair-B word0 device CAs are explicit (0x400420F4 / 0x400620F4), NOT
++ * "chain base + 0xF4" (which is 0x400421E0 / 0x400621E0 - the arithmetic that
++ * produced the FALSE pair B=0 dmesg line on rounds 242..247).  Returns 0 when
++ * the patched constants have exactly the decoded relation.  Pure. */
++int himg_vap_set_mac_pairb_constants_ok(void);
++
+ #endif /* _HI5622_MGMT_LOGIC_H */
+--- a/hi5622_scan.c	2026-12-02 17:30:42.941597799 +0700
++++ b/hi5622_scan.c	2026-12-02 18:01:53.948671647 +0700
+@@ -2201,10 +2201,14 @@
+ 	u8	fw_mac[HI5622_VAP_SET_MAC_MAC_LEN];	/* [vap]+0..5 */
+ 	u32	copy494;		/* u32[mctx+0x494] */
+ 	u8	gate3e9;		/* u8[mctx+0x3E9] */
+-	u32	smac_b0_ec;		/* CA 0x400420EC (band0 chain-A idx0) */
+-	u32	smac_b0_f4;		/* CA 0x400420F4 */
+-	u32	smac_b1_ec;		/* CA 0x400620EC (band1 chain-A idx0) */
+-	u32	smac_b1_f4;		/* CA 0x400620F4 */
++	u32	smac_b0_a0;		/* CA 0x400420EC pair-A word0 (chain base +0x00) */
++	u32	smac_b0_a1;		/* CA 0x400420F0 pair-A word1 (chain base +0x04) */
++	u32	smac_b0_b0;		/* CA 0x400420F4 pair-B word0 (explicit CA) */
++	u32	smac_b0_b1;		/* CA 0x400420F8 pair-B word1 (word0 +0x04) */
++	u32	smac_b1_a0;		/* CA 0x400620EC band1 pair-A word0 */
++	u32	smac_b1_a1;		/* CA 0x400620F0 band1 pair-A word1 */
++	u32	smac_b1_b0;		/* CA 0x400620F4 band1 pair-B word0 (explicit CA) */
++	u32	smac_b1_b1;		/* CA 0x400620F8 band1 pair-B word1 */
+ 	bool	have_object;
+ };
+ 
+@@ -2241,16 +2245,29 @@
+ 		p->fw_mac[5] = (u8)((w1 >> 8) & 0xffu);
+ 		p->have_object = true;
+ 	}
+-	p->smac_b0_ec = hi5622_reg_read_ca(ctx,
++	/* Pair A: chain base +0x00/+0x04 (CA 0x400420EC/F0).  Pair B: its own
++	 * explicit word0 CA +0x00/+0x04 (CA 0x400420F4/F8) - never the historic
++	 * "chain base +0xF4" (+0xEC-on-already-offset) arithmetic. */
++	p->smac_b0_a0 = hi5622_reg_read_ca(ctx,
+ 			HI5622_VAP_SET_MAC_SMAC_CHAIN_B0);
+-	p->smac_b0_f4 = hi5622_reg_read_ca(ctx,
++	p->smac_b0_a1 = hi5622_reg_read_ca(ctx,
+ 			HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 +
+ 			HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF);
+-	p->smac_b1_ec = hi5622_reg_read_ca(ctx,
++	p->smac_b0_b0 = hi5622_reg_read_ca(ctx,
++			HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA);
++	p->smac_b0_b1 = hi5622_reg_read_ca(ctx,
++			HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA +
++			HI5622_VAP_SET_MAC_SMAC_PAIR_B_W1_OFF);
++	p->smac_b1_a0 = hi5622_reg_read_ca(ctx,
+ 			HI5622_VAP_SET_MAC_SMAC_CHAIN_B1);
+-	p->smac_b1_f4 = hi5622_reg_read_ca(ctx,
++	p->smac_b1_a1 = hi5622_reg_read_ca(ctx,
+ 			HI5622_VAP_SET_MAC_SMAC_CHAIN_B1 +
+ 			HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF);
++	p->smac_b1_b0 = hi5622_reg_read_ca(ctx,
++			HI5622_VAP_SET_MAC_SMAC_PAIR_B1_CA);
++	p->smac_b1_b1 = hi5622_reg_read_ca(ctx,
++			HI5622_VAP_SET_MAC_SMAC_PAIR_B1_CA +
++			HI5622_VAP_SET_MAC_SMAC_PAIR_B_W1_OFF);
+ }
+ 
+ /* Read-only poll of the identity the key-0x0000 worker writes: up to
+@@ -2281,9 +2298,10 @@
+ 		waited += 5;
+ 	}
+ 	dev_info(dev,
+-		 "cfg80211: vap_set_mac post: vap=0x%08x fw_mac=%pM ctx494=0x%08x gate3e9=%u smac band%u idx0=0x%08x/0x%08x band1=0x%08x/0x%08x (%s)\n",
++		 "cfg80211: vap_set_mac post: vap=0x%08x fw_mac=%pM ctx494=0x%08x gate3e9=%u smac band%u pairA idx0=0x%08x/0x%08x pairB idx0=0x%08x/0x%08x | band1 pairA idx0=0x%08x/0x%08x pairB idx0=0x%08x/0x%08x (%s)\n",
+ 		 p.vap_object, p.fw_mac, p.copy494, (unsigned)p.gate3e9, band,
+-		 p.smac_b0_ec, p.smac_b0_f4, p.smac_b1_ec, p.smac_b1_f4,
++		 p.smac_b0_a0, p.smac_b0_a1, p.smac_b0_b0, p.smac_b0_b1,
++		 p.smac_b1_a0, p.smac_b1_a1, p.smac_b1_b0, p.smac_b1_b1,
+ 		 hi5622_vap_set_mac_post_verdict(p.have_object, matched));
+ }
+ 
+@@ -2396,7 +2414,10 @@
+  * 0x40000000 (BAR0) + 0x6b8000 (region-5 inbound window) + mctx. */
+ #define HI5622_FW_RAM_HOST_PHYS(cpu) \
+ 	(HI5622_FW_RAM_HOST_PHYS_BASE + HI5622_FW_RAM_BAR_BASE + (cpu))
+-#define HI5622_SET_MAC_TWICE_SMAC_F0_OFF	0x04u	/* chain-A idx0: +0xEC/+0xF0 pair */
++/* Pair-A word1 = +0x04 from the +0xEC chain base (CA 0x400420F0/0x400620F0).
++ * This is NOT a pair-B offset: pair B has its own explicit CA (see
++ * HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA/_B1_CA in hi5622_vap_set_mac.h). */
++#define HI5622_SET_MAC_TWICE_SMAC_F0_OFF	HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF
+ #define HI5622_SET_MAC_TWICE_MODE		2u	/* the admission-record branch */
+ 
+ static unsigned int hi5622_set_mac_twice;
+@@ -2760,10 +2781,11 @@
+ 	memset(&pr, 0, sizeof(pr));
+ 	hi5622_scan_vap_set_mac_probe(ctx, &pr);
+ 	dev_info(dev,
+-		 "cfg80211: set_mac_twice post2: vap=0x%08x fw_mac=%pM ctx494=0x%08x gate3e9=%u smac band%u idx0=0x%08x/0x%08x band1=0x%08x/0x%08x (the second worker ran with gate3e9=2; admission-record branch)\n",
++		 "cfg80211: set_mac_twice post2: vap=0x%08x fw_mac=%pM ctx494=0x%08x gate3e9=%u smac band%u pairA idx0=0x%08x/0x%08x pairB idx0=0x%08x/0x%08x | band1 pairA idx0=0x%08x/0x%08x pairB idx0=0x%08x/0x%08x (the second worker ran with gate3e9=2; admission-record branch)\n",
+ 		 pr.vap_object, pr.fw_mac, pr.copy494, (unsigned)pr.gate3e9,
+-		 band, pr.smac_b0_ec, pr.smac_b0_f4, pr.smac_b1_ec,
+-		 pr.smac_b1_f4);
++		 band, pr.smac_b0_a0, pr.smac_b0_a1, pr.smac_b0_b0,
++		 pr.smac_b0_b1, pr.smac_b1_a0, pr.smac_b1_a1, pr.smac_b1_b0,
++		 pr.smac_b1_b1);
+ 	/* 7. Restore the create-mode byte to 0 BEFORE the later plan steps: the
+ 	 * 0x0073 vap_state_syn=1 worker CA 0x5FC80 re-tests u8[mctx+0x3E9] at
+ 	 * 0x5FD0C and must see the body6=0 mode (the beaconing configuration).
+--- a/hi5622_vap_set_mac.h	2026-11-27 19:17:17.997011271 +0700
++++ b/hi5622_vap_set_mac.h	2026-12-02 18:01:39.810659395 +0700
+@@ -120,11 +120,19 @@
+ #define HI5622_VAP_SET_MAC_MCTX_GATE_WORD_OFF	0x3e8u	/* u32 word holding u8[mctx+0x3E9] */
+ #define HI5622_VAP_SET_MAC_MCTX_GATE_SHIFT	8u	/* == 2 -> the SMAC chain-A branch */
+ #define HI5622_VAP_SET_MAC_MCTX_COPY_OFF	0x494u	/* the 0x0065 worker's MAC copy */
+-#define HI5622_VAP_SET_MAC_SMAC_CHAIN_A_CA	0x400420ecu /* band0 chain-A base (idx0 +0xEC) */
+-#define HI5622_VAP_SET_MAC_SMAC_CHAIN_B0	0x400420ecu /* band0: +0xEC/+0xF4 */
+-#define HI5622_VAP_SET_MAC_SMAC_CHAIN_B1	0x400620ecu /* band1: +0xEC/+0xF4 */
+-#define HI5622_VAP_SET_MAC_SMAC_IDX0_OFF	0x00ecu	/* per-chain MAC idx0 (u32) */
+-#define HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF	0x00f4u	/* idx0 +4 (u32) */
++#define HI5622_VAP_SET_MAC_SMAC_CHAIN_A_CA	0x400420ecu /* band0 chain base: pair A +0xEC/+0xF0 */
++#define HI5622_VAP_SET_MAC_SMAC_CHAIN_B0	0x400420ecu /* band0 chain base: pair A +0xEC/+0xF0 */
++#define HI5622_VAP_SET_MAC_SMAC_CHAIN_B1	0x400620ecu /* band1 chain base: pair A +0xEC/+0xF0 */
++#define HI5622_VAP_SET_MAC_SMAC_IDX0_OFF	0x00ecu	/* pair-A idx0 word0 (chain base +0x00) */
++#define HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF	0x0004u	/* pair-A idx0 word1 (chain base +0x04) */
++/* The pair-B word0 is its own device CA, NOT "chain base + 0xF4": applying a
++ * +0xF4 offset to a constant that already ends in +0xEC reads 0x400421E0
++ * (band0) / 0x400621E0 (band1) - a wrong word that printed a FALSE pair B=0
++ * on every round-242..247 boot (TrackB-1 section 3.2).  Pair B lives at
++ * +0xF4/+0xF8 inside the same 0x80-byte chain slot (worker CA 0xBC830). */
++#define HI5622_VAP_SET_MAC_SMAC_PAIR_B0_CA	0x400420f4u /* band0 pair-B word0 (+0xF4) */
++#define HI5622_VAP_SET_MAC_SMAC_PAIR_B1_CA	0x400620f4u /* band1 pair-B word0 (+0xF4) */
++#define HI5622_VAP_SET_MAC_SMAC_PAIR_B_W1_OFF	0x0004u	/* pair-B word1 = word0 +0x04 (+0xF8) */
+ 
+ /* ---- fail-closed decision --------------------------------------------- */
+ /* What one AP start must do with the key-0x0000 frame. */
