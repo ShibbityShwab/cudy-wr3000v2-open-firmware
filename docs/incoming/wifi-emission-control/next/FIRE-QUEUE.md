@@ -3,8 +3,10 @@
 **Status:** the queue RAN at the bench on 2026-12-02 (attended; five fires; lane REPORT §277 and
 `next/trackA/A8-bench-session.md`). **Q1 is CLOSED as a valid negative** (the stock identity path is
 not the gate), and two more candidate levers are closed (the auth-block gate bypass and the host
-filter removal). What remains below is kept for the record; the CURRENT next work is HOST-ONLY
-decode of the CPU0 auth-block post-snapshot tail (see the last section), not a bench item.
+filter removal). **PHASE 3 (host-only, 2026-12-02 21:25) then decoded the drop to the CPU0 forward
+block's final class-object tail gate (lane REPORT §278, `next/trackA/A9-post-snapshot-decode.md`),
+built the read-only `authclass` class-state probe (A11, patch 0005) and relaxed the TrackA
+interlock (A10, patch 0004).** The CURRENT next work is the L1-L4 staging in the last section.
 Every item is attended (a human at the router), with the recovery door armed first.
 
 ## The standing precondition (every fire from now on)
@@ -154,3 +156,30 @@ Tools available for it: `next/trackA/A8-bench-session.md` (this session's eviden
 `next/trackA/A7-rx-attrib-instrument.md` (`rx_attrib`), and the probe build pins in the table
 above. The fw-admit L-ring addresses did NOT decode on this image (no `0x17E` magic; L-cnt read
 `0x02`) - do not rely on that ring without re-validating it.
+
+## PHASE 3 STAGING - THE NEXT ATTENDED FIRE (2026-12-02 21:25)
+
+Artifact for any next fire: module `1b347abf...` (1,872,628 B, 93 params), deploy strip-debug
+`19936416...` (539,380 B), patches 0002 `74eae4e8...` / 0003 `3792f1e3...` / 0004 `d15adc9a...` /
+0005 `673096c6...`, KAT 116/87/85, rung `ce7fc871...` (dumps `authuser` + `authclass` right after
+the AP start). The decoded answer and its evidence are `next/trackA/A9-post-snapshot-decode.md`.
+
+* **L1 - confirm the mechanism (read-only, zero risk; CAN RIDE ANY FUTURE FIRE).** In the same
+  boot as an auth burst read `cat /sys/bus/pci/devices/0000:00:00.0/authclass` (and `rx_attrib` +
+  `cfg80211_status`). PASS/confirm: the class whose `bmp==0x2810` reads `type==2 && state==0` (the
+  exact tail-gate drop predicate at CA 0x9148C-0x9149C). Falsify: `state in {1,2}` on that class
+  -> the next instrument is a flag-store trace, not L2/L3.
+* **L2 - the host config message (only if L1 confirms).** The CPU0 image has the class-object
+  transitions 1->2 (FUN_961E0) and 2->1 (0x4B9xx) but NO 0->1 writer: the clean-room start_ap is
+  missing a host message that starts the management class. Find it by diffing the vendor H2D
+  surface (A1 census) against the clean-room posts, add it behind a fail-closed param, target
+  observable `id13 auth30=1`.
+* **L3 - decisive causal test (firmware-patch decision required; STAGED, NOT AUTHORIZED).** Patch
+  the firmware blob at file offset `0x51497: 0x00 -> 0xFF` (`cmp r7,#0` -> `cmp r7,#0xFF` at CA
+  0x91496) so the tail-gate drop is unreachable; deploy as a new fw blob and run the standard
+  attended fire (recovery door armed). Expected: `id13 auth30=1` with the client still timing out
+  at the SKB-ACK ceiling; if it does not deliver, R1 is dead and the flag-store instrument is next.
+  Alternative same-effect patch: file `0x5149C` retarget `b.w 0x8FA16` -> `0x8F9B6` (encoding
+  round-trip verified in A9). Requires the owner's explicit go-ahead.
+* **L4 - sibling patch (only if L1 shows `type==2` but `state!=0`).** File offset `0x5148F: 0x02
+  -> 0xFF` (`cmp r3,#2` at 0x9148E).

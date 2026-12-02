@@ -1,0 +1,104 @@
+== A10 interlock role-byte LOG-ONLY + TRUE per-link dereference pins
+host stamp: 2569-12-02T14:16Z (raw host clock; lane doc date 2026-12-02)
+lane: wifi-emission-control, TrackA Phase 3 (A10 + follow-up); host-only, no device contact
+NOTE: the ARTIFACT pins below are the A10-round build.  The shared module artifact was later
+      rebuilt by PHASE3-A11 (the read-only "authclass" attribute, patch 0005); the current
+      artifact pins are in A11-pins.txt and in the A10 report sec. 4 (updated).  The A10 patch
+      (0004, d15adc9a...) and all A10 KAT pins below are unchanged.
+what this pin set covers: the complete A10 change - the per-link role byte is (a) really
+read (phase-2 only read the pointer word; the follow-up dereferences the per-link pointer)
+and (b) LOG-ONLY (a nonzero true byte is logged and never refuses).
+
+-- tree module (kbuild output):
+   path   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size   1869984
+   sha256 dfcf02b65f50d8cc2477879377d1ec8f8ebad9ede11c86c6621c3275e816486b
+   params 93   (same 93-param set as phase 2; stock_setmac_once is already one of them)
+   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact:
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size   1869984
+   sha256 dfcf02b65f50d8cc2477879377d1ec8f8ebad9ede11c86c6621c3275e816486b
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size   538056
+   sha256 917ea7168f9363e143fdd82c791eef59f0c6fe65a3e46c9abae610d2f6e563a5
+   params 93, .symtab/.strtab kept (never a plain strip)
+-- build gates (build.sh): EXPECT_CC=63 -> CC=63; EXPECT_PARAMS=93 -> params=93;
+   0 warnings, 0 errors; ALL GATES PASS on two clean builds with identical module shas,
+   and the saved build-1/build-2 modules are byte-identical (cmp)
+   (A10-build-gates.txt, A10-build-determinism.txt).  The stripped deploy form is written
+   by build.sh and was not hand-made.
+
+-- the observation contract change (this follow-up):
+   phase 2: obs->perlink_word = hi5622_fw_ram_read(mctx+0x4B0)          <- the POINTER WORD
+            (so round258's "per-link[+1]=75/0x4B" was (0x00174bf0 >> 8) & 0xff)
+   phase 3: obs->perlink_ptr  = hi5622_fw_ram_read(mctx+0x4B0)          <- pointer, dmesg only
+            if (ptr != 0 && hi5622_fw_ram_bar0(ptr))
+                    obs->perlink_word = hi5622_fw_ram_read(ptr)          <- ONE read, word AT per-link
+            (byte 1 of that word = the true role byte; zero/out-of-window pointer leaves
+             perlink_word 0 = not observable -> plain pass, logged, never guessed)
+   the one extra read is inside observe(), which is only called from the armed gate, so the
+   default-off (stock_setmac_once=0) path adds no device access (see A10-default-identity.txt).
+
+-- the parameter this phase touches (unchanged name/type/default):
+parm:           stock_setmac_once:uint
+   default 0 (uninitialised static; the phase-2 KAT source check still pins it)
+
+-- tracked patch:
+   path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0004-interlock-rolebyte-logonly.patch
+   sha256 d15adc9a392bad6c29c6b5fc517469ff4bba1f323a8059cd781ec129c5e92065
+   size   27970 bytes
+   lines  446
+   hunks  17
+   files  hi5622_scan.c, hi5622_stock_setmac_once.c, hi5622_stock_setmac_once.h
+   verify A10-patch-verify.txt (dry-run rc 0 on the documented pre-A10 snapshot; real
+          apply reproduces the corrected tree byte-for-byte)
+
+-- PRE-A10 patch base (phase-2 driver-tree state), re-copied fresh this round:
+   hi5622_scan.c               3ce03e2345192b0a19355cf441c5940d378904f2e7782c2e1f12ecd24b082e34
+   hi5622_stock_setmac_once.c  def3a12439aca1675fec11480a7240b98fe9efbc51a16aa7b1d639abfb570b98
+   hi5622_stock_setmac_once.h  955049b4d8e591404310798d9870ef7328e79fe1ea280ef4f5e98c8d0415e6f8
+-- immediate pre-fix state (A10-v1 snapshot, before the observation fix; the fix delta itself,
+   for audit only, is build/linux-kbuild/a10b/delta-v1-to-fix.patch sha256 199ae574..., 14095 B,
+   222 lines, 10 hunks):
+   hi5622_scan.c               590e2c1dbec8756d2e70916b3322ba8f070617407e16680bb1f05f7c34f1b5e0
+   hi5622_stock_setmac_once.c  1ab843ab092dcc503ed47be37aa8f8c92036a108017c94a3bad9866e95addc0e
+   hi5622_stock_setmac_once.h  1c2096d66850e3f7c1b77da778afe5109c70d9911ed3a578630098be3e2dea42
+-- corrected tree sources (post-patch):
+   hi5622_scan.c               2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
+   hi5622_stock_setmac_once.c  ec8a38b40b8f925b0491686888e403dc8fc96c64e17a2807af4e624185d3a6ac
+   hi5622_stock_setmac_once.h  e80b45b3949d287965f1e57cdd7aa5d98882fd443ec7b8e303ca8b343fd001e7
+
+-- KAT sources (tracked in the repo; run-kat.sh compiles these exact files):
+   next/trackA/tools/stockparity_kat_stock_setmac_once.c
+     sha256 95499e6af244758c61efec9fa3ff36b05a592c31e13bbca07ef0c669617a102d
+     UNCHANGED by the follow-up (the pure helper/classifier is untouched; the KAT only
+     zero-initialises the observation struct, so the new field needs no KAT change)
+     87/87 checks PASS (86 pinned core checks + the count assertion)
+   next/trackA/tools/stockparity_kat_rx_attrib.c
+     sha256 cc0733a49b0b44f7cc601919ba5f25c5f483ac106a294b7a3eb2b9c332292168
+     UNCHANGED; 85/85 checks PASS
+   opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c
+     sha256 d7c3ff04aeae17054da5a2f6b15a19242eff3c5efd394db6b1ea25bcb7d65f28
+     UNCHANGED; 116/116 checks PASS; byte-identical to the host copy
+     /home/shibbityshwab/stockparity/tools/stockparity_kat.c
+
+-- host KAT binaries built by run-kat.sh:
+   /home/shibbityshwab/stockparity/tools/host_kat_stock_setmac_once  30120 B  d6066e7607fad85ecdf50650b2636ad0934ce06f74a96ae90044148a8f2bd978
+   /home/shibbityshwab/stockparity/tools/host_kat                    58592 B  3174a42472ae136ad2df6ba0b14374881e867f7d477d95852377c04a2fad9109
+   /home/shibbityshwab/stockparity/tools/host_kat_rx_attrib          25752 B  769182bc31a4dbbcfa231e7bada08430912d4d8e9ece1b02611eaa433cb1b37a
+   (host_kat_stock_setmac_once changed only because the observation struct in
+    hi5622_stock_setmac_once.h gained perlink_ptr; its behaviour and counts are unchanged)
+
+-- host tools used:
+   build.sh   367276c7da2f8ace2760e3d2abe2dc714cc90a17f6c1bb0b5dd87d42b900ce1f
+   run-kat.sh aa5672cb521ff96b0825c5c3c52689ff4a12f7d05880a2e0120fe9d7eab0fe43
+   (both unchanged by the follow-up; run-kat.sh's TrackA-5 pin message says the pinned
+   86 core checks + the count assertion)
+
+-- the KAT count contract (unchanged by the follow-up):
+   KAT source: check_u32(pass_n + fail_n, 86u, ...) then prints 87 total
+   host tool:  "TrackA-5 KAT: PASS (the pinned 86 core checks + the count assertion)"
+   run:        stock_setmac_once host KAT: 87 passed, 0 failed, 87 total
+   all blocks: 116/116 + 87/87 + 85/85  (identical to the accepted A10 run)

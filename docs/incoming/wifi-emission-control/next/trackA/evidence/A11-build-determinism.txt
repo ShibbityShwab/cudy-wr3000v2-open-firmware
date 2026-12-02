@@ -1,0 +1,20 @@
+== A11 two-build determinism + saved-module byte comparison
+claim: two clean builds of the SAME tree (A10 + the new read-only authclass attr) produce
+the SAME module bytes.
+
+-- two sequential clean builds (build.sh: full clean; -j$(nproc)) --
+build 1 output (A11-build1-gates.out): tree/hi5622_wifi.ko sha256=1b347abff6b00521525d4906e86ac65c74e5e17872e00e57b861c8955dea69ae size=1872628
+build 2 output (A11-build2-gates.out): tree/hi5622_wifi.ko sha256=1b347abff6b00521525d4906e86ac65c74e5e17872e00e57b861c8955dea69ae size=1872628
+
+-- the tree module's local copies from builds 1 and 2 were kept and compared --
+paths (gitignored build/ evidence):
+  build/linux-kbuild/a11/build1-module.ko
+  build/linux-kbuild/a11/build2-module.ko
+sha256sum: both 1b347abff6b00521525d4906e86ac65c74e5e17872e00e57b861c8955dea69ae
+cmp build1-module.ko build2-module.ko -> IDENTICAL (exit 0, no output)
+
+-- the --strip-debug deploy artifact (the fire wrapper's file) is identical too --
+build 1 and 2: size=539380 sha256=199364165d80bf8efea16c39a1e480ae75809eff59786367eb39a400de66d394
+
+VERDICT: the two builds are byte-identical; the fire artifact is reproducible from the
+tracked sources + the pinned toolchain.

@@ -1,0 +1,69 @@
+== A11 read-only "authclass" class-state probe pins
+host stamp: 2569-12-02T14:22:30Z (raw host clock; lane doc date 2026-12-02)
+lane: wifi-emission-control, TrackA PHASE3-A11; host-only, no device contact
+what this is: the A9 sec. 6.2 R1 read-only probe realized as a new sysfs attribute
+"authclass" beside "rx_attrib" in hi5622_cfg80211.c.  NEW tracked patch 0005; 0004 is
+NOT changed and is NOT folded into.
+
+-- tree module (kbuild output):
+   path   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size   1872628
+   sha256 1b347abff6b00521525d4906e86ac65c74e5e17872e00e57b861c8955dea69ae
+   params 93   (unchanged; the probe adds NO module parameter)
+   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact:
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size   1872628
+   sha256 1b347abff6b00521525d4906e86ac65c74e5e17872e00e57b861c8955dea69ae
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size   539380
+   sha256 199364165d80bf8efea16c39a1e480ae75809eff59786367eb39a400de66d394
+   params 93, .symtab/.strtab kept (never a plain strip)
+-- build gates (build.sh): EXPECT_CC=63 -> CC=63; EXPECT_PARAMS=93 -> params=93;
+   0 warnings, 0 errors; ALL GATES PASS on two clean builds with identical module shas;
+   the saved build-1/build-2 modules are byte-identical (cmp)
+   (A11-build-gates.txt, A11-build-determinism.txt).
+-- host-side artifact check on the strip-debug deploy form:
+   nm shows  authclass_show (t) and dev_attr_authclass (d);
+   strings shows "authclass: READ-ONLY CPU0 class-state probe (chip 0x170e28; no writes)..." and
+   "authclass"; .symtab/.strtab present; modinfo params=93.
+-- attribute count: the cfg80211 group gains exactly ONE read-only attr
+   (DEVICE_ATTR_RO(authclass), registered next to rx_attrib); no write/wo attr added.
+
+-- tracked patch 0005:
+   path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0005-authclass-probe.patch
+   sha256 673096c60d111b91f164218fe742b2a0340949660d2d181d7a9197e3173fa8a2
+   size   7157 bytes
+   lines  151
+   hunks  2
+   files  hi5622_cfg80211.c (only)
+   verify A11-patch-verify.txt (dry-run rc 0 on the fresh pre-edit copy; real apply
+          reproduces the edited source byte-for-byte)
+
+-- patch base (fresh pre-edit copy of hi5622_cfg80211.c):
+   sha256 cd7bc4ea995ec0984f7558fe4c31b44827e7d5e9feec570dfcdd2ca27444e0f9 (81400 B)
+-- edited source (post-patch):
+   hi5622_cfg80211.c  f93094d1d32fadf8242b206fdacff783ead8fe520275e415c3365997e19d9470
+-- unchanged A10 driver sources (patch 0004 pin remains valid):
+   hi5622_scan.c                2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
+   hi5622_stock_setmac_once.c   ec8a38b40b8f925b0491686888e403dc8fc96c64e17a2807af4e624185d3a6ac
+   hi5622_stock_setmac_once.h   e80b45b3949d287965f1e57cdd7aa5d98882fd443ec7b8e303ca8b343fd001e7
+   patch 0004 sha256 d15adc9a392bad6c29c6b5fc517469ff4bba1f323a8059cd781ec129c5e92065 (unchanged)
+
+-- KAT (unchanged sources; read-only emit needs no KAT change):
+   next/trackA/tools/stockparity_kat_stock_setmac_once.c  sha256 95499e6af244758c61efec9fa3ff36b05a592c31e13bbca07ef0c669617a102d  87/87
+   next/trackA/tools/stockparity_kat_rx_attrib.c          sha256 cc0733a49b0b44f7cc601919ba5f25c5f483ac106a294b7a3eb2b9c332292168  85/85
+   opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c sha256 d7c3ff04aeae17054da5a2f6b15a19242eff3c5efd394db6b1ea25bcb7d65f28 116/116
+   all three blocks PASS: 116/116 + 87/87 + 85/85 (identical to A10)
+
+-- host tools / binaries (unchanged this round):
+   build.sh   367276c7da2f8ace2760e3d2abe2dc714cc90a17f6c1bb0b5dd87d42b900ce1f
+   run-kat.sh aa5672cb521ff96b0825c5c3c52689ff4a12f7d05880a2e0120fe9d7eab0fe43
+   host_kat_stock_setmac_once d6066e7607fad85ecdf50650b2636ad0934ce06f74a96ae90044148a8f2bd978
+   host_kat                   3174a42472ae136ad2df6ba0b14374881e867f7d477d95852377c04a2fad9109
+   host_kat_rx_attrib         769182bc31a4dbbcfa231e7bada08430912d4d8e9ece1b02611eaa433cb1b37a
+
+-- the shared build artifact supersedes the A10-recorded artifact (same module now carries
+   the read-only authclass attribute); A10's own build pins (dfcf02b6..., 1869984 B /
+   917ea716..., 538056 B) remain in evidence/A10-*.txt as the A10-round record.

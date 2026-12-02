@@ -1,0 +1,151 @@
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -1384,6 +1384,140 @@
+ }
+ static DEVICE_ATTR_RO(rx_attrib);
+ 
++/* =====================================================================
++ * lane wifi-emission-control PHASE3-A11 (2026-12-02): READ-ONLY CPU0
++ * class-state probe, sysfs attr "authclass".  This is the A9 sec. 6.2 R1
++ * probe table (next/trackA/A9-post-snapshot-decode.md): the RX append is
++ * skipped at CA 0x9148C-0x9149C when class_obj[+4]==2 && class_obj[+0xE]==0
++ * on the class/interface object the management frame's CRX dispatch selects,
++ * so reading those two bytes on every class object decides R1 in one boot.
++ *
++ * The chip instance CA base is the fixed literal the authgate byte
++ * (chip+0x501, CA 0x171329) already assumes.  Every read below is an ALIGNED
++ * u32 firmware-RAM read through hi5622_fw_ram_read() (range-checked region-5;
++ * it takes CPU/CA addresses AS-IS; host phys = CA + 0x406B8000).  Field
++ * meaning:
++ *   chip+0x51C (CA 0x171344) byte0 = the 0x9003A sub-mode selector;
++ *   chip+0x4F2 (word at CA 0x171318, byte2) = the bits 4/0 that drive the
++ *     0x9006C/0x900C0 paths;
++ *   chip+0x6DC (CA 0x171504) low u16 = the class-object base offset FUN_FE578
++ *     adds to every table entry;
++ *   chip+0x630+4*i (CA 0x171458+4*i, i=0..0x12) = the 19-entry per-class
++ *     object pointer table;
++ *   class_obj+0x00 = class index; +0x04 = type; +0x0E = state (0=never
++ *     initialised, 1=ready, 2=started).  type/state are the 0x9148C tail-gate
++ *     bytes: the frame is dropped iff type==2 && state==0;
++ *   class_obj+0x188 = the driver 0x02EA mgmt bitmap (expect 0x2810 on
++ *     exactly the mgmt class);
++ *   class_obj+0x470/0x472 = the 0x8F0CC fallback mgmt filter (bcmp bit
++ *     FCbyte0>>4);
++ *   class_obj+0x832/0x833 = the last-seen-auth / last-seen-assoc flags;
++ *   class_obj+0x4B8 = the band object (must equal live band0 CA 0x0015CA08).
++ *
++ * READ-ONLY / BOUNDED: no writes, no lock, no /dev/mem, no new module
++ * parameter.  The attribute reads 3 fixed header words, 19 table words, and
++ * at most 7 aligned words per NONZERO, BOUNDS-CHECKED class object (obj must
++ * be inside [0x00100000, 0x0217FD0]); every indirect pointer is checked
++ * BEFORE any dereference, and a zero/out-of-range pointer prints a SKIPPED
++ * line and is never dereferenced.  All byte/u16 fields are extracted from
++ * aligned u32 words (bit shifts, never unaligned reads).  Output is one
++ * header + one line per table entry (19), so it stays inside PAGE_SIZE.
++ */
++#define HI5622_RX_ATTRIB_CHIP_CPU		0x170e28u	/* chip instance CA base */
++#define HI5622_RX_ATTRIB_CLASS51C_OFF		0x51cu		/* CA 0x171344; byte0 = sub-mode */
++#define HI5622_RX_ATTRIB_CLASS4F2_OFF		0x4f0u		/* word CA 0x171318; byte2 = chip+0x4F2 */
++#define HI5622_RX_ATTRIB_CLASS6DC_OFF		0x6dcu		/* CA 0x171504; low u16 = obj base offset */
++#define HI5622_RX_ATTRIB_CLASSTAB_OFF		0x630u		/* CA 0x171458; 19 per-class pointers */
++#define HI5622_RX_ATTRIB_CLASS_COUNT		19u		/* class ids 0..0x12 */
++#define HI5622_RX_ATTRIB_CLASS_OBJ_LO		0x00100000u
++#define HI5622_RX_ATTRIB_CLASS_OBJ_HI		0x0217fd0u
++#define HI5622_RX_ATTRIB_CLASS_B00_OFF		0x000u		/* u8 class index */
++#define HI5622_RX_ATTRIB_CLASS_B04_OFF		0x004u		/* u8 type (R1) */
++#define HI5622_RX_ATTRIB_CLASS_B0E_OFF		0x00cu		/* byte2 = u8 state (R1) */
++#define HI5622_RX_ATTRIB_CLASS_U188_OFF		0x188u		/* u16 mgmt bitmap */
++#define HI5622_RX_ATTRIB_CLASS_F470_OFF		0x470u		/* byte0 = +0x470; high u16 = +0x472 */
++#define HI5622_RX_ATTRIB_CLASS_B832_OFF		0x830u		/* byte2 = +0x832; byte3 = +0x833 */
++#define HI5622_RX_ATTRIB_CLASS_W4B8_OFF		0x4b8u		/* u32 band object */
++
++static ssize_t authclass_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct hi5622_pci *ctx = pci_get_drvdata(to_pci_dev(dev));
++	u32 chip51c_w, chip4f2_w, chip6dc_w;
++	unsigned int i;
++	int n = 0;
++
++	(void)attr;
++	/* Fail-closed guard: without the programmed iATU windows there is no
++	 * valid firmware-RAM address at all - print and return without any
++	 * device read. */
++	if (!ctx || !ctx->windows_programmed)
++		return sysfs_emit(buf,
++				 "authclass: windows not programmed; no reads\n");
++	chip51c_w = hi5622_fw_ram_read(ctx,
++			HI5622_RX_ATTRIB_CHIP_CPU + HI5622_RX_ATTRIB_CLASS51C_OFF);
++	chip4f2_w = hi5622_fw_ram_read(ctx,
++			HI5622_RX_ATTRIB_CHIP_CPU + HI5622_RX_ATTRIB_CLASS4F2_OFF);
++	chip6dc_w = hi5622_fw_ram_read(ctx,
++			HI5622_RX_ATTRIB_CHIP_CPU + HI5622_RX_ATTRIB_CLASS6DC_OFF);
++	n += sysfs_emit_at(buf, n,
++		"authclass: READ-ONLY CPU0 class-state probe (chip 0x170e28; no writes). chip51C=0x%02x chip4F2=0x%02x chip6DC=0x%04x class-count=%u\n",
++		(unsigned int)(chip51c_w & 0xffu),
++		(unsigned int)((chip4f2_w >> 16) & 0xffu),
++		(unsigned int)(chip6dc_w & 0xffffu),
++		HI5622_RX_ATTRIB_CLASS_COUNT);
++	for (i = 0; i < HI5622_RX_ATTRIB_CLASS_COUNT; i++) {
++		u32 ptr, obj, w;
++		u32 b00, b04, b0e, u188, f470, u472, b832, b833, w4b8;
++
++		ptr = hi5622_fw_ram_read(ctx,
++			HI5622_RX_ATTRIB_CHIP_CPU +
++			HI5622_RX_ATTRIB_CLASSTAB_OFF + 4u * i);
++		if (!ptr) {
++			n += sysfs_emit_at(buf, n,
++				"class %02u ptr=0x%08x SKIPPED (zero/out-of-range; no deref)\n",
++				i, ptr);
++			continue;
++		}
++		obj = ptr + (chip6dc_w & 0xffffu);
++		/* Every indirect object is bounds-checked BEFORE any read. */
++		if (obj < HI5622_RX_ATTRIB_CLASS_OBJ_LO ||
++		    obj > HI5622_RX_ATTRIB_CLASS_OBJ_HI) {
++			n += sysfs_emit_at(buf, n,
++				"class %02u ptr=0x%08x SKIPPED (zero/out-of-range; no deref)\n",
++				i, ptr);
++			continue;
++		}
++		w = hi5622_fw_ram_read(ctx,
++			obj + HI5622_RX_ATTRIB_CLASS_B00_OFF);
++		b00 = w & 0xffu;
++		w = hi5622_fw_ram_read(ctx,
++			obj + HI5622_RX_ATTRIB_CLASS_B04_OFF);
++		b04 = w & 0xffu;
++		w = hi5622_fw_ram_read(ctx,
++			obj + HI5622_RX_ATTRIB_CLASS_B0E_OFF);
++		b0e = (w >> 16) & 0xffu;
++		u188 = hi5622_fw_ram_read(ctx,
++			obj + HI5622_RX_ATTRIB_CLASS_U188_OFF) & 0xffffu;
++		w = hi5622_fw_ram_read(ctx,
++			obj + HI5622_RX_ATTRIB_CLASS_F470_OFF);
++		f470 = w & 0xffu;
++		u472 = (w >> 16) & 0xffffu;
++		w = hi5622_fw_ram_read(ctx,
++			obj + HI5622_RX_ATTRIB_CLASS_B832_OFF);
++		b832 = (w >> 16) & 0xffu;
++		b833 = (w >> 24) & 0xffu;
++		w4b8 = hi5622_fw_ram_read(ctx,
++			obj + HI5622_RX_ATTRIB_CLASS_W4B8_OFF);
++		n += sysfs_emit_at(buf, n,
++			"class %02u ptr=0x%08x obj=0x%08x idx=%u type=%u state=%u bmp=0x%04x f470=0x%02x f472=0x%04x b832=%u b833=%u band=0x%08x\n",
++			i, ptr, obj, b00, b04, b0e, u188, f470, u472, b832,
++			b833, w4b8);
++	}
++	return n;
++}
++static DEVICE_ATTR_RO(authclass);
++
+ /* wifi-data-tx (task-150): read-only lane evidence + the synthetic EAPOL-Key
+  * probe action (same builder/ring post as ndo_start_xmit, for the attended
+  * ladder before an association is possible).  The attribute objects must live
+@@ -2004,6 +2138,7 @@
+ static struct attribute *hi5622_cfg11_attrs[] = {
+ 	&dev_attr_cfg80211_status.attr,
+ 	&dev_attr_rx_attrib.attr,	/* PHASE2: read-only RX attribution */
++	&dev_attr_authclass.attr,	/* PHASE3-A11: read-only CPU0 class-state probe */
+ 	&dev_attr_data_tx_status.attr,
+ 	&dev_attr_data_tx_probe.attr,
+ 	&dev_attr_smac_gate.attr,

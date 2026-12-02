@@ -1,0 +1,55 @@
+== A10 patch verification: 0004-interlock-rolebyte-logonly.patch
+   (the complete A10 change: LOG-ONLY role byte + the TRUE per-link dereference)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0004-interlock-rolebyte-logonly.patch
+sha256: d15adc9a392bad6c29c6b5fc517469ff4bba1f323a8059cd781ec129c5e92065
+size: 27970 B  lines: 446  hunks: 17
+files touched:
+  hi5622_scan.c
+  hi5622_stock_setmac_once.c
+  hi5622_stock_setmac_once.h
+
+-- patch base: the PRE-A10 (phase-2) driver-tree state; re-copied FRESH to
+   /tmp/a10b/base-phase2 before this follow-up round and hash-verified:
+  hi5622_scan.c                sha256 3ce03e2345192b0a19355cf441c5940d378904f2e7782c2e1f12ecd24b082e34 (300864 B)
+  hi5622_stock_setmac_once.c  sha256 def3a12439aca1675fec11480a7240b98fe9efbc51a16aa7b1d639abfb570b98 (5995 B)
+  hi5622_stock_setmac_once.h  sha256 955049b4d8e591404310798d9870ef7328e79fe1ea280ef4f5e98c8d0415e6f8 (11436 B)
+  (this is the same documented pre-edit base as the A10-v1 patch, so 0004 stays applicable
+   to the phase-2 tree and the 0001..0004 series remains coherent)
+
+-- the IMMEDIATE pre-fix state (A10-v1: LOG-ONLY without the dereference fix) was also
+   snapshotted before editing this round, /tmp/a10b/snapshot:
+  hi5622_scan.c               590e2c1dbec8756d2e70916b3322ba8f070617407e16680bb1f05f7c34f1b5e0
+  hi5622_stock_setmac_once.c  1ab843ab092dcc503ed47be37aa8f8c92036a108017c94a3bad9866e95addc0e
+  hi5622_stock_setmac_once.h  1c2096d66850e3f7c1b77da778afe5109c70d9911ed3a578630098be3e2dea42
+  The follow-up's own delta (A10-v1 snapshot -> corrected tree), kept for audit as
+  build/linux-kbuild/a10b/delta-v1-to-fix.patch: sha256 199ae5746d7b3c73d46923beea2ead5ea9f0693e93a0d61da0680abb03837b10,
+  14095 B, 222 lines, 10 hunks; applied to the A10-v1 snapshot it reproduces the corrected
+  tree byte-for-byte.  It is NOT a separate tracked patch: 0004 carries the complete change.
+
+-- dry run of the tracked 0004 on a FRESH copy of the phase-2 base (/tmp/a10b/verify) --
+$ cd /tmp/a10b/verify && patch -p1 --dry-run < ../0004-interlock-rolebyte-logonly.patch
+checking file hi5622_scan.c
+checking file hi5622_stock_setmac_once.c
+checking file hi5622_stock_setmac_once.h
+(dry-run rc 0)
+
+-- real apply + source comparison against the edited tree --
+$ patch -p1 < ../0004-interlock-rolebyte-logonly.patch
+patching file hi5622_scan.c
+patching file hi5622_stock_setmac_once.c
+patching file hi5622_stock_setmac_once.h
+$ for f in hi5622_scan.c hi5622_stock_setmac_once.c hi5622_stock_setmac_once.h; do
+    cmp /tmp/a10b/verify/$f /home/shibbityshwab/stockparity/tree/$f; done
+IDENTICAL hi5622_scan.c
+IDENTICAL hi5622_stock_setmac_once.c
+IDENTICAL hi5622_stock_setmac_once.h
+
+-- regeneration command (pre-A10 base + the corrected tree) --
+cd /tmp/a10b
+for f in hi5622_scan.c hi5622_stock_setmac_once.c hi5622_stock_setmac_once.h; do
+  diff -u --label a/$f --label b/$f base-phase2/$f /home/shibbityshwab/stockparity/tree/$f
+done > 0004-interlock-rolebyte-logonly.patch
+sha256sum 0004-interlock-rolebyte-logonly.patch   # d15adc9a...
+
+VERDICT: the tracked patch applies cleanly with patch -p1 to the documented pre-edit
+snapshot and reproduces the corrected driver sources byte-for-byte.

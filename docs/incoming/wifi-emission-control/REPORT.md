@@ -8231,3 +8231,111 @@ MGMT_FILTER=0 (do not post the driver's 0x02EA mgmt-filter message; the stock AP
 * Track B (DA match / MAC admission): exonerated - the auth passes admission, SPLIT, the class gate and enters the CPU0 auth block.
 * Track C/the gap: the unicast auth is consumed inside or immediately after the CPU0 management-forwarding chain (0x8F77C..0x8FEBC+), under conditions not satisfied by the clean-room host state. The three candidate levers tested on the bench (identity composition, auth-gate bypass, host filter removal) are all closed.
 * Next (host-only, no bench): finish the decode of the post-snapshot tail (0x8FEBC forward: the 0x502E4 call, the forward-flag clears, the append condition) and/or instrument the frame's rxinfo fields if a firmware-side witness can be found; then a new candidate lever. The bench artifacts and pins are listed in next/trackA/A8-bench-session.md.
+
+## 278. PHASE 3 (2026-12-02 21:05-21:25, HOST-ONLY): THE CPU0 FORWARDER DROPS THE UNICAST AUTH AT ITS FINAL CLASS-OBJECT TAIL GATE - the interlock relaxed, the class-state probe built, and the decisive one-byte firmware lever staged
+
+Host-only phase after the attended bench session (section 277). No device contact, no fire. The
+decode answer, the TrackA interlock fix and the next-fire instrument are delivered and verified.
+
+### 278.1 The answer: why the auth vanishes after the block writes its snapshot
+
+The CPU0 management-forward block FUN_8F77C (CA 0x8F77C-0x914CB, callee of FUN_914CC at
+0x91942) does NOT drop the unicast 30-byte auth by a frame-content test. For FC 0xB0 the path is
+deterministic: 0x8F82E -> 0x8FAC8 (unicast; addr3/BSSID via FUN_BDBD8) -> 0x8FADE class gates ->
+0x8FB88 -> 0x8FEBC (subtype 0xB) -> 0x8FF68 (memcmp BSSID vs zero, nonzero) -> 0x8FF92 ->
+0x90038 -> 0x900EA -> **0x906C2/0x906C8 (explicit `*flag=1` for 0xB0)** -> 0x9086A -> 0x908E4
+(peer lookup by SA fails for an unassociated client) -> 0x911FC -> 0x914A0 -> the FINAL TAIL
+GATE:
+
+```
+0x9148C  ldrb r3, [r4, #4]     ; class_obj[+4]  (type)
+0x9148E  cmp  r3, #2           ; type == 2?
+0x91490  bne  0x8F9B6          ; no -> pass/append
+0x91494  ldrb r7, [r4, #14]    ; class_obj[+0xE] (state)
+0x91496  cmp  r7, #0           ; state == 0?
+0x91498  bne  0x8F9B6          ; no -> pass/append
+0x9149C  b.w  0x8FA16          ; YES: clear the forward flag at 0x8FA18, free the node at 0x91246
+```
+
+So the append at the caller (`0x9196A`, gated on `return==0 && flag==1`; the flag is initialised
+to 1 at 0x914EE) is SKIPPED because the class/interface object the CRX builder selects for the
+management frame is in state `type==2 && state==0` (never initialised/started). Every other flag
+store reachable for 0xB0 either does not execute or writes 1; the auth block's own stores
+(0x8F994 dup / 0x8FA16 rate) are bench-excluded (the user record was byte-identical, section
+277.4). The failing object is NOT the band object that holds the snapshot: it is the per-class
+object from the management class list (`class_obj = u32[chip+0x630+4*class] + u16[chip+0x6DC]`,
+class index from `info[6]`; the object carries the driver 0x02EA bitmap at +0x188 and the band
+pointer at +0x4B8). Full per-instruction evidence: `next/trackA/A9-post-snapshot-decode.md` (637
+lines; 20-row flag-store census, verbatim objdump quotes, honest uncertainties).
+
+### 278.2 The TrackA interlock relaxed - and the observer defect it exposed fixed
+
+round258 (section 277.1) refused the AP start because the `stock_setmac_once` interlock read
+`per-link[+1]=0x4B`. That 0x4B was in fact `(0x00174bf0 >> 8) & 0xff` - bits 8..15 of the
+PER-LINK POINTER WORD, not the byte at the per-link: the observer never dereferenced. Phase 3
+fixes both halves: (a) the observer now reads the pointer, then ONE additional read-only word at
+the per-link address, so the pure extractor really sees `u8[perlink+1]` (the dmesg line prints
+both `per-link=0x...` and `per-link[+1]=%u`); (b) the role byte is LOG-ONLY - a nonzero true
+value is printed with an explicit informational marker and NEVER refuses (a bench boot cannot be
+required to prove the byte either way). The refusals that remain: unreadable/zero runtime mctx
+(-ENODEV), the PRE_POST VAP-object-unresolvable check (-ENODEV), and `u8[mctx+0x3E9] != 0`
+(-EIO). Default `stock_setmac_once=0` is wire-/device-access-identical: the extra read lives
+inside the armed gate only; no post/frame/write change; 93 params unchanged.
+Patch `next/trackA/patches/0004-interlock-rolebyte-logonly.patch` `d15adc9a...` (27,970 B, 446
+lines, 17 hunks, 3 files; applies clean to the phase-2 base and reproduces the tree
+byte-for-byte). KAT 87/87 (86 pinned core checks + count assertion; was 75) - new cases:
+pre-post role byte 0x4B -> pass/informational, entry role -> pass/informational, gate3e9 1/2 ->
+-EIO, mctx=0 -> -ENODEV, VAP-zero -> -ENODEV. Report: `next/trackA/A10-interlock-relax.md`.
+
+### 278.3 The next-fire instrument: the read-only class-state probe (authclass)
+
+New read-only sysfs attribute `authclass` beside `rx_attrib` (`0005-authclass-probe.patch`
+`673096c6...`, 7,157 B, 151 lines, 2 hunks, 1 file): prints `chip+0x51C`, `chip+0x4F2`,
+`chip+0x6DC`, then one line per class-object table entry (`u32[chip+0x630+4i]`, i=0..0x12;
+`obj = ptr + u16[chip+0x6DC]`): `idx/type/state/bmp/f470/f472/b832/b833/band`. The two bytes that
+decide the tail gate are `type` and `state`; `bmp` is expected `0x2810` on the management class.
+Read-only, bounded (19 entries), every pointer bounds-checked BEFORE any dereference, aligned
+u32 reads only, no writes/locks/devmem, no new parameter (93). Expected next-fire observable: the
+class carrying `bmp=0x2810` reads `type=2 state=0` -> R1 confirmed; `state in {1,2}` falsifies it.
+Report: `next/trackA/A11-class-state-probe.md`.
+
+### 278.4 Final Phase-3 pins
+
+Module `1b347abff6b00521525d4906e86ac65c74e5e17872e00e57b861c8955dea69ae` (1,872,628 B, 93
+params), deploy strip-debug
+`199364165d80bf8efea16c39a1e480ae75809eff59786367eb39a400de66d394` (539,380 B); two identical
+clean builds (CC=63, 0 warnings, ALL GATES PASS); KAT 116/116 + 87/87 + 85/85; tracked patches
+0002 `74eae4e8...`, 0003 `3792f1e3...`, 0004 `d15adc9a...`, 0005 `673096c6...`; rung
+`ce7fc871...` (now dumps `authuser` + `authclass` after the AP start), wrapper `9a820cc...`
+(unchanged); tracked KAT copy `95499e6a...`.
+
+### 278.5 The staged levers for the next attended fire (human decision required)
+
+* **L1 (read-only, zero risk, NOW BUILT):** one `cat authclass` in the same boot as an auth
+  burst confirms or falsifies R1.
+* **L2 (driver-side, only if R1 holds):** the class object state transition 1->2 exists
+  (FUN_961E0) and 2->1 exists (0x4B9xx), but the CPU0 image contains no 0->1 writer: the missing
+  step is a host config message that starts the management class. Find it by diffing the vendor
+  H2D surface against the clean-room start_ap posts (the A1 census is the reference); target
+  observable `id13 auth30=1`.
+* **L3 (decisive, attended + firmware-patch decision):** one-byte firmware patch file offset
+  `0x51497: 0x00 -> 0xFF` (`cmp r7,#0` -> `cmp r7,#0xFF` at CA 0x91496) makes the tail gate's
+  drop unreachable; expected `id13 auth30=1` on the next valid boot (the client still times out
+  at the SKB-ACK ceiling). Alternative same-effect patch: file `0x5149C` retarget
+  `b.w 0x8FA16` -> `0x8F9B6` (encoding round-trip verified in the doc).
+* **L4 (sibling):** file offset `0x5148F: 0x02 -> 0xFF` (`cmp r3,#2` at 0x9148E) - only if the
+  probe shows `type==2` but `state!=0`.
+
+L1 is read-only and can be folded into any future fire. L3 is the decisive causal test but
+requires patching the firmware blob and a human decision at the bench (recovery door armed,
+attended) - it is STAGED, not authorized.
+
+### 278.6 Verification and record
+
+Independent Lead verification: the 0x9148C-0x9149C gate, the 0x8FA16/0x8FA18 flag clear, the
+0x91246 free, the 0x906C8 flag=1 store and the 0x914EE flag init were re-disassembled and
+spot-checked [V]; both patches were reverse/forward-applied (0004 to the phase-2 base, 0005 to
+its pre-edit copy) reproducing the tree byte-for-byte [V]; all three KAT blocks were re-run by
+the Lead [V]; the pins above were re-hashed on disk [V]. Lane REPORT this section; A9/A10/A11
+reports; EVIDENCE-INDEX EV-448/EV-449/EV-450; ledger 2026-12-02 21:25; STATUS section 0/4,
+SESSION-HANDOVER, FIRE-QUEUE updated; tools/check-repo.sh PASS; both repos committed and pushed.

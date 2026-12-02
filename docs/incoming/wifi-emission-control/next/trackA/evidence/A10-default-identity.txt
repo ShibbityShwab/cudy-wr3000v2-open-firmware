@@ -1,0 +1,67 @@
+== A10 default-off identity: stock_setmac_once=0 is wire- and device-access-identical
+claim: with the DEFAULT parameter value 0 the A10 module performs the same device reads and
+posts the same frames as the phase-2 (pre-patch) module.  The patch changes only (a) the pure
+classifier reached from the ARMED path, (b) the armed probe's dmesg line/verdict, (c) the two
+armed refusal messages, (d) the armed observer (one extra read-only word AT the per-link, see 4)
+and (e) comment/PARM_DESC text.  Verified by diff reading:
+
+1. the parameter is still an UNINITIALISED unsigned int (C default 0) registered once:
+   $ grep -n 'static unsigned int hi5622_stock_setmac_once;' hi5622_scan.c
+   520:static unsigned int hi5622_stock_setmac_once;
+   $ grep -n 'module_param_named(stock_setmac_once' hi5622_scan.c
+   521:module_param_named(stock_setmac_once, hi5622_stock_setmac_once, uint, 0444);
+   (the patch has no hunk over the parameter declaration/registration; the TrackA-5 KAT
+    source check still asserts exactly this uninitialised default and one _plan call)
+
+2. the observation + probe/gate are only executed on the ARMED path.
+   hi5622_scan_stock_setmac_once_observe() has exactly ONE call site - inside
+   hi5622_scan_stock_setmac_once_gate() - and that gate has exactly 2 call sites, both behind
+   the param==1 guards:
+   $ sed -n '2947,2950p' hi5622_scan.c
+   if (hi5622_stock_setmac_once == HI5622_SSO_PARM_MAX) {
+       int sso_rc = hi5622_scan_stock_setmac_once_gate(dev, ctx,
+                       HI5622_SSO_STAGE_PRE_POST);
+   $ sed -n '5274,5280p' hi5622_scan.c
+   if (sso.enabled) {                     /* sso.enabled only when the plan accepted param==1 */
+       ...
+       ssorc = hi5622_scan_stock_setmac_once_gate(wdev_dev, c->ctx,
+                          HI5622_SSO_STAGE_ENTRY);
+   (the entry gate is inside if (sso.enabled), and sso is the pure plan output that is
+    zeroed/disabled for param 0 - hi5622_stock_setmac_once_plan() itself is untouched)
+
+3. the pure plan()/status_line() have NO patch hunk.  The patch's hunks sit over: comment
+   blocks, the MODULE_PARM_DESC text, the armed observer (pointer read + conditional
+   dereference), the armed gate function body (log format/args + informational-vs-pass
+   suffix), the two armed refusal strings, and the pure probe() decision + verdict strings.
+   The default path still calls the same hi5622_stock_setmac_once_plan(...) (1 call site,
+   unchanged) and the same hi5622_stock_setmac_once_status_line(...) sysfs line (unchanged).
+   $ grep -c 'hi5622_fw_ram_write(' hi5622_scan.c   -> 12  (unchanged accepted-line count)
+   $ grep -c 'hi5622_frame_post(' hi5622_scan.c    -> 29  (unchanged accepted-line count)
+   $ grep -c 'hi5622_stock_setmac_once_plan(hi5622_stock_setmac_once' hi5622_scan.c -> 1
+   $ grep -c 'HI5622_SSO_PARM_MAX' hi5622_scan.c   -> 3   (unchanged armed-path sites)
+
+4. no new WRITE, no new wire byte, no new frame; the follow-up adds exactly ONE bounded
+   read-only word on the ARMED path only:
+   $ sed -n '2361,2364p' hi5622_scan.c
+   obs->perlink_ptr = hi5622_fw_ram_read(ctx,
+           mctx + HI5622_SSO_PERLINK_OFF);
+   if (obs->perlink_ptr && hi5622_fw_ram_bar0(obs->perlink_ptr))
+           obs->perlink_word = hi5622_fw_ram_read(ctx, obs->perlink_ptr);
+   - the read is inside observe(), which is reached only through the armed gate (see 2), so
+     with stock_setmac_once=0 there is no extra device access at all;
+   - it is a firmware-RAM read (no write), only when the per-link pointer is nonzero AND
+     addressable in the driver's firmware-RAM CPU window (the same range check the driver
+     uses for every firmware-RAM read; out-of-window returns 0 without touching the device);
+   - the ONE key-0x0000 set_mac frame builder hi5622_vap_set_mac.c is NOT touched by the
+     patch (and the KAT still pins its 36-byte output);
+   - the module parameter set is 93 before and after (modinfo; A10-pins.txt).
+
+5. the other KAT blocks (unchanged sources) still PASS unchanged:
+   wifi-stock-parity 116/116, PHASE2 rx-attrib 85/85; the TrackA-5 KAT is unchanged by the
+   follow-up and still passes 87/87 (86 pinned core checks + the count assertion), including
+   its source-level pins of 12 fw_ram_write call sites, 29 frame_post call sites and the
+   uninitialised default parameter.
+
+VERDICT: for stock_setmac_once=0 the device-access and wire behaviour is unchanged; even the
+one read added by the follow-up is behind the param==1 gate.  The module differs in
+comment/PARM_DESC text and in code/data reached only when the parameter is armed.

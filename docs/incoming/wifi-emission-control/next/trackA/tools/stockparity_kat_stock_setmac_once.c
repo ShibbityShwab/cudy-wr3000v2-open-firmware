@@ -11,10 +11,12 @@
  *   2. the fail-closed flow gate: the stock path requires beacon_static=1,
  *      vap_set_mac=1, set_mac_twice=0, vap_add_body6=0, vap_two_cycle=0 and
  *      role_temp_write=0; every conflict is -EINVAL; >1 is -EINVAL;
- *   3. the read-only probe: clean -> 0, dirty create-mode byte -> -EIO, dirty
- *      per-link role byte -> -EIO, and a ZEROED probe (unresolved mctx, or an
- *      unresolved VAP object at PRE_POST) -> -ENODEV at BOTH stages (a zeroed
- *      probe is invalid, never a trivial gate3e9==0 pass);
+ *   3. the read-only probe: clean -> 0; dirty create-mode byte -> -EIO; a
+ *      nonzero per-link role byte -> 0 WITH the INFO marker at BOTH stages
+ *      (LOG-ONLY: the 2026-12-02 bench round258 read 0x4B on a real pre-post
+ *      boot - it must never refuse); and a ZEROED probe (unresolved mctx, or
+ *      an unresolved VAP object at PRE_POST) -> -ENODEV at BOTH stages (a
+ *      zeroed probe is invalid, never a trivial gate3e9==0 pass);
  *   4. the byte extractors (u8[mctx+0x3E9] / u8[per-link+1] from the words);
  *   5. the verdict/status strings;
  *   6. the ONE frame is the unchanged historic hi5622_vap_set_mac_build()
@@ -174,69 +176,112 @@ static void kat_bytes(void)
 /* =====================================================================
  * 3. the read-only probe gate
  * ===================================================================*/
+static int sso_probe(unsigned int stage,
+		     const struct hi5622_stock_setmac_once_obs *o,
+		     struct hi5622_stock_setmac_once_probe_result *r)
+{
+	memset(r, 0, sizeof(*r));
+	return hi5622_stock_setmac_once_probe(stage, o, r);
+}
+
 static void kat_probe(void)
 {
 	struct hi5622_stock_setmac_once_obs o;
+	struct hi5622_stock_setmac_once_probe_result r;
 
 	/* ENTRY and PRE_POST: a zeroed probe (mctx unresolved / windows not
 	 * programmed) is INVALID - it must refuse, never pass gate3e9==0 trivially. */
 	memset(&o, 0, sizeof(o));
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_ENTRY, &o),
-		  -ENODEV, "probe(entry): zeroed probe refused (-ENODEV)");
+	check_i32(sso_probe(HI5622_SSO_STAGE_ENTRY, &o, &r), -ENODEV,
+		  "probe(entry): zeroed probe refused (-ENODEV)");
+	check_u32(r.informational, 0u,
+		  "probe(entry): a refusal is never marked informational");
 
 	memset(&o, 0, sizeof(o));
 	o.mctx = 0x00150000u;
 	o.vap_object = 0x01010f18u;
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_ENTRY, &o), 0,
+	check_i32(sso_probe(HI5622_SSO_STAGE_ENTRY, &o, &r), 0,
 		  "probe(entry): clean chain-A state passes");
+	check_u32(r.informational, 0u,
+		  "probe(entry): clean role byte 0 is a plain pass (no INFO marker)");
 
 	o.gate_word = 0x00000200u;
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_ENTRY, &o),
-		  -EIO, "probe(entry): dirty create-mode byte refused (-EIO)");
+	check_i32(sso_probe(HI5622_SSO_STAGE_ENTRY, &o, &r), -EIO,
+		  "probe(entry): dirty create-mode byte refused (-EIO)");
+	o.gate_word = 0u;
 
+	/* The per-link role byte is LOG-ONLY at BOTH stages: a nonzero value is a
+	 * PASS with the INFO marker, never a refusal (round258's live evidence). */
 	memset(&o, 0, sizeof(o));
 	o.mctx = 0x00150000u;
 	o.vap_object = 0x01010f18u;
 	o.perlink_word = 0x00000100u;
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_ENTRY, &o),
-		  -EIO, "probe(entry): dirty per-link role byte refused (-EIO)");
+	check_i32(sso_probe(HI5622_SSO_STAGE_ENTRY, &o, &r), 0,
+		  "probe(entry): nonzero per-link role byte PASSES (log-only)");
+	check_u32(r.informational, 1u,
+		  "probe(entry): nonzero per-link role byte sets the INFO marker");
 
 	/* PRE_POST: the definitive gate after the key-0x0064 create. */
 	memset(&o, 0, sizeof(o));
 	o.mctx = 0x00150000u;
 	o.vap_object = 0x01010f18u;
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_PRE_POST, &o),
-		  0, "probe(pre-post): clean chain-A state passes");
+	check_i32(sso_probe(HI5622_SSO_STAGE_PRE_POST, &o, &r), 0,
+		  "probe(pre-post): clean chain-A state passes");
+	check_u32(r.informational, 0u,
+		  "probe(pre-post): clean role byte 0 is a plain pass");
 
 	o.gate_word = 0x00000200u;
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_PRE_POST, &o),
-		  -EIO, "probe(pre-post): dirty create-mode byte refused (-EIO)");
+	check_i32(sso_probe(HI5622_SSO_STAGE_PRE_POST, &o, &r), -EIO,
+		  "probe(pre-post): dirty create-mode byte refused (-EIO)");
 
+	/* The create-mode refusal is for ANY nonzero value, not only the record
+	 * mode 2: gate3e9 == 1 must refuse too. */
+	o.gate_word = 0x00000100u;
+	check_i32(sso_probe(HI5622_SSO_STAGE_PRE_POST, &o, &r), -EIO,
+		  "probe(pre-post): gate3e9=1 (any nonzero create-mode) refused (-EIO)");
+	o.gate_word = 0u;
+
+	/* round258: the pre-post probe read per-link[+1]=75 (0x4B) on a real boot
+	 * and the old classifier refused the AP start.  Byte 1 of the observed
+	 * word 0x00004b00 is 0x4B; it must now PASS with the INFO marker. */
 	memset(&o, 0, sizeof(o));
 	o.mctx = 0x00150000u;
 	o.vap_object = 0x01010f18u;
-	o.perlink_word = 0x00000100u;
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_PRE_POST, &o),
-		  -EIO, "probe(pre-post): dirty per-link role byte refused (-EIO)");
+	o.perlink_word = 0x00004b00u;
+	check_i32(sso_probe(HI5622_SSO_STAGE_PRE_POST, &o, &r), 0,
+		  "probe(pre-post): role byte 0x4B (round258) PASSES (was a refusal)");
+	check_u32(r.informational, 1u,
+		  "probe(pre-post): role byte 0x4B sets the INFO marker");
+
+	/* The create-mode refusal is independent of the log-only role byte. */
+	o.gate_word = 0x00000200u;
+	check_i32(sso_probe(HI5622_SSO_STAGE_PRE_POST, &o, &r), -EIO,
+		  "probe(pre-post): create-mode refusal survives a nonzero role byte");
+	o.gate_word = 0u;
 
 	/* An unbound per-link (word 0) is not observable - allowed, logged. */
 	memset(&o, 0, sizeof(o));
 	o.mctx = 0x00150000u;
 	o.vap_object = 0x01010f18u;
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_PRE_POST, &o),
-		  0, "probe(pre-post): zero per-link word = not observable, allowed");
+	check_i32(sso_probe(HI5622_SSO_STAGE_PRE_POST, &o, &r), 0,
+		  "probe(pre-post): zero per-link word = not observable, allowed");
+	check_u32(r.informational, 0u,
+		  "probe(pre-post): zero per-link word has no INFO marker");
 
 	/* PRE_POST cannot prove the state without the runtime objects. */
 	memset(&o, 0, sizeof(o));
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_PRE_POST, &o),
-		  -ENODEV, "probe(pre-post): unresolved mctx refused (-ENODEV)");
+	check_i32(sso_probe(HI5622_SSO_STAGE_PRE_POST, &o, &r), -ENODEV,
+		  "probe(pre-post): unresolved mctx refused (-ENODEV)");
 	o.mctx = 0x00150000u;
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_PRE_POST, &o),
-		  -ENODEV, "probe(pre-post): zero VAP object refused (-ENODEV)");
+	check_i32(sso_probe(HI5622_SSO_STAGE_PRE_POST, &o, &r), -ENODEV,
+		  "probe(pre-post): zero VAP object refused (-ENODEV)");
 
-	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_ENTRY, NULL),
+	memset(&o, 0, sizeof(o));
+	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_ENTRY, NULL, &r),
 		  -EINVAL, "probe: NULL observation refused");
-	check_i32(hi5622_stock_setmac_once_probe(99u, &o), -EINVAL,
+	check_i32(hi5622_stock_setmac_once_probe(HI5622_SSO_STAGE_ENTRY, &o, NULL),
+		  -EINVAL, "probe: NULL result refused");
+	check_i32(sso_probe(99u, &o, &r), -EINVAL,
 		  "probe: unknown stage refused");
 }
 
@@ -256,6 +301,8 @@ static void kat_strings(void)
 	p.enabled = true;
 	check(strstr(hi5622_stock_setmac_once_verdict(&p), "interlock+probe") != NULL,
 	      "verdict: armed plan says interlock+probe (not new behaviour)");
+	check(strstr(hi5622_stock_setmac_once_verdict(&p), "LOG-ONLY") != NULL,
+	      "verdict: armed plan says the per-link role byte is LOG-ONLY");
 	check(strstr(hi5622_stock_setmac_once_verdict(NULL), "invalid") != NULL,
 	      "verdict: NULL plan says invalid");
 
@@ -274,11 +321,15 @@ static void kat_strings(void)
 			"create-mode") != NULL,
 	      "probe verdict: dirty create-mode byte named");
 	o.gate_word = 0u;
-	o.perlink_word = 0x00000100u;
+	o.perlink_word = 0x00004b00u;
 	check(strstr(hi5622_stock_setmac_once_probe_verdict(
-			HI5622_SSO_STAGE_PRE_POST, &o, -EIO),
-			"role") != NULL,
-	      "probe verdict: dirty role byte named");
+			HI5622_SSO_STAGE_PRE_POST, &o, 0),
+			"informational") != NULL,
+	      "probe verdict: nonzero role byte (0x4B) says informational, not dirty");
+	check(strstr(hi5622_stock_setmac_once_probe_verdict(
+			HI5622_SSO_STAGE_PRE_POST, &o, 0),
+			"LOG-ONLY") != NULL,
+	      "probe verdict: nonzero role byte is LOG-ONLY, never a refusal");
 	memset(&o, 0, sizeof(o));
 	check(strstr(hi5622_stock_setmac_once_probe_verdict(
 			HI5622_SSO_STAGE_PRE_POST, &o, -ENODEV),
@@ -413,6 +464,11 @@ static void kat_src_identity(void)
 	w = count_of("hi5622_scan.c", "HI5622_SSO_PARM_MAX");
 	check_u32(w, 3u,
 		  "fail-closed wiring: the armed path has exactly the 3 expected sites");
+	/* The dmesg contract: a nonzero per-link role byte is logged with the
+	 * informational-only wording, never presented as a dirty/refused byte. */
+	w = count_of("hi5622_scan.c", "informational-only on this firmware");
+	check(w >= 1u,
+	      "log contract: the probe dmesg line marks the per-link role byte informational-only");
 
 	/* The pure module has no device access at all. */
 	pure_has_device_write = (int)count_of("hi5622_stock_setmac_once.c",
@@ -436,8 +492,8 @@ int main(void)
 	kat_src_identity();
 	/* The expected check count is pinned: a silently lost/gated case fails the
 	 * KAT instead of passing with fewer assertions. */
-	check_u32((unsigned int)(pass_n + fail_n), 74u,
-		  "KAT: expected 74 checks ran (a lost case is a failure)");
+	check_u32((unsigned int)(pass_n + fail_n), 86u,
+		  "KAT: expected 86 checks ran (a lost case is a failure)");
 	printf("stock_setmac_once host KAT: %d passed, %d failed, %d total\n",
 	       pass_n, fail_n, pass_n + fail_n);
 	return fail_n ? 1 : 0;

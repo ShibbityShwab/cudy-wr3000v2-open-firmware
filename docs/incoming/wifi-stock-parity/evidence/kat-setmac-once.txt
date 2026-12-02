@@ -1,2 +1,2 @@
 == TrackA-5 stock_setmac_once host KAT ==
-stock_setmac_once host KAT: 75 passed, 0 failed, 75 total
+stock_setmac_once host KAT: 87 passed, 0 failed, 87 total

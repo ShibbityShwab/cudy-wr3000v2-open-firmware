@@ -1,0 +1,34 @@
+== A11 patch verification: 0005-authclass-probe.patch
+   (the new read-only sysfs attr "authclass" in hi5622_cfg80211.c)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0005-authclass-probe.patch
+sha256: 673096c60d111b91f164218fe742b2a0340949660d2d181d7a9197e3173fa8a2
+size: 7157 B  lines: 151  hunks: 2  files: 1 (hi5622_cfg80211.c)
+NOTE: this is a NEW patch; it is NOT folded into 0004-interlock-rolebyte-logonly.patch
+      (0004 and its pins are unchanged).
+
+-- patch base: a FRESH pre-edit copy of hi5622_cfg80211.c taken before the edit --
+  /tmp/a11/snapshot/hi5622_cfg80211.c
+  sha256 cd7bc4ea995ec0984f7558fe4c31b44827e7d5e9feec570dfcdd2ca27444e0f9 (81400 B)
+  (this is the phase-2/A10 cfg80211 source; A10 touched only hi5622_scan.c and the pure
+   stock_setmac_once files, so the pre-A11 hash is the same source the A10 artifact used)
+
+-- dry run on a FRESH copy of the pre-edit source (/tmp/a11/verify) --
+$ cd /tmp/a11/verify && patch -p1 --dry-run < ../0005-authclass-probe.patch
+checking file hi5622_cfg80211.c
+(dry-run rc 0)
+
+-- real apply + source comparison against the edited tree --
+$ patch -p1 < ../0005-authclass-probe.patch
+patching file hi5622_cfg80211.c
+$ cmp /tmp/a11/verify/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c
+IDENTICAL hi5622_cfg80211.c
+
+-- regeneration command (pre-edit copy + the edited tree) --
+cd /tmp/a11
+diff -u --label a/hi5622_cfg80211.c --label b/hi5622_cfg80211.c \
+     snapshot/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c \
+     > 0005-authclass-probe.patch
+sha256sum 0005-authclass-probe.patch   # 673096c6...
+
+VERDICT: the tracked patch applies cleanly with patch -p1 to the documented pre-edit
+copy and reproduces the edited driver source byte-for-byte.
