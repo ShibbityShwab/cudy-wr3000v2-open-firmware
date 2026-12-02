@@ -262,7 +262,8 @@ KEEPALIVE_POSTS=$(timeout 15 tools/rsh.sh "dmesg | grep -ac \"frame post 'keepal
   echo "   SCANS RUN     : ${TOTALSCANS:-0}/${SCAN_N}"
   echo "   AP SIGHTINGS  : max ${SIGHTMAX:-0} per scan"
   echo "   SIGHT WINDOW  : first ${SIGHTFIRST:--} last ${SIGHTLAST:--} (round-212 baseline: the burst died at ~11 s)"
-  echo "   KEEPALIVE POSTS: ${KEEPALIVE_POSTS:-?} (param keepalive_ms=${KEEPALIVE_MS}; 0 = baseline)"
+  echo "   KEEPALIVE POSTS: ${KEEPALIVE_POSTS:-?} (param keepalive_ms=${KEEPALIVE_MS}; 0 = baseline)
+   P8 PRODUCER   : $(grep -a "P8_START=\|P8_END=" "$W/box-out.log" 2>/dev/null | tr "\n" " " | sed "s/  */ /g")  (the MAC receive producer; moves across the client auth iff the MAC accepted it)"
   echo "   VAP-ARRAY FIX : ${VAPARRAY:-unread} (VAP_FIX_AUTO=$VAP_FIX_AUTO; the g0-id6 handler lookup)"
   if [ "$CLIENT" = "1" ]; then
     echo "   CLIENT        : ${CLIENT_RESULT:-not-run}"

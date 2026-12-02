@@ -157,6 +157,9 @@ else
   if [ -e "$P/dp_rx_arm" ] && [ -e "$P/dp_rx_drain" ]; then
     echo 1 > "$P/dp_rx_arm" 2>/dev/null; RXARM=$?
     echo "RX_ARM: rc=$RXARM (see dmesg DP rx_arm)"
+    # ROUND 237: the P8 producer readout (lane wifi-macrx-admit H4): byte0 of CA 0x174BF0+0xCC0 is
+    # the MAC's receive producer; it must move across the client's auth iff the MAC accepted it.
+    echo "P8_START=$($READER 0x4082D8B0 2>/dev/null)"
     ( i=0; while [ "$i" -lt 22 ]; do
         echo 1 > "$P/dp_rx_drain" 2>/dev/null
         i=$((i+1)); sleep 2
@@ -236,6 +239,7 @@ echo "== dmesg AP: $(dmesg | grep -iE 'AP VAP|AP-ENABLED|start_ap|band_start|wip
 echo "D2H_KICK=done"
 # ROUND 233: the RX evidence dump (the §86.2 readout).
 [ -n "${RXDRAIN_PID:-}" ] && kill "$RXDRAIN_PID" 2>/dev/null
+echo "P8_END=$($READER 0x4082D8B0 2>/dev/null)"
 if [ -e "$P/dp_rx_capture" ]; then
   echo "== RX_CAPTURE:"; cat "$P/dp_rx_capture" 2>/dev/null
   echo "== RX_DP_STATUS:"; cat "$P/dp_status" 2>/dev/null | head -6
