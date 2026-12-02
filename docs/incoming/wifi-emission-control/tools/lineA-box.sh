@@ -216,8 +216,16 @@ fi
 # only a class-C boot with the golden handshake page (class-A boots have no pair A and
 # golden:0 - no write, PAIRB=SKIP).
 if [ "${PAIRB:-0}" -gt 0 ] 2>/dev/null; then
-  PB_BOOT=$(cat /sys/bus/pci/devices/0000:00:00.0/boot 2>/dev/null | head -1)
-  PB_CLS=$(BV2G_READER=$READER sh /root/beaconvar-2g-probe.sh 2>/dev/null | grep -a "=> CLASS" | head -1)
+  # ROUND 243: a class-A boot SELF-ARMS into class C ~8-10 s after the AP start (the bench's
+  # observed lottery), so wait up to 20 s for the class-C+golden state before deciding to skip -
+  # the pair-B write must land while the MAC is armed to matter.
+  PB_BOOT=""; PB_CLS=""
+  for pb_i in $(seq 1 10); do
+    PB_BOOT=$(cat /sys/bus/pci/devices/0000:00:00.0/boot 2>/dev/null | head -1)
+    PB_CLS=$(BV2G_READER=$READER sh /root/beaconvar-2g-probe.sh 2>/dev/null | grep -a "=> CLASS" | head -1)
+    case "$PB_CLS $PB_BOOT" in *"CLASS C"*"golden:1"*) break;; esac
+    sleep 2
+  done
   echo "PAIRB: class=[$PB_CLS]"
   echo "PAIRB: page=[$PB_BOOT]"
   case "$PB_CLS $PB_BOOT" in
