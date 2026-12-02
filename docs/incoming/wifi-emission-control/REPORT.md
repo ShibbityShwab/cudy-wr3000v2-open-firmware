@@ -7536,3 +7536,46 @@ producer-callers' contexts (which builds the list: the MAC RX completion vs the 
 processing), then the flag's writer. The chain is otherwise fully mapped:
 `MAC RX -> (producer FUN_00085914, id-3 event) -> the dispatch 0xBBC9C -> the resolver 0xA4FC8
 -> the per-frame decoder 0xBA1C8 -> the CRX builder 0xB9780 -> the D2H g1 id13 -> the host`.
+
+---
+
+## 264. ROUND 245 (2026-12-02 15:29, HOST-ONLY): THE PER-FRAME HOST-MESSAGE BUILD DISASSEMBLED - THE RX CHAIN IS DECODED END-TO-END
+
+### 264.1 The decoder's per-frame message build (CA 0xBA444..0xBA48A) [V]
+
+The forced-Thumb disassembly of the decoder's per-frame block (after the list pop, the frame
+metadata extraction and the 20-byte node allocation `0x102822(20,6)`):
+
+```
+ba444: bl 0x409ea            ; get the current message buffer
+ba448: movs r2,#2
+ba44c: strb r2,[r0,#6]       ; hdr[6] = 2      <- the INTERNAL message id
+ba44e: bfi  r1,r2,#0,#4      ; hdr[0] low nibble = 2 (the internal group)
+ba454: strb fp,[r0,#7]       ; hdr[7] = fp
+ba458: ldrb r1,[sl]          ; the chip src byte -> hdr[1] high nibble
+ba466: ldrb r2,[sl,#2]       ; -> hdr[2]
+ba472: strb r2,[r0,#3]       ; hdr[3] = 0x12 (18)
+ba47c: str  r3,[r0,#24]      ; the frame record region pointer
+ba480: str  sl,[r0,#20]      ; the chip context
+ba484: str  r7,[r0,#12]      ; the frame record
+ba48a: bl 0xb9780            ; THE CRX BUILDER (the host D2H mgmt-RX path)
+```
+
+So the (internal) message that carries a received frame to the host is **group 2 / id 2**, and
+the CRX builder `0xB9780` re-stamps it with the host-visible header (`group 1 / id 13`, the
+lane's wire constants at 0xBA14A/0xBA150) after its gates - including the **forward flag
+`info[+6]`** - pass. The decoder copies the frame metadata (RSSI byte, length, the frame record)
+into the message; the forward flag is therefore a property of the **frame record / RX
+descriptor** (set up by the producer's caller from the MAC's RX completion), which is why it is
+not host-controllable.
+
+### 264.2 The complete chain [V]
+
+`MAC RX completion -> (RX event) producer FUN_00085914 (internal id-3 event) -> the dispatch
+0xBBC9C -> the resolver 0xA4FC8 -> the per-frame decoder 0xBA1C8 -> a per-frame group2/id2
+message -> the CRX builder 0xB9780 (gates: the per-chip RX ctx, the 0x680 total cap, the per-frame
+forward flag info[+6] at 0xBA0FC/0xBA134 -> drop + log 0x49F) -> the host-visible g1 id13 D2H ->
+the host`.
+
+The remaining unexplained step is exactly the producer's caller that builds the frame record for
+the received mgmt frames (and sets/clears the forward flag) - the RX-completion path itself.
