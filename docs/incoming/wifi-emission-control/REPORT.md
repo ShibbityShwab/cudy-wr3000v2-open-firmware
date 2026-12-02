@@ -7370,3 +7370,37 @@ the list tail - plus the previously added **P8 producer** (CA 0x174BF0+0xCC0, ho
 0x4082D8B0) and the MLME counters. The packed values fit the lane's decision table, so one
 class-C-capable cold boot attributes the unicast-auth drop to the MAC intake, the firmware
 consumer gates, or the host delivery. The wrapper is armed; the next cold cycle runs it.
+
+---
+
+## 259. ROUND 238 (2026-12-02 15:12, HOST-ONLY): THE P-PACK PRECONDITIONS VALIDATED LIVE; THE P8 PRODUCER MOVED ACROSS THE LAST CLIENT WINDOW
+
+### 259.1 The lane decode reproduced [V]
+
+`python3 tools/fw_rx_mac_delivery_re.py --selftest` -> **95/95 PASS**; `--decode` re-derives the
+chain: the RX-complete handler `0xBBC9C` (group-2 id 3) -> the per-frame decoder `0xBA1C8` ->
+the CRX builder `0xB9780` (`bl` at 0xBA48A), the wire constants at 0xBA14A..0xBA17A (group 1 /
+id 13 / total <= 0x680 / the forward flag `info[+6]`), the per-chip RX ctx gate at 0xB97EE
+(`ldr.w [r6+0x1a00]; NULL -> drop, log 0xA4E`), and the PPDU descriptor pool (band obj
+0x174BF0, list +0x66C/+0x674/+0x67C).
+
+### 259.2 The P-pack preconditions on a live boot [V]
+
+Read-only on the current boot: **P1 = 0x001060F7** (band-0 object init ran) and **P4 =
+0x001060F7** (band 1) - the P1 gate PASSes; **P3 = 0x00000010** (16 PPDU descriptors present);
+P2/P11 = 0x01019098/0x01019240 (the list head/tail nodes, populated); P5/P6 = 0 (no CRX
+over-cap, no negative status); P7/P8 = 0; **P9 = 0x00000400** (bit 10 = the stock-latched
+rx_ppdu_desc class, benign); **P10 = 0xfffffcc1** (the vendor mask). So the attribution tuple is
+interpretable on our boots.
+
+### 259.3 The P8 producer moved [V]
+
+The P8 producer word (`CA 0x174BF0+0xCC0`, phys 0x4082D8B0) read **0x00971414** (byte0 = 0x14)
+right after the round-236 client window and **0x006e1919** (byte0 = 0x19) ~8 min later - a
+**movement of +5 in the producer byte** across the window in which the client sent 8 probe
+requests + 2 auths. Per the lane's decision table, moved counters mean **the RX datapath touched
+client frames - the intake produced nodes**; the drop is then in the consumer's gates (the
+per-chip RX ctx / the **per-frame forward flag `info[+6]`** / the cap) or the fault. The next
+fire's bracketed `PACK_START`/`PACK_END` gives the same datum with exact endpoints, so it can
+separate "the intake produced nodes for the auth too" (then the per-frame forward flag is the
+lever) from "only the probe frames were produced".
