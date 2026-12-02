@@ -194,3 +194,10 @@ than the tail gate; the R1 confirmation therefore requires a class-A boot (the c
 bench-session runs 259/262 did enter the block). If class0 reads state=0 on an A boot, R1 is
 confirmed; if 1/2, it is falsified and the next instrument is a forward-flag trace. No write and
 no firmware patch was made.
+
+## 6. BENCH RESULT (round268, 2026-12-02 22:15): R1 FALSIFIED
+
+With the entry witness present (lastauth = client MAC), class 00 read `type=2 state=1` - the
+tail-gate predicate (`type==2 && state==0`) was FALSE and the auth was still not delivered. So the
+A9 tail gate is not the drop; the L1 instrument did its job by falsifying the hypothesis in one
+boot. See lane REPORT 279.5 and the A9 section 11 note.

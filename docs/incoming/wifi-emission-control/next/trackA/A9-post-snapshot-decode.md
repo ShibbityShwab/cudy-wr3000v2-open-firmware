@@ -635,3 +635,17 @@ EVIDENCE-INDEX row:
    flag=1 store (0x8FE38-0x8FE64), the 0x8F868 host filter (marker / class+0x470/0x472), or the
    0x8E/0x8x exits. Worth one static follow-up on the exact bytes of those frames (subtype, body
    prefix, len) from the round259 box-out.log.
+
+## 11. BENCH FALSIFICATION (2026-12-02 22:15, round268) - THE TAIL GATE IS NOT THE DROP
+
+IMPORTANT, READ BEFORE CITING SECTION 6: the answer in 6.1 (the 0x9148C-0x9149C tail gate) was
+put to the bench with the read-only `authclass` probe (A11). On round268 (after a longer
+power-off) the `rx_attrib` last-auth snapshot read ts=0x00cfad40 seq=1 SA=14:ac:60:46:83:9d - the
+unicast auth DID enter the CPU0 auth block - while the live class-00 object (the module ctx) read
+`type=2 state=1` (NOT state=0) and the auth was still not delivered (`auth30=0`, block user fields
+unchanged). So the tail-gate predicate was false on a boot with the entry witness: R1 is
+FALSIFIED as the operative drop, and the final tail gate is not what consumes the frame. The
+ranked fallbacks in 6.1 (R2/R3/R4) and the remaining candidates in 279.5 now lead: the 0x908E4
+peer-lookup-failure continuation, the caller sl/r6 gating at 0x91906-0x91938, and a post-enqueue
+D2H stall. The path decode in section 2/4 remains valid evidence; only the 6.1 conclusion is
+withdrawn.
