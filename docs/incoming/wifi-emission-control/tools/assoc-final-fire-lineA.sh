@@ -80,7 +80,10 @@ echo "== preflight: keepalive_ms=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: 
 echo "== emission=$EMISSION client=$CLIENT early=$CLIENT_EARLY ap_mlme=$AP_MLME pairb=$PAIRB stock_parity=$STOCK_PARITY vap_two_cycle=$VAP_TWO_CYCLE wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO d2h_kick_s=$D2H_KICK_S" | tee -a "$LOG"
 echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
 FRESH=0
-for i in $(seq 1 240); do
+# ROUND 249: the fresh-boot wait window length (minutes); the default 20 matches the historic
+# behaviour, WAIT_MIN=60 keeps a fire armed for an hour of operator absence.
+WAIT_MIN=${WAIT_MIN:-20}
+for i in $(seq 1 $((WAIT_MIN * 12))); do
   up=$(timeout 6 tools/rsh.sh 'cat /proc/uptime 2>/dev/null | cut -d" " -f1' 2>/dev/null | tr -d '[:space:]')
   upi=${up%%.*}
   mod=$(timeout 6 tools/rsh.sh 'grep -c hi5622_wifi /proc/modules 2>/dev/null' 2>/dev/null | tr -d '[:space:]')
