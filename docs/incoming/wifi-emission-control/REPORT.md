@@ -7686,3 +7686,37 @@ from the address filter.
 **The fix now staged:** the wrapper pins the client's BSSID (`bssid=02:00:68:69:35:01` in the
 supplicant config, `CLIENT_BSSID` env) so the selection is deterministic and Mode A is excluded
 from the next fires - a clean test of Mode B.
+
+---
+
+## 268. ROUND 245-247 (2026-12-02 16:11-16:27, ATTENDED COLD FIRES): MODE B CONFIRMED - THE UNICAST AUTH IS NOT DELIVERED; THE HOST-SIDE PARAMETER SPACE IS EXHAUSTED
+
+### 268.1 The three fires [V]
+
+* **round245-pinned**: the client's BSSID pinned (`bssid=02:00:68:69:35:01`) -> all 5 auth attempts
+  targeted the CORRECT BSSID (zero to the phantom) - and the client still got 4x "SME:
+  Authentication timed out". The driver's counters: `mgmt RX delivered` for `subtype 0x04`
+  (probe requests) only; the auth (0x0B) never arrives; `ap_mlme wire: auth_rsp_tx=0 rx queued=0`.
+  **Mode B confirmed: the firmware does not deliver the client's unicast auth to the host.**
+* **round246-nofilter** (`MGMT_FILTER=0`): identical (the driver's invented 0x02EA filter post is
+  not the discriminator; the stock's AP-start capture had no such message).
+* **round247-setmaconce** (`SET_MAC_TWICE=0`, the vendor-parity single set_mac): a class-A boot
+  (the MAC received no client frames; the set_mac hypothesis untested).
+
+### 268.2 The exhausted host-side parameter space [V]
+
+The following do NOT change the unicast-auth delivery: the stock's full AP-setup parity (round
+242: the five vendor band-config frames + forced state + re-posts; the AP radiates and the client
+selects the correct BSSID; the auth still times out); the `0x02EA` mgmt filter (on/off); the
+vendor-parity single `set_mac`; the phantom zero-BSSID beacon (fixed host-side via the BSSID pin;
+Mode A excluded). The remaining failure is FIRMWARE-SIDE: probes (broadcast) are delivered, the
+unicast auth is not.
+
+### 268.3 The handover [V]
+
+The next session's plan is `next/DECODE-PLAN.md` (track A: the vendor driver's H2D runtime
+sequence; track B: the firmware's unicast address-match path - the original `fw_mac` suspect;
+track C: the frame-record / `info[+6]` forward-flag writer). The bench fires' evidence lives in
+`build/linux-kbuild/waves/round242-stockparity` .. `round247-setmaconce`. The driver's wrapper now
+carries: the BSSID pin (`CLIENT_BSSID`), `SET_MAC_TWICE`, `MGMT_FILTER`, `KEEPALIVE_SHAPE`,
+`STOCK_PARITY`/`VAP_TWO_CYCLE` and the `WAIT_MIN` window.
