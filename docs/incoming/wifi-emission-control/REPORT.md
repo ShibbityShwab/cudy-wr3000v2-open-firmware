@@ -6940,3 +6940,55 @@ waits for the operator cold cycle; the recovery door is armed by the wrapper's f
 The class-A workaround remains the "kill the lottery" path (the variance lane's firepack module
 or a driver-side early-return workaround); the class-C retry remains the immediate client
 association test.
+
+---
+
+## 248. ROUNDS 224-226 (2026-12-02, ATTENDED): THE CLIENT REACHES AUTHENTICATION - AND TWO INDEPENDENT BLOCKERS ARE MEASURED (THE BOOT-CLASS LOTTERY AND THE 64-NODE D2H STALL)
+
+Three cold-boot fires on the stockparity sustain arm (`e1a9f99c...`, 91 params, keepalive 5000 +
+vap_fix_auto=1, PD13R) with the client phase (`CLIENT=1`, WPA2 `cudy-ap-test`).
+
+### 248.1 Round 224 (12:26): the client reaches the authentication request [V]
+
+* `AP_START=OK`; the AP-start classifier read **CLASS A** but the **post-window snapshot read
+  armed** (`D1 0x40108214=0x0000000F`, `D4=0xF00`, `D2=0x5`) - the boot **self-armed ~8 s after
+  the AP start** (the sampler shows the machine run at t~52-54 and the `+0x1544` last-run
+  timestamp being written `0x3c02 -> 0x4424`). "Class A" at the AP start is not final.
+* The host WPA2 client **saw the AP at -29 dBm**, selected `02:00:68:69:35:01`, sent the
+  authentication request, and **timed out**.
+* Root cause measured: the AP's D2H mgmt-RX stream stops at **exactly 64 nodes** (~t=52.7 s; the
+  D2H node histogram g1 28 + g3 4 + g4 32 = 64 - the known EV-367 stall). The last mgmt delivery
+  was a probe request at t=43.2; the client's auth request (subtype 0x0b) never arrived
+  (`mgmt path: rx_delivered=2 tx_posted=4 probe_resp=4`).
+
+### 248.2 Round 225 (12:47): the documented completion obligations do not move the stall [V]
+
+* This boot was **CLASS C at the AP start** (`en=0xF` immediately).
+* The rung's new D2H kick loop ran every 1 s: `ete_intr_ack` read the interrupt status **0x0**
+  (nothing to ack) and `hcc_dr_republish` re-published the DR free index `0x410` with the
+  **B-ring fill frozen at 16**. The D2H node count stayed at **exactly 64** - the stream did not
+  advance - and the client's auth (8 BSSes scanned, request sent) still timed out.
+* **Negative:** the two documented host-side consumer obligations (the ETE transfer-done ack and
+  the DR free-index publish) are not the 64-node stall's lever.
+
+### 248.3 Round 226 (12:53): the class-A lottery hits again, and the early-client timing [V]
+
+* **CLASS A at the AP start and at the post-window** (it did NOT self-arm on this boot) - the
+  third class-A in five cold boots (212 C, 217 C, 221 A, 224 A->C, 225 C, 226 A).
+* The early-client variant (supplicant started 3 s after the rung, raw scan loop skipped) had its
+  scan land **after** the 64th D2H node (the supplicant's ~10 s init) - the client sent four
+  authentication requests (14-18 BSSes per scan), all timed out, and the box's mgmt RX delivered
+  **0** frames at all.
+* **Two independent blockers are now established:** (1) the boot-class lottery (only
+  class-C-at-start boots are reliably armed; some class-A boots self-arm ~8-10 s later, some do
+  not); (2) the 64-node D2H mgmt-RX stall blocks the client's auth request from ever reaching the
+  in-driver `ap_mlme` - and even a self-armed class-A boot cannot answer the auth without it.
+
+### 248.4 Staged for round 227 [U]
+
+Two orthogonal fixes in one fire: (a) the **ETE availability announce** (`hcc_sr_announce`, the
+host->firmware SR handshake the vendor posts once at start) is now re-posted in the D2H kick loop
+every 2 s - the remaining host-side D2H handshake after the ack/publish negatives; (b) the
+**supplicant is pre-started before the rung** so its ~10 s init finishes as the AP comes up and
+its first scan+auth lands ~t=56-59 (box time), before the 64th node (~t=65), with `p2p_disabled=1`
+to shorten the init. Landed in `tools/lineA-box.sh` and `tools/assoc-final-fire-lineA.sh`.

@@ -37,9 +37,20 @@ CLIENT=${CLIENT:-0}
 RESP_MS=${RESP_MS:-0}; BVS=${BVS:-1}; export RESP_MS BVS
 # ROUND 213 sustain arm (KEEPALIVE_MS=0 reproduces the round-212 baseline exactly)
 KEEPALIVE_MS=${KEEPALIVE_MS:-5000}; ALLOW_FRAMES=${ALLOW_FRAMES:-4096}; FRAME_GAP_MS=${FRAME_GAP_MS:-100}
+# ROUND 224: the D2H wake-kick cadence (seconds; 0 = off).  The round-224 fire's client reached
+# authentication but the AP's D2H mgmt-RX stream had stopped at exactly 64 nodes (EV-367), so the
+# auth request never reached the in-driver ap_mlme.  Non-zero runs the rung's bounded
+# ete_intr_ack + hcc_dr_republish kick loop across the window.
+D2H_KICK_S=${D2H_KICK_S:-0}
+# ROUND 225: the EARLY CLIENT timing (CLIENT_EARLY=1 + CLIENT=1).  The round-224/225 fires showed
+# the D2H mgmt-RX stream stops at exactly 64 nodes (~t=52.7 s), so the client's auth request
+# (scanned+selected after the 14-scan phase, ~t=52-55) missed it.  With CLIENT_EARLY=1 the raw
+# scan loop is skipped and the supplicant starts ~3 s after the rung is launched (the AP is up
+# ~1-2 s later), so its scan+auth lands well BEFORE the 64th D2H node on a class-C boot.
+CLIENT_EARLY=${CLIENT_EARLY:-0}
 # ROUND 215: the handler VAP-array fix (1=on default; ported from the association line)
 VAP_FIX_AUTO=${VAP_FIX_AUTO:-1}
-export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO
+export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO D2H_KICK_S CLIENT_EARLY
 EX=opensource/docs/incoming/wifi-final-image/build-evidence/work/verify/extract
 MOD=/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko   # LINE A (the emission-proven stockparity module)
 PROBE=opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
@@ -55,7 +66,7 @@ if [ "${VAP_FIX_AUTO:-1}" != "0" ] && ! modinfo "$MOD" 2>/dev/null | grep -q '^p
   exit 6
 fi
 echo "== preflight: keepalive_ms=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *keepalive_ms:') vap_fix_auto=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *vap_fix_auto:') param(s) present" | tee -a "$LOG"
-echo "== emission=$EMISSION client=$CLIENT wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO" | tee -a "$LOG"
+echo "== emission=$EMISSION client=$CLIENT early=$CLIENT_EARLY wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO d2h_kick_s=$D2H_KICK_S" | tee -a "$LOG"
 echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
 FRESH=0
 for i in $(seq 1 240); do
@@ -77,6 +88,8 @@ echo "== the timestamped scan loop (the emission window capture)" | tee -a "$LOG
 # the AP is still on air; the post-window phase in round 217 proved a long scan phase misses the
 # ~57 s window).  A dedicated emission fire (CLIENT=0) keeps the long 120-scan window.
 if [ "${CLIENT:-0}" = "1" ]; then SCAN_N=${SCAN_N:-14}; else SCAN_N=${SCAN_N:-120}; fi
+# ROUND 225: the early client takes wlan0 immediately - no raw scan loop to conflict with it.
+if [ "${CLIENT_EARLY:-0}" = "1" ] && [ "${CLIENT:-0}" = "1" ]; then SCAN_N=0; fi
 SLEEP_S=${SLEEP_S:-1.2}
 ( for i in $(seq 1 "$SCAN_N"); do
     out=$(sudo -n iw dev wlan0 scan freq 2437 2>/dev/null)
@@ -122,8 +135,17 @@ sudo ip link set wlan0 down 2>/dev/null
 sudo iw dev wlan0 set type managed 2>/dev/null
 sudo ip link set wlan0 up
 sleep 2
+# ROUND 226 timing: with CLIENT_EARLY=1 the supplicant is PRE-STARTED here (before the rung),
+# so its ~10 s init finishes as the AP comes up: its first scan+auth then lands ~t=56-59 (box
+# time) - before the 64-node D2H stall (~t=65).  The round-224/225/226 fires started the
+# supplicant AFTER the rung and its auth arrived at the stall instead.
+if [ "${CLIENT_EARLY:-0}" = "1" ] && [ "${CLIENT:-0}" = "1" ]; then
+  printf 'disable_scan_offload=1\np2p_disabled=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
+  sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
+  echo "== phase 2 PRE: the host WPA2 client started BEFORE the rung ($(date +%H:%M:%S)) - its first scan finds the AP as it comes up" | tee -a "$LOG"
+fi
 echo "== run the rung" | tee -a "$LOG"
-timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
+timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO D2H_KICK_S=$D2H_KICK_S sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
 BOX=$!
 # ---------------------------------------------------------------- phase 2: the client
 # ROUND 218 timing fix: the round-217 fire showed the emission window is ~57 s, and the old
@@ -134,10 +156,18 @@ CLIENT_RESULT='not-run'
 CLIENT_EVENTS=''
 CLIENT_SCANS=''
 if [ "$CLIENT" = "1" ]; then
-  wait $SCANPID 2>/dev/null
-  echo "== phase 2: the host WPA2 client (scan loop finished, $(date +%H:%M:%S)) - the AP is still in its window" | tee -a "$LOG"
-  printf 'disable_scan_offload=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
-  sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
+  if [ "${CLIENT_EARLY:-0}" = "1" ]; then
+    echo "== phase 2 EARLY: polling the pre-started client ($(date +%H:%M:%S)) - the pre-start aimed the auth before the D2H 64-node stall" | tee -a "$LOG"
+  else
+    wait $SCANPID 2>/dev/null
+    echo "== phase 2: the host WPA2 client (scan loop finished, $(date +%H:%M:%S)) - the AP is still in its window" | tee -a "$LOG"
+  fi
+  if [ "${CLIENT_EARLY:-0}" != "1" ]; then
+    printf 'disable_scan_offload=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
+    sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
+  else
+    echo "   (the supplicant was pre-started before the rung)" | tee -a "$LOG"
+  fi
   sleep 2
   CLIENT_RESULT='no-assoc'
   for i in $(seq 1 60); do

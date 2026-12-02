@@ -82,6 +82,31 @@ if [ "$HAPD" = "0" ] && ! dmesg | grep -aqE "start_ap REFUSED|sequence aborted";
 else
   echo "AP_START=FAILED - RUN INVALID: no AP exists, so a zero-sighting scan is NOT an emission negative"
 fi
+# ROUND 224: the D2H WAKE-KICK (env D2H_KICK_S seconds; default 0 = off).  The round-224 fire
+# (2026-12-02) showed the D2H mgmt-RX stream stopping at EXACTLY 64 nodes (~t=52.7 s: the D2H
+# node histogram g1 28 + g3 4 + g4 32 = 64, the known EV-367 stall), so the host client's auth
+# request (sent ~t=55 s, after the self-arm) was never delivered and the client's authentication
+# timed out.  The module already carries the two host-side consumer obligations from the ETE/DR
+# decode: ete_intr_ack (the vendor ISR's transfer-done ack: write-1-to-clear the status word at
+# intr CA 0x40039508+4) and hcc_dr_republish (re-publish the DR host free index +0x38 on all DR
+# channels).  Kick both on a bounded cadence across the emission window; every call is logged in
+# dmesg so the fire records whether the obligations were accepted.
+D2H_KICK_PID=
+if [ "${D2H_KICK_S:-0}" -gt 0 ] 2>/dev/null; then
+  echo "D2H_KICK=on every ${D2H_KICK_S}s (ete_intr_ack + hcc_dr_republish, 90 iterations ~ $((${D2H_KICK_S} * 90))s)"
+  ( i=0; while [ "$i" -lt 90 ]; do
+      [ -e "$P/ete_intr_ack" ] && echo 1 > "$P/ete_intr_ack" 2>/dev/null
+      [ -e "$P/hcc_dr_republish" ] && echo 1 > "$P/hcc_dr_republish" 2>/dev/null
+      # ROUND 226: the ETE availability ANNOUNCE (the host->firmware SR handshake).  The
+      # round-224/225 fires showed the two documented completion obligations do not move the
+      # 64-node D2H stall; the announce is the remaining host-side handshake the vendor posts
+      # once at start (H2D_MSG_ETE_ANNOUNCE).  Re-posting it periodically tests whether the
+      # firmware's D2H producer needs a fresh announce (credit) to continue.
+      [ -e "$P/hcc_sr_announce" ] && echo 1 > "$P/hcc_sr_announce" 2>/dev/null
+      i=$((i+1)); sleep "$D2H_KICK_S"
+    done ) &
+  D2H_KICK_PID=$!
+fi
 # ROUND 211: the boot class, read AFTER the AP start with the read-only devmem classifier
 # (the variance lane's probe; run it on ANY module, it never writes).
 if [ -f /root/beaconvar-2g-probe.sh ]; then
@@ -149,3 +174,5 @@ echo "== frame posts: total=$(dmesg | grep -ac 'frame post') refused=$(dmesg | g
 echo "== mgmt path: rx_delivered=$(dmesg | grep -ac 'mgmt RX delivered') tx_posted=$(dmesg | grep -ac 'mgmt TX posted') probe_resp=$(dmesg | grep -ac 'subtype 0x05')"
 echo "== AP-ENABLED dmesg verdict: $(dmesg | grep -acE 'start_ap REFUSED|sequence aborted') refusal/aborted line(s)"
 echo "== dmesg AP: $(dmesg | grep -iE 'AP VAP|AP-ENABLED|start_ap|band_start|wiphy registered' | tail -6 | tr '\n' ' ')"
+[ -n "${D2H_KICK_PID:-}" ] && kill "$D2H_KICK_PID" 2>/dev/null
+echo "D2H_KICK=done"
