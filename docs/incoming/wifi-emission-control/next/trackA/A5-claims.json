@@ -1,0 +1,114 @@
+[
+  {
+    "id": "A5-01",
+    "claim": "The TrackA-5 driver tree builds to hi5622_wifi.ko sha256 65137ebd1d7acc7f84bce844f17de967b6fd918efcd8f7c25b7b77e13d050c5a, 1,850,040 B, 93 module params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8; the clean build reports CC=63 warnings=0 errors=0 and ALL GATES PASS; two consecutive clean builds are byte-identical. The strip-debug deploy artifact is 138553e8064961a261bb6ac0ff0326853844dd900510ca85bdd3dca87752bc65, 527,488 B, 93 params (keeps .symtab).",
+    "grade": "V",
+    "evidence": "next/trackA/evidence/A5-pins.txt, A5-build.log, A5-build-gates.txt; tools/build.sh EXPECT_CC=63 EXPECT_PARAMS=93; next/trackA/A5-stock-setmac-once.md sections 4.",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/build.sh /tmp/build; sha256sum /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko; modinfo /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko | grep -c '^parm:'",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-02",
+    "claim": "Host KAT: the accepted line's stockparity KAT still passes 116/116 unchanged, and the new TrackA-5 stock_setmac_once KAT passes 75/75 (74 behaviour checks + 1 pinned-check-count assertion); both compile with -Wall -Wextra -Werror and 0 warnings. A silently lost/gated check fails the KAT via the pinned count.",
+    "grade": "V",
+    "evidence": "next/trackA/evidence/A5-kat.txt; next/trackA/tools/stockparity_kat_stock_setmac_once.c; tools/run-kat.sh second-KAT block.",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-03",
+    "claim": "The tracked text-only patch next/trackA/patches/0001-stock-setmac-once.patch has sha256 78c85ecc0f7569410b849e94b1dcb14746a9adf2035f77eb604540f50ee333c4, 35,233 B, 709 lines, touches 6 files (hi5622_scan.c, new hi5622_stock_setmac_once.c/.h, Kbuild, vapstart_frames.c/.h) and contains no binary hunks; it applies cleanly with patch -p1 --dry-run to a fresh copy of the pre-edit baseline tree.leadbase (all 6 files check OK) and a real apply reproduces the edited tree source-exactly (SOURCES_IDENTICAL).",
+    "grade": "V",
+    "evidence": "next/trackA/evidence/A5-patch-verify.txt; baselines /home/shibbityshwab/stockparity/tree.leadbase vs /home/shibbityshwab/stockparity/tree.",
+    "regen": "cd /home/shibbityshwab/stockparity; diff -Nur (build-product excludes) tree.leadbase tree | normalise to a/ b/; cp -a tree.leadbase /tmp/v && cd /tmp/v && patch -p1 --dry-run < next/trackA/patches/0001-stock-setmac-once.patch",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-04",
+    "claim": "stock_setmac_once is an interlock + read-only probe, NOT new behaviour: it does not change one posted byte and adds no frame. At default 0 the pure interlock returns enabled=false for every flow (no device access and no wire change added), and hi5622_scan.c still has exactly the accepted line's 12 hi5622_fw_ram_write() and 29 hi5622_frame_post() call sites; the new pure module contains zero calls to either. The one posted frame remains the accepted line's existing 36-byte g0 id1 key-0x0000 frame on the set_mac_twice=0 + vap_add_body6=0 composition.",
+    "grade": "V",
+    "evidence": "next/trackA/evidence/A5-default-identity.txt; A5-02 KAT cases (default identity, source-level no-write/no-new-post, one-frame vectors); next/trackA/A5-stock-setmac-once.md sections 1 and 2.4.",
+    "regen": "grep -o 'hi5622_fw_ram_write(' /home/shibbityshwab/stockparity/tree{,.leadbase}/hi5622_scan.c | wc -l; bash /home/shibbityshwab/stockparity/tools/run-kat.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-05",
+    "claim": "Fail-closed parameter/flow interlock (runs in start_ap BEFORE any frame): stock_setmac_once>1 is refused -EINVAL; =1 requires beacon_static=1, vap_set_mac=1, set_mac_twice=0, vap_add_body6=0, vap_two_cycle=0, role_temp_write=0 (any conflict -EINVAL, never a silently ignored request); =0 is always accepted and leaves the historic path. vap_add_body6 is read through the create builder's own accessor so the gate cannot drift from the posted body.",
+    "grade": "V",
+    "evidence": "next/trackA/A5-stock-setmac-once.md section 2.1; hi5622_stock_setmac_once_plan() in the patch; KAT 'interlock matrix' cases.",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh (kat-setmac-once: interlock matrix)",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-06",
+    "claim": "Fail-closed read-only probe semantics: a ZEROED probe is INVALID (unresolved runtime mctx -> -ENODEV at BOTH the ENTRY stage and the PRE_POST stage; PRE_POST also refuses -ENODEV when the VAP object u32[mctx+0x190] is zero), so gate3e9==0 can never pass trivially; a dirty create-mode byte u8[mctx+0x3E9]!=0 or a dirty per-link role byte u8[u32[mctx+0x4B0]+1]!=0 (byte 1 of the word AT the per-link pointer, not the byte at mctx+0x4B0) refuses -EIO. The parameter gate is before any frame; the PRE_POST probe's guarantee is exactly 'before the key-0x0000 set_mac frame and before any AP frame' (the key-0x0064 create is necessarily already on the wire when the create-mode byte is readable). A zero per-link pointer means the role byte is not observable and is allowed/logged (chain-A does not need it).",
+    "grade": "V",
+    "evidence": "next/trackA/A5-stock-setmac-once.md section 2.2; hi5622_stock_setmac_once_probe() and its KAT matrix; verifier next/verification/V-A2.md required fixes 2-4.",
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh (kat-setmac-once: probe matrix + verdicts)",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-07",
+    "claim": "Fresh-create requirement: because the ONE key-0x0000 set_mac is posted only inside the fresh key-0x0064 create branch, the rung refuses the AP start (-EIO, hi5622_scan_post_vap_create_group) when the VAP base was already posted earlier in the boot (scan latch) or when the start is a restart after a host-side stop - so the armed rung can never silently post zero set_mac frames.",
+    "grade": "V",
+    "evidence": "next/trackA/A5-stock-setmac-once.md section 2.3; hi5622_scan_post_vap_create_group() hunk in patch 0001-stock-setmac-once.patch.",
+    "regen": "grep -n 'needs the fresh key-0x0064 VAP create' /home/shibbityshwab/stockparity/tree/hi5622_scan.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-08",
+    "claim": "Fire plumbing (local build/ working copies, default behaviour unchanged): build/assoc-final-fire-lineA.sh exports STOCK_SETMAC_ONCE (default 0), adds a stale-artifact preflight (a non-zero rung requires parm stock_setmac_once), passes it to the rung and prints a STOCK_ONCE verdict line; build/lineA-box.sh adds stock_setmac_once=$STOCK_SETMAC_ONCE to the insmod line, proves the rung param, prints the start_ap/stock_setmac_once dmesg evidence and a read-only admission bitmap/table readback when armed. Both pass bash -n / sh -n. All 72 parsed fire-line parameter names exist in the built module (0 missing).",
+    "grade": "V",
+    "evidence": "build/assoc-final-fire-lineA.sh, build/lineA-box.sh (local, gitignored); next/trackA/A5-stock-setmac-once.md sections 6-7 and the A5-pins fire-line check.",
+    "regen": "bash -n build/assoc-final-fire-lineA.sh; sh -n build/lineA-box.sh; modinfo <artifact> vs the insmod parameter names",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-09",
+    "claim": "The exact identity-path fire env line is: STOCK_PARITY=1 VAP_TWO_CYCLE=0 SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=1, run with the wrapper (recommended additional auth stimulus CLIENT=1 CLIENT_EARLY=1 and a fresh W= wave dir) from the repo root; prerequisites are recovery door READY, tools/bench-link.sh PASS, tools/check-init-shadow.sh PASS, a human at the router, one cold boot (uptime<300 s, module unloaded), the hostapd HT20 ch6 fixture and the pinned client BSSID 02:00:68:69:35:01. It deploys artifact sha256 138553e8... (527,488 B, 93 params).",
+    "grade": "V",
+    "evidence": "next/trackA/A5-stock-setmac-once.md section 6; build/assoc-final-fire-lineA.sh env/preflight/verdict hunk; STATEx fire run book rules.",
+    "regen": "read section 6.2 of next/trackA/A5-stock-setmac-once.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-10",
+    "claim": "PASS/FAIL observables are specified and read from the wave dir: PASS = dmesg mgmt RX delivered subtype 0x0b and/or ap-mlme wire auth_rsp_tx>0 / rx queued>0 (client authenticated), readback cfg80211 vap_set_mac post line gate3e9=0, band0 chain-A idx0 +0xEC/+0xF0 = 0x00000200/0x68693501 for MAC 02:00:68:69:35:01, admission bitmap/table read-only readback all zero (no admission record), and exactly one stock_setmac_once posted line with no set_mac_twice/mode-write/vap_set_mac_2 lines. FAIL classes are enumerated (bad parameter set / fail-closed probe or fresh-create refusal = not a result; POSTED ONCE with no unicast delivery = valid negative; class-A = invalid run).",
+    "grade": "V",
+    "evidence": "next/trackA/A5-stock-setmac-once.md section 6.3; driver dmesg formats hi5622_mgmt.c 'mgmt RX delivered (subtype 0x%02x...)' and hi5622_ap_mlme.c 'ap-mlme wire: ... rx queued=%u ...'.",
+    "regen": "read section 6.3 of next/trackA/A5-stock-setmac-once.md; grep the dmesg formats in /home/shibbityshwab/stockparity/tree",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-11",
+    "claim": "Rollback: default parameters (omit STOCK_SETMAC_ONCE or set 0) on the same module are the historic accepted line (interlock disabled, no added wire byte or device access); a previous accepted-line module can be rebuilt from tree.leadbase with EXPECT_CC=62 EXPECT_PARAMS=92. Never re-post in the same boot after a refusal/abort - power-cycle is the reset.",
+    "grade": "V",
+    "evidence": "next/trackA/A5-stock-setmac-once.md section 6.4; A5-04 default identity evidence.",
+    "regen": "read section 6.4; bash /home/shibbityshwab/stockparity/tools/build.sh with a 62/92-pinned build script against tree.leadbase",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-12",
+    "claim": "Verifier fixes folded in (next/verification/V-A2.md): (1) framed/implemented as interlock+probe, no posted-byte change, fire moves set_mac_twice=1->0; (2) parameter gate before any frame, pre-post guarantee worded 'before the key-0x0000 set_mac frame and before any AP frame'; (3) zeroed probe invalid (-ENODEV at both stages); (4) role byte is u8[u32[mctx+0x4B0]+1]; (5) no set_mode_pad_c3 (groundless: worker stores body[2]->mctx[0x1D]; body[3] never read; mctx[0x1D] already gets the bandwidth byte) and stock_2g_country only specified (count=8, body[3]=1, header field B = the VAP selector; count/mode/body shape only, never the vendor LA MAC); (6) the unstocked forced early 0x0073{3} of stock_parity=1 is NOT bundled - the fire is an identity-path test, not the sequence fix (capture shows {1} directly before 0x0065; {3} once on chip 11).",
+    "grade": "V",
+    "evidence": "next/trackA/A5-stock-setmac-once.md header revision note and sections 1, 2.4, 6, 8; v-a2 message relayed by the Lead.",
+    "regen": "read the report header revision note and section 8",
+    "confidence": "high"
+  },
+  {
+    "id": "A5-13",
+    "claim": "Remaining unknowns for the bench [U]: (a) whether the stock ONE-frame chain-A composition restores unicast mgmt delivery (the fire is the decisive datum; round 247 was a class-A variance); (b) whether the runtime mctx is readable at start_ap ENTRY on the bench boot (if not, the rung fails closed by design; the rung's C2 key-0x0064 test create is expected to make it readable); (c) whether the per-link is bound at PRE_POST (if zero, the role byte is unobservable and allowed); (d) the runtime chain-A readback values (+0xEC/+0xF0) for the bench MAC; (e) the optional vap_start_arg / stock_2g_country rungs are unimplemented by design.",
+    "grade": "U",
+    "evidence": "next/trackA/A5-stock-setmac-once.md section 8; A2-captures.md limits section.",
+    "regen": "the attended fire of section 6.2 produces the answers",
+    "confidence": "n/a"
+  },
+  {
+    "id": "A5-14",
+    "claim": "Accepted-line baseline identity: the pre-edit tree module was d6fca4739c79fb96f6b0216f1ea66f7dba9becac59729b9b3c868c21e70604a5 (1,834,676 B, 92 params), and a fresh baseline rebuild of tree.leadbase gives the SAME .text sha256 0f8ab03411f4f679828d62aca1a1f592d1e8811252a493868eb008435731acfc as that pre-edit artifact (full-file sha differs only by the DWARF .debug_str comp_dir path between directories); the edited module .text is 9345b5a40340c0de30006a4ef21275e3ed0a4af024260a75792b0a81e5bf17ae.",
+    "grade": "V",
+    "evidence": "next/trackA/evidence/A5-pins.txt and A5-default-identity.txt.",
+    "regen": "TREE=/home/shibbityshwab/stockparity/tree.leadbase bash tools/build.sh /tmp/base; objcopy -O binary --only-section=.text; sha256sum",
+    "confidence": "high"
+  }
+]

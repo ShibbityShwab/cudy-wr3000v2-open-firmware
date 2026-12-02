@@ -1,0 +1,178 @@
+[
+  {
+    "id": "A3-01",
+    "claim": "The 86-B g0-id6 management-TX post carries a 26-byte 802.11 frame, not a 30-byte auth frame: the carrier is a 12-B HCC header + 48-B device TX control block + inline frame (wire offset 60), so total 86 => frame_len 26 (deauth/disassoc class), while an authentication response (24+6 B) would post 90 B.",
+    "grade": "V",
+    "evidence": "HIMG_HCC_HDR_LEN=12, HIMG_MGMT_TX_CTL_LEN=48, HIMG_MGMT_TX_FRAME_OFF=60 in build/assoc-build-tree/hi5622_mgmt_logic.h:59/103/104; 802.11 fixed field sizes; the only decoded 86-B instance is 'subtype 0x0c len 26' in build/evidence-bench-gates/2026-11-29-r1-mgmt.txt; current-era probe response len 178 posts total 238 B (build/uart-logs/20261202T092157Z-uart-fire-lineA.log:986) confirming total = 60 + frame_len.",
+    "regen": "grep -n 'HIMG_HCC_HDR_LEN\\|HIMG_MGMT_TX_CTL_LEN\\|HIMG_MGMT_TX_FRAME_OFF' build/assoc-build-tree/hi5622_mgmt_logic.h; grep -n 'subtype 0x0c len 26' build/evidence-bench-gates/2026-11-29-r1-mgmt.txt; grep -n \"frame post 'mgmt_tx'\" build/uart-logs/20261202T092157Z-uart-fire-lineA.log | head -2",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-02",
+    "claim": "The old-era 86-B post is NOT an auth response: build/evidence-bench-gates/2026-11-29-r1-mgmt.txt (module 4bbe0adb, 75 params, F1-closed + mgmt_tx=1 mgmt_rx=1) logs the client's probe request delivered (subtype 0x04), then hostapd TX 1 total 86 B decoded as 'mgmt TX posted (subtype 0x0c len 26)' and TX 2 total 252 B decoded as 'mgmt TX posted (subtype 0x05 len 192)' (the probe response).",
+    "grade": "V",
+    "evidence": "build/evidence-bench-gates/2026-11-29-r1-mgmt.txt, quoted verbatim in A3-regression.md section 1.1.",
+    "regen": "cat build/evidence-bench-gates/2026-11-29-r1-mgmt.txt",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-03",
+    "claim": "The claim 'the earlier era had the client's auth delivered to the hostapd SME' is FALSIFIED as written: REPORT 44.2/69.1 and EV-390/EV-395/EV-413 derive it from the 86-B post, which is a decoded 26-B deauth; the authentication response would be a 90-B post and no 90-B mgmt_tx post or subtype-0x0b delivery exists in any surviving era record.",
+    "grade": "V",
+    "evidence": "build/evidence-bench-gates/2026-11-29-r1-mgmt.txt (86 B = 0x0c len 26); no 'subtype 0x0b' in any build/uart-logs/*.log (grep count 0); REPORT.md:1718-1736 and :2380-2404; EVIDENCE-INDEX.md:268,273,308.",
+    "regen": "grep -rn 'subtype 0x0b' build/uart-logs/*.log | wc -l; sed -n '1718,1736p;2380,2404p' opensource/docs/incoming/wifi-emission-control/REPORT.md; sed -n '268p;273p;308p' EVIDENCE-INDEX.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-04",
+    "claim": "On 2026-11-29 the unicast-auth gate was already measured: the client transmitted auth 3x to 02:00:68:69:35:01 and the box's g1 id13 count stayed at the 4 probes, no subtype 0x0b received/delivered (R1b auth-filter fire).",
+    "grade": "V",
+    "evidence": "build/evidence-bench-gates/2026-11-29-r1b-auth-filter.txt (verbatim); ledger 2026-11-29 05:50, mem-entries.md:28820.",
+    "regen": "cat build/evidence-bench-gates/2026-11-29-r1b-auth-filter.txt; sed -n '28820p' mem-entries.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-05",
+    "claim": "The 2026-11-29 H9 Case-C probe placed the drop below the firmware RX counters: the box's P-F4 counter (0x00BF0F0F) did NOT move across the client's auth and the PD11 witnesses stayed 0, i.e. the MAC hardware drops the unicast auth before any firmware RX accounting.",
+    "grade": "V*",
+    "evidence": "ledger 2026-11-29 07:20, mem-entries.md:28824 (H9 CASE C).",
+    "regen": "sed -n '28824p' mem-entries.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-06",
+    "claim": "In every surviving 2026-11-30 old-era console capture (40+ build/uart-logs/20261130*.log) there is NO 'mgmt RX delivered' and no rx_parse delivery line at all - the old-numbering association-tree fires never passed a management frame to cfg80211, so their logs cannot substantiate any hostapd-received-auth claim.",
+    "grade": "V",
+    "evidence": "grep -l 'mgmt RX delivered\\|rx_parse' build/uart-logs/20261130*.log => empty; same-era logs do log g1 id13 frames as 'unknown payload[78]' (e.g. 20261130T030648Z-uart-fire-ctl.log:285 region).",
+    "regen": "grep -l 'mgmt RX delivered\\|rx_parse' build/uart-logs/20261130*.log; grep -n 'id=13' build/uart-logs/20261130T030648Z-uart-fire-ctl.log",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-07",
+    "claim": "The old-era g1 id13 90-B D2H events are a 30-byte-frame class (90 - 60-byte RX prefix = 30) - consistent with 802.11 authentication frames (30 B) but never decoded by the era's driver (logged as unknown; the round-62 'mgmt-TX relay' label is the known g1-id13-vs-g2-id13 conflation flagged in wifi-re-report 6.21). They are NOT proof of an auth delivery and their subtype remains unknown.",
+    "grade": "V",
+    "evidence": "build/uart-logs/20261130T030648Z-uart-fire-ctl.log:285-291 (4x len=90 t=52.37-52.49), :305-317 (7x t=55.53-55.73); build/uart-logs/20261130T015049Z-uart-powercycle-watch2.log:896-900 (3x t=70.55); RX layout wifi-re-report/REPORT.md 6.21 and hi5622_mgmt_logic.h HIMG_RX_FRAME_OFF=60; round-62 mislabel build/uart-logs/20261130T101854Z-uart-fire-ctl.log:967.",
+    "regen": "grep -n 'id=13' build/uart-logs/20261130T030648Z-uart-fire-ctl.log; grep -n 'HIMG_RX_FRAME_OFF' build/assoc-build-tree/hi5622_mgmt_logic.h; grep -n 'mgmt-TX relay' build/uart-logs/20261130T101854Z-uart-fire-ctl.log | head -2",
+    "confidence": "medium"
+  },
+  {
+    "id": "A3-08",
+    "claim": "The old-era fire-4 module artifact is lost: module sha 8d277f28 / 1,448,396 B / 65 params is recorded only in the ledger (2026-11-30 09:50); no file of that size/sha exists on the host. The persisted old-tree artifact is a LATER rebuild: build/assoc-build-artifacts/hi5622_wifi.mgmttx-vapfix.ko = build/assoc-build-tree/hi5622_wifi.ko, 1,549,472 B sha256 4ae8844fbe47eb1b9bd0285bc6476d561400baf0d35c6f3584c25f7aae32b90b, 74 params.",
+    "grade": "V",
+    "evidence": "sha256sum/stat of the persisted artifact; find -size 1448396c empty; the same artifact-loss class is documented in ledger 2026-11-29 15:45 (mem-entries.md:29228).",
+    "regen": "sha256sum build/assoc-build-artifacts/hi5622_wifi.mgmttx-vapfix.ko; stat -c '%s' build/assoc-build-artifacts/hi5622_wifi.mgmttx-vapfix.ko; find /home/shibbityshwab -name '*.ko' -size 1448396c 2>/dev/null; sed -n '29366p' mem-entries.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-09",
+    "claim": "The old-era host-side fire-4 log (/tmp/assoc-vaf4.out, the REPORT 69.1 source) is gone and the wave dir build/linux-kbuild/waves/round249-assoc-vaparray-fire/ was overwritten by a later fire (content mtime 2026-11-30 22:14); the surviving old-era evidence is the read-only console captures in build/uart-logs/.",
+    "grade": "V",
+    "evidence": "ls -la build/linux-kbuild/waves/round249-assoc-vaparray-fire/ (fire.log/box-out.log mtime Nov 30 22:14, module d7a310ec 89 params - a later fire); ls /tmp shows 2026-12-02 session files only; ledger 2026-11-30 10:00 (mem-entries.md:29368) names /tmp/assoc-vaf4.out.",
+    "regen": "ls -la build/linux-kbuild/waves/round249-assoc-vaparray-fire/; sed -n '29368p' mem-entries.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-10",
+    "claim": "Old-era configuration: module lineage = /home/shibbityshwab/firepack/_basetrees/wifi-image-3-module + the sibling-gpl g0-id6 mgmt-carrier patch + the association patches (final association tree, 65 params at fire 4 with vap_fix_auto=1); hostapd AP SME (no ap_mlme/rx_parse/mgmt_filter params in the tree); mgmt_tx=1 mgmt_rx=1; firmware FIRMWARE.PD4.bin; boot ladder then interface-add-before-C2 TYPE 1, DP ring setup, hostapd WPA2, host client pre-started.",
+    "grade": "V",
+    "evidence": "grep of build/assoc-build-tree param definitions (mgmt_rx/mgmt_tx present; ap_mlme/rx_parse/mgmt_filter absent); build/final-assoc-box.sh lines 9-16 (insmod) and 18-57 (order); build/uart-logs/20261130T030648Z-uart-fire-ctl.log:94 ('upload hi_wifi/FIRMWARE.PD4.bin'); REPORT 44.2 (lineage); ledger 2026-11-30 09:50 (module 8d277f28, 65 params). The exact fire-4 insmod line is NOT preserved (persisted script is a later revision).",
+    "regen": "grep -l 'module_param_named(mgmt_rx\\|module_param_named(mgmt_tx' build/assoc-build-tree/*.c; grep -c 'ap_mlme' build/assoc-build-tree/*.c; sed -n '9,16p;18,57p' build/final-assoc-box.sh; sed -n '94p' build/uart-logs/20261130T030648Z-uart-fire-ctl.log",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-11",
+    "claim": "Current firing configuration: module /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko = 521,360 B sha256 c6536119826fe7fb513962cc804b25fed21e2d2bb3f2af255a59bd1a0514e243, 92 params, build 'bash /home/shibbityshwab/stockparity/tools/build.sh'; wrapper build/assoc-final-fire-lineA.sh defaults AP_MLME=1, KEEPALIVE_MS=5000, MGMT_FILTER=1, SET_MAC_TWICE=1, VAP_TWO_CYCLE=1, STOCK_PARITY=0, VAP_FIX_AUTO=1, FIRMWARE.PD4.bin; rung build/lineA-box.sh insmod line sets mgmt_tx=1 mgmt_rx=1 rx_parse=2 ap_mlme=$AP_MLME.",
+    "grade": "V",
+    "evidence": "sha256sum/stat/modinfo of the artifact; build/assoc-final-fire-lineA.sh lines 37,53,65,71,208; build/lineA-box.sh line 54.",
+    "regen": "sha256sum /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko; modinfo /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko | grep -c '^parm:'; grep -n 'AP_MLME=\\|KEEPALIVE_MS=\\|MGMT_FILTER=\\|VAP_FIX_AUTO=\\|FW_ARG' build/assoc-final-fire-lineA.sh; grep -n 'mgmt_rx=1' build/lineA-box.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-12",
+    "claim": "The current-era failure is byte-for-byte the same asymmetry: round247-setmaconce reports 'mgmt path: rx_delivered=6 tx_posted=12 probe_resp=12' (probes only) and 'ap-mlme wire: auth_rsp_tx=0 ... rx queued=0 ... deliver-gates: gate=0 group=33 id=22 up=6 type=0'; the six up-gate rejections equal the six legacy probe deliveries (frames arriving before ap_mlme was up), so zero g1 id13 frames were accepted after the MLME came up.",
+    "grade": "V",
+    "evidence": "build/linux-kbuild/waves/round247-setmaconce/box-out.log:272,274; same lines in round245-pinned/box-out.log:274 and round246-nofilter/box-out.log:274; hcc.c dispatch code + hi5622_ap_mlme.c:1013-1016 (rx_rj_up) and :1241-1247 (status format).",
+    "regen": "sed -n '270,276p' build/linux-kbuild/waves/round247-setmaconce/box-out.log; grep -n 'rx_rj_up\\|deliver-gates' /home/shibbityshwab/stockparity/tree/hi5622_ap_mlme.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-13",
+    "claim": "round242-stockparity (stock AP-setup order) shows the MAC counts the client's frames (P8 producer 0x00310303 -> 0x00561111, +14) while the client's 4 auth TXs time out and no subtype 0x0b is delivered - the auth is lost after the MAC RX intake and before the host; stock-parity AP setup is exonerated.",
+    "grade": "V",
+    "evidence": "build/linux-kbuild/waves/round242-stockparity/ROUND.md 'THE RESULT'/'THE VERDICT' tables.",
+    "regen": "sed -n '1,45p' build/linux-kbuild/waves/round242-stockparity/ROUND.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-14",
+    "claim": "There is no RX-relevant configuration difference that can explain a lost auth, because no recorded era ever delivered a unicast auth: the era differences are (i) probe delivery to cfg80211 (old-numbering fires: none; current: 6 legacy deliveries) and (ii) the answering path (hostapd AP SME then; in-driver ap_mlme=1 now). This is an improvement/path change, not an auth regression.",
+    "grade": "V",
+    "evidence": "A3-06 (zero old-era deliveries) + A3-12/A3-13 (current probe-only deliveries); D1-D7 table in A3-regression.md section 6; old tree has no ap_mlme/rx_parse/mgmt_filter params.",
+    "regen": "grep -l 'mgmt RX delivered\\|rx_parse' build/uart-logs/20261130*.log; sed -n '270,276p' build/linux-kbuild/waves/round247-setmaconce/box-out.log; grep -c 'ap_mlme' build/assoc-build-tree/*.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-15",
+    "claim": "At the current AP_MLME=1 default, hostapd runs in device_ap_sme mode and does not own the auth answer; even a delivered auth would be consumed by the in-driver ap_mlme (or fall through to the legacy hooks only when ap_mlme is not up). The AP_MLME=0 rung (hostapd SME) is the correct A/B for 'would hostapd see/answer it'.",
+    "grade": "V",
+    "evidence": "hcc.c:108-128 dispatch comment and code; build/assoc-final-fire-lineA.sh:51-53 comment; round244-m4b-gate-fire box-out.log shows 'cfg80211: DEVICE AP SME advertised (ap_mlme=1)'.",
+    "regen": "sed -n '96,132p' /home/shibbityshwab/stockparity/tree/hcc.c; sed -n '49,54p' build/assoc-final-fire-lineA.sh; grep -n 'DEVICE AP SME' build/linux-kbuild/waves/round244-m4b-gate-fire/box-out.log",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-16",
+    "claim": "Residual H1 (primary): the never-worked unicast auth is lost in the CPU0 firmware RX forwarding / frame-record path (the per-frame info[+6] forward flag writer, the CPU0 RX intake dev+0x348 / producer 0xB53A4 counter ladder), because the MAC RX intake counts the frames (round242 P8 +14) while no g1 id13 auth event is ever emitted. Owner c1; decisive test is c1's counter ladder plus the zero-cost T2 id13 size census.",
+    "grade": "I",
+    "evidence": "round242-stockparity ROUND.md P8 +14; operation brief Track C; current ap-mlme counters (A3-12).",
+    "regen": "sed -n '1,45p' build/linux-kbuild/waves/round242-stockparity/ROUND.md; sed -n '270,276p' build/linux-kbuild/waves/round247-setmaconce/box-out.log",
+    "confidence": "medium"
+  },
+  {
+    "id": "A3-17",
+    "claim": "Residual H2 (secondary): the MAC hardware RX classification/address admission still cannot be fully excluded (2026-11-29 Case C: P-F4 did not move across the auth; the wifi-mgmt-carrier H10 admission-record work; b1/b2 own the chain/address pair experiments), although the 2026-11-30 02:10 read shows both chain pairs present and round242's P8 moves.",
+    "grade": "V*",
+    "evidence": "mem-entries.md:28824 (H9 case C), 29034 (both chain pairs read 0x200/0x68693501); wifi-mgmt-carrier/FIRE-RECIPE.md H10/H11.",
+    "regen": "sed -n '28824p;29034p' mem-entries.md; grep -n 'H10' opensource/docs/incoming/wifi-mgmt-carrier/FIRE-RECIPE.md",
+    "confidence": "medium"
+  },
+  {
+    "id": "A3-18",
+    "claim": "Proposed T1 (param-only, fail-closed): run the current module/rung with AP_MLME=0 (hostapd AP SME) + CLIENT=1 CLIENT_EARLY=1 KEEPALIVE_MS=0 D2H_KICK_S=2 MGMT_FILTER=1 STOCK_PARITY=1 VAP_TWO_CYCLE=0; PASS = any subtype-0x0b delivery/hostapd 'authenticated'/auth_rsp_tx>0/90-B g1 id13 in the client window; FAIL = only subtype 0x04 and rx queued=0 (never-worked confirmed, regression premise closed).",
+    "grade": "I",
+    "evidence": "derived from A3-11/A3-14/A3-15; recipe in A3-regression.md section 8 T1.",
+    "regen": "sed -n '/### T1/,/### T2/p' opensource/docs/incoming/wifi-emission-control/next/trackA/A3-regression.md",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-19",
+    "claim": "Proposed T2 (zero code change): the current driver already logs every g1 id13 D2H total in the UART; the auth-class frame arrives iff a 'hdr g=1 id=13 ... total=0x5a' (90 B = 30-B frame) appears in a client window. Today only total=0xfb (251 B = 191-B probes) appears.",
+    "grade": "V",
+    "evidence": "build/uart-logs/20261202T092157Z-uart-fire-lineA.log g1 id13 lines all total=0xfb; the D2H DIRECT print in d2h.c emits total; RX layout total-60=frame_len.",
+    "regen": "grep -aE 'hdr g=1 id=13' build/uart-logs/20261202T092157Z-uart-fire-lineA.log | grep -oE 'total=0x[0-9a-f]+' | sort | uniq -c",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-20",
+    "claim": "Proposed T3 (logging-only driver change, fail-closed): add a param-gated (rx_audit=0 default) read-only audit of every g1/id13 event - wire_len, RX-info channel/frame_len/RSSI, MPDU fc/subtype/addr1-2-3, parser rc - with no behavioural or device-write change; rebuild with bash /home/shibbityshwab/stockparity/tools/build.sh. It separates host dispatch/parse loss (H3/H5) from firmware/MAC silence (H1/H2).",
+    "grade": "I",
+    "evidence": "current tree /home/shibbityshwab/stockparity/tree (hi5622_mgmt.c, hi5622_ap_mlme.c, hcc.c); recipe A3-regression.md section 8 T3.",
+    "regen": "sed -n '/### T3/,/## 9/p' opensource/docs/incoming/wifi-emission-control/next/trackA/A3-regression.md",
+    "confidence": "medium"
+  },
+  {
+    "id": "A3-21",
+    "claim": "Documentation corrections required before EV-413 drives another fire: retract 'the earlier association era had the auth reaching the host'; correct EV-390/EV-395 and REPORT 44.2/69.1 (86-B = 26-B deauth, auth response would be 90 B); correct the ROUND 228 comment in build/assoc-final-fire-lineA.sh:51-53; keep the R1 evidence files as the authoritative old-era management-exchange record.",
+    "grade": "I",
+    "evidence": "A3-regression.md sections 1.2, 9; EVIDENCE-INDEX.md:268,273,308; REPORT.md:1718-1736,2380-2404.",
+    "regen": "grep -n '86-B auth response\\|86 B ... posted\\|the auth reaching the host' EVIDENCE-INDEX.md opensource/docs/incoming/wifi-emission-control/REPORT.md; sed -n '49,54p' build/assoc-final-fire-lineA.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A3-22",
+    "claim": "Reported verification limits: this analysis is host-only; no device contact and no fire were made. Remaining unknowns: the subtype/addresses of the old-era 90-B g1 id13 frames; the fire-4 host log and module artifact (lost); the exact fire-4 insmod line (only a later revision survives); and the firmware forwarding condition itself (H1/H2, owned by b1/b2/c1).",
+    "grade": "V",
+    "evidence": "A3-regression.md sections 3, 10; this task's host-only constraint.",
+    "regen": "sed -n '/## 10. Limits/,/## 11/p' opensource/docs/incoming/wifi-emission-control/next/trackA/A3-regression.md",
+    "confidence": "high"
+  }
+]

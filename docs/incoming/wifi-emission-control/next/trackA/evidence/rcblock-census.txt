@@ -1,0 +1,114 @@
+### module rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko
+  (non-content section hit .rel.text+0x41fd value=0x400002c8 - ignored)
+  accessor oal_pcie_devca_to_hostva hmac_get_user_tid_tx_msdu_info_ring_table_addr @0x18404 r1=?
+  accessor oal_pcie_devca_to_hostva hmac_tx_msdu_ring_sn_dump @0x19614 r1=?
+  accessor oal_pcie_devca_to_hostva hmac_tx_msdu_ring_post_proc @0x1a3b4 r1=?
+  accessor oal_pcie_devca_to_hostva hmac_tx_msdu_ring_proc @0x1cc1c r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35658 r1=0x40100000
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x356b8 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35708 r1=0x40110000
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35768 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x357c8 r1=0x40100000
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x3582c r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x3587c r1=0x40100000
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x358e0 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x359a0 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x359cc r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35a88 r1=0x40100000
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35ae8 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35b38 r1=0x40110000
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35b98 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35bf8 r1=0x40100000
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35c5c r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35cac r1=0x40100000
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35d10 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35dd0 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35dfc r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35ed4 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_all_reg_info @0x35f68 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x361b4 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36210 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36260 r1=0x40000000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x362c0 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36310 r1=0x40000000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36370 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x363c0 r1=0x40000000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36420 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36470 r1=0x40100000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x364d0 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36520 r1=0x40030000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36580 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x365cc r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36628 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36674 r1=0x40030000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x366d4 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36724 r1=0x40030000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36784 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x367d4 r1=0x40030000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36834 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36884 r1=0x40100000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x368e8 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36938 r1=0x40030000
+  accessor oal_pcie_devca_to_hostva shuangta_read_soc_to_file @0x36998 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_rx_get_next_sub_msdu @0x38888 r1=?
+  accessor oal_pcie_devca_to_hostva shuangta_irq_host_mac_isr @0x39dc4 r1=?
+### module rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_plat.ko
+  raw dword CA=0x20b08 value=0x400002d4  section=.rodata+0xcc8
+  raw dword CA=0x20b28 value=0x400002a8  section=.rodata+0xce8
+  accessor oal_pcie_inbound_ca_to_va oal_pcie_devca_to_hostva @0x69ac r1=?
+  accessor oal_pcie_inbound_ca_to_va pcie_rls_coherence_addr @0x6dec r1=?
+  accessor oal_pcie_inbound_ca_to_va pcie_rls_coherence_addr_no_unmap @0x6f5c r1=?
+  accessor oal_pcie_inbound_ca_to_va pcie_ete_intr_init @0x758c r1=?
+  accessor oal_pcie_inbound_ca_to_va pcie_ete_rings_init @0x76fc r1=?
+  accessor oal_pcie_inbound_ca_to_va pcie_dev_addr_to_caller_addr @0x8f94 r1=?
+  accessor oal_pcie_inbound_ca_to_va oal_pcie_dev_init @0xa564 r1=?
+  accessor oal_pcie_inbound_ca_to_va oal_pcie_dev_init @0xa598 r1=?
+  accessor oal_pcie_inbound_ca_to_va oal_pcie_savemem_proc @0xb20c r1=?
+  accessor oal_pcie_inbound_ca_to_va pcie_para_check @0xbc40 r1=?
+  accessor oal_pcie_inbound_ca_to_va pcie_para_check @0xbc58 r1=?
+  accessor oal_pcie_devca_to_hostva dev_status_check @0xf1e0 r1=?
+  accessor oal_pcie_devca_to_hostva exception_pcie1_link_down @0x10328 r1=0x40000000
+  accessor oal_pcie_devca_to_hostva exception_pcie1_link_down @0x1036c r1=0x40039a24
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_l1ss_clear @0x1ac54 r1=0x400392d0
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_l1ss_clear @0x1ac90 r1=0x40039220
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_l1ss_clear @0x1accc r1=0x40039ad0
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_l1ss_clear @0x1ad08 r1=0x40039a20
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_enable_remap @0x1ae60 r1=0x40030000
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_l1ss_set @0x1af14 r1=0x40039220
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_l1ss_set @0x1af44 r1=0x400392d0
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_l1ss_set @0x1afbc r1=0x40039a20
+  accessor oal_pcie_devca_to_hostva shuangta_pcie_l1ss_set @0x1afe8 r1=0x40039ad0
+  accessor oal_pcie_inbound_ca_to_va shuangta_pcie_msg_reg_map @0x1b1cc r1=0x40039010
+  accessor oal_pcie_inbound_ca_to_va shuangta_pcie_msg_reg_map @0x1b1f0 r1=0x40039014
+  accessor oal_pcie_inbound_ca_to_va shuangta_pcie_msg_reg_map @0x1b214 r1=0x400392d4
+  accessor oal_pcie_inbound_ca_to_va shuangta_pcie_msg_reg_map @0x1b238 r1=0x40101438
+  accessor oal_pcie_inbound_ca_to_va shuangta_pcie_msg_reg_map @0x1b25c r1=0x40101414
+  accessor oal_pcie_inbound_ca_to_va shuangta_pcie_msg_reg_map @0x1b280 r1=0x400392f0
+  accessor oal_pcie_devca_to_hostva pcie_l1ss_dev_pinmux_set @0x1b468 r1=0x40000554
+  accessor oal_pcie_devca_to_hostva pcie_l1ss_dev_pinmux_set @0x1b4a4 r1=0x400005bc
+  accessor oal_pcie_devca_to_hostva pcie_main_init @0x998 r1=0x40002210
+  accessor oal_pcie_devca_to_hostva exception_handler @0x15f4 r1=?
+  accessor oal_pcie_devca_to_hostva exception_handler @0x1648 r1=?
+  accessor oal_pcie_devca_to_hostva exception_handler @0x16ec r1=?
+  accessor oal_pcie_devca_to_hostva exception_handler @0x1764 r1=?
+### firmware /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin 928920 B; CA = file offset + 0x40000
+  raw dword CA=0x40d84 value=0x40000280
+  raw dword CA=0x40de8 value=0x40000280
+  raw dword CA=0x411d4 value=0x400002a8
+  raw dword CA=0x41374 value=0x40000280
+  raw dword CA=0x45918 value=0x40000280
+  raw dword CA=0x4719c value=0x40000280
+  raw dword CA=0x4761c value=0x40000280
+  pc-literal ref @CA 0x40d60 -> pool CA 0x40d84 value 0x40000280
+  pc-literal ref @CA 0x40dc0 -> pool CA 0x40de8 value 0x40000280
+  pc-literal ref @CA 0x40efa -> pool CA 0x411d4 value 0x400002a8
+  pc-literal ref @CA 0x41078 -> pool CA 0x411d4 value 0x400002a8
+  pc-literal ref @CA 0x41284 -> pool CA 0x41374 value 0x40000280
+  pc-literal ref @CA 0x458be -> pool CA 0x45918 value 0x40000280
+  pc-literal ref @CA 0x458c2 -> pool CA 0x4591c value 0x40000300
+  pc-literal ref @CA 0x46f84 -> pool CA 0x4719c value 0x40000280
+  pc-literal ref @CA 0x4712e -> pool CA 0x4719c value 0x40000280
+  pc-literal ref @CA 0x475f0 -> pool CA 0x4761c value 0x40000280
+  pc-literal refs to block: 10
+  movw/movt formed block values: 0
+### ROM /home/shibbityshwab/staging-fi/rom16k.bin 16384 B; cpu address = file offset

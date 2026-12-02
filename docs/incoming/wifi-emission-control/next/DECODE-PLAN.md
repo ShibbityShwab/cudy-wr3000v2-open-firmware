@@ -4,6 +4,32 @@
 host-side parameter space is exhausted (six attended fires today; Mode B confirmed). This document
 is the concrete plan for the next session.
 
+> **RESULT (2026-12-02 ~18:00, the mass-ultrawork decode operation):** this plan has been
+> executed host-only and the three tracks answered/documented - see
+> [`MASS-ULTRAWORK-OPERATION.md`](MASS-ULTRAWORK-OPERATION.md),
+> [`trackA/`](trackA/), [`trackB/`](trackB/), [`trackC/`](trackC/),
+> [`verification/`](verification/) and the fire queue
+> [`FIRE-QUEUE.md`](FIRE-QUEUE.md). In one paragraph: **Track A is a decisive negative for the
+> "missing H2D message" hypothesis** (the vendor config surface is covered; the stock capture has
+> no unexplained post-start message; the vendor host writes no MAC accept register). The one
+> capture-proven stock path that was never validly fired is the single key-`0x0000` set_mac with
+> mode byte 0 - implemented as the fail-closed `stock_setmac_once` param + fire recipe
+> (93-param module `65137ebd...`, deploy `138553e8...`, KAT 75/75, patch tracked). One untested
+> H2D carrier remains - the generic register-write key `0x014D` - under decode in
+> `trackA/A6-h2d-regwrite.md`. **Track B answers the DA-match question**: the match is not a
+> software compare; the MAC stamps the descriptor route (SPLIT `0xB9D1E`) and the firmware consumes
+> it; pair A/B are written and exonerated as the cause (the old "pair B=0" datum was a probe bug);
+> the surviving levers are the class/route state and the CPU0 auth-forward block (`0x8F77C`, gate
+> bit host-settable via H2D key `0x02C2`) with a decisive read-only probe. **Track C answers the
+> "forward flag" question**: `info[+6]` is the CPU0 builder's destination index, downstream of the
+> host-delivery decision (`FUN_000914CC`); the SMAC RX/ACK path is permanently blocked by
+> `+0x115==1`/`+0x40==0` (explains the missing ACK, not the host non-delivery); the CPU0
+> interrupt/registration path is decoded (`0xC2EFC` dispatcher -> ids `0x31/0x37` -> producer
+> `0xB53A4`, qemu-verified). **The old-era "the auth was delivered then" premise is RETRACTED**
+> (the 86-B post is a 26-B deauth; auth was never delivered). The next fire is Q1 in
+> `FIRE-QUEUE.md` (the stock identity rung + the free g1-id13 size census), then the read-only
+> attribution pass. Lane REPORT §269-§275; ledger 2026-12-02 ~18:00 entries; EV-433+.
+
 ## The established failure (do not re-litigate)
 
 - The AP starts and RADIATES (client sightings -36/-42 dBm; the client selects the correct BSSID

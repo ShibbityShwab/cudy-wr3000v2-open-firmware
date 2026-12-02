@@ -1,0 +1,7 @@
+CA 0x1040d8 byte delimiter ' ' (strtok_r delimiter, worker 0x42284)
+CA 0x1040da name soc
+CA 0x1040de name mac
+CA 0x1040e2 name phy
+CA 0x1040e6 name 16
+CA 0x1040e9 name phy2g0
+CA 0x104160 name mac5g4

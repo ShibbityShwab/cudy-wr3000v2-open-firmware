@@ -1,0 +1,218 @@
+[
+  {
+    "id": "A2-C01",
+    "claim": "The stock 1129-record H2D sampler log is pinned: build/wifi-stock-h2d-census/h2d-stock.log, 335,359 B, sha256 423ebf26…e83c186b, 1129 M records, span 86.518 s (ts 68391..154909 ms), ETE ch0 only, sampler v2 (period 10 ms, mmap window).",
+    "grade": "V",
+    "evidence": "sha256sum of the log matches wifi-stock-h2d-census/evidence/LOG-SHA256.txt; header line read; independent parse",
+    "regen": "sha256sum build/wifi-stock-h2d-census/h2d-stock.log",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C02",
+    "claim": "Independent validity split reproduces the committed census exactly: 332 length-valid sends (node len == frame total == bytes read, tag 0x5A5A at +10), 4 stale-head aliases, 793 torn (70.2%).",
+    "grade": "V",
+    "evidence": "/tmp/a2/indep_census.py output == decode_stock_census.py selftest+census output == wifi-stock-h2d-census/evidence/CENSUS.txt",
+    "regen": "python3 opensource/docs/incoming/wifi-stock-h2d-census/tools/decode_stock_census.py --input build/wifi-stock-h2d-census/h2d-stock.log",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C03",
+    "claim": "Valid family census: g0 id29 181, g0 id1 142, g0 id2 4, g0 id32 2, g0 id36 1, g0 id12 1, g0 id22 1; 26 distinct g0-id1 config keys: 0x00D8=39,0x0073=11,0x0069=9,0x07E8=9,0x0127=8,0x01CF=6,0x0052=6,0x07D9=5,0x0124=5,0x000B=5,0x0000=4,0x0005=4,0x015D=4,0x0065=4,0x003C=4,0x07E7=3,0x03E4=3,0x00F7=3,0x011E=2,0x0078=2 and 0x0079/0x02BD/0x02C2/0x00EC/0x006F/0x00E8=1 each.",
+    "grade": "V",
+    "evidence": "/tmp/a2/indep_census.py; agrees with wifi-stock-h2d-census TABLES T2/T3",
+    "regen": "A2-captures.md §1.2",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C04",
+    "claim": "The 4 stale-head aliases (leading group nibble 0x0c, 'g12 id1') fold onto g0 id1 key 0x00D8 (48 B, 1 record) and key 0x0127 (184 B, 3 records); content-identical from +4 onward except stale preamble bytes on two records.",
+    "grade": "V",
+    "evidence": "/tmp/a2/indep_census.py alias content comparison; matches wifi-stock-h2d-census ALIASES.txt and wifi-f1-from-capture §4",
+    "regen": "A2-captures.md §1.2",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C05",
+    "claim": "Capture phases by valid count: P1 0-16 s = 119; P2 16-64 s = 129 (g0 id29 111, 0x00D8 16, 0x0127 2); P3 64-76 s = 43 (g0 id29 37, 0x00D8 3, 0x0127 3); P4 76-77 s = 11 (0x0052/0x0065/0x0069/0x0073/0x07D9x4/0x07E7/0x07E8x2); P5 77-86.5 s = 30 (g0 id29 27, 0x00D8 3).",
+    "grade": "V",
+    "evidence": "/tmp/a2/phase_counts.py on the pinned log",
+    "regen": "A2-captures.md §2.1",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C06",
+    "claim": "The post-AP-start runtime H2D stream contains ONLY three families: g0 id29 EDCA-opt timeout (175 frames after 16 s), g0 id1 key 0x00D8 AMSDU-MIB enable (22), and g0 id1 key 0x0127 set_beacon re-posts with interval/DTIM 0; plus a single 5 GHz VAP restart cluster at t=76.214 s. No post-start RX-filter/mgmt-subtype/admission message exists in the capture.",
+    "grade": "V",
+    "evidence": "/tmp/a2/final_pack.py + phase_counts.py; see A2-captures.md §2.3",
+    "regen": "A2-captures.md §2.3/§9",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C07",
+    "claim": "Stock 2.4 GHz AP bring-up per-VAP order (chips 7/8): 0x0000 set_mac -> 0x01CF/0x0124/0x015D/0x000B (+0x00F7/0x011E/0x0078/0x0079/0x003C/0x006F/0x00EC/0x02BD/0x02C2 on chip 8) -> 0x0005 SSID -> 0x0069 mode -> 0x0052 -> 0x07E8 -> 0x0073{1} -> 0x0065 at t=7.284 -> 0x0127 re-post. The VAP create (0x0064) is absent from the whole log (created before capture start).",
+    "grade": "V",
+    "evidence": "ordered non-EDCA timeline from /tmp/a2/final_pack.py",
+    "regen": "A2-captures.md §2.2",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C08",
+    "claim": "Captured 0x0065 bodies: 3 of 4 starts carry body[0]=1 and a non-zero body[4..7] host-pointer-like word (0xc0060c74, 0xc364da8c, 0xc365192c); chip 9 has arg 0 and 0x00000017. All are 12 B, body[1]=0x0A, body[8..11]=0.",
+    "grade": "V",
+    "evidence": "/tmp/a2/body_fields.py; A2-captures.md §2.2",
+    "regen": "A2-captures.md §9",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C09",
+    "claim": "Captured 0x0073 body values are {0}x5 (chips 0/1/3/5), {1}x4 (chips 7,8,8,10), {3}x1 (chip 11 at t=13.304, the only start-form 0x0127), {4}x1 (chip 9). No {3} precedes either 2.4 GHz 0x0065 (chips 7/8 post {1} at t=7.284); checked in all 1129 records valid+torn.",
+    "grade": "V",
+    "evidence": "/tmp/a2/state_scan.py (all records with id 1 / key 0x0073)",
+    "regen": "A2-captures.md §2.2/§7",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C10",
+    "claim": "The captured 0x0069 body[3] is 0xC3 in all 9 frames; the vendor source hmac_set_mode_event fills only body bytes 0..2 of a 4-byte stack struct and sends 4 bytes, so byte 3 is uninitialized stack padding that the firmware worker nonetheless stores into mctx[0x1D]; our driver sends 0x00.",
+    "grade": "V",
+    "evidence": "capture bodies; ko25-dump.c hmac_set_mode_event @0x16b8b4 (local_18/local_17/local_16 + 4-byte send); worker CA 0x839B4 payload->mctx[0x0F/0x11/0x12/0x1D] per wifi-stock-diff T2 row 4",
+    "regen": "A2-captures.md §2.2/§4.3 C4",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C11",
+    "claim": "Captured 0x0124: 2.4 GHz = {00,01,06,00} (x3), 5 GHz = {01,07,24,C3} (x2). Captured 0x0127 (8 bodies): every captured body carries privacy=1 with RSN IE, [0x8A]=[0x8B]=1 (even on 2.4); the only start-form body (interval 100, DTIM 2, [0x93]=1) belongs to the chip-11 5 GHz VAP; all 2.4 bodies are interval/DTIM-0 change_beacon re-posts.",
+    "grade": "V",
+    "evidence": "/tmp/a2/body_fields.py",
+    "regen": "A2-captures.md §2.2",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C12",
+    "claim": "34 of the 181 length-valid g0 id29 EDCA frames carry an IEEE 1905.1 Ethernet-header fragment (01:80:c2:00:00:13 / EtherType 0x893a, SA=radio MAC) inside their declared 60-B payload at frame+50; the EDCA payload tail is stale host stack/heap, not deterministic protocol data. The census lane's 'fragment = sampler over-read only' statement needs this amendment.",
+    "grade": "V",
+    "evidence": "/tmp/a2/edca_frag.py; six distinct EDCA payloads (147 all-zero+ff, 34 with fragment)",
+    "regen": "A2-captures.md §1.4",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C13",
+    "claim": "Every captured key/family has a named vendor-host sender in the 2.5.24 module: 0x0000 hmac_config_set_mac_addr, 0x0005 wal_config_set_ssid, 0x000B hmac_config_set_uapsden, 0x003C hmac_config_set_shpreamble, 0x0052 hmac_config_set_freq/wal_config_set_freq, 0x0065 hmac_config_start_vap_event, 0x0069 hmac_set_mode_event, 0x006F hmac_config_set_he_gi, 0x0073 hmac_config_vap_state_syn, 0x0078 hmac_config_11i_add_key, 0x0079 hmac_enc_11i_default_key_msg, 0x00D8 hmac_config_mib_amsdu_aggregate_ative, 0x00E8/0x01EE hmac_config_sync_cmd_common (STA PM callers), 0x00EC hmac_config_add_cuntry_ie, 0x00F7 hmac_config_set_country, 0x011E hmac_config_acs, 0x0124 hmac_config_set_channel/hmac_chan_follow_reset_channel, 0x0127 hmac_config_set_beacon, 0x015D hmac_40M_intol_sync_event, 0x01CF hmac_config_set_mib_by_bw, 0x01F7 hmac_config_set_country_for_dfs, 0x025F hmac_config_set_cus_rf, 0x02BD hmac_11v_cfg_bsst_switch, 0x02C2 hmac_config_set_11k_switch, 0x03E4 hmac_check_ap_channel_follow_sta, 0x07D9 hmac_config_ch_status_sync, 0x07E7 hmac_dfs_cac_stop/start, 0x07E8 hmac_chan_tx_cali_sync; families g0 id2 hmac_config_alg_send_event, id12 hmac_enc_scan_send_req, id22 hmac_chan_do_sync, id29 hmac_edca_opt_timeout_fn, id32 hmac_config_h2d_send_app_ie, id36 hmac_scan_config_bss_color.",
+    "grade": "V",
+    "evidence": "/tmp/a2/ko_keys.py + ko_callers.py + ko_show scripts on /home/shibbityshwab/vendorassoc/ko25-dump.c (function-name/address map)",
+    "regen": "A2-captures.md §9",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C14",
+    "claim": "Every captured key has a firmware worker in the two config-key tables the g0-id1 handler searches: table A CA 0x10C23C (217 x 8 B {key u16,pad,worker}) and table B CA 0x103BF8 (88 x 8 B). Decoded from FIRMWARE.bin; sanity row A92 = key 0x00F7 -> worker 0x45A31 matches the committed wifi-fw-desc-table claim. 0x011E and 0x00EC are in table B (workers 0xA1A59 / 0x80FF5).",
+    "grade": "V",
+    "evidence": "firmware table decode in A2-captures.md §3.1/§9 (python struct over FIRMWARE.bin CA=file+0x40000)",
+    "regen": "A2-captures.md §9",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C15",
+    "claim": "0x006D (WAL-only auth mode) has no row in table A or B -> cannot be dispatched on the g0-id1 carrier (prior claim confirmed). Our invented 0x02EA DOES have a worker (table B row 60 -> 0x49E55), so round 246's on/off equality tested a live message; the refutation is only that the stock userspace never sends 0x02EA.",
+    "grade": "V",
+    "evidence": "firmware table decode; A1/wifi-vendor-cmds claims cross-checked",
+    "regen": "A2-captures.md §3.1/§4.4/§7",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C16",
+    "claim": "g2 id 0x18 (shuangta_irq_host_all MAC-ISR status forward) has no witness in either stock H2D capture (86.5 s and 104 s radio-up) and no group-2 handler in the firmware's g2 receive table (CA 0x10CC18, 19 entries); it cannot be used as a missing-message candidate without new evidence.",
+    "grade": "V",
+    "evidence": "capture family census; firmware g2 table decode in A2-captures.md §3.1/§9; prior claim wifi-vendor-cmds §1.5",
+    "regen": "A2-captures.md §3.1/§7",
+    "confidence": "medium"
+  },
+  {
+    "id": "A2-C17",
+    "claim": "22 captured config keys (0x0005,0x000B,0x003C,0x0052,0x006F,0x0078,0x0079,0x00D8,0x00E8,0x00EC,0x00F7,0x011E,0x015D,0x01CF,0x01EE,0x01F7,0x025F,0x02BD,0x02C2,0x03E4,0x07D9,0x07E7) and all 6 captured non-key families are absent from wifi-vendor-mlme/MESSAGE-CATALOG.md; this is a catalog coverage gap, not an unexplained-message gap (all have senders + workers).",
+    "grade": "V",
+    "evidence": "grep of MESSAGE-CATALOG.md vs the census in A2-captures.md §3.1",
+    "regen": "A2-captures.md §3.1",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C18",
+    "claim": "Current accepted line (stock_parity=1) never posts: 0x00F7 on band 0 (band-1-only desc_table, and our body is 40-B/2-record vs stock 136-B/8-record), 0x006F, 0x00EC, 0x02BD, 0x02C2, 0x011E, 0x07D9, 0x07E7, g0 id2, g0 id22, g0 id29 (only one-shot sysfs), g0 id32, g0 id36, 0x0004 (no stock witness), and the STA-only 0x00E8/0x01EE/0x025F. The five band-config keys (0x01CF/0x03E4/0x000B/0x0052/0x003C) and 0x015D ARE posted only because stock_parity=1.",
+    "grade": "V",
+    "evidence": "/home/shibbityshwab/stockparity/tree plan + hi5622_scan.c bandcfg step + hi5622_desc_table.h (WIRE_LEN 68, RECS 2) + hi5622_desc_table.c plan band==1; A2-captures.md §4.2",
+    "regen": "A2-captures.md §4.2",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C19",
+    "claim": "Capture-proven body/order diffs in messages both sides post: (C1) stock posts exactly ONE 0x0000 per VAP with create-mode byte 0 (chain-A branch only) while the accepted line's set_mac_twice=1 posts twice after a firmware-RAM u8[mctx+0x3E9]=2 write and restores it; round 247's set_mac_twice=0 test was a class-A variance (no frames received) => the stock path is UNTESTED, not refuted; (C2) 0x0065 body[0]=1 and body[4..7] non-zero stock vs 0/0 ours; (C3) forced early 0x0073{3} on the 2.4 VAP is unstocked; (C4) 0x0069[3]=0xC3 vs 0xC3 -> mctx[0x1D]; (C5) 0x0124[3]=0xC3 on 5G; (C6) 0x0127[0x8B]=1 on 2.4 stock (our builder copies hostapd HT-IE bit 6, so verify the fire config); (C7) 0x0052 body 0x07 stock for ch6 vs our builder writes 0x06; (C8) 0x00F7 body/placement (see A2-C18); (C9) 0x0005 body bytes 1-2 stack junk (harmless); (C10) our extras 0x0006/0x0242/0x02EA and the twice-posted set_mac are not in either stock capture.",
+    "grade": "V",
+    "evidence": "capture body extraction (/tmp/a2/body_fields.py, state_scan.py) vs current tree source and wifi-stock-parity FIRE-RECIPE §1 line (set_mac_twice=1); wifi-vendor-order §1.2/§3; round 247 caveat from the operation brief",
+    "regen": "A2-captures.md §4.3",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C20",
+    "claim": "Ranked plausibility of gating unicast mgmt RX (capture-grounded): 1) single-set_mac/create-mode stock path (untested, programs MAC address state); 2) 0x0065 body[0]/body[4..7]; 3) the forced 0x0073{3} + late-state ordering; 4) 0x0069 body[3] -> mctx[0x1D]; 5) 0x00F7-2.4 placement/body and 0x0052 body; 6) the never-posted 11k/11v/HE-GI/country-IE/ACS/DFS/EDCA/alg families (no SMAC address/filter writes per wifi-5g-smac-keys T2); 7) runtime families (status only); 8) g2 id 0x18 / 0x02EA / 0x006D.",
+    "grade": "V/I",
+    "evidence": "capture census + body diffs + firmware worker effects (wifi-5g-smac-keys T2) + the failure signature",
+    "regen": "A2-captures.md §4.4",
+    "confidence": "medium"
+  },
+  {
+    "id": "A2-C21",
+    "claim": "The stock userspace is the trigger for every stock-only message: mac80211.sh hipriv create -> 0x0064/0x0000; shpreamble -> 0x003C; 11k_switch -> 0x02C2; 11v_cfg_bsst -> 0x02BD; add_country_ie_switch -> 0x00EC; he_gi -> 0x006F; alg atf_mode/atf_min_prop -> g0 id2; softapd iwpriv set_ie/dtim_period/bintval/set_priv_scan + nlwifi_set_country -> 0x0127/0x011E/0x00F7/0x07D9; hostapd cfg80211 .start_ap -> 0x0124/0x0005/WAL 0x006D/0x0127/0x0065, regdomain/country, ACS 0x011E, DFS 0x07E7, channel switch 0x0052/0x0124/0x03E4. No hidden init magic.",
+    "grade": "V",
+    "evidence": "rootfs-2.5.24/lib/netifd/wireless/mac80211.sh lines ~1012-1085; usr/sbin/softapd strings; etc/init.d/{hsan_start,hsan_appm,softapd,wpad}; usr/bin/wifi_init.sh; etc/config/wireless",
+    "regen": "A2-captures.md §5",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C22",
+    "claim": "Reconciliation: the phase16-27 live-vendor-ring reads (phase25/27) prove the runtime frame vocabulary and shapes (SR ch0, depth 32; lengths 48/72/184 = 0x00D8/g0 id29/0x0127) and the EDCA 72-B dominance; they cannot prove AP-start ordering, keys or bodies and their pooled/unbound reads must not be overclaimed. Their 'type/proto 0x04000100 / +6=0x001d' header interpretation is the g0-id29 header misread as a type word.",
+    "grade": "V*",
+    "evidence": "phase25/live-vendor-ring-ground-truth.md, type-tally-and-correction.md, bound-capture-single-difference.md; phase27/vendor-live-ring-shape.md; cross-read against the 1129 census",
+    "regen": "A2-captures.md §6",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C23",
+    "claim": "The earlier 104-s stock capture (wifi-f1-from-capture, raw log gone, committed FAMILY-TABLE) has 604 valid records and 25 distinct keys; the union with the 1129 census is 29 valid config keys + 7 families; 0x01F7/0x025F/0x01EE appear only there and 0x0079/0x00EC/0x02C2/0x00E8 only in the 1129 log. wifi-vendor-cmds T3's '0x01F7=0' contradicts the committed FAMILY-TABLE (n=1); the generated table is the stronger datum.",
+    "grade": "V*",
+    "evidence": "wifi-f1-from-capture/evidence/FAMILY-TABLE.txt + DECODE-LOG.md; wifi-vendor-cmds/TABLES.md T3",
+    "regen": "A2-captures.md §6",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C24",
+    "claim": "Prior-lane claim fails re-derivation: wifi-stock-diff T3/T7's '0x0073 stock 2.4 {3} pre-up then state-1 transition posting 0x0124+0x015D+{1} immediately before 0x0065' is not what the capture shows for the 2.4 VAPs (chips 7/8 post {1} then 0x0065 at t=7.284; no {3}; chip8's second 0x0124/0x015D pair is 0.5 s AFTER its 0x0065 and chip7 has no captured 0x015D). The forced early {3} in stock_parity is an unstocked extra on the 2.4 VAP.",
+    "grade": "V",
+    "evidence": "/tmp/a2/state_scan.py; A2-captures.md §2.2/§7",
+    "regen": "A2-captures.md §7",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C25",
+    "claim": "Capture limits: the log has no 0x0064 VAP-create, no client association (no per-user family), 70.2% torn reads (valid counts are lower bounds), 10 ms sampling with two AP managers (phase ordering uncertain), no 2.4 start-form 0x0127, and the 'chip' (HCC field B) is not mapped to netdev names here.",
+    "grade": "V",
+    "evidence": "census; A2-captures.md §8",
+    "regen": "A2-captures.md §8",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C26",
+    "claim": "A1's 'stock 0x0065 cookie is zero, our zeros are byte-equal' does not hold for the 1129 log: 3 of 4 captured 0x0065 bodies carry a non-zero body[4..7] word (0xc0060c74, 0xc364da8c, 0xc365192c). Whether the firmware reads mctx[0x444] back is [U].",
+    "grade": "V",
+    "evidence": "/tmp/a2/body_fields.py; ko25-dump hmac_config_start_vap_event; worker CA 0x46394 stores body[4..7]->mctx+0x444 (wifi-vap-start REPORT)",
+    "regen": "A2-captures.md §4.3 C2/§7",
+    "confidence": "high"
+  },
+  {
+    "id": "A2-C27",
+    "claim": "Proposed capture-grounded fail-closed change: stock_setmac_once=1 (requires vap_set_mac=1, set_mac_twice=0, vap_add_body6=0, vap_two_cycle=0; exactly one 0x0000 after the create, no mctx[0x3E9] write, no admission-record branch; refuse before any frame if the pre-post probe shows mctx[0x3E9]!=0 or per-link byte !=0); optional separate rungs vap_start_arg=1 (0x0065 body[0]=1), stock_2g_country=1 (captured 136-B 0x00F7 on band 0 before 0x0124), set_mode_pad_c3=1. Fire attended, one boot, PASS = hostapd authenticated + subtype 0x0B delivered (or g1 id 0x0d > 0) with gate3e9==0 and one chain-A pair programmed.",
+    "grade": "I",
+    "evidence": "C1-C4 + the stock-parity fire history (rounds 242-247) and the op brief's round-247 class-A caveat; recipe in A2-captures.md §8",
+    "regen": "A2-captures.md §8",
+    "confidence": "medium"
+  }
+]

@@ -1,0 +1,16 @@
+== TrackA-5 default-identity / no-new-write evidence
+-- default-path decision (pure, host KAT): stock_setmac_once=0 -> plan rc 0, enabled=false for ANY flow
+   (the rung adds no posted byte; the stock one-frame composition is the accepted line's set_mac_twice=0 + vap_add_body6=0)
+-- device-write call sites in hi5622_scan.c (grep -o 'hi5622_fw_ram_write(' | wc -l):
+   accepted line (tree.leadbase): 12
+   TrackA-5 tree:                 12
+-- frame-post call sites in hi5622_scan.c (grep -o 'hi5622_frame_post(' | wc -l):
+   accepted line (tree.leadbase): 29
+   TrackA-5 tree:                 29
+-- the pure module has no device access (grep count in hi5622_stock_setmac_once.c):
+   hi5622_fw_ram_write: 0
+   hi5622_frame_post:   0
+-- build determinism: two consecutive clean builds of the fixed tree give the identical module pin
+   65137ebd1d7acc7f84bce844f17de967b6fd918efcd8f7c25b7b77e13d050c5a size 1850040 params 93
+-- accepted-line code identity: the pre-edit module .text (d6fca473 artifact) and a fresh baseline rebuild
+   of tree.leadbase both hash 0f8ab03411f4f679828d62aca1a1f592d1e8811252a493868eb008435731acfc.

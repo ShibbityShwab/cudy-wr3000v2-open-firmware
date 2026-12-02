@@ -1,0 +1,13 @@
+=== rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko .rodata around 0x89f8 (size 0x25264) ===
+  0089f8: 00000000 RELOC .rel.rodata wal_config_set_tx_pow_param
+  0089fc: 0000014c
+  008a00: 00000000
+  008a04: 00000000 RELOC .rel.rodata wal_config_reg_info
+  008a08: 0000014d
+  008a0c: 00000000
+  008a10: 00000000 RELOC .rel.rodata wal_config_reg_write
+  008a14: 0000029d
+  008a18: 00000000
+  008a1c: 00000000 RELOC .rel.rodata wal_config_set_option_ie
+  008a20: 000002a6
+  008a24: 00000000

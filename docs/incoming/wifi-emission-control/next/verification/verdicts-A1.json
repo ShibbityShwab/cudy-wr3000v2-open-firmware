@@ -1,0 +1,212 @@
+[
+  {
+    "id": "A1-01",
+    "verdict": "PASS",
+    "evidence": "Re-hashed pins: pinned ko 3,564,728 B sha256 de78ec07e46e70ce8befa788a2a5d11d17e80cdea7c2789b721b0be5dcfd9521; FIRMWARE.bin 928,920 B sha256 7fc87e20...311b; readelf -h = ELF32 ARM REL with .symtab. Ghidra dump mapping verified on 3 functions: dump hmac_config_send_event @00067238 = sym 0x57238 + 0x10000; dump hmac_chan_tx_cali_sync @00056dac = sym 0x46dac; dump hmac_config_add_vap_sync_all @0016c6b8 = sym 0x15c6b8.",
+    "regen": "sha256sum rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin; build/linux-kbuild/toolchain/bin/arm-none-linux-gnueabihf-readelf -h rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko",
+    "comment": "PASS. .text.unlikely/.init.text dump bases (0x1730cc/0x175328) not re-derived (not used by any verdict)."
+  },
+  {
+    "id": "A1-02",
+    "verdict": "PASS",
+    "evidence": "Own disasm hmac_config_send_event @0x57238: alloc helper 0x5714c with r1=1; strh key,[msg+8]; strh len,[msg+10]; memcpy_s(msg+12,body,len); hcc_msg_tx(msg). Wire geometry consistent with committed stock capture TABLES T2 (12-B HCC hdr + 8-B token + key@frame+20 + len@frame+22 + body + tail).",
+    "regen": ".provision-venv/bin/python next/verification/tools/v_calls.py hmac_config_send_event",
+    "comment": "PASS. Frame geometry cross-checked against committed capture tables [V*], not re-captured."
+  },
+  {
+    "id": "A1-03",
+    "verdict": "FAIL",
+    "evidence": "Own relocation scan and own capstone scan agree: 285 call sites (263 R_ARM_CALL + 22 R_ARM_JUMP24); 279 literal-key sites; 263 distinct literal keys; 6 indirect. wal_send_cfg_event = 223 (not 222). hcc_msg_tx = 74 total relocations, minus 1 in hmac_config_send_event and 1 in wal_send_cfg_event_msg_tx = 72 direct (A1's 72 holds by that definition). hmac_send_msg = 1. The dump's 461 text occurrences decompose as 1 definition + 460 call expressions, of which 176 are tail-call-thunk body duplications (177 dump-only function blocks), leaving 285 real.",
+    "regen": "objdump -r rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko | grep -cE 'R_ARM_(CALL|JUMP24).*hmac_config_send_event'  # 285; .provision-venv/bin/python next/verification/tools/v_census.py <ko>",
+    "comment": "FAIL: 458/449/249 are Ghidra-dump duplication artifacts (a thunk like wal_11v_ap_tx_request is dumped with its target's body inlined, so its call line is counted twice). Real ELF numbers 285/279/263/6; wal 223. A1's two 'independent' derivations share the dump artifact."
+  },
+  {
+    "id": "A1-04",
+    "verdict": "PASS",
+    "evidence": "Own disasm wal_send_cfg_event @0x1270d8: 40-B stack struct zeroed; 6th/5th args read from [sp,#140]/[sp,#136]; strh u16 body_len at msg+6; memcpy_s at 0x1271c4; wal_send_cfg_event_msg_tx @0x12705c posts via hcc_msg_tx (1 reloc site). Concrete caller bodies verified for 0x0124 (8 B), 0x0005 (0x28), 0x006D (8), 0x0127 (0xa0), 0x0065 (0x10).",
+    "regen": "objdump -dr --start-address=0x1270d8 --stop-address=0x1270d8+0x300 <ko>; .provision-venv/bin/python next/verification/tools/v_census.py <ko>",
+    "comment": "PASS (msg+6/body-len and carrier topology verified; msg+8 seq and msg+0xc body start not separately disassembled)."
+  },
+  {
+    "id": "A1-05",
+    "verdict": "PASS",
+    "evidence": "nm + reloc refs: wal_config_reg_write @0x12b6b8 / wal_config_remove_key @0x12b6c8 / wal_config_set_mac_addr are 4-byte b-thunk wrappers to their hmac_* bodies and each appears as an R_ARM_ABS32 function pointer in the .rodata ops table; wal_config_process_entry @0xfc91c, wal_config_process_pkt @0xfcd9c, wal_recv_config_cmd @0xfd80c exist as claimed.",
+    "regen": "objdump -dr --start-address=0x12b6a8 --stop-address=0x12b6d0 <ko>; objdump -r <ko> | grep wal_config_reg_write",
+    "comment": "PASS (symbol/topology level; the u16-WID dispatch internals were not re-derived line-by-line)."
+  },
+  {
+    "id": "A1-06",
+    "verdict": "CORRECTED",
+    "evidence": "Own disasm wal_cfg80211_add_virtual_intf @0x103a80: logs then mvn r0,#10 => returns 0xFFFFFFF5 = -11 (-EAGAIN), not -EOPNOTSUPP (-95). A1's own evidence text already records the 0xfffffff5 return.",
+    "regen": "objdump -dr --start-address=0x103a80 --stop-address=0x103ab4 <ko>",
+    "comment": "Substance (vendor does not create VAPs through cfg80211) stands; correct the error label to -EAGAIN/-11."
+  },
+  {
+    "id": "A1-07",
+    "verdict": "PASS",
+    "evidence": "Own call-order extraction: hmac_config_start_vap @0x15db40 -> start_vap_ap @0x15d8c0 then do_start_vap @0x15d01c; start_vap_ap calls hmac_fsm_change_state(vap,3) @0x15d964 then hmac_fsm_change_state(vap,1) @0x15da10; hmac_fsm_change_state @0x966d8 calls hmac_chan_follow_reset_channel @0x96848 on the state-1 AP branch; that sends key 0x0124 @0x77064 then hmac_40M_intol_sync_data @0x7707c (-> key 0x015D via hmac_40M_intol_sync_event @0xd7d14); do_start_vap calls hmac_config_start_vap_event (key 0x0065 @0x15b850). Order exactly as claimed.",
+    "regen": ".provision-venv/bin/python next/verification/tools/v_calls.py hmac_config_start_vap hmac_config_start_vap_ap hmac_config_do_start_vap hmac_fsm_change_state hmac_chan_follow_reset_channel",
+    "comment": "PASS on names/order. Address-space defect: claims.json A1-07 cites 0x16d8c0/0x16db40/0x16d01c and report cites hmac_fsm_change_state 0xa66d8 / hmac_40M_intol_sync_data 0x58e58 - all Ghidra dump-space (+0x10000); symbol addresses are 0x15d8c0/0x15db40/0x15d01c/0x966d8/0x48e58."
+  },
+  {
+    "id": "A1-08",
+    "verdict": "PASS",
+    "evidence": "Own disasm: g0 builder in hmac_chan_follow_reset_channel stores band from [r5,#0xfb9] at body[0], [sp,#0x1e] at body[1], [sp,#0x1c] at body[2], 0 at body[3], then send_event(vap,0x124,len=4). WAL builder wal_cfg80211_set_channel_info @0x102e84: body {u16 cmd=0x124,u16 len=4,payload}, payload[0]=band([r7]), payload[1]=bw(r8), payload[2]=channel([r7,#0xa]).",
+    "regen": "objdump -dr --start-address=0x76fdc --stop-address=0x77070 <ko>; objdump -dr --start-address=0x103080 --stop-address=0x103150 <ko>",
+    "comment": "PASS. band-first/channel-third order directly verified; the bw-vs-channel semantic of bytes 1/2 depends on the hmac_check_ap_channel_follow_sta output layout (prior-lane decode)."
+  },
+  {
+    "id": "A1-09",
+    "verdict": "PASS",
+    "evidence": "Own disasm hmac_config_start_vap_event @0x15b7fc: r2=0xc, body at sp+8: strb start flag; [r0+0xf]->[sp+9]; [r0+0x11]->[sp+10]; [r0+0x12]->[sp+11]; [r0+0x414]->[sp+12] (cookie at bytes 4..7); 0->[sp+16] (bytes 8..11); key r1=0x65; bl send_event. Exactly A1-09.",
+    "regen": "objdump -dr --start-address=0x15b7fc --stop-address=0x15b8b4 <ko>",
+    "comment": "PASS, byte-for-byte."
+  },
+  {
+    "id": "A1-10",
+    "verdict": "PASS",
+    "evidence": "Own disasm hmac_config_add_vap_mac_addr @0x15bf84: get_random_bytes(6); bic #3 on MAC[0]; MAC[1]=0x11; MAC[2]=0x52; if g_st_dfr_info+0x1a0 bit3 and [vap+0x14] non-null copies the configured MAC from [..+0x1f8]; then hmac_config_set_mac_addr(vap, len=8, body). Only two R_ARM_CALL refs to hmac_config_set_mac_addr: 0x12c1b8 (wal_config_set_mac_addr) and 0x15c0a8 (this function). hmac_config_set_mac_addr @0x73668 runs mac_mib_set_station_id then send_event(vap, key=0, len, body).",
+    "regen": "objdump -dr --start-address=0x15bf84 --stop-address=0x15c0b8 <ko>; objdump -r <ko> | grep hmac_config_set_mac_addr",
+    "comment": "PASS; A1's 'reset-in-progress flag' is g_st_dfr_info+0x1a0 bit 3."
+  },
+  {
+    "id": "A1-11",
+    "verdict": "PASS",
+    "evidence": "Own disasm hmac_set_mode_event @0x15b8b4: len=4, key=0x69, body {protocol=[r0+0xf], band=[r0+0x11], bw=[r0+0x12], pad}; firmware table-A key 0x0069 worker CA 0x839B4 reads body[0],[1],[2] and writes VAP +0xf/+0x11/+0x12; body[3] is never read.",
+    "regen": "objdump -dr --start-address=0x15b8b4 --stop-address=0x15b950 <ko>; .provision-venv/bin/python next/verification/tools/v_fw.py 0x0069",
+    "comment": "PASS with a minor correction: body[3] ('pad') is NOT explicitly zeroed by the vendor (uninitialized stack byte); harmless because the worker ignores it."
+  },
+  {
+    "id": "A1-12",
+    "verdict": "PASS",
+    "evidence": "Own disasm hmac_fsm_change_state @0x96720: hmac_config_vap_state_syn(r5, len=1, &state); hmac_config_vap_state_syn @0x631f8 sends key 0x73 with len=r2 and body=r3. State args on the AP path are 3 and 1.",
+    "regen": "objdump -dr --start-address=0x96720 --stop-address=0x96750 <ko>; objdump -dr --start-address=0x631f8 --stop-address=0x63254 <ko>",
+    "comment": "PASS; the cited address 0xa66d8 is dump-space, symbol is 0x966d8."
+  },
+  {
+    "id": "A1-13",
+    "verdict": "CORRECTED",
+    "evidence": "Own call order in wal_cfg80211_start_ap @0x103634: 0x102e84 (WAL 0x0124) -> wal_send_set_ssid_event 0x1284ec -> wal_cfg80211_set_auth_mode 0x101584 -> wal_cfg80211_fill_beacon_param 0x101774 -> wal_cfg80211_start_ap_write_msg 0x103548 (sends 0x0127 then wal_start_vap 0x12519c -> 0x0065). Set and order match A1.",
+    "regen": ".provision-venv/bin/python next/verification/tools/v_calls.py wal_cfg80211_start_ap wal_cfg80211_start_ap_write_msg wal_start_vap",
+    "comment": "CORRECTED: four cited addresses are +0x10000 dump-space - wal_send_set_ssid_event 0x1384ec->0x1284ec, wal_cfg80211_set_auth_mode 0x111584->0x101584, wal_cfg80211_fill_beacon_param 0x111774->0x101774, wal_cfg80211_set_channel_info 0x112e84->0x102e84 (the last has no symbol; Ghidra FUN_00112e84)."
+  },
+  {
+    "id": "A1-14",
+    "verdict": "PASS",
+    "evidence": "Own FIRMWARE.bin decode: table A CA 0x10C23C = 217 x {u16 key;u16 pad;u32 worker} with sentinel 0x1451; entry 110 key 0x0127 -> worker CA 0x84DA4; worker reads body +0x89 (CA 0x84dbc), +0x8a (0x84e52), +0x8b (0x84e64), +0x8c (0x84e70), +0x8d (0x84e86), +0x8e (0x84ede), +0x94 (0x84e96), +0x96 (0x84ece), +0x97 (0x84ea6), +0x98 (0x84eba) - every CA matches A1's list. Also body +0x00/+0x04 as u32 -> VAP +0x10/+0x14, and +0x08, +0x09, +0x49.",
+    "regen": ".provision-venv/bin/python next/verification/tools/v_fw.py 0x0127",
+    "comment": "PASS but not exhaustive: the worker also reads +0x4a, +0x51, +0x55, +0x56 (inside the WPA IE slot), which A1's map omits."
+  },
+  {
+    "id": "A1-15",
+    "verdict": "PASS",
+    "evidence": "Own raw-firmware decode: the key-0x0127 table-A worker CA 0x84DA4 has no access with immediate 0x93 anywhere in its body (full-function scan) and no computed #0x90+3 add pattern; the read set is exactly the +0x89..+0x8e/+0x94/+0x96..+0x98 list.",
+    "regen": ".provision-venv/bin/python next/verification/tools/v_fw.py 0x0127",
+    "comment": "PASS for the g0/table-A carrier. Caveat: the vendor's real start_ap sends 0x0127 on the WAL group-2 carrier whose firmware handler is not statically identified, so 'no reader in this build' is not proven for that carrier."
+  },
+  {
+    "id": "A1-16",
+    "verdict": "PASS",
+    "evidence": "Own disasm wal_cfg80211_start_ap: payload at sp+0x10 memset to 156 B; mov r3,#1; strb r3,[sp,#0xa3] at 0x1037ac = body+0x93 = 1; then cmd 0x127 at sp+0xac, len 0x9c at sp+0xae, call write_msg.",
+    "regen": "objdump -dr --start-address=0x103700 --stop-address=0x1037d0 <ko>",
+    "comment": "PASS for start_ap (+0x93=1); the change_beacon (+0x93=0) side was not re-derived."
+  },
+  {
+    "id": "A1-17",
+    "verdict": "PASS",
+    "evidence": "Our tree: hi5622_ap_frames.c:181 body[0x93] = p->start ? 1 : 0; haf_build_body_ap_cfg copies RSN IE to +0x09 and the 00:50:f2 IE to +0x49 under the privacy gate; haf_find_vendor_ie matches the OUI only (no type byte). Vendor-parity bodies independently re-derived in A1-07/09/11/14.",
+    "regen": "grep -n 'p->start' /home/shibbityshwab/stockparity/tree/*.c; sed -n '120,200p' /home/shibbityshwab/stockparity/tree/hi5622_ap_frames.c",
+    "comment": "PASS."
+  },
+  {
+    "id": "A1-18",
+    "verdict": "PASS",
+    "evidence": "grep -rn 'p->start' stockparity/tree -> only hi5622_ap_frames.c:130,181; hi5622_scan_fill_ap_start() assigns center_freq/width/beacon_interval/dtim/privacy/auth_type/band/channel/hidden_ssid/auth_algs/module/vap_id/crypto but never start; hi5622_scan_op_start_ap allocates with kzalloc.",
+    "regen": "grep -rn 'p->start' /home/shibbityshwab/stockparity/tree/; grep -n 'hi5622_scan_fill_ap_start' -A 60 /home/shibbityshwab/stockparity/tree/hi5622_scan.c",
+    "comment": "PASS."
+  },
+  {
+    "id": "A1-19",
+    "verdict": "CORRECTED",
+    "evidence": "Committed stock-capture TABLES: g0 id29 = 181 of the 332 length-valid records, builder hmac_edca_opt_timeout_fn - matches. Senders verified as direct hcc_msg_tx callers. But several cited addresses are +0x10000 dump-space: shuangta_irq_host_all 0x4a3a4->0x3a3a4, hmac_edca_opt_timeout_fn 0xff644->0xef644, hmac_config_receive_all_sta_rssi 0x774e8->0x674e8, hmac_send_mgmt_to_host 0x52464->0x42464, hmac_user_add 0x9eb34->0x8eb34, hmac_user_add_notify_alg 0x9e624->0x8e624, hmac_handle_connect_rsp_ap 0x5b1a0->0x4b1a0, hmac_mgmt_tx_event_status 0x527f4->0x427f4.",
+    "regen": "sed -n '45,90p' opensource/docs/incoming/wifi-stock-h2d-census/TABLES.md; build/linux-kbuild/toolchain/bin/arm-none-linux-gnueabihf-nm -n --defined-only <ko> | grep -E 'shuangta_irq_host_all|hmac_edca_opt_timeout_fn|receive_all_sta_rssi'",
+    "comment": "CORRECTED: the 181/332 and the sender identities hold; the addresses are dump-space not symbol-space."
+  },
+  {
+    "id": "A1-20",
+    "verdict": "FAIL",
+    "evidence": "The pinned module has a literal-0x2EA sender: hmac_config_set_mgmt_frame_filters @0x57c48 (movw r1,#0x2ea; OR body u16 into [vap+0x180]; bl hmac_config_send_event at 0x57c8c). Reachable via wal_cfg80211_set_mgmt_frame_filter @0x128480 -> wal_cfg80211_start_req (cmd 0x2EA/4 B), called by wal_ioctl_set_mgmt_frame_filters @0x10882c, and via the WID ops-table pointer wal_config_set_mgmt_frame_filters @0x12d388. Firmware: key 0x02EA = table B (CA 0x103BF8) entry 60 -> worker CA 0x49E54: ldr r3,[body]; ldrh r2,[r0+0x188]; orrs; strh r3,[r0+0x188]. Prior lane wifi-mgmt-carrier decoded and bench-fired the mechanism (bitmap 0x1c15->0x3c15) without restoring unicast auth.",
+    "regen": "objdump -dr --start-address=0x57c48 --stop-address=0x57d00 <ko>; .provision-venv/bin/python next/verification/tools/v_fw.py 0x02ea; .provision-venv/bin/python next/verification/tools/v_census.py <ko>",
+    "comment": "FAIL: '0x02EA is ours-only / the vendor never emits it / none of the 249 keys equals it' is false on host and firmware sides. A1's conclusion (0x2EA not the unicast gate) survives only because of the prior bench exoneration, not because the vendor lacks the message."
+  },
+  {
+    "id": "A1-21",
+    "verdict": "CORRECTED",
+    "evidence": "Sample check: own disasm of CRX builder CA 0xB9780 contains the [chip+0x1A00] references (add.w r3,r6,#0x1a00 at 0x0B97EE/0x0B9BA2); other gates are descriptor bits/dest table/length cap, not written by the AP-lifecycle config keys. BUT the census omits: (i) key 0x02EA writing per-VAP mgmt-filter word VAP+0x188 (vendor API, bench-exonerated for the subtype filter, reader identified in a prior lane); (ii) key 0x014D = generic register/debug write: hmac_config_reg_write @0x15fa88 / wal_config_reg_write @0x12b6b8 -> firmware worker CA 0x42284, which parses soc/mac/phy/ph... register-group names (own literal-pool extraction) and executes str parsed_value,[parsed_addr] at 0x4237a.",
+    "regen": "objdump -dr --start-address=0x15fa88 --stop-address=0x15fae4 <ko>; .provision-venv/bin/python next/verification/tools/v_fw.py 0x014d --raw",
+    "comment": "CORRECTED: 'no H2D config key/message plausibly writes the decoded gates' is not established - a generic arbitrary-word write message exists on the H2D surface. The weaker statement 'the AP-start key set does not write them' is verified."
+  },
+  {
+    "id": "A1-22",
+    "verdict": "PASS",
+    "evidence": "Direct nm on both builds: pinned has hmac_config_add_vap_sync_all 0x15c6b8 and hmac_config_set_mac_addr 0x73668; the 22fa789a 3,581,748-B build has exactly 0x15be44 and 0x735ac for those symbols. On pinned, 0x15be44 lies inside hmac_vap_add_multi_user (0x15bdb0..0x15bf84) and 0x735ac inside hmac_config_get_auth_mode (0x735a8..0x735c8).",
+    "regen": "nm -n --defined-only <pinned ko> | grep -E 'add_vap_sync_all|set_mac_addr'; nm -n --defined-only /home/shibbityshwab/recovery-extract/lib/hisilicon/ko/hi5622v100_wifi.ko | grep -E 'add_vap_sync_all|set_mac_addr'",
+    "comment": "PASS; the old addresses are directly confirmed to belong to the 22fa789a build (17,020 B larger)."
+  },
+  {
+    "id": "A1-23",
+    "verdict": "PASS",
+    "evidence": "Own disasm hmac_config_add_vap_sync_all @0x15c6b8: r2=len(param_2), r3=body(param_3), r1=0x64, r0=vap+0xfa8+8; firmware table A entry 1 key 0x0064 -> worker CA 0x449E4; worker's early data reads at data[0], data[1], data[4], data[8].",
+    "regen": "objdump -dr --start-address=0x15c718 --stop-address=0x15c748 <ko>; .provision-venv/bin/python next/verification/tools/v_fw.py 0x0064",
+    "comment": "PASS at the host-passthrough/firmware-table level; the full mac_vap layout and WID payload length remain [U] as A1 says."
+  },
+  {
+    "id": "A1-24",
+    "verdict": "PASS",
+    "evidence": "Two 0x0000 posts per VAP derived from the two-caller result in A1-10; committed stock capture TABLES T3 shows key 0x0000 n=4 with 2 VAPs.",
+    "regen": "sed -n '55,75p' opensource/docs/incoming/wifi-stock-h2d-census/TABLES.md",
+    "comment": "PASS."
+  },
+  {
+    "id": "A1-25",
+    "verdict": "PASS",
+    "evidence": "Byte-equality for the open-AP bench configuration follows from the firmware-reader decode (A1-14) and the builder checks (A1-07/09/11/14/16); only body+0x93 differs and it has no reader in the g0 worker.",
+    "regen": ".provision-venv/bin/python next/verification/tools/v_fw.py 0x0127; sed -n '160,230p' /home/shibbityshwab/stockparity/tree/hi5622_ap_frames.c",
+    "comment": "PASS with the same WAL-carrier reader caveat as A1-15."
+  },
+  {
+    "id": "A1-26",
+    "verdict": "PASS",
+    "evidence": "Our source: haf_find_vendor_ie matches OUI 00:50:f2 at any type byte and copies to body+0x49; RSN goes to +0x09 only under the privacy gate. Vendor FUN_0010fc80 type-1 selection is cited from the Ghidra dump only.",
+    "regen": "sed -n '60,90p' /home/shibbityshwab/stockparity/tree/hi5622_ap_frames.c",
+    "comment": "PASS; no bench impact for the open AP, as stated (vendor side dump-level only)."
+  },
+  {
+    "id": "A1-27",
+    "verdict": "CORRECTED",
+    "evidence": "The [I] rests on A1-21, which is corrected: keys 0x02EA (per-VAP mgmt-filter word) and 0x014D (generic debug/register write) are H2D levers A1 did not evaluate. The specific claim 'cannot be a missing vendor AP-start H2D message dropped by the current line' is defensible for the AP-start set only.",
+    "regen": "see A1-21",
+    "comment": "CORRECTED: inference downgraded because its premise is a corrected [V] and the candidate list is incomplete (0x02EA, 0x014D, WAL-carrier handlers)."
+  },
+  {
+    "id": "A1-28",
+    "verdict": "CORRECTED",
+    "evidence": "Key/len independently verified: hmac_chan_tx_cali_sync @0x46dac sends key r1=0x7e8, len r2=1 (0x46e18/0x46e1c). But the ELF has 24 call relocations (23 R_ARM_CALL + 1 R_ARM_JUMP24), not 22 call sites.",
+    "regen": "objdump -r <ko> | grep 'hmac_chan_tx_cali_sync' | awk '{print $2}' | sort | uniq -c; objdump -dr --start-address=0x46e10 --stop-address=0x46e40 <ko>",
+    "comment": "CORRECTED: 24 call sites, not 22; the rest of the claim (TX-calibration sync, param-gated off by default) is fine."
+  },
+  {
+    "id": "A1-29",
+    "verdict": "CORRECTED",
+    "evidence": "Own derivation finds 6 indirect-key sites: hmac_config_sync_cmd_common (0x573c8), hmac_config_edca_param (0x6c124, r1<-r3), hmac_config_txop_limit (0x6c184), hmac_config_set_wmm_params (0x73fbc, uxth r1,r7), hmac_config_set_wmm_mu_edca_params (0x764d0), hmac_config_11i_remove_key (0xa3410, r1<-r8). A1's six include wal_config_remove_key and wal_config_set_wmm_params, which are only thunk duplicates of the hmac functions (same dump artifact as A1-03), and misses hmac_config_set_wmm_mu_edca_params.",
+    "regen": ".provision-venv/bin/python next/verification/tools/v_census.py <ko>; objdump -dr --start-address=0x6c110 --stop-address=0x6c130 <ko>",
+    "comment": "CORRECTED on the site/function list; the conclusion (all computed keys are key/WMM/EDCA/remove-key parameterized, none is an RX/mgmt filter) stands."
+  },
+  {
+    "id": "A1-30",
+    "verdict": "PASS",
+    "evidence": "The five start_ap WAL cmds were independently re-derived in A1-13; change_beacon/add_key/set_default_mgmt_key/set_pmksa/stop_ap senders exist at the named symbols.",
+    "regen": ".provision-venv/bin/python next/verification/tools/v_calls.py wal_cfg80211_start_ap wal_cfg80211_start_ap_write_msg wal_start_vap",
+    "comment": "PASS but the runtime-surface list is not exhaustive (wal_cfg80211_set_mgmt_frame_filter cmd 0x2EA via wal_cfg80211_start_req is missing), which matters because of A1-20."
+  }
+]

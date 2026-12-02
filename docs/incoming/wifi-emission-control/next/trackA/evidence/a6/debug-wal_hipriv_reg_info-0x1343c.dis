@@ -1,0 +1,77 @@
+
+rootfs-2.5.24/lib/modules/5.10.201/wifi_debug.ko:     file format elf32-littlearm
+
+
+Disassembly of section .text:
+
+0001343c <wal_hipriv_reg_info>:
+   1343c:	push	{r4, r5, r6, lr}
+   13440:	mov	r5, r1
+   13444:	ldr	r3, [pc, #264]	; 13554 <wal_hipriv_reg_info+0x118>
+   13448:	sub	sp, sp, #608	; 0x260
+   1344c:	mov	r6, r0
+   13450:	mov	r0, r1
+   13454:	ldr	r3, [r3]
+   13458:	str	r3, [sp, #604]	; 0x25c
+   1345c:	mov	r3, #0
+   13460:	bl	0 <strlen>
+   13464:	mov	r2, r5
+   13468:	mov	r3, r0
+   1346c:	mov	r1, #588	; 0x24c
+   13470:	add	r0, sp, #16
+   13474:	bl	0 <memcpy_s>
+   13478:	subs	r4, r0, #0
+   1347c:	bne	134f8 <wal_hipriv_reg_info+0xbc>
+   13480:	mov	r0, r5
+   13484:	bl	0 <strlen>
+   13488:	mov	r2, r0
+   1348c:	add	r3, sp, #608	; 0x260
+   13490:	str	r4, [sp, #4]
+   13494:	add	r3, r3, r2
+   13498:	uxth	r2, r2
+   1349c:	str	r4, [sp]
+   134a0:	mov	r0, r6
+   134a4:	mov	r1, #1
+   134a8:	strb	r4, [r3, #-592]	; 0xfffffdb0
+   134ac:	mov	r3, #332	; 0x14c
+   134b0:	strh	r3, [sp, #12]
+   134b4:	add	r3, r2, #1
+   134b8:	add	r2, r2, #5
+   134bc:	strh	r3, [sp, #14]
+   134c0:	add	r3, sp, #12
+   134c4:	uxth	r2, r2
+   134c8:	bl	0 <wal_send_cfg_event>
+   134cc:	subs	r5, r0, #0
+   134d0:	moveq	r0, r5
+   134d4:	bne	13524 <wal_hipriv_reg_info+0xe8>
+   134d8:	ldr	r3, [pc, #116]	; 13554 <wal_hipriv_reg_info+0x118>
+   134dc:	ldr	r2, [r3]
+   134e0:	ldr	r3, [sp, #604]	; 0x25c
+   134e4:	eors	r2, r3, r2
+   134e8:	mov	r3, #0
+   134ec:	bne	13550 <wal_hipriv_reg_info+0x114>
+   134f0:	add	sp, sp, #608	; 0x260
+   134f4:	pop	{r4, r5, r6, pc}
+   134f8:	mov	r0, #0
+   134fc:	str	r4, [sp, #4]
+   13500:	movw	r2, #0
+   13504:	movt	r2, #0
+   13508:	movw	r3, #11523	; 0x2d03
+   1350c:	str	r2, [sp]
+   13510:	mov	r1, #117	; 0x75
+   13514:	movw	r2, #1233	; 0x4d1
+   13518:	bl	0 <oam_error_log1>
+   1351c:	movw	r0, #35629	; 0x8b2d
+   13520:	b	134d8 <wal_hipriv_reg_info+0x9c>
+   13524:	mov	r0, r4
+   13528:	str	r5, [sp, #4]
+   1352c:	movw	r2, #0
+   13530:	movt	r2, #0
+   13534:	movw	r3, #11540	; 0x2d14
+   13538:	str	r2, [sp]
+   1353c:	mov	r1, #117	; 0x75
+   13540:	movw	r2, #1233	; 0x4d1
+   13544:	bl	0 <oam_warning_log1>
+   13548:	mov	r0, r5
+   1354c:	b	134d8 <wal_hipriv_reg_info+0x9c>
+   13550:	bl	0 <__stack_chk_fail>

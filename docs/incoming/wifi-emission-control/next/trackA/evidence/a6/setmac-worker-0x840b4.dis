@@ -1,0 +1,57 @@
+   840b4:	push	{r4, r5, r6, lr}
+   840b6:	mov	r5, r0
+   840b8:	sub	sp, #24
+   840ba:	ldr.w	r6, [r0, #1196]	; 0x4ac
+   840be:	mov	r4, r2
+   840c0:	cbz	r2, 0x840de
+   840c2:	ldrb	r2, [r2, #0]
+   840c4:	ldr.w	r3, [r0, #400]	; 0x190
+   840c8:	strb	r2, [r3, #0]
+   840ca:	ldrb	r2, [r4, #1]
+   840cc:	strb	r2, [r3, #1]
+   840ce:	ldrb	r2, [r4, #2]
+   840d0:	strb	r2, [r3, #2]
+   840d2:	ldrb	r2, [r4, #3]
+   840d4:	strb	r2, [r3, #3]
+   840d6:	ldrb	r2, [r4, #4]
+   840d8:	strb	r2, [r3, #4]
+   840da:	ldrb	r2, [r4, #5]
+   840dc:	strb	r2, [r3, #5]
+   840de:	ldrb.w	r3, [r5, #1001]	; 0x3e9
+   840e2:	cmp	r3, #2
+   840e4:	bne.n	0x8416a
+   840e6:	ldr.w	r3, [r5, #400]	; 0x190
+   840ea:	cbz	r4, 0x84104
+   840ec:	ldrb	r2, [r4, #0]
+   840ee:	strb	r2, [r3, #0]
+   840f0:	ldrb	r2, [r4, #1]
+   840f2:	strb	r2, [r3, #1]
+   840f4:	ldrb	r2, [r4, #2]
+   840f6:	strb	r2, [r3, #2]
+   840f8:	ldrb	r2, [r4, #3]
+   840fa:	strb	r2, [r3, #3]
+   840fc:	ldrb	r2, [r4, #4]
+   840fe:	strb	r2, [r3, #4]
+   84100:	ldrb	r2, [r4, #5]
+   84102:	strb	r2, [r3, #5]
+   84104:	movs	r3, #22
+   84106:	ldr.w	r4, [r5, #400]	; 0x190
+   8410a:	mov	r1, r3
+   8410c:	movs	r2, #0
+   8410e:	mov	r0, sp
+   84110:	bl	0xc1e0c
+   84114:	ldrb	r3, [r4, #0]
+   84116:	ldr.w	r0, [r5, #1200]	; 0x4b0
+   8411a:	strb.w	r3, [sp]
+   8411e:	ldrb	r3, [r4, #1]
+   84120:	strb.w	r3, [sp, #1]
+   84124:	ldrb	r3, [r4, #2]
+   84126:	strb.w	r3, [sp, #2]
+   8412a:	ldrb	r3, [r4, #3]
+   8412c:	strb.w	r3, [sp, #3]
+   84130:	ldrb	r3, [r4, #4]
+   84132:	strb.w	r3, [sp, #4]
+   84136:	ldrb	r3, [r4, #5]
+   84138:	strb.w	r3, [sp, #5]
+   8413c:	ldrh.w	r3, [r5, #1314]	; 0x522
+   84140:	strh.w	r3, [sp, #6]

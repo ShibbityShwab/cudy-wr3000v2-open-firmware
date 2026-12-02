@@ -1,0 +1,742 @@
+== H2D send primitives: call-site census ==
+hmac_config_send_event       total=458  literal-key=449  indirect=  9
+hcc_msg_tx                   total= 72  literal-key=  0  indirect= 72
+hmac_send_msg                total=  1  literal-key=  0  indirect=  1
+wal_send_cfg_event           total=222  literal-key=  0  indirect=222
+
+== hmac_config_send_event: literal-key call sites (key, len, caller) ==
+key=0x0000 len=param_2  caller=hmac_config_set_mac_addr                   @0x83668  body=param_3
+key=0x0005 len=param_2  caller=wal_config_set_ssid                        @0x13c234  body=param_3
+key=0x0005 len=param_2  caller=hmac_config_set_ssid                       @0x8413c  body=param_3
+key=0x0006 len=param_2  caller=wal_config_set_bintval                     @0x13db84  body=param_3
+key=0x0006 len=param_2  caller=hmac_config_set_bintval                    @0x84a74  body=param_3
+key=0x0007 len=param_2  caller=wal_config_set_dtimperiod                  @0x13db8c  body=param_3
+key=0x0007 len=param_2  caller=hmac_config_set_dtimperiod                 @0x85bd0  body=param_3
+key=0x000b len=param_2  caller=wal_config_set_uapsd_en                    @0x13aee8  body=param_3
+key=0x000b len=param_2  caller=hmac_config_set_uapsden                    @0x84270  body=param_3
+key=0x003c len=param_2  caller=wal_config_set_shpreamble                  @0x13c84c  body=param_3
+key=0x003c len=param_2  caller=hmac_config_set_shpreamble                 @0x84174  body=param_3
+key=0x0052 len=param_2  caller=wal_config_set_freq                        @0x13c190  body=param_3
+key=0x0052 len=param_2  caller=hmac_config_set_freq                       @0x16b478  body=param_3
+key=0x0052 len=param_3  caller=hmac_config_priv_iter_vap_set_channel      @0x7eb74  body=param_4
+key=0x0064 len=param_2  caller=hmac_config_add_vap_sync_all               @0x16c6b8  body=param_3
+key=0x0065 len=0xc      caller=hmac_config_start_vap_event                @0x16b7fc  body=&local_20
+key=0x0066 len=param_2  caller=hmac_config_del_vap                        @0x16ad2c  body=param_3
+key=0x0067 len=param_2  caller=hmac_config_down_vap                       @0x16decc  body=param_3
+key=0x0068 len=param_2  caller=wal_config_set_bintval_multiple            @0x13db88  body=param_3
+key=0x0068 len=param_2  caller=hmac_config_set_bintval_multiple           @0x844ec  body=param_3
+key=0x0069 len=0x4      caller=hmac_set_mode_event                        @0x16b8b4  body=&local_18
+key=0x006a len=param_2  caller=wal_config_priv_set_frame_format           @0x13c18c  body=param_3
+key=0x006a len=param_2  caller=wal_config_priv_set_frame_format           @0x13c18c  body=param_3
+key=0x006a len=param_2  caller=hmac_config_priv_set_frame_format          @0x7f120  body=param_3
+key=0x006a len=param_2  caller=hmac_config_priv_set_frame_format          @0x7f120  body=param_3
+key=0x006c len=param_2  caller=wal_config_set_prot_mode                   @0x13db7c  body=param_3
+key=0x006c len=param_2  caller=hmac_config_set_prot_mode                  @0x85174  body=param_3
+key=0x006e len=param_2  caller=wal_config_set_nobeacon                    @0x13dc10  body=param_3
+key=0x006e len=param_2  caller=hmac_config_set_nobeacon                   @0x852f4  body=param_3
+key=0x006f len=param_2  caller=wal_config_set_he_gi                       @0x13c4d8  body=param_3
+key=0x006f len=param_2  caller=hmac_config_set_he_gi                      @0x8546c  body=param_3
+key=0x0071 len=param_2  caller=wal_config_set_txpower                     @0x13dc20  body=param_3
+key=0x0071 len=param_2  caller=hmac_config_set_txpower                    @0x841ec  body=param_3
+key=0x0072 len=param_2  caller=wal_config_vap_info                        @0x13b008  body=param_3
+key=0x0072 len=param_2  caller=hmac_config_vap_info                       @0x6d930  body=param_3
+key=0x0073 len=param_2  caller=hmac_config_vap_state_syn                  @0x731f8  body=param_3
+key=0x0075 len=param_2  caller=wal_config_get_fem_pa_status               @0x172980  body=param_3
+key=0x0075 len=param_2  caller=hmac_config_get_fem_pa_status              @0x67a38  body=param_3
+key=0x0076 len=param_2  caller=wal_config_cfg80211_stop_sched_scan        @0x13b070  body=param_3
+key=0x0076 len=param_2  caller=hmac_cfg80211_stop_sched_scan              @0xa6ed4  body=param_3
+key=0x0077 len=0x4      caller=hmac_config_sta_vap_info_syn               @0x737c0  body=&local_18
+key=0x0078 len=param_2  caller=wal_config_add_key                         @0x13b6c0  body=param_3
+key=0x0078 len=param_2  caller=hmac_config_11i_add_key                    @0xb3910  body=param_3
+key=0x0079 len=param_2  caller=hmac_enc_11i_default_key_msg               @0xb3eec  body=param_3
+key=0x007c len=0x4      caller=hmac_sta_set_txopps_partial_aid            @0xc57e0  body=&local_20
+key=0x007d len=param_2  caller=wal_config_set_txop_ps_machw               @0x172968  body=param_3
+key=0x007d len=param_2  caller=hmac_config_set_txop_ps_machw              @0xc5744  body=param_3
+key=0x007e len=param_2  caller=wal_config_lte_gpio_mode                   @0x13b014  body=param_3
+key=0x007e len=param_2  caller=hmac_config_lte_gpio_mode                  @0x16f104  body=param_3
+key=0x007f len=param_2  caller=hmac_config_set_nobeacon_noprobe_rsp       @0x8375c  body=param_3
+key=0x0084 len=0x26     caller=hmac_config_11i_add_wep_entry              @0xb365c  body=&local_42
+key=0x009f len=param_2  caller=hmac_config_report_vap_info                @0x16effc  body=param_3
+key=0x009f len=param_2  caller=wal_config_report_vap_info                 @0x17295c  body=param_3
+key=0x00a9 len=param_2  caller=wal_config_phy_debug_switch                @0x172960  body=param_3
+key=0x00a9 len=param_2  caller=hmac_config_phy_debug_switch               @0x674c4  body=param_3
+key=0x00ac len=param_2  caller=wal_config_get_mpdu_num                    @0x172958  body=param_3
+key=0x00ac len=param_2  caller=hmac_config_get_mpdu_num                   @0x837d0  body=param_3
+key=0x00ae len=param_2  caller=wal_config_ota_switch                      @0x172954  body=param_3
+key=0x00ae len=param_2  caller=hmac_config_ota_switch                     @0x686cc  body=param_3
+key=0x00af len=param_2  caller=wal_config_ota_lut_info                    @0x172948  body=param_3
+key=0x00af len=param_2  caller=hmac_config_ota_lut_info                   @0x7133c  body=param_3
+key=0x00b0 len=param_2  caller=wal_config_oam_output                      @0x17293c  body=param_3
+key=0x00b0 len=param_2  caller=hmac_config_oam_output                     @0x845cc  body=param_3
+key=0x00b2 len=param_2  caller=hmac_config_add_user                       @0x9f2f4  body=param_3
+key=0x00bb len=param_2  caller=wal_config_set_log_level                   @0x13b25c  body=param_3
+key=0x00bb len=param_2  caller=hmac_config_log_level                      @0x67578  body=param_3
+key=0x00bc len=param_2  caller=wal_config_set_feature_log                 @0x1727b8  body=param_3
+key=0x00bd len=param_2  caller=wal_config_set_all_ota                     @0x172944  body=param_3
+key=0x00bd len=param_2  caller=hmac_config_set_all_ota                    @0x68ad8  body=param_3
+key=0x00bf len=param_2  caller=wal_config_set_log_lowpower                @0x17275c  body=param_3
+key=0x00cb len=param_2  caller=wal_config_dump_all_rx_dscr                @0x13b068  body=param_3
+key=0x00cb len=param_2  caller=hmac_config_dump_all_rx_dscr               @0x67fd0  body=param_3
+key=0x00cf len=param_2  caller=wal_config_dump_timer                      @0x172870  body=param_3
+key=0x00cf len=param_2  caller=hmac_config_dump_timer                     @0x68e68  body=param_3
+key=0x00d1 len=param_2  caller=wal_config_pause_tid                       @0x17286c  body=param_3
+key=0x00d1 len=param_2  caller=hmac_config_pause_tid                      @0x67744  body=param_3
+key=0x00d2 len=param_2  caller=wal_config_set_user_vip                    @0x172868  body=param_3
+key=0x00d2 len=param_2  caller=hmac_config_set_user_vip                   @0x677a0  body=param_3
+key=0x00d3 len=param_2  caller=wal_config_set_vap_host                    @0x172864  body=param_3
+key=0x00d3 len=param_2  caller=hmac_config_set_vap_host                   @0x677fc  body=param_3
+key=0x00d5 len=param_2  caller=wal_config_amsdu_tx_on                     @0x13bd08  body=param_3
+key=0x00d5 len=param_2  caller=hmac_config_set_amsdu_tx_on                @0x6bbb0  body=param_3
+key=0x00d6 len=param_2  caller=wal_config_amsdu_tx_max_num                @0x172860  body=param_3
+key=0x00d6 len=param_2  caller=hmac_config_set_amsdu_tx_max_num           @0x72a30  body=param_3
+key=0x00d7 len=param_2  caller=wal_config_send_bar                        @0x172854  body=param_3
+key=0x00d7 len=param_2  caller=hmac_config_send_bar                       @0x68054  body=param_3
+key=0x00d8 len=0x14     caller=hmac_config_mib_amsdu_aggregate_ative      @0x726e4  body=local_28
+key=0x00da len=param_2  caller=wal_config_set_rd_pwr                      @0x13b064  body=param_3
+key=0x00da len=param_2  caller=hmac_config_set_regdomain_pwr              @0x68cb4  body=param_3
+key=0x00db len=param_2  caller=wal_config_set_txbf_cap                    @0x1726b8  body=param_3
+key=0x00db len=param_2  caller=hmac_config_set_txbf_cap                   @0x6ccd8  body=param_3
+key=0x00de len=param_2  caller=wal_config_set_ac_suspend                  @0x172940  body=param_3
+key=0x00de len=param_2  caller=hmac_config_set_ac_suspend                 @0x71394  body=param_3
+key=0x00e3 len=param_2  caller=wal_config_amsdu_tx_max_len                @0x17285c  body=param_3
+key=0x00e3 len=param_2  caller=hmac_config_set_amsdu_tx_max_len           @0x72bf0  body=param_3
+key=0x00e4 len=param_2  caller=wal_config_amsdu_tx_user_enable            @0x172858  body=param_3
+key=0x00e4 len=param_2  caller=hmac_config_set_amsdu_tx_user_enable       @0x72da8  body=param_3
+key=0x00e9 len=param_2  caller=hmac_config_ext_twt_ie_switch              @0x713ec  body=param_3
+key=0x00ea len=param_2  caller=wal_config_set_ap_user_aging_time          @0x172928  body=param_3
+key=0x00ea len=param_2  caller=hmac_config_set_ap_user_aging_time         @0x71444  body=param_3
+key=0x00eb len=param_2  caller=wal_config_set_chip_max_user               @0x13d4a8  body=param_3
+key=0x00eb len=param_2  caller=hmac_config_set_chip_max_user              @0x7149c  body=param_3
+key=0x00ec len=param_2  caller=wal_config_add_cuntry_ie                   @0x172924  body=param_3
+key=0x00ec len=param_2  caller=hmac_config_add_cuntry_ie                  @0x7169c  body=param_3
+key=0x00f1 len=param_2  caller=wal_config_dump_ba_bitmap                  @0x172850  body=param_3
+key=0x00f1 len=param_2  caller=hmac_config_dump_ba_bitmap                 @0x67d74  body=param_3
+key=0x00f7 len=(uint)(byte)pcVar6[4] * 0x10 + 8 caller=wal_config_set_country                     @0x13b24c  body=pcVar6
+key=0x00f7 len=(uint)(byte)pcVar6[4] * 0x10 + 8 caller=hmac_config_set_country                    @0x73c28  body=pcVar6
+key=0x00f9 len=param_2  caller=wal_config_reset_hw                        @0x172844  body=param_3
+key=0x00f9 len=param_2  caller=hmac_config_reset_hw                       @0x6740c  body=param_3
+key=0x00fb len=param_2  caller=wal_config_dump_rx_dscr                    @0x17283c  body=param_3
+key=0x00fb len=param_2  caller=hmac_config_dump_rx_dscr                   @0x67468  body=param_3
+key=0x00fc len=param_2  caller=wal_config_dump_tx_dscr                    @0x172838  body=param_3
+key=0x00fc len=param_2  caller=hmac_config_dump_tx_dscr                   @0x67ec8  body=param_3
+key=0x0100 len=param_2  caller=wal_config_protocol_debug_switch           @0x172964  body=param_3
+key=0x0100 len=param_2  caller=hmac_config_protocol_debug_switch          @0x688ec  body=param_3
+key=0x0103 len=param_2  caller=hmac_config_set_dyn_11b_csd_en             @0x767d4  body=param_3
+key=0x0104 len=param_2  caller=wal_config_set_2040_coext_support          @0x172820  body=param_3
+key=0x0104 len=param_2  caller=hmac_config_set_2040_coext_support         @0x68d54  body=param_3
+key=0x0105 len=param_2  caller=hmac_config_rx_fcs_info                    @0x678c8  body=param_3
+key=0x010a len=param_2  caller=wal_config_send_pspoll                     @0x1726b4  body=param_3
+key=0x010a len=param_2  caller=hmac_config_send_pspoll                    @0x74920  body=param_3
+key=0x011e len=param_2  caller=hmac_config_acs                            @0x16fbf8  body=param_3
+key=0x011e len=param_2  caller=wal_config_acs                             @0x17281c  body=param_3
+key=0x011f len=param_2  caller=wal_config_scan_abort                      @0x13b074  body=param_3
+key=0x011f len=param_2  caller=hmac_config_scan_abort                     @0x6f4b0  body=param_3
+key=0x0124 len=param_2  caller=hmac_config_set_channel                    @0x866fc  body=param_3
+key=0x0124 len=0x4      caller=hmac_chan_follow_reset_channel             @0x86f64  body=&local_20
+key=0x0127 len=param_2  caller=hmac_config_set_beacon                     @0x8465c  body=param_3
+key=0x0128 len=param_2  caller=wal_config_alg                             @0x172834  body=param_3
+key=0x0128 len=param_2  caller=hmac_config_alg                            @0x68ed4  body=param_3
+key=0x0129 len=param_3  caller=hmac_config_set_acs_cmd                    @0x4e438  body=param_2
+key=0x0136 len=param_2  caller=hmac_config_dfs_radartool                  @0x81d94  body=param_3
+key=0x013f len=param_2  caller=hmac_config_adjust_ppm                     @0x67630  body=param_3
+key=0x0140 len=param_2  caller=wal_config_user_info                       @0x13b254  body=param_3
+key=0x0140 len=param_2  caller=hmac_config_user_info                      @0x6fbfc  body=param_3
+key=0x0142 len=param_2  caller=hmac_config_set_rate                       @0x83948  body=param_3
+key=0x0143 len=param_2  caller=hmac_config_set_mcs                        @0x839a4  body=param_3
+key=0x0144 len=param_2  caller=hmac_config_set_mcsac                      @0x83a00  body=param_3
+key=0x0145 len=param_2  caller=hmac_config_set_nss                        @0x83a5c  body=param_3
+key=0x0146 len=param_2  caller=hmac_config_set_rfch                       @0x83ab8  body=param_3
+key=0x0147 len=param_2  caller=hmac_config_set_bw                         @0x83b14  body=param_3
+key=0x014a len=param_2  caller=hmac_config_get_thruput                    @0x675d4  body=param_3
+key=0x014b len=param_2  caller=hmac_config_set_freq_skew                  @0x67f4c  body=param_3
+key=0x014c len=param_2  caller=wal_config_reg_info                        @0x13b6b4  body=param_3
+key=0x014c len=param_2  caller=hmac_config_reg_info                       @0x16fa2c  body=param_3
+key=0x014d len=param_2  caller=wal_config_reg_write                       @0x13b6b8  body=param_3
+key=0x014d len=param_2  caller=hmac_config_reg_write                      @0x16fa88  body=param_3
+key=0x0153 len=param_2  caller=wal_config_set_hide_ssid                   @0x13cce4  body=param_3
+key=0x0153 len=param_2  caller=hmac_config_hide_ssid                      @0x68be0  body=param_3
+key=0x015c len=param_2  caller=hmac_protection_update_from_user           @0x730f8  body=param_3
+key=0x015d len=param_2  caller=hmac_40M_intol_sync_event                  @0xe7cfc  body=param_3
+key=0x016a len=param_2  caller=wal_config_set_auto_protection             @0x172648  body=param_3
+key=0x016a len=param_2  caller=hmac_config_set_auto_protection            @0x67924  body=param_3
+key=0x016e len=param_2  caller=wal_config_set_private_oui_disable         @0x13e198  body=param_3
+key=0x016e len=param_2  caller=hmac_config_set_private_oui_disable        @0x76b08  body=param_3
+key=0x0177 len=param_2  caller=wal_config_get_version                     @0x13b944  body=param_3
+key=0x0177 len=param_2  caller=hmac_config_get_version                    @0x67980  body=param_3
+key=0x017d len=param_2  caller=hmac_config_proxysta_switch                @0x16f948  body=param_3
+key=0x017d len=param_2  caller=wal_config_proxysta_switch                 @0x172638  body=param_3
+key=0x0187 len=param_3  caller=hmac_config_set_thruput_bypass             @0x690d0  body=param_4
+key=0x0191 len=param_2  caller=wal_config_get_user_rssbw                  @0x172630  body=param_3
+key=0x0191 len=param_2  caller=hmac_config_get_user_rssbw                 @0xb78d8  body=param_3
+key=0x019a len=param_2  caller=wal_config_set_vap_nss                     @0x17262c  body=param_3
+key=0x019a len=param_2  caller=hmac_config_set_vap_nss                    @0x6d40c  body=param_3
+key=0x019b len=param_2  caller=hmac_config_set_vap_trg_pad_dur            @0x171198  body=param_3
+key=0x019b len=param_2  caller=wal_config_set_vap_trg_pad_dur             @0x172628  body=param_3
+key=0x01cf len=param_2  caller=wal_config_set_mib_by_bw                   @0x13aeec  body=param_3
+key=0x01cf len=param_2  caller=hmac_config_set_mib_by_bw                  @0x842f0  body=param_3
+key=0x01d7 len=0x4      caller=hmac_config_send_smps_event                @0xb734c  body=param_2
+key=0x01d9 len=0x4      caller=wal_config_set_vap_smps_mode               @0x13aee0  body=&uStack_18
+key=0x01d9 len=0x4      caller=hmac_smps_set_vap_mode_sta                 @0xb6b88  body=&local_18
+key=0x01d9 len=0x4      caller=hmac_smps_set_vap_mode_ap                  @0xb6cd8  body=&local_28
+key=0x01d9 len=0x4      caller=hmac_config_set_vap_smps_mode              @0xb7168  body=&local_18
+key=0x01db len=param_2  caller=wal_config_set_ampdu_aggr_num              @0x172620  body=param_3
+key=0x01db len=param_2  caller=hmac_config_set_ampdu_aggr_num             @0x67a94  body=param_3
+key=0x01dd len=param_2  caller=wal_config_set_stbc_cap                    @0x17261c  body=param_3
+key=0x01dd len=param_2  caller=hmac_config_set_stbc_cap                   @0x6c7dc  body=param_3
+key=0x01e1 len=0x4      caller=wal_config_reset_operate                   @0x172840  body=&uStack_18
+key=0x01e1 len=0x4      caller=hmac_config_reset_operate                  @0x98c54  body=&local_18
+key=0x01e3 len=param_2  caller=wal_config_query_station_stats             @0x13d754  body=param_3
+key=0x01e3 len=param_2  caller=hmac_config_query_station_info             @0x67af0  body=param_3
+key=0x01e4 len=0x68     caller=wal_config_cfg80211_start_join             @0x13b07c  body=&uStack_94
+key=0x01e4 len=0x68     caller=hmac_config_connect                        @0x74b44  body=&local_94
+key=0x01e6 len=param_2  caller=wal_config_query_rssi                      @0x13d758  body=param_3
+key=0x01e6 len=param_2  caller=hmac_config_query_rssi                     @0x68784  body=param_3
+key=0x01e7 len=param_2  caller=wal_config_query_rate                      @0x13d534  body=param_3
+key=0x01e7 len=param_2  caller=hmac_config_query_rate                     @0x68874  body=param_3
+key=0x01f0 len=param_2  caller=hmac_config_set_uapsd_para                 @0xb6248  body=param_3
+key=0x01f7 len=param_2  caller=wal_config_set_country_for_dfs             @0x13b250  body=param_3
+key=0x01f7 len=param_2  caller=hmac_config_set_country_for_dfs            @0x676e8  body=param_3
+key=0x01fe len=0xe      caller=hmac_uapsd_update_user_para                @0xb5f78  body=iVar3
+key=0x020c len=0x8      caller=hmac_config_user_num_spatial_stream_cap_syn @0x749a4  body=&local_1c
+key=0x020d len=0x4      caller=hmac_config_user_amsdu_cap_syn             @0x171a00  body=local_18
+key=0x0221 len=param_2  caller=hmac_config_load_ini_power_gain            @0x7b5c0  body=param_3
+key=0x0240 len=param_2  caller=wal_config_set_ant                         @0x13b2ec  body=param_3
+key=0x0241 len=param_2  caller=wal_config_get_ant                         @0x13b3a4  body=param_3
+key=0x0241 len=param_2  caller=hmac_config_get_ant                        @0x679dc  body=param_3
+key=0x0242 len=param_2  caller=wal_config_set_green_ap                    @0x13b260  body=param_3
+key=0x0243 len=param_2  caller=wal_config_recently_cfg_event              @0x13bf1c  body=param_3
+key=0x025e len=param_2  caller=wal_config_set_all_log_level               @0x13d3cc  body=param_3
+key=0x025e len=param_2  caller=hmac_config_set_all_log_level              @0x7b730  body=param_3
+key=0x025f len=param_2  caller=wal_config_set_cus_rf                      @0x13d3d0  body=param_3
+key=0x025f len=param_2  caller=hmac_config_set_cus_rf                     @0x7b61c  body=param_3
+key=0x0260 len=param_2  caller=wal_config_set_cus_dts_cali                @0x13d3d4  body=param_3
+key=0x0260 len=param_2  caller=hmac_config_set_cus_dts_cali               @0x7b678  body=param_3
+key=0x0261 len=param_2  caller=wal_config_set_cus_nvram_params            @0x13d3d8  body=param_3
+key=0x0261 len=param_2  caller=hmac_config_set_cus_nvram_params           @0x7b7e4  body=param_3
+key=0x0262 len=param_2  caller=wal_config_dev_customize_info              @0x13d3dc  body=param_3
+key=0x0262 len=param_2  caller=hmac_config_dev_customize_info             @0x7b6d4  body=param_3
+key=0x0264 len=param_2  caller=wal_config_wfa_cfg_aifsn                   @0x13b00c  body=param_3
+key=0x0264 len=param_2  caller=hmac_config_wfa_cfg_aifsn                  @0x16f054  body=param_3
+key=0x0265 len=param_2  caller=wal_config_wfa_cfg_cw                      @0x13b010  body=param_3
+key=0x0265 len=param_2  caller=hmac_config_wfa_cfg_cw                     @0x16f0ac  body=param_3
+key=0x026c len=0x4      caller=hmac_fbt_stop_scan                         @0xb985c  body=&local_20
+key=0x026e len=0x8      caller=wal_config_fbt_start_scan                  @0x13d3b8  body=auStack_24
+key=0x026e len=0x8      caller=hmac_config_fbt_start_scan                 @0x6a7e4  body=auStack_24
+key=0x026e len=0x8      caller=hmac_fbt_clear_aging_sta                   @0xb89a0  body=auStack_34
+key=0x026f len=param_2  caller=hmac_config_fbt_scan_specified_sta         @0x69304  body=param_3
+key=0x0272 len=param_2  caller=hmac_config_fbt_scan_enable                @0x696ec  body=param_3
+key=0x0274 len=param_2  caller=hmac_config_fbt_scan_channel               @0x69474  body=param_3
+key=0x0275 len=param_2  caller=hmac_config_fbt_scan_report_period         @0x695f8  body=param_3
+key=0x0277 len=0x10     caller=hmac_config_fbt_rej_user                   @0x6e90c  body=param_3
+key=0x0278 len=0x8      caller=hmac_config_set_white_lst_ssidhiden        @0x691d0  body=param_2
+key=0x0279 len=0x14     caller=wal_config_change_to_other_ap              @0x13d3a4  body=param_3
+key=0x0279 len=0x14     caller=hmac_config_change_to_other_ap             @0x67ba8  body=param_3
+key=0x0283 len=param_2  caller=hmac_config_pcie_pm_level                  @0x6768c  body=param_3
+key=0x0287 len=param_2  caller=wal_config_voe_enable                      @0x172900  body=param_3
+key=0x0287 len=param_2  caller=hmac_config_voe_enable                     @0x6ae48  body=param_3
+key=0x029c len=param_2  caller=wal_config_set_bsd                         @0x13cdb4  body=param_3
+key=0x029c len=param_2  caller=hmac_config_bsd                            @0x1708b8  body=param_3
+key=0x029c len=param_2  caller=wal_config_bsd                             @0x1720e0  body=param_3
+key=0x029d len=0x4      caller=hmac_config_option_ie_info_syn             @0x73864  body=&local_18
+key=0x02a3 len=param_2  caller=wal_config_query_stat_info                 @0x13cdc8  body=param_3
+key=0x02a3 len=param_2  caller=hmac_config_query_stat_info                @0x6a17c  body=param_3
+key=0x02a4 len=*param_2 caller=hmac_config_get_avg_noise                  @0x80cb8  body=param_3
+key=0x02a9 len=param_2  caller=wal_config_set_bw_fixed                    @0x1720b4  body=param_3
+key=0x02a9 len=param_2  caller=hmac_config_set_bw_fixed                   @0x68238  body=param_3
+key=0x02aa len=param_2  caller=wal_config_set_tx_pow_param                @0x13b62c  body=param_3
+key=0x02aa len=param_2  caller=hmac_config_set_tx_pow_param               @0x870bc  body=param_3
+key=0x02ad len=param_2  caller=wal_config_set_global_shortgi              @0x13cce8  body=param_3
+key=0x02ad len=param_2  caller=hmac_config_set_global_shortgi             @0x7da40  body=param_3
+key=0x02b4 len=0x1      caller=wal_config_get_noise                       @0x13e48c  body=&uStack_15
+key=0x02b4 len=0x1      caller=hmac_config_get_noise                      @0x7cc38  body=&local_15
+key=0x02b7 len=0x4      caller=hmac_config_get_bsd                        @0x17093c  body=local_20
+key=0x02b9 len=*param_2 caller=hmac_config_get_temp                       @0x7d5e8  body=param_3
+key=0x02be len=param_2  caller=wal_11v_sta_tx_query                       @0x1720d8  body=param_3
+key=0x02be len=param_2  caller=hmac_11v_sta_tx_query                      @0x77a70  body=param_3
+key=0x02bf len=param_2  caller=wal_11v_ap_tx_request                      @0x13cb78  body=param_3
+key=0x02bf len=param_2  caller=hmac_11v_ap_tx_request                     @0x77b7c  body=param_3
+key=0x02c2 len=param_2  caller=wal_config_set_11k_switch                  @0x13cdd4  body=param_3
+key=0x02c2 len=param_2  caller=hmac_config_set_11k_switch                 @0xcf5cc  body=param_3
+key=0x02c5 len=0x1      caller=wal_config_get_ko_version                  @0x13e808  body=param_3
+key=0x02c5 len=0x1      caller=hmac_config_get_ko_version                 @0x7caa8  body=param_3
+key=0x02ca len=0x1      caller=wal_config_get_pwr_ref                     @0x13e820  body=param_3
+key=0x02ca len=0x1      caller=hmac_config_get_pwr_ref                    @0x7cac8  body=param_3
+key=0x02cd len=0x24     caller=hmac_config_get_hw_flow_stat               @0x7e29c  body=param_2
+key=0x02cf len=param_2  caller=wal_config_rssi_limit                      @0x172828  body=param_3
+key=0x02cf len=param_2  caller=hmac_config_rssi_limit                     @0x680d8  body=param_3
+key=0x02d0 len=0x1      caller=wal_config_get_bcast_rate                  @0x13e574  body=param_3
+key=0x02d0 len=0x1      caller=hmac_config_get_bcast_rate                 @0x7cab8  body=param_3
+key=0x02d6 len=0x1      caller=wal_config_get_ant_rssi                    @0x13e82c  body=param_3
+key=0x02d6 len=0x1      caller=hmac_config_get_ant_rssi                   @0x7cad8  body=param_3
+key=0x02d8 len=*param_2 caller=hmac_config_get_high_temp                  @0x74060  body=param_3
+key=0x02db len=0x1      caller=wal_config_get_channel_usage               @0x13e490  body=param_3
+key=0x02db len=0x1      caller=hmac_config_get_channel_usage              @0x7f3fc  body=param_3
+key=0x02e0 len=0x14     caller=hmac_config_get_sta_drop_num               @0x7e3f0  body=local_30
+key=0x02e7 len=param_2  caller=wal_config_set_offline_para                @0x13d394  body=param_3
+key=0x02e7 len=param_2  caller=hmac_config_set_offline_para               @0x6847c  body=param_3
+key=0x02eb len=param_2  caller=wal_config_get_sta_diag_info               @0x13d38c  body=param_3
+key=0x02eb len=param_2  caller=hmac_config_get_all_sta_diag_info          @0x67cfc  body=param_3
+key=0x02ec len=param_2  caller=wal_config_get_vap_diag_info               @0x13d390  body=param_3
+key=0x02ec len=param_2  caller=hmac_config_get_vap_diag_info              @0x67d0c  body=param_3
+key=0x02f0 len=param_2  caller=wal_config_query_psst                      @0x13d538  body=param_3
+key=0x02f0 len=param_2  caller=hmac_config_query_psst                     @0x687fc  body=param_3
+key=0x02fa len=param_2  caller=wal_config_get_dieid                       @0x13d4ac  body=param_3
+key=0x02fa len=param_2  caller=hmac_config_get_dieid                      @0x67b4c  body=param_3
+key=0x02fc len=param_2  caller=wal_config_set_mgmt_frame_ie               @0x13d370  body=param_3
+key=0x02fc len=param_2  caller=hmac_config_set_mgmt_frame_ie              @0x697a8  body=param_3
+key=0x02fd len=param_2  caller=wal_config_set_mgmt_cap_info               @0x13d378  body=param_3
+key=0x02fd len=param_2  caller=hmac_config_set_mgmt_cap_info              @0x68564  body=param_3
+key=0x0300 len=param_2  caller=wal_config_set_pm_debug_switch             @0x1720b0  body=param_3
+key=0x0300 len=param_2  caller=hmac_config_pm_debug_switch                @0x75b68  body=param_3
+key=0x0301 len=0x1      caller=wal_config_get_bg_noise                    @0x13e834  body=param_3
+key=0x0301 len=0x1      caller=hmac_config_bg_noise_info                  @0x84468  body=param_3
+key=0x0302 len=param_2  caller=wal_config_set_custom_ie                   @0x13d374  body=param_3
+key=0x0302 len=param_2  caller=hmac_config_set_custom_ie                  @0x67d1c  body=param_3
+key=0x0306 len=param_2  caller=hmac_config_fast_aging                     @0x170ea4  body=param_3
+key=0x0306 len=param_2  caller=wal_config_fast_aging                      @0x172830  body=param_3
+key=0x0307 len=0x1      caller=hmac_config_get_fast_aging                 @0x170eb4  body=param_3
+key=0x0307 len=0x1      caller=wal_config_get_fast_aging                  @0x17282c  body=param_3
+key=0x0309 len=0x1      caller=hmac_config_get_beacon_rate                @0x170f80  body=param_3
+key=0x030b len=param_2  caller=wal_config_send_common_action              @0x171fb0  body=param_3
+key=0x030b len=param_2  caller=hmac_config_send_common_action             @0x86394  body=param_3
+key=0x030d len=param_2  caller=wal_config_query_tx_status                 @0x13d53c  body=param_3
+key=0x030d len=param_2  caller=hmac_config_query_tx_status                @0x743e8  body=param_3
+key=0x030e len=param_2  caller=wal_config_query_user_mcs                  @0x13d75c  body=param_3
+key=0x030e len=param_2  caller=hmac_config_query_user_mcs                 @0x74370  body=param_3
+key=0x0311 len=param_2  caller=wal_config_set_waveapp_flag                @0x1720c8  body=param_3
+key=0x0311 len=0x1      caller=hmac_waveapp_scene_config                  @0x233c0  body=local_19
+key=0x0311 len=param_2  caller=hmac_config_set_waveapp_flag               @0x7ba6c  body=param_3
+key=0x0311 len=0x1      caller=hmac_user_del_waveapp_reset                @0x9d4fc  body=puVar2 + 0x20
+key=0x0325 len=param_2  caller=wal_config_set_om                          @0x172950  body=param_3
+key=0x0325 len=param_2  caller=hmac_config_set_om                         @0x83828  body=param_3
+key=0x0328 len=param_2  caller=wal_config_set_txop_duration               @0x13e1b8  body=param_3
+key=0x0328 len=param_2  caller=wal_config_txop_duration                   @0x17294c  body=param_3
+key=0x0328 len=param_2  caller=hmac_config_set_txop_duration              @0x786d4  body=param_3
+key=0x0328 len=param_2  caller=hmac_config_txop_duration                  @0x83880  body=param_3
+key=0x032c len=param_2  caller=wal_config_ack_policy                      @0x172914  body=param_3
+key=0x032c len=param_2  caller=hmac_config_ack_policy                     @0x683c8  body=param_3
+key=0x0333 len=param_2  caller=wal_config_event_tx_qos_null_data          @0x172978  body=param_3
+key=0x0333 len=param_2  caller=hmac_config_event_tx_qos_null_data         @0x7119c  body=param_3
+key=0x0334 len=param_2  caller=wal_config_set_txop_nav_timer_machw        @0x17296c  body=param_3
+key=0x0334 len=param_2  caller=hmac_config_set_txop_nav_timer_machw       @0x712a4  body=param_3
+key=0x0336 len=param_2  caller=hmac_config_enable_judge_26_tone           @0x74004  body=param_3
+key=0x033b len=param_2  caller=wal_config_event_tx_11ba                   @0x172974  body=param_3
+key=0x033b len=param_2  caller=hmac_config_event_tx_11ba                  @0x71220  body=param_3
+key=0x033c len=param_2  caller=wal_cfg_set_ns_ecwmin                      @0x13cb94  body=param_3
+key=0x033c len=param_2  caller=hmac_cfg_set_ns_ecwmin                     @0x87174  body=param_3
+key=0x033d len=param_2  caller=wal_cfg_set_ns_ecwmax                      @0x13cb98  body=param_3
+key=0x033d len=param_2  caller=hmac_cfg_set_ns_ecwmax                     @0x871f8  body=param_3
+key=0x033e len=param_2  caller=wal_cfg_set_ns_aifsn                       @0x13cb9c  body=param_3
+key=0x033e len=param_2  caller=hmac_cfg_set_ns_aifsn                      @0x87254  body=param_3
+key=0x033f len=0x1      caller=wal_cfg_get_ns_ecwmin                      @0x13e8cc  body=param_3
+key=0x033f len=0x1      caller=hmac_cfg_get_ns_ecwmin                     @0x8752c  body=param_3
+key=0x0340 len=0x1      caller=wal_cfg_get_ns_ecwmax                      @0x13e8d0  body=param_3
+key=0x0340 len=0x1      caller=hmac_cfg_get_ns_ecwmax                     @0x87588  body=param_3
+key=0x0341 len=0x1      caller=wal_cfg_get_ns_aifsn                       @0x13e8d4  body=param_3
+key=0x0341 len=0x1      caller=hmac_cfg_get_ns_aifsn                      @0x875e4  body=param_3
+key=0x0343 len=param_2  caller=hmac_cfg_set_iot_ns                        @0x872d8  body=param_3
+key=0x0344 len=0x1      caller=wal_cfg_get_ns_retry_cnt                   @0x13e940  body=param_3
+key=0x0344 len=0x1      caller=hmac_cfg_get_ns_retry_cnt                  @0x87334  body=param_3
+key=0x0349 len=param_2  caller=wal_config_set_cca_enhance                 @0x13b98c  body=param_3
+key=0x0349 len=param_2  caller=hmac_config_set_cca_enhance                @0x7460c  body=param_3
+key=0x034a len=param_2  caller=wal_config_set_dyn_bw_dscr_param           @0x13b258  body=param_3
+key=0x034a len=param_2  caller=hmac_config_set_dyn_bw_dscr_param          @0x87118  body=param_3
+key=0x034b len=param_2  caller=wal_config_hotspot_ap                      @0x172910  body=param_3
+key=0x034b len=param_2  caller=hmac_config_hotspot_ap                     @0x6751c  body=param_3
+key=0x034c len=param_2  caller=wal_11v_ap_tx_request_info                 @0x1720d4  body=param_3
+key=0x034c len=param_2  caller=hmac_11v_set_request_info                  @0x77c10  body=param_3
+key=0x034d len=param_2  caller=wal_11v_set_neighbor                       @0x1720d0  body=param_3
+key=0x034d len=param_2  caller=hmac_11v_set_neighbor                      @0x77c6c  body=param_3
+key=0x034e len=param_2  caller=hmac_11v_set_mbo_switch                    @0x170ac4  body=param_3
+key=0x034e len=param_2  caller=wal_11v_set_mbo_switch                     @0x1720bc  body=param_3
+key=0x034f len=param_2  caller=hmac_11r_set_gas_comback_delay             @0x170b7c  body=param_3
+key=0x034f len=param_2  caller=wal_11r_set_gas_comback_delay              @0x1720b8  body=param_3
+key=0x0352 len=param_2  caller=wal_config_save_ppdu_dscr                  @0x13cc3c  body=param_3
+key=0x0352 len=param_2  caller=hmac_config_save_ppdu_dscr                 @0x171b5c  body=param_3
+key=0x0353 len=param_2  caller=wal_config_set_cyc_sche_switch             @0x13cc40  body=param_3
+key=0x0353 len=param_2  caller=hmac_config_set_cyc_sche_switch            @0x171acc  body=param_3
+key=0x0355 len=param_2  caller=hmac_config_mbo_enable                     @0x16f23c  body=param_3
+key=0x0355 len=param_2  caller=wal_config_mbo_enable                      @0x17290c  body=param_3
+key=0x035a len=param_2  caller=wal_config_set_duration_bypass             @0x171fa0  body=param_3
+key=0x035a len=param_2  caller=hmac_config_set_duration_bypass            @0x860c8  body=param_3
+key=0x035d len=param_2  caller=wal_config_twt_enable                      @0x13cc38  body=param_3
+key=0x035d len=param_2  caller=hmac_config_twt_enable                     @0x16f15c  body=param_3
+key=0x035e len=param_3  caller=hmac_config_set_sae_pwe                    @0x73154  body=param_4
+key=0x035f len=0xc      caller=hmac_config_blacklist_probe                @0x171c00  body=&local_c0
+key=0x03e3 len=param_2  caller=hmac_config_pm                             @0x170ff4  body=param_3
+key=0x03e3 len=param_2  caller=wal_config_pm                              @0x172824  body=param_3
+key=0x03e4 len=0x4      caller=hmac_config_down_vap                       @0x16decc  body=&local_30
+key=0x03e4 len=0x4      caller=hmac_check_ap_channel_follow_sta           @0x57218  body=&local_30
+key=0x03e9 len=param_2  caller=hmac_config_set_start_log                  @0x7c358  body=param_3
+key=0x04b4 len=param_2  caller=wal_config_multiap_tool                    @0x13c9b0  body=param_3
+key=0x04b4 len=param_2  caller=hmac_config_multiap_tool                   @0xd4128  body=param_3
+key=0x04b6 len=param_2  caller=wal_config_multiap_sr_enable               @0x13c9b4  body=param_3
+key=0x04b6 len=param_2  caller=hmac_config_multiap_sr_enable              @0xd6f44  body=param_3
+key=0x04c4 len=0x1      caller=wal_config_set_btm_qry_reply_disable       @0x13cb70  body=param_3
+key=0x04c4 len=0x1      caller=hmac_config_set_btm_qry_reply_disable      @0x77cc8  body=param_3
+key=0x04c8 len=param_2  caller=hmac_config_set_bfer_support               @0x861e4  body=param_3
+key=0x04d1 len=0x1      caller=wal_config_get_rssi_ltf                    @0x13e830  body=param_3
+key=0x04d1 len=0x1      caller=hmac_config_get_rssi_ltf                   @0x7cae8  body=param_3
+key=0x04dd len=0x6      caller=wal_config_set_ie_rpt_en                   @0x13e160  body=&uStack_1a
+key=0x04dd len=0x6      caller=hmac_config_set_ie_rpt_en                  @0x769d8  body=&local_1a
+key=0x04e2 len=param_2  caller=wal_config_set_host_probe_rsp_en           @0x13e16c  body=param_3
+key=0x04e2 len=param_2  caller=hmac_config_set_host_probe_rsp_en          @0x76c54  body=param_3
+key=0x04e7 len=0x1      caller=wal_config_pbas                            @0x13dc14  body=&uStack_c8
+key=0x04e7 len=0x1      caller=hmac_pbas_config                           @0x148858  body=&local_c8
+key=0x04e8 len=(uint)local_cf * 0x14 + 4 caller=FUN_00147e50                               @0x147e50  body=&local_d0
+key=0x07d1 len=0x10     caller=hmac_config_user_info_syn                  @0x73580  body=&local_24
+key=0x07d2 len=0x4      caller=hmac_config_user_asoc_state_syn            @0x73338  body=&local_18
+key=0x07d3 len=0x4      caller=hmac_config_user_mpdu_info_depth           @0x73688  body=&local_20
+key=0x07d4 len=0x8      caller=hmac_init_user_security_port               @0x73938  body=&local_1c
+key=0x07d5 len=0x90     caller=hmac_config_user_rate_info_syn             @0x734a4  body=&local_a4
+key=0x07d7 len=0x10     caller=hmac_config_user_cap_syn                   @0x73400  body=auStack_24
+key=0x07d9 len=0x74     caller=hmac_config_ch_status_sync                 @0x73a60  body=auStack_90
+key=0x07e4 len=param_2  caller=hmac_config_set_user_hiex_enable           @0x16f39c  body=param_3
+key=0x07e4 len=param_2  caller=wal_config_set_user_hiex_enable            @0x171f64  body=param_3
+key=0x07e5 len=param_2  caller=hmac_config_set_dev_hiex_enable            @0x16f574  body=param_3
+key=0x07e5 len=param_2  caller=wal_config_set_dev_hiex_enable             @0x171f60  body=param_3
+key=0x07e6 len=param_2  caller=wal_config_set_btcoex_param                @0x171f5c  body=param_3
+key=0x07e6 len=param_2  caller=hmac_config_set_btcoex_param               @0x7309c  body=param_3
+key=0x07e7 len=0x1      caller=hmac_dfs_cac_stop                          @0xbcf7c  body=&local_3d
+key=0x07e7 len=0x1      caller=hmac_dfs_cac_stop                          @0xbcf7c  body=&local_3d
+key=0x07e7 len=0x1      caller=FUN_000bd424                               @0xbd424  body=&local_9
+key=0x07e7 len=0x1      caller=hmac_dfs_cac_start                         @0xbd670  body=&local_44
+key=0x07e7 len=0x1      caller=hmac_dfs_cac_timeout_fn                    @0xbe7d4  body=&local_44
+key=0x07e8 len=0x1      caller=hmac_chan_tx_cali_sync                     @0x56dac  body=&local_9
+key=0x07ec len=0x4      caller=hmac_config_sta_proxysta_mode_syn          @0x17108c  body=&local_18
+key=0x0fdc len=param_2  caller=wal_config_set_auth_attack_en              @0x13e19c  body=param_3
+key=0x0fdc len=param_2  caller=hmac_config_set_auth_attack_en             @0x78140  body=param_3
+key=0x138b len=0x1      caller=wal_config_get_current_pwr                 @0x13ea8c  body=param_3
+key=0x138b len=0x1      caller=hmac_config_get_current_pwr                @0x7f9b8  body=param_3
+key=0x138d len=param_2  caller=hmac_config_set_dev_hiex_acc_enable        @0x16f634  body=param_3
+key=0x138f len=param_2  caller=wal_config_set_multiuser_balance           @0x171f58  body=param_3
+key=0x138f len=param_2  caller=hmac_config_set_multiuser_balance          @0x76084  body=param_3
+key=0x1390 len=param_2  caller=hmac_config_notify_multiuser_balance       @0x76240  body=param_3
+key=0x1391 len=param_2  caller=hmac_config_pcie_magic_num_err_pro_stage   @0x762d0  body=param_3
+key=0x13d0 len=param_2  caller=hmac_config_add_bcn_country_ie             @0x16f6f4  body=param_3
+key=0x13d1 len=param_2  caller=hmac_config_multiap_cert_switch            @0x16f2dc  body=param_3
+key=0x13d1 len=param_2  caller=wal_config_multiap_cert_switch             @0x171f4c  body=param_3
+key=0x13d2 len=param_2  caller=wal_config_bk_live_stat                    @0x13e17c  body=param_3
+key=0x13d2 len=param_2  caller=hmac_config_bk_live_stat                   @0x76904  body=param_3
+key=0x13ed len=0x8      caller=hmac_config_acs                            @0x16fbf8  body=&local_d4
+key=0x13ed len=0x8      caller=wal_config_acs                             @0x17281c  body=&iStack_d4
+key=0x13ee len=param_2  caller=wal_config_set_tx_data_cnt                 @0x13e170  body=param_3
+key=0x13ee len=param_2  caller=hmac_config_set_tx_data_cnt                @0x76d38  body=param_3
+key=0x13ef len=param_2  caller=wal_config_set_probe_rsp_cnt               @0x13e174  body=param_3
+key=0x13ef len=param_2  caller=hmac_config_set_probe_rsp_cnt              @0x76ee4  body=param_3
+key=0x13f0 len=param_2  caller=wal_config_user_pwr_limit                  @0x13bd9c  body=param_3
+key=0x13f0 len=param_2  caller=hmac_config_user_pwr_limit                 @0x75e44  body=param_3
+key=0x13f1 len=0x4      caller=hmac_config_get_user_pwr_limit             @0x75d94  body=local_18
+key=0x13f2 len=0xc      caller=hmac_config_set_rx_resp_wait_time          @0x77090  body=param_3
+key=0x13f3 len=0xc      caller=wal_config_get_rx_resp_wait_time           @0x13f958  body=param_3
+key=0x13f3 len=0xc      caller=hmac_config_get_rx_resp_wait_time          @0x77360  body=param_3
+key=0x13f4 len=0x1      caller=hmac_config_set_protect_enable             @0x782cc  body=param_3
+key=0x13f5 len=param_2  caller=hmac_config_set_qbss_load                  @0x785f4  body=param_3
+key=0x13f6 len=param_2  caller=hmac_config_set_resp_hide                  @0x7879c  body=param_3
+
+== hmac_config_send_event: indirect-key call sites (key not literal at this site) ==
+caller=hmac_config_edca_param                     @0x7c108 args=param_1,param_4,param_2,param_3
+caller=hmac_config_txop_limit                     @0x7c168 args=param_1,param_4,param_2,param_3
+caller=hmac_config_set_wmm_params                 @0x83ddc args=param_1,uVar5 & 0xffff,param_2,param_3
+caller=hmac_config_11i_remove_key                 @0xb32d8 args=param_1,uVar7,param_2,param_3
+caller=wal_config_remove_key                      @0x13b6c8 args=param_1,uVar7,param_2,param_3
+caller=wal_config_set_wmm_params                  @0x13dc24 args=param_1,uVar5 & 0xffff,param_2,param_3
+
+== other primitives (hcc_msg_tx / hmac_send_msg / wal_send_cfg_event) ==
+hcc_msg_tx             caller=hdpp_config_send_event                   @0x159c0 args=iVar1
+hcc_msg_tx             caller=FUN_00015b4c                             @0x15b4c args=iVar1
+hcc_msg_tx             caller=hmac_rx_mic_failure_process              @0x1dfbc args=iVar5
+hcc_msg_tx             caller=hmac_mgmt_send_deauth_frame_notify       @0x1e9a4 args=iVar1
+hcc_msg_tx             caller=hmac_rx_data_send_disasoc_frame_notify   @0x1eb24 args=iVar1
+hcc_msg_tx             caller=hmac_tx_ba_notify                        @0x26b90 args=
+hcc_msg_tx             caller=hmac_tx_msdu_rw_err_proc                 @0x297dc args=iVar1
+hcc_msg_tx             caller=FUN_0002adc0                             @0x2adc0 args=iVar1
+hcc_msg_tx             caller=hmac_cfg_tx_sched_switch                 @0x2b8b0 args=iVar3
+hcc_msg_tx             caller=hmac_tx_complete_read_error_process      @0x2bdd4 args=
+hcc_msg_tx             caller=FUN_00049914                             @0x49914 args=iVar1
+hcc_msg_tx             caller=shuangta_irq_host_all                    @0x4a3a4 args=iVar1
+hcc_msg_tx             caller=shuangta_irq_host_all                    @0x4a3a4 args=
+hcc_msg_tx             caller=hmac_sdt_recv_reg_cmd                    @0x4e28c args=iVar1
+hcc_msg_tx             caller=hmac_event_acs_response                  @0x4e5b0 args=
+hcc_msg_tx             caller=FUN_0004fe78                             @0x4fe78 args=iVar2
+hcc_msg_tx             caller=FUN_00050330                             @0x50330 args=param_2
+hcc_msg_tx             caller=hmac_mgmt_reset_psm                      @0x503ac args=
+hcc_msg_tx             caller=hmac_send_mgmt_to_host                   @0x52464 args=iVar3
+hcc_msg_tx             caller=hmac_mgmt_tx_event_status                @0x527f4 args=
+hcc_msg_tx             caller=hmac_mgmt_rx_addba_rsp                   @0x55a94 args=iVar3
+hcc_msg_tx             caller=hmac_mgmt_rx_delba                       @0x55d88 args=
+hcc_msg_tx             caller=hmac_mgmt_tx_ampdu_start                 @0x5627c args=
+hcc_msg_tx             caller=hmac_mgmt_tx_ampdu_end                   @0x56444 args=
+hcc_msg_tx             caller=FUN_000565c8                             @0x565c8 args=
+hcc_msg_tx             caller=hmac_send_msg                            @0x56ec4 args=param_2
+hcc_msg_tx             caller=hmac_chan_do_sync                        @0x57c68 args=iVar1
+hcc_msg_tx             caller=hmac_chan_restart_network_after_switch   @0x587d0 args=
+hcc_msg_tx             caller=hmac_handle_disconnect_rsp_ap            @0x5af80 args=iVar2
+hcc_msg_tx             caller=hmac_handle_connect_rsp_ap               @0x5b1a0 args=iVar2
+hcc_msg_tx             caller=hmac_sta_wait_join_rx_beacon             @0x614d4 args=iVar1
+hcc_msg_tx             caller=hmac_sta_up_update_mu_edca_params_machw  @0x62140 args=iVar2
+hcc_msg_tx             caller=hmac_sta_up_update_edca_params_machw     @0x62480 args=iVar1
+hcc_msg_tx             caller=hmac_sta_sync_join_req_params            @0x62fac args=iVar1
+hcc_msg_tx             caller=hmac_sta_wait_join                       @0x638b8 args=iVar2
+hcc_msg_tx             caller=hmac_sta_handle_disassoc_rsp             @0x63c44 args=
+hcc_msg_tx             caller=hmac_config_send_event                   @0x67238 args=local_24
+hcc_msg_tx             caller=hmac_config_h2d_send_app_ie              @0x70188 args=iVar1
+hcc_msg_tx             caller=hmac_config_alg_send_event               @0x70c74 args=local_24
+hcc_msg_tx             caller=hmac_config_receive_all_sta_rssi         @0x774e8 args=iVar2
+hcc_msg_tx             caller=hmac_spectral_scan_complete              @0x99e70 args=iVar8
+hcc_msg_tx             caller=hmac_del_user_notify_dmac                @0x9d7f0 args=iVar1
+hcc_msg_tx             caller=hmac_user_add_notify_alg                 @0x9e624 args=iVar2
+hcc_msg_tx             caller=hmac_user_add                            @0x9eb34 args=iVar2
+hcc_msg_tx             caller=hmac_handle_scan_rsp_sta                 @0xa704c args=iVar1
+hcc_msg_tx             caller=hmac_report_connect_failed_result        @0xa88a8 args=iVar1
+hcc_msg_tx             caller=hmac_report_external_auth_req            @0xa8a94 args=iVar4
+hcc_msg_tx             caller=hmac_send_connect_result_to_dmac_sta     @0xa8d78 args=
+hcc_msg_tx             caller=hmac_handle_asoc_rsp_sta                 @0xa9280 args=iVar1
+hcc_msg_tx             caller=hmac_scan_config_bss_color               @0xa9e50 args=iVar2
+hcc_msg_tx             caller=hmac_scan_proc_scan_req_event_exception  @0xaa3dc args=
+hcc_msg_tx             caller=hmac_enc_scan_send_req                   @0xaad98 args=
+hcc_msg_tx             caller=hmac_scan_proc_sched_scan_req_event      @0xab288 args=iVar3
+hcc_msg_tx             caller=hmac_hsan_event_report                   @0xb9100 args=iVar1
+hcc_msg_tx             caller=hmac_report_cac_finish                   @0xbcd3c args=iVar1
+hcc_msg_tx             caller=hmac_dfs_cac_stop                        @0xbcf7c args=iVar2
+hcc_msg_tx             caller=hmac_report_cac_start                    @0xbd47c args=iVar1
+hcc_msg_tx             caller=hmac_acs_init_scan_hook                  @0xc4090 args=iVar5
+hcc_msg_tx             caller=hmac_csi_complete                        @0xc9ef8 args=iVar13
+hcc_msg_tx             caller=hmac_vip_frame_event_post                @0xd1058 args=
+hcc_msg_tx             caller=hmac_multiap_event_report                @0xd6368 args=iVar2
+hcc_msg_tx             caller=hmac_multiap_parse_chan_sel_req_msg      @0xdcfa0 args=iVar11
+hcc_msg_tx             caller=hmac_multiap_handle_steering_req_msg     @0xdf0b4 args=iVar13
+hcc_msg_tx             caller=FUN_000e3490                             @0xe3490 args=iVar1
+hcc_msg_tx             caller=hmac_edca_opt_timeout_fn                 @0xff644 args=iVar3
+hcc_msg_tx             caller=hmac_virtual_fill_tx_packet              @0x1058a8 args=iVar3
+hcc_msg_tx             caller=FUN_00109568                             @0x109568 args=iVar1
+hcc_msg_tx             caller=wal_netdev_set_mac_addr                  @0x126420 args=local_1c
+hcc_msg_tx             caller=wal_send_cfg_event_msg_tx                @0x13705c args=param_2
+hcc_msg_tx             caller=wal_wlan_cfg_module_host_process_entry   @0x13754c args=param_2,param_2,param_3,0
+hcc_msg_tx             caller=wal_acs_netlink_recv                     @0x138b7c args=iVar3
+hcc_msg_tx             caller=wal_dfr_excp_rx                          @0x1397e0 args=
+hmac_send_msg          caller=hmac_chan_initiate_switch_to_new_channel @0x56f2c args=param_1
+wal_send_cfg_event     caller=FUN_0010fdd0                             @0x10fdd0 args=param_1,1,5,&local_264,0,0
+wal_send_cfg_event     caller=FUN_001100fc                             @0x1100fc args=iVar2,1,0x1c,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_cfg80211_add_key                     @0x1109fc args=param_2,1,0x48,&local_274,1,&local_2bc
+wal_send_cfg_event     caller=wal_cfg80211_get_key                     @0x110d4c args=param_2,1,0x18,&local_282,1,&local_29c
+wal_send_cfg_event     caller=wal_cfg80211_remove_key                  @0x110fa0 args=param_2,1,0xc,&local_26c,1,&local_278
+wal_send_cfg_event     caller=wal_cfg80211_set_default_key             @0x111204 args=param_2,1,0x2c,&local_274,0,0
+wal_send_cfg_event     caller=wal_cfg80211_set_default_mgmt_key        @0x1113a0 args=param_2,1,0x2c,&local_26c,0,0
+wal_send_cfg_event     caller=wal_cfg80211_set_auth_mode               @0x111584 args=param_1,1,8,&local_25c,0,0
+wal_send_cfg_event     caller=wal_cfg80211_change_beacon               @0x111aac args=param_2,1,0xa0,&local_26c,0,0
+wal_send_cfg_event     caller=wal_cfg80211_stop_ap                     @0x111dac args=param_2,1,0x10,&local_25c,uVar3,uVar3
+wal_send_cfg_event     caller=wal_cfg80211_get_station                 @0x11270c args=param_2,1,0xb,&local_274,0,0
+wal_send_cfg_event     caller=FUN_00112e84                             @0x112e84 args=param_1,1,8,&local_27c,1,&local_280
+wal_send_cfg_event     caller=wal_cfg80211_start_ap_write_msg          @0x113548 args=param_3,1,0xa0,param_1,0,0
+wal_send_cfg_event     caller=wal_cfg80211_set_pmksa                   @0x113b74 args=param_2,1,0x1c,&local_26c,0,0
+wal_send_cfg_event     caller=FUN_00113d40                             @0x113d40 args=param_3,1,0x54,&local_26c,1,param_4
+wal_send_cfg_event     caller=wal_cfg80211_del_pmksa                   @0x113e30 args=param_2,1,0x1c,&local_26c,0,0
+wal_send_cfg_event     caller=wal_cfg80211_flush_pmksa                 @0x114010 args=param_2,1,4,&local_264,0,0
+wal_send_cfg_event     caller=FUN_001144ec                             @0x1144ec args=param_1,1,0x10,&local_274,0,0
+wal_send_cfg_event     caller=wal_cfg80211_set_power_mgmt              @0x1150ac args=param_2,1,6,&local_274,0,0
+wal_send_cfg_event     caller=wal_cfg80211_set_blacklist_mode          @0x116520 args=param_1,1,8,&local_264,0,0
+wal_send_cfg_event     caller=wal_cfg80211_blacklist_add               @0x1165e0 args=param_1,1,0x18,&local_264,0,0
+wal_send_cfg_event     caller=wal_cfg80211_blacklist_clr               @0x1166e8 args=param_1,1,10,&local_264,0,0
+wal_send_cfg_event     caller=wal_cfg2io_set_beacon                    @0x1170a4 args=param_1,1,0xa0,&local_27c
+wal_send_cfg_event     caller=wal_ioctl_set_mgmt_frame_cap_info        @0x117b88 args=param_1,1,0xc,&local_264,0,0
+wal_send_cfg_event     caller=FUN_00117c94                             @0x117c94 args=param_1,1,0x50,&local_264,0,0
+wal_send_cfg_event     caller=FUN_00117d8c                             @0x117d8c args=param_1,1,(iVar2 + 4U & 0xffff) + 4 & 0xffff,&local_26c,0,0
+wal_send_cfg_event     caller=wal_cfg_a4_sta_del                       @0x117eb0 args=param_1,1,0x16,&local_264,0,0
+wal_send_cfg_event     caller=wal_cfg_a4_neigh_del                     @0x117fe4 args=param_1,1,0x16,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_rssi_limit                    @0x118124 args=param_1,1,8,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_ioctl_get_reg_domain                 @0x118600 args=param_1,bVar1,2,&local_26,1,&local_24
+wal_send_cfg_event     caller=wal_hipriv_set_txpower                   @0x1188c0 args=param_1,1,8,&local_2b4,1,&local_2b8
+wal_send_cfg_event     caller=FUN_00118ab4                             @0x118ab4 args=*param_1,1,0xc,&local_26c,0,0
+wal_send_cfg_event     caller=FUN_00118f68                             @0x118f68 args=param_1,1,param_2[3] + 0xc,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_mode                      @0x119c2c args=param_1,1,8,&local_2c4,1,&local_2c8
+wal_send_cfg_event     caller=wal_ioctl_sync_get_no_rsp                @0x11b1b4 args=param_1,0,2,&local_42,0,0
+wal_send_cfg_event     caller=FUN_0011ced8                             @0x11ced8 args=param_1,1,5,&local_2c4,1,&local_2cc
+wal_send_cfg_event     caller=wal_io2cfg_get_chan_info                 @0x11d8cc args=param_1,0,2,&local_2a,1,&local_28
+wal_send_cfg_event     caller=wal_ioctl_get_param_char                 @0x11dd20 args=param_1,0,2,local_40,1,&local_44
+wal_send_cfg_event     caller=wal_ioctl_get_param_char                 @0x11dd20 args=param_1,0,2,&local_46,0,0
+wal_send_cfg_event     caller=wal_ioctl_start_fbt_scan                 @0x11f2e0 args=param_1,1,0x14,&local_264,0,0
+wal_send_cfg_event     caller=wal_ioctl_get_sta_11k_ability            @0x11f484 args=param_1,1,0x11,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_ioctl_set_sta_bcn_request            @0x11f5e8 args=param_1,1,0x14,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_ioctl_set_stay_time                  @0x11f77c args=param_1,1,8,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_ioctl_set_white_lst_ssidhiden        @0x11fac8 args=param_1,1,0xc,&local_264,1,&local_268
+wal_send_cfg_event     caller=FUN_0012172c                             @0x12172c args=param_1,1,0xc,&local_26c,1,param_4
+wal_send_cfg_event     caller=FUN_00121ba4                             @0x121ba4 args=iVar4,1,4,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_ioctl_pm                             @0x122604 args=param_1,1,8,&local_264,0,0
+wal_send_cfg_event     caller=wal_ioctl_set_access_event               @0x1226d8 args=param_1,1,0x10,&local_264,0,0
+wal_send_cfg_event     caller=wal_ioctl_set_wps_status                 @0x1227bc args=param_1,1,0x10,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_beacon_ext_ie             @0x1228a0 args=param_1,1,0x1fc,&local_2ca,0,0
+wal_send_cfg_event     caller=wal_ioctl_get_fast_aging                 @0x123284 args=param_1,0,2,local_27c,0,0
+wal_send_cfg_event     caller=wal_hipriv_get_beacon_rate               @0x1235d8 args=param_1,0,2,local_2cc,0,0
+wal_send_cfg_event     caller=wal_ioctl_get_eqmode                     @0x123988 args=param_1,0,2,&local_86,1,&local_84
+wal_send_cfg_event     caller=wal_ioctl_get_dieid                      @0x123b08 args=param_1,1,4,&local_27c,0,0
+wal_send_cfg_event     caller=wal_ioctl_get_chipid                     @0x123db0 args=param_1,0,2,&local_86,1,&local_84
+wal_send_cfg_event     caller=wal_ioctl_get_max_user                   @0x123f34 args=param_1,0,2,&local_22,1,&local_20
+wal_send_cfg_event     caller=wal_ioctl_get_param_char_process         @0x124058 args=param_1,0,2,(int)&local_2c + 2
+wal_send_cfg_event     caller=wal_ioctl_get_param_char_process         @0x124058 args=param_1,0,2,local_27c
+wal_send_cfg_event     caller=wal_hipriv_green_ap                      @0x1245f4 args=param_1,1,0x14,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_multiap_tool                  @0x124c84 args=param_1,1,(sVar1 & 0xffff) + 5 & 0xffff,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_multiap_sr_enable             @0x124dc4 args=param_1,1,(sVar1 & 0xffff) + 5 & 0xffff,&local_264,0,0
+wal_send_cfg_event     caller=wal_ioctl_set_ns_cfg                     @0x1250a0 args=param_1,1,6,&local_264,0,0
+wal_send_cfg_event     caller=wal_start_vap                            @0x12519c args=param_1,1,0x10,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_kick_sta                             @0x1252dc args=param_1,1,0x14,&local_26c,1,&local_270
+wal_send_cfg_event     caller=wal_hipriv_set_freq                      @0x1257c8 args=param_1,1,8,&local_2bc,1,&local_2c0
+wal_send_cfg_event     caller=wal_host_dev_init                        @0x125a94 args=iVar4,1,4,&uStack_264,1,&uStack_268
+wal_send_cfg_event     caller=FUN_00125ab0                             @0x125ab0 args=param_1,1,8,&local_264,0,0
+wal_send_cfg_event     caller=wal_netdev_open_ext                      @0x125d94 args=param_1,1,0x10,&local_264,1,&local_268
+wal_send_cfg_event     caller=FUN_00125d9c                             @0x125d9c args=param_1,1,0x1fc,&local_26c,1,&local_270
+wal_send_cfg_event     caller=FUN_00125f48                             @0x125f48 args=param_1,1,0x3c,&local_264,0,0
+wal_send_cfg_event     caller=FUN_00126158                             @0x126158 args=param_1,1,8,&local_264,0,0
+wal_send_cfg_event     caller=FUN_001266c4                             @0x1266c4 args=param_1,1,8,&local_27c,1,&local_280
+wal_send_cfg_event     caller=FUN_00126f0c                             @0x126f0c args=param_1,1,0x10,&local_26c,1,&local_270
+wal_send_cfg_event     caller=wal_netdev_open                          @0x127258 args=param_1,1,0x10,&uStack_264,1,&uStack_268
+wal_send_cfg_event     caller=wal_ioctl_set_vendor_ie                  @0x128598 args=param_1,1,0x1fc,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_ioctl_set_mlme                       @0x1286f4 args=param_1,1,0x216,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_ioctl_add_sta_node                   @0x1288c8 args=param_1,1,0xc,&local_264,1,&local_268
+wal_send_cfg_event     caller=FUN_00128b78                             @0x128b78 args=param_1,1,0x10,&local_26c,0,0
+wal_send_cfg_event     caller=wal_ioctl_get_essid                      @0x12b2e8 args=param_1,0,2,&local_22,1,&local_20
+wal_send_cfg_event     caller=wal_ioctl_get_bss_type                   @0x12b418 args=param_1,0,2,&local_1a,1,&local_18
+wal_send_cfg_event     caller=wal_ioctl_get_freq                       @0x12b4e8 args=param_1,0,2,&local_1a,1,&local_18
+wal_send_cfg_event     caller=wal_ioctl_get_param_no_wait              @0x12b8f8 args=param_1,param_1 == 0 || param_2 == (undefined4 *)0x0,2,&local_1a,1,&local_18
+wal_send_cfg_event     caller=wal_set_ap_max_user                      @0x12c134 args=param_1,1,8,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_config_mac_filter                    @0x12c284 args=param_1,1,0x18,&local_290,1,&local_294
+wal_send_cfg_event     caller=wal_ioctl_set_param_char_process_subioctl @0x12c808 args=param_1,1,8,&local_2bc
+wal_send_cfg_event     caller=wal_ioctl_set_param_char_process_subioctl @0x12c808 args=param_1,1,(sVar5 & 0xffff) + 5 & 0xffff,&local_26c
+wal_send_cfg_event     caller=wal_ioctl_set_param_char_process_subioctl @0x12c808 args=param_1,1,0x1fc,&local_2cc
+wal_send_cfg_event     caller=wal_ioctl_set_param_char_process_subioctl @0x12c808 args=param_1,1,8
+wal_send_cfg_event     caller=wal_ioctl_set_param_char_process_subioctl @0x12c808 args=param_1,1,iVar10,&local_2c4
+wal_send_cfg_event     caller=wal_ioctl_set_param_char_process_subioctl @0x12c808 args=param_1,1,8,&local_2b4
+wal_send_cfg_event     caller=wal_ioctl_set_param_char_process_subioctl @0x12c808 args=param_1,1,0x10,&local_35c,0,0
+wal_send_cfg_event     caller=wal_ioctl_set_param                      @0x12cd80 args=param_1,1,8,&local_26c,1,&local_270
+wal_send_cfg_event     caller=wal_ioctl_set_wme_params                 @0x12d24c args=param_1,1,0x10,&local_274,0,0
+wal_send_cfg_event     caller=wal_ioctl_get_stru_param                 @0x12d65c args=param_1,0,2,&local_46,1,&local_44
+wal_send_cfg_event     caller=wal_ioctl_get_stru_param                 @0x12d65c args=param_1,0,2,&local_46,0,0
+wal_send_cfg_event     caller=wal_ioctl_getcountry                     @0x12dbbc args=param_1,0,2,&local_22,1,&local_20
+wal_send_cfg_event     caller=wal_ioctl_set_param_char                 @0x12dcfc args=param_1,1,(uint)((int)puVar8 + 5) & 0xffff,puVar4
+wal_send_cfg_event     caller=wal_ioctl_set_freq                       @0x12e120 args=param_1,1,8,&local_264,0,0
+wal_send_cfg_event     caller=wal_ioctl_set_txpower                    @0x12e2b0 args=param_1,1,8,&local_26c,0,0
+wal_send_cfg_event     caller=wal_ioctl_set_wme_mu_edca_params         @0x12e48c args=param_1,1,0x10,&local_274,0,0
+wal_send_cfg_event     caller=wal_ioctl_priv_get_essid                 @0x12e63c args=param_1,0,2,&local_22,1,&local_20
+wal_send_cfg_event     caller=wal_ioctl_get_assoc_list                 @0x12e76c args=param_1,0,2,&local_26,1,&local_24
+wal_send_cfg_event     caller=wal_ioctl_priv_get_mode                  @0x12e984 args=param_1,0,2,&local_22,1,&local_20
+wal_send_cfg_event     caller=wal_ioctl_set_hwaddr                     @0x12ea94 args=param_1,1,0xc,&local_280
+wal_send_cfg_event     caller=wal_ioctl_setmac                         @0x12eea0 args=param_1,1
+wal_send_cfg_event     caller=wal_ioctl_priv_set_mode                  @0x1303c0 args=param_1,1,8,&local_2f8
+wal_send_cfg_event     caller=FUN_00130c94                             @0x130c94 args=param_1,1,uVar1 + 4,puVar2,1,&local_28
+wal_send_cfg_event     caller=wal_ioctl_config_block_sta_ns            @0x1313e4 args=param_1,1,8,param_2,0,0
+wal_send_cfg_event     caller=wal_ioctl_get_wse_sw                     @0x131f90 args=param_1,0,2,&local_1a,1,&local_18
+wal_send_cfg_event     caller=hwifi_config_send_tx_power               @0x1325fc args=param_1,1,(local_268 & 0xffff) + 4 & 0xffff,&local_264,0,0
+wal_send_cfg_event     caller=hwifi_config_send_tx_power_limit         @0x132704 args=param_1,1,local_26a + 4,&local_264,0,0
+wal_send_cfg_event     caller=wal_regdomain_update                     @0x132b30 args=param_1,1,8,puVar6,1,&local_2c
+wal_send_cfg_event     caller=wal_regdomain_update_for_dfs             @0x132f54 args=param_1,1,5,&local_26c,0,0
+wal_send_cfg_event     caller=FUN_00133698                             @0x133698 args=iVar2,1,0x58,&local_264,0,0
+wal_send_cfg_event     caller=FUN_00133e10                             @0x133e10 args=param_1,1,8,&local_26c,0,0
+wal_send_cfg_event     caller=wal_send_scan_abort_msg                  @0x134fe4 args=param_1,1,8,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_cfg80211_start_req                   @0x137ec4 args=param_1,1,uVar2,&local_26c,0,0
+wal_send_cfg_event     caller=wal_cfg80211_start_req                   @0x137ec4 args=param_1,1,uVar2,&local_26c,param_5,&local_270
+wal_send_cfg_event     caller=wal_send_set_ssid_event                  @0x1384ec args=param_1,1,0x28,&local_264,0,0
+wal_send_cfg_event     caller=wal_tx_mgmt_proc                         @0x1385e0 args=param_1,1,4,&local_274,0,0
+wal_send_cfg_event     caller=FUN_00139384                             @0x139384 args=*param_1,1,0x14,&local_264,1,&local_268
+wal_send_cfg_event     caller=FUN_001394f8                             @0x1394f8 args=param_1,1,8,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_atcmsrv_ioctl_get_rx_pckg            @0x13a500 args=param_1,1,0xc,&local_274,0,0
+wal_send_cfg_event     caller=wal_atcmsrv_ioctl_set_hw_addr            @0x13a82c args=param_1,1,0xc,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_dfs_radartool                 @0x13ffc4 args=param_1,1,(sVar1 & 0xffff) + 5 & 0xffff,&local_26c,0,0
+wal_send_cfg_event     caller=wal_hipriv_wds_vap_mode                  @0x14016c args=param_1,1,5,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_wds_vap_show                  @0x140338 args=param_1,1,5,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_wds_sta_add                   @0x140408 args=param_1,1,0x16,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_wds_node_add                  @0x14073c args=param_1,1,0x16,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_wds_sta_del                   @0x140984 args=param_1,1,0x16,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_wds_sta_age                   @0x140b7c args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_fast_aging_cfg                @0x140cc0 args=param_1,1,0xc,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_beacon_rate               @0x140fc8 args=param_1,1,8,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_trc_cfg                       @0x14143c args=param_1,1,0x14,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_car_cfg                       @0x141630 args=param_1,1,0x18,&local_2cc,0,0
+wal_send_cfg_event     caller=wal_hipriv_twt_enable                    @0x141c5c args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_mbo_enable                    @0x141e68 args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_mbo_switch                @0x142008 args=param_1,1,8,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_gas_comback_delay         @0x142278 args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_start_log                 @0x14241c args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_blacklist_add                 @0x1425a4 args=param_1,1,0x18,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_blacklist_del                 @0x1427c4 args=param_1,1,10,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_get_blacklist_mode            @0x142a2c args=param_1,bVar2,2,&local_1a,1,&local_18
+wal_send_cfg_event     caller=wal_hipriv_blacklist_clr                 @0x142b90 args=param_1,1,10,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_blacklist_aging           @0x142cd0 args=param_1,1,0x18,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_dhcp_req_disable_switch       @0x1430bc args=param_1,1,5,&local_26e,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_tid_set                   @0x14323c args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_snoop_on                  @0x143388 args=param_1,1,6,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_add_deny_table            @0x143544 args=param_1,1,0x1c,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_del_deny_table            @0x143694 args=param_1,1,0x1c,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_cfg_deny_table            @0x1437e4 args=param_1,1,6,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_show_snoop_table          @0x1439a0 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_show_snoop_deny_table     @0x143aec args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_igmp_packet_xmit              @0x143c3c args=param_1,1,0x14,&local_2d2,0,0
+wal_send_cfg_event     caller=wal_hipriv_bsd                           @0x14408c args=param_1,1,(sVar1 & 0xffff) + 5 & 0xffff,&local_26c,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_isolation_type            @0x14427c args=param_1,1,6,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_frequency_on              @0x14453c args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_m2u_adaptive_on               @0x14468c args=param_1,1,0xc,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_oma                       @0x1448bc args=param_1,1,0xc,&local_2c2,0,0
+wal_send_cfg_event     caller=wal_hipriv_proxysta_switch               @0x144b00 args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_dev_hiex_acc_enable       @0x144f48 args=param_1,1,8,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_add_bcn_country_ie            @0x1451c0 args=param_1,1,0xc,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_11k_set_neighbor              @0x145548 args=param_1,1,200,local_320,0,0
+wal_send_cfg_event     caller=wal_hipriv_send_radio_meas_req           @0x145a48 args=param_1,1,0x80,&local_372,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_11k_switch                @0x146294 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_query_stat_info               @0x1463e8 args=param_1,1,(sVar1 & 0xffff) + 5 & 0xffff,&local_26c,0,0
+wal_send_cfg_event     caller=wal_hipriv_enable_11k_stat               @0x146540 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_11v_tx_request                @0x146698 args=param_1,1,0x20,&local_30c,0,0
+wal_send_cfg_event     caller=wal_hipriv_11v_set_request_info          @0x146aa0 args=param_1,1,0xc,&local_2c8,0,0
+wal_send_cfg_event     caller=wal_hipriv_11v_set_neighbor              @0x146d2c args=param_1,1,0x20,&local_2c8,0,0
+wal_send_cfg_event     caller=wal_hipriv_11v_cfg_wl_mgmt               @0x1470e4 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_11v_cfg_bsst                  @0x147260 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_11v_tx_query                  @0x1473dc args=param_1,1,0xc,&local_2ca,0,0
+wal_send_cfg_event     caller=wal_hipriv_get_unassoc_sta_rssi          @0x1476cc args=param_1,1,0x14,&local_2c2,0,0
+wal_send_cfg_event     caller=wal_hipriv_speedtest_opt                 @0x147a8c args=param_1,1,0xc,&local_314,0,0
+wal_send_cfg_event     caller=wal_hipriv_get_rx_traffic_sleep          @0x1521e4 args=param_1,0,2,&local_16,0,0
+wal_send_cfg_event     caller=wal_hipriv_neighb_ap_scan                @0x152278 args=param_1,1,8,&local_264,1,&local_268
+wal_send_cfg_event     caller=wal_hipriv_get_tx_data_cnt               @0x152484 args=param_1,0,2,&local_1a,1,&local_18
+wal_send_cfg_event     caller=wal_hipriv_get_probe_rsp_cnt             @0x152574 args=param_1,0,2,&local_1a,1,&local_18
+wal_send_cfg_event     caller=wal_hipriv_2040_coext_info               @0x152664 args=param_1,1,(sVar1 & 0xffff) + 5 & 0xffff,&local_264,0,0
+wal_send_cfg_event     caller=FUN_001529a4                             @0x1529a4 args=param_1,1,5,&local_26c,0,0
+wal_send_cfg_event     caller=wal_hipriv_del_vap                       @0x152aa4 args=param_1,1,0x1c,&local_26c,1,&local_270
+wal_send_cfg_event     caller=wal_hipriv_rx_fcs_info                   @0x1531bc args=param_1,1,0xc,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_chip_max_user             @0x153498 args=param_1,1,0xc,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_ampdu_tx_on                   @0x153648 args=param_1,1,0x18,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_rx_resp_wait_time         @0x153818 args=param_1,1,0x10,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_rx_traffic_sleep          @0x153af4 args=param_1,1,8,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_multiuser_balance         @0x153cc8 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_txmsdu_fifo                   @0x153e20 args=param_1,1,8,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_enable_pmf                    @0x154008 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_amsdu_start                   @0x154130 args=param_1,1,0x10,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_hide_ssid                     @0x154390 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_bfer_support              @0x1544ac args=param_1,1,8,&local_2b4,1,&local_2bc
+wal_send_cfg_event     caller=wal_hipriv_set_bfee_support              @0x154650 args=param_1,1,8,&local_2b4,1,&local_2bc
+wal_send_cfg_event     caller=wal_hipriv_authrsp_timeout               @0x154828 args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_amsdu_tx_on                   @0x154994 args=param_1,1,0x18,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_kick_user                     @0x154ab4 args=param_1,1,0x14,&local_2c2,0,0
+wal_send_cfg_event     caller=wal_hipriv_beacon_chain_switch           @0x154d18 args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_ext_twt_ie_switch             @0x154ec0 args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_enable_2040bss                @0x155014 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_custom_test                   @0x155178 args=param_1,1
+wal_send_cfg_event     caller=wal_hipriv_set_ap_user_aging_time        @0x155330 args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_add_country_switch            @0x155444 args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_2040_coext_support        @0x15558c args=param_1,1,8,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_del_user                      @0x1556d8 args=param_1,1,0x10,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_add_user                      @0x1558b0 args=param_1,1,0x10,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_regdomain_pwr             @0x155ba4 args=param_1,1,8,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_send_cfg_without_data         @0x155fe8 args=param_1,1,4,&local_264,0,0
+wal_send_cfg_event     caller=wal_hipriv_send_cfg_uint32_data          @0x15609c args=param_1,1,8,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_ioctl_sync_get_with_param            @0x15620c args=*param_1,1,param_5,param_4,0,0
+wal_send_cfg_event     caller=wal_vap_info_seq_show_sec                @0x157424 args=iVar3,0,2,&local_32,1,&local_30
+wal_send_cfg_event     caller=wal_hilink_ioctl_get_channel_usage       @0x1577b0 args=param_1,0,2,local_27c,0,0
+wal_send_cfg_event     caller=wal_hipriv_add_vap                       @0x157b7c args=param_1,1,0x1c,&local_31c,1,&local_320
+wal_send_cfg_event     caller=wal_hipriv_add_vap                       @0x157b7c args=iVar6,1,0x1c,&local_31c,1,&local_320
+wal_send_cfg_event     caller=wal_hipriv_alg_cfg                       @0x15881c args=param_1,1,0xc,&local_2bc,1,&local_2c0
+wal_send_cfg_event     caller=wal_hipriv_set_edca_param                @0x158a60 args=param_1,1,8,&local_2bc,0,0
+wal_send_cfg_event     caller=wal_hipriv_get_edca_param                @0x158ce4 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=wal_hipriv_set_txop_limit                @0x158e74 args=param_1,1,10,&local_2c4,0,0
+wal_send_cfg_event     caller=wal_hipriv_get_txop_limit                @0x159074 args=param_1,1,5,&local_2b4,0,0
+wal_send_cfg_event     caller=FUN_00174674                             @0x174674 args=param_1,1,5,&local_26c,0,0
+wal_send_cfg_event     caller=FUN_001747a4                             @0x1747a4 args=iVar4,1,0x1c,&local_27c,1,&local_280
+wal_send_cfg_event     caller=wal_hipriv_iot_enhance_mode              @0x174fdc args=param_1,1,0xc,&local_2ca,0,0
+
+wrote evidence/h2d-census.json

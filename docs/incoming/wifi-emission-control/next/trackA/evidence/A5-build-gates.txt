@@ -1,0 +1,5 @@
+== TrackA-5 build gates (tools/build.sh, logdir /tmp/a5/build-v2b; two consecutive builds identical)
+CC_count=63
+warning_count=0
+error_count=0
+expected: EXPECT_CC=63 EXPECT_PARAMS=93; ALL GATES PASS printed by tools/build.sh

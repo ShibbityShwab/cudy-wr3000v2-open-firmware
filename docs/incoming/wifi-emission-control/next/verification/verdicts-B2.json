@@ -1,0 +1,324 @@
+{
+  "report": "opensource/docs/incoming/wifi-emission-control/next/verification/V-B2.md",
+  "verifier": "v-b2",
+  "date": "2026-12-02",
+  "target": "opensource/docs/incoming/wifi-emission-control/next/trackB/B2-rx-classify.md",
+  "target_claims": "opensource/docs/incoming/wifi-emission-control/next/trackB/B2-rx-classify.claims.json",
+  "target_tool_selftest": {
+    "cmd": "next/trackB/tools/b2_rx_classify.py --selftest",
+    "result": "111/111 PASS",
+    "assessment": "asserts instruction encodings and raw literals only; does not assert table-entry alignment or semantics; green while B2-12/B2-15 are false"
+  },
+  "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/verification/tools/v_b2_check.py",
+  "regen_result": "126/126 PASS",
+  "pins": {
+    "firmware": {
+      "path": "/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin",
+      "bytes": 928920,
+      "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+      "ca_rule": "CA = file offset + 0x40000"
+    },
+    "vendor_module": {
+      "path": "rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko",
+      "bytes": 3564728,
+      "sha256": "de78ec07e46e70ce8befa788a2a5d11d17e80cdea7c2789b721b0be5dcfd9521",
+      "note": "ET_REL; ELF symbol addr = Ghidra addr - 0x10000"
+    },
+    "host_windows": {
+      "chip_ram_phys_formula": "CPU0 RAM host phys = CA + 0x406B8000 (region-10 DRACR base 0x406B8000, prior lanes)",
+      "device_io_formula": "BAR0 = 0x3B8000 + (CA - 0x40000000) (region-3, prior lanes)"
+    }
+  },
+  "six_demanded_checks": [
+    {
+      "n": 1,
+      "topic": "SPLIT 0xB9D16-0xB9D20 route/class and g1 id13 only on host route",
+      "verdict": "PASS",
+      "claims": [
+        "B2-03",
+        "B2-04",
+        "B2-05"
+      ]
+    },
+    {
+      "n": 2,
+      "topic": "full-image received-descriptor store census",
+      "verdict": "CORRECTED",
+      "claims": [
+        "B2-07"
+      ],
+      "correction": "0xB2DCC is the only received-descriptor-byte store, but the normalize memcpy 0xB9A56 overwrites node+0xC..0x3B incl. node+0x2A/+0x2C and 0xBFE0C is a second r0 store on a fresh TX frame; no CPU0 store authors route/D2/user-id values (MAC-stamped conclusion survives)"
+    },
+    {
+      "n": 3,
+      "topic": "0x914CC host dispatcher decode",
+      "verdict": "PASS",
+      "claims": [
+        "B2-08",
+        "B2-09"
+      ]
+    },
+    {
+      "n": 4,
+      "topic": "auth block 0x8F874 + host-settable gate key",
+      "verdict": "FAIL_ON_KEY_IDENTITY",
+      "claims": [
+        "B2-10",
+        "B2-11",
+        "B2-12",
+        "B2-13",
+        "B2-14",
+        "B2-15"
+      ],
+      "correction": "block structure PASS and boot default 0x02 PASS; the gate bit chip+0x501 bit1 is set by H2D key 0x0FDC (worker 0x84A44, vendor hmac_config_set_auth_attack_en 0x68140), NOT 0x02C2 (worker 0x427D0 -> VAP+0x190/+0x59 bit0, 11k switch). Table is {u16 key;u16 pad;u32 handler} stride 8; {0x84A45,0x02C2} at 0x10C8D8/DC is handler-of-entry-211 + key-of-entry-212"
+    },
+    {
+      "n": 5,
+      "topic": "mechanism table + PD9 route-stamp datum",
+      "verdict": "PASS_WITH_QUALIFICATION",
+      "claims": [
+        "B2-18",
+        "B2-19",
+        "B2-20"
+      ],
+      "qualification": "probes delivered => class==1 & route!=8 is forced; (c) has no dedicated first-auth drop - only dup/rate/general-handler"
+    },
+    {
+      "n": 6,
+      "topic": "read-only decisive probe pack addresses",
+      "verdict": "CORRECTED",
+      "claims": [
+        "B2-21"
+      ],
+      "correction": "snapshot base is band object 0x15CA08, not per-link/bank 0x174BF0; band0 snapshot host phys 0x408164CC (ts), 0x408164D0 (seq), 0x408164D2 (SA), 0x408164D8 (dur); band1 0x40818034/38/3A/40; chip+0x501 0x40829329 correct"
+    }
+  ],
+  "critical_question": {
+    "question": "what does the 0x8F77C auth block do to an auth frame that passes its checks - deliver or something else?",
+    "answer": "PASS-THROUGH ADDITIVE FILTER, NOT A DELIVERY GATE. On pass it falls to the same general management handler 0x8F82E that delivers non-auth management frames (probes); the delivery flag is untouched; the caller appends at 0x9196A only if return==0 and flag==1. The block itself has no append and no g1-id13 build; its only effects are two drops: duplicate auth (same SA+seq+dur within 5000 ms of the previous snapshot; 0x8F994-0x8F996) and per-user rate drop (0x8FA16/0x8FA18). Short auth (len<=0x1D) bypasses the block entirely (0x8F884 bls 0x8F9B6, flag untouched).",
+    "staging": "DO NOT stage b2_auth_gate_11k as designed. Wrong key (0x02C2 vs 0x0FDC) makes the readback impossible by construction; even correctly keyed the block cannot restore a first auth dropped upstream or passed through; and clearing it cannot explain the Mode-B symptom. Stage the read-only probe instead. Only after the probe shows SA==client MAC + recent ts is a default-off, fail-closed 0x0FDC body{0x00} experiment meaningful (predicted low value)."
+  },
+  "claims": [
+    {
+      "id": "B2-01",
+      "verdict": "PASS",
+      "evidence": "CA 0xB9BDA strb r3,[r5,#6]; 0xB9F8C strb r3,[r2,#6]; 0xBA0FC ldrb r0,[r0,#6]; 0xBA108 bl 0xBC524; 0xBC524 module-bound cmp #0x12 + u32[+0x650]/u16[+0x6FC]",
+      "regen": "v_b2_check.py",
+      "comment": "module/destination index, not a forward flag - confirmed"
+    },
+    {
+      "id": "B2-02",
+      "verdict": "PASS",
+      "evidence": "0xB9820/0xB982E forward flag node+0x1D bit6; normalized 0xB9974-0xB9980; 0xB2CF4 reads u8[container+7]>>4 at 0xB2D14; store 0xB2DCC strb r3,[r0,#-0x1d] = node+0x1F",
+      "regen": "v_b2_check.py",
+      "comment": "class re-stamp path confirmed; never selects host/local route"
+    },
+    {
+      "id": "B2-03",
+      "verdict": "PASS",
+      "evidence": "0xB9D16 ldrh.w r3,[r5,#0x15]; 0xB9D1A and #0xc; 0xB9D1E cmp #8; 0xB9D20 bne.w 0xB9EAA; raw source 0xB9A04 ldrh [r0,#-0x12], store 0xB9A26 strh.w [sp,#0x45]; geometry 0x40CBA=node+0xC, 0x40CCE=node+0x3C",
+      "regen": "v_b2_check.py",
+      "comment": "rxinfo[0x15] is normalized from raw node+0x2A and lives at node+0x21"
+    },
+    {
+      "id": "B2-04",
+      "verdict": "PASS",
+      "evidence": "0xBA07E bl 0xFE578; 0xBA092 bl 0x914CC; drain 0xBA0A0; g1 id13 build 0xBA144 bfi group, 0xBA150 movs #0xd, 0xBA156 len, 0xBA174 bl 0x4BDCE, 0xBA17A bl 0x102760",
+      "regen": "v_b2_check.py",
+      "comment": "host route and g1 id13 confirmed"
+    },
+    {
+      "id": "B2-05",
+      "verdict": "PASS",
+      "evidence": "0xB9D24 local; 0xB9D4E-0xB9D54 D2 mask 0x70 need 0x40 else log 0x6FC at 0xB9EA2/free; 0xBD6B8->0x8CFF8 SA selection; 0x1028F4 SA lookup; reports 0xB9E5A arg7/0xB9E7E arg6 -> 0xBD738; ids at 0xBD7E0 IT block (0x14/0x15); post 0xBD8A6; no id13 build in [0xB9D24,0xB9EA0)",
+      "regen": "v_b2_check.py",
+      "comment": "route-8 local reports confirmed; g1 id13 never built there"
+    },
+    {
+      "id": "B2-06",
+      "verdict": "PASS",
+      "grade_reported": "[V*]",
+      "evidence": "committed wifi-vendor-mlme/evidence/d2h-tables.txt entries [14]/[15] -> hmac_mgmt_send_disasoc_deauth_event; firmware report payload/ids re-derived",
+      "regen": "sed -n '1,35p' opensource/docs/incoming/wifi-vendor-mlme/evidence/d2h-tables.txt",
+      "comment": "V* re-read, consistent"
+    },
+    {
+      "id": "B2-07",
+      "verdict": "CORRECTED",
+      "evidence": "independent resync sweep: 127 bl 0x40CCE sites; only received-descriptor-byte store = 0xB2DCC (strb r3,[r0,#-0x1d]); 0xBFE0C (str sb,[fp,#-0x28]) initialises a fresh TX frame node; normalize memcpy 0xB9A56 (dst 0x40CBA(frame), len 0x30) overwrites node+0xC..0x3B incl. +0x2A/+0x2C",
+      "regen": "v_b2_check.py",
+      "comment": "MAC-stamped conclusion stands; literal wording 'nothing writes node+0x2A/0x2C' is false"
+    },
+    {
+      "id": "B2-08",
+      "verdict": "PASS",
+      "evidence": "dispatcher 0x91600/0x91604 memcmp via ARM 0x1035A8; SA 0x1028F4 at 0x9162C; route-8 SA path 0xBD6B8/0x8CFF8; auth SA memcmp 0x8F982; 0x101D56 called 0xB9A80/0x91766",
+      "regen": "v_b2_check.py",
+      "comment": "no address comparison decides host-vs-local"
+    },
+    {
+      "id": "B2-09",
+      "verdict": "PASS",
+      "evidence": "flag sp+0x19 init 1 at 0x914EE/0x914F0; mgmt 0x918E6; filter 0x918EC-0x91904 marker-only; bl 0x8F77C 0x91942; append 0x9196A only if 0x91948 return==0 and 0x9195E-0x91964 flag==1; control/data branch 0x9152E with DA memcmp/SA lookup",
+      "regen": "v_b2_check.py",
+      "comment": "dispatcher model confirmed"
+    },
+    {
+      "id": "B2-10",
+      "verdict": "PASS",
+      "evidence": "gate 0x8F800/0x8F804/0x8F806; FC 0x8F874/0x8F87A; len 0x8F87E-0x8F884; snapshot writes 0x8F888-0x8F954; dup memcmp 0x8F982; dup drop flag 0x8F994-0x8F996; rate drop 0x8FA16/0x8FA18; logs 0x6E7/0x6F5/0x70C/0x746",
+      "regen": "v_b2_check.py",
+      "comment": "structure confirmed; also note len<=0x1D bypasses the block (0x8F884)"
+    },
+    {
+      "id": "B2-11",
+      "verdict": "PASS",
+      "evidence": "0x581C8 -> 0x943AC; literal 0x943C8 = 0x170E28; chip+0x501 = 0x171329 -> phys 0x40829329",
+      "regen": "v_b2_check.py",
+      "comment": "confirmed"
+    },
+    {
+      "id": "B2-12",
+      "verdict": "FAIL",
+      "evidence": "table A format {u16 key;u16 pad;u32 handler} stride 8 (walker 0x43D58: 0x43D90 key, 0x43D96 stride, 0x43DA2 bound 0x6C8, 0x43DCE handler [r1,#4]); A[211] CA 0x10C8D4 key 0x0FDC handler 0x84A44; A[212] CA 0x10C8DC key 0x02C2 handler 0x427D0; 0x0FDC worker 0x84A78/0x84A80/0x84A84 sets chip+0x501 bit1; 0x02C2 worker 0x427D6/0x427E0/0x427E4 sets VAP+0x190+0x59 bit0",
+      "regen": "v_b2_check.py",
+      "comment": "B2 read adjacent raw u32s and mis-paired handler/key; the KAT rows pass while the claim is false"
+    },
+    {
+      "id": "B2-13",
+      "verdict": "PASS_VENDOR_FACT_CORRECTED_LINKAGE",
+      "evidence": "objdump: hmac_config_set_11k_switch ELF 0xBF5CC movw r1,#0x2c2; wal_hipriv_set_11k_switch ELF 0x136294 same key; hmac_config_set_auth_attack_en ELF 0x68140 movw r1,#0xfdc and host mirror [chip+0x541] bit1",
+      "regen": "objdump -d <ko> | sed -n '/<symbol>:/,/^$/p'",
+      "comment": "0x02C2 is the 11k switch; it does not control chip+0x501 bit1 (B2's Ghidra addresses 0xCF5CC/0x146294 are ELF+0x10000)"
+    },
+    {
+      "id": "B2-14",
+      "verdict": "PASS",
+      "evidence": "0x48568 bl 0xFDDD8; 0xFDDDC bl 0x943AC; 0x943C8 literal 0x170E28; 0x48628 ldrb [r5,#0x501]; 0x48630 bfi bit0 (r4=0); 0x48636 orr #2; 0x48646 strb -> chip+0x501=0x02",
+      "regen": "v_b2_check.py",
+      "comment": "boot default armed (0x02) confirmed; prior boot-gate lane documents the 0x170E28 arena memsets"
+    },
+    {
+      "id": "B2-15",
+      "verdict": "CORRECTED",
+      "evidence": "A[31] CA 0x10C334 key 0x07D8 handler 0x43320; A[32] CA 0x10C33C key 0x011F handler 0x848CC; worker 0x43320 sets chip+0x501 bit0 and [vap+0x4B8]+0xEC3=body[1]",
+      "regen": "v_b2_check.py",
+      "comment": "same table mis-pairing as B2-12; 0x43320 belongs to key 0x07D8, real 0x011F handler is 0x848CC; bit0/no-RX-reader part survives"
+    },
+    {
+      "id": "B2-16",
+      "verdict": "PASS_SPOT_CHECKED",
+      "evidence": "SMAC 2g ISR CA 0x11A65C push; cursor 0x11A680 ldrb [r5,#0x8f0]; slot flag 0x11A696 ldrb [r3,#0x525]; callback table 0x11A68A-0x11A692; CPU0 producer 0xB53A4/post 0xB5492 rows green",
+      "regen": "v_b2_check.py (partial) + target KAT",
+      "comment": "instruction sites real; full SMAC semantics not re-proved from scratch"
+    },
+    {
+      "id": "B2-17",
+      "verdict": "PASS",
+      "grade_reported": "[V*]",
+      "evidence": "committed wifi-smac-rev/REPORT.md section 0.1/3.3 (not re-derived here)",
+      "regen": "read cited lane",
+      "comment": "explains missing ACK, not missing host delivery"
+    },
+    {
+      "id": "B2-18",
+      "verdict": "PASS",
+      "grade_reported": "[V*]",
+      "evidence": "committed REPORT rounds 228/231/245/246/250-252 (probes subtype 0x04, rssi -28..-38; round 246 filter on/off identical); firmware 0x918EC-0x91904 marker-only re-derived",
+      "regen": "grep -n 'mgmt RX delivered' opensource/docs/incoming/wifi-emission-control/REPORT.md",
+      "comment": "confirmed"
+    },
+    {
+      "id": "B2-19",
+      "verdict": "PASS",
+      "grade_reported": "[V*]",
+      "evidence": "build/evidence-bench-gates/2026-11-28-pd9-verdict.txt: P24 0x0b0b (band+0xCC0/0xCC1=11/11), delivery counters all 0, g1 id13=0, split-8 path",
+      "regen": "read cited verdict file",
+      "comment": "route stamp is boot/config-dependent as claimed"
+    },
+    {
+      "id": "B2-20",
+      "verdict": "PASS_AS_INFERENCE",
+      "evidence": "class==1 forced at 0xB9D04; route!=8 forced at 0xB9D16-0xB9D20; G7 0xBA134; delivered probes imply these held",
+      "regen": "v_b2_check.py",
+      "comment": "qualification: (c) has no dedicated first-auth drop, only dup/rate/general-handler"
+    },
+    {
+      "id": "B2-21",
+      "verdict": "CORRECTED",
+      "evidence": "auth-block base = [module+0x4B8] (0x91500, 0x8F780); bind 0x44BBC/0x44BC2 sets +0x4B0 = per-link 0x174BF0 (stride 0xE28 at 0xF4F4E) and +0x4B8 = band object 0x15CA08 (stride 0x1B68 at 0xA4FE2); snapshot writers only in 0x8F77C; fields ts(0x8F90E), SA(0x8F91A-0x8F93C), seq(0x8F948), dur(0x8F954); other 0x1AC8 refs are movw log args",
+      "regen": "v_b2_check.py",
+      "comment": "right field map, wrong base: correct phys band0 0x408164CC/D0/D2/D8, band1 0x40818034/38/3A/40; B2's 0x4082E6B4 is wrong"
+    },
+    {
+      "id": "B2-22",
+      "verdict": "FAIL",
+      "evidence": "see B2-12/B2-21 and critical_question; the proposed 0x02C2 body{0} cannot change 0x40829329; the block is additive-only and cannot restore a first auth",
+      "regen": "v_b2_check.py",
+      "comment": "do not stage; corrected experiment would post key 0x0FDC body{0x00} default-off/fail-closed, and only after the read-only probe"
+    },
+    {
+      "id": "B2-23",
+      "verdict": "PASS_AS_U",
+      "evidence": "0x101D56 exists; called at 0xB9A80 (builder) and 0x91766 (dispatcher)",
+      "regen": "v_b2_check.py",
+      "comment": "host visibility still [U] as claimed"
+    },
+    {
+      "id": "B2-24",
+      "verdict": "PASS_AS_U",
+      "evidence": "direct read 0x11A696 ldrb.w r7,[r3,#0x525]; committed wifi-smac-rev section 3.2 says u8[slot+0x8F5]",
+      "regen": "v_b2_check.py",
+      "comment": "discrepancy real; not load-bearing"
+    }
+  ],
+  "probe_pack": {
+    "chip_501": {
+      "ca": "0x171329",
+      "host_phys": "0x40829329",
+      "width": "u8",
+      "boot_expect": "0x02",
+      "meaning": "auth-attack block armed"
+    },
+    "band0_object": "0x15CA08",
+    "band0_snapshot": {
+      "ts": {
+        "ca": "0x15E4CC",
+        "host_phys": "0x408164CC",
+        "width": "u32",
+        "source": "FUN_0010338C(FUN_00041844(),0x28) ms"
+      },
+      "seq": {
+        "ca": "0x15E4D0",
+        "host_phys": "0x408164D0",
+        "width": "u16",
+        "source": "MPDU+0x1A"
+      },
+      "sa": {
+        "ca": "0x15E4D2",
+        "host_phys": "0x408164D2",
+        "width": "6B",
+        "source": "MPDU+0xA..0xF"
+      },
+      "dur": {
+        "ca": "0x15E4D8",
+        "host_phys": "0x408164D8",
+        "width": "u16",
+        "source": "MPDU+0x18"
+      }
+    },
+    "band1_snapshot_ts": {
+      "ca": "0x160034",
+      "host_phys": "0x40818034"
+    },
+    "interpretation": "SA==client MAC + recent ts => auth reached host-route mgmt processor (loss after SPLIT); zero/stale => SPLIT route-8 / MAC admission owns it"
+  },
+  "staging_recommendation": "Do not stage the b2_auth_gate_11k driver param as designed (wrong key 0x02C2; block is additive-only; cannot restore first-auth delivery; readback would fail by construction). Stage the read-only probe pack first (0x408164CC/D0/D2/D8 band0 snapshot + 0x40829329 chip gate; band1 variants if needed). Only if the snapshot shows the client SA with a recent timestamp consider a default-off, fail-closed experiment posting g0 id1 key 0x0FDC body {0x00} after AP start and requiring pre-post 0x40829329==0x02; predicted low value.",
+  "limits": [
+    "live route/D2/class of the client auth never observed [U]",
+    "MAC-side route-stamp rule undecoded [U]",
+    "0x101D56 semantics [U]",
+    "live probe values [U]"
+  ],
+  "selftest_notes": "b2_rx_classify.py --selftest prints 111/111 PASS but validates only instruction encodings/literals; its two raw-u32 adjacency rows are exactly what hides the B2-12/B2-15 mis-pairing (handler of entry k + key of entry k+1)"
+}

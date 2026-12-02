@@ -1,0 +1,226 @@
+[
+ {
+  "id": "B1-01",
+  "claim": "The per-chain address entry is slot = u32[bandctx+0x2A0] + idx*0x80 (bandctx = 0xF4F48(helper[0],helper[1]) = 0x174BF0 + 0xE28*band; helper = u32[mctx+0x4AC]); pair A word0/1 at +0xEC/+0xF0 are written by CA 0xBD038 (stores 0xBD0AC/0xBD0B0), pair B word0/1 at +0xF4/+0xF8 by CA 0xBC830 (stores 0xBC8A2/0xBC8A6); encoding word0=rev16(u16(mac[0..1])), word1=rev16(u16(mac[2..3]))<<16|mac[4]<<8|mac[5]; for 02:00:68:69:35:01 = 0x00000200/0x68693501.",
+  "grade": "V",
+  "evidence": "FIRMWARE.bin pin sha256 7fc87e20..311b; KAT check_encoders; instruction windows at 0xBD038/0xBC830 (rizin) and Ghidra FUN_000bceb4/FUN_000bc7cc",
+  "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/b1_mac_filter_kat.py  # check_encoders",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-02",
+  "claim": "Call-site census (capstone bl scan, byte-identical to rizin axtj): CA 0xBD038 has exactly 6 callers (0x44988, 0x4516A create, 0x5E1C6, 0x5E244, 0x6483C, 0x8416E set_mac); CA 0xBC830 exactly 5 (0x5E2CA user key 0x10, 0x62F5A user key 0x0F, 0x8417C, 0x84192 set_mac, 0x93A6E release). No pair-B writer exists in the create worker range 0x449E4..0x45300.",
+  "grade": "V",
+  "evidence": "KAT check_census; rizin axtj on 0xBD038/0xBC830",
+  "regen": "b1_mac_filter_kat.py  # check_census ; rizin -b 16 -a arm ... -c 'e search.in=io.maps; aaa; s 0xbd038; axtj' -m 0x40000 FIRMWARE.bin",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-03",
+  "claim": "Set_mac worker CA 0x840B4: mode byte u8[mctx+0x3E9]; 0x840E2 cmp #2; 0x840E4 bne -> chain-A branch at 0x8416A (pair A 0x8416E always; pair B 0x8417C if u8[mctx+4]==2 (AP); pair B 0x84192 if type 1 and u8[mctx+0x52E]==0); mode==2 builds the 12-byte record (0x84164 bl 0xF4744) and returns at 0x84168, skipping the chain branch.",
+  "grade": "V",
+  "evidence": "KAT check_set_mac_worker; rizin disassembly of 0x840B4-0x8419A; prior lane cross-check 88/88",
+  "regen": "b1_mac_filter_kat.py  # check_set_mac_worker ; rizin ... 's 0x840b4; pd 40'",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-04",
+  "claim": "Under the deployed default line the firmware writes BOTH pairs on every recent fire: vap_add_body6=0 (default) leaves u8[mctx+0x3E9]=0 and the (first) key-0x0000 post takes the chain-A branch; set_mac_twice=1 guarantees this (the driver refuses unless gate3e9==0 before the first frame); only the non-default vap_add_body6=2 single-post config skips the chain branch.",
+  "grade": "V",
+  "evidence": "stockparity/tree hi5622_scan.c:2451 and vapstart_frames.c:28-37 (vap_add_body6=0 default); round245 set_mac_twice=1, round247 set_mac_twice=0 fire.log; bench direct read B1-07",
+  "regen": "grep -n 'expected 0 = the chain-A' /home/shibbityshwab/stockparity/tree/hi5622_scan.c; grep -n 'vap_add_body6=0 (default)' /home/shibbityshwab/stockparity/tree/vapstart_frames.c; b1_mac_filter_kat.py # check_reconciliation",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-05",
+  "claim": "The deployed driver's pair-B dmesg probe is mis-addressed: HI5622_VAP_SET_MAC_SMAC_CHAIN_B0 is already the +0xEC word (0x400420EC) and the probe adds HI5622_VAP_SET_MAC_SMAC_IDX0_HI_OFF=0xF4, reading CA 0x400421E0 instead of the pair-B word0 CA 0x400420F4 (band1: 0x400621E0 vs 0x400620F4). The struct comment names the correct 0x400420F4. This is an arithmetic bug, NOT a missing device->host CA translation.",
+  "grade": "V",
+  "evidence": "stockparity/tree hi5622_vap_set_mac.h:123-127, hi5622_scan.c:2192-2200; KAT check_reconciliation (asserts the computed address)",
+  "regen": "b1_mac_filter_kat.py # check_reconciliation",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-06",
+  "claim": "The ledger 2026-11-30 02:10 round-87 diagnosis 'the driver's dmesg probe lines are mis-addressed (missing the +0x3B8000 device->host translation)' is wrong: hi5622_ca_to_bar0 walks the six inbound regions correctly (region 3 BAR0 base 0x3B8000 target 0x40000000; region 2 BAR0 base 0x1D8000 target 0x01000000), so pair A at CA 0x400420EC maps to host phys 0x403FA0EC as read; the pair-B error is the +0xEC constant arithmetic.",
+  "grade": "V",
+  "evidence": "stockparity/tree transport.c:45-60 + hi5622_driver.h:112-124; KAT check_host_phys/check_reconciliation",
+  "regen": "sed -n '45,60p' /home/shibbityshwab/stockparity/tree/transport.c; b1_mac_filter_kat.py # check_host_phys",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-07",
+  "claim": "On the round-86 boot the direct bar0read3 pack read BOTH pairs present at band0 idx0: 0x403FA0EC/F0 = 0x00000200/0x68693501 AND 0x403FA0F4/F8 = 0x00000200/0x68693501, while the same boot's driver dmesg printed the pair-B field as 0. The band1 pair-A word 0x00000605 is the band-object factory MAC 06:05:04:03:02:01 encoding written by the create path at band1 idx0.",
+  "grade": "V*",
+  "evidence": "build/linux-kbuild/waves/round86-macadmit-probe/probe-190523.txt (P1-P8 block) and vapid-191133.txt; KAT check_reconciliation",
+  "regen": "b1_mac_filter_kat.py # check_reconciliation",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-08",
+  "claim": "Pair B presence is NOT sufficient for the unicast admission: the 2026-11-28 19:45 pair-B test (EV-417) had both pairs present plus the record and the beacon and the client's auth still timed out; the PD18 fire (both pairs written, beacon on air) also timed out; the round-245 line (set_mac_twice=1, pair B written by the first post) had 4 auth timeouts. Hence the prior wifi-macrx-admit claim 'pair B is never written / a zero pair B is the drop cause' is refuted for the current default flow.",
+  "grade": "V*",
+  "evidence": "mem-entries.md 2026-11-28 11:45 and 19:45; round245-pinned/supplicant.log + fire.log",
+  "regen": "grep -n 'THE PAIR-B TEST\\|PAIR-B (PD18)' mem-entries.md",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-09",
+  "claim": "Whether pair B is NECESSARY remains unknown [U]: no clean boot combines pair B absent with a valid on-air client stimulus. The only configuration that skips the chain branch is the non-default vap_add_body6=2, which also suppresses the beacon (the record/beacon trade-off), so the client could not find the AP.",
+  "grade": "U",
+  "evidence": "B1-04 + sec. 3.4 of B1-mac-filter.md; prior beacon/record trade-off ledger entries",
+  "regen": "see B1-mac-filter.md sec. 3.4",
+  "confidence": "high for the unknown"
+ },
+ {
+  "id": "B1-10",
+  "claim": "The round-87 on-air precondition was never met: no lane captured the client's unicast auth on air, and no box log in rounds 242-247 contains a received frame with addr2 = the client MAC 14:ac:60:46:83:9d (the MAC appears only in the supplicant logs). Therefore box-side silence on those boots cannot yet be attributed to the MAC filter.",
+  "grade": "V*",
+  "evidence": "mem-entries.md 2026-11-30 02:10 item (4); grep of build/linux-kbuild/waves/round24x/*.log",
+  "regen": "grep -rln '14:ac:60:46:83:9d' build/linux-kbuild/waves/round24* | head",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-11",
+  "claim": "No CPU0 firmware code reads the address pairs through the chain block base: the whole-image census of u32[ctx+0x2A0] load sites (148 sites in this KAT's 100-instruction-window method; the sibling lane counted 133 with a tighter window; 114 store-bearing) finds exactly one store site per pair word and ZERO load through the base at +0xEC/+0xF0/+0xF4/+0xF8; no writer exists at +0x40/+0x44. Method limitation: an explicit add/helper-computed read would be missed.",
+  "grade": "V",
+  "evidence": "KAT check_block_census; wifi-macadmit-final evidence/block-census.txt cross-check",
+  "regen": "b1_mac_filter_kat.py # check_block_census",
+  "confidence": "medium-high"
+ },
+ {
+  "id": "B1-12",
+  "claim": "Cross-feed (not re-derived here): the SMAC RX ISR never reads the frame address and the SMAC has no address comparator; the SMAC response/ACK builder FUN_00004DA0 is gated by u8[per-link+0x115]==1 (boot value; no 0-writer found) and u32[per-link+0x40]!=0 (never written). Consequence: 'no ACK' does not prove 'no address match'.",
+  "grade": "V*",
+  "evidence": "opensource/docs/incoming/wifi-smac-rev/REPORT.md; opensource/docs/incoming/wifi-emission-control/next/trackC/C1-writer.md (c1-flag-writer)",
+  "regen": "read next/trackC/C1-writer.md",
+  "confidence": "medium-high"
+ },
+ {
+  "id": "B1-13",
+  "claim": "The band-block mode words +0x50/+0x54 have no CPU0 consumer beyond read-modify-write: owners are band start (0x4DEA0/0x4DEA6 write -1 after saving to a per-band save area), stop restore (0x4DF68/0x4DF72), user connect OR bits 0x10000|0x20000 into +0x50 (0x62FD4/0x62FE0/0x631A4/0x63202), key-0x017D bit0 into +0x54/+0xC0 (0x43ACA/0x43ABC), and an internal worker that writes the fixed literals 0xF3B5037B (0xAE93E/0xAE942) and 0xF3BF037B (0xAE99A/0xAE99E) into +0x50. The bench boot read +0x50=0xF3BD027B, +0x54=0x00000002 (neither literal).",
+  "grade": "V (+V* bench)",
+  "evidence": "KAT check_block_census/check_mode_words; build/.../round86-macadmit-probe/baseline-p0-p20-190922.txt",
+  "regen": "b1_mac_filter_kat.py # check_mode_words",
+  "confidence": "high for the writers, medium for any hardware role"
+ },
+ {
+  "id": "B1-14",
+  "claim": "The D2 'mode words' fire wrote 0xF3FF03FF/0x1FF (the hardware-masked maximum), which is NOT any vendor literal; its 'no effect' result is confounded because the client's TX was unverified on that boot. The mode words therefore remain an open [U] candidate, to be resolved by a read-only comparison (or by the vendor literal with save/restore), not by another all-ones write.",
+  "grade": "V* + I",
+  "evidence": "mem-entries.md 2026-11-30 07:10/07:40 (round 98/99); B1-13 literals",
+  "regen": "grep -n 'D2 MODE-WORDS' mem-entries.md",
+  "confidence": "medium"
+ },
+ {
+  "id": "B1-15",
+  "claim": "The block word at +0x91C is a single 32-bit bitfield register programmed field-by-field by one internal worker (0x5C062..0x5C13C), ending at 0x3000012C; it is NOT a 16-entry array (correcting the macadmit-final TABLES row '+0x91C array (74 stores)').",
+  "grade": "V",
+  "evidence": "rizin disassembly 0x5C040-0x5C14A; block census store list",
+  "regen": "rizin -b 16 -a arm ... 's 0x5c040; pd 50'",
+  "confidence": "medium-high (derived value)"
+ },
+ {
+  "id": "B1-16",
+  "claim": "The invented 'mgmt RX filter' g0-id1 key 0x02EA has NO handler in either firmware dispatch table: the g0-id1 config table (198 keys at CA 0x10C244, stride 8) and the user-family table (24 keys at CA 0x10CD34, stride 12) contain no key 0x02EA. The round-246 mgmt_filter on/off equality therefore has a mechanical explanation (the message is a no-op), not merely a bench one.",
+  "grade": "V",
+  "evidence": "table parse in KAT (check via dispatch tables; key list verified 0x02EA absent)",
+  "regen": "see B1-mac-filter.md sec. 4 + b1_mac_filter_kat.py table parse",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-17",
+  "claim": "CA 0xF4EF4(rxctx, band) writes u32[rxctx+0x2CC] bit0 (0 for band0, 1 for band1) and for all 16 entries i: u32[ u32[rxctx+0x2A4] + i*0x40 + 0x54 ] = (w & 0xF9FFFFFF) | (band0 ? 0x04000000 : 0x02000000), i.e. bits 25:26 set to 0b10 (band0) / 0b01 (band1); any other band value writes nothing. Call sites: 0x83A66 (g0-id1 key-0x0069 worker CA 0x839B4) and 0x5FB5E (channel path CA 0x5FB18).",
+  "grade": "V",
+  "evidence": "KAT check_rxmode; Ghidra FUN_000f4ef4; rizin 0xF4EF4-0xF4F46; sibling wifi-rxmode/REPORT.md re-check",
+  "regen": "b1_mac_filter_kat.py # check_rxmode",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-18",
+  "claim": "CA 0xF4DEC is a channel-timing/RF program only: stores [u32[rxctx+0x2CC]+0xC] (0xF4E08), [u32[rxctx+0x2D8]+0x2FC] (0xF4E46), [u32[rxctx+0x2DC]+0x38] (0xF4E5A), [u32[rxctx+0x2CC]+0x598] bit0 for band1 (0xF4E74); it does not touch the chain pairs or the 16-entry RX-mode field.",
+  "grade": "V",
+  "evidence": "KAT check_rxmode (F4DEC assertions); Ghidra FUN_000f4dec",
+  "regen": "b1_mac_filter_kat.py # check_rxmode",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-19",
+  "claim": "rxctx = u32[bandobj+0x1A00] with bandobj = u32[mctx+0x4B8]; band0 rxctx CA 0x174BF0 (host phys 0x4082CBF0), band1 CA 0x175A18 (0x4082DA18). The per-band device-base chain at bandobj+0x2A0 gives band0 chain block 0x40042000 (word at phys 0x4082CE90) and RX-mode table 0x40044000 (word at 0x4082CE94), control block 0x40080800 (band1 +0x20000). Read-only bench addresses: RX-mode field 0x403FC054+0x40*i (band0) / 0x4041C054+0x40*i (band1); control 0x40438800 / 0x40468800; chain pairs 0x403FA0EC/F0/F4/F8 and 0x4041A0EC/... .",
+  "grade": "V",
+  "evidence": "KAT check_host_phys; sibling wifi-rxmode REPORT sec. 4; Ghidra FUN_000f4f48/FUN_000f4ef4",
+  "regen": "b1_mac_filter_kat.py # check_host_phys",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-20",
+  "claim": "The 16-entry table at u32[rxctx+0x2A4] is a per-slot RX-mode word table (stride 0x40, field +0x54) whose bits 25:26 are the band select written only by CA 0xF4EF4; other bits are written by other paths (bit0 by user-family key 0x12 handler CA 0x5DE7C and an internal all-16 loop at 0x490A0; bits 8-15 in the 0x6A3xx region; bit27 by g0-id1 key 0x13D1 Multi-AP-cert handler CA 0x81A88/0x81AC8). If CA 0xF4EF4 never runs the band bits stay as the boot/other-writers left them (=0 = no band selected); the decisive round-242..247 boots were never read back, so their state is [U].",
+  "grade": "V (decode) + [U] state",
+  "evidence": "KAT check_rxmode/host_phys; rizin windows 0x490A0, 0x5DEFE, 0x6A3E0, 0x81AC8; wifi-rxmode REPORT",
+  "regen": "b1_mac_filter_kat.py # check_rxmode",
+  "confidence": "high for decode, low for admission role"
+ },
+ {
+  "id": "B1-21",
+  "claim": "The RX-builder SPLIT at 0xB9D1E (ldrh rxinfo[0x15] at 0xB9D16, and #0xC, cmp #8, bne host branch) takes the firmware-local mgmt-report route when route bits 2:3 == 8; rxinfo[0x15] is the normalized copy of the raw RX descriptor u16 at slotbase+0x2A (loaded at 0xB9A04, stored at 0xB9A26). No CPU0 writer of that descriptor word exists in the RX path; it is MAC/CRX-stamped and the firmware only copies/branches on it.",
+  "grade": "V (mechanism) + [I] (stamping)",
+  "evidence": "KAT check_split; Ghidra FUN_000b9780; sibling wifi-rx-frame-filter/wifi-rx-post-class lanes",
+  "regen": "b1_mac_filter_kat.py # check_split",
+  "confidence": "high for the mechanism, medium for the stamping attribution"
+ },
+ {
+  "id": "B1-22",
+  "claim": "The descriptor class template packer at 0x46F84 loads RC block base literal 0x40000280 and template literal 0x16FBB8, calls chip-class getter FUN_00040D60 (reads u8[0x40000280+0x28], maps to 1/2/3), and compares with sl=1: type-1 path writes template+0x1F = ubfx(u32[0x400002C4],12,4) (0x4710A-0x47110); the other path (0x4752C) writes template+0x1F = ubfx(u32[0x400002CC],9,4) (0x47586-0x4758C) and template+0x1D = ubfx(u32[0x400002CC],1,4) (0x475C4-0x475CA). The class-byte chip-class source read is u8 at 0x400002A8 (host phys 0x403B82A8).",
+  "grade": "V",
+  "evidence": "KAT check_packer; rizin 0x46F80-0x4712A, 0x4752C-0x475DE, 0x40D60; Lead cross-feed",
+  "regen": "b1_mac_filter_kat.py # check_packer",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-23",
+  "claim": "The class mechanism is the best explanation of the SILENT drop signature (Gclass 0xB9864 drops class {0,3} with log 0xA6A; the mgmt gate 0xB9CFE drops class != 1 with log 0x984; neither increments a counter), but it does not yet explain the probe-vs-auth asymmetry: the delivered broadcast probes carried class nibble 1 at frame time (mgmt gate pass + driver line class=1), while the historical config-register read 0x403B82CC=0x4F2E gives class field 7 - so the template cannot be a uniform per-frame class. The auth's class is [U].",
+  "grade": "V*/I/U",
+  "evidence": "build/.../round245-pinned dmesg class=1 lines; wifi-rx-class-gate REPORT; mem-entries 2026-11-28 11:50; KAT check_packer",
+  "regen": "grep -n 'class=1' build/linux-kbuild/waves/round245-pinned/box-out.log",
+  "confidence": "medium"
+ },
+ {
+  "id": "B1-24",
+  "claim": "A pre-release host write to the class-config register is NOT yet tested and its writability is unknown: the runtime RMW of 0x403B82CC (bits 9-12) left the read view unchanged (2026-11-28 14:20 'W3 line closed'); static census shows the firmware only reads the RC block, so the reset value is ROM/vendor-boot-set. The staged read-only-first test: after the endpoint reset pulse and before upload/release read u32 0x403B82A8 (chip-class path selector) and 0x403B82C4/0x403B82CC, write the class field=1 only if the path is unambiguous, read back (stop if it does not take), then release and read template 0x4082BBB8 (+0x1F).",
+  "grade": "I/U",
+  "evidence": "B1-mac-filter.md sec. 13.3; mem-entries 2026-11-28 14:20; wifi-rx-class-gate REPORT",
+  "regen": "see B1-mac-filter.md sec. 13.3",
+  "confidence": "medium (test design), unknown (writability)"
+ },
+ {
+  "id": "B1-25",
+  "claim": "No additional pre-auth host-written MAC accept/filter register exists beyond the chain pairs: the only pre-auth messages touching the block/tables are key 0x0000 (pairs, correct), 0x0069 (RX-mode bits 25/26) and 0x0073 (per-VAP start); the +0x50/+0x54/+0xC0 bit writers come from key 0x017D / key 0x0104 / user-family paths and key 0x13D1 - none of which appears in the stock's captured AP-start key set (26 keys). The class-byte config register is read-only from the firmware side and host-writable only if the pre-release experiment (B1-24) proves it.",
+  "grade": "V + I",
+  "evidence": "dispatch-table keys; stock H2D census T3 (26 keys); B1-13 owners; wifi-stock-h2d-census/TABLES.md T3",
+  "regen": "read wifi-stock-h2d-census/TABLES.md T3; b1_mac_filter_kat.py table parse",
+  "confidence": "medium-high"
+ },
+ {
+  "id": "B1-26",
+  "claim": "The release path CA 0x93A6E re-writes pair B from u32[mctx+0x190] (the current VAP identity MAC, i.e. the AP MAC), it does not zero pair B; it also clears u8[mctx+0x52E]. Therefore the AP stop/start cycle cannot explain an absent pair B.",
+  "grade": "V",
+  "evidence": "rizin 0x93A64-0x93A76; macrx-admit T4 caller list",
+  "regen": "rizin -b 16 ... 's 0x93a64; pd 8'",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-27",
+  "claim": "Lane self-check: the Track B-1 KAT re-derives every static claim in B1-mac-filter.md and passes 127/127 checks; the sibling KATs wifi-macrx-admit (88/88) and wifi-macadmit-final (8/8) also pass.",
+  "grade": "V",
+  "evidence": "b1_mac_filter_kat.py output '127 PASS / 0 FAIL'",
+  "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/b1_mac_filter_kat.py",
+  "confidence": "high"
+ },
+ {
+  "id": "B1-28",
+  "claim": "Reconciliation verdict: the prior lane's 'pair B is never written / pair B=0 is the drop cause' is retracted for the current default line; the dmesg pair-B=0 datum is a tooling bug (+0xEC arithmetic), and the ledger's '+0x3B8000 translation' explanation is itself wrong. Pair B is present on the decisive boots and is neither sufficient nor proven necessary. The surviving candidates (ranked) are: (1) the class/route classification state (class-gate 0xB9864 / mgmt gate 0xB9CFE / SPLIT 0xB9D1E) and the RX-mode/per-VAP-start config that feeds it; (2) the block mode words +0x50/+0x54; (3) other non-band RX-mode word fields; (4) the MAC comparator; and before all of them [U] whether the client's auth ever reached the box.",
+  "grade": "V*+I",
+  "evidence": "B1-mac-filter.md sec. 0/5/13; B1-04..B1-10; TrackC-1 cross-feed",
+  "regen": "read the report sections",
+  "confidence": "medium-high"
+ }
+]

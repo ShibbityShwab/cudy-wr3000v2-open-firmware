@@ -1,0 +1,3 @@
+no 5.10.201 dir in 2.4.15
+rootfs-2.4.15/lib/hisilicon/ko/hi5622v100_wifi.ko
+rootfs-2.4.15/lib/hisilicon/ko/wifi_debug.ko

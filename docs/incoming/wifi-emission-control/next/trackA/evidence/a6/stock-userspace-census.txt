@@ -1,0 +1,18 @@
+== files containing the string regwrite (2.5.24 tree) ==
+rootfs-2.5.24/lib/hisilicon/ko/wifi_debug.ko
+rootfs-2.5.24/lib/modules/5.10.201/wifi_debug.ko
+== files containing the string regwrite (2.4.15 tree) ==
+rootfs-2.4.15/lib/hisilicon/ko/wifi_debug.ko
+== wifi_debug load sites ==
+rootfs-2.5.24/usr/bin/wifi_init.sh:84:                insmod /lib/hisilicon/ko/wifi_debug.ko
+rootfs-2.5.24/usr/bin/wlan_factory_init:38:        insmod /lib/hisilicon/ko/wifi_debug.ko
+rootfs-2.5.24/usr/bin/wlan_factory_init:42:        insmod /lib/hisilicon/ko/wifi_debug.ko
+rootfs-2.5.24/usr/bin/wlan_factory_init:48:        insmod /lib/hisilicon/ko/wifi_debug.ko
+rootfs-2.4.15/usr/bin/wifi_init.sh:84:                insmod /lib/hisilicon/ko/wifi_debug.ko
+rootfs-2.4.15/usr/bin/wlan_factory_init:38:        insmod /lib/hisilicon/ko/wifi_debug.ko
+rootfs-2.4.15/usr/bin/wlan_factory_init:42:        insmod /lib/hisilicon/ko/wifi_debug.ko
+rootfs-2.4.15/usr/bin/wlan_factory_init:48:        insmod /lib/hisilicon/ko/wifi_debug.ko
+== turbo gate in the pinned rootfs hi_version ==
+0
+== callers of wlan_factory_init / wifi_init ==
+rootfs-2.5.24/etc/init.d/hsan_start:45:	/usr/bin/wifi_init.sh

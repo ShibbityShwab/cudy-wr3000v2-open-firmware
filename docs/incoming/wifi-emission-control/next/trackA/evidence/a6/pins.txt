@@ -1,0 +1,6 @@
+7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b  /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin
+de78ec07e46e70ce8befa788a2a5d11d17e80cdea7c2789b721b0be5dcfd9521  rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko
+eea98b94fcfff7faac08f475621417055f17ceb4821923cd2bcb5623c7da47a9  rootfs-2.5.24/lib/modules/5.10.201/wifi_debug.ko
+/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin 928920 bytes
+rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko 3564728 bytes
+rootfs-2.5.24/lib/modules/5.10.201/wifi_debug.ko 436164 bytes

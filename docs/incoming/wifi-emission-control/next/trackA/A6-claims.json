@@ -1,0 +1,202 @@
+[
+  {
+    "id": "A6-01",
+    "claim": "Pins: FIRMWARE.bin 928,920 B sha256 7fc87e20... (CA=file+0x40000); pinned vendor module hi5622v100_wifi.ko 3,564,728 B sha256 de78ec07... (Ghidra addr = sym+0x10000); wifi_debug.ko (lib/hisilicon/ko) sha256 b5111503... is the copy the stock init scripts insmod.",
+    "grade": "V",
+    "evidence": "evidence/a6/pins.txt",
+    "regen": "sha256sum /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko rootfs-2.5.24/lib/modules/5.10.201/wifi_debug.ko rootfs-2.5.24/lib/hisilicon/ko/wifi_debug.ko",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-02",
+    "claim": "The g0/id1 H2D config-event firmware handler is CA 0x43D58: the committed catalogue maps (group 0,id 1)->0x00043D59 and the pointer word 0x00043D59 is present at CA 0x10CD0C.",
+    "grade": "V",
+    "evidence": "evidence/a6/fw-dispatcher-g0id1-0x43d58.dis, evidence/a6/fw-pointer-scan.txt, h2d_catalogue.inc {0,0x01,0x00043d59u}",
+    "regen": "grep -n '0x01, 0x00043d59' /home/shibbityshwab/stockparity/tree/h2d_catalogue.inc; python3 scan image for word 0x00043d59",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-03",
+    "claim": "CA 0x43D58 key dispatch: ctx = FUN_000409EA(msg); module_ctx = FUN_000fe578(0, ctx[3]); key = u16[ctx+0x14] (= payload+8); linear search of table A base CA 0x10C23C (217 x 8 B, end constant 0x6C8) then table B base CA 0x103BF8 (88 x 8 B, end constant 0x2C0); entry layout {u16 key;u16 pad;u32 worker}.",
+    "grade": "V",
+    "evidence": "evidence/a6/fw-dispatcher-g0id1-0x43d58.dis",
+    "regen": "objdump -D -b binary -m arm -M force-thumb --adjust-vma=0x40000 --no-show-raw-insn FIRMWARE.bin | sed -n '/^ *43d58:/,/^ *43e20:/p'",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-04",
+    "claim": "Worker call convention: r0 = module_ctx (from FUN_000fe578(0,hdr[3])), r1 = u8 len (ctx+0x16 = payload+0x0A low byte), r2 = body pointer (ctx+0x18 = payload+0x0C); blx worker. Non-zero returns are logged (log id 0xA3F) and the dispatcher returns 0x3E8; unknown key logs 0xA2C/returns 0x3E8; NULL worker logs 0xA36. There is no D2H response for this key.",
+    "grade": "V",
+    "evidence": "evidence/a6/fw-dispatcher-g0id1-0x43d58.dis",
+    "regen": "same disassembly, lines 0x43D8E-0x43E12",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-05",
+    "claim": "Table A[104] = key 0x014C worker 0x0423A9 (function 0x423A8, the reg_info read/dump parser for names phy2g0..mac5g4/soc/mac/phy/16); table A[105] = key 0x014D worker 0x042285 (function 0x42284, the register WRITE parser).",
+    "grade": "V",
+    "evidence": "evidence/a6/fw-tables-key014c-014d.txt, evidence/a6/fw-worker-0x423a8-key014c-read.dis",
+    "regen": "python3 read u16/u32 at CA 0x10C23C+8*i for i=104,105 (see report sec 11)",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-06",
+    "claim": "0x014D body grammar: NUL-terminated ASCII, tokens split on ' ' (strtok_r CA 0xC1DC0, delim CA 0x1040D8); token1 matched by memcmp of strlen+1 against exact lowercase 'soc'/'mac'/'phy'/'16' literals at CA 0x1040DA/DE/E2/E6. soc|mac|phy -> 3-token write; '16' -> 4-token print-only helper CA 0x814C0; unknown token -> 4-token stream (token2 discarded) that still takes the write path.",
+    "grade": "V",
+    "evidence": "evidence/a6/fw-worker-0x42284-key014d.dis, fw-helper-strtok-0xc1dc0.dis, fw-helper-16-print-0x814c0.dis, fw-literal-table-names.txt",
+    "regen": "objdump ... | sed -n '/^ *42284:/,/^ *42390:/p'",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-07",
+    "claim": "Address and value are parsed by CA 0x4BCFE -> CA 0x406F6, a 64-bit strtoll with base 16 in r2 (0x prefix accepted, leading '-' negated); the low 32 bits are stored (32-bit store). Group token has no address-base semantics: soc/mac/phy are byte-for-byte equivalent, the address is absolute.",
+    "grade": "V",
+    "evidence": "evidence/a6/fw-helper-parse-0x4bcfe.dis, fw-helper-strtoll-0x406f6.dis, fw-worker-0x42284-key014d.dis",
+    "regen": "objdump ... sed -n '/^ *4bcfe:/,/^ *4bd20:/p' and '/^ *406f6:/,/^ *4078a:/p'",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-08",
+    "claim": "The write path: requires [module_ctx+0x4B0] != 0 (else log 0x672, no write, return 0) and (addr&3)==0 (else log 0x677, no write, return 0), logs 0x67C, executes the u32 store at CA 0x4237A, returns 0; malformed token stream returns 0x8B2D. Refused writes are silent to the host.",
+    "grade": "V",
+    "evidence": "evidence/a6/fw-worker-0x42284-key014d.dis",
+    "regen": "objdump ... lines 0x4232C-0x4238C",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-09",
+    "claim": "The firmware CPU address map contains the MAC device blocks: its own chain-pair writer CA 0xBD038 computes base=u32[bandctx+0x2A0] and stores to [base+idx*0x80+0xEC/+0xF0] (band 0 base 0x40042000 region); the RC window 0x40000280-0x40000300 is read by the SMAC RX template packer (Track B1: CA 0x46F84/0x40D60). A firmware-executed 0x014D write to 0x400420F4/0x400002CC therefore hits real device registers, and the same primitive could also write firmware RAM below 0x40000000.",
+    "grade": "V",
+    "evidence": "evidence/a6/pair-writer-0xbd038.dis",
+    "regen": "objdump ... sed -n '/^ *bd038:/,/^ *bd0b8:/p'",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-10",
+    "claim": "Vendor sender hmac_config_reg_write @0x15FA88 = hmac_config_send_event(vap, key=0x014D, len, body) copying the caller's body verbatim (no NUL appended); sibling hmac_config_reg_info @0x15FA2C sends key 0x014C (read/dump).",
+    "grade": "V",
+    "evidence": "evidence/a6/ko-hmac_config_reg_write-0x15fa88.dis, evidence/a6/ko-hmac_config_reg_info-0x15fa40.dis",
+    "regen": "nm --defined-only KO | grep hmac_config_reg; objdump -d --no-show-raw-insn --start-address=0x15fa2c --stop-address=0x15fae4 KO",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-11",
+    "claim": "hmac_config_reg_write has ZERO direct call sites in the whole pinned module: its only relocations are the wal_config_reg_write tail-thunk JUMP24 and the __ksymtab exported-symbol ABS32. wal_config_reg_write @0x12B6B8 is a 1-instruction tail thunk whose only other reference is one .rodata WAL command-handler-table function pointer (.rodata+0x8A10). So the normal driver path never sends 0x014D.",
+    "grade": "V",
+    "evidence": "evidence/a6/vendor-regwrite-census.txt, ko-wal_config_reg_write-0x12b6b8.dis, ko-rodata-walcmd-table.txt",
+    "regen": "objdump -r KO | grep -E 'hmac_config_reg_write|wal_config_reg_write'; objdump -d --no-show-raw-insn --start-address=0x12b6b4 --stop-address=0x12b6bc KO",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-12",
+    "claim": "The only stock code that builds a 0x014D body is wifi_debug.ko wal_hipriv_reg_write @0x13320: it sends a WAL cfg event with {u16 cmd=0x014D; u16 inner_len=strlen+1; text+NUL} via wal_send_cfg_event(vap, wait=1, strlen+5, hdr); wal_hipriv_reg_info @0x1343C is the 0x014C sibling. The command is registered under the private hipriv command string 'regwrite' (.rodata.str1.4 file offset 0x3EB74).",
+    "grade": "V",
+    "evidence": "evidence/a6/debug-wal_hipriv_reg_write-0x13320.dis, debug-wal_hipriv_reg_info-0x1343c.dis, debug-regwrite-strings.txt, debug-regwrite-reloc-census.txt",
+    "regen": "objdump -d --no-show-raw-insn --start-address=0x13320 --stop-address=0x1343c wifi_debug.ko; strings -a -t x wifi_debug.ko | grep regwrite",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-13",
+    "claim": "wifi_debug.ko is optional and gated: wifi_init.sh loads it only if /etc/hi_version contains 'turbo' (pinned rootfs hi_version has none: grep count 0); wlan_factory_init loads it in factory mode; normal boot runs wifi_init.sh from /etc/init.d/hsan_start. So a normal stock boot has no 0x014D sender available at all.",
+    "grade": "V",
+    "evidence": "evidence/a6/stock-userspace-census.txt",
+    "regen": "grep -n wifi_debug rootfs-2.5.24/usr/bin/wifi_init.sh rootfs-2.5.24/usr/bin/wlan_factory_init; grep -c turbo rootfs-2.5.24/etc/hi_version; grep -rn 'wifi_init.sh' rootfs-2.5.24/etc",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-14",
+    "claim": "No stock userspace in either the 2.5.24 or the 2.4.15 rootfs issues the 'regwrite' command: a rootfs-wide string census finds 'regwrite' only inside wifi_debug.ko files. The 2.4.15 tree has the same debug module, same symbols and the same turbo/factory load gating.",
+    "grade": "V",
+    "evidence": "evidence/a6/stock-userspace-census.txt, evidence/a6/rootfs-2.4.15-regwrite-census.txt, evidence/a6/rootfs-2.4.15-modules.txt",
+    "regen": "grep -rIl -a regwrite rootfs-2.5.24/ rootfs-2.4.15/",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-15",
+    "claim": "Because no normal-path vendor code ever emits 0x014D, the stock vendor AP's correct unicast-auth delivery is achieved without any 0x014D register write; therefore 0x014D cannot be the missing host-side state lever that explains Mode B.",
+    "grade": "I",
+    "evidence": "A6-11 + A6-13 + A6-14 census chain",
+    "regen": "see report sec 4/7",
+    "confidence": "high (static census; residual risk is only an unexamined dynamic path)"
+  },
+  {
+    "id": "A6-16",
+    "claim": "The 0x014D primitive can express every register the mission cares about (absolute 32-bit address, no group remap): band0 MAC 0x4004xxxx (0x40042000 mode words/chain pairs), band1 0x40062000, RC config 0x40000280-0x40000300 incl. class word 0x400002CC, live bank 0x40050000. Capability is real; vendor non-use is A6-15.",
+    "grade": "V",
+    "evidence": "A6-06/A6-09 + report sec 2/4.2",
+    "regen": "see report sec 2 and 4.2",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-17",
+    "claim": "A 0x014D post from our driver is dispatch-reachable: same g0/id1 carrier and same dispatcher CA 0x43D58 as the accepted 0x0000/0x0127 posts; the worker's [module_ctx+0x4B0] gate is live-proven by the accepted set_mac worker 0x840B4 (loads [r5+0x4b0] at 0x84116 before writing the SMAC chain registers); field B must equal the AP VAP's module/ctx index the accepted line uses (stock capture: chip 7 for the first 2.4 GHz AP VAP), bounded to 0x12.",
+    "grade": "V for the gate/mechanism, I for the new key",
+    "evidence": "evidence/a6/setmac-worker-0x840b4.dis, A2-captures.md sec 2.2, h2d_send_logic.h H2D_CTX_USER",
+    "regen": "objdump ... sed -n '/^ *840b4:/,/^ *84140:/p'",
+    "confidence": "medium-high (device fire would make it V)"
+  },
+  {
+    "id": "A6-18",
+    "claim": "The prebuilt Ghidra dump /home/shibbityshwab/fwruntime/dump.c does not contain the decoded subsystem: no FUN_00042284 and no FUN_00043D58 (grep count 0 each); it has only 56 functions in CA 0x40000-0x45E00, jumping from FUN_00041FF2 to FUN_00042740 and from FUN_00042F88 to FUN_00045D98. Table-driven workers/dispatchers are invisible to auto-analysis; all addresses here were re-derived from FIRMWARE.bin with capstone/objdump.",
+    "grade": "V",
+    "evidence": "evidence/a6/dump-functions-0x40000-0x45e00.txt",
+    "regen": "grep -c FUN_00042284 /home/shibbityshwab/fwruntime/dump.c; grep -c FUN_00043d58 /home/shibbityshwab/fwruntime/dump.c",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-19",
+    "claim": "Corrections to V-A1's 0x014D decode: (a) the phy2g0..mac5g4 literal pool belongs to worker 0x423A8 / key 0x014C (read/dump), not 0x42284/0x014D; (b) the write gate is [module_ctx+0x4B0] and addr alignment, not a group mask; (c) the '16' path is print-only (no store); (d) V-A1's regen command disassembles the .ko at a firmware CA (0x42284) instead of FIRMWARE.bin, and stops inside the literal pool.",
+    "grade": "V",
+    "evidence": "evidence/a6/fw-worker-0x42284-key014d.dis, fw-worker-0x423a8-key014c-read.dis, fw-helper-16-print-0x814c0.dis",
+    "regen": "re-run both worker dumps (report sec 11)",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-20",
+    "claim": "Exact wire bytes are pinned by the lane KAT (58/58): v1 frame 1 = 54 B 00 01 00 07 36 00 01 00 00 00 5a 5a 00 00 00 00 01 00 00 00 4d 01 1a 00 + 'mac 0x400420f4 0x00000200'+NUL + 4 zero tail; v1 frame 2 same with 'mac 0x400420f8 0x68693501'; the hypothetical class frame ('mac 0x400002cc 0x00000200') has the same geometry and is deliberately refused by the policy gate.",
+    "grade": "V",
+    "evidence": "next/trackA/tools/a6_regwrite_kat.c, evidence/a6/kat-output.txt",
+    "regen": "sh opensource/docs/incoming/wifi-emission-control/next/trackA/tools/a6_regwrite_run.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-21",
+    "claim": "Fail-closed proposal implemented and KAT-tested: module param regwrite_probe (0=off byte-identical default, 1=one-shot band-0 pair-B restore of the known-good words 0x200/0x68693501, >1 refused); hard target+value allowlist limited to 0x400420EC/F0/F4/F8; forbidden windows refused before the allowlist (<0x40000000 firmware image/RAM, 0x40039000-0x40039FFF incl CA 0x400392F0, 0x10160000-0x10161FFF); module bound 0x12; grammar re-validated on build and decode; one claim per load, max 2 frames.",
+    "grade": "V",
+    "evidence": "next/trackA/tools/a6_regwrite_frame.h/.c, evidence/a6/kat-output.txt",
+    "regen": "sh .../a6_regwrite_run.sh",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-22",
+    "claim": "Fire recipe (conditional, instrument-validation only): recovery door READY + human at bench + bench-link PASS + one cold boot + one module load + no rmmod; arm regwrite_probe=1, cold-boot the accepted ladder, post the two frames after the key-0x0127 ap_cfg, then the pinned-client auth burst. PASS = firmware log ring without 0xA6A/0x984 AND driver 'mgmt RX delivered' subtype 0x0b with ap_mlme rx_queued>0; FAIL = unchanged; INVALID = no cold boot/no auth attempt/not armed. Rollback = regwrite_probe=0.",
+    "grade": "I",
+    "evidence": "report sec 9 (recipe); depends on a future device fire",
+    "regen": "n/a (device procedure)",
+    "confidence": "medium (procedure; PASS criteria carry an observability caveat: no D2H response for this key)"
+  },
+  {
+    "id": "A6-23",
+    "claim": "VERDICT: 0x014D does NOT provide the missing host-side RX-config lever for Mode B. It is a genuine, powerful debug-only generic register-write primitive that the vendor normal path never uses; it is valid only as a fail-closed bench probe (case 8), and the corrected TrackA negative is 'no normal-path H2D message or host register write programs the MAC RX classification/filter state'.",
+    "grade": "I",
+    "evidence": "A6-11..A6-15 + report sec 7",
+    "regen": "n/a (synthesis)",
+    "confidence": "high"
+  },
+  {
+    "id": "A6-24",
+    "claim": "Open items [U]: (1) the WAL cfg-event carrier handler CA 0x81695 (the path wifi_debug.ko uses) is inside the Ghidra dump gap and was not decoded - the table-A reachability of the WAL form of cmd 0x014D is inferred; (2) current device values of 0x400420F4/F8/0x400002CC/+0x50/+0x54 need a bench read; (3) the actual effect of a firmware-executed write on our boot is unverified until a fire; (4) the .rodata WAL table consumer wal_recv_config_cmd 0xFD80C was not line-decoded (irrelevant to the zero-callers census).",
+    "grade": "U",
+    "evidence": "report sec 10",
+    "regen": "n/a",
+    "confidence": "n/a"
+  },
+  {
+    "id": "A6-25",
+    "claim": "The 2.4.15 vendor tree carries the same family (hmac_config_reg_write @0x15F214, wal_config_reg_info @0x12B274, wal_config_reg_write @0x12B278) and the same wifi_debug.ko wal_hipriv_reg_write/reg_info ('regwrite' string), i.e. the census conclusion is not a 2.5.24 artifact.",
+    "grade": "V",
+    "evidence": "evidence/a6/rootfs-2.4.15-regwrite-census.txt",
+    "regen": "sha256sum rootfs-2.4.15/lib/hisilicon/ko/hi5622v100_wifi.ko; nm --defined-only ... | grep reg_write",
+    "confidence": "high"
+  }
+]

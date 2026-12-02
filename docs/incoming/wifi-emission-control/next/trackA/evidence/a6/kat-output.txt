@@ -1,0 +1,75 @@
+KAT mac word0 = MAC[0..1] = 0x0200                 PASS
+KAT mac word1 = MAC[2..5] = 0x68693501             PASS
+KAT pair_b_plans arm                               PASS
+KAT pair_b_w0 frame build                          PASS
+KAT pair_b_w0 total 0x36                           PASS
+KAT pair_b_w0 exact bytes                          PASS
+KAT pair_b_w0 frame_check                          PASS
+REF pair_b_w0 (54 B):
+  00 01 00 07 36 00 01 00 00 00 5a 5a 00 00 00 00
+  01 00 00 00 4d 01 1a 00 6d 61 63 20 30 78 34 30
+  30 34 32 30 66 34 20 30 78 30 30 30 30 30 32 30
+  30 00 00 00 00 00
+KAT pair_b_w1 frame build                          PASS
+KAT pair_b_w1 total 0x36                           PASS
+KAT pair_b_w1 exact bytes                          PASS
+KAT pair_b_w1 frame_check                          PASS
+REF pair_b_w1 (54 B):
+  00 01 00 07 36 00 01 00 00 00 5a 5a 00 00 00 00
+  01 00 00 00 4d 01 1a 00 6d 61 63 20 30 78 34 30
+  30 34 32 30 66 38 20 30 78 36 38 36 39 33 35 30
+  31 00 00 00 00 00
+KAT wire key 0x014D at +20                         PASS
+KAT wire len 0x1a at +22                           PASS
+KAT wire total 0x36 at +4                          PASS
+KAT wire hdr[3] = module 7                         PASS
+KAT wire group/id = 0/1                            PASS
+KAT wire tag 0x5a5a at +10                         PASS
+KAT refuse CA 0x400392f0 (never-write mailbox)     PASS
+KAT refuse H2D mailbox page 0x40039010             PASS
+KAT refuse RC misc window 0x10161000               PASS
+KAT refuse firmware image word 0x0004afc8          PASS
+KAT refuse NULL/low DRAM target 0x00000000         PASS
+KAT refuse non-allowlisted band0 word 0x400420e8   PASS
+KAT refuse RC class word 0x400002cc (v1 not allowlisted) PASS
+KAT refuse live bank 0x40050000                    PASS
+KAT refuse band1 pair 0x400620ec                   PASS
+KAT refuse value mismatch on allowlisted target    PASS
+KAT refuse module 0x13 (> module bound) for allowed target PASS
+KAT accept pair A W0                               PASS
+KAT text mac parse                                 PASS
+KAT text soc group accepted (worker treats it as write) PASS
+KAT text phy group accepted                        PASS
+KAT text uppercase group REFUSED (worker matches lowercase) PASS
+KAT text misaligned target REFUSED                 PASS
+KAT text missing value REFUSED                     PASS
+KAT text >8 hex digits REFUSED                     PASS
+KAT text missing NUL REFUSED                       PASS
+KAT text 16-print group REFUSED (no write path)    PASS
+KAT check baseline ok                              PASS
+KAT check corrupt tag refused                      PASS
+KAT check corrupt key refused                      PASS
+KAT check total mismatch refused                   PASS
+KAT check nonzero tail refused                     PASS
+KAT check module > bound refused                   PASS
+KAT check corrupt text token refused               PASS
+KAT class hypothetical policy-refused              PASS
+KAT class hypothetical bytes build                 PASS
+KAT class hypothetical total 0x36                  PASS
+KAT class hypothetical exact bytes                 PASS
+REF class_hypothetical (54 B):
+  00 01 00 07 36 00 01 00 00 00 5a 5a 00 00 00 00
+  01 00 00 00 4d 01 1a 00 6d 61 63 20 30 78 34 30
+  30 30 30 32 63 63 20 30 78 30 30 30 30 30 32 30
+  30 00 00 00 00 00
+KAT shot param 0 = disarmed                        PASS
+KAT shot param 0 claim refused                     PASS
+KAT shot param 1 = armed                           PASS
+KAT shot first claim ok                            PASS
+KAT shot second claim refused                      PASS
+KAT shot note 1                                    PASS
+KAT shot note 2                                    PASS
+KAT shot note 3 refused                            PASS
+KAT shot param 2 refused                           PASS
+
+KAT SUMMARY: 58 passed, 0 failed

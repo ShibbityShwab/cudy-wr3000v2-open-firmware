@@ -1,0 +1,76 @@
+--- building branch/literal map (one 2-byte sweep of the CPU0 image) ---
+--- map built: 18632 branch targets, 11111 literal addresses ---
+PASS PINS-1    FIRMWARE.bin sha256 7fc87e20... len 0xe2c98
+PASS PINS-2    rom16k.bin sha256 fcfd464f... len 0x4000
+PASS PINS-3    image header w0=0x00046971 (Thumb entry A 0x46970), w1=0x000c742d (entry B 0xC742D)
+PASS PINS-4    file halves: CPU0 0x0..0xD7BC3; SMAC ITCM file 0xD7BC4.. (0xa968 B); DTCM file 0xE252C.. (0x76c B)
+
+== CLAIM 1: ROM IRQ vector -> trampoline 0x40064 -> dispatcher 0xC2EFC ==
+PASS C1.1      ROM 0x18 = 0xe59ff014 = ldr pc,[pc,#0x14] -> vector word at ROM 0x34
+PASS C1.2      ROM 0x34 = 0x00040064 -> ARM entry CA 0x40064 (bit0 clear)
+PASS C1.3      CA 0x40064 ARM trampoline: sub lr,lr,#4 / srsdb sp!,#0x13 / cps #0x13 ... blx 0xC2EFC at 0x40094
+PASS C1.4      no in-image direct branch to CA 0x40064 (only the ROM vector invokes it)
+PASS C1.5      dispatcher literals 0xC3010..0xC3020 = pending 0x4016010c, record 0x0017d398, page-mask 0xfffff000, lock 0x0017d3d8, EOI 0x40160110
+PASS C1.6      dispatcher: pending=[0x4016010C]; id=pending&0x3FF; handler=(id<=0x5F)?[0x17D398+0x98+4*id]:0; cpsie i; blx; cpsid i; EOI [0x40160110]=r7 (FULL pending word)
+PASS C1.7      FIQ sibling 0xC2EEC loads [0x17D398+0x94] (slot 0x17D42C) and bx if nonzero
+
+== CLAIM 2: handler record 0x17D398 + entry A 0x46970 init (MPU + controller init) ==
+PASS C2.1      entry A 0x46E86-0x46E94: count = (([0x40161004] & 0x1F)+1)<<5 stored at [0x17D398]; count value 0x60 needs [0x40161004]&0x1F == 2
+PASS C2.2      entry A 0x46E5C-0x46E66 zeroes 0x180 B at 0x17D430 (0xC1E0C fill, value=r6=0 set at 0x46DA6; only branch into 0x46DFC is 0x46DA8)
+PASS C2.3      defaults: [0x17D430+0]=0x000c2081, +4=0x000c20a3, +0x74(id 0x1D)=0x000c6c89 -> handlers 0xC2080/0xC20A2/0xC6C88
+PASS C2.4      entry A writes [0x40161000]=0 (r6) then =1 (sl), then reads [0x40161004]
+PASS C2.5      entry A calls MPU installer CA 0xC2020 at 0x46E0A (table CA 0x106134)
+PASS C2.6      entry A calls controller init CA 0xC3024 at 0x46EDA
+PASS C2.7      record base 0x17D398; dispatch lock literal 0xC301C=0x17D3D8 (=+0x40); FIQ slot literal 0xC2EF8=0x17D398 (+0x94 read)
+PASS C2.8      registrar 0xC74B0: slot = 0x17D398+0x98+4*id; registration lock = record+0xB78 = 0x17DF10
+PASS C2.9      dispatcher instrumentation selector = [record+0x74]; ==1 -> latency side path
+PASS C2.10     controller init 0xC3024: 0x40161380=-1; 0x40161400..0x4016141C=-1 (8 words); 0x40160104=0xFF; 0x40160108=3; [0x40160100]=1
+PASS C2.11     controller-init priority calls (id,prio) = (0,0),(1,0xE),(2,0),(0x1D,0xE)  [C2-06 claim "0xE for ids 0,1,2,0x1D" is CORRECTED]
+
+== CLAIM 2/4: ARMv7-R MPU table CA 0x106134 (INTC region) ==
+PASS C2.12     MPU table CA 0x106134 = 21 x 16 B; region 13 at 0x106204 = {0x0d,0x40160000,0x19,0x1110} (DRSR 0x19 = enabled, 8 KiB)
+PASS C2.13     CA 0x1061E0 = 0x00001101 = DRACR of region 10 (base at 0x1061D8 = 0x40040000) - NOT an INTC record
+PASS C2.14     MPU consumer 0xC2020: for r5 in 0..0x14 over table CA 0x106134 -> writer 0xC19F8
+PASS C2.15     writer 0xC19F8 mcr p15: c6,c2,0 region / c6,c1,0 base / c6,c1,2 size / c6,c1,4 access; record = {region#, base, DRSR, DRACR}
+PASS C2.16     callers of MPU consumer 0xC2020 = ['0x46e0a', '0xc743c']
+
+== CLAIM 3: per-band init 0xD1B68, RX ids 0x31/0x37, wrappers, producer 0xB53A4 ==
+PASS C3.1      only direct caller of per-band init CA 0xD1B68 is CA 0x48314
+PASS C3.2      entry-A literal CA 0x4751C = 0x47625 (Thumb entry 0x47624); loaded at 0x47416 and queued via 0xC745C -> boot task A 0x47624 confirmed
+PASS C3.3      band-set 0 triples (id,prio,handler) = [('0x2f', 5, '0xaec95'), ('0x31', 5, '0xb54c9'), ('0x32', 5, '0xb0d51'), ('0x33', 5, '0xaec69'), ('0x34', 5, '0xaeb75'), ('0x52', 14, '0xae48d'), ('0x53', 5, '0xb0d51'), ('0x3b', 5, '0xb0c45')]
+PASS C3.4      band-set 1 triples (id,prio,handler) = [('0x35', 5, '0xaec89'), ('0x37', 5, '0xb54bd'), ('0x38', 5, '0xb0d45'), ('0x39', 5, '0xaec5d'), ('0x3a', 5, '0xaeb69'), ('0x54', 14, '0xae481'), ('0x55', 5, '0xb0d45'), ('0x3c', 5, '0xb0c39')]
+PASS C3.5      0xD1EFE/0xD1F04: registrar(id=0x31,prio=5,handler=0xB54C9) then enable CA 0xC6FF4(0x31)
+PASS C3.6      0xD21E6/0xD21EC: registrar(id=0x37,prio=5,handler=0xB54BD) then enable CA 0xC6FF4(0x37)
+PASS C3.7      wrappers: 0xB54C8 = ldr r3,=0x180814; ldr r0,[r3,#8]; b 0xB53A4 | 0xB54BC = ... [r3,#0x1C]; b 0xB53A4
+PASS C3.8      enable 0xC6FF4: 0x10<=id<=0x5F, id<[0x17D398], W1S 1<<(id&31) -> 0x40161100+4*(id>>5)
+PASS C3.9      computed: id 0x31 -> [0x40161104] |= 0x00020000 (bit17); id 0x37 -> |= 0x00800000 (bit23)
+PASS C3.10     producer: gate [[band+0x2A0]+0xE8] bit2 -> return; u8[band+0xCC0]++; 0xB084C(band+0x348,3); ack 4 at [[band+0x2A0]+0xE4]; 0xB0C88 node (-8) -> 0xB2BD8 unlink; alloc 0x14; g2/id3 hdr[6]=3; chain -> hdr[0xC]; band -> hdr[0x14]; post 0x102760
+PASS C3.11     per-band init gate byte = u8[0x17FCA8+0xB68] (=0x180810); <=1 -> 0xD3F9E, >1 -> error-log return 0x65
+PASS C3.12     band-set selector = u8[per-band record+0xDD] (0->set0, 1->set1) at 0xD1E8C/0xD1EE8; the [0x17FCA8+0xB68] byte only gates the whole body (0=early success return, 1=run) -> C2-24 wording CORRECTED
+
+== CLAIM 4: corrections (INTC base is literal-based; smac_* name table is SMAC DTCM data) ==
+PASS C4.1      whole-image LE-word census 0x40160000..0x40161FFF: 27 hits = 25 aligned (24 code literals + MPU data word CA 0x106208) + 2 unaligned false positives [('0xe4913', '0x401600e9'), ('0xfca96', '0x4016060a')]
+PASS C4.2      all 24 code literal words are referenced by a PC-relative ldr: 24/24
+PASS C4.3      movw/movt immediates never construct a 0x4016xxxx address (pairs found: 0)
+PASS C4.4      45 smac_* names contiguous in the SMAC DTCM half (file 0xE266C..0xE2BA3 = CA 0x12266C..): DTCM-local name pointers 0x10140..0x10664 (first name 'smac_coex_rx_abort_end_5g_isr')
+PASS C4.5      CPU0-image addressable references to the name table: 0 (0x4101xx) + 0 (CA 0x12266C image); raw 32-bit alignments (u16 data tables) matching a DTCM-local name pointer: 15, none is a loaded literal pointer
+PASS C4.6      SMAC-ITCM PC-relative ldr literal loads of the 45 name pointers: 45
+PASS C4.7      2.4 GHz ISR ITCM 0x2A98 loads name ptr 0x10198 at insn 0x2AA6; 5 GHz ISR 0x2980 loads 0x10180 at 0x298E
+PASS C4.8      SMAC registrar ITCM 0x90: id<=0x5F, handler table 0x107B8[slot] via movw/movt
+PASS C4.9      SMAC triples include slot 0x24/event 6/handler 0x2A98 (RX 2.4 GHz) and slot 0x30/event 5/handler 0x2980 (RX 5 GHz)
+
+== CLAIM 6: Ghidra dump coverage + C1 info[+6] writer reconciliation ==
+PASS C6.1      committed dump /home/shibbityshwab/fwruntime/dump.c: 1812 FUN_ headers
+PASS C6.2      all 16 checked entry/registration/RX-root functions MISSING: ['0x46970', '0x47624', '0xc2efc', '0xc3024', '0xc74b0', '0xc6da2', '0xc1a3c', '0xd1b68', '0xc2080', '0xc20a2', '0xc6c88', '0xb54c8', '0xb54bc', '0xb53a4', '0xbbc9c', '0xba1c8']
+PASS C6.3      all 5 checked RX-chain callees PRESENT: ['0xb9780', '0xb0c88', '0xb084c', '0xb2bd8', '0x102760']
+PASS C6.4      enable 0xC6FF4 and raise 0xC6DB8 are present too (as C2 sec. 6 table says)
+PASS C6.5      C1 site A in dump-present 0xB9780: 0xB9BD6 ldrb r3,[r0]; 0xB9BDA strb r3,[r5,#6] -> info[+6] = class-default byte
+PASS C6.6      C1 site B: 0xB9F86 ldrb r3,[sb]; 0xB9F8C strb r3,[r2,#6]; 0xB9F92 bl FUN_000914cc -> per-VAP destination index
+PASS C6.7      G7: 0xBA0FC idx=u8[info+6]; 0xBA108 dest=FUN_000bc524(idx); 0xBA134 cbnz dest (NULL -> log 0x49F drop)
+PASS C6.8      host-forward append at 0x9195E-0x9196A is gated on stack byte [sp,#0x19]==1 (FUN_00102662) - NOT on info[+6]
+PASS C6.9      forward-flag stack byte sp+0x19 initialised 1 at 0x914EE/0x914F0 and cleared 0 at 0x91566/0x91568
+PASS C6.10     boot task 0x47CE4..0x47D08: r0=5; bl 0xBC1DC; if 0 -> str 0xC19D1,[0x17D42C] (FIQ slot conditional)
+PASS C6.11     bench probe arithmetic phys = 0x40000000 + 0x6B8000 + CA holds for all six read-only probes
+PASS C6.12     band0 object CA 0x174BF0 is outside the CPU0 image (file=CA-0x40000 > 0xD7BC3) -> runtime RAM object [V*], probe arithmetic only
+
+=== RESULT: 0 FAIL(S) ===

@@ -1,0 +1,709 @@
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -50,6 +50,8 @@
+ #include "hi5622_vap_set_mac.h"
+ #include "hi5622_vap_fsm.h"
+ #include "hi5622_stock_parity.h"
++#include "hi5622_stock_setmac_once.h"
++#include "vapstart_frames.h"
+ #include "hi5622_ap_mlme.h"
+ #include "hi5622_chan_txcali.h"
+ 
+@@ -467,6 +469,57 @@
+ /* Read-only outcome for the sysfs status line (never a wire input). */
+ static unsigned int hi5622_stock_parity_posts;
+ static unsigned int hi5622_stock_parity_refusals;
++/* lane wifi-emission-control TrackA-5 (2026-12-02), FAIL-CLOSED default 0.
++ * THE STOCK IDENTITY PATH as an INTERLOCK + READ-ONLY PROBE - NOT new
++ * behaviour: the captured stock one-frame composition is already produced by
++ * the accepted line with set_mac_twice=0 + vap_add_body6=0 (+ vap_set_mac=1),
++ * and this rung changes no posted byte and adds no frame.  What it adds:
++ *   (a) the flow INTERLOCK: it refuses every parameter combination that is not
++ *       exactly that stock composition (beacon_static=1, vap_set_mac=1,
++ *       set_mac_twice=0, vap_add_body6=0, vap_two_cycle=0, role_temp_write=0);
++ *   (b) the read-only PROBE: it refuses the AP start when the firmware cannot
++ *       be shown to be on the chain-A configuration, and it refuses a boot
++ *       whose probe is unreadable (a zeroed probe is INVALID - gate3e9==0 would
++ *       otherwise pass trivially).
++ * The stock capture: exactly ONE H2D g0 id1 key-0x0000 set_mac per VAP with
++ * create-mode byte 0, so worker CA 0x840B4 takes the SMAC chain-A branch (the
++ * identity copy + the per-chain MAC words), NO firmware-RAM u8[mctx+0x3E9]
++ * write, NO second post and NO admission-record wait.  Round 247's
++ * set_mac_twice=0 run was a class-A boot variance (no frames received), so the
++ * stock path is untested, not refuted; the accepted line still carries the
++ * set_mac_twice=1 hybrid behind its own parameter (next/trackA/A2-captures.md
++ * sec. 4.3 C1 / sec. 8; verifier next/verification/V-A2.md).
++ *
++ *   stock_setmac_once=0 (default) = off: no extra device read, no wire byte and
++ *                    no step change - wire- and device-access-identical to the
++ *                    accepted line;
++ *   stock_setmac_once=1 = the interlock+probe.  Fail-closed flow gate BEFORE
++ *                    ANY FRAME: beacon_static=1, vap_set_mac=1,
++ *                    set_mac_twice=0, vap_add_body6=0, vap_two_cycle=0,
++ *                    role_temp_write=0;
++ *   >1 = refused (-EINVAL) before any frame.
++ *
++ * The ENTRY probe runs before any frame in start_ap; the PRE_POST probe runs
++ * after the key-0x0064 create (the frame that makes the create-mode byte
++ * readable) and immediately before the ONE set_mac post - the guarantee is
++ * worded exactly "before the key-0x0000 set_mac frame and before any AP
++ * frame".  It reads u8[mctx+0x3E9] (create-mode; 0 = chain-A) and
++ * u8[u32[mctx+0x4B0]+1] (the per-link role byte; 0 = the beaconing
++ * configuration) and refuses the start (-EIO) when either is dirty, -ENODEV
++ * when the runtime mctx (or, pre-post, the VAP object) cannot be resolved.  A
++ * zero per-link pointer is allowed only because the role byte is then not
++ * observable (the chain-A branch does not need it); it is logged, never
++ * guessed.  The pure decisions are host-KAT-able in
++ * hi5622_stock_setmac_once.c; this file only reads and posts (the existing
++ * 36-byte hi5622_vap_set_mac_build() frame). */
++static unsigned int hi5622_stock_setmac_once;
++module_param_named(stock_setmac_once, hi5622_stock_setmac_once, uint, 0444);
++MODULE_PARM_DESC(stock_setmac_once,
++		 "AP start: the stock identity path as a fail-closed INTERLOCK + READ-ONLY PROBE (0=off default = wire- and device-access-identical to the accepted line; 1=arm it: requires beacon_static=1, vap_set_mac=1, set_mac_twice=0, vap_add_body6=0, vap_two_cycle=0, role_temp_write=0 - the accepted line's one-frame stock composition, no posted byte changes - and refuses the start when the read-only probe cannot read a plausible runtime mctx (zeroed probe = invalid) or shows u8[mctx+0x3E9]!=0 / u8[u32[mctx+0x4B0]+1]!=0; >1 refused before any frame)");
++/* Read-only outcome for the sysfs status line (never a wire input). */
++static int hi5622_stock_setmac_once_last_rc = -ENODATA;	/* never attempted */
++static unsigned int hi5622_stock_setmac_once_posts;
++static unsigned int hi5622_stock_setmac_once_refusals;
+ /* Read-only outcome for the sysfs status line (never a wire input). */
+ static int hi5622_bind_cycle_last_rc = -ENODATA;	/* never attempted */
+ static unsigned int hi5622_bind_cycle_writes;		/* device writes done */
+@@ -2235,6 +2288,65 @@
+ }
+ 
+ /* =====================================================================
++ * lane wifi-emission-control TrackA-5 (2026-12-02): READ-ONLY observation for
++ * the stock_setmac_once interlock+probe.  The runtime mctx is the driver's own
++ * module-table derivation (slot0 + table base low16, the same derivation every
++ * sibling probe uses); u8[mctx+0x3E9] is the create-mode byte (0 = the SMAC
++ * chain-A/beacon configuration the stock identity post needs, 2 = the
++ * admission-record branch) and the role byte is u8[u32[mctx+0x4B0]+1] - i.e.
++ * byte 1 of the u32 AT the per-link pointer, NOT the byte at mctx+0x4B0 (the
++ * set_mac_twice=1 route opens it; 0 = the beaconing configuration).  A zero
++ * mctx/pointer means "not readable/resolved": the pure probe refuses
++ * (-ENODEV) rather than letting gate3e9==0 pass trivially.  Log-only decision
++ * input; never a device write. */
++static void hi5622_scan_stock_setmac_once_observe(
++		struct hi5622_pci *ctx,
++		struct hi5622_stock_setmac_once_obs *obs)
++{
++	u32 slot, base, mctx;
++
++	if (!obs)
++		return;
++	memset(obs, 0, sizeof(*obs));
++	if (!ctx || !ctx->windows_programmed)
++		return;
++	slot = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot, base);
++	obs->mctx = mctx;
++	if (!mctx)
++		return;
++	obs->gate_word = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_SSO_GATE_WORD_OFF);
++	obs->vap_object = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_STAB_VAP_PTR_OFF);
++	obs->perlink_word = hi5622_fw_ram_read(ctx,
++			mctx + HI5622_SSO_PERLINK_OFF);
++}
++
++/* Run one probe stage, log the observation (values + pure verdict) and
++ * return the pure decision.  The caller turns a negative rc into the
++ * fail-closed start_ap / set_mac refusal. */
++static int hi5622_scan_stock_setmac_once_gate(struct device *dev,
++		struct hi5622_pci *ctx, unsigned int stage)
++{
++	struct hi5622_stock_setmac_once_obs obs;
++	int rc;
++
++	hi5622_scan_stock_setmac_once_observe(ctx, &obs);
++	rc = hi5622_stock_setmac_once_probe(stage, &obs);
++	dev_info(dev,
++		 "cfg80211: stock_setmac_once: %s probe mctx=0x%08x vap=0x%08x gate3e9=%u per-link[+1]=%u (%s)%s\n",
++		 stage == HI5622_SSO_STAGE_ENTRY ? "entry" : "pre-post",
++		 obs.mctx, obs.vap_object,
++		 hi5622_stock_setmac_once_gate3e9(obs.gate_word),
++		 hi5622_stock_setmac_once_perlink_byte(obs.perlink_word),
++		 hi5622_stock_setmac_once_probe_verdict(stage, &obs, rc),
++		 rc ? " - REFUSED" : " - pass");
++	return rc;
++}
++
++/* =====================================================================
+  * lane wifi-double-setmac (2026-11-30), DEFAULT-INERT (0 = byte-identical
+  * to the D1 module on the wire and in every device access).
+  *
+@@ -2775,6 +2887,27 @@
+ 		hi5622_vap_set_mac_refusals++;
+ 		return -EINVAL;
+ 	}
++	/* lane wifi-emission-control TrackA-5 (2026-12-02): the stock identity
++	 * rung's DEFINITIVE pre-post probe.  The key-0x0064 create has run, so the
++	 * create-mode byte and the u8[u32[mctx+0x4B0]+1] role byte are now
++	 * meaningful: refuse BEFORE the ONE key-0x0000 set_mac frame and BEFORE
++	 * any AP frame when the read-only probe cannot read a plausible mctx
++	 * (zeroed probe = invalid) or shows the admission-record state already
++	 * dirty.  The rung adds only read-only words (module table, VAP pointer
++	 * and the probe words) over the accepted line and never writes. */
++	if (hi5622_stock_setmac_once == HI5622_SSO_PARM_MAX) {
++		int sso_rc = hi5622_scan_stock_setmac_once_gate(dev, ctx,
++						HI5622_SSO_STAGE_PRE_POST);
++
++		if (sso_rc) {
++			dev_warn(dev,
++				 "cfg80211: start_ap REFUSED - stock_setmac_once=1: the read-only pre-post probe cannot prove the chain-A state (%d: dirty byte or unreadable mctx) - the ONE key-0x0000 set_mac is NOT posted and no AP frame is sent; power-cycle and record the probe values\n",
++				 sso_rc);
++			hi5622_stock_setmac_once_refusals++;
++			hi5622_stock_setmac_once_last_rc = sso_rc;
++			return sso_rc;
++		}
++	}
+ 	len = 0;
+ 	rc = hi5622_vap_set_mac_build(wire, HI5622_FRAME_MAX_TOTAL, &len, &vmp,
+ 				      mac);
+@@ -2801,6 +2934,19 @@
+ 	dev_info(dev,
+ 		 "cfg80211: vap_set_mac: posted g0 id1 key 0x0000 body %pM (%zu B, field B=%u, body {MAC[6],00,00} + 4x ff tail) - the vendor's post-create identity message, before every later VAP message\n",
+ 		 mac, len, (unsigned)vmp.module);
++	/* lane wifi-emission-control TrackA-5 (2026-12-02): the stock identity
++	 * composition is complete on the wire - exactly ONE post of the ACCEPTED
++	 * LINE's existing 36-byte frame, create-mode 0, no RAM write, no second
++	 * post, no admission-record wait (the interlock only proves the flow; it
++	 * does not change a byte).  The post-read below is evidence-only
++	 * (read-only) and is the bench's chain-A readback. */
++	if (hi5622_stock_setmac_once == HI5622_SSO_PARM_MAX) {
++		hi5622_stock_setmac_once_posts++;
++		hi5622_stock_setmac_once_last_rc = 0;
++		dev_info(dev,
++			 "cfg80211: stock_setmac_once: posted the stock's ONE g0 id1 key 0x0000 set_mac (%zu B, field B=%u, the accepted line's unchanged frame) with create-mode 0 - the SMAC chain-A branch only; NO u8[mctx+0x3e9] write, NO second post, NO admission-record wait\n",
++			 len, (unsigned)vmp.module);
++	}
+ 	hi5622_scan_vap_set_mac_post_read(ctx, dev, mac, band,
+ 					  HI5622_VAP_SET_MAC_READBACK_MS);
+ 	/* lane wifi-double-setmac (2026-11-30): the host-message BOTH-branch
+@@ -4290,6 +4436,24 @@
+ 
+ 	if (!readback_ok)
+ 		return -EINVAL;
++	/* lane wifi-emission-control TrackA-5 (2026-12-02): the stock identity
++	 * path is a one-shot on a FRESH create - its ONE key-0x0000 set_mac is
++	 * posted inside the branch below, right after the key-0x0064 create.  If
++	 * the base was already posted (a scan latch) or this is a restart after a
++	 * host-side stop, that branch does not run and the rung would silently
++	 * post NO set_mac: refuse the start instead (fail closed; the stock path
++	 * needs a cold boot). */
++	if (hi5622_stock_setmac_once == HI5622_SSO_PARM_MAX &&
++	    (base_was_posted || restart_plain)) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - stock_setmac_once=1 needs the fresh key-0x0064 VAP create (the ONE key-0x0000 set_mac is posted only there), but the VAP base %s; no frame sent, power-cycle\n",
++			 base_was_posted ?
++			 "was already posted earlier in this boot (a scan latch)" :
++			 "belongs to a host-side stop restart");
++		hi5622_stock_setmac_once_refusals++;
++		hi5622_stock_setmac_once_last_rc = -EIO;
++		return -EIO;
++	}
+ 	/* Vendor order: the VAP add (the band-bearing VAP create - the AP
+ 	 * workers dereference the firmware VAP object).  A base posted in THIS
+ 	 * call is required; a PRE-EXISTING latch (a scan or an earlier AP
+@@ -4626,7 +4790,10 @@
+ 	 * actually runs - 0 when vap_two_cycle=1 forces the original
+ 	 * create-first order (the reorder deadlocks the channel). */
+ 	unsigned int order_fix = 0u;
+-	int rc, vgrc, sprc;
++	/* lane wifi-emission-control TrackA-5 (2026-12-02): the stock identity
++	 * rung's decision - all-zero/disabled on the default path. */
++	struct hi5622_stock_setmac_once_plan sso;
++	int rc, vgrc, sprc, ssorc;
+ 
+ 	if (!s || !s->initialized || !settings || !dev)
+ 		return -ENODEV;
+@@ -5019,6 +5186,48 @@
+ 	else
+ 		dev_info(wdev_dev,
+ 			 "cfg80211: start_ap stock parity OFF (stock_parity=0) - every historic wire byte stays (a 20/80 MHz stock-parity fire needs stock_parity=1)\n");
++	/* lane wifi-emission-control TrackA-5 (2026-12-02): THE STOCK IDENTITY
++	 * PATH as a fail-closed INTERLOCK + READ-ONLY PROBE - the accepted line's
++	 * one-frame composition (set_mac_twice=0 + vap_add_body6=0), explicitly
++	 * armed and verified, never a posted-byte change.  The pure
++	 * parameter/flow gate refuses BEFORE ANY FRAME; the read-only ENTRY probe
++	 * then refuses a boot whose probe cannot read a plausible mctx (zeroed
++	 * probe = invalid) or whose create-mode/role state is already dirty.
++	 * stock_setmac_once=0 (default) leaves every historic byte and every
++	 * device access unchanged. */
++	memset(&sso, 0, sizeof(sso));
++	ssorc = hi5622_stock_setmac_once_plan(hi5622_stock_setmac_once,
++					      hi5622_beacon_static,
++					      hi5622_vap_set_mac,
++					      hi5622_set_mac_twice,
++					      hi5622_vap_add_body6_param(),
++					      hi5622_vap_two_cycle,
++					      hi5622_role_temp_write, &sso);
++	if (ssorc) {
++		dev_warn(wdev_dev,
++			 "cfg80211: start_ap REFUSED - stock_setmac_once=%u is not a valid stock-identity parameter set (%d): needs beacon_static=1, vap_set_mac=1, set_mac_twice=0, vap_add_body6=0, vap_two_cycle=0, role_temp_write=0; no frame sent\n",
++			 hi5622_stock_setmac_once, ssorc);
++		hi5622_stock_setmac_once_refusals++;
++		hi5622_stock_setmac_once_last_rc = ssorc;
++		rc = ssorc;
++		goto out;
++	}
++	if (sso.enabled) {
++		dev_info(wdev_dev,
++			 "cfg80211: start_ap stock_setmac_once ON (interlock+probe, no posted-byte change): %s; flow: vap_set_mac=1 set_mac_twice=0 vap_add_body6=0 vap_two_cycle=0 role_temp_write=0\n",
++			 hi5622_stock_setmac_once_verdict(&sso));
++		ssorc = hi5622_scan_stock_setmac_once_gate(wdev_dev, c->ctx,
++							   HI5622_SSO_STAGE_ENTRY);
++		if (ssorc) {
++			dev_warn(wdev_dev,
++				 "cfg80211: start_ap REFUSED - stock_setmac_once=1: the read-only entry probe cannot prove the chain-A state (%d: dirty byte or unreadable mctx) - nothing sent (BEFORE ANY FRAME), power-cycle and record the probe values\n",
++				 ssorc);
++			hi5622_stock_setmac_once_refusals++;
++			hi5622_stock_setmac_once_last_rc = ssorc;
++			rc = ssorc;
++			goto out;
++		}
++	}
+ 	/* lane wifi-beacon-state-0065: hoist the 0x0065 plan decision (pure,
+ 	 * parametric - no device read) BEFORE any frame.  The G15c gate and
+ 	 * the single-post rule consume it. */
+@@ -6534,6 +6743,18 @@
+ 	if (ret > 0)
+ 		pos += (size_t)ret;
+ 	if (pos >= len)
++		return (int)(len - 1);
++	/* lane wifi-emission-control TrackA-5 (2026-12-02): the stock identity
++	 * rung's key-0x0000 parameter/outcome (read-only; the frame itself is
++	 * posted from start_ap, never from here). */
++	ret = hi5622_stock_setmac_once_status_line(hi5622_stock_setmac_once,
++						   hi5622_stock_setmac_once_posts,
++						   hi5622_stock_setmac_once_refusals,
++						   hi5622_stock_setmac_once_last_rc,
++						   buf + pos, len - pos);
++	if (ret > 0)
++		pos += (size_t)ret;
++	if (pos >= len)
+ 		return (int)(len - 1);
+ 	/* lane wifi-vapmac-fire Rung 2/3: the key-0x0069 / key-0x0073
+ 	 * mode/state syncs and the key-0x0065 FSM-mode override (read-only;
+--- /dev/null
++++ b/hi5622_stock_setmac_once.c
+@@ -0,0 +1,161 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * hi5622_stock_setmac_once.c - the stock identity path (ONE key-0x0000
++ * set_mac) as a fail-closed INTERLOCK + READ-ONLY PROBE: the parameter/flow
++ * gate and the two probe decisions (see the header for the derivation and the
++ * exact contract; adversarial fixes from next/verification/V-A2.md are folded
++ * in).  ORIGINAL clean-room code (lane wifi-emission-control, TrackA-5,
++ * 2026-12-02).  This file only evaluates pure decisions over values the
++ * kernel layer reads; it never touches the device, never builds a frame and
++ * never changes a posted byte (the ONE frame is the existing
++ * hi5622_vap_set_mac_build() 36-byte frame on the accepted line's
++ * set_mac_twice=0 + vap_add_body6=0 composition).
++ */
++#include "hi5622_stock_setmac_once.h"
++
++#ifdef __KERNEL__
++#include <linux/kernel.h>
++#include <linux/string.h>
++#else
++#include <stdio.h>
++#include <string.h>
++#endif
++
++int hi5622_stock_setmac_once_plan(unsigned int stock_setmac_once,
++				  unsigned int beacon_static,
++				  unsigned int vap_set_mac,
++				  unsigned int set_mac_twice,
++				  unsigned int vap_add_body6,
++				  unsigned int vap_two_cycle,
++				  unsigned int role_temp_write,
++				  struct hi5622_stock_setmac_once_plan *out)
++{
++	if (!out)
++		return -EINVAL;
++	memset(out, 0, sizeof(*out));
++	if (stock_setmac_once > HI5622_SSO_PARM_MAX)
++		return -EINVAL;
++	if (stock_setmac_once == 0u)
++		return 0;	/* off: never turns an unrelated knob into a refusal */
++	/* The rung rides the beacon_static vendor ladder (the only ladder with
++	 * the key-0x0064 create and the key-0x0000 step) and its ONE frame is the
++	 * existing vap_set_mac step. */
++	if (beacon_static != 1u)
++		return -EINVAL;
++	if (vap_set_mac != 1u)
++		return -EINVAL;
++	/* The stock identity path is exactly the one-frame composition: no
++	 * mode-2 firmware-RAM write, no second post. */
++	if (set_mac_twice != 0u)
++		return -EINVAL;
++	/* The create body byte is what the firmware copies into u8[mctx+0x3E9];
++	 * 2 would take the admission-record branch before this rung could. */
++	if (vap_add_body6 != 0u)
++		return -EINVAL;
++	/* The stock identity post lives in the historic create-first ladder. */
++	if (vap_two_cycle != 0u)
++		return -EINVAL;
++	/* role_temp_write needs set_mac_twice=1; it is contradictory here and
++	 * must never be silently ignored. */
++	if (role_temp_write != 0u)
++		return -EINVAL;
++	out->enabled = true;
++	return 0;
++}
++
++unsigned int hi5622_stock_setmac_once_gate3e9(u32 gate_word)
++{
++	return (unsigned int)((gate_word >> HI5622_SSO_GATE_BYTE_SHIFT) & 0xffu);
++}
++
++unsigned int hi5622_stock_setmac_once_perlink_byte(u32 perlink_word)
++{
++	return (unsigned int)((perlink_word >> HI5622_SSO_PERLINK_BYTE_SHIFT) &
++			      0xffu);
++}
++
++int hi5622_stock_setmac_once_probe(unsigned int stage,
++				   const struct hi5622_stock_setmac_once_obs *obs)
++{
++	if (!obs)
++		return -EINVAL;
++	if (stage != HI5622_SSO_STAGE_ENTRY && stage != HI5622_SSO_STAGE_PRE_POST)
++		return -EINVAL;
++	/* A ZEROED probe is INVALID.  If the runtime mctx is not readable the two
++	 * bytes would read 0 trivially and prove nothing, so the start is refused
++	 * (windows not programmed / module table unreadable / the key-0x0064
++	 * create has not produced a context). */
++	if (!obs->mctx)
++		return -ENODEV;
++	/* At the definitive pre-post stage the VAP object must also be resolvable;
++	 * a zero object means the create did not bind and the worker would fault. */
++	if (stage == HI5622_SSO_STAGE_PRE_POST && !obs->vap_object)
++		return -ENODEV;
++	/* The mode-2 branch would build the admission record instead of the
++	 * chain-A identity: never post into that state. */
++	if (hi5622_stock_setmac_once_gate3e9(obs->gate_word) !=
++	    HI5622_SSO_CLEAN)
++		return -EIO;
++	/* u8[u32[mctx+0x4B0] + 1]: byte 1 of the per-link word.  A dirty role byte
++	 * is the record role the set_mac_twice route opens; it must be 0 when the
++	 * per-link pointer is readable.  A zero pointer means the role byte is not
++	 * observable at all (the chain-A branch does not need it) - logged, never
++	 * guessed. */
++	if (obs->perlink_word &&
++	    hi5622_stock_setmac_once_perlink_byte(obs->perlink_word) !=
++	    HI5622_SSO_CLEAN)
++		return -EIO;
++	return 0;
++}
++
++const char *hi5622_stock_setmac_once_verdict(
++		const struct hi5622_stock_setmac_once_plan *p)
++{
++	if (!p)
++		return "invalid plan";
++	if (!p->enabled)
++		return "off (historic path - the accepted line's identity bytes)";
++	return "on (interlock+probe: the accepted line's one-frame stock identity composition, create-mode 0, no RAM write, no second post, no record wait)";
++}
++
++const char *hi5622_stock_setmac_once_probe_verdict(unsigned int stage,
++		const struct hi5622_stock_setmac_once_obs *obs, int rc)
++{
++	if (!obs || (stage != HI5622_SSO_STAGE_ENTRY &&
++		     stage != HI5622_SSO_STAGE_PRE_POST))
++		return "invalid stage/observation";
++	if (!obs->mctx)
++		return "invalid: the runtime mctx is unreadable (zeroed probe - windows not programmed, module table unreadable, or the create context does not exist)";
++	if (stage == HI5622_SSO_STAGE_PRE_POST && !obs->vap_object)
++		return "unresolvable (the firmware VAP object u32[mctx+0x190] is zero)";
++	if (rc)
++		return hi5622_stock_setmac_once_gate3e9(obs->gate_word) != 0u ?
++			"dirty: u8[mctx+0x3E9] (the create-mode byte) is not 0" :
++			"dirty: u8[u32[mctx+0x4B0]+1] (the admission-record role byte) is not 0";
++	return "clean (create-mode 0, per-link role byte 0)";
++}
++
++int hi5622_stock_setmac_once_status_line(unsigned int stock_setmac_once,
++					 unsigned int posts,
++					 unsigned int refusals,
++					 int last_rc,
++					 char *buf, size_t len)
++{
++	const char *mode;
++	int n;
++
++	if (!buf || !len)
++		return -EINVAL;
++	if (stock_setmac_once == 0u)
++		mode = "off";
++	else if (stock_setmac_once == HI5622_SSO_PARM_MAX)
++		mode = "stock-single";
++	else
++		mode = "invalid";
++	n = snprintf(buf, len,
++		     "stock_setmac_once: param=%u (%s) last_rc=%d posted=%u refused=%u\n",
++		     stock_setmac_once, mode, last_rc, posts, refusals);
++	if (n < 0)
++		return n;
++	return (int)((size_t)n < len ? (size_t)n : len - 1);
++}
+--- /dev/null
++++ b/hi5622_stock_setmac_once.h
+@@ -0,0 +1,209 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * hi5622_stock_setmac_once.h - the stock identity path (ONE key-0x0000
++ * set_mac) as a fail-closed INTERLOCK + READ-ONLY PROBE for the Hi5622V100
++ * clean-room full-MAC driver (Cudy WR3000 v2.0, Linux 6.18).
++ *
++ * ORIGINAL clean-room code (lane wifi-emission-control, TrackA-5, 2026-12-02),
++ * derived from the committed stock H2D capture census: next/trackA/A2-captures.md
++ * section 4.3 C1, section 4.4 and section 8 (the proposed fail-closed change),
++ * the adversarial verification next/verification/V-A2.md, and the decoder lanes
++ * cited there.  Only message ids, config keys, object offsets, lengths and
++ * derived field values appear here - no vendor source, object byte, firmware
++ * byte, calibration value, MAC or secret is reproduced.
++ *
++ * WHAT THIS IS (and is not)
++ * -------------------------
++ * The captured stock identity path is ONE H2D g0 id1 key-0x0000 set_mac per
++ * VAP with the key-0x0064 create-mode byte left 0 (the stock capture: 4 posts
++ * for 4 VAPs, create-mode body[6] = 0), so the firmware worker CA 0x840B4 takes
++ * the SMAC chain-A branch and builds no admission record.  On the accepted line
++ * that SAME one-frame path is already produced by the plain module-parameter
++ * composition set_mac_twice=0 + vap_add_body6=0 (+ vap_set_mac=1): this rung
++ * does NOT synthesize new behaviour, does NOT change one posted byte and does
++ * NOT add a frame.  What it adds is (a) the flow INTERLOCK that refuses every
++ * parameter combination inconsistent with that stock path and (b) the
++ * read-only PROBES that refuse the AP start when the firmware state cannot be
++ * shown to be the chain-A configuration.  The accepted line's set_mac_twice=1
++ * hybrid (mode-2 firmware-RAM poke -> second post -> admission-record wait ->
++ * restore) remains the default path behind its own parameter; this rung is the
++ * A/B interlock for the not-yet-validly-tested stock composition.
++ *
++ * Round 247's set_mac_twice=0 attempt is unusable as an A/B (class-A boot
++ * variance: no frames received), so the stock path is untested, not refuted.
++ * This rung exists so the next fire can arm it explicitly and fail closed if
++ * the boot is not a clean chain-A boot.
++ *
++ * THE FAIL-CLOSED PARAMETER (owned by hi5622_scan.c)
++ * -------------------------------------------------
++ *   stock_setmac_once=0 (default) = the rung is OFF: no extra device read,
++ *                     no wire byte and no step change; every historic byte
++ *                     stays (wire- and device-access-identical to the accepted
++ *                     line);
++ *   stock_setmac_once=1 = arm the interlock+probe.  It requires ALL of:
++ *                     beacon_static=1 (the ladder that owns the key-0x0064
++ *                     create and the key-0x0000 step), vap_set_mac=1 (the ONE
++ *                     frame), set_mac_twice=0 (never the mode-2 RAM write or
++ *                     the second post - the stock path is the one-frame
++ *                     composition), vap_add_body6=0 (the create body byte the
++ *                     firmware copies into u8[mctx+0x3E9]; 2 would take the
++ *                     record branch), vap_two_cycle=0 (the historic
++ *                     create-first ladder) and role_temp_write=0 (no
++ *                     admission-record role window).  Any conflict is
++ *                     -EINVAL BEFORE any frame - never a silently ignored
++ *                     request;
++ *   stock_setmac_once>1 = -EINVAL before any frame.
++ *
++ * THE READ-ONLY PROBES (never a device write; never a guessed value)
++ * ------------------------------------------------------------------
++ * The gate reads the per-VAP firmware facts through the driver's runtime
++ * firmware-RAM window:
++ *   u8[mctx+0x3E9]  the create-mode byte (0 = the chain-A/beacon
++ *                   configuration, 2 = the admission-record mode).  The word
++ *                   is u32[mctx+0x3E8]; the byte is bits 8..15.
++ *   u8[u32[mctx+0x4B0] + 1]  the per-link role byte (0 = the beaconing
++ *                   configuration, 1 = the admission-record role the
++ *                   set_mac_twice route opens).  The per-link pointer is the
++ *                   u32 at mctx+0x4B0; the role byte is byte 1 of that word
++ *                   (bits 8..15 of the u32 AT the per-link).  It is NOT the
++ *                   byte at mctx+0x4B0 itself.
++ * A ZEROED probe is INVALID: if the runtime mctx is 0 (windows not programmed,
++ * the module table not readable, or the key-0x0064 create has not produced a
++ * context) then gate3e9==0 would pass trivially and prove nothing.  Both
++ * stages therefore REFUSE (-ENODEV) when the probe cannot read a plausible
++ * mctx (nonzero and inside the firmware-RAM window, enforced by the driver's
++ * own mctx derivation).
++ *   HI5622_SSO_STAGE_ENTRY    - evaluated in start_ap BEFORE any frame.  The
++ *                   pure parameter/flow gate above runs first; the entry probe
++ *                   then refuses before a single frame is built or posted.
++ *   HI5622_SSO_STAGE_PRE_POST - evaluated AFTER the key-0x0064 VAP create (the
++ *                   frame that makes the create-mode byte readable) and
++ *                   immediately BEFORE the ONE key-0x0000 set_mac post.  The
++ *                   guarantee is worded exactly: the probe refuses BEFORE the
++ *                   key-0x0000 set_mac frame and BEFORE any AP frame.  It also
++ *                   requires the VAP object u32[mctx+0x190] to be resolvable.
++ *                   A zero per-link pointer is allowed only because the role
++ *                   byte is then not observable at all (the chain-A branch the
++ *                   stock path takes does not need it); the observation is
++ *                   logged, never guessed.
++ * A dirty (non-zero) create-mode or role byte refuses the start (-EIO);
++ * power-cycle is the reset.  The parameter gate already runs before any frame;
++ * only the PRE_POST probe is physically after the key-0x0064 create.
++ *
++ * Every function here is pure C99 and never touches the device: the kernel
++ * layer (hi5622_scan.c) reads the words read-only, posts the existing 36-byte
++ * frame through the one wire path (hi5622_vap_set_mac_build) and aborts the AP
++ * start fail-closed.
++ */
++#ifndef HI5622_STOCK_SETMAC_ONCE_H
++#define HI5622_STOCK_SETMAC_ONCE_H
++
++#ifdef __KERNEL__
++#include <linux/errno.h>
++#include <linux/types.h>
++#else
++#include <errno.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifndef HI5622_HOST_TYPES_DEFINED
++#define HI5622_HOST_TYPES_DEFINED
++typedef uint8_t  u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++#endif
++#endif
++
++/* ---- fail-closed module parameter contract ---------------------------- */
++#define HI5622_SSO_PARM_MAX	1u	/* the only accepted non-zero value */
++
++/* ---- the per-VAP firmware words the read-only probe reads [V] --------- */
++#define HI5622_SSO_GATE_WORD_OFF	0x3e8u	/* u32 word holding u8[mctx+0x3E9] */
++#define HI5622_SSO_GATE_BYTE_SHIFT	8u	/* u8[mctx+0x3E9] = bits 8..15 */
++#define HI5622_SSO_PERLINK_OFF		0x4b0u	/* u32[mctx+0x4B0] = the per-link pointer */
++#define HI5622_SSO_PERLINK_BYTE_SHIFT	8u	/* u8[per-link+1] = byte 1 of the u32 AT the per-link */
++#define HI5622_SSO_CLEAN			0u	/* both bytes: the chain-A configuration */
++
++/* ---- the two probe stages --------------------------------------------- */
++#define HI5622_SSO_STAGE_ENTRY		0u	/* in start_ap, before any frame */
++#define HI5622_SSO_STAGE_PRE_POST	1u	/* after the create, before the ONE set_mac post */
++
++/* ---- the rung's decision ---------------------------------------------- */
++/* What one AP start must do on the stock identity rung.  All-zero when the
++ * parameter is 0 (the default path: every historic byte stays). */
++struct hi5622_stock_setmac_once_plan {
++	bool	enabled;	/* true only for stock_setmac_once == 1 */
++};
++
++/* Validate the stock_setmac_once parameter together with the flow it rides.
++ *  - 0 when stock_setmac_once == 0 (the rung is off; every other argument is
++ *    ignored - the default path never fails on this gate), or when
++ *    stock_setmac_once == 1 and ALL of: beacon_static == 1, vap_set_mac == 1,
++ *    set_mac_twice == 0, vap_add_body6 == 0, vap_two_cycle == 0,
++ *    role_temp_write == 0;
++ *  - -EINVAL for stock_setmac_once > 1 or any missing/conflicting flow
++ *    condition.
++ * Runs BEFORE any frame (no partial ladder on a bad parameter set).  Pure. */
++int hi5622_stock_setmac_once_plan(unsigned int stock_setmac_once,
++				  unsigned int beacon_static,
++				  unsigned int vap_set_mac,
++				  unsigned int set_mac_twice,
++				  unsigned int vap_add_body6,
++				  unsigned int vap_two_cycle,
++				  unsigned int role_temp_write,
++				  struct hi5622_stock_setmac_once_plan *out);
++
++/* The read-only probe's observation: the runtime mctx (firmware-RAM CA), the
++ * VAP object u32[mctx+0x190] and the two words above.  Zero means "not
++ * readable/resolved" and is a REFUSAL, never a pass.  Filled by
++ * hi5622_scan.c's hi5622_fw_ram_read() only; never written by the device. */
++struct hi5622_stock_setmac_once_obs {
++	u32	mctx;		/* runtime module ctx (0 = not resolved) */
++	u32	vap_object;	/* u32[mctx+0x190] (0 = not created yet) */
++	u32	gate_word;	/* u32[mctx+0x3E8] */
++	u32	perlink_word;	/* u32[mctx+0x4B0] = the per-link pointer (0 = not bound yet) */
++};
++
++/* The two extracted probe bytes (pure helpers, for the dmesg line). */
++unsigned int hi5622_stock_setmac_once_gate3e9(u32 gate_word);
++unsigned int hi5622_stock_setmac_once_perlink_byte(u32 perlink_word);
++
++/* Evaluate one probe stage against an observation.
++ *  - 0 when the stage's gate passes;
++ *  - -EINVAL for a NULL observation or an unknown stage;
++ *  - -ENODEV when the probe cannot read a plausible runtime mctx (0 = windows
++ *    not programmed / module table unreadable / create not run) - a zeroed
++ *    probe is INVALID, never a trivial pass; also -ENODEV at PRE_POST when the
++ *    VAP object is not resolvable;
++ *  - -EIO when the create-mode byte != 0 or the observable per-link role byte
++ *    != 0 (the boot is not on the chain-A configuration: refuse before the
++ *    key-0x0000 set_mac frame and before any AP frame).
++ * Pure. */
++int hi5622_stock_setmac_once_probe(unsigned int stage,
++				   const struct hi5622_stock_setmac_once_obs *obs);
++
++/* Human-readable rung verdict for the dmesg line:
++ *   "off (historic path - the accepted line's identity bytes)",
++ *   "on (interlock+probe: the accepted line's one-frame stock identity
++ *   composition, create-mode 0)" or "invalid parameter".  Never NULL.  Pure. */
++const char *hi5622_stock_setmac_once_verdict(
++		const struct hi5622_stock_setmac_once_plan *p);
++
++/* Human-readable probe verdict for the dmesg line:
++ *   "clean", "dirty: ..." (the refused byte named), "invalid: ..." (zeroed/
++ *   unreadable mctx), "unresolvable ..." (PRE_POST without VAP object),
++ *   "invalid stage/observation".  Never NULL.  Pure. */
++const char *hi5622_stock_setmac_once_probe_verdict(unsigned int stage,
++		const struct hi5622_stock_setmac_once_obs *obs, int rc);
++
++/* One read-only sysfs status line (the driver appends it to cfg80211_status):
++ *   stock_setmac_once: param=N (off/stock-single/invalid) last_rc=R posted=P refused=F
++ * Returns the length, clamped like the sibling status lines. */
++int hi5622_stock_setmac_once_status_line(unsigned int stock_setmac_once,
++					 unsigned int posts,
++					 unsigned int refusals,
++					 int last_rc,
++					 char *buf, size_t len);
++
++#endif /* HI5622_STOCK_SETMAC_ONCE_H */
+--- a/Kbuild
++++ b/Kbuild
+@@ -36,7 +36,8 @@
+ 		 hi5622_band_cfg.o hi5622_band5g.o hi5622_vapmsg5g.o hi5622_beacon5g.o \
+ 		 hi5622_desc_table.o hi5622_band_start.o hi5622_dfs_mode.o \
+ 		 hi5622_vap_start_g0.o hi5622_vap_set_mac.o hi5622_vap_fsm.o \
+-		 hi5622_chan_txcali.o hi5622_stock_parity.o hi5622_he_caps.o \
++		 hi5622_chan_txcali.o hi5622_stock_parity.o \
++		 hi5622_stock_setmac_once.o hi5622_he_caps.o \
+ 		 hi5622_key_frames.o hi5622_keys.o \
+ 		 hi5622_keepalive.o \
+ 		 hi5622_sta_logic.o hi5622_sta_frames.o hi5622_sta.o \
+--- a/vapstart_frames.c
++++ b/vapstart_frames.c
+@@ -38,6 +38,16 @@
+ MODULE_PARM_DESC(vap_add_body6,
+ 		 "AP start: the key-0x0064 VAP-create body byte 6 (the firmware copies it to u8[mctx+0x3E9]; 2 = the set_mac admission-record branch, 0 = off default = the combined-module body, other values refused before any frame)");
+ 
++/* lane wifi-emission-control TrackA-5 (2026-12-02): the cross-file read-only
++ * accessor the stock_setmac_once fail-closed gate needs.  The gate lives in
++ * hi5622_scan.c (the AP-start layer) but the value is the create body byte
++ * this file's builder writes; expose the effective parameter, never a copy.
++ * Pure (no device access). */
++unsigned int hi5622_vap_add_body6_param(void)
++{
++	return hi5622_vap_add_gate6;
++}
++
+ /* ------------------------------------------------------------------ */
+ /* little-endian field helpers                                         */
+ /* ------------------------------------------------------------------ */
+--- a/vapstart_frames.h
++++ b/vapstart_frames.h
+@@ -197,6 +197,11 @@
+ int vsf_build_wal_ap_start_cfg(struct vsf_frame *f,
+ 			      const struct vsf_wal_ap_start_cfg *p);
+ 
++/* lane wifi-emission-control TrackA-5: the effective key-0x0064 create body
++ * byte 6 (the vap_add_body6 module parameter).  Read-only; 0 = the historic
++ * body, 2 = the admission-record branch the stock_setmac_once rung refuses. */
++unsigned int hi5622_vap_add_body6_param(void);
++
+ /* Defaults = the vendor boot-time baseline where known, otherwise zero. */
+ void vsf_vap_add_defaults(struct vsf_vap_add *p);
+ void vsf_vap_start_defaults(struct vsf_vap_start *p);

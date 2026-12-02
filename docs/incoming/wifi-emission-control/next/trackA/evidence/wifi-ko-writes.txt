@@ -1,0 +1,25 @@
+module: rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko
+mac CA table: 0x40042000 0x40044000 0x40046000 0x40048000 0x4004a000 0x40040000 0x4004c000 0x40052000 0x40050000 0x40054000 0x40062000 0x40064000 0x40066000 0x40068000 0x4006a000 0x40060000 0x4006c000 0x40072000 0x40070000 0x40074000
+phy CA table: 0x40080000 0x40080800 0x40082000 0x40082800 0x40083000 0x40083800 0x40090000 0x40090800 0x40091000 0x40091800 0x40081000 0x40081800 0x400a0000 0x400a0400 0x400a0800 0x400a0c00 0x400b0000 0x400b0800 0x400b2000 0x400b2800 0x400b3000 0x400b3800 0x400c0000 0x400c0800 0x400c1000 0x400c1800 0x400b1000 0x400b1800 0x400d0000 0x400d0400 0x400d0800 0x400d0c00
+writes found: 21 in 13 functions
+  shuangta_clear_host_mac_int_status           0x40040044 block    4      strne r1, [r0, #0x44] block desc=0x14c slot=0x14
+  shuangta_host_mac_irq_unmask                 0x40040048 block    4      str r1, [r0, #0x48] block desc=0x14c slot=0x14
+  shuangta_host_mac_irq_mask                   0x40040048 block    4      str r1, [r0, #0x48] block desc=0x14c slot=0x14
+  shuangta_psdu_inj_err_timeout                0x400420a8 block    4      str r8, [r4, #0xa8] block desc=0x14c slot=0x0
+  shuangta_disable_tx_err_inj_en               0x400420a8 block    4      strne r3, [r0, #0xa8] block desc=0x14c slot=0x0
+  shuangta_config_psdu_inj_err_param           0x400420a8 block    4      str r3, [r0, #0xa8] block desc=0x14c slot=0x0
+  shuangta_psdu_inj_err_timeout                0x40042910 block    4      str r3, [r4, #0x910] block desc=0x14c slot=0x0
+  shuangta_psdu_inj_err_timeout                0x40042910 block    4      str r3, [r4, #0x910] block desc=0x14c slot=0x0
+  shuangta_psdu_inj_err_timeout                0x40042910 block    4      str r1, [r4, #0x910] block desc=0x14c slot=0x0
+  shuangta_psdu_inj_err_timeout                0x40042910 block    4      str r8, [r4, #0x910] block desc=0x14c slot=0x0
+  shuangta_config_psdu_inj_err_param           0x40042910 block    4      str r3, [r0, #0x910] block desc=0x14c slot=0x0
+  shuangta_config_psdu_inj_err_param           0x40042910 block    4      str r3, [r0, #0x910] block desc=0x14c slot=0x0
+  shuangta_config_psdu_inj_err_param           0x40042910 block    4      str r3, [r0, #0x910] block desc=0x14c slot=0x0
+  shuangta_config_psdu_inj_err_param           0x40042910 block    4      str r3, [r0, #0x910] block desc=0x14c slot=0x0
+  shuangta_to_hmac_set_fcs_error_inj           0x40042924 block    4      str r2, [r0, #0x924] block desc=0x14c slot=0x0
+  shuangta_to_hmac_csi_set_param               0x4004a000 block    4      strne r1, [r0] block desc=0x14c slot=0x10
+  shuangta_to_hmac_csi_set_buf_addr            0x4004a004 block    4      strne r1, [r0, #4] block desc=0x14c slot=0x10
+  shuangta_to_hmac_csi_set_buf_size            0x4004a008 block    4      strne r1, [r0, #8] block desc=0x14c slot=0x10
+  shuangta_set_spectral_data_addr              0x40080d24 block    4      strne r1, [r0, #0x524] block desc=0x150 slot=0x4
+  shuangta_set_spectral_psd_en                 0x40083438 block    4      str r3, [r2, #0x438] block desc=0x150 slot=0x10
+  shuangta_clear_host_phy_int_status           0x40090864 block    4      strne r1, [r0, #0x64] block desc=0x150 slot=0x1c

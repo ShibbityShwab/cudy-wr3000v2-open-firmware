@@ -1,0 +1,202 @@
+[
+  {
+    "id": "C2-01",
+    "claim": "The ROM IRQ vector (ROM 0x18) loads ROM 0x34 = 0x00040064, the image's ARM trampoline.",
+    "grade": "V",
+    "evidence": "/home/shibbityshwab/staging-fi/rom16k.bin sha256 fcfd464f...8faa4; ROM 0x18 = e59ff014 (ldr pc,[pc,#0x14]); ROM 0x34 = 0x00040064.",
+    "regen": "python3 -c \"import struct;d=open('/home/shibbityshwab/staging-fi/rom16k.bin','rb').read();print(hex(struct.unpack_from('<I',d,0x34)[0]))\"",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-02",
+    "claim": "CA 0x40064 is an ARM trampoline (sub lr,lr,#4; srsdb; cps #0x13; push; blx 0xC2EFC) with no in-image callers; only the ROM vector invokes it.",
+    "grade": "V",
+    "evidence": "capstone ARM decode of CA 0x40064 files 0x64..0xB0; callsite census finds no BL to 0x40064 in the CPU0 image.",
+    "regen": "next/trackC/C2-fwdis.py 0x40064 0x50 arm",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-03",
+    "claim": "IRQ dispatcher CA 0xC2EFC semantics: pending=[0x4016010C]; id=pending&0x3FF; handler=(id<=0x5F)?[0x17D398+0x98+4*id]:0; cpsie i; blx handler; cpsid i; EOI writes the full 32-bit pending word to [0x40160110].",
+    "grade": "V",
+    "evidence": "capstone decode of CA 0xC2EFC..0xC2FFC with resolved literals CA 0xC3010-0xC3020; dynamic qemu playback experiment 1.",
+    "regen": "next/trackC/C2-fwdis.py 0xC2EFC 0x128 thumb; next/trackC/C2-qemu-gen.py + C2-qemu-harness.s (report Appendix A)",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-04",
+    "claim": "The CPU0 event-handler record base is 0x17D398: count word at +0, dispatch lock at +0x40 (0x17D3D8), instrumentation selector +0x74, FIQ slot +0x94 (0x17D42C), handler array +0x98 (0x17D430, 0x60 entries), registration/enable lock +0xB78 (0x17DF10).",
+    "grade": "V",
+    "evidence": "dispatcher/registrar/FIQ-dispatcher CA 0xC2EEC literal uses; entry A init CA 0x46E5C-0x46E94 and CA 0x46E7C/0x46E80/0x46E84.",
+    "regen": "next/trackC/C2-fwdis.py 0xC2EEC 0x14 thumb; next/trackC/C2-fwdis.py 0x46E50 0x50 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-05",
+    "claim": "Entry A CA 0x46970 derives the handler count as (([0x40161004]&0x1F)+1)<<5 (0x60 expected), zeroes 0x17D430 for 0x180 B, installs defaults id0=0xC2080, id1=0xC20A2, id0x1D=0xC6C88, writes [0x40161000]=0 then 1, and calls controller init CA 0xC3024 at CA 0x46EDA.",
+    "grade": "V",
+    "evidence": "capstone decode CA 0x46E0E-0x46EDC with resolved literals CA 0x47134-0x471AC.",
+    "regen": "next/trackC/C2-fwdis.py 0x46E50 0x90 thumb; next/trackC/C2-fwdis.py 0x46E1A 0xD0 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-06",
+    "claim": "Controller init CA 0xC3024 writes 0x40161380=-1, fills 0x40161400..0x4016141C=-1, sets 0x40160104=0xFF, 0x40160108=3, priorities 0xE for ids 0,1,2,0x1D via CA 0xC1A3C, then enables globally with [0x40160100]=1.",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xC3024..0xC3090 with resolved literals CA 0xC3094/0xC3098/0xC309C.",
+    "regen": "next/trackC/C2-fwdis.py 0xC3024 0x80 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-07",
+    "claim": "Registrar CA 0xC74B0 stores the handler at 0x17D398+0x98+4*id, refuses duplicates (returns -1 if slot non-zero), calls priority CA 0xC1A3C, and for id>0x1F and id<count writes target-core byte [0x105F8C+3*id+2] into byte lane (id&3)*8 of 0x40161800+(id&~3).",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xC74B0..0xC7544; dynamic qemu playback (slot31=0x000B54C9, tgt=0x00000100, dup=-1).",
+    "regen": "next/trackC/C2-fwdis.py 0xC74B0 0xA0 thumb; qemu Appendix A",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-08",
+    "claim": "Enable CA 0xC6FF4 validates 0x10<=id<=0x5F and id<[0x17D398], then performs a W1S write of 1<<(id&31) to 0x40161100+4*(id>>5); id 0x31 -> 0x00020000 (bit17), id 0x37 -> 0x00800000 (bit23) in word 0x40161104.",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xC6FF4..0xC703C; dynamic qemu playback EN outputs.",
+    "regen": "next/trackC/C2-fwdis.py 0xC6FF4 0x60 thumb; qemu Appendix A",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-09",
+    "claim": "Raise CA 0xC6DB8 writes the same per-id bit into 0x40161180+4*(id>>5) and the mirror 0x40161280+4*(id>>5).",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xC6DB8..0xC6E12 with resolved literals CA 0xC6E08/0xC6E0C.",
+    "regen": "next/trackC/C2-fwdis.py 0xC6DB8 0x60 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-10",
+    "claim": "Registrar wrapper CA 0xC6DA2 rejects NULL handler and id>0x5F with the BUG path (write 0 + udf) and tail-calls the registrar.",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xC6DA2..0xC6DB6.",
+    "regen": "next/trackC/C2-fwdis.py 0xC6DA2 0x20 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-11",
+    "claim": "Per-band init CA 0xD1B68 (called by boot task CA 0x47624 at CA 0x48314) registers 8 SMAC IRQs per band via CA 0xC6DA2 followed by enable CA 0xC6FF4: band0 ids 0x2F,0x31,0x32,0x33,0x34,0x52,0x53,0x3B; band1 ids 0x35,0x37,0x38,0x39,0x3A,0x54,0x55,0x3C; plus id 0x3D at CA 0xD3F62.",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xD1EC0-0xD2260 and CA 0xD3F30-0xD3F90; BL call census to 0xC6DA2/0xC6FF4.",
+    "regen": "next/trackC/C2-fwdis.py 0xD1EE8 0x90 thumb; next/trackC/C2-fwdis.py 0xD21D0 0x90 thumb; next/trackC/C2-callscan.py 0xD1B68 0xD4000 0xC6DA2 0xC6FF4",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-12",
+    "claim": "The RX-complete CPU0 sources are id 0x31 (49, 2.4 GHz) -> handler word 0xB54C9 (wrapper 0xB54C8) and id 0x37 (55, 5 GHz) -> handler word 0xB54BD (wrapper 0xB54BC), both priority 5; each wrapper loads the band object from RAM 0x180814+8 / +0x1C and tail-branches to the common producer body CA 0xB53A4.",
+    "grade": "V",
+    "evidence": "per-band init literals CA 0xD20B8/0xD22FC and handler words 0x000B54C9/0x000B54BD; wrapper decode CA 0xB54BC..0xB54D2.",
+    "regen": "next/trackC/C2-fwdis.py 0xD1EF0 0x90 thumb; next/trackC/C2-fwdis.py 0xB54A0 0x40 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-13",
+    "claim": "Producer body CA 0xB53A4 gates on [[band+0x2A0]+0xE8] bit2, increments u8[band+0xCC0], dequeues 0xB084C(band+0x348,&out,3), writes ack 4 to [[band+0x2A0]+0xE4], takes the received-frame chain from 0xB0C88, and posts the group-2/id-3 message via 0x102760.",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xB53A4..0xB53FC + prior lane wifi-rx-smac-complete (same addresses, re-derived here).",
+    "regen": "next/trackC/C2-fwdis.py 0xB53A4 0x60 thumb; next/trackC/C2-fwdis.py 0xB53F0 0x30 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-14",
+    "claim": "The 45 smac_* name strings are the SMAC DTCM initial data half (file 0xE252C+0x140 = CA 0x12266C, SMAC-local 0x10140); the CPU0 image contains 0 references to them, while the SMAC ITCM image contains 45 PC-relative ldr literal references to name pointers 0x10140..0x10664.",
+    "grade": "V",
+    "evidence": "capstone literal scan of file 0xD7BC4..0xE252B; resolved ldr sites; CPU0 CA-range literal scan.",
+    "regen": "next/trackC/C2-namescan.py",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-15",
+    "claim": "The SMAC registration table is DTCM 0x107B8[slot], filled by SMAC registrar ITCM 0x90; the registration list at ITCM 0x91A8..0x948C registers slot 0x24/event 0x06/handler 0x2A98 (RX 2.4 GHz) and slot 0x30/event 0x05/handler 0x2980 (RX 5 GHz), and the enable list at 0x9490+ enables both slots.",
+    "grade": "V",
+    "evidence": "capstone decode with tracked movw/movt immediates; smac_rx_complete_2g_isr at ITCM 0x2A98 loads name pointer 0x10198 at local 0x2AA6.",
+    "regen": "next/trackC/C2-smacreg.py; next/trackC/C2-smacscan.py $((0xD7BC4+0x2A98)) 0x30",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-16",
+    "claim": "CA 0x106134 is the ARMv7-R MPU region table: 21 x 16 B records {u32 region#, u32 DRBAR base, u32 DRSR size/enable, u32 DRACR access}, consumed by CA 0xC2020 (callers CA 0x46E0A and CA 0xC743C) via the mcr p15,c6 writer CA 0xC19F8. The INTC is region 13 at CA 0x106204 = {0x0D, 0x40160000, 0x19 (8 KiB enabled), 0x1110}; CA 0x1061E0 is not the INTC record.",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xC2020 (loop over 0x15 entries from CA 0x106134) and CA 0xC19F8 (CP15 c6 writes); table record parse.",
+    "regen": "next/trackC/C2-fwdis.py 0xC19F8 0x40 thumb; next/trackC/C2-fwdis.py 0xC2020 0x60 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-17",
+    "claim": "No code computes the INTC base from a map: the whole CPU0 image contains 27 LE words in 0x40160000..0x40161FFF, of which 24 are literal-pool words each loaded by a PC-relative ldr, 1 is the MPU-table data word at CA 0x106208, 2 are unaligned false positives; no movw/movt pair forms any 0x4016xxxx address.",
+    "grade": "V",
+    "evidence": "whole-image literal scan + reference resolution + movw/movt pair scan (script intcref.py).",
+    "regen": "next/trackC/C2-intcref.py",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-18",
+    "claim": "The committed Ghidra dump (/home/shibbityshwab/fwruntime/dump.c, 1812 functions) is missing the hardware-entry/indirect-call layer: image entry A 0x46970, boot task 0x47624, IRQ dispatcher 0xC2EFC, controller init 0xC3024, registrar 0xC74B0, wrapper 0xC6DA2, priority 0xC1A3C, per-band init 0xD1B68, default handlers, RX wrappers 0xB54C8/0xB54BC, producer 0xB53A4, consumer 0xBBC9C and decoder 0xBA1C8 are all absent, while 0xB9780/0xB0C88/0xB084C/0xB2BD8/0x102760 are present.",
+    "grade": "V",
+    "evidence": "dump.c function-index lookup for the listed CAs (see report sec. 6).",
+    "regen": "grep -n 'FUN_000b53a4' dump.c (empty); python function-index lookup described in report sec. 9(i)",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-19",
+    "claim": "qemu playback experiment 1 (dispatcher CA 0xC2EFC relocated, synthetic pending words at 0x4016010C) reproduces: id 0x31 and 0x5F dispatch (0x5F inclusive), 0x60 and 0x3FF do not, id=0x10000031 dispatches on the low 10 bits, EOI always receives the full pending word, and a handler installed in slot 0x47 is not called for id 0x31.",
+    "grade": "V",
+    "evidence": "observed qemu serial output recorded in report sec. 5.1; harness/patched blocks in /tmp/c2intc/ (recipe Appendix A).",
+    "regen": "next/trackC/C2-qemu-gen.py writes the patched blocks; build C2-qemu-harness.s with C2-qemu-link.ld and run qemu-system-arm -M virt -m 256 -nographic -kernel harness.elf (report Appendix A)",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-20",
+    "claim": "qemu playback experiment 2 (registrar CA 0xC74B0 + priority CA 0xC1A3C + enable CA 0xC6FF4) reproduces: registrar writes 0x000B54C9 to slot 0x31 and returns 0, duplicate registration returns -1, target-core word [0x40161830]=0x00000100, priority word [0x40161430]=0x00005000, enable words 0x00020000 (id 0x31) and 0x00800000 (id 0x37) in [0x40161104].",
+    "grade": "V",
+    "evidence": "observed qemu serial output recorded in report sec. 5.2; recipe Appendix A.",
+    "regen": "next/trackC/C2-qemu-gen.py writes the patched blocks; build C2-qemu-harness.s with C2-qemu-link.ld and run qemu-system-arm -M virt -m 256 -nographic -kernel harness.elf (report Appendix A)",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-21",
+    "claim": "Expected live read-only probes for the registration state (host phys, RAM window 0x40000000+CA+0x6B8000): [0x40835398]=0x60 count word; [0x408354F4]=0x000B54C9 handler slot 0x31; [0x4083550C]=0x000B54BD handler slot 0x37; [0x4083542C]=0xC19D1 FIQ slot (conditional); [0x40838814] band-object array.",
+    "grade": "I",
+    "evidence": "derived from C2-04/C2-06/C2-12 + committed [V*] bench read of the count word 0x60 and the FIQ slot; RAM window mapping per wifi-fw-callback-install lane (BAR0 phys = 0x40000000+CA+0x6B8000).",
+    "regen": "read via the existing read-only probe tooling (no fire) - see report sec. 7.4",
+    "confidence": "medium"
+  },
+  {
+    "id": "C2-22",
+    "claim": "The frame-record / info[+6] forward-flag writer sits downstream of the intc-rooted producer (0x40064 -> 0xC2EFC -> 0x17D430+4*id -> 0xB54C8/0xB54BC -> 0xB53A4 -> 0xB0C88 record chain) or the message-rooted consumer (0xBBC9C -> 0xBA1C8 -> 0xB9780, gate 0xBA0FC/0xBA134); the decisive recovery technique is a seeded Ghidra decompile of those entries plus a qemu+gdb watchpoint replay of the producer, with exact seeds/patch recipe in report sec. 7.",
+    "grade": "I",
+    "evidence": "registration/entry mapping (C2-03/C2-12/C2-13) + dump coverage gap (C2-18) + experiment pattern proven in C2-19/C2-20.",
+    "regen": "report sec. 7.2/7.3",
+    "confidence": "medium"
+  },
+  {
+    "id": "C2-23",
+    "claim": "The SMAC RX-complete ISRs are smac_rx_complete_2g_isr = ITCM 0x2A98 (slot 0x24) and smac_rx_complete_5g_isr = ITCM 0x2980 (slot 0x30); the 2.4 GHz ISR loads its log-name pointer 0x10198 at ITCM 0x2AA6 (DTCM-local), independently confirming the name-table binding.",
+    "grade": "V",
+    "evidence": "capstone decode ITCM 0x2A98..0x2AF8; SMAC registration triples.",
+    "regen": "next/trackC/C2-smacscan.py $((0xD7BC4+0x2A98)) 0x30",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-24",
+    "claim": "The per-band init CA 0xD1B68 selects the band set from the config byte at [0x17FCA8+0xB68] (0 -> band0 registrations, 1 -> band1 registrations, else error log); whether both bands execute on a live boot is [U] and is discriminated by the C2-21 probes.",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xD1B7C-0xD1EE8 and CA 0xD21A2; branch targets.",
+    "regen": "next/trackC/C2-fwdis.py 0xD1B68 0x80 thumb; next/trackC/C2-fwdis.py 0xD21A0 0x40 thumb",
+    "confidence": "high"
+  },
+  {
+    "id": "C2-25",
+    "claim": "The dispatcher's FIQ sibling CA 0xC2EEC loads [0x17D398+0x94] and bx's it if non-zero; the boot task CA 0x47624 stamps that slot with 0xC19D1 at CA 0x47D08 only when the CA 0xBC1DC(5) probe returns 0 (conditional path).",
+    "grade": "V",
+    "evidence": "capstone decode CA 0xC2EEC..0xC2EFA and CA 0x47CE4-0x47D08.",
+    "regen": "next/trackC/C2-fwdis.py 0xC2EEC 0x14 thumb; next/trackC/C2-fwdis.py 0x47CE0 0x30 thumb",
+    "confidence": "high"
+  }
+]

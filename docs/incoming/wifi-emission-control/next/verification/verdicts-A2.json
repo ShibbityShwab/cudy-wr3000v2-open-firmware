@@ -1,0 +1,142 @@
+[
+  {
+    "id": "V-A2-1",
+    "a2_ids": [
+      "A2-C01",
+      "A2-C19"
+    ],
+    "claim": "key 0x0000 set_mac: exactly once per VAP / 4 captured posts / body mode byte 0; accepted line set_mac_twice=1 writes u8[mctx+0x3E9]=2 then re-posts the same key",
+    "verdict": "PASS",
+    "corrections": "body[6] is uninitialized stack padding from the vendor 8-byte body, not a create-mode/control byte; the chain-A vs record branch is selected by the firmware gate u8[mctx+0x3E9] written by the key-0x0064 create continuation. 'Exactly once per VAP' is proven for every captured VAP (chips 7/8/9/11); the log's 5th AP VAP chip 10 has no 0x0000 record, so 4 is a capture count.",
+    "evidence": [
+      "v_a2_checks.py rawkeys: exactly 4 complete key-0x0000 records - L76 ts74181 chip7, L77 ts74207 chip8, L165 ts78191 chip9, L167 ts78406 chip11; bodies e81152c5176b0000 / 2c1152180e230000 / 2811527ad7860000 / 181152adc43b0000; no duplicate/hidden post for any chip",
+      "objdump hmac_config_add_vap_mac_addr @ko+0x15bf84: 6 random bytes at sp+20..25, bic #3 on byte0, byte1=0x11 byte2=0x52, then hmac_config_set_mac_addr(vap+0xfa8, 8, sp+20) - sp+26/27 never written; hmac_config_set_mac_addr passes key=0 to hmac_config_send_event",
+      "objdump/rizin firmware worker table A[17] -> CA 0x840B5 (code 0x840B4): copies body[0..5] to [mctx+0x190], branches on u8[mctx+0x3E9] at 0x840de/0x840e4 (==2 record branch CA 0xF4744, else chain-A CA 0xBD038/0xBC830); never reads body[6]/body[7]",
+      "tree hi5622_scan.c: set_mac_twice=1 RMW-writes u32[mctx+0x3E8] byte1=2 (0x2538-0x2560), reads back, hi5622_frame_post(ctx, wire, len, 'vap_set_mac_2') with the SAME wire (0x2572), waits for the record, restores 0 (0x2660-0x2686); hi5622_vap_set_mac.c first post body = {netdev MAC, 00, 00}",
+      "accepted line pin opensource/docs/incoming/wifi-stock-parity/evidence/fire-line.txt contains set_mac_twice=1"
+    ],
+    "regen": "python3 next/verification/tools/v_a2_checks.py rawkeys ; arm-none-linux-gnueabihf-objdump -d --disassemble=hmac_config_add_vap_mac_addr rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko ; rizin -q -b 32 -a arm -e asm.bits=16 -m 0x40000 -c 's 0x840b4; pd 140' firmware",
+    "comment": "The vendor module has exactly one add-path set_mac route (hmac_config_add_vap_sync_all -> hmac_config_add_vap_mac_addr) and one explicit userspace set_mac route (wal_config_set_mac_addr); no second-post or gate-poke route exists."
+  },
+  {
+    "id": "V-A2-2",
+    "a2_ids": [
+      "A2-C09",
+      "A2-C24"
+    ],
+    "claim": "0x0073: stock 2.4 GHz AP VAPs post {1} directly before key-0x0065 and never {3}; {3} only once (chip 11); contradicts the prior stock-parity lane's 'stock 2.4 = {3} then {1}'",
+    "verdict": "PASS (A2 wins, capture-scoped) + count CORRECTED",
+    "corrections": "12 key-0x0073 records in the log (11 length-valid + 1 torn over-read L42 ts69962 chip1 {0}), so the occurrence tally is {0}x6, {1}x4, {3}x1, {4}x1; A2's 11 omits L42. 'Never {3}' is scoped to this 86.5 s capture: the prior lane's 3->1 path is real vendor code (hmac_config_start_vap_ap calls hmac_fsm_change_state(3) then (1)); whether a cold boot posts it is U. What is disproved is the prior lane presenting it as captured stock 2.4 behaviour.",
+    "evidence": [
+      "All 0x0073 records: L30 ts69125 chip1 {0}; L35 ts69506 chip0 {0}; L42 ts69962 chip1 {0} torn; L44 ts70002 chip1 {0}; L51 ts70380 chip3 {0}; L61 ts70600 chip5 {0}; L125 ts75675 chip7 {1}; L131 ts75675 chip8 {1}; L160 ts76678 chip8 {1}; L239 ts81695 chip11 {3}; L260 ts82843 chip9 {4}; L1298 ts144605 chip10 {1}",
+      "chip7 order L123 0x00D8, L124 0x0069, L125 {1}, L126 0x0065; chip8 order L129 0x00D8, L130 0x0069, L131 {1}, L132 0x0065 (both {1} immediately before the 0x0065 in the same 10 ms sample)",
+      "no {3} for chips 7/8 in any valid or torn record",
+      "vendor code: hmac_config_start_vap_ap @ko+0x16d8c0 calls hmac_fsm_change_state(3) line 233309 then hmac_fsm_change_state(1) line 233334; start_ap -> hmac_config_start_vap -> hmac_config_start_vap_ap",
+      "prior claim: wifi-stock-diff/REPORT.md line 30 and TABLES T3 rows 5/5c; wifi-stock-parity/REPORT.md row 2; that lane's own method says causal order = vendor driver code, not capture wall clock"
+    ],
+    "regen": "python3 next/verification/tools/v_a2_census.py states ; python3 next/verification/tools/v_a2_census.py timeline",
+    "comment": "Capture starts at 68.391 s device uptime with no 0x0064 VAP-create in the log, so a cold-boot FSM transition remains possible outside the window; any rung forcing an early {3} on a 2.4 VAP posts a message this capture never shows."
+  },
+  {
+    "id": "V-A2-3",
+    "a2_ids": [
+      "A2-C08",
+      "A2-C26"
+    ],
+    "claim": "0x0065 body[0]=1 and a non-zero body[4..7] word in 3 of 4 posts; worker CA 0x46394 stores body[2]->mctx[0x11], body[3]->mctx[0x12], body[4..7]->mctx[0x444], calls CA 0xD4048(ctx, body[1])",
+    "verdict": "PASS",
+    "corrections": "none material; the 4th start (chip9) also has a non-zero body[4..7] (0x17) with body[0]=0",
+    "evidence": [
+      "capture bodies: L126 chip7 010a0002740c06c000000000; L132 chip8 010a00028cda64c300000000; L1299 chip10 010a01072c1965c300000000; L262 chip9 000a01071700000000000000 -> body[0]=1 in chips 7/8/10, body[4..7] non-zero in 4/4, body[8..11]=0",
+      "vendor sender objdump hmac_config_start_vap_event @ko+0x15b7fc: 12-byte body from sp+8 = {arg, vap[0x0F], vap[0x11], vap[0x12], *(u32*)(vap+0x414), 0}; arg=1 from the AP path hmac_start_bss_in_available_channel, arg=0 from STA paths",
+      "rizin firmware worker table A[2] -> CA 0x46395: 0x463ec body[2]->ctx[0x11]; 0x463f2 body[3]->ctx[0x12]; 0x463f6 body[4..7]->ctx[0x444]; 0x463fc body[1]->r1; 0x463fe bl 0xD4048"
+    ],
+    "regen": "python3 next/verification/tools/v_a2_census.py keys ; rizin -q -b 32 -a arm -e asm.bits=16 -m 0x40000 -c 's 0x46394; pd 120' firmware",
+    "comment": "body[4..7] really is the host kernel pointer field (vap+0x414 passed by value); A1's zero-cookie summary is wrong for this log."
+  },
+  {
+    "id": "V-A2-4",
+    "a2_ids": [
+      "A2-C18",
+      "A2-C19"
+    ],
+    "claim": "0x00F7: stock posts 164-B wire / 136-B body (8 x 16-B records) on the 2.4 GHz VAP too; our driver 68-B wire/40-B body, 2 synthetic records, band-1 only",
+    "verdict": "PASS",
+    "corrections": "only one of the two 2.4 VAPs (chip 8) got a 0x00F7 in this log; chip7 has none. If a stock-2.4 replay is built: stock count byte [4]=8 (ours 2), body[3]=1 (ours 0), header field B = the posting VAP selector 8/10/11 (ours 0), and the 8 records are a real regdomain/channel table - our 2-record synthetic blob is not a subset of it.",
+    "evidence": [
+      "capture: L104 ts75450 chip8, L172 ts78508 chip10, L226 ts81664 chip11; wire total 164, dlen 136; bodies byte-identical; body[0:2]='US', [2]=0, [3]=1, [4]=8 records, 8 x 16 B at +8 (8+16*8=136)",
+      "our tree: hi5622_desc_table.h WIRE_LEN=68, BLOB_LEN=40, RECS=2; hi5622_desc_table.c post = (desc_table==1 && band==1u), records 0x00800000 (2G) + 0x00800201 (5G), header b[3]=0"
+    ],
+    "regen": "python3 next/verification/tools/v_a2_checks.py country0073 ; grep -n 'WIRE_LEN\\|RECS\\|band == 1u' /home/shibbityshwab/stockparity/tree/hi5622_desc_table.h /home/shibbityshwab/stockparity/tree/hi5622_desc_table.c",
+    "comment": "A2-C18's band-1-only/no-band-0 claim for the current driver is correct."
+  },
+  {
+    "id": "V-A2-5",
+    "a2_ids": [
+      "A2-C10",
+      "A2-C19"
+    ],
+    "claim": "0x0069 body[3]=0xC3 in all captured posts (stack padding) and the firmware worker stores it into mctx[0x1D]",
+    "verdict": "CORRECTED (capture half PASS; worker-destination half FAIL)",
+    "corrections": "Firmware worker CA 0x839B4 stores body[2] into mctx[0x1D] (0x839ec), not body[3]; body[3] is never read by the worker. mctx[0x1D] receives the bandwidth byte (2 on 2.4/20 MHz, 7 on 5G). Our stock_parity rung already sends body[2]=2, so there is no mctx[0x1D] delta and A2's proposed set_mode_pad_c3=1 knob is groundless (wire-only no-op at best).",
+    "evidence": [
+      "capture: 10 key-0x0069 records (9 length-valid + L146 torn over-read); body[3]=0xC3 in all 10 (2.4 0a0002c3; 5G 0a0107c3 / 0d0107c3)",
+      "objdump hmac_set_mode_event @ko+0x15b8b4: 4-byte body from sp+24; only sp+24/25/26 stored (vap[0x0F], [0x11], [0x12]); sp+27 is padding before the canary at sp+28 -> body[3] uninitialized",
+      "rizin worker table A[5] -> CA 0x839B5: 0x839de body[0]->mctx[0x0F]; 0x839e2 body[1]->mctx[0x11]; 0x839e8 body[2]->mctx[0x12]; 0x839ec body[2]->mctx[0x1D]; no [r6,3] read in the function"
+    ],
+    "regen": "python3 next/verification/tools/v_a2_census.py keys ; arm-none-linux-gnueabihf-objdump -d --disassemble=hmac_set_mode_event rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko ; rizin -q -b 32 -a arm -e asm.bits=16 -m 0x40000 -c 's 0x839b4; pd 400' firmware",
+    "comment": "A2's 9-frame count is valid-only. The prior lane (wifi-stock-diff TABLES row 4) listed the destination fields but not the source bytes; the body[3] attribution is A2's inference error."
+  },
+  {
+    "id": "V-A2-6",
+    "a2_ids": [
+      "A2-C13",
+      "A2-C14",
+      "A2-C15",
+      "A2-C16"
+    ],
+    "claim": "completeness: every captured (group,id,key) has a named vendor sender or a firmware key-table worker; the only torn-only real key is 0x01EE",
+    "verdict": "PASS with count correction",
+    "corrections": "A2 section 1.3's '40 torn complete-geometry records' is 35 under an independent strict rule (group nibble 0 + id byte 1 + tag + total==28+dlen + read covers body); the material part (torn keys duplicate the valid set plus only 0x01EE) reproduces. Loose geometry also yields stale-head non-sends 0x0054/0x02C1/0x04CE/0x3A27 with no worker; they are not real g0-id1 sends. Separately, only 44/142 valid config-shaped records carry the canonical 8-B token - token bytes are uninitialized vendor memory.",
+    "evidence": [
+      "firmware: independently decoded table A CA 0x10C23C (217 rows), table B CA 0x103BF8 (88 rows), g0 CA 0x10CCFC (40), g2 CA 0x10CC18 (19); all 26 valid keys and 7 families map to a worker; 0x01EE -> A[121] 0x4213D; 0x006D absent; 0x02EA -> B[60] 0x49E55; g2 has no id 0x18 and no id 0x1D",
+      "vendor: own scan of 4,566 function blocks in ko25-dump.c found 262 distinct literal keys sent via hmac_config_send_event with named senders; 0x00E8/0x01EE via hmac_config_sync_cmd_common from hmac_config_set_sta_pm_on/mode; all 6 family senders exist",
+      "all P/negatives: 1129 M records, 332 valid + 4 aliases + 793 torn; EDCA payloads 147 zero/ff + 34 IEEE-1905 fragment (A2-C12 holds)"
+    ],
+    "regen": "python3 next/verification/tools/v_a2_checks.py torn preamble ; python3 next/verification/tools/v_a2_census.py families keys edca",
+    "comment": "The completeness claim is about real sends; stale-head coincidences are excluded by the head/geometry rule and are not captured messages."
+  },
+  {
+    "id": "V-A2-7",
+    "a2_ids": [
+      "A2-C05",
+      "A2-C06",
+      "A2-C07"
+    ],
+    "claim": "post-AP-start runtime stream is only g0 id29 EDCA + key 0x00D8 AMSDU-MIB + key 0x0127 re-posts (+ the single 5 GHz VAP restart at t=76.214)",
+    "verdict": "PASS",
+    "corrections": "none",
+    "evidence": [
+      "v_a2_census.py runtime (ts>84391): 213 valid = g0 id29 175 + g0 id1 38 (0x00D8 22, 0x0127 5) + an 11-record cluster; the stray cluster is exactly L1290-L1300 at ts=144605 (t=76.214): 0x07E7 chip10, 0x07D9 x4 chip9, 0x07E8 x2 (chips 10/11), 0x0052{24}, 0x0069{0a0107c3}, 0x0073{1}, 0x0065 (chip10)",
+      "0x0127 totals 8 valid: 3 bring-up (L195/L212/L238; only the chip-11 start form has interval/DTIM 100/2) + 5 re-posts after t=16 s"
+    ],
+    "regen": "python3 next/verification/tools/v_a2_census.py runtime",
+    "comment": "The capture's central negative stands: no post-start RX-filter/admission/mgmt-mask message exists."
+  },
+  {
+    "id": "V-A2-8",
+    "a2_ids": [
+      "A2-C27"
+    ],
+    "claim": "soundness of the proposed stock_setmac_once=1 rung (gate/conditions/refusal basis; does it reproduce the captured stock identity path on the accepted line)",
+    "verdict": "GROUNDED-WITH-FIXES",
+    "corrections": "On the accepted-line code the captured identity path is already what set_mac_twice=0 + vap_add_body6=0 does; stock_setmac_once is a fail-closed interlock + pre-post probe, not new wire/device behaviour. It reproduces the captured count/mode path if the fire line changes set_mac_twice=1 -> 0. Must-fix items for a5: (1) default 0 stays byte- and device-access-identical; (2) refuse contradictory parameter sets with a distinct early message; (3) 'before any frame' is impossible inside the set-mac step - the 0x0064 create is posted first, so guarantee 'before the 0x0000 frame and before any AP frame' (or hoist param checks to start_ap entry); (4) treat a zeroed probe (windows not programmed / mctx 0) as invalid, not as gate3e9==0; (5) the role byte is u8[u32[mctx+0x4B0]+1], not u8[per-link]; (6) never write u8[mctx+0x3E9] - vap_add_body6 must be 0; (7) do NOT implement set_mode_pad_c3 (V-A2-5); (8) stock_parity=1 still forces the unstocked early 0x0073{3} - do not bundle that fix; (9) the captured MAC is the vendor-generated LA MAC, not the netdev MAC - reproduce count/mode, not the MAC value; (10) PASS = client unicast auth delivered + gate3e9==0 + one chain-A pair + no set_mac_twice/second-post line, on a boot where class-A is absent (round 247 was a class-A variance).",
+    "evidence": [
+      "tree: hi5622_scan.c param blocks and set_mac step (vap_set_mac :280, set_mac_twice :2290, vap_add_body6 vapstart_frames.c:37, vap_two_cycle :430, role_temp_write :2336, hi5622_scan_post_vap_set_mac :2690, hi5622_scan_post_vap_set_mac_twice :2409, call site :4329)",
+      "accepted line pin evidence/fire-line.txt carries set_mac_twice=1 and vap_add_body6=0",
+      "op brief: round 247's set_mac_twice=0 test was a class-A variance, not a refutation"
+    ],
+    "regen": "sed -n '2140,2860p' /home/shibbityshwab/stockparity/tree/hi5622_scan.c ; cat opensource/docs/incoming/wifi-stock-parity/evidence/fire-line.txt",
+    "comment": "Recommended sequence: implement stock_setmac_once as an interlock/probe only, keep default behaviour identical, and fire one attended boot with set_mac_twice=0 on a class-A-clean boot."
+  }
+]

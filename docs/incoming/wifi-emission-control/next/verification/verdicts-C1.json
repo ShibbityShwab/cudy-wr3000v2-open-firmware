@@ -1,0 +1,116 @@
+{
+  "verifier": "v-c1",
+  "date": "2026-12-02",
+  "task": "task-12",
+  "subject": "next/trackC/C1-writer.md + C1-claims.json (agent c1-flag-writer, Track C-1)",
+  "artifact": {
+    "path": "/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin",
+    "size": 928920,
+    "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+    "ca_rule": "CA = file offset + 0x40000",
+    "layout": "CPU0 file 0x0..0xD7BC3 (CA 0x40000..0x117BC3); SMAC ITCM file 0xD7BC4..0xE252B (local base 0); SMAC DTCM init file 0xE252C..0xE2C97"
+  },
+  "method": "Independent GNU objdump (binutils Thumb-2) + rizin for every cited window; own Python/capstone 5.0.7 exact-word and displacement censuses; KAT script next/verification/tools/v_c1_verify.py (104/104 PASS). C1's own commands were not used as evidence.",
+  "process_finding": "next/trackC/claims.json in the verified tree contains the C2 claim set (C2-01..C2-25), not C1's; C1's set is next/trackC/C1-claims.json. The Lead should rename before publishing the track.",
+  "claims": [
+    {
+      "id": "claim-1",
+      "claim": "Two info[+6] writer stores at CA 0xB9BDA (class default, first byte of FUN_000961ae(class) object; class from u8[info+4] via FUN_000f4b58) and CA 0xB9F8C (per-VAP override, first byte of object from FUN_000fe578(0,chip[2+idx]), immediately before FUN_000914CC at 0xB9F92); info[+6] is downstream of the host-delivery decision (node reaches G7 loop only if FUN_000914CC appended it to L2 at sp+0x60, append sites 0x91966/0x9196A gated on flag sp+0x19).",
+      "verdict": "CORRECTED",
+      "evidence": [
+        "0xB9BD6-0xB9BDA: ldrb r3,[r0]; mov r0,r4; strb r3,[r5,#6]; r5=info=FUN_40CBA(node)=FUN_409EA(node)+0xC (0x40CBA verified). Class source u8[info+4] at 0xB9A92; remap via FUN_F4B58 at 0xB9BA2-0xB9BAC; r9=u8[rec+5] at 0xB9BD0; FUN_961AE = mov r1,r0; movs r0,#0; b.w #0xFE578, and site A stores that object's first byte.",
+        "0xB9F86-0xB9F92: ldrb.w r3,[sb]; mov r1,sb; strb r3,[r2,#6]; mov r0,r8; add r2,sp,#0x60; bl #0x914CC.",
+        "FUN_914CC flag init/clear/set at 0x914EE/0x91566/0x91802 (byte sp+0x19); append only at 0x9195E-0x9196A (cmp sp+0x19,#1; ldr r1,[sp,#0x14]; bl #0x102662).",
+        "Builder drains L1 sp+0xA0 then checks L2 sp+0x60 non-empty (0xB986C-0xB987A) before G7 at 0xBA0A0; G7 head 0xBA0B6 pops sp+0x60; idx gate 0xBA0FC ldrb r0,[r0,#6]; dest 0xBA108 bl #0xBC524; NULL-dest 0x49F drop 0xBA134-0xBA13E. Resolver 0xBC524: idx<=0x12, base 0x170E08, u16[+0x6FC]+u32[+0x650+4*idx].",
+        "Counter-evidence for two C1-cited details: (a) the second FUN_914CC call site 0xBA092 is the non-management path and is preceded by bl #0xFE578, not by the site-B store (the multi-VAP clone path jumps to 0xB9F84/0xB9F92); (b) the per-VAP lookup base is r6 = FUN_A4FC8(0,u8[dev+1]) = 0x15CA08+0x1B68*band (0xB97A8-0xB97B2, 0xA4FE2, literal CA 0xA4FF4), the count byte is u8[r6+0x12] (0xB9EC8) and the argument is u8[r6+idx] (0xB9F0E), not u8[chip+2+idx]."
+      ],
+      "regen": "next/verification/tools/v_c1_verify.py (checks 3-22); objdump windows 0xB9B70-0xB9BE8, 0xB9F60-0xB9FC0, 0x914C0-0x91590, 0x918C0-0x91980, 0xBA090-0xBA190, 0xBC51C-0xBC570.",
+      "comment": "Core claim (two writers; info[+6] downstream of the delivery decision; not the auth-vs-probe discriminator) re-derived. Two supporting statements in C1-05/C1-07 are wrong and need correction in the published report."
+    },
+    {
+      "id": "claim-2",
+      "claim": "SMAC RX ISR path: ISR entries 0x2A98 (2G) / 0x2980 (5G), ring DTCM 0x129A8, slot pointer 0x1366C, callback table 0x13674 slot 0 = FUN_00004DA0 (bandctx 0x1199C); FUN_4DA0 gate: 5000-poll spin at 0x4E6A-0x4E8C while u8[entry+0x115]==1, then u32[entry+0x40]!=0; per-link entry = u32[0x12230+4*band].",
+      "verdict": "PASS",
+      "evidence": [
+        "ITCM 0x2A98/0x2980 prologues; registration triples at 0x9310-0x931C (r2=0x2A99, r1=6, r0=0x24, bl 0x90) and 0x9320-0x932C (r2=0x2981, r1=5, r0=0x30, bl 0x90); 2G name literal @ITCM 0x2BA0 = 0x10198.",
+        "Ring base 0x129A8 built at 0x9B1A-0x9B22; cursor u8[ring+0x8F0] at 0x2ABC; slot status u8[+0x525] with 0x6C stride; 2G publishes slot ptr [ring+0xCC4]=0x1366C, 5G [ring+0xCC8]=0x13670; callback [ring+0xCCC+4*idx]=0x13674(+4*idx).",
+        "Callback init: 0x9D2C movw r0,#0x4DA1; 0x9DA6 str.w r0,[r2,#0xCCC]; bandctx argument literals 0x1199C (2G @0x2BA8) and 0x11CF8 (5G @0x2A94).",
+        "FUN_4DA0: 0x4E54 movw r2,#0x1387; gate 0x4E62-0x4E8C exactly as claimed (spin while u8[+0x115]==1, bare return 0x4FAE on failure, strb u8[+0x114]=1, ldr u32[+0x40]->[ctx+0x10], NULL -> 0x4FAE); per-link entry = [sb+0x980] with sb=0x118B0+4*band = u32[0x12230+4*band]. Teardown 0x3FF2 writes +0x114=0."
+      ],
+      "regen": "next/verification/tools/v_c1_verify.py (checks 23-46); objdump windows 0x2A98-0x2B60, 0x2980-0x2A40, 0x4DA0-0x4FB0, 0x3FC4-0x4000, 0x9D20-0x9DB0, 0x9310-0x9330 on the ITCM slice.",
+      "comment": "All components re-derived; the 5G path uses slot pointer 0x13670 and bandctx 0x11CF8 (additive detail; the +4*band form is correct)."
+    },
+    {
+      "id": "claim-3",
+      "claim": "Exact-value census: CPU0 never references DTCM 0x4129A8/0x413674 (0 hits of the exact words); u8[per-link+0x115] written to 1 only at CA 0xD3BF2; no writer of 0 in either image; u32[per-link+0x40] has no writer in either image (dev+0x688 published at 0xD3BFA, never loaded).",
+      "verdict": "PASS",
+      "evidence": [
+        "Exact 32-bit LE counts in CPU0 (file 0..0xD7BC3): 0x4129A8 0, 0x413674 0, 0x412ECC 0, 0x41366C 0, 0x41322C 0, 0x417800 0, 0x417C00 0; 0x416400 2, 0x416404 1 (@CA 0x47DB8), 0x416480 4 (@0x46DE4/0x5E9B8/0xA3C44/0xD3C5C), 0x4166B0 1 (@0x4792C), 0x416800 1 (@0x47DAC), 0x410000 3.",
+        "Boot per-link init CA 0xD3BE6-0xD3BF2: entry = 0x118*band + literal 0x416480 (@0xD3C5C); mov.w r3,#0x100; strh.w r3,[r2,#0x114] -> +0x114=0, +0x115=1; publishes &entry+0x40 to dev+0x688 (@0xD3BFA), &entry+0x114 (+0x694), &entry+0x115 (+0x698).",
+        "SMAC ITCM linear Thumb sweep: zero stores with displacement 0x115 (only ldrb.w r5,[r3,#0x115] @0x4E6A); only +0x114 stores at 0x3FF2 (=0) and 0x4E82 (=1). CPU0 per-link base is reachable only via the 0x416480 literal (4 sites): 0x5E9B8 clears i<=0xF words, 0xA3BA8 writes +0x116, 0xD3BF2 writes +0x114/+0x115, 0x46DE4 is a literal word - so no per-link +0x115 0-writer exists.",
+        "CPU0 dev+0x688: exactly one hit in a 2-byte-aligned sweep (the store @0xD3BFA), no loads; +0x694 store @0xD3C06 no loads; +0x698 store @0xD3C0A plus an unrelated u16 ldrh.w @0xC4C0A (the function reads 0x698/0x69A as a u16 pair, a different struct type) and a mid-instruction false positive @0x98106.",
+        "SMAC +0x40 stores are only on other objects: 0x1292 (copy into fixed DTCM 0x1076C), 0x37B4 and 0x5302 (per-band MAC/enable object via [...,#0xE4]), 0x6872 (register block via [r3,#0x91C]); the 8 per-link-entry ([ctx,#0x980]) load windows contain no entry-derived +0x40 store; the entry pointer itself is initialised @ITCM 0x9AA0."
+      ],
+      "regen": "next/verification/tools/v_c1_verify.py (checks 47-71); objdump/rizin windows 0xD3AE0-0xD3C60, 0x5E980-0x5E9D0, 0xA3B80-0xA3BC0, ITCM 0x1280/0x3780/0x52E0/0x6850 contexts.",
+      "comment": "Qualifier: a store of value 4 to +0x115 of a different (non-per-link) struct exists in CPU0 at CA 0xEBE84; it does not affect the per-link claim, which requires the 0x416480 base or the SMAC entry pointer. C1's .md already flags the 0xC4C0A +0x698 read as an unrelated object."
+    },
+    {
+      "id": "claim-4",
+      "claim": "Prior-claim corrections: wifi-smac-rev's alleged +0x115 writers at CA 0x5308A/0xD478A are not re-derivable (they write through dev+0x6D8, which no code initialises); SMAC 0x3FF2 is a +0x114=0 writer; 0x416404 is a fifth CPU0 DTCM constant; FUN_00101d56 does not write info[6].",
+      "verdict": "CORRECTED",
+      "evidence": [
+        "0x53050 ldr.w fp,[r7,#0x6D8]; 0x5308A strb.w r8,[fp] (r8=1) -> byte 1 at offset 0; 0xD4782 ldr.w r3,[r4,#0x6D8]; 0xD478A strb r2,[r3] (r2=1) -> same. Neither is +0x115: C1's refutation re-derives.",
+        "SMAC teardown 0x3FDE-0x3FF2: ldr.w r3,[r3,#0x980]; strb.w r2,[r3,#0x114] with r2=0 (path u8[+4]!=1 and u8[+5]!=1); =1 writers are FUN_4DA0 0x4E82 and the CPU0 boot store.",
+        "0x416404: exactly one 32-bit LE occurrence in CPU0, CA 0x47DB8 (literal-pool word).",
+        "FUN_101D56 (CA 0x101D56..0x101F0A): no store through the info pointer r6; all stores target its stack frame. The u16 stores at 0x101F54/0x101F5A cited by C1 belong to the NEXT function FUN_101F0C (entry push {r3-r7,lr} @0x101F0C).",
+        "Correction to C1's supporting sentence: [x+0x6D8] IS loaded (0x53050, 0x60938, 0xD4782; load+clear at 0x4E5F4/0x4E608) and is incremented as a counter on other objects (0xA7768-0xA776E, 0xB9124-0xB912A, 0xBB588-0xBB58E); the 'never initialised/loaded as a pointer, only load/restore pairs' wording is inaccurate, though the +0x115 refutation does not depend on it."
+      ],
+      "regen": "next/verification/tools/v_c1_verify.py (checks 72-88); windows 0x53030-0x530A0, 0xD4770-0xD47B0, 0x101D56-0x101F0A.",
+      "comment": "All four conclusions re-derive; two supporting evidence sentences and one store citation need correction."
+    },
+    {
+      "id": "claim-5",
+      "claim": "Auth-specific host-forward logic: FUN_000914CC -> FUN_0008F77C, auth block at 0x8F874 gated by bit1 of [FUN_000581c8()+0x501], requires FC 0xB0 and len>0x1D, duplicate suppression at 0x8F994/0x8FA16; verify this is the only per-subtype host-forward drop logic and decode what FUN_000581c8 returns and what the +0x501 bit1 is (object type, who writes it).",
+      "verdict": "CORRECTED",
+      "evidence": [
+        "0x91938-0x91942: add r3,sp,#0x19; r2=node; r1=r5; r0=sl; bl #0x8F77C. Arguments: r0=[vap+0x4B8], r1=FUN_961AE(u8[vap]) per-class object (NOT vap - C1 label wrong), r2=node, r3=&flag; return != 0 -> log 0x7F8.",
+        "Gate 0x8F7FE-0x8F806: ldrb.w r3,[chip+0x501]; lsls #0x1E; bpl #0x8F82E. Auth block 0x8F874: FC&0xF0==0xB0 and u16[info+0x11]>0x1D; snapshot fp+0x1AC4..+0x1AD0; 0x1387 window; SA memcmp 0x1035A8 @0x8F982; duplicate clears flag and frees node @0x8F994 (log 0x746); rate-limit path clears flag @0x8FA16 (log 0x6E7) then b 0x91246.",
+        "Only per-subtype drop within the decoded 0x914CC->0x8F77C chain is the FC 0xB0 auth block (probe FC 0x40 routed to generic path, not dropped; rate limiter is subtype-generic). Grade [V code]/[I exhaustive].",
+        "C1-absent decode supplied: FUN_581C8(0) -> FUN_943AC(0) -> fixed literal CA 0x943C8 = 0x00170E28 (chip instance/RX arena; 0x170E08+0x20); gate byte = u8[CA 0x171329] (phys 0x40829329).",
+        "Boot default bit1=1: r5 = FUN_FDDD8(0) = same 0x943AC getter (0x48566-0x4856C); 0x48628 ldrb.w r3,[r5,#0x501]; 0x48630 bfi bit0; 0x48636 orr r3,r3,#2 (bit1=1); 0x48646 strb.w r3,[r5,#0x501].",
+        "Host-settable: config table base CA 0x10C23C, entry {0x00084A45, 0x000002C2} at CA 0x10C8D8/0x10C8DC; worker 0x84A44 takes chip=0x581C8(0) and RMW bit1 = body[0]&1 at 0x84A78/0x84A80/0x84A84. Key 0x011F worker (entry {0x00043321,0x0000011F} at CA 0x10C338/0x10C33C) sets bit0 at 0x4335A-0x43364; no RX-path reader of bit0 found."
+      ],
+      "regen": "next/verification/tools/v_c1_verify.py (checks 89-103); windows 0x8F760-0x8FA40, 0x91938-0x91942, 0x943AC-0x943C0, 0x48566-0x48650, 0x84A44-0x84A90, 0x43320-0x43370, 0x581C8-0x581D4.",
+      "comment": "C1's block description is accurate apart from the r1-arg label, but C1 did not decode the requested FUN_581C8 return / +0x501 object and writers; that decode is supplied here. The 0x02C2 stock-driver posting is a Track A2 datum ([V*]), not re-derived here."
+    },
+    {
+      "id": "claim-6",
+      "claim": "CPU0 RX producer 0xB53A4: pulls descriptor from dev+0x348 via 0xB084C, bumps dev+0xCC0 at 0xB53C4, builds g2/id3 msg with hdr[0xC]=frame chain and hdr[0x14]=dev at 0xB545E-0xB5492, posts 0x102760; per-band entries 0xB54BC (dev=[0x180814+0x1C]) / 0xB54C8 (dev=[0x180814+8]).",
+      "verdict": "PASS",
+      "evidence": [
+        "0xB53A4-0xB53B4 gate ldr.w r3,[r0,#0x2A0]; ldr.w r3,[r3,#0xE8]; lsls #29; bmi; 0xB53BE/0xB53C4 ldrb/adds/strb dev+0xCC0; 0xB53CC-0xB53D4 bl #0xB084C(dev+0x348,&desc,3); 0xB5402-0xB5414 bl #0xB0C88 + bl #0xB2BD8 (dev+0x66C chain unlink).",
+        "0xB545E bl #0x409EA; group nibble 2, id 3 (0xB546E-70), payload+0x14 = dev (str r4 @0xB5488), payload+0xC = frame chain (str r6 @0xB548C), post bl #0x102760 @0xB5492; alloc/post failure counters: dev+0xCCE bump @0xB543A-0xB5442 (alloc path), post failure logs 0x275.",
+        "0xB54BC: ldr r3,[pc,#4]; ldr r0,[r3,#0x1C]; b #0xB53A4; 0xB54C8: ldr r3,[pc,#4]; ldr r0,[r3,#8]; b #0xB53A4; literal @0xB54C4/@0xB54D0 = 0x00180814.",
+        "C1-17 correction: handler words are 0x000B54C9 once at CA 0xD20B8 and 0x000B54BD once at CA 0xD22FC (per-band init CA 0xD1B68 -> INTC registrar CA 0xC6DA2, Track C-2 decode). C1's searched values 0xB54C2/0xB54CC were the stub ends, so the [U] 'registration is computed/relative' is superseded: the registration is statically derivable."
+      ],
+      "regen": "next/verification/tools/v_c1_verify.py (checks 104-118); objdump windows 0xB53A0-0xB54D8, 0xD20B0-0xD20C0, 0xD22F0-0xD2300.",
+      "comment": "Producer fully re-derived. The registration addendum resolves the last open item of C1-17 without changing the producer decode."
+    }
+  ],
+  "cross_track_notes": [
+    "next/trackC/claims.json currently holds the C2 claim set; C1's set is next/trackC/C1-claims.json - rename before publishing.",
+    "C1-17's producer-registration [U] is superseded by C2: handler words 0xB54C9/0xB54BD stored in code at CA 0xD20B8/0xD22FC, registered by per-band init CA 0xD1B68 via INTC registrar CA 0xC6DA2 (independently confirmed here only as exact words at those CAs).",
+    "C1's claim 5 decode gap was independently supplied here; the same object/bit is reached by the parallel Track B2 lane (chip+0x501 bit1; H2D g0 id1 key 0x02C2), which this verifier did not read before re-deriving."
+  ],
+  "mode_b": {
+    "changes_frontier": "Yes, in the negative direction: info[+6] and the SMAC +0x115/+0x40 gate are removed as explanations of the auth-vs-probe host-delivery asymmetry (info[+6] is downstream of the append decision; the SMAC gate blocks only the SMAC's own ACK TX). The frontier is now exactly two hypotheses: (a) MAC RX address admission / SPLIT upstream of the builder (Track B), or (b) consumption inside the management forward chain at the only subtype-keyed block, FUN_8F77C 0x8F874, whose chip+0x501 bit1 gate is host-settable via H2D g0-id1 key 0x02C2 and defaults to 1. The auth block cannot consume a first auth with an empty snapshot, which tilts the frontier toward MAC admission unless a read proves the frame reached 0x8F77C.",
+    "best_next_experiment": "One attended, READ-ONLY differential pass (probe-only burst then unicast-auth burst) reading: (1) band0 dev +0xCC0/+0xCC1 plus +0xCCC/CCD/CC5/CCE at phys 0x4082D8B0/B1/BC/BD/B5/BE; (2) the band0 auth snapshot at phys 0x4082E6B4 (u32 ts), 0x4082E6B8 (seq), 0x4082E6BA (SA), 0x4082E6C0 (dur), written only by the 0x8F874 block; (3) the gate byte chip+0x501 at phys 0x40829329. Decision: no counter movement -> MAC admission/SPLIT frontier; counters move without snapshot update -> builder dropped before 0x8F77C; snapshot updates -> drop inside 0x8F77C, then the fail-closed lever is a driver change posting H2D g0-id1 key 0x02C2 body {0x00} after AP start (clear chip+0x501 bit1) with readback 0x40829329==0.",
+    "confidence": "medium-high (addresses [V]; causal relevance [I] until the read pass)"
+  },
+  "kat": {
+    "tool": "next/verification/tools/v_c1_verify.py",
+    "result": "104/104 PASS",
+    "command": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/verification/tools/v_c1_verify.py"
+  },
+  "limits": "Static only; no runtime value claimed. 'No writer' results are exact-word + displacement-store censuses over both images; computed-pointer writers are not fully excluded at instruction level (mitigated for +0x115 by the finite reachable bases). 'Only per-subtype drop' is [V] within the decoded chain, not a whole-image proof. 0xC4C0A reads u16 from another struct type; +0x6D8 computed-base initialization not excluded. The 0x02C2/stock A2 posting is [V*] from another lane."
+}

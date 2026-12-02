@@ -1,0 +1,4 @@
+0012b6b8 R_ARM_JUMP24      hmac_config_reg_write
+00000cb4 R_ARM_ABS32       hmac_config_reg_write
+00008a04 R_ARM_ABS32       wal_config_reg_info
+00008a10 R_ARM_ABS32       wal_config_reg_write

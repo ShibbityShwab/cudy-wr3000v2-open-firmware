@@ -1,0 +1,154 @@
+[
+  {
+    "id": "C1-01",
+    "claim": "The CRX builder 0xB9780 per-frame gate G7 is at CA 0xBA0FC (ldrb r0,[r0,#6] = idx = u8[info+6]) and 0xBA134 (cbnz r0 -> if the 0xBC524 dest record is NULL: log 0x49F and free the node). info = FUN_00040cba(node) = the message node payload + 0xC. The gate is applied only in the builder's second loop over the forward list at sp+0x60.",
+    "grade": "V",
+    "evidence": "Pinned FIRMWARE.bin (sha256 7fc87e20...): rizin Thumb disasm at CA 0xBA0A0-0xBA190; FUN_00040cba at 0x40CBA returns FUN_409ea(param)+0xC; 0xBC524 bound idx<=0x12. Agrees with rxdisp2 G7 and wifi-rx-crx-gating T1.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0xba0a0; pd 60' FIRMWARE.bin ; s 0x40cba; pd 12 ; s 0xbc524; pd 18",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-02",
+    "claim": "Dest resolver FUN_000bc524(idx): rejects idx>0x12 (return 0); base object CA 0x170E08 (literal at 0xBC564); returns u16[base+0x6FC] + u32[base+0x650+4*idx]. A NULL return at 0xBA108 leads to the 0x49F drop at 0xBA134-0xBA142.",
+    "grade": "V",
+    "evidence": "rizin disasm CA 0xBC524-0xBC55A; literal value at 0xBC564 = 0x170E08.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0xbc524; pd 18' FIRMWARE.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-03",
+    "claim": "info[+6] write site A (class default): CA 0xB9B7C bl 0x961ae, then r0 = first byte of the returned object, and 0xB9BDA strb r3,[r5,#6] writes it to info+6 (r5 = info from FUN_00040cba(node)). This runs after the builder copies the rebuilt 48-byte info block over the node's descriptor at 0xB9A56 and calls the normaliser 0x101D56 at 0xB9A80.",
+    "grade": "V",
+    "evidence": "rizin+objdump disasm CA 0xB9B70-0xB9BE2; 0xB9A56 copies (dst=info,len=0x30,src=sp+0x30) per FUN_000c1e44 signature verified at 0x40C70.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0xb9b70; pd 28; s 0xb9a40; pd 30' FIRMWARE.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-04",
+    "claim": "FUN_000961ae(class) is a tail call to FUN_000fe578(0,class); FUN_000fe578 returns u32[obj + 4*(class+0x18C)] + u16[obj+0x6DC] (a per-class RX user object). Its first byte is the index that becomes info[+6].",
+    "grade": "V",
+    "evidence": "rizin disasm CA 0x961AE (mov r1,r0; movs r0,0; b 0xfe578) and 0xFE578-0xFE5B6; same arithmetic appears in the Ghidra dump line 115267.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0x961ae; pd 4; s 0xfe578; pd 40' FIRMWARE.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-05",
+    "claim": "info[+6] write site B (management per-VAP override): CA 0xB9F86-0xB9F8C (ldrb r3,[sb]; strb r3,[r2,#6] with r2=info, sb=per-VAP object from FUN_000fe578(0,u8[chip+2+idx])) immediately before 0xB9F92 bl 0x914cc; the multi-VAP clone path 0xB9FE8-0xBA07C copies info+MPDU into a clone node and reaches the same write before 0xBA092 bl 0x914cc. Both call sites of FUN_000914CC in the image (rizin axt: 0xB9F92, 0xBA092) are preceded by this write.",
+    "grade": "V",
+    "evidence": "rizin disasm CA 0xB9F70-0xB9FA0 and 0xB9FDE-0xBA0A0; rizin axt on 0x914CC returns fcn.000b9780 0xb9f92 and 0xba092.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; e anal.hasnext=true; aaa; s 0x914cc; axt' FIRMWARE.bin; s 0xb9f70; pd 24; s 0xb9fde; pd 60",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-06",
+    "claim": "Host forwarding is decided by FUN_000914CC, not by info[+6]: the forward flag is a stack byte at sp+0x19 (init 1 at 0x914EE/0x914F0; cleared at 0x91568 and by 0x8F77C; set 1 at 0x91802); the node is appended to the builder's list L2 at sp+0x60 only at 0x9195E-0x9196A (cmp u8[sp+0x19],#1; FUN_00102662(node,[sp+0x14])). The G7 loop 0xBA0A0+ pops that same L2 (r7=sp+0x60). Therefore info[+6] cannot be the auth-vs-probe discriminator.",
+    "grade": "V",
+    "evidence": "rizin disasm CA 0x914CC-0x91970 and 0xBA0A0-0xBA0C4; the two builder lists are L1=sp+0xa0 (candidate frames, init at 0xB9808) and L2=sp+0x60 (forwarded frames, checked at 0xB9874-0xB987A).",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0x914cc; pd 250; s 0x9195e; pd 12' FIRMWARE.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-07",
+    "claim": "Management-frame per-VAP eligibility loop at 0xB9EE2-0xB9F6C iterates u8[chip+0x12] VAPs, looks each up with FUN_000fe578(0,u8[chip+2+idx]); probe requests (frame[0]&0xFC==0x40) are special-cased at 0xB9F32 requiring vap[4]==2 and vap[0x10]==channel and vap[0x0E]!=0 (or the STA-role variant), while every other management frame (including auth 0xB0) is eligible unconditionally. All eligible frames then take site B + FUN_000914CC.",
+    "grade": "V",
+    "evidence": "rizin+objdump disasm CA 0xB9EE2-0xB9F6C; probe compare at 0xB9F32 ldr r3,[sp,#0x20] ; cmp #0x40.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0xb9ee2; pd 80' FIRMWARE.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-08",
+    "claim": "FUN_000914CC early-drops a frame (returns 100, log 0x7D7) if FUN_000961ae(u8[vap])==0 or [vap+0x4B8]==0 (0x91506-0x9150E); for management frames it takes the 0x918E2 branch, tests the VAP subtype mask u16[vap+0x188] against frame[0]>>4, optionally runs the callbacks at [0x1747C4+k*4+0x320], then calls FUN_0008F77C([vap+0x4B8],vap,node,&flag) at 0x91938-0x91942.",
+    "grade": "V",
+    "evidence": "rizin disasm 0x914CC-0x91946; literal 0x1747C4 at 0x91910/0x91984.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0x914cc; pd 250' FIRMWARE.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-09",
+    "claim": "FUN_0008F77C has an auth-specific direct block that can consume a frame and clear the forward flag: gated by bit1 of u8[FUN_000581c8()+0x501] (0x8F7FE-0x8F806); requires frame[0]&0xF0==0xB0 and u16[info+0x11]>0x1D (0x8F874-0x8F884); caches SA/sequence at per-band +0x1AC4..+0x1AD0 (0x8F888-0x8F954); identical SA within the 0x1387 window clears the flag and frees the node at 0x8F994-0x8F9B8. Broadcast/unprobe generic path is 0x8F82E -> 0x8FAC8.",
+    "grade": "V",
+    "evidence": "rizin disasm CA 0x8F77C-0x8FAC8; frame-FC compares at 0x8F864/0x8F87A; flag clear stores at 0x8F994 (strb r0,[r3]) and 0x8FA16.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0x8f77c; pd 120; s 0x8f9b8; pd 40' FIRMWARE.bin",
+    "confidence": "medium-high (code V; runtime applicability of the +0x501 bit [I])"
+  },
+  {
+    "id": "C1-10",
+    "claim": "SMAC RX-complete ISR (smac_rx_complete_2g_isr ITCM+0x2A98 / 5g +0x2980) scans the 8-slot per-user ring at DTCM 0x129A8 (stride 0x6C, status byte +0x525), publishes the per-band slot pointer at 0x1366C+4*band (0xCC4), then calls the callback u32[0x13674 + 4*u8[ctx+0xED]] with r0 = band frame context 0x1199C. Init fills slot 0 with 0x4DA1 (ITCM 0x9D2C/0x9DA6). Result: the ISR's only action is FUN_00004DA0(bandctx).",
+    "grade": "V",
+    "evidence": "rizin+capstone disasm of /tmp/smac_itcm.bin (file 0xD7BC4.. base 0) at 0x2A98-0x2B60 and 0x9D20-0x9DB0; smacrev selftest/rx cross-check 31/31 PASS.",
+    "regen": "dd ... skip=$((0xD7BC4)) count=$((0xA968)) -> /tmp/smac_itcm.bin; rizin -q -b 16 -a arm -c 'e io.va=true; s 0x2a98; pd 70; s 0x9d20; pd 40' /tmp/smac_itcm.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-11",
+    "claim": "FUN_00004DA0 (SMAC response/ACK builder) reads per-link entry = u32[0x12230+4*band] (0x16480/0x16598) and gates: spin up to 5000 (0x1387) polls while u8[entry+0x115]==1 (0x4E6A-0x4E78); if still nonzero return at 0x4FAE (no transmit); else set u8[entry+0x114]=1 (0x4E82), read u32[entry+0x40] (0x4E86) as the staged TX-descriptor device address, abort at 0x4FAE if NULL; otherwise stage the response (MAC-enable word [band MAC+0x20], fetcher FUN_000043EC for the 92-byte descriptor, copy ctx+0x48/ip+0x44). Type code 8 = unicast response path; type 7 goes to 0x4924.",
+    "grade": "V",
+    "evidence": "rizin disasm /tmp/smac_itcm.bin 0x4DA0-0x4FB0; matches wifi-smac-rev 0.1 claim but independently re-derived (incl. 0x1387=4999 and the 0x4E86/0x4E8C order).",
+    "regen": "rizin -q -b 16 -a arm -c 'e io.va=true; s 0x4da0; pd 150' /tmp/smac_itcm.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-12",
+    "claim": "u8[per-link+0x115] is 1 at boot and has no writer of 0 in either image. The boot writer is CPU0 CA 0xD3BF2: r2 = 0x118*band + 0x416480 (literal at 0xD3C5C), mov.w r3,0x100, strh.w r3,[r2,#0x114] -> +0x114=0,+0x115=1. The SMAC image has zero stores with displacement 0x115 in the full linear Thumb sweep; the CPU0 image has no other per-link-base store to +0x115. The wifi-smac-rev claim that CPU0 0x5308A/0xD478A are +0x115 writers does not re-derive: those write 1 through *([dev+0x6D8]), and dev+0x6D8 is never initialised/loaded as a pointer by CPU0 code.",
+    "grade": "V",
+    "evidence": "rizin disasm CA 0xD3AE2-0xD3C1E; capstone full-ITCM store census (skipdata, 14,487 insns); CPU0 objdump census of immediate offsets 1748/1752; exact-value searches for 0x416480 (4 sites).",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0xd3ae2; pd 60' FIRMWARE.bin ; capstone sweep of /tmp/smac_itcm.bin for STR/STRB with mem.disp==0x115",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-13",
+    "claim": "u8[per-link+0x114] writers: boot store writes 0 (same u16 0x0100 at 0xD3BF2); FUN_00004DA0 writes 1 at SMAC 0x4E82; the SMAC teardown function at ITCM 0x3FC4 writes 0 at 0x3FF2 (path taken when u8[+4]!=1 and u8[+5]!=1). This refines wifi-smac-rev 0.1, which listed only =1 writers.",
+    "grade": "V",
+    "evidence": "capstone/rizin disasm /tmp/smac_itcm.bin 0x3FC4-0x3FF6 and 0x4E80-0x4E82; CPU0 0xD3BF2.",
+    "regen": "rizin -q -b 16 -a arm -c 'e io.va=true; s 0x3fc4; pd 24' /tmp/smac_itcm.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-14",
+    "claim": "u32[per-link+0x40] has no writer in either image, so our boot leaves it 0: CPU0 only publishes &entry+0x40 into dev+0x688 at 0xD3BFA and no CPU0 instruction loads dev+0x688 (objdump offset 0x688 appears only as log-id immediates 0xAAF28/0xAD6D4/0xF9528 plus the init store); the four CPU0 uses of the 0x416480 base are the image-load path, the per-user-slot clear, the +0x116 write and the boot init. SMAC: all 8 [ctx+0x980] per-link loads were neighborhood-scanned; only entry-derived stores are +0x114 at 0x3FF2/0x4E82; the four global +0x40 stores (0x1292,0x37B4,0x5302,0x6872) have no per-link-entry base (the 0x534E/0x6304 loads occur after them).",
+    "grade": "V",
+    "evidence": "objdump CPU0 census; capstone SMAC store census + neighborhood scan script (regen in claims).",
+    "regen": "objdump -D -b binary -m armv7 -M force-thumb --adjust-vma=0x40000 /tmp/cpu0.bin | grep -nE '0x688|#1672' ; capstone sweep of /tmp/smac_itcm.bin for STR/STRB mem.disp in {0x40,0x114,0x115,0x116} + neighborhood of the 8 [*+0x980] loads",
+    "confidence": "high for CPU0; medium-high for SMAC (computed-base writers not excluded at instruction level)"
+  },
+  {
+    "id": "C1-15",
+    "claim": "CPU0 firmware never references the SMAC-private RX path: exact 32-bit value search of the CPU0 image finds 0 hits for 0x4129A8 (per-user ring), 0x413674 (callback table), 0x412ECC, 0x41366C (per-band slot ptr), 0x41322C, 0x417800/0x417C00. The only SMAC-DTCM constants CPU0 names are the shared contract block 0x416400 (2), 0x416404 (1), 0x416480 (4), 0x4166B0 (1), 0x416800 (1) plus the boot window base 0x410000 (3). Hence the SMAC RX-complete ISR path is closed SMAC-local (RX status -> per-user slot -> FUN_4DA0 -> ACK TX) and is not the host-delivery path.",
+    "grade": "V",
+    "evidence": "exact-value census over /tmp/cpu0.bin (file 0x0..0xD7BC3); the 0x416400/0x416480/0x4166B0/0x416800 sites are at 0x46DE0/0x46DE4/0x4792C/0x47DAC/0x47DB8, 0x5E9B8, 0xA3C44, 0xD3C5C.",
+    "regen": "python3 struct.unpack_from('<I',open('/tmp/cpu0.bin','rb').read(),off) loop over the listed values (see report 10.6)",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-16",
+    "claim": "CPU0 host-delivery producer: FUN_000b53a4 pulls a completed RX descriptor from dev+0x348 via 0xB084C, increments dev+0xCC0 (0xB53C4), translates/unlinks it from the dev+0x66C list (0xB0C88/0xB2BD8), builds the group-2/id-3 message (hdr[6]=3 at 0xB5470, hdr[0xC]=frame chain at 0xB548C, hdr[0x14]=dev at 0xB5488) and posts it via 0x102760 (0xB5492), bumping dev+0xCCE on failure (0xB5442). Two per-band entry stubs tail-call it: 0xB54BC (ldr r0,[0x180814+0x1C]) and 0xB54C8 (ldr r0,[0x180814+8]); CA 0x180814 is the per-band device-object table.",
+    "grade": "V",
+    "evidence": "rizin disasm CA 0xB53A4-0xB54AC and 0xB54B4-0xB54D0; capstone/objdump cross-check; counter +0xCC0 semantics from rxdisp2.",
+    "regen": "rizin -q -b 16 -a arm -m 0x40000 -c 'e io.va=true; s 0xb53a4; pd 90; s 0xb54b4; pd 12' FIRMWARE.bin",
+    "confidence": "high"
+  },
+  {
+    "id": "C1-17",
+    "claim": "No stored pointer to the RX producer 0xB53A4 or to its per-band entry stubs 0xB54C2/0xB54CC exists anywhere in the firmware file (full 32-bit search incl. the +0x40000 load-base variant), so the CPU0 RX-completion handler registration is computed/relative and remains [U]; the exact entry addresses for the intc/vector-registration follow-up are 0xB54BC and 0xB54C8, with the per-band device table at CA 0x180814.",
+    "grade": "V negative / U registration",
+    "evidence": "full-file 32-bit value search over FIRMWARE.bin for 0xB53A4/0xB53A5/0xB54C2/0xB54C3/0xB54CC/0xB54CD and +0x40000 variants: all 0 hits.",
+    "regen": "python3 loop over the whole FIRMWARE.bin with struct.unpack_from('<I',...) for the six values",
+    "confidence": "high for the negative; registration unknown"
+  },
+  {
+    "id": "C1-18",
+    "claim": "Conclusion for Mode B: info[+6] is written by the CPU0 CRX builder itself (sites 0xB9BDA/0xB9F8C) and is downstream of the host-forward decision (append at 0x91966 gates on sp+0x19), so it is not what makes the flag clear for auth but set for probes. The SMAC +0x115/+0x40 gate only blocks the SMAC's own response/ACK TX (explaining the client auth timeouts) and is not on the host-delivery path. The Mode-B asymmetry must be upstream: MAC RX address admission (Track B) and/or the descriptor fields read by Gclass 0xB9864 / Gsel 0xB9816, or the auth-specific consumption in 0x8F77C/0x8F874 within the mgmt forwarding chain.",
+    "grade": "I",
+    "evidence": "composition of C1-01..C1-17; no runtime read was made (host-only operation).",
+    "regen": "n/a (inference over the [V] claims above)",
+    "confidence": "medium-high"
+  },
+  {
+    "id": "C1-19",
+    "claim": "Decisive next technique (read-only): a probe-only vs unicast-auth differential read of the band0 counter ladder dev+0xCC0/0xCC1/0xCCC/0xCCD/0xCC5/0xCCE (phys 0x4082D8B0/B1/BC/BD/B5/BE) localises Mode B in one attended read pass: +0xCC0 without +0xCC1 => frame record/descriptor never reaches the CRX decoder (upstream MAC admit/intake); +0xCC1 with +0xCC5/+0xCCC/+0xCCD zero => builder/forwarding chain; +0xCCE => producer post failure. Second handle: capture firmware logs for 0x49F/0xA6A/0xA5D/0x9CB/0xA65/0x7D7/0x746/0x6E7/0x7F8/0x4A6/0x7C2. Third: Track C-2 intc/vector-registration trace from stubs 0xB54BC/0xB54C8 and table CA 0x180814.",
+    "grade": "I",
+    "evidence": "rxdisp2 counter ladder addresses re-confirmed against the 0xB9780/0xBA1C8/0xB53A4 sites; log ids read at their instruction sites; needs an attended read-only pass (no bench in this operation).",
+    "regen": "n/a (proposal for the bench)",
+    "confidence": "medium"
+  }
+]

@@ -1,0 +1,170 @@
+[
+ {
+  "id": "A4-01",
+  "claim": "Pins: hi5622v100_wifi.ko 3,564,728 B sha256 de78ec07e46e70ce8befa788a2a5d11d17e80cdea7c2789b721b0be5dcfd9521 (ET_REL, symtab); hi5622v100_plat.ko 364,660 B sha256 6f2eac415dbf4d3e8e71c1abd941ea4f9d97b159674d28d5e99d4ecb0e6cd491; firmware 928,920 B sha256 7fc87e20...c3ef311b with CA = file offset + 0x40000; ROM16k 16,384 B.",
+  "grade": "V",
+  "evidence": "sha256sum on the pinned files; section/symbol maps via pyelftools.",
+  "regen": "sha256sum rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_plat.ko",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-02",
+  "claim": "The WiFi MAC register path in hi5622v100_wifi.ko uses NO readl/writel/ioremap: a full .symtab scan finds none of those imports/definitions; are registers are reached through the plat.ko-imported oal_pcie_devca_to_hostva(dev, ca, out, flag) followed by plain ldr/str. 63 call sites in 19 functions (relocation-aware census).",
+  "grade": "V",
+  "evidence": "tools/regwrite_census.py accessor census + nm import list; agrees with phase4/mmio-map.md [V*].",
+  "regen": ".provision-venv/bin/python next/trackA/tools/regwrite_census.py --ko rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko | grep 'accessor'",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-03",
+  "claim": "The vendor's per-band MAC register-base table is .rodata+0xb60 (20 words: band0 0x40042000/44000/46000/48000/4a000/40000/4c000/52000/50000/54000, then band1 +0x20000). A second MAC list at .rodata+0xbb0 and the sorted 5g list at .rodata+0xc00 exist; the PHY descriptor table is .rodata+0xc4c (32 words, 16 per band: 0x4008/9/a/b/c/dxxxx).",
+  "grade": "V",
+  "evidence": "direct .rodata dump of the pinned module; tools/regwrite_census.py prints the decoded tables.",
+  "regen": ".provision-venv/bin/python next/trackA/tools/regwrite_census.py --ko <wifi.ko> | head -3",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-04",
+  "claim": "Direct descriptor-block stores in the vendor wifi module: 21 stores in 13 functions, all resolved to device CAs: 0x40040044 (host-MAC int-status W1C clear), 0x40040048 (host-MAC irq mask/unmask RMW), 0x400420a8 / 0x40042910 / 0x40042924 (TX-FCS/PSDU error-injection test-mode words), 0x4004a000/4/8 (CSI buffer param/addr/size), plus PHY-only 0x40080d24, 0x40083438, 0x40090864. No other MAC-block store exists.",
+  "grade": "V",
+  "evidence": "tools/regwrite_census.py output evidence/wifi-ko-writes.txt (JSON has full records: function, instruction address, descriptor slot, band0/band1 CA, RMW flag).",
+  "regen": ".provision-venv/bin/python next/trackA/tools/regwrite_census.py --ko <wifi.ko> --json next/trackA/evidence/wifi-ko-writes.json",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-05",
+  "claim": "The vendor's RX/TX host-interface programming runs through hal_set_* functions whose base argument is the descriptor-slot block VA (0x40040000 band0 / 0x40060000 band1). The written words are +0x00/04 TXBA depth/addr, +0x10 MSDU ring pointer-table base, +0x1c RX buffer lengths, +0x20/24/28 free/cmp ring bases, +0x2c/30/34 ring sizes, +0x48 host interrupt mask = 0xFFFFFCC1, +0x1b0 cfg interrupt mask = 0x1f. PHY/LMI and HT-matrix/CCA-bypass writes are in other blocks (0x40048xxx, 0x4008xxxx+).",
+  "grade": "V",
+  "evidence": "ko25-dump.c decompiler cross-check of every hal_set_* store offset and its caller wrappers (shuangta_rx_host_init_dscr_queue, shuangta_set_msdu_info_ring_ptr_table_base, shuangta_host_chip_irq_init, ...) plus the objdump-level caller/arg check.",
+  "regen": "grep -n 'hal_set_rx_data_buff_len\\|hal_set_host_intr_mask\\|hal_set_msdu_info_ring_ptr_table_base' /home/shibbityshwab/vendorassoc/ko25-dump.c",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-06",
+  "claim": "The vendor wifi module never writes the chain/address block's mode/status pair: no store to 0x40042050/0x40042054 (or band1 0x40062050/54) exists in any descriptor-slot store, any hal_set_* device-base store, or any accessor call-site-derived target. The only writes into 0x40042000 are +0xa8/+0x910/+0x924 (test-mode/error injection).",
+  "grade": "V",
+  "evidence": "evidence/wifi-ko-writes.txt (complete store census) + rcblock-style constant scan: the chain block is only ever reached through descriptor slot 0 and only those three offsets are stored.",
+  "regen": "grep -E '0x400420' next/trackA/evidence/wifi-ko-writes.txt",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-07",
+  "claim": "The vendor wifi module never writes the per-chain address-entry pairs +0xEC/+0xF0/+0xF4/+0xF8 of 0x40042000 (or 0x40062000): no store at those offsets exists in the census; the pairs are firmware/MAC-written state (observed correct live in prior bench reads [V*]).",
+  "grade": "V",
+  "evidence": "evidence/wifi-ko-writes.txt + the descriptor-slot store model in tools/regwrite_census.py (all block stores enumerated).",
+  "regen": "grep -E '0x(40042|40062)0(e|f)' next/trackA/evidence/wifi-ko-writes.txt; # expect no output",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-08",
+  "claim": "No per-band RX enable / accept-all / filter-mode / user-table / promiscuous word written by the vendor host stack exists: the complete MAC-block store set is exactly A4-04+A4-05 (host-interface ring/int words, test-mode words, CSI, HT-matrix/CCA-bypass via WID, PHY). None is an RX accept/filter/classification word.",
+  "grade": "V",
+  "evidence": "tools/regwrite_census.py + hal_set caller map; manual review of every MAC-block writer function's decompiled body.",
+  "regen": ".provision-venv/bin/python next/trackA/tools/regwrite_census.py --ko <wifi.ko> | sed -n '5,40p'",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-09",
+  "claim": "plat.ko register access: 19 oal_pcie_devca_to_hostva call sites in 8 functions (shuangta_pcie_l1ss_clear/set, exception_handler, exception_pcie1_link_down, pcie_l1ss_dev_pinmux_set, dev_status_check, shuangta_pcie_enable_remap, pcie_main_init) plus 3 ioremap sites (2 in oal_pcie_dev_init, 1 in exception_handler) and the inbound_ca_to_va family for the message-register map; the only materialised device CAs are 0x40039010/14/2d4/2f0, 0x4003a200, 0x40039220/92d0/9a20/9ad0, 0x40000554/5bc, 0x40002210, 0x40039a24, 0x400002a8 (reads), and the .rodata link-down table entries.",
+  "grade": "V",
+  "evidence": "tools/rcblock_scan.py accessor census over plat.ko (evidence/rcblock-census.txt) + evidence/plat-ko-glue-writes.txt.",
+  "regen": ".provision-venv/bin/python next/trackA/tools/rcblock_scan.py | sed -n '/plat.ko/,/firmware/p'",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-10",
+  "claim": "plat.ko host writes inside 0x40000000-0x4006FFFF: (a) 0x40002210 RMW (v&0x3f)|0x180 in pcie_main_init (early PCIe init, with dsb sy / dsb st / arm_heavy_mb); (b) 0x4003a200 = 1 in shuangta_pcie_enable_remap; (c) L1SS RMW writes to 0x40039220/0x400392d0/0x40039a20/0x40039ad0; (d) pinmux RMW at 0x40000554/0x400005bc; (e) the six PCIe message registers mapped by shuangta_pcie_msg_reg_map and written by the HCC hcc_msg_tx path (in-window: 0x40039010/14/2d4/2f0); (f) ETE SR/DR ring registers at device CA 0x4003a000+0x00/08/10/14/18/28/30/34/38/3c (pcie_ete_sr_reg_init/dr_reg_init + runtime producers).",
+  "grade": "V",
+  "evidence": "instruction-level objdump/relocation analysis of each function; evidence/plat-ko-glue-writes.txt quotes the store sites.",
+  "regen": "follow the objdump commands in A4-regwrite.md section 8.3",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-11",
+  "claim": "plat.ko has NO write to the RC config block 0x40000280-0x40000300 and no reference at all to 0x400002CC/0x400002C4/0x400002C8/0x400002D0. Its only RC-block references are reads: CA 0x400002A8 (chip-id/status) in exception_pcie1_link_down, and the .rodata+0xcb0 link-down save table words 0x400002D4 and 0x400002A8, read into the crash file by the exception save path.",
+  "grade": "V",
+  "evidence": "tools/rcblock_scan.py over plat.ko (raw dword + movw/movt scans) and instruction check of every accessor site in the exception/link-down paths.",
+  "regen": ".provision-venv/bin/python next/trackA/tools/rcblock_scan.py > next/trackA/evidence/rcblock-census.txt; grep -A40 'plat.ko' next/trackA/evidence/rcblock-census.txt",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-12",
+  "claim": "The pinned firmware contains exactly seven raw dwords 0x40000280 (CA 0x40d84/0x40de8/0x41374/0x45918/0x4719c/0x4761c) plus one 0x40000300 (CA 0x4591c); all are Thumb pc-literal pools, all ten pc-relative references were resolved, every use is a read (chip-type dispatch, RX template packer, RC-block copy-out loop, boot-stat init); there is no movw/movt-formed value in 0x40000280-0x40000300 and no literal dword 0x400002C4/C8/CC/D0/D4/D8/F0 anywhere in the image.",
+  "grade": "V",
+  "evidence": "tools/rcblock_scan.py firmware section (re-derives the classgate3 C1 result independently at instruction level).",
+  "regen": ".provision-venv/bin/python next/trackA/tools/rcblock_scan.py | sed -n '/firmware/,$p'",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-13",
+  "claim": "The firmware SMAC RX template packer: base literal 0x40000280 at CA 0x4719c; the chip-type-3 variant at CA 0x4752c reads u32[base+0x4C] (=0x400002CC) at CA 0x47586 (`ldr r3,[r2,#0x4C]`) and ubfx #9/#4 -> template byte 0x16FBB8+0x1F (class), ubfx #1/#4 -> +0x1D (fwd); the type-1 path at CA 0x470BA uses base+0x44 (0x400002C4) bits 12-15. All accesses in the packer windows CA 0x46F80-0x47140 and 0x47500-0x47660 are loads; there is no store to the RC block.",
+  "grade": "V",
+  "evidence": "Thumb disassembly of the pinned firmware around the literal pools; consistent with the committed classgate3 decode [V*].",
+  "regen": "see A4-regwrite.md section 8.4 (dump literals at the four CA pools, disassemble CA 0x46F80-0x47140 / 0x47500-0x47660)",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-14",
+  "claim": "The 16 KiB mask ROM contains zero references to 0x40000280/0x400002a8/0x400002c4/c8/cc/d0/d4 (raw dword scan).",
+  "grade": "V",
+  "evidence": "tools/rcblock_scan.py ROM section.",
+  "regen": ".provision-venv/bin/python next/trackA/tools/rcblock_scan.py | tail -3",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-15",
+  "claim": "The intc block CA 0x40160000 is not host-writable and neither vendor module references it: it lies outside the vendor inbound region 3 (BAR0 0x3B8000-0x4D7FFF <-> CA 0x40000000-0x4011FFFF); the only raw dword hits in 0x4016xxxx are unaligned instruction/ksymtab bytes (never an aligned immediate or table word); our transport refuses such CAs.",
+  "grade": "V",
+  "evidence": "inbound region table from the vendor/transport header [V*] + aligned-constant scan of both modules + transport.c refusal path [V*].",
+  "regen": "grep -n 'region' opensource/docs/incoming/wifi-emission-control/.../transport.c; # and aligned-constant scan in A4-regwrite.md section 2.5",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-16",
+  "claim": "The MAC live bank 0x40050000 is written only through three cached register pointers: [dev+0xa4]=0x40050000+0x08, [dev+0xf4]=0x40050000+0x0C, [dev+0xc8]=0x40050000+0x10 (cached in shuangta_rx_host_init_dscr_queue); these are the normal/small free-ring producer and completion-ring pointers (our driver's live-bank decode calls them norm_rptr/small_rptr/cmp_wptr). No accept/filter word is in this bank.",
+  "grade": "V",
+  "evidence": "ko25-dump.c decompiler cross-check of shuangta_rx_host_init_dscr_queue's field stores; our driver's decode in hi5622_rx_live.h/hi5622_dp_txrx.c [V*].",
+  "regen": "grep -n -A2 'param_1 + 0xa4\\|param_1 + 0xf4\\|param_1 + 0xc8' /home/shibbityshwab/vendorassoc/ko25-dump.c | head",
+  "confidence": "medium"
+ },
+ {
+  "id": "A4-17",
+  "claim": "Our stockparity driver implements the vendor host-interface register set as a model: dp_rings.h DP_MAC_REG_* covers 0x40040000+0x00 TXBA depth, +0x04 TXBA addr, +0x10 MSDU table, +0x1c buff len, +0x20/24/28 ring bases, +0x2c/30/34 ring sizes, +0x38/3c/40 wptr/rptr, +0x44 int status (W1C), +0x48 int mask 0xfffffcc1 - i.e. parity with the vendor hal_set family; the clean-room transport has no write to the RC config block or to any RX accept/filter word.",
+  "grade": "V",
+  "evidence": "hi5622_dp.c/dp_rings.c/dp_rings.h in /home/shibbityshwab/stockparity/tree; no 0x2CC/0x400002/0x3B82 reference in the tree (grep).",
+  "regen": "grep -n 'DP_MAC_REG_' /home/shibbityshwab/stockparity/tree/dp_rings.h; grep -rn '0x2CC\\|0x400002\\|3B82' /home/shibbityshwab/stockparity/tree/*.c /home/shibbityshwab/stockparity/tree/*.h",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-18",
+  "claim": "Our bench-only register writes are ours-only experiments, not vendor parity: mode_words (0x40042050/54 = 0xFFFFFFFF/0xFFFFFFFF), smac_mask (0x400420E8), chain2 (0x400440EC/F0/F4/F8), tbtt_arm (0x4004C014), timing_word (0x4004C8C4) in hi5622_cfg80211.c, and the gated bar0write4 pair-B step in build/lineA-box.sh. The vendor host stack contains no counterpart for any of them.",
+  "grade": "V",
+  "evidence": "hi5622_cfg80211.c DEVICE_ATTR_WO handlers; build/lineA-box.sh lines 232-260; vendor census A4-06/A4-07.",
+  "regen": "grep -n '3FA050\\|3FA0E8\\|3FC0EC\\|0x4C014\\|0x4C8C4' /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c; sed -n '230,262p' build/lineA-box.sh",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-19",
+  "claim": "The only host-programmable device-register write primitive in the vendor stack is the H2D WID 'regwrite': g0-id1 key 0x014d, body = text command 'regwrite [32/16] [addr] [val]' (vendor hi3881 WAL source in the notebook), handled by firmware table-A entry 105 -> CA 0x42284 which alignment-checks the address (addr&3 at CA 0x42358) and stores the parsed value at the parsed address (store at CA 0x4237a). The pinned vendor module's two send wrappers (hmac_config_reg_write @0x15fa88, wal_config_reg_write @0x13b6b8) have no in-module call sites (WID-ops-table entries only), and the stock 86.5 s H2D capture has no 0x014d record.",
+  "grade": "V",
+  "evidence": "ko25-dump.c function bodies + relocation caller scan; firmware table-A via tools/fw_entry.py 0x014d + Thumb disassembly; vendor WAL source opensource/docs/incoming/wifi-algcfg-slice/vendor/hi3881-wal/wal_hipriv.c line 3315/6119; stock capture census wifi-stock-h2d-census [V*].",
+  "regen": ".provision-venv/bin/python next/trackA/tools/fw_entry.py 0x014d; grep -n 'regwrite' opensource/docs/incoming/wifi-algcfg-slice/vendor/hi3881-wal/wal_hipriv.c; grep -c '0x014d' next/trackA/evidence/h2d-census.txt",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-20",
+  "claim": "Track A-4 verdict: no host-written RX accept/filter/classification delta exists between the vendor host stack and ours (the mode/status pair +0x50/+0x54 and the per-chain address entries +0xEC..+0xF8 are never written by the vendor host driver), and the RC config class word 0x400002CC has no writer in the vendor host stack, the firmware or the ROM - only reads. The unicast-auth drop is therefore firmware/MAC-owned state (Track B/C), not a missing host register write. Remaining ranked options for the class word: (1) hardware power-on/strap/efuse default (most likely; the 'vendor boot gets class 1' premise is not established by the artifacts we hold), (2) the H2D regwrite route (post-boot; only matters if the RX template is re-packed after boot [U]), (3) the firmware PD5 patch as the deterministic fallback.",
+  "grade": "V",
+  "evidence": "the whole report; each sub-claim has its own entry above.",
+  "regen": "re-run A4-04..A4-19 regenerations",
+  "confidence": "high"
+ },
+ {
+  "id": "A4-21",
+  "claim": "Live prior-lane correction to carry: the vendor host stack writes the MAC host-interface block 0x40040000 band0 / 0x40060000 band1 with the RX ring descriptors and interrupt words (values above), so any future 'our driver does not program the vendor registers' hypothesis must be tested against the dp_rings model - our driver already implements that set; the unmirrored vendor writes are TX-test-mode, CSI, HT-matrix/CCA-bypass and PHY, none of which is an RX accept gate.",
+  "grade": "I",
+  "evidence": "comparison of A4-05/A4-06 with dp_rings.h DP_MAC_REG_*; not bench-tested.",
+  "regen": "n/a",
+  "confidence": "medium"
+ }
+]

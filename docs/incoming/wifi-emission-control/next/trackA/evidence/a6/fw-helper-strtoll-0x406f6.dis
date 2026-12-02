@@ -1,0 +1,58 @@
+   406f6:	stmdb	sp!, {r4, r5, r6, r7, r8, r9, lr}
+   406fa:	mov	r6, r1
+   406fc:	ldrsb.w	r3, [r0]
+   40700:	cbnz	r2, 0x40728
+   40702:	cmp	r3, #48	; 0x30
+   40704:	bne.n	0x40740
+   40706:	ldrb	r3, [r0, #1]
+   40708:	orr.w	r3, r3, #32
+   4070c:	cmp	r3, #120	; 0x78
+   4070e:	bne.n	0x40724
+   40710:	ldrb	r3, [r0, #2]
+   40712:	sub.w	r2, r3, #48	; 0x30
+   40716:	cmp	r2, #9
+   40718:	bls.n	0x40730
+   4071a:	bic.w	r3, r3, #32
+   4071e:	subs	r3, #65	; 0x41
+   40720:	cmp	r3, #5
+   40722:	bls.n	0x40730
+   40724:	movs	r2, #8
+   40726:	b.n	0x40742
+   40728:	cmp	r2, #16
+   4072a:	bne.n	0x40742
+   4072c:	cmp	r3, #48	; 0x30
+   4072e:	bne.n	0x40742
+   40730:	ldrb	r3, [r0, #1]
+   40732:	orr.w	r3, r3, #32
+   40736:	cmp	r3, #120	; 0x78
+   40738:	bne.n	0x4073c
+   4073a:	adds	r0, #2
+   4073c:	movs	r2, #16
+   4073e:	b.n	0x40742
+   40740:	movs	r2, #10
+   40742:	mov	r4, r0
+   40744:	movs	r1, #0
+   40746:	movs	r0, #0
+   40748:	mov	r7, r4
+   4074a:	ldrsb.w	r5, [r4], #1
+   4074e:	uxtb	r3, r5
+   40750:	sub.w	ip, r3, #48	; 0x30
+   40754:	cmp.w	ip, #9
+   40758:	bls.n	0x4076c
+   4075a:	bic.w	r5, r3, #32
+   4075e:	subs	r5, #65	; 0x41
+   40760:	cmp	r5, #5
+   40762:	bls.n	0x40786
+   40764:	cbz	r6, 0x40768
+   40766:	str	r7, [r6, #0]
+   40768:	ldmia.w	sp!, {r4, r5, r6, r7, r8, r9, pc}
+   4076c:	sub.w	r3, r5, #48	; 0x30
+   40770:	cmp	r3, r2
+   40772:	bcs.n	0x40764
+   40774:	umull	r8, r9, r2, r0
+   40778:	mla	r9, r2, r1, r9
+   4077c:	adds.w	r0, r8, r3
+   40780:	adc.w	r1, r9, #0
+   40784:	b.n	0x40748
+   40786:	orr.w	r3, r3, #32
+   4078a:	subs	r3, #87	; 0x57

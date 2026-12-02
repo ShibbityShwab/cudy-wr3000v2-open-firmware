@@ -1,0 +1,10 @@
+== 2.4.15 hi5622v100_wifi.ko identity ==
+22fa789a3d431f49f9c52c76c402e5740d1d14118b5e47a347f2cc247532c7d2  rootfs-2.4.15/lib/hisilicon/ko/hi5622v100_wifi.ko
+0015f214 t hmac_config_reg_write
+0012b274 t wal_config_reg_info
+0012b278 t wal_config_reg_write
+== 2.4.15 wifi_debug.ko identity ==
+b5111503289a2732b24382aeb7253122abb68e9c364d39366c3258c290ef1995  rootfs-2.4.15/lib/hisilicon/ko/wifi_debug.ko
+0001343c t wal_hipriv_reg_info
+00013320 t wal_hipriv_reg_write
+  3eb74 regwrite

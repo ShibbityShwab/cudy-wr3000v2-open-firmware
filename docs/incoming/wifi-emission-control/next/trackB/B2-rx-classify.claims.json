@@ -1,0 +1,194 @@
+[
+  {
+    "id": "B2-01",
+    "claim": "info[+6] (rxinfo[6]) is the module/destination index written by the builder at 0xB9BDA (S5: *module_ctx) and 0xB9F8C (module-18/per-VAP override), NOT a forward flag; G7 (0xBA0FC load, 0xBA108 bl 0xBC524, 0xBA134) validates the per-module destination stamp.",
+    "grade": "[V]",
+    "evidence": "CA 0xB9BDA / 0xB9F8C / 0xBA0FC / 0xBA108 / 0xBA134 / 0xBC524; report section 1-2; KAT rows module-store, module-store-vap, drain-index, drain-dest, g7",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-02",
+    "claim": "The real per-frame forward flag is bit6 of the raw received descriptor byte at node+0x1D (0xB9820 load, 0xB982E ubfx #6,#1, normalized to rxinfo[9] bit0 at 0xB9974); when set it triggers FUN_000B2CF4 which re-stamps the class nibble (node+0x1F) from u8[SMAC container+7]>>4 (store 0xB2DCC). It never selects host vs local routing.",
+    "grade": "[V]",
+    "evidence": "CA 0xB9816-0xB983E, 0xB9974, 0xB2DC4/0xB2DC8/0xB2DCC; report section 1",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-03",
+    "claim": "The host/local routing decision is the SPLIT at 0xB9D16-0xB9D20: route = rxinfo[0x15] bits 2-3 (0xB9D1A and #0xC, 0xB9D1E cmp #8, 0xB9D20 bne.w 0xB9EAA). rxinfo[0x15] is a verbatim copy of the raw MAC descriptor u16 at node+0x2A (load 0xB9A04 ldrh [r0,#-0x12], store 0xB9A26 strh.w ip,[sp,#0x45]).",
+    "grade": "[V]",
+    "evidence": "CA 0xB9A04/0xB9A26, 0xB9D16-0xB9D20; report sections 1.1 and 3",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-04",
+    "claim": "Route 0 (bits2-3 != 8) enters the host delivery path (0xB9EAA -> R1 0xBA07E -> 0x914CC at 0xBA092 -> drain loop 0xBA0A0) and the only host-bound message built from a received frame is g1 id13 (group nibble 1 at 0xBA14A, id 0x0D at 0xBA150, total=frame_len+0x3C at 0xBA156, MPDU copy 0xBA174 via 0x4BDCE, post 0xBA17A via 0x102760).",
+    "grade": "[V]",
+    "evidence": "CA 0xB9EAA-0xBA09A, 0xBA0A0-0xBA196; report section 2-3; KAT g1-msg-* rows",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-05",
+    "claim": "Route 8 enters the firmware-local management consumer 0xB9D24; after the class re-check (0xB9D3C) and the D2 gate (rxinfo[0x15]&0x70 == 0x40 at 0xB9D4E-0xB9D54, else log 0x6FC silent drop) it resolves the frame's transmitter SA (0xBD6B8 -> 0x8CFF8: MPDU+0xA / +0x10 / +0x18 by FC ToDS/FromDS) and posts g1 id 0x14 (disassoc, arg 7) or 0x15 (deauth, arg 6) via 0xBD738 at 0xBD8A6. No g1 id13 is ever built on this branch.",
+    "grade": "[V]",
+    "evidence": "CA 0xB9D24-0xB9E9C, 0x8CFF8, 0xBD6B8, 0xBD738 (0xBD7DE/0xBD7E4/0xBD7EA/0xBD858/0xBD8A6); report section 3",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-06",
+    "claim": "The vendor host dispatch maps group1 id 0x14/0x15 to hmac_mgmt_send_disasoc_deauth_event (module symbol 0x5a5bc) - i.e. the route-8 report asks the host to send disassoc/deauth to the frame's SA; reason bytes 6/7 match the 802.11 class-2/3 violation codes.",
+    "grade": "[V*]",
+    "evidence": "wifi-vendor-mlme/evidence/d2h-tables.txt entries [14]/[15] (committed lane); vendor module 0x5a5bc; firmware 0xBD738 payload {6/7,0,id,0,SA[6]}",
+    "regen": "sed -n '1,35p' opensource/docs/incoming/wifi-vendor-mlme/evidence/d2h-tables.txt; grep -n 'hmac_mgmt_send_disasoc_deauth_event' /home/shibbityshwab/vendorassoc/ko25-dump.c",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-07",
+    "claim": "A full-image census of stores after calls to 0x40CCE (the MPDU resolver) finds exactly one store to a received-frame descriptor byte in the whole RX path: the class re-stamp at 0xB2DCC. No CPU0 code writes node+0x2A (route/D2) or node+0x2C (user id): the classification fields are MAC-stamped, and the CPU0 firmware only consumes them.",
+    "grade": "[V]",
+    "evidence": "full-image capstone sweep of all 0x40CCE call sites (127) + 14-instruction store windows, CA range 0x40000-0x122C98; report section 6",
+    "regen": "re-run the census: for each bl #0x40cce in a full Thumb sweep print stores within 14 instructions (result: only 0xB2DCC with a negative descriptor offset)",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-08",
+    "claim": "No CPU0 RX-path site compares a frame address to decide host vs local delivery. Address loads exist only (a) in the route-8 report path (SA from MPDU via 0x8CFF8), (b) in 0x914CC control/data dispatch (DA vs [module+0x190] via ARM memcmp 0x1035A8 at 0x91600/0x91604; SA station lookup 0x1028F4 at 0x9162C), (c) in the 0x8F77C auth duplicate test (SA vs band+0x1ACA snapshot, memcmp at 0x8F982), (d) an undecoded forwarding path 0x101D56.",
+    "grade": "[V]",
+    "evidence": "report section 6 census table; KAT rows disp-vap-mac, disp-memcmp, disp-sa-lookup, auth-sa-memcmp",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-09",
+    "claim": "0x914CC is a per-frame dispatcher, not a host-list enqueue: management frames (FC&0xC==0 at 0x918E6) are processed by FUN_0008F77C and only appended to the host list at 0x9196A when the internal delivery flag (sp+0x19) is still 1; control/data frames resolve the MAC user id u16[rxinfo+0x13] through 0xD6A1E and may divert to per-user callbacks (clearing the flag). This is a second, post-SPLIT host-delivery gate layer.",
+    "grade": "[V]",
+    "evidence": "CA 0x914CC-0x9198C (0x914F8/0x914FC, 0x918E6, 0x9196A); report section 4",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-10",
+    "claim": "FUN_0008F77C contains an AUTH-specific duplicate/rate-limit block gated by bit1 of u8[chip_instance+0x501]: gate at 0x8F800/0x8F804/0x8F806; FC&0xF0==0xB0 check 0x8F874/0x8F87A; len>0x1D 0x8F87E; SA/seq/dur snapshot at band+0x1AC4..0x1AD0 (memcmp 0x8F982); duplicate drop clears the delivery flag at 0x8F994; per-user rate drop clears it at 0x8FA16 (logs 0x6E7/0x6F5/0x70C/0x746). Probe-requests never enter it (FC check).",
+    "grade": "[V]",
+    "evidence": "CA 0x8F7FE-0x8FA20; report section 5.2; KAT rows auth-gate-*, auth-fc-*, auth-len, auth-sa-memcmp, auth-drop-*",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-11",
+    "claim": "FUN_000581C8(0) = FUN_000943AC(0) = DAT_000943C8 = 0x170E28 (the chip instance), so the gate byte is u8[0x171329] (host phys 0x40829329).",
+    "grade": "[V]",
+    "evidence": "CA 0x581C8/0x581CC, literal u32[0x943C8]=0x170E28; report section 5.1",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-12",
+    "claim": "Bit1 of chip+0x501 is host-settable via H2D g0 id1 config event key 0x02C2: the firmware config-event handler table (base literal 0x10C23C at CA 0x43E18; 8-byte {handler,key} entries) holds {handler 0x84A45, key 0x02C2} at 0x10C8D8/0x10C8DC; worker 0x84A44 does chip=0x581C8(0) then writes bit1 = body[0]&1 (0x84A78/0x84A80/0x84A84).",
+    "grade": "[V]",
+    "evidence": "CA 0x10C8D8/0x10C8DC; 0x84A44/0x84A5E/0x84A78/0x84A80/0x84A84; report section 5.1; KAT key-2c2-* rows",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-13",
+    "claim": "The vendor driver sends H2D key 0x02C2 as its 802.11k switch: hmac_config_set_11k_switch (module 0xcf5cc) and wal_hipriv_set_11k_switch (module 0x146294) both post hmac_config_send_event(vap, 0x2c2, len, body) with body[0] = enable&1; prior lane wifi-vendor-cmds lists 0x02C2 as the stock steady-state 11k key.",
+    "grade": "[V] (firmware worker) + [V*] (vendor sender identity)",
+    "evidence": "ko25-dump.c hmac_config_set_11k_switch; wifi-vendor-cmds TABLES.md row 'steady' lists 0x02C2 11k",
+    "regen": "grep -n 'hmac_config_set_11k_switch' /home/shibbityshwab/vendorassoc/ko25-dump.c; grep -rn '0x02C2' opensource/docs/incoming/wifi-vendor-cmds",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-14",
+    "claim": "The chip init sets chip+0x501 bit1=1 (bit0=0) at boot: 0x48628 ldrb, 0x48630 bfi bit0, 0x48636 orr #2, 0x48646 strb. So the AUTH duplicate/rate block is active by default and key 0x02C2 with body {0} disables it.",
+    "grade": "[V]",
+    "evidence": "CA 0x48628-0x48646; report section 5.1; KAT key-2c2-boot-init/boot-store",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-15",
+    "claim": "H2D key 0x011F is the worker 0x43320 (table slot {0x43321,0x11F} at 0x10C338/0x10C33C); it sets chip+0x501 bit0 = body[0]&1 and [vap+0x4B8]+0xEC3 = body[1]. No RX-path reader of bit0 was found in the delivery decision.",
+    "grade": "[V]",
+    "evidence": "CA 0x43320-0x433B0, 0x10C338/0x10C33C; report section 5.1",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "medium"
+  },
+  {
+    "id": "B2-16",
+    "claim": "SMAC->CPU0 handoff: the 2g RX-complete ISR at SMAC ITCM 0x2A98 (CA 0x11A65C) scans 8 per-user DTCM slots (0x129A8 stride 0x6C, cursor u8[0x129A8+0x8F0], armed flag u8[slot+0x525]); if no slot is armed it uses slot 8 and posts anyway (no SMAC-side frame filter); it calls the per-user callback table 0x129A8+0xCCC, acks [[bandctx+0xE4]+0x1C]=8, then tail-calls the SMAC queue insert at ITCM 0x1D4 (CA 0x117D98). CPU0 IRQ handler 0xB53A4 dequeues (0xB084C), translates (0xB0C88), unlinks/re-arms the PPDU descriptor (0xB2BD8/0xB52F0) and posts the internal g2/id3 (0x102760 at 0xB5492).",
+    "grade": "[V]",
+    "evidence": "CA 0x11A65C-0x11A72A (SMAC), 0x117D98 (SMAC insert), 0xB53A4-0xB5492; report section 8; KAT smac-* and producer-* rows",
+    "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/trackB/tools/b2_rx_classify.py --selftest",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-17",
+    "claim": "Per-link entry byte +0x115 == 1 permanently blocks the SMAC response/ACK builder (prior lane census: no writer of 0; +0x40 never written); this explains the missing ACK, not the missing host delivery.",
+    "grade": "[V*]",
+    "evidence": "wifi-smac-rev/REPORT.md section 0.1 and section 3.3 (committed lane, selftest 31/31)",
+    "regen": "read opensource/docs/incoming/wifi-smac-rev/REPORT.md section 0.1",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-18",
+    "claim": "Bench datum: broadcast probe requests are delivered to the host (mgmt RX delivered subtype 0x04, rssi -28..-38) while the client's unicast auth is not; the 0x02EA mgmt-filter on/off is identical (round 246), and the 0x02EA filter bit only sets an rxinfo[5] marker in 0x914CC (0x918EC/0x918FE/0x91900), so it cannot be the auth discriminator.",
+    "grade": "[V*]",
+    "evidence": "opensource/docs/incoming/wifi-emission-control/REPORT.md rounds 228/231/245/246/250-252; firmware 0x918E6-0x91904; report sections 4 and 7",
+    "regen": "grep -n 'mgmt RX delivered' opensource/docs/incoming/wifi-emission-control/REPORT.md",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-19",
+    "claim": "PD9 (2026-11-28) fired with the client stimulus: the frames reached the SMAC/CPU0 counters (P24 = 0x0b0b = band+0xCC0/0xCC1 = 11/11) while all delivery-route counters stayed 0 and no g1 id13 appeared - in that boot every client frame took route 8; the route stamp is a boot/config state, not purely frame-type.",
+    "grade": "[V*]",
+    "evidence": "opensource/docs/incoming/wifi-emission-control/REPORT.md rounds 255-257 and wifi-rx-frame-filter REPORT section 1.4; build/evidence-bench-gates/2026-11-28-pd9-verdict.txt",
+    "regen": "read the cited REPORT sections",
+    "confidence": "medium"
+  },
+  {
+    "id": "B2-20",
+    "claim": "Given delivered probes, their class was 1 and their route != 8 (both mandatory for the g1 id13 path); therefore at least one MAC-stamped field differs between the delivered probe class and the missing auth, OR the auth never reached the builder (hardware/MAC admission). This is the remaining frontier and it is not decidable from CPU0 code.",
+    "grade": "[I]",
+    "evidence": "derived from B2-03/B2-04 and the [V*] probe delivery; report section 7",
+    "regen": "KAT + cited bench reports",
+    "confidence": "medium"
+  },
+  {
+    "id": "B2-21",
+    "claim": "The live route/D2/class values of an AUTH frame have never been observed. Cheapest decisive read-only probe for the next attended boot: band0 object 0x174BF0 last-auth snapshot at host phys 0x4082E6B4 (u32 ts), 0x4082E6B8 (u16 seq), 0x4082E6BA (SA[6]), 0x4082E6C0 (u16 dur), plus chip+0x501 at 0x40829329. Snapshot SA == client MAC + recent ts => the auth reached the host-route mgmt processor and was dropped there; unchanged => it never reached the host route.",
+    "grade": "[U]",
+    "evidence": "firmware 0x8F888-0x8F958 snapshot fields; host window CA+0x406B8000; report section 9.3",
+    "regen": "read host phys via bar0read (read-only) on the next attended boot",
+    "confidence": "high"
+  },
+  {
+    "id": "B2-22",
+    "claim": "The only host-reachable AUTH-specific RX drop found is the chip+0x501 bit1 auth block (B2-10/B2-12/B2-14); the fail-closed experiment is a default-off driver param b2_auth_gate_11k=0 that posts g0 id1 key 0x02C2 with body {0x00} after AP start and reads back 0x40829329 == 0. Pass = auth subtype 0x0b appears in mgmt RX delivered / g1 id13.",
+    "grade": "[I] (proposal)",
+    "evidence": "B2-10/B2-12/B2-14; report section 9.2",
+    "regen": "driver change + attended fire - out of scope for this host-only lane",
+    "confidence": "medium"
+  },
+  {
+    "id": "B2-23",
+    "claim": "FUN_00101D56 (called per received frame at 0xB9A80 and from 0x914CC at 0x91766) reads the MPDU FC and address fields, stages a frame copy in the 0x170E08 context and submits it via 0x41B28/0x41C64; it is not the g1 id13 builder and is not gated by the SPLIT. Its host visibility is undecoded - an alternate frame path candidate for a follow-up lane.",
+    "grade": "[U]",
+    "evidence": "CA 0x101D56-0x101E7E (calls at 0x101D80/90/A8/E24/E7E); report section 10",
+    "regen": "disassemble 0x101D56-0x101F00 and the 0x914CC call site 0x91766",
+    "confidence": "medium"
+  },
+  {
+    "id": "B2-24",
+    "claim": "Discrepancy flagged: this lane reads the SMAC 2g RX ISR per-user armed flag at slot+0x525 (CA 0x11A696) whereas the committed wifi-smac-rev summary states 0x8F5 for 2g; the direct read is used here and the smac lane should reconcile. Not load-bearing for the delivery answer.",
+    "grade": "[U]",
+    "evidence": "CA 0x11A692/0x11A696 vs wifi-smac-rev/REPORT.md section 3.2",
+    "regen": "read both cited sites",
+    "confidence": "medium"
+  }
+]

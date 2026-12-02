@@ -1,0 +1,107 @@
+[
+  {
+    "id": "V-A5-1",
+    "check": "DEFAULT-OFF BYTE-IDENTITY",
+    "claim": "With stock_setmac_once unset (0) the module's posted frame composition and device accesses are identical to the accepted line: the pure plan returns disabled for every flow, every new executable statement is gated on the param, no new hi5622_fw_ram_write()/hi5622_frame_post() call sites exist (baseline 12/29), and the accepted-line KAT stays 116/116.",
+    "verdict": "PASS",
+    "evidence": [
+      "diff -rq (build-product excludes) tree.leadbase vs tree = exactly 6 files: hi5622_scan.c, Kbuild, vapstart_frames.c/.h, new hi5622_stock_setmac_once.c/.h",
+      "hi5622_scan.c: 12 hi5622_fw_ram_write( and 29 hi5622_frame_post( occurrences in BOTH trees; whole-tree *.c census 17 and 54 in both; new pure module has zero device/write/frame symbols",
+      "all new executable statements in hi5622_scan.c are inside if (hi5622_stock_setmac_once == HI5622_SSO_PARM_MAX) (:2898 pre-post, :2943 post counter, :4446 fresh-create) or if (sso.enabled) (:5218 entry probe); only unconditional additions are the pure plan call (:5199), a pure accessor, and a sysfs text line (:6750)",
+      "no hi5622_frame_post/hi5622_fw_ram_write between hi5622_scan_op_start_ap() entry (:4765) and the ENTRY gate (:5199); pre-gate calls are state-only/pure (hi5622_ap_mlme_ap_down logs 'no wire frame')",
+      "bash /home/shibbityshwab/stockparity/tools/run-kat.sh -> stockparity host KAT: 116 passed, 0 failed, 116 total",
+      "objcopy .text: tree.leadbase .ko 0f8ab03411f4f679828d62aca1a1f592d1e8811252a493868eb008435731acfc (200892 B, 92 params); tree .ko 9345b5a40340c0de30006a4ef21275e3ed0a4af024260a75792b0a81e5bf17ae (201824 B) - the documented gated-code delta; identity here is behavioural, not binary"
+    ],
+    "regen": "cd /home/shibbityshwab/stockparity && diff -rq -x '*.o' -x '*.ko' -x '*.mod' -x '*.mod.c' -x '*.mod.o' -x '.tmp_versions' -x 'modules.order' -x 'Module.symvers' -x '.*.cmd' tree.leadbase tree; grep -o 'hi5622_fw_ram_write *(' tree.leadbase/hi5622_scan.c | wc -l; grep -o 'hi5622_frame_post *(' tree/hi5622_scan.c | wc -l; bash tools/run-kat.sh",
+    "comment": "Default-off identity is proven at the source/call-site/behaviour level, not by a byte-identical binary (the new param necessarily changes .text). Exactly what the task asked to confirm."
+  },
+  {
+    "id": "V-A5-2",
+    "check": "BUILD DETERMINISM",
+    "claim": "Two consecutive clean builds produce module sha256 65137ebd1d7acc7f84bce844f17de967b6fd918efcd8f7c25b7b77e13d050c5a, 1,850,040 B, 93 params, CC=63, 0 warnings, ALL GATES PASS; the strip-debug artifact is 138553e8064961a261bb6ac0ff0326853844dd900510ca85bdd3dca87752bc65, 527,488 B.",
+    "verdict": "PASS",
+    "evidence": [
+      "bash /home/shibbityshwab/stockparity/tools/build.sh /tmp/va5/build1 -> exit 0: CC=63 warnings=0 errors=0; ALL GATES PASS; module 65137ebd... size 1850040 params 93; strip artifact 138553e8... size 527488 params 93",
+      "bash /home/shibbityshwab/stockparity/tools/build.sh /tmp/va5/build2 -> identical output, identical hashes, exit 0",
+      "independent sha256sum after build 2: tree/hi5622_wifi.ko = artifacts/hi5622_wifi.stockparity.ko = 65137ebd..., 1850040 B; artifacts/hi5622_wifi.stockparity.strip-debug.ko = 138553e8..., 527488 B",
+      "modinfo -F vermagic = 6.18.60 SMP mod_unload ARMv7 p2v8; parm count 93; parm stock_setmac_once:uint present; strip-debug keeps .symtab/.strtab and has no .debug_* sections",
+      "build gate itself enforces the change: tools/build.sh EXPECT_CC=63 EXPECT_PARAMS=93"
+    ],
+    "regen": "bash /home/shibbityshwab/stockparity/tools/build.sh /tmp/b1 && bash /home/shibbityshwab/stockparity/tools/build.sh /tmp/b2; sha256sum /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity*.ko",
+    "comment": "Determinism is per build path: the full-file sha is stable at the script's default TREE path; building in another directory changes the DWARF comp_dir and thus the full-file hash (same reason the baseline rebuild full hash differs from the claimed pre-edit full hash while .text matches). Record the build path with the pin."
+  },
+  {
+    "id": "V-A5-3",
+    "check": "KAT (accepted line 116/116 + new stock_setmac_once 75/75)",
+    "claim": "The accepted-line KAT still passes 116/116 and the new stock_setmac_once KAT passes 75/75; the new KAT source is tracked at next/trackA/tools/stockparity_kat_stock_setmac_once.c and both compile with -Wall -Wextra -Werror and 0 warnings; a lost check fails via a pinned count.",
+    "verdict": "PASS",
+    "evidence": [
+      "bash /home/shibbityshwab/stockparity/tools/run-kat.sh -> KAT compile PASS; stockparity host KAT 116/116; default identity PASS; TrackA-5 KAT compile PASS (0 warnings); stock_setmac_once host KAT 75/75; exit 0",
+      "next/trackA/tools/stockparity_kat_stock_setmac_once.c: sha256 01364a4c3c48c269fc9d605779c05e11fe774e2aa42b929d9aaad95e0e127826, 17639 B, 444 lines; run-kat.sh compiles this tracked file with -std=c99 -Wall -Wextra -Werror -O2 against tree sources",
+      "KAT body reviewed: default identity incl. hostile flows, full interlock matrix, extractor shifts, probe matrix (zeroed mctx -> -ENODEV at BOTH stages, zero VAP object at PRE_POST -> -ENODEV, dirty create/role -> -EIO), verdict/status strings, unchanged 36-B g0-id1 key-0x0000 frame, source-level 12/29/3 counts and pure module no-device; pins pass_n+fail_n == 74",
+      "no --selftest CLI option exists (main(void)); running the built binary from the tree CWD both with no args and with a literal --selftest argument returns 75/75 exit 0"
+    ],
+    "regen": "bash /home/shibbityshwab/stockparity/tools/run-kat.sh; cd /home/shibbityshwab/stockparity/tree && /home/shibbityshwab/stockparity/tools/host_kat_stock_setmac_once --selftest",
+    "comment": "PASS with a wording note: '-Werror clean / self-test clean' holds; a --selftest flag is not implemented (unnecessary, not a defect)."
+  },
+  {
+    "id": "V-A5-4",
+    "check": "PATCH REPRODUCTION",
+    "claim": "next/trackA/patches/0001-stock-setmac-once.patch (sha256 78c85ecc0f7569410b849e94b1dcb14746a9adf2035f77eb604540f50ee333c4, 35233 B, 709 lines, 6 files) applies to a fresh tree.leadbase copy with patch -p1 and reproduces the built tree's sources exactly; it is the tracked representation of the change.",
+    "verdict": "PASS",
+    "evidence": [
+      "sha256sum = 78c85ecc0f7569410b849e94b1dcb14746a9adf2035f77eb604540f50ee333c4; size=35233; wc -l=709; exactly 6 file headers (hi5622_scan.c, /dev/null -> new .c, /dev/null -> new .h, Kbuild, vapstart_frames.c, vapstart_frames.h); 0 binary hunks",
+      "cp -a tree.leadbase /tmp/va5/patchcheck && cd /tmp/va5/patchcheck && patch -p1 < patch -> patching file x6, exit 0, no .rej/.orig; diff -rq (build-product excludes) against /home/shibbityshwab/stockparity/tree -> empty output rc 0 = SOURCES_IDENTICAL",
+      "regenerated from the two trees with the documented normaliser (diff -Nur + excludes; drop 6 'diff ' lines; a/ b/ headers; /dev/null for the two new files) -> byte-identical to the tracked patch, same sha256 and same 35233 B / 709 lines"
+    ],
+    "regen": "rm -rf /tmp/v && cp -a /home/shibbityshwab/stockparity/tree.leadbase /tmp/v && cd /tmp/v && patch -p1 < <repo>/opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0001-stock-setmac-once.patch; diff -rq -x '*.o' -x '*.ko' -x '*.mod' -x '*.mod.c' -x '*.mod.o' -x '.tmp_versions' -x 'modules.order' -x 'Module.symvers' -x '.*.cmd' /tmp/v /home/shibbityshwab/stockparity/tree",
+    "comment": "The only normalisation step easy to get wrong is the /dev/null substitution for the two added files (GNU diff -N prints the missing-file path); the documented recipe covers it, and the regenerated file is byte-identical."
+  },
+  {
+    "id": "V-A5-5",
+    "check": "THE SIX v-A2 FIXES",
+    "claim": "(a) interlock+probe only, fire moves SET_MAC_TWICE 1->0, no posted frame added; (b) param/flow gate hoisted to start_ap entry before any frame, guarantee worded 'before the key-0x0000 set_mac frame and before any AP frame'; (c) zeroed/unresolved probe INVALID (-ENODEV at ENTRY and PRE_POST, no trivial gate3e9==0 pass); (d) role byte u8[u32[mctx+0x4B0]+1]; (e) no set_mode_pad_c3; (f) unstocked forced 0x0073{3} not bundled.",
+    "verdict": "PASS",
+    "evidence": [
+      "(a) hi5622_stock_setmac_once_plan accepts only beacon_static=1, vap_set_mac=1, set_mac_twice=0, vap_add_body6=0, vap_two_cycle=0, role_temp_write=0; no frame builder/no new post/no new device write; ONE post = accepted-line call hi5622_scan.c:2952; fire line passes SET_MAC_TWICE=0 (wrapper default 1)",
+      "(b) plan gate at hi5622_scan.c:5199 inside start_ap before the beacon_static ladder and before any frame (no frame/ram-write calls between :4765 and :5199); ENTRY probe :5219 'nothing sent (BEFORE ANY FRAME)'; wording at hi5622_scan.c:505 and hi5622_stock_setmac_once.h:83/:181; PRE_POST probe immediately before the ONE post (:2893-:2952), after the key-0x0064 create",
+      "(c) hi5622_stock_setmac_once.c probe: if (!obs->mctx) return -ENODEV (both stages); PRE_POST also -ENODEV when u32[mctx+0x190]==0; only resolved probes reach the gate3e9==0 test; KAT covers both stages",
+      "(d) hi5622_scan.c observer reads u32[mctx+0x4B0] (HI5622_SSO_PERLINK_OFF 0x4b0) and the extractor shifts >>8 = u8[u32[mctx+0x4B0]+1]; KAT vectors 0x100->1, 0xff00->0xff, 0->0; zero pointer allowed/logged as role not observable",
+      "(e) grep set_mode_pad_c3 / stock_2g_country over the edited tree and the tracked patch = NONE",
+      "(f) patch touches only 6 files; the 0x0073 path (stock_parity/vap FSM) is untouched; the only 0073 match in the patch is a pre-existing context comment; new module has no 0073 reference; stock_parity=1 still forces the early {3} as before - rung is identity-path only"
+    ],
+    "regen": "sed -n '38,120p' /home/shibbityshwab/stockparity/tree/hi5622_stock_setmac_once.c; sed -n '5150,5240p;2885,2960p;4425,4460p' /home/shibbityshwab/stockparity/tree/hi5622_scan.c; grep -rn 'set_mode_pad_c3\\|stock_2g_country' /home/shibbityshwab/stockparity/tree <repo>/opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0001-stock-setmac-once.patch; bash /home/shibbityshwab/stockparity/tools/run-kat.sh",
+    "comment": "All six binding fixes are implemented as specified; the fresh-create -EIO refusal (scan latch / host-side stop restart) is additionally present and fail-closed."
+  },
+  {
+    "id": "V-A5-6",
+    "check": "FIRE RECIPE + TRACKED COPIES",
+    "claim": "The recipe (STOCK_PARITY=1 VAP_TWO_CYCLE=0 SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=1 CLIENT=1 CLIENT_EARLY=1 + recovery door READY + bench-link PASS + check-init-shadow PASS + human at router + one cold boot + hostapd HT20 ch6 + pinned BSSID) and its PASS/FAIL observables are complete/correct, and the tracked tools/ copies (sha b6e412cd... wrapper, 82b639cc... rung) are byte-identical to the live build/ copies and carry the STOCK_SETMAC_ONCE plumbing and the 2026-12-02 era-correction comment.",
+    "verdict": "PASS",
+    "evidence": [
+      "tracked .../tools/assoc-final-fire-lineA.sh sha256 b6e412cdecae0fbc376b1e0a773e5355601cbb7a03903c7c36ae2a66163a55f2 (26560 B, 357 lines); tracked .../tools/lineA-box.sh sha256 82b639cc6811ad416ab0b58ac6ca60ef0034a6fab159234ffd4124e594ff4bb8 (23118 B, 312 lines); cmp byte-identical to build/ copies; bash -n / sh -n clean",
+      "plumbing present in both tracked copies: STOCK_SETMAC_ONCE default 0 + export, env/preflight print, stale-artifact preflight exit 10 when the rung is non-zero and the module lacks the param, rung env pass, insmod stock_setmac_once=..., param-proof loop, dmesg evidence block, READ-ONLY admission bitmap/table readback (0x40865A40 / 0x4023F260), STOCK_ONCE GATE verdict; 2026-12-02 era-correction comment present (wrapper ~line 52, box ~line 42)",
+      "report section 6.1 lists all 8 prerequisites; the wrapper machine-enforces recovery-card --arm (exit 4), fresh cold boot (uptime<300 s AND hi5622_wifi not loaded, exit 3) and the deployed-rung hash gate",
+      "hostapd fixture build/hostapd-fixtures/hostapd-wpa2-ht20.conf selected when STOCK_PARITY!=0: hw_mode=g, channel=6, ieee80211n=1, ht_capab=[HT20][SHORT-GI-20]; client BSSID pinned to 02:00:68:69:35:01 in the CLIENT_EARLY path",
+      "the fire env satisfies both source gates: stock_parity needs beacon_static=1, vap_start_g0=1, set_mode_event, vap_start_fsm_mode, state4_post_start=0, vap_order_fix=0, vap_two_cycle=0, 20/80 MHz (HT20 gives 20); stock_setmac_once needs beacon_static=1, vap_set_mac=1, set_mac_twice=0, vap_add_body6=0 (hard-coded), vap_two_cycle=0, role_temp_write=0 (default)",
+      "observables exist in the driver: 'cfg80211: mgmt RX delivered (subtype 0x%02x' hi5622_mgmt.c:460; 'ap-mlme wire: ... rx queued=%u' hi5622_ap_mlme.c:1227; rung probe/post/refusal strings; vap_set_mac post readback; FAIL classes match the source's fail-closed refusals"
+    ],
+    "regen": "sha256sum <repo>/opensource/docs/incoming/wifi-emission-control/tools/assoc-final-fire-lineA.sh <repo>/build/assoc-final-fire-lineA.sh; sha256sum <repo>/opensource/docs/incoming/wifi-emission-control/tools/lineA-box.sh <repo>/build/lineA-box.sh; grep -n 'STOCK_SETMAC_ONCE' <repo>/opensource/docs/incoming/wifi-emission-control/tools/*.sh; cat <repo>/build/hostapd-fixtures/hostapd-wpa2-ht20.conf",
+    "comment": "PASS on the deliverable state, with one report-text correction: the implementer's report section 7 / section 8.7 says the tracked copies are still pre-change; they are now synced and byte-identical (the required state). Advisory: tools/bench-link.sh and tools/check-init-shadow.sh are documented prerequisites but not invoked by the wrapper (manual operator gates)."
+  },
+  {
+    "id": "V-A5-7",
+    "check": "STAGING RECOMMENDATION (decisive note)",
+    "claim": "The change is safe to put in the record as the staged Track-A fire: at STOCK_SETMAC_ONCE=0 nothing can alter the wire bytes or device accesses; the residual risks are record-level (module-binary identity, env identity, bench-outcome honesty, manual gates), not wire-level.",
+    "verdict": "SAFE-TO-STAGE",
+    "evidence": [
+      "default-0 inertness proven at source level (plan returns disabled for every flow; all added device reads guarded by == HI5622_SSO_PARM_MAX; 12/29 call sites unchanged), accepted-line KAT 116/116, deterministic build, exact patch, new KAT 75/75, all six V-A2 fixes present",
+      "R1 binary identity: a STOCK_SETMAC_ONCE=0 fire runs the new 93-param module 65137ebd... (behaviourally identical to the accepted line but not the historic 92-param binary; claimed d6fca473... artifact overwritten). Record the module sha + build path; a 62/92-pinned rebuild of tree.leadbase is needed for an exact old binary",
+      "R2 env identity: STOCK_SETMAC_ONCE=0 is inert and cannot compensate for other knobs; a fire keeping SET_MAC_TWICE=0/STOCK_PARITY=1/VAP_TWO_CYCLE=0/CLIENT_EARLY=1 is not the historic accepted line - restore and record the accepted env separately",
+      "R3 bench-outcome honesty: the fire is the identity-path test (stock_parity=1 still forces the unstocked early 0x0073{3}); bad-parameter-set / zeroed-or-dirty-probe / scan-latch refusals are fail-closed non-results requiring a cold-boot re-fire",
+      "R4 manual gates: bench-link and check-init-shadow must be run and recorded by the operator; also for an exact old-binary rollback the pre-change rung must be restored (the synced rung passes stock_setmac_once=... unconditionally; kernel 6.18.60 ignores unknown params with a warning, non-fatal)"
+    ],
+    "regen": "read next/verification/V-A5.md 'DECISIVE NOTE' and findings 1-6",
+    "comment": "Stage it. Up-front: record the fire env verbatim, module sha 65137ebd..., strip artifact 138553e8..., build path, and that the outcome is [U] until the attended fire. No wire/device risk to a future STOCK_SETMAC_ONCE=0 fire from this change."
+  }
+]

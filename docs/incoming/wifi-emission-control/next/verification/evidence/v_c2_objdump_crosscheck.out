@@ -1,0 +1,78 @@
+=== objdump ARM/Thumb cross-check (GNU as/ld/objdump 2.38.20220708, CPU0 slice = firmware file 0x0..0xD7BC3, so CA = offset + 0x40000) ===
+--- CA 0xC2EFC dispatcher (file offset 0x82EFC) ---
+
+00082efc <.data+0x82efc>:
+   82efc:	e92d 4df3 	stmdb	sp!, {r0, r1, r4, r5, r6, r7, r8, sl, fp, lr}
+   82f00:	4b43      	ldr	r3, [pc, #268]	; (0x83010)
+   82f02:	4c44      	ldr	r4, [pc, #272]	; (0x83014)
+   82f04:	681f      	ldr	r7, [r3, #0]
+   82f06:	4e44      	ldr	r6, [pc, #272]	; (0x83018)
+   82f08:	f3c7 0809 	ubfx	r8, r7, #0, #10
+   82f0c:	f1b8 0f5f 	cmp.w	r8, #95	; 0x5f
+   82f10:	bf9c      	itt	ls
+   82f12:	eb04 0388 	addls.w	r3, r4, r8, lsl #2
+   82f16:	f8d3 5098 	ldrls.w	r5, [r3, #152]	; 0x98
+   82f1a:	466b      	mov	r3, sp
+   82f1c:	ea03 0206 	and.w	r2, r3, r6
+   82f20:	6893      	ldr	r3, [r2, #8]
+   82f22:	bf88      	it	hi
+   82f24:	2500      	movhi	r5, #0
+   82f26:	3301      	adds	r3, #1
+   82f28:	6093      	str	r3, [r2, #8]
+   82f2a:	f77e fc77 	bl	0x181c
+   82f2e:	e9cd 0100 	strd	r0, r1, [sp]
+   82f32:	483a      	ldr	r0, [pc, #232]	; (0x8301c)
+   82f34:	f7ff fa2e 	bl	0x82394
+   82f38:	6f63      	ldr	r3, [r4, #116]	; 0x74
+   82f3a:	4601      	mov	r1, r0
+   82f3c:	2b01      	cmp	r3, #1
+   82f3e:	d01e      	beq.n	0x82f7e
+   82f40:	4836      	ldr	r0, [pc, #216]	; (0x8301c)
+   82f42:	f7ff fbf5 	bl	0x82730
+   82f46:	b662      	cpsie	i
+   82f48:	b105      	cbz	r5, 0x82f4c
+   82f4a:	47a8      	blx	r5
+   82f4c:	b672      	cpsid	i
+   82f4e:	4b34      	ldr	r3, [pc, #208]	; (0x83020)
+   82f50:	4832      	ldr	r0, [pc, #200]	; (0x8301c)
+   82f52:	601f      	str	r7, [r3, #0]
+   82f54:	f7ff fa1e 	bl	0x82394
+   82f58:	6f63      	ldr	r3, [r4, #116]	; 0x74
+   82f5a:	4605      	mov	r5, r0
+   82f5c:	2b01      	cmp	r3, #1
+   82f5e:	d045      	beq.n	0x82fec
+--- CA 0x46E50..0x46EA0 entry-A init tail (file 0x6E50) ---
+
+00006e50 <.data+0x6e50>:
+    6e50:	fddd 4bbe 	ldc2l	11, cr4, [sp, #760]	; 0x2f8	; <UNPREDICTABLE>
+    6e54:	f8df 834c 	ldr.w	r8, [pc, #844]	; 0x71a4
+    6e58:	f8c4 3ef4 	str.w	r3, [r4, #3828]	; 0xef4
+    6e5c:	f44f 73c0 	mov.w	r3, #384	; 0x180
+    6e60:	4632      	mov	r2, r6
+    6e62:	4619      	mov	r1, r3
+    6e64:	4638      	mov	r0, r7
+    6e66:	f07a ffd1 	bl	0x81e0c
+    6e6a:	4640      	mov	r0, r8
+    6e6c:	f0b6 fdce 	bl	0xbda0c
+    6e70:	4bb7      	ldr	r3, [pc, #732]	; (0x7150)
+    6e72:	4ab8      	ldr	r2, [pc, #736]	; (0x7154)
+    6e74:	f8c8 3004 	str.w	r3, [r8, #4]
+    6e78:	4bb7      	ldr	r3, [pc, #732]	; (0x7158)
+    6e7a:	48b8      	ldr	r0, [pc, #736]	; (0x715c)
+    6e7c:	603b      	str	r3, [r7, #0]
+    6e7e:	4bb8      	ldr	r3, [pc, #736]	; (0x7160)
+    6e80:	607b      	str	r3, [r7, #4]
+    6e82:	4bb8      	ldr	r3, [pc, #736]	; (0x7164)
+    6e84:	677b      	str	r3, [r7, #116]	; 0x74
+    6e86:	4bb8      	ldr	r3, [pc, #736]	; (0x7168)
+    6e88:	4fb8      	ldr	r7, [pc, #736]	; (0x716c)
+    6e8a:	681b      	ldr	r3, [r3, #0]
+    6e8c:	f003 031f 	and.w	r3, r3, #31
+    6e90:	3301      	adds	r3, #1
+    6e92:	015b      	lsls	r3, r3, #5
+    6e94:	6013      	str	r3, [r2, #0]
+    6e96:	2320      	movs	r3, #32
+    6e98:	603e      	str	r6, [r7, #0]
+    6e9a:	6811      	ldr	r1, [r2, #0]
+    6e9c:	428b      	cmp	r3, r1
+    6e9e:	f0c0  	bcc.w	0x7496

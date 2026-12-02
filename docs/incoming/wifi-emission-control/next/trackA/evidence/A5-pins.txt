@@ -1,0 +1,31 @@
+== TrackA-5 stock_setmac_once (interlock+probe; verifier V-A2 fixes applied) pins (2569-12-02T10:31:32Z)
+-- tree module (kbuild output):
+   path   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size   1850040
+   sha256 65137ebd1d7acc7f84bce844f17de967b6fd918efcd8f7c25b7b77e13d050c5a
+   params 93
+   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8 
+-- unstripped deploy artifact:
+   size   1850040
+   sha256 65137ebd1d7acc7f84bce844f17de967b6fd918efcd8f7c25b7b77e13d050c5a
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size   527488
+   sha256 138553e8064961a261bb6ac0ff0326853844dd900510ca85bdd3dca87752bc65
+   params 93
+-- the new parameter:
+parm:           stock_setmac_once:uint
+-- the knobs the interlock requires:
+parm:           vap_add_body6:uint
+parm:           beacon_static:uint
+parm:           vap_set_mac:uint
+parm:           vap_two_cycle:uint
+parm:           stock_parity:uint
+parm:           set_mac_twice:uint
+parm:           role_temp_write:uint
+-- .text sha256 (edited tree):
+   9345b5a40340c0de30006a4ef21275e3ed0a4af024260a75792b0a81e5bf17ae  /tmp/a5/text-v2.bin
+-- accepted-line baseline:
+   pre-edit tree module sha256 d6fca4739c79fb96f6b0216f1ea66f7dba9becac59729b9b3c868c21e70604a5 size 1834676 params 92 (recorded before the edit; overwritten by the TrackA-5 build)
+   fresh baseline rebuild .text sha256 0f8ab03411f4f679828d62aca1a1f592d1e8811252a493868eb008435731acfc
+   (a different build directory changes only the DWARF .debug_str comp_dir, so the full-file sha of a rebuild differs; .text is identical)

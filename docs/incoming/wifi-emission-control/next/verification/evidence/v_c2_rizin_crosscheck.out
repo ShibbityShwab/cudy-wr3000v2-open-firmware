@@ -1,0 +1,19 @@
+=== rizin cross-check (Thumb) ===
+            0x000c2efc      push.w {r0, r1, r4, r5, r6, r7, r8, sl, fp, lr}
+            0x000c2f00      ldr   r3, [0x000c3010]                     ; [0xc3010:4]=0x4016010c
+            0x000c2f02      ldr   r4, [0x000c3014]                     ; [0xc3014:4]=0x17d398
+            0x000c2f04      ldr   r7, [r3]
+            0x000c2f06      ldr   r6, [0x000c3018]                     ; [0xc3018:4]=0xfffff000
+            0x000c2f08      ubfx  r8, r7, 0, 0xa
+            0x000c2f0c      cmp.w r8, 0x5f                             ; 95
+            0x000c2f10      itt   ls
+            0x000c2f12      addls r3, r4, r8, lsl 2
+            0x000c2f16      ldrls r5, [r3, 0x98]
+            0x000c2f1a      mov   r3, sp
+            0x000c2f1c      and.w r2, r3, r6
+            0x00046e86      ldr   r3, [0x00047168]                     ; [0x47168:4]=0x40161004
+            0x00046e88      ldr   r7, [0x0004716c]                     ; [0x4716c:4]=0x40161000
+            0x00046e8a      ldr   r3, [r3]
+            0x00046e8c      and   r3, r3, 0x1f
+            0x00046e90      adds  r3, 1
+            0x00046e92      lsls  r3, r3, 5

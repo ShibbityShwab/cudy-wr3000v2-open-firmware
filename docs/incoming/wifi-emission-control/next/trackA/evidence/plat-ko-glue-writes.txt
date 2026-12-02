@@ -1,0 +1,56 @@
+TrackA-4 evidence: plat.ko (hi5622v100_plat.ko, sha256 6f2eac41...) device-CA glue writes,
+derived by instruction-level disassembly of the 8 accessor functions
+(oal_pcie_devca_to_hostva / oal_pcie_inbound_ca_to_va call sites, 19 sites).
+Reproduce with:
+  .provision-venv/bin/python next/trackA/tools/regwrite_census.py --ko <plat.ko>   (accessor census is in rcblock-census.txt)
+  build/linux-kbuild/toolchain/bin/arm-none-linux-gnueabihf-objdump -dr --start-address=0x... --stop-address=0x... <plat.ko>
+
+Writes that land in device CA 0x40000000-0x4006FFFF
+---------------------------------------------------
+CA 0x40002210  pcie_main_init (starts .text+0x704)
+  - map CA 0x40002210 via oal_pcie_devca_to_hostva (.text+0x998)
+  - ldr from mapped VA, RMW: (v & 0x3f) | 0x180, then str back (.text+0x9b8-0x9d4, with
+    dsb sy / dsb st / arm_heavy_mb before the store).
+  - one write, early PCIe module init; value 0x180 (bits 7+8 set), low 6 bits preserved.
+
+CA 0x4003a200  shuangta_pcie_enable_remap (.text+0x1ae3c)
+  - map CA 0x4003a200 (.text+0x1ae60); dsb st; arm_heavy_mb; str #1 -> *0x4003a200 = 1
+    (.text+0x1ae74-0x1ae7c). inbound-remap enable.
+
+CA 0x40039220/0x400392d0/0x40039a20/0x40039ad0  shuangta_pcie_l1ss_set / _clear
+  - each CA mapped via oal_pcie_devca_to_hostva, then a read-modify-write store to the
+    mapped word (L1SS set/clear pair). Called from the PCIe L1-substate set/clear paths
+    (PM/resume/link management), not from the AP lifecycle.
+
+CA 0x40000554 / 0x400005bc  pcie_l1ss_dev_pinmux_set (.text+0x1b440)
+  - both CAs mapped; the +0x554 word is read then RMW-stored, the +0x5bc word likewise
+    (pinmux fields). PCIe L1SS pinmux configuration only.
+
+CA 0x40039010 / 0x40039014 / 0x400392d4 / 0x400392f0 / 0x40101438 / 0x40101414
+  - shuangta_pcie_msg_reg_map (.text+0x1b1a0) maps the six PCIe message registers and
+    stores their host VAs into the caller's out array (out[0..5]); the actual writes to
+    these VAs are the HCC host->device mailbox doorbells in the hcc_msg_tx path
+    (plat.ko defines hcc_msg_tx @0x11bf8 / hcc_queue_post_msg). Values are message words.
+    In-range: 0x40039010 (H2D pending), 0x40039014 (D2H bitmap), 0x400392d4 (H2D doorbell),
+    0x400392f0 (never-write / contract). 0x40101438 and 0x40101414 are outside the
+    0x40000000-0x4006FFFF window (MAC-side message registers).
+
+CA 0x4003a000 + channel offsets 0x400/0x450/0x4a0 (SR) and 0x590/0x5e0/0x630/0x680 (DR)
+  - pcie_ete_sr_reg_init (.text+0x14a48) / pcie_ete_dr_reg_init (.text+0x1483c) write the
+    ETE ring registers: base (.text+0x14ab0 / +0x14888), depth (.text+0x14ad0 / +0x148a4),
+    pointer (.text+0x14adc / +0x148b4), control (.text+0x14af4). CA 0x4003a000 is the
+    device ETE register block (BAR0 offset 0x3f2000 per phase20/runtime-msg.md).
+  - runtime producer/consumer writes through the same cached VAs in the hcc/ete send path.
+
+Read-only references in the same window
+----------------------------------------
+CA 0x400002a8  exception_pcie1_link_down (.text+0x10328): ldr of the chip-id/status word,
+  then a second mapped CA 0x40039a24 is read and its bits[9:14] are decoded for the
+  link-down log. No store.
+CA 0x400002d4 and 0x400002a8 appear as CA entries in the .rodata+0xcb0 link-down save
+  table (also 0x40004208/0x40039224/0x40039a24/0x4000500c/0x40101230/0x40101234/
+  0x4000505c/0x40005060/0x40004110); the save path (exception_savemem -> oal_pcie_savemem_proc)
+  reads them into a crash file. The table has no store consumer.
+
+No write to any CA in 0x40000280-0x40000300 exists in plat.ko, and no read/write of
+0x400002CC / 0x400002C4 / 0x400002C8 / 0x400002D0 anywhere (rcblock-census.txt).

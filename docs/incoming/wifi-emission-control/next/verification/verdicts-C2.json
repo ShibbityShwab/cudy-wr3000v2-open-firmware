@@ -1,0 +1,307 @@
+{
+  "verifier": "v-c2",
+  "generated": "2026-12-02",
+  "mode": "HOST-ONLY adversarial re-derivation; no device contact, no git, writes only under next/verification/",
+  "target": {
+    "report": "opensource/docs/incoming/wifi-emission-control/next/trackC/C2-intc.md",
+    "claims": "opensource/docs/incoming/wifi-emission-control/next/trackC/C2-claims.json",
+    "task": "task-13"
+  },
+  "pins": {
+    "firmware": {
+      "path": "/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin",
+      "sha256": "7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b",
+      "bytes": 928920,
+      "note": "CA = file offset + 0x40000; CPU0 image file 0x0..0xD7BC3; SMAC ITCM 0xD7BC4..0xE252B; SMAC DTCM 0xE252C..0xE2C97"
+    },
+    "rom": {
+      "path": "/home/shibbityshwab/staging-fi/rom16k.bin",
+      "sha256": "fcfd464fd2bdfc1ab8b3f731ce19c7037885699f21796753654ae85c2198faa4",
+      "bytes": 16384
+    },
+    "dump": {
+      "path": "/home/shibbityshwab/fwruntime/dump.c",
+      "functions": 1812,
+      "lines": 122708
+    }
+  },
+  "method": {
+    "static": "own capstone-5.0.7 decoder/census (next/verification/tools/v_c2_recheck.py: 60 asserted facts, 0 FAIL) + GNU objdump 2.38 on a CPU0 slice + rizin Thumb disassembly",
+    "dynamic": "fresh qemu-system-arm 11.1.3 rerun of the COMMITTED recipe (next/trackC/C2-qemu-gen.py + C2-qemu-harness.s + C2-qemu-link.ld); serial output byte-identical to C2-intc.md Appendix A.2",
+    "evidence_files": [
+      "next/verification/evidence/v_c2_recheck.out",
+      "next/verification/evidence/v_c2_qemu_serial.out",
+      "next/verification/evidence/v_c2_qemu_summary.txt",
+      "next/verification/evidence/v_c2_objdump_crosscheck.out",
+      "next/verification/evidence/v_c2_rizin_crosscheck.out"
+    ]
+  },
+  "headline": [
+    {
+      "id": "V-C2-1",
+      "claim": "ROM IRQ vector 0x18 -> 0x34 -> 0x40064 trampoline -> dispatcher CA 0xC2EFC: pending=[0x4016010C]; id=pending&0x3FF; handler=(id<=0x5F)?[0x17D398+0x98+4*id]:0; cpsie i; blx handler; cpsid i; EOI [0x40160110]=FULL pending word",
+      "verdict": "PASS",
+      "evidence": "ROM 0x18=0xE59FF014 -> ROM 0x34=0x00040064 (ARM entry CA 0x40064); trampoline sub lr,lr,#4 / srsdb / cps #0x13 / blx 0xC2EFC at 0x40094, no in-image branch to 0x40064; dispatcher literals CA 0xC3010..0xC3020 = 4016010C / 17D398 / FFFFF000 / 17D3D8 / 40160110; 0xC2F08 ubfx r8,r7,#0,#0xa; 0xC2F0C cmp r8,#0x5f; 0xC2F12 addls; 0xC2F16 ldrls [r3,#0x98]; 0xC2F46 cpsie i; 0xC2F4A blx r5; 0xC2F4C cpsid i; 0xC2F52 str r7,[r3] (full-word EOI).",
+      "regen": ".provision-venv/bin/python opensource/docs/incoming/wifi-emission-control/next/verification/tools/v_c2_recheck.py (checks C1.1-C1.7); objdump/rizin cross-checks in evidence/",
+      "comment": "C2-03/01/02 confirmed in full."
+    },
+    {
+      "id": "V-C2-2",
+      "claim": "Handler record 0x17D398: count word (([0x40161004]&0x1F)+1)<<5 = 0x60; array 0x17D430; FIQ slot 0x17D42C; defaults id0/1/0x1D = 0xC2080/0xC20A2/0xC6C88; zeroed/default-filled by image entry A CA 0x46970 which also programs the ARMv7-R MPU from CA 0x106134 and calls controller init CA 0xC3024",
+      "verdict": "PASS",
+      "evidence": "Image header w0=0x00046971 -> Thumb entry A 0x46970; 0x46E86-0x46E94 count formula exact (ldr [0x40161004]; and #0x1F; adds #1; lsls #5; str [0x17D398]); 0x46E5C-0x46E66 memset 0x17D430,0x180,0 with r6=0 at 0x46DA6 (only branch into the init tail is 0x46DA8); defaults 0xC2081/0xC20A3/0xC6C89 stored at 0x17D430+0/+4/+0x74; 0x40161000 written 0 then 1; bl 0xC2020 @0x46E0A; bl 0xC3024 @0x46EDA; MPU table CA 0x106134 21x16B consumed by 0xC2020 -> writer 0xC19F8 (mcr p15 c6,c2,0 / c6,c1,0 / c6,c1,2 / c6,c1,4); callers of 0xC2020 = 0x46E0A, 0xC743C.",
+      "regen": "v_c2_recheck.py checks PINS-3, C2.1-C2.16, C6.10",
+      "comment": "Formula [V]; the 0x60 value needs [0x40161004]&0x1F==2 and is supported by the committed golden-boot read 0x60 (wifi-irq-unmask/REPORT.md). Separately, C2-06's controller-init priority arguments are CORRECTED: (id,prio)=(0,0),(1,0xE),(2,0),(0x1D,0xE), not 0xE for all four."
+    },
+    {
+      "id": "V-C2-3",
+      "claim": "Per-band RX registration: per-band init CA 0xD1B68 (called from boot task CA 0x47624 at CA 0x48314) registers CPU0 ids 0x31 -> handler 0xB54C9 and 0x37 -> handler 0xB54BD (wrappers 0xB54C8/0xB54BC tail to producer body CA 0xB53A4), prio 5, followed by enable writes via CA 0xC6FF4 (0x31 -> bit17 of 0x40161104 = 0x00020000; 0x37 -> bit23 = 0x00800000). Producer 0xB53A4: gate [[band+0x2A0]+0xE8] bit2; u8[band+0xCC0]++; dequeue 0xB084C; ack 4 to [smac_ctx+0xE4]; frame chain 0xB0C88 -> 20-byte g2/id3 -> 0x102760",
+      "verdict": "PASS",
+      "evidence": "Only direct caller of 0xD1B68 is 0x48314; entry-A literal CA 0x4751C = 0x00047625 (boot task 0x47624) loaded at 0x47416 and queued via 0xC745C; band-set 0 triples (0x2F,5,0xAEC95)(0x31,5,0xB54C9)(0x32,5,0xB0D51)(0x33,5,0xAEC69)(0x34,5,0xAEB75)(0x52,0xE,0xAE48D)(0x53,5,0xB0D51)(0x3B,5,0xB0C45); band-set 1 (0x35,5,0xAEC89)(0x37,5,0xB54BD)(0x38,5,0xB0D45)(0x39,5,0xAEC5D)(0x3A,5,0xAEB69)(0x54,0xE,0xAE481)(0x55,5,0xB0D45)(0x3C,5,0xB0C39); registrar call sites 0xD1EFE/0xD1F04 and 0xD21E6/0xD21EC each followed by enable; wrappers ldr r3,=0x180814; ldr r0,[r3,#8]/[r3,#0x1C]; b 0xB53A4; enable 0xC6FF4 W1S 1<<(id&31) into 0x40161100+4*(id>>5); producer instruction sequence re-derived one-by-one.",
+      "regen": "v_c2_recheck.py checks C3.1-C3.12",
+      "comment": "Physical band labels (band0=2.4GHz, band1=5GHz) are [V*] project lane convention; the decode proves band-index 0/1. Side correction: C2-24's selector byte attribution is CORRECTED - the [0x17FCA8+0xB68] byte only gates whether the body runs (0=early success return, 1=run, >1=error-log), while the band-set selection is u8[per-band record+0xDD] at 0xD1E8C/0xD1EE8."
+    },
+    {
+      "id": "V-C2-4",
+      "claim": "Corrections: (a) 'device-base map at CA 0x1061E0 points at intc base 0x40160000 computed-access' is wrong - CA 0x1061E0 is MPU DRACR of region 10 (base 0x40040000); intc record is region 13 at CA 0x106204 = {0x0D,0x40160000,0x19,0x1110} in the MPU table at CA 0x106134; (b) 'smac_* name table is a build-artifact name table with no literal references' is wrong - it is SMAC DTCM data at CA 0x12266C with 0 CPU0 references and 45 SMAC-ITCM ldr references (DTCM-local pointers 0x10140..0x10664)",
+      "verdict": "PASS",
+      "evidence": "MPU table = 21 records; rec 13 CA 0x106204 exact; CA 0x1061E0 = 0x00001101 = DRACR of record 10 (DRBAR at CA 0x1061D8 = 0x40040000); INTC literal census = 27 words, 25 aligned (24 literal-pool words each referenced by a PC-relative ldr + 1 MPU data word CA 0x106208) + 2 unaligned false positives CA 0xE4913=0x401600E9, CA 0xFCA96=0x4016060A; 0 movw/movt pairs form any 0x4016xxxx address; 45 smac_* names at file 0xE266C.. (CA 0x12266C, SMAC-local 0x10140..0x10664); 0 CPU0-addressable references (0x4101xx / CA image addresses); 45 SMAC-ITCM PC-relative ldr literal loads of exactly the 45 name pointers (e.g. 2.4GHz ISR 0x2A98 -> 0x10198 at insn 0x2AA6; 5GHz 0x2980 -> 0x10180 at 0x298E).",
+      "regen": "v_c2_recheck.py checks C2.12-C2.16, C4.1-C4.9",
+      "comment": "Both corrections verified. Nuance: 15 raw 32-bit word alignments equal to 0x0001055C exist inside u16 data tables but are not pointers/literal loads, so '0 CPU0 references' is correct for addressable references; the report states this caveat."
+    },
+    {
+      "id": "V-C2-5",
+      "claim": "QEMU experiments: rerun committed recipe; (a) dispatcher playback req=0x31 dispatch+eoi=0x31, 0x5F called, 0x60 not, 0x10000031 low-10-bit dispatch with full-word EOI; (b) registration playback slot31=0x000B54C9, tgt word [0x40161830]=0x00000100, duplicate rc=-1, PRIO [0x40161430]=0x00005000, EN 0x31 -> 0x00020000, EN 0x37 -> 0x00800000",
+      "verdict": "PASS",
+      "evidence": "Fresh rerun of exactly the committed C2-qemu-gen.py + C2-qemu-harness.s + C2-qemu-link.ld (GNU as/ld 2.38.20220708, qemu-system-arm 11.1.3, -M virt -m 256 -nographic -kernel harness.elf -d in_asm) produced serial output byte-identical to C2-intc.md Appendix A.2 (13 lines; diff clean).",
+      "regen": "sh next/verification/tools/v_c2_rerun_qemu.sh",
+      "comment": "Non-material: in_asm trace has 689 lines here vs C2's stated 713 (grep 0x480010 = 55 blocks, 0x480030 = 54); the asserted values do not depend on the trace line count."
+    },
+    {
+      "id": "V-C2-6",
+      "claim": "Dump coverage: committed Ghidra dump is MISSING all 16 checked entry/registration/RX-root functions and present for the 5 RX-chain callees",
+      "verdict": "PASS",
+      "evidence": "dump.c parsed: 1,812 FUN_ headers; all 16 checked CAs absent (0x46970,0x47624,0xC2EFC,0xC3024,0xC74B0,0xC6DA2,0xC1A3C,0xD1B68,0xC2080,0xC20A2,0xC6C88,0xB54C8,0xB54BC,0xB53A4,0xBBC9C,0xBA1C8); all 5 checked callees present (0xB9780,0xB0C88,0xB084C,0xB2BD8,0x102760); enable 0xC6FF4 and raise 0xC6DB8 also present.",
+      "regen": "v_c2_recheck.py checks C6.1-C6.4; grep -n 'FUN_000b53a4' /home/shibbityshwab/fwruntime/dump.c (empty)",
+      "comment": "Census is exact."
+    },
+    {
+      "id": "V-C2-7",
+      "claim": "C2's interpretation of the gap: the info[+6] forward-flag writer is unreachable/not recovered; writer either in producer 0xB0C88 or consumer 0xBBC9C/0xBA1C8",
+      "verdict": "CORRECTED",
+      "evidence": "info[+6] is a software-written destination-module index (0..0x12), not a forward flag. Writer = FUN_000b9780 (present in the committed dump) at CA 0xB9BDA (strb r3,[r5,#6], class default) and CA 0xB9F8C (strb r3,[r2,#6], management per-VAP), immediately before FUN_000914cc call sites 0xB9F92/0xBA092. Host forwarding is decided upstream in FUN_000914cc by the stack byte [sp+0x19] (init 1 @0x914EE/0x914F0, cleared 0 @0x91566/0x91568); append at 0x9195E-0x9196A gated on that byte (bl 0x102662). G7 only validates the dest index: 0xBA0FC ldrb r0,[r0,#6]; 0xBA108 bl 0xBC524; 0xBA134 cbnz (NULL -> log 0x49F).",
+      "regen": "v_c2_recheck.py checks C6.5-C6.9",
+      "comment": "C1's writer identification stands; C2's 'writer not recovered' wording is wrong. Correct final wording in V-C2.md §5."
+    }
+  ],
+  "c2_claims": [
+    {
+      "id": "C2-01",
+      "verdict": "PASS",
+      "note": "ROM vector 0x18/0x34 -> CA 0x40064 re-derived"
+    },
+    {
+      "id": "C2-02",
+      "verdict": "PASS",
+      "note": "ARM trampoline re-derived; branch census finds no in-image caller"
+    },
+    {
+      "id": "C2-03",
+      "verdict": "PASS",
+      "note": "dispatcher semantics re-derived instruction-by-instruction; full-word EOI; qemu matches"
+    },
+    {
+      "id": "C2-04",
+      "verdict": "PASS",
+      "note": "record layout +0/+0x40/+0x74/+0x94/+0x98/+0xB78 re-derived from all users"
+    },
+    {
+      "id": "C2-05",
+      "verdict": "PASS",
+      "note": "count formula, memset, defaults, 0-then-1 enable sequence, calls to 0xC2020/0xC3024 all re-derived"
+    },
+    {
+      "id": "C2-06",
+      "verdict": "CORRECTED",
+      "note": "writes correct; the four priority calls are (id,prio)=(0,0),(1,0xE),(2,0),(0x1D,0xE), not 0xE for all four"
+    },
+    {
+      "id": "C2-07",
+      "verdict": "PASS",
+      "note": "slot store, duplicate -1, priority call, target-core byte lane for 0x1F<id<count re-derived"
+    },
+    {
+      "id": "C2-08",
+      "verdict": "PASS",
+      "note": "range/count/W1S semantics re-derived; qemu EN words 0x00020000/0x00800000 match"
+    },
+    {
+      "id": "C2-09",
+      "verdict": "PASS",
+      "note": "raise writes 0x40161180+4*(id>>5) and mirror 0x40161280 re-derived"
+    },
+    {
+      "id": "C2-10",
+      "verdict": "CORRECTED",
+      "note": "id>0x5F -> BUG path; NULL handler returns -1 at 0xC6DB2 (no BUG)"
+    },
+    {
+      "id": "C2-11",
+      "verdict": "PASS",
+      "note": "both 8-entry per-band registration lists + id 0x3D tail re-derived"
+    },
+    {
+      "id": "C2-12",
+      "verdict": "PASS",
+      "note": "0x31 -> 0xB54C9 and 0x37 -> 0xB54BD, prio 5, wrappers -> 0xB53A4 re-derived; band labels are [V*] convention"
+    },
+    {
+      "id": "C2-13",
+      "verdict": "PASS",
+      "note": "producer gate/counter/dequeue/ack/chain/20-byte g2-id3/post re-derived"
+    },
+    {
+      "id": "C2-14",
+      "verdict": "PASS",
+      "note": "45 names, 0 CPU0 addressable refs, 45 ITCM ldr refs; 15 raw 0x0001055C alignments are non-pointer u16-table artifacts"
+    },
+    {
+      "id": "C2-15",
+      "verdict": "PASS",
+      "note": "SMAC table 0x107B8; triples slot 0x24/event 6/0x2A98 and 0x30/event 5/0x2980; enable list re-derived"
+    },
+    {
+      "id": "C2-16",
+      "verdict": "PASS",
+      "note": "21-record MPU table, region 13 record, 0x1061E0 = rec-10 DRACR re-derived"
+    },
+    {
+      "id": "C2-17",
+      "verdict": "PASS",
+      "note": "27/24/1/2 literal census and zero movw/movt 0x4016xxxx pairs reproduced exactly"
+    },
+    {
+      "id": "C2-18",
+      "verdict": "PASS",
+      "note": "16 missing / 5 present dump census exact; its downstream 'writer unreachable' inference is corrected (V-C2-7)"
+    },
+    {
+      "id": "C2-19",
+      "verdict": "PASS",
+      "note": "qemu experiment 1 rerun byte-identical to Appendix A.2"
+    },
+    {
+      "id": "C2-20",
+      "verdict": "PASS",
+      "note": "qemu experiment 2 rerun byte-identical to Appendix A.2"
+    },
+    {
+      "id": "C2-21",
+      "verdict": "PASS",
+      "note": "probe addresses/arithmetic [V]; 0x60 and 0xC19D1 are [V*] committed bench reads; handler words are [V] code expectations conditional on boot-task run; band-array pointer values [V*]/[I]"
+    },
+    {
+      "id": "C2-22",
+      "verdict": "CORRECTED",
+      "note": "wrong premise: info[+6] is not a forward flag and its writer is FUN_000b9780 (dump-present); the forward decision is sp+0x19 in FUN_000914cc. Technique list remains useful only for the upstream layer"
+    },
+    {
+      "id": "C2-23",
+      "verdict": "PASS",
+      "note": "ITCM 0x2A98/0x2980 ISRs; 2.4GHz loads 0x10198 at 0x2AA6, 5GHz loads 0x10180 at 0x298E"
+    },
+    {
+      "id": "C2-24",
+      "verdict": "CORRECTED",
+      "note": "[0x17FCA8+0xB68] gates the whole body (0=early success return, 1=run, >1=error); set selection is u8[per-band record+0xDD] at 0xD1E8C/0xD1EE8"
+    },
+    {
+      "id": "C2-25",
+      "verdict": "PASS",
+      "note": "FIQ slot stamp 0xC19D1 -> [0x17D42C] at 0x47D08, conditional on bl 0xBC1DC(5) returning 0, re-derived"
+    }
+  ],
+  "reconciliation": {
+    "issue": "C2-intc.md sec. 7 / claims C2-22 say the info[+6] forward-flag writer was not recovered and is not reachable with the committed dump; C1 says the writer is CPU0's CRX builder at 0xB9BDA/0xB9F8C as the destination index.",
+    "correct_final_wording": "The per-frame info[+6] byte is a software-written destination-module index in 0..0x12, not a forward/append flag. The CPU0 CRX builder FUN_000b9780 (present in the committed dump) writes it at exactly two byte-store sites - CA 0xB9BDA (strb r3,[r5,#6], class-default value from FUN_000961ae->FUN_000fe578) and CA 0xB9F8C (strb r3,[r2,#6], management per-VAP override from FUN_000fe578(0,u8[chip+2+idx])) - immediately before its two FUN_000914cc call sites (0xB9F92, 0xBA092). Host delivery is decided upstream of that write: FUN_000914cc's forward flag is the stack byte at sp+0x19 (initialised 1 at 0x914EE/0x914F0, cleared 0 at 0x91566/0x91568), and a frame node is appended to the builder's host list only at 0x9195E-0x9196A when that flag == 1 (bl 0x102662). info[+6] then only selects the destination module (0xBA0FC ldrb r0,[r0,#6]; 0xBA108 bl 0xBC524(idx); NULL dest drops at 0xBA134 with log 0x49F). Therefore C1 is correct and C2's 'writer not recovered' is wrong: the writer is identified and dump-visible. What C2 actually recovered (the IRQ/vector/registration layer) is real, and its dump coverage gap is real, but it is not the info[+6] writer and does not make that writer unreachable. The remaining Mode-B unknowns are (i) whether the per-band registration/ISR ran on our boot (settled by the six read-only probes) and (ii) upstream MAC RX admission / RX-descriptor Gclass/Gsel (0xB9864/0xB9816) and the auth-specific consumption in FUN_0008F77C (auth block 0x8F874) - i.e. Track B.",
+    "affected_prior_doc": "next/DECODE-PLAN.md Track C premise ('the flag's writer is the SMAC RX ISR; its entry is not recoverable from the name table') is wrong in both halves: the name table is SMAC DTCM runtime data, and the writer is CPU0 FUN_000b9780."
+  },
+  "decisive_next_technique": {
+    "static_seeded_ghidra": [
+      "ARM 0x40064 (ROM IRQ trampoline); 0x103090/0x1030BC/0x1030E8/0x103114/0x103140 vector stubs",
+      "Thumb entry A 0x46970; boot task 0x47624; IRQ dispatcher 0xC2EFC; FIQ dispatcher 0xC2EEC",
+      "registration primitives 0xC3024, 0xC74B0, 0xC6DA2, 0xC6FF4, 0xC6DB8, 0xC1A3C, 0xC2020, 0xC19F8, 0xD1B68",
+      "registered handlers 0xC2080/0xC20A2/0xC6C88/0xC20F8/0x40670/0x4065C/0x40524/0x461B6/0x46848/0x40294/0x402A0/0x462F8/0x4624C/0x46938; per-band SMAC wrappers; producer 0xB53A4; consumer 0xBBC9C; decoder 0xBA1C8",
+      "the real Track-C target is upstream and already dump-present: FUN_000914cc (forward decision), FUN_0008F77C (auth block 0x8F874), VAP eligibility 0xB9EE2-0xB9F6C, CRX builder Gsel 0xB9816 / Gclass 0xB9864, MAC RX admission (Track B)"
+    ],
+    "dynamic_qemu_gdb": {
+      "setup": "relocate CA 0xB53A4..0xB54D3 into qemu RAM (e.g. 0x48006000); patch 0x180814 literal in the wrappers to a RAM band-object array; stub band object [+0x2A0]->SMAC ctx, [+0x348] ring, [+0x66C] list head, [+0xCC0]=0; ctx [+0xE8]=0 gate clear, [+0xE4]=0 ack; pre-populate the ring so 0xB084C returns a synthetic record; wire chain node to 0xB0C88",
+      "corrected_observable": "watch *(u8*)(record+6) will NOT fire in the producer path (0xB54C8 -> 0xB53A4 -> 0xB0C88); info[+6] is written later by FUN_000b9780 at 0xB9BDA/0xB9F8C. Decisive watchpoints: (1) the sp+0x19 forward-flag byte / break at 0x9195E-0x9196A in FUN_000914cc; (2) node payload Gsel/Gclass bytes / break at 0xB9816/0xB9864. -d in_asm should show 0xB54C8 -> 0xB53A4 -> ... -> 0xB9780 when a record is delivered; if the sp+0x19 watch never fires, the frame was dropped upstream (MAC admission / descriptor routing) = Track B."
+    }
+  },
+  "bench_probes_read_only": [
+    {
+      "addr": "0x40835398",
+      "ca": "0x17D398",
+      "width": 4,
+      "expected": "0x00000060",
+      "grade": "value [V*] (committed golden-boot read); formula [V]",
+      "proves": "image entry A ran the INTC init; 0x60 implies [0x40161004]&0x1F==2"
+    },
+    {
+      "addr": "0x408354F4",
+      "ca": "0x17D430+4*0x31",
+      "width": 4,
+      "expected": "0x000B54C9",
+      "grade": "[V] code expectation, live conditional on boot-task run",
+      "proves": "per-band init ran for band 0 (2.4 GHz): handler 0xB54C8"
+    },
+    {
+      "addr": "0x4083550C",
+      "ca": "0x17D430+4*0x37",
+      "width": 4,
+      "expected": "0x000B54BD",
+      "grade": "[V] code expectation, live conditional",
+      "proves": "per-band init ran for band 1 (5 GHz): handler 0xB54BC"
+    },
+    {
+      "addr": "0x4083542C",
+      "ca": "0x17D42C (record+0x94)",
+      "width": 4,
+      "expected": "0x000C19D1",
+      "grade": "[V*] committed bench read",
+      "proves": "boot task reached 0x47D08 and one-shot disarmed the reset-dispatch FIQ slot (conditional on bl 0xBC1DC(5)==0)"
+    },
+    {
+      "addr": "0x40838814",
+      "ca": "0x180814",
+      "width": 4,
+      "expected": "[0x4083881C]=band-0 object pointer (stock 0x00174BF0), [0x40838830]=band-1 (0x00175A18)",
+      "grade": "[V*] prior-lane publish data; [I] for a stock boot",
+      "proves": "the producer has its per-band objects (wrappers deref +8/+0x1C)"
+    },
+    {
+      "addr": "0x4082D8B0",
+      "ca": "0x174BF0+0xCC0",
+      "width": 1,
+      "expected": "increments per RX-complete",
+      "grade": "[V*] P8 producer observable",
+      "proves": "the producer body 0xB53A4 actually executes; read twice around a probe injection"
+    }
+  ],
+  "corrections": [
+    "C2-06: controller-init priority arguments are (id,prio)=(0,0),(1,0xE),(2,0),(0x1D,0xE) - not 0xE for ids 0,1,2,0x1D.",
+    "C2-10: wrapper CA 0xC6DA2 returns -1 for a NULL handler (0xC6DB2); only id>0x5F takes the BUG path.",
+    "C2-24: [0x17FCA8+0xB68] only gates the whole per-band-init body (0=early success return, 1=run, >1=error-log); band-set selection is u8[per-band record+0xDD].",
+    "C2-22/C2-intc.md sec.7: info[+6] is a destination-module index, not a forward flag; its writer is FUN_000b9780 (dump-present) at 0xB9BDA/0xB9F8C; the forward decision is the sp+0x19 stack byte in FUN_000914cc.",
+    "Minor: C2-05's '0x60 committed bench read' citation exists in wifi-irq-unmask/REPORT.md (golden boot) - the formula is [V], the value [V*]; C2-14 '0 CPU0 references' holds for addressable references, with 15 non-pointer u16-table alignments to 0x0001055C explicitly excluded."
+  ],
+  "residual_uncertainties": [
+    "Hardware semantics of the INTC registers (0x40161000/04, enable/raise banks, 0x40161C00) remain [U]; qemu is instruction playback with stubbed externals.",
+    "Live registration values are [U] except the cited [V*] bench reads (count 0x60, FIQ slot 0xC19D1); handler-slot expectations are conditional on the boot task having run.",
+    "Physical band labels (band0=2.4GHz, band1=5GHz) are [V*] lane convention; decode proves band-index 0/1 only.",
+    "C1's sec.5 parenthetical labels 0xB54BC as 'band 0' - transposed vs the per-band-init registration; does not affect C1's writer conclusion.",
+    "FUN_0008F77C auth-block internals were not re-derived here (C1 [V]); only the info[+6] stores, G7 consumer and sp+0x19 gate were independently re-derived."
+  ],
+  "result": "60/60 independent assertions PASS; 0 FAIL; C2 core decode verified; 4 word-level corrections + 1 decisive framing correction (C2's info[+6] writer-gap narrative)."
+}

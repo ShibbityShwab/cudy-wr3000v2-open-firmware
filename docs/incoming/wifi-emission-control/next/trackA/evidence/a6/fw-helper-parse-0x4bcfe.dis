@@ -1,0 +1,15 @@
+   4bcfe:	mov	r3, r0
+   4bd00:	push	{r4, lr}
+   4bd02:	mov	r0, r3
+   4bd04:	ldrsb.w	r4, [r3], #1
+   4bd08:	cmp	r4, #32
+   4bd0a:	beq.n	0x4bd02
+   4bd0c:	cmp	r4, #45	; 0x2d
+   4bd0e:	bne.n	0x4bd1a
+   4bd10:	mov	r0, r3
+   4bd12:	bl	0x406f6
+   4bd16:	negs	r0, r0
+   4bd18:	pop	{r4, pc}
+   4bd1a:	bl	0x406f6
+   4bd1e:	b.n	0x4bd18
+   4bd20:	push	{r4, r5, r6, r7, lr}

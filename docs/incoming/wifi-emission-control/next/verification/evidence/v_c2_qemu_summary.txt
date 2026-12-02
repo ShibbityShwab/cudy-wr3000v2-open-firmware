@@ -1,0 +1,23 @@
+qemu-system-arm: QEMU emulator version 11.1.3
+sha256 FIRMWARE: 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b
+recipe: committed C2-qemu-gen.py / C2-qemu-harness.s / C2-qemu-link.ld (trackC/)
+toolchain: GNU assembler (Arm GNU Toolchain 11.3.Rel1) 2.38.20220708
+trace lines: 689
+trace grep 0x480010: 55
+trace grep 0x480030: 54
+--- serial output ---
+C2-INTC-REGISTRATION-TRACE v2
+DISP req=00000031 eoi=00000031 marker=48414E44
+DISP req=0000005F eoi=0000005F marker=48414E44
+DISP req=00000060 eoi=00000060 marker=00000000
+DISP req=000003FF eoi=000003FF marker=00000000
+DISP req=10000031 eoi=10000031 marker=48414E44
+DISP req=00000000 eoi=00000000 marker=00000000
+DISP req=00000031 eoi=00000031 marker=00000000
+REG rc=00000000 slot31=000B54C9 tgt=00000100
+DUP rc=FFFFFFFF
+PRIO word30=00005000
+EN 0x31 word=00020000
+EN 0x37 word=00800000
+DONE
+SERIAL-DIFF: IDENTICAL to C2-intc.md Appendix A.2

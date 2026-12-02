@@ -1,0 +1,7 @@
+  364a8 {wal_hipriv_reg_write::memory copy failed[%d].}
+  364d8 {wal_hipriv_reg_write::return err code [%d]!}
+  36508 {wal_hipriv_reg_info::memory copy failed[%d].}
+  36538 {wal_hipriv_reg_info::return err code [%d]!}
+  3eb74 regwrite
+  5358d wal_hipriv_reg_write
+  535a2 wal_hipriv_reg_info

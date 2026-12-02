@@ -38,7 +38,9 @@ GAP=${FRAME_GAP_MS:-100}
 VAP_FIX=${VAP_FIX_AUTO:-1}
 
 modprobe cfg80211 2>/dev/null
-AP_MLME=${AP_MLME:-1}   # ROUND 228: 1 = the in-driver ap_mlme SME (current); 0 = hostapd handles auth/assoc (the earlier association-era path)
+AP_MLME=${AP_MLME:-1}   # ROUND 228: 1 = the in-driver ap_mlme SME (current); 0 = hostapd handles auth/assoc.
+# CORRECTION 2026-12-02: the earlier association era did NOT deliver the client's unicast auth (R1 record;
+# the 86-B mgmt_tx post is a 26-B deauth) - see next/trackA/A3-regression.md.
 # ROUND 239: the STOCK-PARITY plan (lane wifi-stock-parity, RUNG S1): stock_parity=1 posts the
 # stock's own AP-setup order - the five vendor band-config messages (0x01CF mib_by_bw / 0x03E4
 # chan_follow / 0x000B uapsd / 0x0052 set_freq / 0x003C sync), the forced 0x0073 {3} FSM state
@@ -50,11 +52,17 @@ STOCK_PARITY=${STOCK_PARITY:-0}
 VAP_TWO_CYCLE=${VAP_TWO_CYCLE:-1}
 MGMT_FILTER=${MGMT_FILTER:-1}   # ROUND 245: 0 = do not post the 0x02EA filter (the stock's capture had no such message -> test the firmware's default filter)
 SET_MAC_TWICE=${SET_MAC_TWICE:-1}   # ROUND 253: 0 = the vendor-parity single set_mac (mode 0, the chain-A branch)
+# TRACKA-5 (2026-12-02): the stock identity path - exactly ONE key-0x0000 set_mac after the VAP
+# create, create-mode 0 (the SMAC chain-A branch), no firmware-RAM u8[mctx+0x3E9] write, no second
+# post, no admission-record wait.  The module requires STOCK_PARITY-shaped flow (VAP_TWO_CYCLE=0,
+# SET_MAC_TWICE=0); its read-only pre-post probe refuses the start when the create-mode/role byte
+# is dirty.  0 (default) = the accepted line's behaviour (the insmod line only gains param 0).
+STOCK_SETMAC_ONCE=${STOCK_SETMAC_ONCE:-0}
 KA_SHAPE=${KEEPALIVE_SHAPE:-0}   # ROUND 250: 0=auth resp (historic), 1=probe resp, 2=beacon
-insmod "$MOD" fw_path=hi_wifi/$FW wifi_block_path=hi_wifi/wifi_block.bin allow_frames=$ALLOW frame_gap_ms=$GAP keepalive_ms=$KA_MS keepalive_shape=$KA_SHAPE vap_fix_auto=$VAP_FIX h2d_send_budget=10 vap_start_first=1 vap_start_mode=1 vap_start_module=0 vap_add_index=0 vap_start_g0=1 scan_dwell_ms=60 hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 rx_refill_wm=75 beacon_static=1 beacon_vap_start=1 wpa_keys=1 wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 scan_band_cfg=0 band5g=1 vap5g=1 ap_chan_wait_ms=300 desc_table=1 dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=1 mgmt_tx=1 mgmt_rx=1 rx_parse=2 mgmt_filter=$MGMT_FILTER sta_ops=1 eapol_rx=1 sta_user_del=0 data_tx=1 data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1 vap_add_body6=0 vap_wait_valid=0 set_mac_twice=$SET_MAC_TWICE rx_chan_check=0 state4_post_start=0 ap_mlme=$AP_MLME ap_mlme_user_cfg=0 ap_mlme_verbose=1 vap_two_cycle=$VAP_TWO_CYCLE stock_parity=$STOCK_PARITY 2>&1
+insmod "$MOD" fw_path=hi_wifi/$FW wifi_block_path=hi_wifi/wifi_block.bin allow_frames=$ALLOW frame_gap_ms=$GAP keepalive_ms=$KA_MS keepalive_shape=$KA_SHAPE vap_fix_auto=$VAP_FIX h2d_send_budget=10 vap_start_first=1 vap_start_mode=1 vap_start_module=0 vap_add_index=0 vap_start_g0=1 scan_dwell_ms=60 hcc_poll_ms=5 hcc_trace=0 stop_ap_mode=0 mgmt_diag=0 rx_enable=1 rx_refill_wm=75 beacon_static=1 beacon_vap_start=1 wpa_keys=1 wpa_key_module=0 sta_join=0 ht_mode=0 vht_cap=0 band_vendor=0 scan_band_cfg=0 band5g=1 vap5g=1 ap_chan_wait_ms=300 desc_table=1 dfs_mode=1 band_start=1 band_start_fallback=0 he_caps=1 ba_enable=1 mgmt_tx=1 mgmt_rx=1 rx_parse=2 mgmt_filter=$MGMT_FILTER sta_ops=1 eapol_rx=1 sta_user_del=0 data_tx=1 data_tx_peer=1 data_tx_protect=0 data_tx_timeout_ms=200 txq_publish=1 cfg80211_auto=1 ap_start_mode=0 rd_ab_write=0 hcc_cece_mode=0 allow_unseeded_release=0 ctx_create_band=1 vap_set_mac=1 chan_tx_cali=1 set_mode_event=1 vap_start_fsm_mode=1 vap_state_syn=1 vap_add_body6=0 vap_wait_valid=0 set_mac_twice=$SET_MAC_TWICE rx_chan_check=0 state4_post_start=0 ap_mlme=$AP_MLME ap_mlme_user_cfg=0 ap_mlme_verbose=1 vap_two_cycle=$VAP_TWO_CYCLE stock_parity=$STOCK_PARITY stock_setmac_once=$STOCK_SETMAC_ONCE 2>&1
 echo H2=$?
 # ROUND 211: the param proof.  vap_start_g0=0 here is the round-210 defect; it must read 1.
-for p in vap_two_cycle beacon_static vap_start_g0 band_start keepalive_ms vap_fix_auto allow_frames; do
+for p in vap_two_cycle beacon_static vap_start_g0 band_start keepalive_ms vap_fix_auto allow_frames stock_setmac_once; do
   printf "  param %s=" $p; cat /sys/module/hi5622_wifi/parameters/$p 2>/dev/null; echo
 done
 # LINE A lever order (rounds 194-201): D2 before the ladder; the wheel AFTER the prepare
@@ -93,7 +101,22 @@ echo "== rings before AP:"; cat $P/dp_rings 2>/dev/null | grep -iE "host rings" 
 echo "hostapd=$HAPD"
 sleep 2
 echo "== AP start evidence:"
-dmesg | grep -aE "start_ap|AP-ENABLED|provider gate|ap_vap_start|two-cycle" | tail -10
+dmesg | grep -aE "start_ap|AP-ENABLED|provider gate|ap_vap_start|two-cycle|stock_setmac_once" | tail -14
+# TRACKA-5: the stock identity rung's own evidence block (read-only dmesg snapshot): the two probe
+# lines (entry + pre-post) and the one-post line, or the fail-closed refusal.
+echo "== stock_setmac_once evidence (param=$(cat /sys/module/hi5622_wifi/parameters/stock_setmac_once 2>/dev/null)):"
+dmesg | grep -a "stock_setmac_once" | tail -6
+if [ "$STOCK_SETMAC_ONCE" != "0" ]; then
+  # READ-ONLY admission-record readback: the MAC admission table at CA 0x01067260
+  # (host phys 0x4023F260, 12-B records) and its 16-B allocator bitmap at CA 0x001ADA40
+  # (host phys 0x40865A40).  The stock ONE-post chain-A path must leave BOTH at zero:
+  # any non-zero row here means the set_mac took the admission-record branch.
+  echo "== stock_setmac_once admission readback (READ-ONLY devmem; expect bitmap=0 and table rows 0 = NO admission record):"
+  echo "   admission bitmap 0x40865A40 = $($READER 0x40865A40 2>/dev/null)"
+  printf "   admission table 0x4023F260 slots 0..3 = %s %s %s %s\n" \
+    "$($READER 0x4023F260 2>/dev/null)" "$($READER 0x4023F26C 2>/dev/null)" \
+    "$($READER 0x4023F278 2>/dev/null)" "$($READER 0x4023F284 2>/dev/null)"
+fi
 if [ "$HAPD" = "0" ] && ! dmesg | grep -aqE "start_ap REFUSED|sequence aborted"; then
   echo "AP_START=OK - the AP exists; a zero-sighting scan on this run IS an emission negative"
 else

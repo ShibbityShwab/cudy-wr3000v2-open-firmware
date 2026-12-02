@@ -1,0 +1,14 @@
+
+rootfs-2.5.24/lib/modules/5.10.201/hi5622v100_wifi.ko:     file format elf32-littlearm
+
+
+Disassembly of section .text:
+
+0015fa2c <hmac_config_reg_info>:
+  15fa2c:	push	{r4, r5, lr}
+  15fa30:	mov	r3, r2
+  15fa34:	mov	r2, r1
+  15fa38:	sub	sp, sp, #12
+  15fa3c:	mov	r1, #332	; 0x14c
+  15fa40:	mov	r5, r0
+  15fa44:	bl	57238 <hmac_config_send_event>

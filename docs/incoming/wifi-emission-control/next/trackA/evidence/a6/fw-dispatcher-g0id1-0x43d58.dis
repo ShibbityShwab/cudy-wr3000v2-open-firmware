@@ -1,0 +1,81 @@
+   43d58:	push	{r4, r5, r6, lr}
+   43d5a:	cbnz	r0, 0x43d6c
+   43d5c:	movw	r1, #2578	; 0xa12
+   43d60:	ldr	r0, [pc, #176]	; (0x43e14)
+   43d62:	bl	0x42c28
+   43d66:	movs	r5, #100	; 0x64
+   43d68:	mov	r0, r5
+   43d6a:	pop	{r4, r5, r6, pc}
+   43d6c:	bl	0x409ea
+   43d70:	mov	r4, r0
+   43d72:	ldrb	r1, [r0, #3]
+   43d74:	movs	r0, #0
+   43d76:	bl	0xfe578
+   43d7a:	cbnz	r0, 0x43d8e
+   43d7c:	ldrb	r3, [r4, #3]
+   43d7e:	ldr	r0, [pc, #148]	; (0x43e14)
+   43d80:	lsls	r3, r3, #24
+   43d82:	and.w	r3, r3, #251658240	; 0xf000000
+   43d86:	movw	r1, #2590	; 0xa1e
+   43d8a:	orrs	r0, r3
+   43d8c:	b.n	0x43d62
+   43d8e:	movs	r3, #0
+   43d90:	ldrh	r2, [r4, #20]
+   43d92:	ldr	r5, [pc, #132]	; (0x43e18)
+   43d94:	adds	r1, r5, r3
+   43d96:	adds	r3, #8
+   43d98:	adds	r6, r5, r3
+   43d9a:	ldrh.w	r6, [r6, #-8]
+   43d9e:	cmp	r6, r2
+   43da0:	beq.n	0x43dce
+   43da2:	cmp.w	r3, #1736	; 0x6c8
+   43da6:	bne.n	0x43d94
+   43da8:	movs	r3, #0
+   43daa:	ldr	r5, [pc, #112]	; (0x43e1c)
+   43dac:	adds	r1, r5, r3
+   43dae:	adds	r3, #8
+   43db0:	adds	r6, r5, r3
+   43db2:	ldrh.w	r6, [r6, #-8]
+   43db6:	cmp	r6, r2
+   43db8:	beq.n	0x43dce
+   43dba:	cmp.w	r3, #704	; 0x2c0
+   43dbe:	bne.n	0x43dac
+   43dc0:	ldrb	r3, [r4, #3]
+   43dc2:	movw	r1, #2604	; 0xa2c
+   43dc6:	lsls	r3, r3, #24
+   43dc8:	and.w	r3, r3, #251658240	; 0xf000000
+   43dcc:	b.n	0x43dde
+   43dce:	ldr	r3, [r1, #4]
+   43dd0:	cbnz	r3, 0x43dec
+   43dd2:	movw	r1, #2614	; 0xa36
+   43dd6:	ldrb	r3, [r4, #3]
+   43dd8:	lsls	r3, r3, #24
+   43dda:	and.w	r3, r3, #251658240	; 0xf000000
+   43dde:	ldr	r0, [pc, #52]	; (0x43e14)
+   43de0:	mov.w	r5, #1000	; 0x3e8
+   43de4:	orrs	r0, r3
+   43de6:	bl	0x41f90
+   43dea:	b.n	0x43d68
+   43dec:	add.w	r2, r4, #24
+   43df0:	ldrb	r1, [r4, #22]
+   43df2:	blx	r3
+   43df4:	mov	r5, r0
+   43df6:	cmp	r0, #0
+   43df8:	beq.n	0x43d68
+   43dfa:	ldrb	r6, [r4, #3]
+   43dfc:	mov	r2, r0
+   43dfe:	lsls	r6, r6, #24
+   43e00:	ldr	r0, [pc, #28]	; (0x43e20)
+   43e02:	and.w	r6, r6, #251658240	; 0xf000000
+   43e06:	ldrh	r3, [r4, #20]
+   43e08:	movw	r1, #2623	; 0xa3f
+   43e0c:	orrs	r0, r6
+   43e0e:	bl	0x41df4
+   43e12:	b.n	0x43d68
+   43e14:	lsrs	r2, r4, #20
+   43e16:	asrs	r2, r7, #32
+   43e18:	stmia	r2!, {r2, r3, r4, r5}
+   43e1a:	movs	r0, r2
+   43e1c:	subs	r3, #248	; 0xf8
+   43e1e:	movs	r0, r2
+   43e20:	lsrs	r2, r4, #20

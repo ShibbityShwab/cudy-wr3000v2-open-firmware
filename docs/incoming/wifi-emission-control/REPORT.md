@@ -7720,3 +7720,350 @@ track C: the frame-record / `info[+6]` forward-flag writer). The bench fires' ev
 `build/linux-kbuild/waves/round242-stockparity` .. `round247-setmaconce`. The driver's wrapper now
 carries: the BSSID pin (`CLIENT_BSSID`), `SET_MAC_TWICE`, `MGMT_FILTER`, `KEEPALIVE_SHAPE`,
 `STOCK_PARITY`/`VAP_TWO_CYCLE` and the `WAIT_MIN` window.
+
+---
+
+## 269. ROUND 248 (2026-12-02 17:00-18:00, HOST-ONLY): THE MASS-ULTRAWORK DECODE OPERATION - three tracks, parallel agents, adversarial verification
+
+**What this is.** The Mode-B decode plan (`next/DECODE-PLAN.md`) executed in one host-only
+operation: the three tracks were split across parallel agents (one shared task + one write scope
+per file), every report was adversarially re-derived by an independent verifier agent, and the
+surviving claims were staged into driver rungs / read-only probe packs / findings. **No router
+contact of any kind happened in this operation** (no rsh/rscp, no UART, no TFTP, no fire); the
+bench state is unchanged from round 247. The operation brief is
+[`next/MASS-ULTRAWORK-OPERATION.md`](next/MASS-ULTRAWORK-OPERATION.md); the track reports are
+`next/trackA/`, `next/trackB/`, `next/trackC/`; the verifier verdicts are `next/verification/`.
+
+**The headline.** Track A's target hypothesis ("the vendor posts a config message we do not, and
+that gates unicast-mgmt delivery") is **negative**: the vendor H2D config surface is fully covered
+by our stock-parity line, the stock's own captured H2D stream has no unexplained/post-start
+message, and the vendor host driver writes no MAC accept/filter register. What survives on the
+host side is (i) the one capture-proven stock identity path that has never had a valid fire test
+(single key-`0x0000` set_mac, mode byte 0 = the chain-A branch) - now implemented as the
+fail-closed `stock_setmac_once` param + fire recipe; and (ii) the H2D key-`0x014D` generic
+register-write path, which A6 decoded and then **withdrew as the missing lever**: it is a
+debug-only escape hatch (`wifi_debug.ko`/factory mode) that the working vendor AP never exercises,
+so it cannot be the host-side state our image is missing (kept as a fail-closed bench probe). Track B replaces the old pair-B story with a verified
+retraction (pair B was always written; the "pair B = 0" datum was a probe-arithmetic bug) and
+locates the surviving decision surface in the MAC-stamped descriptor route bits (SPLIT at
+`0xB9D1E`) and the CPU0 auth-forward block (`0x8F77C`, gated by the host-settable 802.11k switch
+bit). Track C identifies the `info[+6]` writer (the CPU0 CRX builder itself - it is a
+destination index, downstream of the host-delivery decision, not the "forward flag"), and decodes
+the SMAC RX/ACK path (permanently blocked by `u8[per-link+0x115]==1` with no writer of 0 and a
+never-written `+0x40`) plus the CPU0 interrupt registration path (ROM vector -> `0xC2EFC` ->
+ids `0x31/0x37` -> the RX producer `0xB53A4`), with two qemu playback experiments.
+
+**Counts.** 15 agents (7 track agents, 7 adversarial verifiers/probe agents, 1 driver
+implementer), 1 driver change built (93 params, KAT 75/75, patch), 2 firmware decode corrections
+that retire prior conclusions, 1 new lane-local fire queue.
+
+---
+
+## 270. TRACK A - the vendor H2D surface, the stock capture, and the staged stock identity rung
+
+### 270.1 A1 - the vendor module's complete H2D census [V]
+
+`next/trackA/A1-vendor-h2d.md` + `evidence/h2d-census.*`: an independent two-method census of
+the pinned vendor module's H2D senders (release build difference handled: the pinned bench module
+is `de78ec07...` 3,564,728 B, 2.5.24; the `22fa789a...` 3,581,748 B build is 2.4.15 and is the
+source of the older address citations). The vendor AP-start set is exactly
+`0x0064 -> 0x0000 -> 0x0069 -> 0x0073{3} -> 0x0124 -> 0x015D -> 0x0073{1} -> 0x0065` plus the
+cfg80211 WAL path `0x0124/0x0005/0x006D/0x0127/0x0065`; our stock-parity line posts the same keys
+in the same order with byte-equal bodies on the bench config. **No H2D message/key writes any
+decoded CRX forward gate** (per `rxdisp2`); the two body deltas (our `0x0127 +0x93 = 0` vs the
+vendor's start flag `1`; the `0x0065` cookie at `[8..11]` vs the vendor's `[4..7]`) are verified
+non-read / zero-valued. Address corrections: `hmac_config_add_vap_sync_all = 0x15c6b8`,
+`hmac_config_set_mac_addr = 0x73668` on the pinned build; `0x0124` body order is
+`{band, bw, channel, 0}` (the older catalog's `{chan,band,bw,0}` is wrong).
+
+**Verifier correction (V-A1):** the census *counts* were inflated by a Ghidra tail-call-thunk
+artefact (458 -> 285 real `hmac_config_send_event` call sites), and one central claim is
+**refuted**: key `0x02EA` **is** a vendor message (`hmac_config_set_mgmt_frame_filters`;
+firmware worker `0x49E54` ORs the bitmap into `VAP+0x188`), not an invented one - the round-246
+on/off test did exercise a real (but ineffective) message. The "no H2D message can gate RX"
+statement was also weakened: **key `0x014D` is a generic H2D register/debug-write**
+(`hmac_config_reg_write`, firmware worker `0x42284`; parses `soc/mac/phy/...` register groups and
+executes `*(u32*)addr = value` at `CA 0x4237A`) - the one host->firmware path that can program
+MAC register state. A6 then decoded the 0x014D grammar end-to-end and **closed the lead**: the
+vendor's working full-offload AP delivers the auth **without any 0x014D write** - the primitive is
+reachable only from the optional `wifi_debug.ko` "regwrite" command (loaded only in factory mode /
+`/etc/hi_version` containing "turbo"; the pinned rootfs does not), has zero direct call sites in the
+pinned module, and no boot/AP-start/runtime sender; the stock H2D capture has no 0x014D record. The
+grammar: the worker `CA 0x42284` (`A[105] key 0x014D`; the read/dump sibling is `A[104] key 0x014C`
+-> worker `0x423A8`) parses a NUL-terminated ASCII body `"<soc|mac|phy> <hexaddr> <hexvalue>"` and
+executes `u32[addr]=value` (absolute address; `addr&3==0` and `[module_ctx+0x4B0]!=0` gates; log
+codes `0x672/0x677/0x67C/0xA3F/0x8B2D`). Kept as the one genuine fail-closed bench instrument that
+could force-write the MAC state (KAT-pinned builder, hard allowlist, default off) - not as the
+missing host state.
+
+### 270.2 A2 - the stock's own captured H2D stream [V]
+
+`next/trackA/A2-captures.md` re-derives the stock pair-A capture
+(`build/wifi-stock-h2d-census/h2d-stock.log`, 1,129 records; 332 length-valid + 4 aliases) and
+joins every captured `(group,id,key)` to a named vendor sender and a firmware key-table worker:
+**no captured message lacks an explanation and no post-AP-start admission/RX-filter/mgmt-mask
+message exists.** The post-start runtime stream is only g0 id29 EDCA-opt, key `0x00D8` AMSDU-MIB
+and key-`0x0127` set_beacon re-posts (+ one 5 GHz VAP restart). The capture-proven host-side
+deltas that remain: the stock posts key-`0x0000` set_mac **exactly once per VAP with the
+create-time mode byte 0** (our accepted line posts twice and RMW-writes firmware RAM
+`u8[mctx+0x3E9]=2` to take the admission-record branch); the stock's 2.4 GHz AP VAPs post
+`0x0073{1}` directly before their `0x0065` (the `{3}` claim was vendor-code-derived, not
+captured; `{3}` appears once, on chip 11); the captured `0x0065` bodies carry `body[0]=1` and a
+non-zero `[4..7]` word (ours zero); the stock posts a 164-B/8-record key-`0x00F7` country body on
+2.4 GHz too (ours is 68-B/2-record band-1 only); `0x0069 body[3]` is uninitialized stack padding
+never read by the worker (so no deviation). Verifier V-A2 passed the capture re-derivation and
+re-scoped the `0x0073` claim to this 86.5 s window.
+
+### 270.3 A3 - the "earlier era delivered the auth" regression is RETRACTED [V]
+
+`next/trackA/A3-regression.md`: REPORT §44.2/§69.1 and EV-413's premise ("the earlier association
+era had the auth reaching the host") is a **misreading** of
+`build/evidence-bench-gates/2026-11-29-r1-mgmt.txt`: the only `mgmt RX delivered` line there is
+the client's PROBE REQUEST (subtype 0x04); the `86 B` g0-id6 post is a **26-B DEAUTH** (subtype
+0x0c) and the `252 B` post is the **probe response** (subtype 0x05, 192 B); an auth response
+would be 90 B. The auth was **never** delivered in any recorded era; there is no RX regression.
+The old-era console logs' g1 id13 events are all 90-B nodes (30-B frames) - consistent with
+minimal probe requests from the client's scan sweep (4 events in 150 ms, not the supplicant's
+multi-second auth retries), a readout gap rather than proof. Two zero-cost discriminators are
+queued: the AP_MLME=0 A/B (T1) and the g1 id13 size census (T2; a 90-B event in the client's auth
+window would be the first-ever proof of firmware auth delivery).
+
+### 270.4 A4 - the vendor host writes no MAC accept/filter register [V]
+
+`next/trackA/A4-regwrite.md`: a store census over both vendor modules (wifi + plat) finds **no
+host-written MAC RX accept/filter register**: the mode/status pair `+0x50/+0x54`, the chain
+address pairs `+0xEC..+0xF8`, the per-band RX enable/accept-all/filter-mode/promiscuous words and
+the live bank are firmware/MAC-owned; the vendor's own chain-block writes are test-mode TX error
+injection only. The RC class register `0x400002CC` has **no writer** in the vendor host stack,
+the firmware image or the ROM (the firmware's init-time template packer only reads it: `0x47586`
+`ubfx #9/#4` -> template class byte, `0x475C4` `ubfx #1/#4` -> fwd byte). The only
+host-programmable route to it is the H2D key-`0x014D` regwrite.
+
+### 270.5 A5 - the staged stock identity rung (`stock_setmac_once`) [V]
+
+`next/trackA/A5-stock-setmac-once.md`: the one capture-proven stock identity path is implemented
+as a new fail-closed param `stock_setmac_once` (0 = default, wire- and device-access-identical
+to the accepted line; 1 = the stock path; >1 refused): require `vap_set_mac=1`,
+`set_mac_twice=0`, `vap_add_body6=0`, `vap_two_cycle=0`; post exactly one key-`0x0000` set_mac
+after the create; no `mctx+0x3E9` firmware-RAM write, no second post, no admission-record wait;
+refuse at start_ap entry (before the set_mac frame and before any AP frame) if the read-only
+pre-post probe returns an unresolved/zeroed mctx or a non-zero mode byte. Build: **93 params, CC=63,
+0 warnings, ALL GATES PASS**, module sha256 `65137ebd...` (1,850,040 B), strip-debug deploy
+`138553e8...` (527,488 B, sha pinned); deterministic (two clean builds identical); accepted-line
+KAT 116/116 + new KAT 75/75; tracked patch
+`next/trackA/patches/0001-stock-setmac-once.patch` (sha `78c85ecc...`, 6 files, applies clean,
+reproduces the tree source-exactly); rung/wrapper plumbing (`STOCK_SETMAC_ONCE`) synced into the
+tracked `tools/` copies. The attended fire recipe (SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=1 ...) and
+its PASS/FAIL/invalid classes are in the report §6 and `next/FIRE-QUEUE.md`.
+
+### 270.6 Track A verdict
+
+**The missing host-side message, as hypothesised by the decode plan, does not exist** - the
+vendor's config-message surface is covered. The host-side candidates that survive are (1) the
+stock identity path (now staged, never validly fired: round 247 was a class-A variance) and (2) the
+untested H2D regwrite carrier (`0x014D`). Neither is proven necessary; both are ready as
+fail-closed experiments.
+
+---
+
+## 271. TRACK B - the unicast address/route decision
+
+### 271.1 B1 - pair A/B retracted; no host-written accept register; the class/route surface survives [V]
+
+`next/trackB/B1-mac-filter.md`: the sibling `wifi-macrx-admit` lane's decisive claim - "pair B is
+never written, so pair B = 0 is the drop cause" - **fails re-derivation and is retracted**: with
+the default `vap_add_body6=0` (mode byte `u8[mctx+0x3E9]=0`) the first key-`0x0000` post takes the
+chain-A branch and writes **both** pairs for an AP VAP (`0x8416E` pair A, `0x8417C` pair B); the
+"pair B = 0" datum was a probe-arithmetic bug (`CA 0x400420EC + 0xF4` = `0x400421E0` instead of the
+pair-B word `CA 0x400420F4`), while direct `bar0read3` reads showed both pairs =
+`0x00000200/0x68693501`. Pair B is present on the decisive boots and the auth still dropped, so
+pair B is **not the cause** (presence neither sufficient nor proven necessary). The surviving
+decision surface is the MAC-stamped RX classification (class/route) and the firmware's downstream
+delivery decision; the read-only probe pack (`mac_filter_probe`, all 16 slots x both bands, mode
+words `+0x50/+0x54`, the RX-mode table `0x403FC054+0x40*i`, rxctx words) and the on-air observer
+precondition (a captured client auth DA=AP before interpreting box-side silence) are specified.
+
+### 271.2 B2 - the SPLIT route bits and the CPU0 auth-forward block [V]
+
+`next/trackB/B2-rx-classify.md`: the CRX builder's per-frame host/local decision is the **SPLIT at
+`0xB9D16-0xB9D20`**: `rxinfo[0x15]` is the raw MAC descriptor u16 at node+`0x2A`; bits 2-3 route
+`0` -> the host path (`0xB9EAA` -> dispatcher `0x914CC` -> g1 id13), `8` -> the firmware-local
+management route (`0xB9D24` -> the D2 gate -> g1 id `0x14/0x15` "send disassoc/deauth" reports or
+log `0x6FC`) - **g1 id13 is never built on that branch**, and **nothing in CPU0 writes the route
+bits** (the only CPU0 store to a received-frame descriptor byte is the class re-stamp `0xB2DCC`).
+The CPU0 host dispatcher `0x914CC` adds a DA-vs-`[module+0x190]` compare, an SA station lookup, a
+mgmt-filter bitmap post and the delivery-flag append (`0x9196A`); and the **auth-specific block**
+inside `FUN_0008F77C` (`0x8F874`, requires FC&0xF0==0xB0 and len>0x1D) is gated by bit1 of
+`u8[chip_instance+0x501]` (CPU `0x171329`, host phys `0x40829329`); the boot init arms it
+(`0x48628-0x48646`). **Verifier correction (V-B2):** the H2D table pairs keys as
+`{u16 key; u16 pad; u32 handler}` - B2's reported pairing was wrong: key `0x02C2` is the 802.11k
+switch (worker `0x427D0`, VAP `+0x59` bit0), while this gate is set by **key `0x0FDC`**
+(`hmac_config_set_auth_attack_en` -> worker `0x84A44`). The block is a **pass-through additive
+filter** (its only drop exits are an SA+seq duplicate within 5000 ms and a per-user rate drop; a
+short auth bypasses it), so it cannot restore a first auth dropped upstream - the 0x02C2 rung is
+withdrawn as ungrounded. The corrected read-only probe is: band0 last-auth snapshot at host phys
+`0x408164CC` (u32 ts), `0x408164D0` (u16 seq), `0x408164D2` (SA[6]), `0x408164D8` (u16 dur)
+[base = the band object `0x15CA08`, not `0x174BF0`], plus the gate byte `0x40829329` (expect
+`0x02`); an SA == client MAC with a recent ts proves the auth reached the host-route mgmt
+processor, a zero/stale snapshot proves the SPLIT/MAC admission owns the drop.
+
+### 271.3 Track B verdict
+
+The DA-match is **not a software compare**: the MAC stamps the descriptor route; the firmware
+consumes it. The programmed address entries (pair A/B) are correct and exonerated as the cause;
+the class/route state and the CPU0 auth-forward block are the surviving decision surface, with
+one host-settable bit (`0x02C2`) and one decisive read-only probe. No host-written MAC accept
+register exists (A4). Track B's answer therefore confirms the frontier is firmware/MAC-side
+state, not a missing driver write.
+
+---
+
+## 272. TRACK C - the "forward flag", the SMAC ACK gate and the interrupt path
+
+### 272.1 C1 - the `info[+6]` writer is the CPU0 builder itself [V]
+
+`next/trackC/C1-writer.md`: `info[+6]` has **no hardware/SMAC writer** - the CPU0 CRX builder
+`0xB9780` writes it at two byte stores, `0xB9BDA` (class default, first byte of the class object)
+and `0xB9F8C` (management per-VAP override), immediately before the delivery function
+`FUN_000914CC`; the G7 gate (`0xBA0FC`/`0xBA134` -> `0xBC524`) only validates that the
+software-written value is a resolvable destination index. **So `info[+6]` is a destination
+index, downstream of the host-delivery decision, and cannot be the auth-vs-probe discriminator** -
+a frame dropped upstream never reaches it. The SMAC RX-complete ISR path
+(`0x2A98/0x2980` -> per-user ring -> callback -> `FUN_00004DA0`) is SMAC-private; its gate
+`u8[per-link+0x115]==1` (written 1 once at boot CA `0xD3BF2`; **no writer of 0 exists in either
+image**) and `u32[per-link+0x40]` (**no writer at all**) permanently block the SMAC ACK TX -
+which explains the client's auth timeouts (no ACK) but **not** the missing host delivery. The
+decisive next technique is a read-only differential counter ladder
+(`dev+0xCC0/CC1/CCC/CCD/CC5/CCE`, host phys `0x4082D8B0/B1/BC/BD/B5/BE`) plus the firmware log
+ring (`0xA6A/0x984/0x49F/0x6FC`) during the auth burst.
+
+### 272.2 C2 - the CPU0 interrupt/vector registration path, decoded [V]
+
+`next/trackC/C2-intc.md`: ROM IRQ vector -> image trampoline `CA 0x40064` -> dispatcher
+`0xC2EFC` (`pending=[0x4016010C]`; `id=pending&0x3FF`; handler `[0x17D398+0x98+4*id]` for
+id<=0x5F; EOI full word to `0x40160110`). The SMAC RX-complete sources are registered by the
+per-band init `CA 0xD1B68` as CPU0 ids `0x31/0x37` -> wrappers `0xB54C8/0xB54BC` -> the RX
+producer body `0xB53A4` (status gate, `u8[band+0xCC0]++`, dequeue `0xB084C`, g2/id3 build,
+post `0x102760`), enabled via W1S bits 17/23 of `0x40161104`. Two `qemu-system-arm` playback
+experiments re-ran the firmware's own dispatcher and registrar code and reproduced the live
+words (handler slot `0x000B54C9`, target `0x100`, priority `0x5000`, enables
+`0x00020000/0x00800000`). Corrections: the "device-base map at CA `0x1061E0`" is the ARMv7-R MPU
+DRACR of region 10 (the intc record is region 13 at CA `0x106204`); the `smac_*` name table is
+SMAC DTCM runtime data (0 CPU0 refs, 45 SMAC-ITCM refs), not a CPU0 build artifact. The committed
+Ghidra dump `fwruntime/dump.c` is missing all 16 checked entry/registration/RX-root functions,
+which is why earlier dump-only searches failed; the decisive next technique is a seeded Ghidra
+decompile plus a qemu+gdb watchpoint replay, with exact seeds in the report.
+
+### 272.3 C1/C2 reconciliation (verifier wording, V-C2)
+
+The per-frame `info[+6]` byte is a **software-written destination-module index** (0..0x12), not a
+forward/append flag: the CPU0 CRX builder writes it at exactly two dump-visible stores (`0xB9BDA`,
+`0xB9F8C`) immediately before its `FUN_000914CC` call sites; host forwarding is decided upstream by
+`FUN_000914CC`'s stack forward flag (`[sp+0x19]`, init 1 at `0x914EE/0x914F0`, cleared at
+`0x91566/0x91568`), and a node is appended only at `0x9195E-0x9196A` when it equals 1. **C1 is
+correct; C2's "the info[+6] writer is not recovered" framing is wrong** - C2 recovered the real
+IRQ/vector/registration layer (whose Ghidra-dump gap is real but is not the writer). The
+`DECODE-PLAN` Track-C premise is wrong in both halves (the writer is neither the SMAC RX ISR nor
+unidentified). Also corrected by V-C2: the controller-init priorities are
+`(id,prio)=(0,0),(1,0xE),(2,0),(0x1D,0xE)`; the NULL-handler `-1` path at `0xC6DB2` is a BUG
+path for id>0x5F; the per-band body switch is `u8[per-band record+0xDD]` at `0xD1E8C/0xD1EE8`.
+
+**V-C1 additions (all incorporated; arbitration by the Lead).** V-C1 confirms the info[+6] writers
+and the append/flag structure (`[sp+0x19]` init `0x914EE`, clear `0x91566`, set `0x91802`;
+append `0x9195E-0x9196A`), the SMAC path (registration triples `0x9310-0x932C`, ring `0x129A8`,
+callbacks `0x13674`, `FUN_4DA0` gate at `0x4E6A`/`0x4E82`, teardown `0x3FF2`), the exact-value
+census, and the CPU0 producer (`0xB53A4`, `dev+0xCC0`, `0xB084C`, g2/id3 build
+`0xB545E-0xB5492`). It corrects two C1 sentences: the second `0x914CC` call site `0xBA092` is the
+non-mgmt path (not preceded by a site-B store), and the per-VAP lookup base is
+`r6 = FUN_A4FC8(0,u8[dev+1]) = 0x15CA08+0x1B68*band` with the index/count from `r6+idx`/`r6+0x12`
+(not `chip[2+idx]`); it also notes C1's `FUN_101D56` citation is off (that function stores only to
+stack; the cited stores belong to `FUN_101F0C`). **One V-C1 disagreement was arbitrated against it
+by the Lead** (raw-table re-derivation): the g0-id1 key table at `CA 0x10C23C` is 8-byte entries
+`{u32 key; u32 handler|1}` at `+i*8`, so **key `0x02C2` -> worker `0x427D0` (11k switch)** and
+**key `0x0FDC` -> worker `0x84A44` (the `chip+0x501` bit1 auth gate)**; V-C1 read the table at the
+midpoint `0x10C8D8` and mis-paired it. The auth-block snapshot probe base is the band object
+`0x15CA08` (`[vap+0x4B8]`) -> host phys `0x408164CC/D0/D2/D8`, not `0x4082E6B4`. The
+reconciliation note is appended to `next/verification/V-C1.md`.
+
+### 272.4 Track C verdict
+
+The "forward-flag writer" question is **answered and re-scoped**: the flag the plan named is the
+CPU0 builder's destination index; the real host-delivery decision is upstream
+(`FUN_000914CC`), and the interrupt path to the RX producer is fully mapped. The SMAC ACK gate is
+a separate, permanently-blocked TX path.
+
+---
+
+## 273. CORRECTIONS TO THE RECORD (append-only; index rows EV-433..)
+
+1. **EV-413's regression premise is RETRACTED** (A3): the earlier association era never delivered
+   the client's unicast auth; the `86 B` g0-id6 post is a 26-B deauth and the "auth response" was
+   a probe response. See `next/trackA/A3-regression.md` and EV-433.
+2. **REPORT §44.2/§69.1** read the same misread; the corrected era record is
+   `build/evidence-bench-gates/2026-11-29-r1-mgmt.txt`. The fire wrapper's misleading comment
+   (`build/assoc-final-fire-lineA.sh` + the tracked copy) is corrected in place.
+3. **Pair B was never zero** (B1): the "pair B = 0" datum was a probe-arithmetic bug; both pairs
+   are written by the first set_mac post. The pair-B write experiment is withdrawn as a cause.
+4. **`info[+6]` is a destination index** written by the CPU0 builder, not a hardware forward flag
+   (C1); the frame-record writer question is closed.
+5. **`0x02EA` is vendor-authentic** (V-A1), not invented: the round-246 on/off equality tested a
+   real but ineffective message.
+6. **`0x0124` body order** is `{band, bw, channel, 0}` (A1/V-A1); the older catalog is wrong.
+7. **The 2.4 GHz captured `0x0073` sequence** is `{1}` before `0x0065` (A2/V-A2); the
+   stock-parity lane's `{3}->{1}` is vendor-code-derived and unstocked as a captured datum.
+8. **The "device-base map at CA `0x1061E0`"** is the MPU DRACR (C2); **the `smac_*` name table**
+   is SMAC DTCM data (C2).
+9. **The vendor module address citations** must be pinned to the build (de78ec07 = 2.5.24;
+   22fa789a = 2.4.15) (A1/V-A1).
+10. **The Ghidra dump `fwruntime/dump.c` is incomplete** for the entry/registration/RX-root
+    functions (C2); use the seeded decompile or rizin/objdump for those.
+
+---
+
+## 274. THE NEXT FIRE QUEUE (attended; human at the router)
+
+The full recipes with env lines, prerequisites, PASS/FAIL/invalid classes and stop rules are in
+[`next/FIRE-QUEUE.md`](next/FIRE-QUEUE.md). Nothing was fired in this operation. Ranked:
+
+1. **The stock identity rung fire** (`STOCK_PARITY=1 VAP_TWO_CYCLE=0 SET_MAC_TWICE=0
+   STOCK_SETMAC_ONCE=1 CLIENT=1 CLIENT_EARLY=1`, module `138553e8...`) - the one capture-proven
+   stock path never validly tested (round 247 was a class-A variance). Combine with the **free
+   g1-id13 size census** (T2) in the same boot.
+2. **The AP_MLME=0 A/B control** (`AP_MLME=0 KEEPALIVE_MS=0` + the pinned client) - the discriminator
+   EV-413 named, re-scoped with the corrected premise.
+3. **The read-only attribution pass** (one boot, no writes): the B1 mac-filter probe pack + the B2
+   last-auth snapshot (`0x408164CC/D0/D2/D8`, base band object `0x15CA08`) + `0x40829329` + the
+   C1 counter ladder + the firmware log ring. This single boot localises Mode B to the MAC intake /
+   the CPU0 forwarding / the builder.
+4. **The H2D 0x014D regwrite instrument (validation only, optional)** (`next/trackA/A6-h2d-regwrite.md`) -
+   A6 closed 0x014D as the missing lever (a debug-only `wifi_debug.ko` escape hatch the working
+   vendor AP never uses). Its KAT-pinned fail-closed builder (default-off, hard target allowlist:
+   only the band-0 chain words `0x400420EC/F0/F4/F8` with their known-good values; forbids
+   `<0x40000000`, `0x40039000-0x40039FFF` incl. CA `0x400392f0`, and the RC misc window) remains as an
+   optional instrument-validation experiment only, and is expected to be a no-op with pair B
+   present (V-B1).
+5. **The corrected auth-gate guard (demoted, low value)** (B2/V-B2) - the `0x8F77C` auth block is a
+   pass-through filter, so no first-auth restore is expected; only if the corrected read-only
+   snapshot (`0x408164CC`) shows the auth reached `0x8F77C` is a default-off one-shot post of
+   g0 id1 **key `0x0FDC`** body `{0}` (not `0x02C2`) even meaningful.
+6. **The class-register pre-release write** (B1/A4) - read-only first; write only if the read is
+   unambiguous; low priority.
+
+---
+
+## 275. WHAT REMAINS [U]
+
+* **The live route/D2/class of an actual auth frame** (the prime unknown; B2's read-only probe).
+* Whether the client's auth ever reaches the box's MAC on the decisive boots (on-air observer
+  precondition; B1) - the round-242..247 logs have no addr2 = client MAC capture.
+* Whether the SMAC RX template at fw `0x16FBB8` is ever re-packed after boot (A4) - decides whether
+  the 0x014D regwrite can influence the class byte at all.
+* The stock boot's live `0x400002CC` value (B1/A4) - if the stock also reads class 7, the class
+  hypothesis is dead; a pair-A boot read settles it.
+* The 0x014D write effect (grammar decoded by A6; the WAL-carrier handler CA 0x81695 is in the
+  Ghidra dump gap, so the WAL form's table-A reachability is inferred; no fire was made).
+* The 0x8F77C auth block's full checks (B2 decoded the gate; ~8 KB of branches remain).
+* The Ghidra dump's missing entry/registration functions (C2) - the seeded decompile is the fix.
+* Whether the client's auth is ACKed at all (C1: the SMAC ACK path is permanently blocked by
+  `+0x115==1`/`+0x40==0`; a firmware-side writer would be needed).
+

@@ -1,0 +1,23 @@
+== TrackA-5 patch verification (interlock+probe; V-A2 fixes applied)
+patch: opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0001-stock-setmac-once.patch
+sha256: 78c85ecc0f7569410b849e94b1dcb14746a9adf2035f77eb604540f50ee333c4
+size: 35233 B lines: 709
+files touched:
+  hi5622_scan.c
+  hi5622_stock_setmac_once.c
+  hi5622_stock_setmac_once.h
+  Kbuild
+  vapstart_frames.c
+  vapstart_frames.h
+
+-- dry-run on a FRESH copy of the pre-edit baseline /home/shibbityshwab/stockparity/tree.leadbase:
+checking file hi5622_scan.c
+checking file hi5622_stock_setmac_once.c
+checking file hi5622_stock_setmac_once.h
+checking file Kbuild
+checking file vapstart_frames.c
+checking file vapstart_frames.h
+dry-run rc: 0
+
+-- real apply + source comparison against /home/shibbityshwab/stockparity/tree:
+SOURCES_IDENTICAL: the patch reproduces the edited tree exactly
