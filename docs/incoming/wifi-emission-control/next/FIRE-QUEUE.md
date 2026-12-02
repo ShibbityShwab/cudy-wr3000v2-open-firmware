@@ -1,9 +1,11 @@
 # THE NEXT FIRE QUEUE (2026-12-02, HOST-ONLY PREP) - the Mode-B decode's staged experiments
 
-**Status:** all preparation below is host-only and committed; **nothing here has been fired**.
-Every item is attended (a human at the router), with the recovery door armed first. This file is
-the one-page queue; each item's full recipe, failure classes and regeneration commands live in its
-track report.
+**Status:** the queue RAN at the bench on 2026-12-02 (attended; five fires; lane REPORT §277 and
+`next/trackA/A8-bench-session.md`). **Q1 is CLOSED as a valid negative** (the stock identity path is
+not the gate), and two more candidate levers are closed (the auth-block gate bypass and the host
+filter removal). What remains below is kept for the record; the CURRENT next work is HOST-ONLY
+decode of the CPU0 auth-block post-snapshot tail (see the last section), not a bench item.
+Every item is attended (a human at the router), with the recovery door armed first.
 
 ## The standing precondition (every fire from now on)
 
@@ -34,7 +36,8 @@ CLIENT=1 CLIENT_EARLY=1 KEEPALIVE_MS=0 D2H_KICK_S=2 \
 bash build/assoc-final-fire-lineA.sh
 ```
 
-* module: **PHASE-2 FINAL artifact** - tree sha `c7ca788a...` (1,866,360 B, 93 params), deploy strip-debug `f854311c...` (536,000 B), patch `0002-rx-attrib-instrument.patch` `74eae4e8...` (41,660 B, 893 lines, 8 files), KAT 116/116 + 75/75 + 85/85, two identical clean builds. The phase-2 tree also carries the A5 rung; the change is additive read-only instrumentation only. It supersedes the plain A5 pin `138553e8...`/`65137ebd...` and the interim phase-2 pins (`ec178fd8...`/`2f1fc652...`/`b467afed...`).
+* module: **BENCH-SESSION artifact** - tree sha `66a46cb7...` (1,868,564 B, 93 params), deploy strip-debug `8002c046...` (537,284 B), patches `0002-rx-attrib-instrument.patch` `74eae4e8...` + `0003-authuser-probe.patch` `3792f1e3...` (3,983 B, 84 lines, 1 file), KAT 116/116 + 75/75 + 85/85, two identical clean builds. The tree also carries the A5 rung; the changes are additive read-only instrumentation only. It supersedes the plain A5 pin `138553e8...`/`65137ebd...` and the interim phase pins (`ec178fd8...`/`2f1fc652...`/`b467afed...`, and the phase-2 `c7ca788a...`/`74eae4e8...` as the deploy pair).
+* **Q1 STATUS: CLOSED 2026-12-02 (VALID NEGATIVE) - the stock identity path is NOT the gate.** With `SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=0` the AP started and BOTH chain pairs read `0x00000200/0x68693501`, yet the client's 3 auths timed out and `auth30=0`; the last-auth snapshot (block entry witness) = the client's MAC. Do NOT re-run Q1; the frontier is the CPU0 auth block (lane REPORT §277, `next/trackA/A8-bench-session.md`).
 * **fire line:** `AP_MLME=1` (the accepted default in-driver MLME) - do not override it in Q1; the census is wired to work on that path.
 * **PASS:** `mgmt RX delivered` subtype `0x0b` and/or `ap-mlme wire: auth_rsp_tx>0 / rx queued>0`,
   hostapd `authenticated`, post-read `gate3e9==0`, band0 chain pairs
@@ -128,3 +131,26 @@ and stop if the write does not take. Host RMW attempts after boot were write-ign
 * Q2 shows a 90-B id13 event -> the firmware delivers auth; the wall is host dispatch/parse
   (T3 logging-only audit, then a driver fix).
 * Q1 PASS -> the stock identity path was the missing host-side state; the association follows.
+
+## CLOSED AT THE BENCH (2026-12-02; valid negatives - do not repeat)
+
+| lever | run | result |
+| --- | --- | --- |
+| Q1 stock identity composition (`SET_MAC_TWICE=0`, interlock off) | round259 | AP OK, BOTH pairs `0x00000200/0x68693501`, client 3 auths timed out, `auth30=0`, last-auth snapshot = client MAC -> the auth ENTERS the CPU0 block and is consumed |
+| clear the `0x8F800` auth-block gate (`chip+0x501` bit1; AUTHGATE=1 instrument) | round261 | RMW verified `0x01000201 -> 0x01000001`; `id13_events=4 auth30=0` (4x action 353 B), last-auth snapshot ZERO -> bypass does not deliver |
+| drop the host `0x02EA` mgmt-filter post (`MGMT_FILTER=0`) | round263 | `filter_posts=0 filter_bitmap=0 id13_events=0`, block entry witness gone -> the posted host filter is load-bearing |
+| the `stock_setmac_once` interlock | round258 | INVALID pre-post refusal (`per-link[+1]=0x4B`) - the interlock's role-byte check false-positives on a real boot; relax it to log-only before reusing it |
+
+## THE CURRENT NEXT WORK (host-only, no bench): the CPU0 auth-block post-snapshot tail
+
+The block writes its last-auth snapshot on entry (`0x8F90E-0x8F954`) and the client's auth then
+leaves through the general tail (`0x8F82E -> 0x8FAC8 -> 0x8FEBC`), the same path probes traverse,
+without producing a host event. The user record is untouched (probe 0003), so the block's
+attack/rate/duplicate exits did not run. Decode the tail forward from `0x8FEBC`: the `0x502E4`
+call, the forward-flag clears, the append condition - then name the exact condition the clean-room
+host state does not satisfy. Only after that decode is a new bench lever worth building.
+
+Tools available for it: `next/trackA/A8-bench-session.md` (this session's evidence and pins),
+`next/trackA/A7-rx-attrib-instrument.md` (`rx_attrib`), and the probe build pins in the table
+above. The fw-admit L-ring addresses did NOT decode on this image (no `0x17E` magic; L-cnt read
+`0x02`) - do not rely on that ring without re-validating it.

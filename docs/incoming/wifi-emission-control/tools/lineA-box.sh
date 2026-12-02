@@ -99,6 +99,27 @@ echo "== rings before AP:"; cat $P/dp_rings 2>/dev/null | grep -iE "host rings" 
 # sequence-aborted line instead of the vendor-order-complete line.
 /usr/sbin/hostapd -B -t -P /var/run/hi5622-hostapd.pid /etc/hi5622/hostapd-wpa2.conf 2>&1; HAPD=$?
 echo "hostapd=$HAPD"
+# 2026-12-02 BENCH INSTRUMENT (AUTHGATE=1; default 0 = no write): clear chip+0x501 bit1, the gate
+# of the CPU0 auth-attack block (0x8F77C/0x8F874).  On the round-259 VALID boot the client's
+# unicast auth entered that block (last-auth snapshot SA=client MAC, seq=1) but was not delivered
+# (T2 id13 auth30=0); with bit1=0 the frame bypasses the block to the general mgmt delivery path.
+# One u32 RMW at host phys 0x40829328 (CPU CA 0x171328) with the musl-static /root/bw4m writer;
+# readback-verified; the boot init (CA 0x48636) restores 0x02 on the next boot.
+if [ "${AUTHGATE:-0}" -gt 0 ] 2>/dev/null; then
+  AG_W=$($READER 0x40829328 2>/dev/null)
+  case "$AG_W" in
+    0x*)
+      AG_NEW=$(printf '0x%08x' $(( (AG_W & 0xFFFFFDFF) )) 2>/dev/null)
+      if [ -x /root/bw4m ]; then
+        echo "AUTHGATE: before=$AG_W -> writing $AG_NEW (clear chip+0x501 bit1)"
+        /root/bw4m 0x40829328 "$AG_NEW"; echo "AUTHGATE: write_rc=$?"
+        echo "AUTHGATE: after=$($READER 0x40829328) (byte+0x501 bit1 expect 0 = auth block bypassed)"
+      else
+        echo "AUTHGATE=SKIP (no /root/bw4m writer on the box)"
+      fi;;
+    *) echo "AUTHGATE=SKIP (gate read failed: '$AG_W')";;
+  esac
+fi
 sleep 2
 echo "== AP start evidence:"
 dmesg | grep -aE "start_ap|AP-ENABLED|provider gate|ap_vap_start|two-cycle|stock_setmac_once" | tail -14
@@ -122,6 +143,8 @@ if [ "$HAPD" = "0" ] && ! dmesg | grep -aqE "start_ap REFUSED|sequence aborted";
 else
   echo "AP_START=FAILED - RUN INVALID: no AP exists, so a zero-sighting scan is NOT an emission negative"
 fi
+echo "== authuser probe (post-start, pre-client; read-only):"
+cat $P/rx_attrib 2>/dev/null | grep -a 'authuser'
 # ROUND 224: the D2H WAKE-KICK (env D2H_KICK_S seconds; default 0 = off).  The round-224 fire
 # (2026-12-02) showed the D2H mgmt-RX stream stopping at EXACTLY 64 nodes (~t=52.7 s: the D2H
 # node histogram g1 28 + g3 4 + g4 32 = 64, the known EV-367 stall), so the host client's auth

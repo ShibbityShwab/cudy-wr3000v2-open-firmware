@@ -74,12 +74,19 @@ SET_MAC_TWICE=${SET_MAC_TWICE:-1}
 # STOCK_PARITY=1-shaped stock flow: VAP_TWO_CYCLE=0 and SET_MAC_TWICE=0.  0 (default) = the
 # accepted line's behaviour byte-for-byte (the insmod line only gains the zero-valued param).
 STOCK_SETMAC_ONCE=${STOCK_SETMAC_ONCE:-0}
+# 2026-12-02 BENCH INSTRUMENT (default 0 = no write): AUTHGATE=1 clears chip+0x501 bit1 (the CPU0
+# auth-attack block gate at CA 0x8F800) right after the AP start, via the musl-static /root/bw4m
+# writer, so a received UNICAST auth frame bypasses the auth-specific block to the general mgmt
+# delivery path.  Grounding: on the round-259 VALID boot the client's auth reached the block
+# (last-auth snapshot SA=client MAC, seq=1) but the T2 census stayed auth30=0 (no host delivery).
+# Bench instrument only; the boot init (CA 0x48636) restores 0x02 on the next boot.
+AUTHGATE=${AUTHGATE:-0}
 KEEPALIVE_SHAPE=${KEEPALIVE_SHAPE:-0}
 STOCK_PARITY=${STOCK_PARITY:-0}
 VAP_TWO_CYCLE=${VAP_TWO_CYCLE:-1}
 # ROUND 215: the handler VAP-array fix (1=on default; ported from the association line)
 VAP_FIX_AUTO=${VAP_FIX_AUTO:-1}
-export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO D2H_KICK_S CLIENT_EARLY AP_MLME PAIRB STOCK_PARITY VAP_TWO_CYCLE KEEPALIVE_SHAPE SET_MAC_TWICE MGMT_FILTER STOCK_SETMAC_ONCE
+export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO D2H_KICK_S CLIENT_EARLY AP_MLME PAIRB STOCK_PARITY VAP_TWO_CYCLE KEEPALIVE_SHAPE SET_MAC_TWICE MGMT_FILTER STOCK_SETMAC_ONCE AUTHGATE
 EX=opensource/docs/incoming/wifi-final-image/build-evidence/work/verify/extract
 MOD=/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko   # LINE A (the emission-proven stockparity module)
 PROBE=opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
@@ -106,8 +113,18 @@ if [ "${STOCK_SETMAC_ONCE:-0}" != "0" ] && ! modinfo "$MOD" 2>/dev/null | grep -
   echo "== STOCK_SETMAC_ONCE PREFLIGHT FAILED: STOCK_SETMAC_ONCE=$STOCK_SETMAC_ONCE but $MOD has no stock_setmac_once param (stale artifact)" | tee -a "$LOG"
   exit 10
 fi
+# 2026-12-02 AUTHGATE: the writer is built here (musl-static; the historic glibc bar0write4
+# SIGILLs on the bench kernel) and deployed with the rung.  Fail closed if it cannot be built.
+if [ "${AUTHGATE:-0}" != "0" ]; then
+  if [ ! -x /tmp/bw4m ]; then
+    if bash tools/build-ramwrite4.sh /tmp/bw4m >/dev/null 2>&1; then :; else
+      echo "== AUTHGATE PREFLIGHT FAILED: the musl-static writer build failed (tools/build-ramwrite4.sh)" | tee -a "$LOG"; exit 11
+    fi
+  fi
+  echo "== AUTHGATE=1: chip+0x501 bit1 will be cleared after the AP start (bench instrument; /root/bw4m deployed)" | tee -a "$LOG"
+fi
 echo "== preflight: keepalive_ms=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *keepalive_ms:') vap_fix_auto=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *vap_fix_auto:') param(s) present" | tee -a "$LOG"
-echo "== emission=$EMISSION client=$CLIENT early=$CLIENT_EARLY ap_mlme=$AP_MLME pairb=$PAIRB stock_parity=$STOCK_PARITY vap_two_cycle=$VAP_TWO_CYCLE ka_shape=$KEEPALIVE_SHAPE set_mac_twice=$SET_MAC_TWICE stock_setmac_once=$STOCK_SETMAC_ONCE mgmt_filter=$MGMT_FILTER wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO d2h_kick_s=$D2H_KICK_S" | tee -a "$LOG"
+echo "== emission=$EMISSION client=$CLIENT early=$CLIENT_EARLY ap_mlme=$AP_MLME pairb=$PAIRB stock_parity=$STOCK_PARITY vap_two_cycle=$VAP_TWO_CYCLE ka_shape=$KEEPALIVE_SHAPE set_mac_twice=$SET_MAC_TWICE stock_setmac_once=$STOCK_SETMAC_ONCE authgate=$AUTHGATE mgmt_filter=$MGMT_FILTER wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO d2h_kick_s=$D2H_KICK_S" | tee -a "$LOG"
 echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
 FRESH=0
 # ROUND 249: the fresh-boot wait window length (minutes); the default 20 matches the historic
@@ -175,6 +192,7 @@ tools/rscp.sh $EX/etc/hi5622/hostapd-open.proven.conf root@192.168.1.1:/etc/hi56
 tools/rscp.sh "$PROBE" root@192.168.1.1:/root/beaconvar-2g-probe.sh >/dev/null 2>&1
 tools/rscp.sh build/bar0write4 root@192.168.1.1:/root/bar0write4 >/dev/null 2>&1
 tools/rscp.sh tftp/bar0read3 root@192.168.1.1:/root/hi5622-bar0read >/dev/null 2>&1
+[ "${AUTHGATE:-0}" != "0" ] && tools/rscp.sh /tmp/bw4m root@192.168.1.1:/root/bw4m >/dev/null 2>&1
 # deploy the per-unit RF cali files (round 77; kept for completeness - the stockparity module
 # has no cali_send attr, the rung reports CALI=1 and the emission-era line never needed it)
 timeout 20 tools/rsh.sh 'mkdir -p /usr/local/factory' >/dev/null 2>&1
@@ -221,7 +239,7 @@ if [ "${CLIENT_EARLY:-0}" = "1" ] && [ "${CLIENT:-0}" = "1" ]; then
   echo "== phase 2 PRE: the host WPA2 client started BEFORE the rung ($(date +%H:%M:%S)) - its first scan finds the AP as it comes up" | tee -a "$LOG"
 fi
 echo "== run the rung" | tee -a "$LOG"
-timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO D2H_KICK_S=$D2H_KICK_S AP_MLME=$AP_MLME PAIRB=$PAIRB STOCK_PARITY=$STOCK_PARITY VAP_TWO_CYCLE=$VAP_TWO_CYCLE KEEPALIVE_SHAPE=$KEEPALIVE_SHAPE SET_MAC_TWICE=$SET_MAC_TWICE STOCK_SETMAC_ONCE=$STOCK_SETMAC_ONCE MGMT_FILTER=$MGMT_FILTER sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
+timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO D2H_KICK_S=$D2H_KICK_S AP_MLME=$AP_MLME PAIRB=$PAIRB STOCK_PARITY=$STOCK_PARITY VAP_TWO_CYCLE=$VAP_TWO_CYCLE KEEPALIVE_SHAPE=$KEEPALIVE_SHAPE SET_MAC_TWICE=$SET_MAC_TWICE STOCK_SETMAC_ONCE=$STOCK_SETMAC_ONCE AUTHGATE=$AUTHGATE MGMT_FILTER=$MGMT_FILTER sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
 BOX=$!
 # ---------------------------------------------------------------- phase 2: the client
 # ROUND 218 timing fix: the round-217 fire showed the emission window is ~57 s, and the old

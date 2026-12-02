@@ -8191,3 +8191,43 @@ default-off identity, the read-only properties, the histogram placement, the bui
 and the publish checklist. [See the verification directory for the final verdicts and the
 corrections the Lead applied.]
 
+
+## 277. THE BENCH SESSION (2026-12-02 18:35-21:05, ATTENDED): THE AUTH REACHES THE CPU0 AUTH BLOCK AND IS CONSUMED THERE - the stock identity path is EXONERATED, and the block's gate is not a simple bypass lever
+
+This section records an attended bench session (human at the router; recovery door READY; no fire outside it). Five runs: one INVALID, three VALID negatives, one aborted. New instruments were built and used inside the session; the record of each run is under build/linux-kbuild/waves/round{258,259,261,262,263}-*/ (gitignored evidence).
+
+### 277.1 round258-phase2-stockonce (INVALID, do not record as a negative)
+
+The TrackA-5 interlock (stock_setmac_once=1) refused the AP start: entry probe clean (mctx=0x00119758 vap=0 gate3e9=0 per-link[+1]=0) but pre-post probe dirty (vap=0x01010f18 per-link[+1]=75 (0x4B)), because the interlock's role-byte assumption (u8[u32[mctx+0x4B0]+1] == 0) does not hold on a real boot. Fail-closed, AP_START=FAILED, RUN INVALID. The session leveraged it anyway: the first live rx_attrib read was captured (waves/round258-phase2-stockonce/instrument-smoke.txt) and every decoded identity was confirmed on hardware: band objects 0x15ca08/0x15e570, rxctx@+0x1a00, ctlptr@+0x2cc, authgate = 0x02, C2 regs 0x60 / 0x000b54c9 / 0x000b54bd, chain bases 0x40042000/0x40062000, RX-mode tables (15x0x12000809 + one 0x1a000809). The chain slots held the boot default test pattern (01:02:03:04:05:06) because the single set_mac never posted. Action item: relax the interlock's pre-post check to log-only (the real gate is gate3e9 + a readable mctx).
+
+### 277.2 round259-phase2-setmac-nogate (VALID): the stock identity path is NOT the wall
+
+SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=0 (the one-frame stock identity composition, without the interlock). AP_START=OK, AP VAP UP at 02:00:68:69:35:01, client pre-started, selected the BSSID, sent 3 auths - all timed out.
+
+* Pair A AND pair B both read 0x00000200/0x68693501 (rx_attrib slot 0): the stock composition programs the identity correctly; the old pair-B-is-zero story is dead for good.
+* T2 census: id13_events=1 auth30=0 (only the client's 116-B probe delivered).
+* rx_attrib last-auth snapshot: ts=0x00c3dfa4 seq=0x0001 SA=14:ac:60:46:83:9d - the client's own MAC. The snapshot is written only by the CPU0 auth-forward block (0x8F77C/0x8F874, store sites 0x8F90E-0x8F954), before its checks. So the unicast auth passed the MAC admission, the SPLIT host route and the class==1 gate and entered the auth block - then nothing reached the host.
+* Valid negative for Q1: the stock identity path is exonerated; the wall is firmware-side in the CPU0 management-forwarding chain.
+
+### 277.3 round260-authgate (ABORTED) and round261-authgate (VALID): clearing the block gate is not the bypass
+
+The AUTHGATE bench instrument (new tracked tools/ramwrite4.c + tools/build-ramwrite4.sh, rung env AUTHGATE=1, fail-closed) clears bit1 of chip+0x501 (the 0x8F800 gate: bit1=1 runs the auth block, bit1=0 sends the frame to the general mgmt path) with one readback-verified u32 RMW at host phys 0x40829328 (CPU CA 0x171328; boot init CA 0x48636 restores 0x02). The historic glibc bar0write4 SIGILLs on this kernel; the musl-static build runs.
+
+round261: RMW verified in-run (before=0x01000201 -> after=0x01000001, readback OK, rx_attrib authgate=0x00). AP_START=OK, client auths -> timeouts. T2: id13_events=4, auth30=0; the 4 delivered frames are subtype 0x0d action frames (353 B), and the last-auth snapshot stayed ZERO - the block was bypassed (no entry witness) and the auth still produced no host event. Valid negative: the auth-attack block is an entry witness, not a bypassable switch.
+
+### 277.4 round262-authuser (VALID): the block does not take its user-touch exits
+
+New read-only probe 0003-authuser-probe.patch (extends rx_attrib): decodes the block's user lookup (FUN_94728(0, u16[rxinfo+0x13]) -> u32[0x171524] + u32[0x171514]*id, gated by the allocator bitmap at u32[0x171520], i.e. chip+0x6E8/+0x6F0 on chip instance CA 0x170E28).
+
+Live: table count=0x92 stride=0x388 base=0x00126d18, bitmap[0]=1 -> only user id 0 (the AP VAP's own user), b29=0x00 b204=0x32 w240=0 w244=0 b25f=0x00. After three client auths the record was byte-identical - the block's attack (0x6F5), rate (0x6E7/0x70C) and duplicate (0x746) exits all write these fields and none ran; the last-auth snapshot still updated (entry witness holds). So the flow leaves the block after the snapshot through the general path (0x8F82E -> 0x8FAC8 -> 0x8FEBC), which is the same tail probes traverse, and no auth-specific drop was found in the decoded tail up to 0x8FF68. Open: the append/flag-clear condition further in that tail.
+
+### 277.5 round263-mgmtfilter0 (VALID, class C): the host 0x02EA filter is required, not the suppressor
+
+MGMT_FILTER=0 (do not post the driver's 0x02EA mgmt-filter message; the stock AP-start capture had none). Result: filter_posts=0, filter_bitmap=0, id13_events=0, and the last-auth snapshot stayed ZERO - with no filter message even the auth block's entry witness disappears (the firmware VAP RX mgmt filter programming is what lets those frames into the host-route path at all). Client still saw the AP (9 BSSes) but auths timed out. Valid negative: the posted filter is load-bearing; the stock default does not deliver either.
+
+### 277.6 The answer state after this session
+
+* Track A (host-side config): exonerated - the stock identity path fires correctly, both address pairs program, and the vendor host surface is covered.
+* Track B (DA match / MAC admission): exonerated - the auth passes admission, SPLIT, the class gate and enters the CPU0 auth block.
+* Track C/the gap: the unicast auth is consumed inside or immediately after the CPU0 management-forwarding chain (0x8F77C..0x8FEBC+), under conditions not satisfied by the clean-room host state. The three candidate levers tested on the bench (identity composition, auth-gate bypass, host filter removal) are all closed.
+* Next (host-only, no bench): finish the decode of the post-snapshot tail (0x8FEBC forward: the 0x502E4 call, the forward-flag clears, the append condition) and/or instrument the frame's rxinfo fields if a firmware-side witness can be found; then a new candidate lever. The bench artifacts and pins are listed in next/trackA/A8-bench-session.md.

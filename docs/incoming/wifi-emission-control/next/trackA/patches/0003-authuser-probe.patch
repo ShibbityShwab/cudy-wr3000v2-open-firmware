@@ -1,0 +1,84 @@
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -1062,6 +1062,10 @@
+ #define HI5622_RX_ATTRIB_RXMODE_OFF	0x54u
+ /* fixed read-only firmware-CPU words (chip-level, not per-band) */
+ #define HI5622_RX_ATTRIB_AUTHGATE_CPU	0x171328u	/* byte1 = u8 CA 0x171329 */
++/* PD-AUTHUSER: the CPU0 auth-forward block user table (chip+0x6E8) and its
++ * allocator bitmap (chip+0x6F0); decoded from FUN_94728 -> FUN_C1FF4/C1FBA. */
++#define HI5622_RX_ATTRIB_USER_TABLE_CPU	0x171510u
++#define HI5622_RX_ATTRIB_USER_BITMAP_CPU	0x171518u
+ #define HI5622_RX_ATTRIB_C2_COUNT_CPU	0x17d398u	/* expect 0x60 */
+ #define HI5622_RX_ATTRIB_C2_WORD1_CPU	0x17d4f4u	/* expect 0x000b54c9 */
+ #define HI5622_RX_ATTRIB_C2_WORD2_CPU	0x17d50cu	/* expect 0x000b54bd */
+@@ -1233,6 +1237,70 @@
+ 	n += sysfs_emit_at(buf, n,
+ 		"authgate chip+0x501 cpu 0x171329=0x%02x (expect 0x02)\n",
+ 		(unsigned int)((authgate_w >> 8) & 0xffu));
++	/* PD-AUTHUSER (2026-12-02): the CPU0 auth-forward block's per-user state.
++	 * The block (CA 0x8F874) resolves its user object as FUN_94728(0,
++	 * u16[rxinfo+0x13]): the object is u32[0x171524] + u32[0x171514]*id,
++	 * gated by the allocator bitmap at u32[0x171520] (FUN_C1FBA/C1FF4).
++	 * The block's drop exits read [user+0x204] bit0, [user+0x240],
++	 * [user+0x244], [user+0x25F] and u8[user+29] (which it compares to
++	 * u8[rxinfo+6]); printing them read-only pins WHICH exit consumed the
++	 * client auth (0x6E7 rate / 0x6F5 attack / 0x70C window / 0x746 dup).
++	 * All reads are aligned u32, bounded (<= 8 allocated ids), and the
++	 * table is bounds-checked first - no writes, no /dev/mem, no lock. */
++	{
++		u32 utab_count, utab_stride, utab_base;
++		u32 bmap_count, bmap_ptr;
++
++		utab_count = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_USER_TABLE_CPU);
++		utab_stride = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_USER_TABLE_CPU + 4u);
++		utab_base = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_USER_TABLE_CPU + 0x14u);
++		bmap_count = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_USER_BITMAP_CPU);
++		bmap_ptr = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_USER_BITMAP_CPU + 8u);
++
++		n += sysfs_emit_at(buf, n,
++			"authuser table cpu 0x171510: count=0x%04x stride=0x%08x base=0x%08x | bitmap meta 0x171518: count=0x%08x ptr=0x%08x\n",
++			(unsigned int)(utab_count & 0xffffu), utab_stride, utab_base,
++			bmap_count, bmap_ptr);
++		if (utab_stride > 0u && utab_stride <= 0x800u &&
++		    utab_base >= 0x100000u && utab_base < 0x217ff0u &&
++		    (bmap_ptr == 0u ||
++		     (bmap_ptr >= 0x100000u && bmap_ptr < 0x217ff0u))) {
++			u32 bm = bmap_ptr ? hi5622_fw_ram_read(ctx, bmap_ptr) : 0u;
++			u16 idmax = (u16)(utab_count & 0xffffu);
++			unsigned int id, shown = 0u;
++
++			n += sysfs_emit_at(buf, n,
++				"authuser bitmap[0]=0x%08x (bit set = id allocated)\n", bm);
++			for (id = 0u; id < 16u && id < idmax; id++) {
++				u32 obj, w28, w204, w240, w244, w25c;
++
++				if (!(bm & (1u << id)))
++					continue;
++				obj = utab_base + utab_stride * id;
++				if (obj < 0x100000u || obj > 0x217fd0u)
++					continue;
++				w28 = hi5622_fw_ram_read(ctx, obj + 0x1Cu);
++				w204 = hi5622_fw_ram_read(ctx, obj + 0x204u);
++				w240 = hi5622_fw_ram_read(ctx, obj + 0x240u);
++				w244 = hi5622_fw_ram_read(ctx, obj + 0x244u);
++				w25c = hi5622_fw_ram_read(ctx, obj + 0x25Cu);
++				n += sysfs_emit_at(buf, n,
++					"authuser id=%u obj=0x%08x b29=0x%02x b204=0x%02x w240=0x%08x w244=0x%08x b25f=0x%02x\n",
++					id, obj, (unsigned int)((w28 >> 8) & 0xffu),
++					(unsigned int)(w204 & 0xffu), w240, w244,
++					(unsigned int)((w25c >> 24) & 0xffu));
++				if (++shown >= 8u)
++					break;
++			}
++			if (!shown)
++				n += sysfs_emit_at(buf, n,
++					"authuser: no allocated id 0..%u (bitmap 0)\n",
++					(unsigned int)(idmax ? idmax - 1u : 0u));
++		} else {
++			n += sysfs_emit_at(buf, n,
++				"authuser SKIPPED (table/bounds invalid; window/boot state wrong; no user reads)\n");
++		}
++	}
+ 	for (band = 0; band <= HI5622_RX_ATTRIB_BAND_MAX; band++) {
+ 		if (!cnt_ok[band]) {
+ 			n += sysfs_emit_at(buf, n,
