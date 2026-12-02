@@ -7029,3 +7029,39 @@ reached its 64th node at **t=71.46 s** - a **~10 s margin**. On a class-C boot (
 start, correct BSSID) the client's scan+auth at t~63-66 should therefore be **delivered before the
 stall**. The class-A boot (no arm + zero BSSID) prevented this fire from testing it, so the same
 fire is retried for a class-C boot (round 228).
+
+---
+
+## 250. ROUND 228 (2026-12-02 13:17, ATTENDED): A CLASS-C BOOT WITH THE CORRECT BSSID - AND THE AUTH DELIVERY FAILURE IS **NOT** THE 64-NODE STALL: PROBE REQUESTS PASS, UNICAST AUTH DOES NOT
+
+### 250.1 The run [V]
+
+A class-C cold boot (AP-start and post-window probes: `D1 0x40108214=0xF`, `state[1]=2`) with the
+pre-started client variant (supplicant started before the rung; the raw scan loop skipped):
+`AP_START=OK`, the AP on air with the **correct BSSID `02:00:68:69:35:01`**, `keepalive posts 23`,
+`VAP-ARRAY FIX` landed. The client selected the AP and sent **4 authentication requests**
+(`SME: Authentication timed out` x4); `CLIENT: no-assoc`.
+
+### 250.2 The decisive timing: the auth was before the stall [V]
+
+* the pre-started client's probe requests were **delivered to the AP wdev** at t=60.86-61.25 s
+  (5 `mgmt RX delivered` lines, subtype 0x04, rssi -28..-38);
+* the D2H stream's 64th node (the known stall) was at **t=71.19 s**;
+* the client's first authentication attempts were at ~t=63-65 s - **well before the stall** - and
+  the AP delivered **zero** frames of subtype 0x0b in the whole run.
+
+So **the 64-node D2H stall is not the reason the auth fails**: the stream was alive when the auth
+was sent. The real asymmetry is: **broadcast probe requests are forwarded by the firmware and
+delivered to the AP, while the client's unicast authentication request (to the AP's BSSID) is
+not**. Everything downstream (the VLAN lookup fix, the in-driver ap_mlme) never sees the frame.
+
+### 250.3 What this changes [V]
+
+The association blocker moved from "the D2H stream stalls" to "**the firmware does not forward
+unicast auth to the host** (or the MAC does not accept/report it)". The earlier association-era
+evidence (§44.1-44.2, the final-image module) recorded the client's auth **reaching the host**
+and hostapd generating the response - so the stockparity lineage either regressed that path or a
+config differs (both eras used `ap_mlme=1`, `mgmt_rx=1`, `mgmt_filter=1`). The next discriminator,
+staged as round 229: **`ap_mlme=0`** (hostapd handles auth/assoc; the earlier association-era
+path) to see whether the host/CFG80211 path receives the auth frames when the in-driver AP SME is
+disabled. Both paths are one cold cycle apart and the run is otherwise identical.
