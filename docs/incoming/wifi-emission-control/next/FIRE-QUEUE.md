@@ -219,3 +219,14 @@ DECISION MATRIX (normalize with the g1 id3 liveness counter in the same boot):
 
 No writes, no firmware patch. L2/L3 from Phase 3 remain moot until this read lands; L3 (the one-byte
 firmware patch `0x51497`) is still staged and UNAUTHORIZED.
+
+### PHASE 4 BENCH STATUS (2026-12-02 23:55): four attempts, decision still pending
+
+Rounds 269-272 all ran VALID with the Phase-4 artifact and gave clean `poststate` reads (instrument
+live-validated: hcc/queue0/notifier/class00/D2H/out1 all as decoded; g1 id3 liveness moving), but
+none produced the auth-entry witness (lastauth ZERO, `auth30=0`; classes C/A/A/C). `g1id13_stats`
+read a boot-fixed baseline of 17, so its delta is untested. **The entry-witness variance is the
+blocker to the decision:** the auth entered the `0x8F77C` block on only ~3 of ~10 boots this
+session (259/262/268), independent of the boot class. The fire recipe below is unchanged; the only
+requirement is a boot where the last-auth snapshot updates (read it live before/after; if it stays
+zero, record the boot as non-interpretable and retry).

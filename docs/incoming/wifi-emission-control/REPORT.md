@@ -8520,3 +8520,27 @@ read in the same boot: item-stats delta 0 while the snapshot updates -> R3; +1 w
 draining and the D2H side stuck -> R1; +1 with queue0 elevated -> R2. That one boot decides where
 the auth is lost and which side (host transport vs firmware) the next fix targets. No writes, no
 firmware patch; L2/L3 from Phase 3 remain moot until this read lands.
+
+### 280.5 The poststate bench attempts (2026-12-02 23:36-23:49, rounds 269-272): instrument validated four times, decision still PENDING
+
+Four attended fires ran the Phase-4 instrument (module `b4505cc6...`, deploy `0a8fc835...`) with the
+stock-identity configuration. All four were VALID (`AP_START=OK`) and each gave a clean
+`poststate` read: hcc/dest0/queue0 pointers and notifier exactly as decoded (`qbase=0x171b70`,
+`gbase=0x171f54`, `notifier=0x171e1c`), `queue0 state=1 count=0`, the class00 row `type=2 state=1
+bmp=0x3c15 dest_nibble=0`, D2H `latch=shadow=0`, `out1=0`, and the g1 id3 liveness counter moving
+normally within every boot (e.g. 25 -> 47). So the instrument is live-validated.
+
+However, **none of the four boots produced the entry witness**: the `rx_attrib` last-auth
+snapshot stayed ZERO and the T2 census `auth30=0` on every one (rounds 269/272 class C,
+270/271 class A; the delivered id13 frames were 410-704 B non-auth frames). The `g1id13_stats`
+counter read a boot-fixed baseline of 17 in all four - it has not yet been exercised by an
+entry-witness boot, so its delta is untested, not negative. `band0 cc0/cc1` moved (17-23), i.e.
+the MAC intake was active; the auth simply was not routed into the 0x8F77C block on these boots.
+
+**The entry-witness variance is now the limiting bench factor:** across the whole bench history
+the client's auth entered the block on only ~3 of ~10 boots (259, 262, 268), independent of the
+golden-page boot class (class A boots 270/271 did NOT enter; the class C boot 268 DID). The
+R1/R2/R3 decision is unchanged and remains a one-read test: the next entry-witness boot with one
+`cat poststate` decides it (id13-stats delta 0 while the snapshot updates -> R3; +1 with queue0
+drained and the D2H side stuck -> R1; +1 with queue0 elevated -> R2). No writes, no firmware
+patch; the bench was left clean.
