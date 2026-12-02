@@ -7492,3 +7492,47 @@ not split it out of the large `FUN_000b9780`, so it needs a ForceFunc/rizin focu
 event-code cases to the CRX builder calls: the received-mgmt-frame event code then names the RX
 producer path, and the `info[+6]` forward flag's writer becomes visible - the last step to
 explaining the unicast-auth drop.
+
+---
+
+## 263. ROUND 244 (2026-12-02 15:24, HOST-ONLY): THE ID-3 DISPATCH DISASSEMBLED - THE RX CHAIN FROM THE PRODUCER TO THE PER-FRAME DECODER
+
+### 263.1 The dispatch handler at CA 0xBBC9C [V]
+
+Ghidra's forced decompile hit bad data (ARM vs Thumb); the GNU objdump in forced-Thumb mode
+decodes it cleanly. The id-3 dispatch (the table's `0xBBC9D`):
+
+```
+bbc9c: push {r0,r1,r4,r5,r6,lr}
+bbc9e: cbnz r0, bbcb4          ; chip arg NULL -> log 0x93d, return 0x8b2d
+bbcb4: bl 0x409ea              ; get the current message buffer
+bbcb8: ldr r5, [r0, #20]       ; r5 = [buf+0x14]  (the node/context)
+bbcbc: ldrb r1, [r5, #1]       ; u8[node+1]
+bbcbe: ldrb r0, [r5, #0]       ; u8[node+0]
+bbcc0: bl 0xa4fc8              ; THE RESOLVER: (band, idx) -> the per-chip RX ctx
+bbcc6: cbnz r0, bbcce          ; NULL -> log 0x948
+bbcf0: bl 0x77324              ; the list pop helper
+bbd06: mov r0, r4              ; the RX ctx
+bbd08: mov r2, sp
+bbd0a: mov r1, r5
+bbd0c: bl 0xba1c8              ; THE PER-FRAME DECODER (0xBA1C8) per list entry
+bbd10: movw r3, #0x8b2d
+bbd14: cmp r0, r3              ; the 0x8B2D sentinel = "more frames"
+bbd18: bne bbd46              ; done -> return
+bbd2a: bl 0x77324 / 0xc1d58 / 0xb52f0   ; pop the next node, advance, RE-ARM the PPDU descriptor, loop
+```
+
+So the id-3 message carries a **list of received frames**; the handler resolves the per-chip RX
+context from the node's band/idx bytes (the same context the consumer's 0xB97EE gate reads),
+then runs the per-frame decoder **0xBA1C8** for each entry and re-arms the PPDU descriptors
+(0xB52F0) - the exact chain the sibling lane described, now with the dispatch entry pinned.
+
+### 263.2 The remaining piece [U]
+
+The producer's 9 call sites carry the event codes (0x7e9, 0x7e2, 0x7d1, 0x1F3, 0x7da, 0x7d6,
+0x4c2, 5, 0x101) - one of them is the received-mgmt-frame event that sets up the per-frame list
+(and the per-frame `info[+6]` forward flag the consumer checks). The next decode step is the
+producer-callers' contexts (which builds the list: the MAC RX completion vs the WAL RX
+processing), then the flag's writer. The chain is otherwise fully mapped:
+`MAC RX -> (producer FUN_00085914, id-3 event) -> the dispatch 0xBBC9C -> the resolver 0xA4FC8
+-> the per-frame decoder 0xBA1C8 -> the CRX builder 0xB9780 -> the D2H g1 id13 -> the host`.
