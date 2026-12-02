@@ -7065,3 +7065,44 @@ config differs (both eras used `ap_mlme=1`, `mgmt_rx=1`, `mgmt_filter=1`). The n
 staged as round 229: **`ap_mlme=0`** (hostapd handles auth/assoc; the earlier association-era
 path) to see whether the host/CFG80211 path receives the auth frames when the in-driver AP SME is
 disabled. Both paths are one cold cycle apart and the run is otherwise identical.
+
+---
+
+## 251. ROUNDS 229-230 (2026-12-02 13:46-13:50, ATTENDED): THE HOSTAPD-SME PATH IS BLOCKED BY THE ZERO-BSSID EARLY SCAN - THE TWO REMAINING BLOCKERS, SEPARATED
+
+### 251.1 Round 229 (the late cycle) [V]
+
+The armed round-229 fire timed out its 20-min fresh-boot window two minutes before the operator's
+cold cycle, so nothing was deployed. Re-armed immediately, the wrapper caught the fresh boot at
+uptime 41 s and ran the **`ap_mlme=0`** discriminator (hostapd handles auth/assoc; same
+pre-started client, keepalive + VAP fix, PD13R).
+
+### 251.2 Round 230 (ap_mlme=0): the zero-BSSID early scan wins the race [V]
+
+* `AP_START=OK`, **CLASS C** (the arm evidence read `en=0x40108214=0xF` immediately), the
+  VAP-array fix landed, `KEEPALIVE POSTS 23`;
+* the pre-started client's probe requests were delivered to the AP at t=55.8-56.1 s
+  (7 `mgmt RX delivered`, subtype 0x04);
+* **but the client's scan results carried `cudy-ap-test` with BSSID `00:00:00:00:00:00`** and the
+  supplicant selected it ("Already associated"); the AP start (VAP up, correct BSSID
+  `02:00:68:69:35:01`) followed at t=57.2 s - **after** the client's scan had already answered
+  from a pre-start VAP state whose MAC was not yet programmed. The client never sent a valid
+  auth (`CLIENT EVENTS: none`), so the `ap_mlme=0` auth-delivery question is **untested**.
+* The lesson: the client's scan must land **after** the VAP MAC programming (`vap_set_mac`), or
+  the firmware's pre-start probe responses lock it onto a zero-BSSID BSS; the pre-start timing is
+  boot-timing dependent (round 228's scan happened after the set_mac and got the correct BSSID;
+  round 230's happened before it).
+
+### 251.3 The two remaining blockers, now cleanly separated [V]/[I]
+
+1. **The zero-BSSID early frames** (firmware probe responses before the VAP MAC programming) -
+   a client-timing race, fixable host-side by forcing the client's (re)scan after the AP start
+   (e.g. `wpa_cli reassociate` at AP+3-4 s), or by starting the client later.
+2. **The unicast auth delivery** (round 228: a correct-BSSID scan, auth attempts at t~63-65 s
+   before the D2H stall at t=71.2 s, yet zero subtype-0x0b frames delivered) - the firmware does
+   not forward the client's unicast authentication to the host, while probes are. Prime suspect
+   for the next decode: the firmware's VAP/user MAC identity (the driver's own `vap_set_mac
+   post` readback shows `fw_mac=06:05:04:03:02:01` vs the posted `02:00:68:69:35:01`) - the MAC's
+   RX unicast filter / the firmware's user context may still hold the placeholder MAC, so the
+   auth frame (addressed to 02:00:68:69:35:01) is not accepted/reported, while broadcast probes
+   are.
