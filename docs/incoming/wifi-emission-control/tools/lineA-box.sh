@@ -163,6 +163,37 @@ if [ -f /root/beaconvar-2g-probe.sh ]; then
   echo "== post-window classifier (READ-ONLY devmem probe, after the emission window):"
   BV2G_READER=${BV2G_READER:-$READER} sh /root/beaconvar-2g-probe.sh 2>&1 | sed -n '/A. module ctx/,$p'
 fi
+# ROUND 232: THE PAIR-B COMPLETION (lane wifi-macrx-admit, the case-C wall).  The hard MAC's
+# per-chain address entry keeps TWO 6-byte pairs: pair A at +0xEC/+0xF0 (the create path writes
+# it) and pair B at +0xF4/+0xF8 - the one the MAC matches a received unicast RA/BSSID against.
+# Our flow never writes pair B at the AP's slot, so the client's UNICAST auth is silently
+# dropped (no ACK, no g1 id13) while BROADCAST probe requests flood through - exactly the
+# measured bench asymmetry.  PAIRB=1 completes pair B at the slot that already holds pair A
+# (band0 idx0, the 0x403FA000 chain base + 0xEC/0xF0), with a per-write readback.  Gated:
+# only a class-C boot with the golden handshake page (class-A boots have no pair A and
+# golden:0 - no write, PAIRB=SKIP).
+if [ "${PAIRB:-0}" -gt 0 ] 2>/dev/null; then
+  PB_BOOT=$(cat /sys/bus/pci/devices/0000:00:00.0/boot 2>/dev/null | head -1)
+  PB_CLS=$(BV2G_READER=$READER sh /root/beaconvar-2g-probe.sh 2>/dev/null | grep -a "=> CLASS" | head -1)
+  echo "PAIRB: class=[$PB_CLS]"
+  echo "PAIRB: page=[$PB_BOOT]"
+  case "$PB_CLS $PB_BOOT" in
+    *"CLASS C"*"golden:1"*)
+      PB_A0=$($READER 0x403FA0EC 2>/dev/null); PB_A1=$($READER 0x403FA0F0 2>/dev/null)
+      echo "PAIRB: idx0 pair A = $PB_A0/$PB_A1 (expect 0x00000200/0x68693501)"
+      if [ "$PB_A0" = "0x00000200" ] && [ "$PB_A1" = "0x68693501" ]; then
+        /root/bar0write4 0x403FA0F4 0x00000200
+        /root/bar0write4 0x403FA0F8 0x68693501
+        PB_B0=$($READER 0x403FA0F4 2>/dev/null); PB_B1=$($READER 0x403FA0F8 2>/dev/null)
+        echo "PAIRB: pair B readback = $PB_B0/$PB_B1"
+        echo "PAIRB: page after=[$(cat /sys/bus/pci/devices/0000:00:00.0/boot 2>/dev/null | head -1)]"
+        if [ "$PB_B0" = "0x00000200" ] && [ "$PB_B1" = "0x68693501" ]; then echo "PAIRB=OK"; else echo "PAIRB=MISMATCH"; fi
+      else
+        echo "PAIRB=SKIP (no pair A at idx0)"
+      fi;;
+    *) echo "PAIRB=SKIP (not a class-C golden boot)";;
+  esac
+fi
 echo "== dp_rx_capture:"; cat $P/dp_rx_capture 2>/dev/null | tail -12
 echo "== dp_status:"; cat $P/dp_status 2>/dev/null | tail -6
 echo "== dp_rings:"; cat $P/dp_rings 2>/dev/null | tail -6

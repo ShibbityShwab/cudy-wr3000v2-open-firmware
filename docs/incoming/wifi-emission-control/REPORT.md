@@ -7142,3 +7142,51 @@ probes pass. The next step is therefore **host-only**: decode the key-0x0000 set
 the firmware worker that applies it (why the user MAC readback stays the placeholder, and whether
 the frame's user/VAP id or ordering is wrong), and compare with a stock-image boot's readback.
 No further bench cycle is needed for that decode; the fires are paused with this record.
+
+---
+
+## 253. ROUND 232 (2026-12-02 14:30, HOST-ONLY): THE UNICAST-AUTH WALL DECODED - PAIR B (`+0xF4/+0xF8`), THE HARD MAC'S PER-CHAIN ADDRESS ENTRY; THE VAP IDENTITY IS FINE; THE PAIR-B FIRE IS ARMED
+
+### 253.1 The answer (the sibling lane wifi-macrx-admit) [V]
+
+The sibling lane `wifi-macrx-admit` (2026-11-30, host-only, its own 88/88 KAT) decoded the exact
+unicast-auth wall the round-231 fire isolated: the per-band MAC register block keeps, **per chain
+slot, two 6-byte addresses** - **pair A at `+0xEC/+0xF0`** (encoder CA `0xBD038`, written by the
+create/join paths) and **pair B at `+0xF4/+0xF8`** (encoder CA `0xBC830`, whose only writers are
+the `g0 id1 key 0x0000` set_mac worker's chain-A branch and the runtime set-MAC paths). The hard
+MAC matches a received **unicast** frame's RA/BSSID against pair B; with pair B absent at the AP's
+slot the auth is dropped (no ACK, no `g1 id13`), while **broadcast probe requests need no
+per-address match and flood through** - exactly the measured bench asymmetry. Our set_mac flow
+takes the worker's **record branch** (mode byte 2, returns at CA `0x84168`) instead of the
+**chain-A branch** (mode byte 0) that writes pair B; and when chain-A does run its
+`helper = u32[mctx+0x4AC]` selected band/idx away from the AP's slot. Three fixes, in order:
+(1) a direct host write of pair B at the slot that already holds pair A (**2 u32**, the minimal
+bench-precedented write); (2) vendor parity (`vap_add_body6=0` + one set_mac with mode byte 0);
+(3) a 2-byte firmware patch at CA `0x84168` so the record branch falls into chain-A.
+
+### 253.2 The live read-only confirmations [V]
+
+* **The VAP identity is CORRECT**: reading the VAP object at its **PKTRAM** phys
+  (`0x401D8000 + (CA 0x01010F18 - 0x01000000)` = `0x401E8F18`) gives
+  `V+0 = 0x69680002 / V+4 = 0x00000135` = **02:00:68:69:35:01**; the round-217-231 "fw_mac =
+  placeholder" suspicion was an artifact of the driver reading through the wrong window/offset.
+* **The chain bases**: P2 reads `0x40042000` (band0) / `0x40062000` (band1) - device CAs; with the
+  IO window (`0x403B8000 + CA - 0x40000000`) the band0 slot base phys is **0x403FA000** (P4's
+  value), so the earlier P4 read was at the right addresses.
+* **On a class-A boot there is no pair A and the handshake page reads `golden:0`** (the round-231
+  boot): the MAC address entries are only programmed/armed on a class-C (golden) boot - so the
+  pair-B experiment must be gated on class C + golden:1 (RE-ROLL otherwise, per the recipe).
+
+### 253.3 Staged: the pair-B fire (attended) [U]
+
+* new host tool `build/bar0write4` (ARM static, source `build/bar0write4.c`): one u32 write via
+  `/dev/mem` with an in-band readback and a non-zero exit on mismatch; deployed by the wrapper;
+* the rung's new **PAIRB** step (env `PAIRB=1`): after the boot classifier it checks the class
+  (`CLASS C`) and the page (`golden:1`), reads idx0 pair A (`0x403FA0EC/0xF0`, expect
+  `0x00000200/0x68693501`), writes pair B (`0x403FA0F4=0x00000200`, `0x403FA0F8=0x68693501`),
+  reads it back, re-reads the page, and prints `PAIRB=OK|MISMATCH|SKIP`; on a class-A/non-golden
+  boot it SKIPs without any write;
+* the wrapper plumbed `PAIRB` (+ the tool deploy), the client phase still runs the rescan fix, so
+  one coherent boot gives: pair B written -> the client's unicast auth -> the `rx_parse`/`g1 id13`
+  delivery and the client's association state (the lane's H4 readout).
+The round-232 fire is armed and waiting for the human cold cycle.

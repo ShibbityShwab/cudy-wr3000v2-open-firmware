@@ -51,9 +51,13 @@ CLIENT_EARLY=${CLIENT_EARLY:-0}
 # ROUND 228: the AP SME selector (1 = the in-driver ap_mlme, the current path; 0 = hostapd
 # handles auth/assoc - the earlier association-era path that delivered the client's auth).
 AP_MLME=${AP_MLME:-1}
+# ROUND 232: the pair-B completion (lane wifi-macrx-admit): 1 = complete the AP slot's pair B
+# after a class-C/golden AP start (the decisive unicast-auth experiment).  Needs build/bar0write4
+# (ARM, deployed by this wrapper).
+PAIRB=${PAIRB:-0}
 # ROUND 215: the handler VAP-array fix (1=on default; ported from the association line)
 VAP_FIX_AUTO=${VAP_FIX_AUTO:-1}
-export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO D2H_KICK_S CLIENT_EARLY AP_MLME
+export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO D2H_KICK_S CLIENT_EARLY AP_MLME PAIRB
 EX=opensource/docs/incoming/wifi-final-image/build-evidence/work/verify/extract
 MOD=/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko   # LINE A (the emission-proven stockparity module)
 PROBE=opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
@@ -69,7 +73,7 @@ if [ "${VAP_FIX_AUTO:-1}" != "0" ] && ! modinfo "$MOD" 2>/dev/null | grep -q '^p
   exit 6
 fi
 echo "== preflight: keepalive_ms=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *keepalive_ms:') vap_fix_auto=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *vap_fix_auto:') param(s) present" | tee -a "$LOG"
-echo "== emission=$EMISSION client=$CLIENT early=$CLIENT_EARLY ap_mlme=$AP_MLME wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO d2h_kick_s=$D2H_KICK_S" | tee -a "$LOG"
+echo "== emission=$EMISSION client=$CLIENT early=$CLIENT_EARLY ap_mlme=$AP_MLME pairb=$PAIRB wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO d2h_kick_s=$D2H_KICK_S" | tee -a "$LOG"
 echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
 FRESH=0
 for i in $(seq 1 240); do
@@ -116,6 +120,7 @@ tools/rscp.sh $EX/etc/hi5622/hostapd-open.proven.conf root@192.168.1.1:/etc/hi56
 [ -f /tmp/hi5622-uci.txt ] && tools/rscp.sh /tmp/hi5622-uci.txt root@192.168.1.1:/etc/config/hi5622 >/dev/null 2>&1
 # ROUND 211: the boot classifier + the read-only devmem reader (CA->PA needs no module attr)
 tools/rscp.sh "$PROBE" root@192.168.1.1:/root/beaconvar-2g-probe.sh >/dev/null 2>&1
+tools/rscp.sh build/bar0write4 root@192.168.1.1:/root/bar0write4 >/dev/null 2>&1
 tools/rscp.sh tftp/bar0read3 root@192.168.1.1:/root/hi5622-bar0read >/dev/null 2>&1
 # deploy the per-unit RF cali files (round 77; kept for completeness - the stockparity module
 # has no cali_send attr, the rung reports CALI=1 and the emission-era line never needed it)
@@ -127,7 +132,7 @@ tools/rscp.sh build/stock-cali/wifi_cali_data_2g.kv root@192.168.1.1:/usr/local/
 echo "  cali files deployed: $(timeout 10 tools/rsh.sh 'ls /usr/local/factory/*.kv 2>/dev/null | wc -l' 2>/dev/null)" | tee -a "$LOG"
 tools/rscp.sh build/lineA-box.sh root@192.168.1.1:/root/final-assoc-box.sh >/dev/null 2>&1
 echo "  box module: $(timeout 10 tools/rsh.sh 'sha256sum /lib/modules/6.18.60/hi5622_wifi.ko' 2>/dev/null | cut -c1-64)" | tee -a "$LOG"
-timeout 10 tools/rsh.sh 'chmod +x /usr/sbin/hi5622-load /root/hi5622-bar0read /root/beaconvar-2g-probe.sh; ls -l /usr/sbin/hi5622-load /etc/config/hi5622 /etc/hi5622/hostapd-wpa2.conf /root/beaconvar-2g-probe.sh; uci -q get hi5622.ap.enabled; uci -q get hi5622.ap.config' 2>/dev/null | tail -6 | tee -a "$LOG"
+timeout 10 tools/rsh.sh 'chmod +x /usr/sbin/hi5622-load /root/hi5622-bar0read /root/bar0write4 /root/beaconvar-2g-probe.sh; ls -l /usr/sbin/hi5622-load /etc/config/hi5622 /etc/hi5622/hostapd-wpa2.conf /root/beaconvar-2g-probe.sh; uci -q get hi5622.ap.enabled; uci -q get hi5622.ap.config' 2>/dev/null | tail -6 | tee -a "$LOG"
 # the observer interface: release wlan0 from NetworkManager for the whole fire so neither the
 # raw scan loop nor the standalone client supplicant is preempted (restored at the end)
 sudo nmcli dev set wlan0 managed no 2>/dev/null
@@ -148,7 +153,7 @@ if [ "${CLIENT_EARLY:-0}" = "1" ] && [ "${CLIENT:-0}" = "1" ]; then
   echo "== phase 2 PRE: the host WPA2 client started BEFORE the rung ($(date +%H:%M:%S)) - its first scan finds the AP as it comes up" | tee -a "$LOG"
 fi
 echo "== run the rung" | tee -a "$LOG"
-timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO D2H_KICK_S=$D2H_KICK_S AP_MLME=$AP_MLME sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
+timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO D2H_KICK_S=$D2H_KICK_S AP_MLME=$AP_MLME PAIRB=$PAIRB sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
 BOX=$!
 # ---------------------------------------------------------------- phase 2: the client
 # ROUND 218 timing fix: the round-217 fire showed the emission window is ~57 s, and the old
