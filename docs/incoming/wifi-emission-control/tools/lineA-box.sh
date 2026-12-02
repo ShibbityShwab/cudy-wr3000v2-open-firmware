@@ -253,6 +253,13 @@ echo "== ap_mlme status: $(cat /sys/bus/pci/devices/0000:00:00.0/cfg80211_status
 dmesg | grep -aE "ap_mlme: (AUTH|ASSOC|PROBE|DEAUTH|.*dropped)|DP rx_drain:.*(escalated|drained)" | tail -10
 echo "== AP-ENABLED dmesg verdict: $(dmesg | grep -acE 'start_ap REFUSED|sequence aborted') refusal/aborted line(s)"
 echo "== dmesg AP: $(dmesg | grep -iE 'AP VAP|AP-ENABLED|start_ap|band_start|wiphy registered' | tail -6 | tr '\n' ' ')"
+# ROUND 257: the D2H decode snapshot (the firmware's own log lines, the g4 id0 oam-log family;
+# rd_poll = a driver-side decode, no device write).  The wrapper reads this again after the client
+# phase; this pre-client snapshot captures the frames of the rung's own win.
+P=/sys/bus/pci/devices/0000:00:00.0
+echo 1 > $P/rd_poll 2>/dev/null; sleep 1
+echo "== D2H DECODE: $(cat $P/rd_decode 2>/dev/null | head -1)"
+cat $P/rd_decode 2>/dev/null | head -40
 [ -n "${D2H_KICK_PID:-}" ] && kill "$D2H_KICK_PID" 2>/dev/null
 echo "D2H_KICK=done"
 # ROUND 233: the RX evidence dump (the §86.2 readout).
