@@ -143,7 +143,7 @@ sleep 2
 # time) - before the 64-node D2H stall (~t=65).  The round-224/225/226 fires started the
 # supplicant AFTER the rung and its auth arrived at the stall instead.
 if [ "${CLIENT_EARLY:-0}" = "1" ] && [ "${CLIENT:-0}" = "1" ]; then
-  printf 'disable_scan_offload=1\np2p_disabled=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
+  printf 'ctrl_interface=/var/run/wpa_supplicant\ndisable_scan_offload=1\np2p_disabled=1\nnetwork={\n\tssid="cudy-ap-test"\n\tpsk="test-passphrase-121"\n}\n' > /tmp/wpa2-client.conf
   sudo wpa_supplicant -B -i wlan0 -c /tmp/wpa2-client.conf -f "$W/supplicant.log" -dd
   echo "== phase 2 PRE: the host WPA2 client started BEFORE the rung ($(date +%H:%M:%S)) - its first scan finds the AP as it comes up" | tee -a "$LOG"
 fi
@@ -161,6 +161,23 @@ CLIENT_SCANS=''
 if [ "$CLIENT" = "1" ]; then
   if [ "${CLIENT_EARLY:-0}" = "1" ]; then
     echo "== phase 2 EARLY: polling the pre-started client ($(date +%H:%M:%S)) - the pre-start aimed the auth before the D2H 64-node stall" | tee -a "$LOG"
+    # ROUND 230: the zero-BSSID early-scan race fix.  The pre-started client's first scan can
+    # answer from the pre-start VAP state (BSSID 00:00:00:00:00:00) before the AP's VAP MAC is
+    # programmed, and the supplicant then locks onto that bogus BSS.  Wait for the box's
+    # "start_ap committed" line, then force a rescan + reassociate so the client only ever
+    # selects the post-set_mac AP (the correct BSSID).
+    APUP=0
+    for i in $(seq 1 18); do
+      if [ "$(timeout 5 tools/rsh.sh 'dmesg | grep -ac "start_ap committed"' 2>/dev/null | tr -dc 0-9)" -ge 1 ] 2>/dev/null; then APUP=1; break; fi
+      sleep 1
+    done
+    echo "  client rescan: AP-committed=$APUP at $(date +%H:%M:%S)" | tee -a "$LOG"
+    for k in 1 2 3; do
+      sudo wpa_cli -i wlan0 scan >/dev/null 2>&1
+      sleep 2
+      sudo wpa_cli -i wlan0 reassociate >/dev/null 2>&1
+      sleep 3
+    done
   else
     wait $SCANPID 2>/dev/null
     echo "== phase 2: the host WPA2 client (scan loop finished, $(date +%H:%M:%S)) - the AP is still in its window" | tee -a "$LOG"

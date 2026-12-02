@@ -7106,3 +7106,39 @@ pre-started client, keepalive + VAP fix, PD13R).
    RX unicast filter / the firmware's user context may still hold the placeholder MAC, so the
    auth frame (addressed to 02:00:68:69:35:01) is not accepted/reported, while broadcast probes
    are.
+
+---
+
+## 252. ROUND 231 (2026-12-02 14:02, ATTENDED): THE ZERO-BSSID RACE IS FIXED (THE CLIENT SELECTS THE CORRECT BSSID) - AND THE UNICAST-AUTH BLOCKER IS NOW CONFIRMED INDEPENDENT OF THE SME MODE AND THE TIMING
+
+### 252.1 The rescan fix works [V]
+
+The wrapper's new rescan step polled the box for `start_ap committed` (detected at 14:02:35, box
+t=63.0 s), then forced three `wpa_cli scan` + `reassociate` cycles. Result: the client's scan
+selected **`02:00:68:69:35:01`** (the correct BSSID) and sent its authentication requests - the
+**zero-BSSID lock-in is gone**. `AP_START=OK`, VAP fix landed, 27 keepalive posts, `ap_mlme=0`
+(hostapd SME).
+
+### 252.2 The unicast-auth blocker persists (and is now well-characterized) [V]
+
+* The client's probes were delivered (6 `mgmt RX delivered`, subtype 0x04, t=60.7-62.5 s) and the
+  D2H stall was at t=70.78 s; the client's post-rescan auth attempts (~t=65-68 s) were **before**
+  the stall - yet the AP still delivered **zero** subtype-0x0b frames and both auths timed out.
+* This boot was **CLASS A** at the AP start (the lottery: the 5th class-A in nine cold boots), a
+  state in which the MAC is not armed - but the RX path is independent of the TX arm, and the
+  same failure was measured on the round-228 **class-C** boot with `ap_mlme=1`.
+* So the unicast-auth delivery failure is now confirmed **independent of**: the boot class, the
+  SME mode (`ap_mlme` 0 vs 1), the client's BSSID selection (fixed), and the D2H stall timing
+  (the first attempts precede it). The firmware accepts and forwards **broadcast probe requests**
+  to the host but not the client's **unicast authentication** to the AP's BSSID.
+
+### 252.3 The prime suspect and the next (host-only) decode [I]
+
+The driver's own `vap_set_mac` readback shows the firmware VAP/user identity as
+**`fw_mac=06:05:04:03:02:01`** instead of the posted `02:00:68:69:35:01` - if the firmware's
+per-user MAC (used by the MAC RX unicast filter / the D2H mgmt routing) still holds that
+placeholder, the auth frame addressed to the real BSSID is dropped at the RX while broadcast
+probes pass. The next step is therefore **host-only**: decode the key-0x0000 set_mac builder and
+the firmware worker that applies it (why the user MAC readback stays the placeholder, and whether
+the frame's user/VAP id or ordering is wrong), and compare with a stock-image boot's readback.
+No further bench cycle is needed for that decode; the fires are paused with this record.
