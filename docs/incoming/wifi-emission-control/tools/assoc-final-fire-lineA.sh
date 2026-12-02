@@ -86,6 +86,17 @@ for i in $(seq 1 240); do
   sleep 5
 done
 [ "$FRESH" = 1 ] || { echo "  NO FRESH BOOT inside the wait window - aborting (nothing deployed/run)" | tee -a "$LOG"; exit 3; }
+# ROUND 233: the box filesystem preflight.  The round-232 fire's rung deploy silently failed with
+# "No space left on device" (the overlay was 100% full from the accumulated firmware variants,
+# module backups and scratch binaries) and the box ran a STALE rung - the fire was recorded as a
+# pair-B fire but the PAIRB step never existed on the box.  Fail closed instead: require >= 2 MB
+# free before any deploy, and verify the deployed rung's hash after the copy (below).
+FREE_KB=$(timeout 10 tools/rsh.sh 'df -k /overlay 2>/dev/null | tail -1' 2>/dev/null | tr -dc 0-9 | awk '{print $NF}')
+if [ -n "$FREE_KB" ] && [ "$FREE_KB" -lt 2048 ] 2>/dev/null; then
+  echo "== BOX FS TOO FULL: /overlay has ${FREE_KB} KB free (< 2 MB) - clean it before the fire (nothing deployed/run)" | tee -a "$LOG"
+  exit 8
+fi
+echo "  box /overlay free: ${FREE_KB:-?} KB"
 echo "== the timestamped scan loop (the emission window capture)" | tee -a "$LOG"
 # ROUND 213: the burst-resolution scan loop.  A full scan takes ~2.8 s (8.8 s cadence);
 # the filtered ch6 scan takes ~0.33 s, so this loop samples every ~1.5 s and can time the
@@ -133,6 +144,15 @@ echo "  cali files deployed: $(timeout 10 tools/rsh.sh 'ls /usr/local/factory/*.
 tools/rscp.sh build/lineA-box.sh root@192.168.1.1:/root/final-assoc-box.sh >/dev/null 2>&1
 echo "  box module: $(timeout 10 tools/rsh.sh 'sha256sum /lib/modules/6.18.60/hi5622_wifi.ko' 2>/dev/null | cut -c1-64)" | tee -a "$LOG"
 timeout 10 tools/rsh.sh 'chmod +x /usr/sbin/hi5622-load /root/hi5622-bar0read /root/bar0write4 /root/beaconvar-2g-probe.sh; ls -l /usr/sbin/hi5622-load /etc/config/hi5622 /etc/hi5622/hostapd-wpa2.conf /root/beaconvar-2g-probe.sh; uci -q get hi5622.ap.enabled; uci -q get hi5622.ap.config' 2>/dev/null | tail -6 | tee -a "$LOG"
+# ROUND 233: the deployed-rung hash gate (the round-232 stale-rung failure).  If the box's copy
+# differs from what this wrapper built, abort BEFORE the rung runs (nothing staged).
+RUNG_SHA=$(sha256sum build/lineA-box.sh | cut -d' ' -f1)
+BOX_SHA=$(timeout 15 tools/rsh.sh 'sha256sum /root/final-assoc-box.sh 2>/dev/null' 2>/dev/null | cut -d' ' -f1)
+if [ "$RUNG_SHA" != "$BOX_SHA" ]; then
+  echo "== DEPLOY GATE FAILED: the box's rung hash ($BOX_SHA) != the built rung ($RUNG_SHA) - stale/dropped deploy; aborting (nothing run)" | tee -a "$LOG"
+  exit 7
+fi
+echo "  rung deploy verified: $RUNG_SHA" | tee -a "$LOG"
 # the observer interface: release wlan0 from NetworkManager for the whole fire so neither the
 # raw scan loop nor the standalone client supplicant is preempted (restored at the end)
 sudo nmcli dev set wlan0 managed no 2>/dev/null

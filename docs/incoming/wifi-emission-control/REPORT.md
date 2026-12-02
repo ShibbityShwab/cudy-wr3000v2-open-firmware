@@ -7190,3 +7190,50 @@ bench-precedented write); (2) vendor parity (`vap_add_body6=0` + one set_mac wit
   one coherent boot gives: pair B written -> the client's unicast auth -> the `rx_parse`/`g1 id13`
   delivery and the client's association state (the lane's H4 readout).
 The round-232 fire is armed and waiting for the human cold cycle.
+
+---
+
+## 254. ROUND 233 (2026-12-02 14:37, ATTENDED): PAIR B WAS ALREADY PRESENT (WRITTEN BY THE FIRMWARE'S CHAIN-A) AND THE AUTH STILL FAILS; THE BOX OVERLAY WAS FULL AND THE STALE-RUNG INCIDENT; THE RX EXPERIMENT IS STAGED
+
+### 254.1 The fire (and the stale-rung incident) [V]
+
+The class-C boot fired with `PAIRB=1 ...`, but the rung actually deployed on the box was **stale**:
+the box's `/overlay` was **100% full**, so the wrapper's rung `scp` failed with
+`No space left on device` (silently - the deploy redirects stderr) and the box ran the previous
+rung (no PAIRB block). The lesson and the fixes are in 254.3. The fires' loaded firmware was
+confirmed as **`FIRMWARE.PD4.bin`** (the rung's default; the wrapper also deploys `PD13R` but only
+`FW_ARG=PD13R` would load it).
+
+### 254.2 The pair-B result [V]
+
+Even without the rung's write, the live read after the AP start showed the AP slot's **pair B =
+`0x00000200/0x68693501`** (the correct values at band0 idx0): on this class-C boot the firmware's
+own **chain-A branch** of the set_mac worker wrote both pairs - the stock-parity state the lane
+predicted. And the client's **three authentication attempts to the correct BSSID
+`02:00:68:69:35:01` still timed out**, with **0 subtype-0x0b deliveries** (`rx_delivered=10`,
+all probes). So **pair B was present and the unicast auth still did not arrive** - the pair-B
+address match is necessary but **not sufficient** (per the lan's H5 table this is the "pair B
+necessary but not sufficient" row: report P4/P5/P7 and stop - no stacking). The remaining
+candidate is the **RX path/escalation** (lane §86: the RX rings have no autonomous consumer and mgmt
+frames captured in them are never escalated to cfg80211).
+
+### 254.3 The incident and the fixes [V]
+
+* the box overlay (13.8 MB ubifs) was full from the accumulated artifacts: five old firmware
+  variants (PD26/PD27/PD28/PD29/BASE, ~4.6 MB), four module backups (~2.5 MB) and scratch
+  binaries/samples (`/root/t`, `/root/devmem`, `/root/bar0write3` - each ~2.9 MB - and two CSV
+  samples); cleaned to **5.1 MB used / 7.9 MB free (39%)** keeping the load-bearing tools, the
+  current module `e1a9f99c`, PD4 + PD13R and the probe/reader;
+* the wrapper now has a **filesystem preflight** (fail-closed below 2 MB free, exit 8) and a
+  **deployed-rung hash gate** (the box's `/root/final-assoc-box.sh` sha256 must equal the built
+  rung, exit 7 otherwise) - the round-232 fire could never recur silently;
+* the current rung is deployed and hash-verified (PAIRB + the RX experiment blocks present).
+
+### 254.4 Staged: the RX-bank experiment (§86.2, rung-only, no rebuild) [U]
+
+The rung now arms the read-only RX bank (`dp_rx_arm`), runs a bounded `dp_rx_drain` loop (22 x 2 s)
+across the client window, and dumps `dp_rx_capture`/`dp_status`/`dp_rings` at the end. If the
+client's auth MPDU (fc 0xB0) appears in the capture, the RX-ring path is proven and the residual
+fix is the driver's **mgmt escalation** (the §86.3 change: classify the 802.11 type in the drain
+and call `cfg80211_rx_mgmt`, plus an autonomous consumer). That driver change + rebuild is the
+next host-side build; the RX fire is the attended confirmation.

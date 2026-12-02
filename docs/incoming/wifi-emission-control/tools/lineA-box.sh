@@ -142,6 +142,24 @@ else
   # IS the deadline).  band0 object CA 0x0015CA08 (boot-constant per the classifier A7) -> host
   # phys 0x406B8000+CA = 0x40814A08; the addresses were verified read-only on the post-fire boot
   # (state 0x219, counter 0xF1=241, mirror 0x64, deadline word readable).
+  # ROUND 233 (lane wifi-emission-control §86.2): the RX-bank experiment.  The round-228/231
+  # fires showed the client's unicast auth never reaches the host while probe requests do.  The
+  # sibling RX audit (§86) found the RX rings have no autonomous consumer and management frames
+  # captured in them are never escalated to cfg80211.  Arm the read-only RX bank, then run a
+  # bounded drain loop across the client window (dp_rx_drain is the only pointer-moving action)
+  # and dump dp_rx_capture/dp_status/dp_rings at the end: if the client's auth MPDU appears in
+  # the capture, the RX ring path is proven and the residual fix is the driver's escalation.
+  RXARM=skipped
+  if [ -e "$P/dp_rx_arm" ] && [ -e "$P/dp_rx_drain" ]; then
+    echo 1 > "$P/dp_rx_arm" 2>/dev/null; RXARM=$?
+    echo "RX_ARM: rc=$RXARM (see dmesg DP rx_arm)"
+    ( i=0; while [ "$i" -lt 22 ]; do
+        echo 1 > "$P/dp_rx_drain" 2>/dev/null
+        i=$((i+1)); sleep 2
+      done ) &
+    RXDRAIN_PID=$!
+    echo "RX_DRAIN: started (22 iterations over ~44 s, covering the client window)"
+  fi
   MACH=0x40814A08
   echo "== machine sampler (READ-ONLY, band object 0x0015ca08): state s4 ctr mir deadline p1540"
   for i in $(seq 1 55); do
@@ -208,3 +226,11 @@ echo "== AP-ENABLED dmesg verdict: $(dmesg | grep -acE 'start_ap REFUSED|sequenc
 echo "== dmesg AP: $(dmesg | grep -iE 'AP VAP|AP-ENABLED|start_ap|band_start|wiphy registered' | tail -6 | tr '\n' ' ')"
 [ -n "${D2H_KICK_PID:-}" ] && kill "$D2H_KICK_PID" 2>/dev/null
 echo "D2H_KICK=done"
+# ROUND 233: the RX evidence dump (the §86.2 readout).
+[ -n "${RXDRAIN_PID:-}" ] && kill "$RXDRAIN_PID" 2>/dev/null
+if [ -e "$P/dp_rx_capture" ]; then
+  echo "== RX_CAPTURE:"; cat "$P/dp_rx_capture" 2>/dev/null
+  echo "== RX_DP_STATUS:"; cat "$P/dp_status" 2>/dev/null | head -6
+  echo "== RX_DP_RINGS:"; cat "$P/dp_rings" 2>/dev/null | grep -iE "rx" | head -8
+fi
+echo "RX_EXPERIMENT=done"
