@@ -7607,3 +7607,45 @@ fed from the frame record built upstream (the RX completion path) - which remain
 un-decoded layer, now with a precise target: the producer of the **frame record** (not the id-3
 notification). The CAMpaign's knowledge of the RX-completion entry (the SMAC RX ISR, not
 recoverable from the name table) remains the entry point for that last layer.
+
+---
+
+## 266. ROUND 242 (2026-12-02 15:38-15:42, ATTENDED COLD FIRE): THE FIRST-EVER STOCK-PARITY FIRE - THE STOCK'S AP-SETUP ORDER RUNS AND THE AP RADIATES; THE CLIENT'S AUTH STILL TIMES OUT (THE STOCK-PARITY HYPOTHESIS IS EXONERATED)
+
+### 266.1 The run [V]
+
+Tuple: `STOCK_PARITY=1 VAP_TWO_CYCLE=0 CLIENT=1 CLIENT_EARLY=1 D2H_KICK_S=2 KEEPALIVE_MS=5000`,
+module `c6536119…` (92 params), the HT20 fixture, fresh cold boot (uptime 29 s), recovery door
+armed, no flash, no rmmod, one module load. Wave
+`build/linux-kbuild/waves/round242-stockparity/` (ROUND.md).
+
+| step | result |
+| --- | --- |
+| the stock-parity AP start | **AP_START=OK** - the stock's full AP-setup order ran for the first time (the lane was host-only; the plan was never fired) |
+| the five band-config frames | posted: 13/17 `set_freq` 0x0052, 15/17 `sync_003c` 0x003c (+ frames 1-12: `mib_by_bw` 0x01CF, `chan_follow` 0x03E4, `uapsd` 0x000B, ...) - the stock's captured messages, posted by our stack for the first time; 0 aborted/refused lines |
+| the plan steps | the forced 0x0073 {3} state, the 0x0124 re-post, the 0x015D, the 0x0065 vap start, the 0x0242 band start - all posted |
+| the boot class | **CLASS A at AP start** (MAC not armed) -> **post-window CLASS C** (self-armed within the window) |
+| **the emission** | **the AP RADIATED**: the client's scan found BSS `02:00:68:69:35:01` SSID `cudy-ap-test` freq 2437 at **-36 dBm** and selected it |
+| the client | "Trying to authenticate with 02:00:68:69:35:01" -> 4x "Authentication request sent successfully" -> **4x "SME: Authentication timed out"**; no association |
+| the P8 producer | 0x00310303 -> 0x00561111 (**+14**): the MAC received the client's frames |
+| keepalive | 28 posts |
+| the D2H oam-log snapshot | 0 frames (the decode ring did not populate; a negative for the log readout as wired) |
+
+### 266.2 The verdict [V]
+
+**The stock's full AP-setup parity does NOT change the unicast-auth forwarding failure.** With the
+AP started by the stock's own five band-config messages + forced state + re-posts, the AP radiates
+(the client sees it at -36 dBm and selects the correct BSSID), the MAC receives the client's frames
+(P8 +14), and the client's authentication still times out - identical to our legacy AP-start order.
+**The stock-parity hypothesis for the association is exonerated**; the frontier remains the
+**firmware's RX forwarding/accept condition** (the frame-record / per-frame forward flag
+`info[+6]` layer - the auth reaches the MAC but not the host).
+
+### 266.3 What it establishes [V]
+
+1. The stock-parity plan is executable and correct (the AP starts; the five vendor messages post) - a first.
+2. The AP radiated on a class-A-then-self-armed boot (the client's sighting) - the emission question is unchanged.
+3. The auth drop is firmware-side and **independent of the host's AP-setup order** - the strongest evidence yet for the frame-record/forward-flag layer.
+4. The next discriminating experiment: the **pair-B address-entry fire** (`PAIRB=1`, a class-C
+   golden boot; the rung writes pair B 0x403FA0F4/0x403FA0F8 with a readback) + the client - if
+   the MAC's unicast address filter needs pair B, the auth frames would be delivered.
