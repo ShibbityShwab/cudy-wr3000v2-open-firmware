@@ -66,7 +66,23 @@ window length in `scan.log` (the post-window classifier snapshot adds the firmwa
 Decision: the window tracking `KEEPALIVE_MS` = the deadline model holds; tune to the longest
 interval that sustains (fewer posts = less overhead).
 
-## F2 - the keepalive frame shape/subtype (one rebuild + one cold boot)
+## F2 - the keepalive frame shape/subtype (one rebuild + one cold boot) - **BUILT (round 250) [V]**
+
+**Status: BUILT and plumbed (2026-12-02).** The driver's keepalive now takes **`keepalive_shape`**:
+`0` = the historic 30-B auth response (byte-identical default), `1` = a probe response (fc 0x50,
+broadcast, the fixed fields), `2` = a **beacon** (fc 0x80, broadcast + the 12-byte fixed fields).
+Built: CC=62, warnings=0, **params=92**, ALL GATES PASS - module
+`hi5622_wifi.stockparity.strip-debug.ko` **521,360 B** sha256
+`c6536119826fe7fb513962cc804b25fed21e2d2bb3f2af255a59bd1a0514e243` (unstripped `d6fca473…`
+1,834,676 B); the `wifi-stock-parity/FIRE-RECIPE.md` pins are updated. Fire:
+`KEEPALIVE_SHAPE=2 KEEPALIVE_MS=5000` (the rung's insmod takes `keepalive_shape=$KA_SHAPE`; the
+wrapper passes it with a fail-closed shape preflight, exit 9 on a stale artifact). Expected
+observable: the scan-observed emission window length vs the shape-0 baseline (~57 s); the
+rung's post-window snapshot for any firmware-state change. A shape-0 fire is behaviourally
+identical to the round-236 module.
+
+The pre-build analysis follows.
+
 
 If F1 fails, the posts may be consumed but not counted as the supervisor's TX events (the
 firmware may require a *transmitted* frame, not a submitted one). The keepalive frame is a 30-B
