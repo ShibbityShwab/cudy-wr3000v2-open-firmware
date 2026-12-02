@@ -8405,3 +8405,32 @@ long settled bench period. Practical reading: rapid repeated power cycles are no
 A; a longer power-off (minutes) is the untried variable, and if class A does not return in a later
 session the R1 read must be taken then. The L1 instrument and the class table datum stand; no
 write, no patch, no conclusion about R1 either way.
+
+### 279.5 Round 268 (the long-power-off boot): the DECISIVE read - R1 is FALSIFIED
+
+A fifth L1 attempt followed a longer power-off (box unplugged for minutes). The verdict was again
+VALID with BOOT CLASS C - but this time the entry witness was present: the `rx_attrib` last-auth
+snapshot read `ts=0x00cfad40 seq=0x0001 SA=14:ac:60:46:83:9d` (the client's MAC), i.e. the unicast
+auth DID enter the CPU0 auth block on this boot. The live `authclass` read on the same boot:
+
+```
+class 00 (module ctx) type=2 state=1 bmp=0x3c15 band=0x0015ca08   <- NOT state=0
+all other classes: type 0/1 with state=0 or type=2 only for class 00
+```
+
+**The A9 tail-gate predicate (`class_obj[+4]==2 && class_obj[+0xE]==0`) was FALSE on a boot where
+the auth demonstrably entered the block and was still not delivered (`auth30=0`; the block's
+user-record fields unchanged again, so the attack/rate/dup exits did not run). R1 is FALSIFIED as
+the operative drop; the final tail gate at 0x9148C-0x9149C is not what consumes this frame.** The
+boot-class hypothesis from SS279.4 is also dead: this class-C boot did route the auth into the
+block (the earlier class-C boots simply did not receive it - that variance is timing/other, not
+the golden-page class).
+
+Also noted: the `authclass` table's class-00 object is the module context (consistent with
+SS279.1), and `chip+0x501` read 0x02 (the block was armed).
+
+Next work (host-only, no bench): the A9 decode's tail-gate branch is not the drop, so the forward
+flag must be cleared (or the append/return skipped) elsewhere on this path - the remaining
+candidates are the 0x908E4 peer-lookup-failure continuation, the caller's `sl/r6` gating at
+0x91906-0x91938, and a post-enqueue D2H stall; a new instrument (a read-only driver probe of the
+enqueue state, or a flag-store trace) is needed. L2/L3 are moot until that is resolved.

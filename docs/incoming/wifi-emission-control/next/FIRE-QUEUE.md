@@ -166,7 +166,7 @@ the AP start). The decoded answer and its evidence are `next/trackA/A9-post-snap
 
 * **L1 - confirm the mechanism (read-only, zero risk; CAN RIDE ANY FUTURE FIRE).** In the same
   boot as an auth burst read `cat /sys/bus/pci/devices/0000:00:00.0/authclass` (and `rx_attrib` +
-  `cfg80211_status`). **ATTEMPTED 2026-12-02 21:42-22:07 (rounds 264/265/266/267): the attribute works and the full class
+  `cfg80211_status`). **RESULT 2026-12-02 22:15 (round268, after a longer power-off): with the entry witness PRESENT (lastauth = client MAC) the class-00 object read `type=2 state=1` - the tail-gate predicate was FALSE, so R1 is FALSIFIED: the A9 final tail gate is NOT the drop. Earlier attempts (rounds 264/265/266/267) were class-C boots where the auth was not routed into the block at all (the boot-class hypothesis is dead: round268 is class C and DID route it). Next work is HOST-ONLY: find where the forward flag is cleared / the append skipped (0x908E4 continuation, caller sl/r6 gating, post-enqueue D2H stall) with a new read-only enqueue/flag instrument; L2/L3 moot until then, L3 staged/unauthorized.** The attribute itself works and the full class
   table was captured, but all three runs were CLASS C and the last-auth snapshot stayed ZERO (the
   auth never reached the block on class-C boots; probes were delivered) - so R1 is PENDING a
   class-A boot.** Refinements from the live table: the class-0 object IS the module ctx
