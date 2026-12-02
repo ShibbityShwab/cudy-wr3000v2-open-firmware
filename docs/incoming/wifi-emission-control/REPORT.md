@@ -7266,6 +7266,11 @@ ALL GATES PASS**. New artifacts:
 The round-215 pin (`e1a9f99c`, 520,840 B) is superseded; `wifi-stock-parity/FIRE-RECIPE.md` now
 names the round-236 pins.
 
+**KAT (host-only, after the build):** `bash /home/shibbityshwab/stockparity/tools/run-kat.sh` compiles
+the portable sources the kernel module compiles and asserts the literal bytes/plan/gates:
+**KAT: PASS (116 passed, 0 failed)**, default identity PASS, compile 0 warnings. The kernel-only
+drain change is covered by the kernel build (CC=62, warnings=0).
+
 ### 255.3 The fire (armed) [U]
 
 `CLIENT=1 CLIENT_EARLY=1 D2H_KICK_S=2` on the round-236 module: the rung arms the read-only RX
