@@ -7306,3 +7306,41 @@ Both are staged in `tools/lineA-box.sh`; the fire is re-armed (`CLIENT=1 CLIENT_
 D2H_KICK_S=2`) on the round-236 module. A class-C boot is required for the escalation test (the
 class-A boot cannot answer the auth anyway). The boot-class lottery remains the gating variable;
 the observed frequency over the recent cold boots stays ~50/50.
+
+---
+
+## 257. ROUND 236 (2026-12-02 15:03, ATTENDED): THE RX-RING ESCALATION RAN BUT THE RINGS CARRY NO MGMT FRAMES - THE MGMT PATH IS THE FIRMWARE'S D2H FORWARDING (WHICH DROPS THE AUTH); THE ARM ALSO REVERTED ON A CLASS-C-AT-START BOOT
+
+### 257.1 The fire [V]
+
+A real router cold boot (caught at uptime 26 s, the deploy hash-verified) with the round-236
+escalation module + the corrected rung: `DP_TXQ_SYNC=0` (the drain gate's missing half now runs),
+`RX_ARM: rc=0`, **22 `dp_rx_drain` actions, 0 refused** - the gate is satisfied. The AP is up
+(`ap-mlme: up=1 fsm=1 band=0 ch=6 bssid=02:00:68:69:35:01`).
+
+### 257.2 The decisive negative: the RX rings never carry the mgmt frames [V]
+
+Every drain reported `no new completion (rx_pending=0 norm_rptr=0x0020 small_rptr=0x0020
+cmp_wptr=0x0000) - no pointer moved`; the capture stayed **0 frames**; `rx_mgmt_escalated` was
+never incremented; and the MLME counters stayed **`rx_queued=0 parsed=0`** (no frame delivered)
+while the same window delivered **8 probe requests via the D2H path** (`mgmt RX delivered`). So
+the **RX rings (norm/small) carry data MSDUs only** - **management frames never enter them**; the
+firmware forwards received mgmt frames via its D2H group-1 id-13 path. The RX-drain escalation is
+therefore **not applicable to mgmt frames**, and the unicast-auth blocker remains the
+**firmware's D2H mgmt forwarding** (probes forwarded, unicast auth not). The escalation code is
+harmless and stays (it will handle any mgmt MPDU that ever lands in a ring), but it is not the
+association fix.
+
+### 257.3 The arm revert [V]
+
+The boot read **CLASS C at the AP start** (the arm words present) and **CLASS A at the
+post-window snapshot** - the arm was written and **reverted during the window** (the same
+"silent unarmed completion" the class-A analysis found). So even a class-C-at-start boot can
+lose the arm before the client associates; the two association prerequisites (a persistent arm
+and the firmware forwarding the auth) are both firmware-side.
+
+### 257.4 Next [U]
+
+The next decode target is the **firmware's D2H mgmt RX forwarding condition**: the g1 id13
+builder (the lane's earlier decode: builder CA `0xBA14A`) and the caller's subtype/gate logic that
+forwards probe requests but not the unicast auth. Host-only, from the pinned image.
