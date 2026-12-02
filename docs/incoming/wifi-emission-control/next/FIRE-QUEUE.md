@@ -166,9 +166,15 @@ the AP start). The decoded answer and its evidence are `next/trackA/A9-post-snap
 
 * **L1 - confirm the mechanism (read-only, zero risk; CAN RIDE ANY FUTURE FIRE).** In the same
   boot as an auth burst read `cat /sys/bus/pci/devices/0000:00:00.0/authclass` (and `rx_attrib` +
-  `cfg80211_status`). PASS/confirm: the class whose `bmp==0x2810` reads `type==2 && state==0` (the
-  exact tail-gate drop predicate at CA 0x9148C-0x9149C). Falsify: `state in {1,2}` on that class
-  -> the next instrument is a flag-store trace, not L2/L3.
+  `cfg80211_status`). **ATTEMPTED 2026-12-02 21:42-21:56 (rounds 264/265/266): the attribute works and the full class
+  table was captured, but all three runs were CLASS C and the last-auth snapshot stayed ZERO (the
+  auth never reached the block on class-C boots; probes were delivered) - so R1 is PENDING a
+  class-A boot.** Refinements from the live table: the class-0 object IS the module ctx
+  (`type=2 state=1 bmp=0x3c15` on those boots; `0x3c15` is the ap_mlme post while the census
+  `0x2810` is the driver's own last post) and NO object had `type==2 && state==0`. On a class-A
+  boot: PASS/confirm = the dispatched class reads `type==2 && state==0` (the exact tail-gate drop
+  predicate at CA 0x9148C-0x9149C); Falsify = `state in {1,2}` -> the next instrument is a
+  flag-store trace, not L2/L3.
 * **L2 - the host config message (only if L1 confirms).** The CPU0 image has the class-object
   transitions 1->2 (FUN_961E0) and 2->1 (0x4B9xx) but NO 0->1 writer: the clean-room start_ap is
   missing a host message that starts the management class. Find it by diffing the vendor H2D

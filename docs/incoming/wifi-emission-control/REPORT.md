@@ -8339,3 +8339,56 @@ its pre-edit copy) reproducing the tree byte-for-byte [V]; all three KAT blocks 
 the Lead [V]; the pins above were re-hashed on disk [V]. Lane REPORT this section; A9/A10/A11
 reports; EVIDENCE-INDEX EV-448/EV-449/EV-450; ledger 2026-12-02 21:25; STATUS section 0/4,
 SESSION-HANDOVER, FIRE-QUEUE updated; tools/check-repo.sh PASS; both repos committed and pushed.
+
+## 279. THE L1 BENCH ATTEMPT (2026-12-02 21:42-21:56, ATTENDED): the class-state probe is live, but the confirming boot did not come - class-C boots do not route the unicast auth into the block
+
+After the Phase-3 build, the L1 read (the A9 R1 confirmation) was attempted three times at the
+bench (rounds 264/265/266; human at the router, recovery door READY, UART read-only, nothing
+outside the attended fires).
+
+### 279.1 What the instrument showed (it works)
+
+`authclass` produced the full 19-object class table on every read:
+
+```
+class 00  ptr=0x00119758  (this IS the module ctx)  idx=0  type=2 state=1 bmp=0x3c15 band=0x0015ca08
+class 04  ptr=0x0011c458  idx=4  type=1 state=0 bmp=0x0000 band=0x0015e570 (band 1)
+class 18  ptr=0x001261d8  idx=18 type=0 state=0 bmp=0x0000 band=0x0015ca08
+classes 01-03,05-17: type=0 state=0 bmp=0x0000 band=0
+chip51C=0x00 chip4F2=0x03 chip6DC=0x0000
+```
+
+Two facts follow. (a) The class-0 table entry resolves to the module context itself, so the A9
+tail gate's `class_obj[+4]/[+0xE]` for class 0 are the module ctx fields (`+0x188` = the driver
+mgmt bitmap; live value 0x3c15, the ap_mlme post - the census's 0x2810 is the driver's own last
+post, and the firmware field holds the last of the two). (b) On these boots **no object satisfies
+the drop predicate `type==2 && state==0`**: class 0 is `type=2 state=1`; the others are type 0/1.
+
+### 279.2 What the bench did NOT show (the confirming boot)
+
+All three runs were VALID (AP_START=OK) but **class C**, and on every one the `rx_attrib`
+last-auth snapshot stayed ZERO with `auth30=0`: even though probes were delivered (4/9/6 id13
+events, probe requests in the 80-159 B bucket), the client's unicast auth **never reached the
+0x8F77C block at all**. That is a different (earlier) variance than the Phase-2/bench-session
+class-A runs (rounds 259/262), where the snapshot DID update and the auth entered the block.
+
+So this bench datum is a boot-class split:
+* **class-A boots:** the unicast auth is routed to the CPU0 auth block (snapshot updates) and is
+  then lost; the A9 tail gate is the standing candidate for that loss, but its predicate has not
+  yet been observed on an A boot;
+* **class-C boots:** the unicast auth is not routed to the block at all (snapshot zero) while
+  probe frames are delivered normally - i.e. the class-C variance sits EARLIER than the block.
+
+The three class-C boots also show the class table is byte-identical across boots (class0
+`type=2 state=1 bmp=0x3c15 band=0x0015ca08`), so the leftover question is what class-A boots hold
+there - if class0 is `state=0` on A boots, the A9 tail gate explains the class-A loss exactly
+(and the A/C difference is the mgmt-class start state). That is the next bench read.
+
+### 279.3 State after the attempt
+
+* L1 instrument: BUILT and LIVE-VERIFIED; it must be re-run on a class-A boot (the wrapper
+  prints BOOT CLASS in the verdict; only a class-A run with a non-zero last-auth snapshot is
+  interpretable for R1).
+* No action was taken beyond the read-only probes; no firmware patch, no write; L2/L3 remain
+  staged and unauthorized.
+* Waves: round264/265/266-authclass (box-out, authclass-postfire.txt, L1-RESULT.md).

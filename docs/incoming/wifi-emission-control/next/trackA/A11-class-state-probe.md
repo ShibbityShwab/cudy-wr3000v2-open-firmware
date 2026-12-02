@@ -179,3 +179,18 @@ cmp /tmp/a11/verify/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi562
 * local (gitignored) build evidence: `build/linux-kbuild/a11/`
 * host-only: no router/SSH/fire contact; `REPORT.md`, `EVIDENCE-INDEX.md`, `STATUS.md` and the
   ledger were not touched; nothing committed or pushed.
+
+## 5. FIRST BENCH ATTEMPT (2026-12-02 21:42-21:56; rounds 264/265/266)
+
+Three attended VALID runs (all CLASS C) captured the table. Observed on every read: class 00 =
+the MODULE CTX (ptr=0x00119758, type=2 state=1 bmp=0x3c15 band=0x0015ca08), class 04
+type=1 state=0 (band1), class 18 type=0 state=0 (band0), all others type=0 state=0,
+chip51C=0x00 chip4F2=0x03 chip6DC=0x0000. Two refinements from live data: the census's
+filter_bitmap=0x2810 is the driver's own last post while the class object's +0x188 holds 0x3c15
+(the ap_mlme post - the firmware field keeps the last of the two), and on these boots NO object
+satisfies the drop predicate type==2 && state==0. All three class-C runs had the last-auth
+snapshot ZERO (auth30=0) while probes were delivered, i.e. the class-C variance sits EARLIER
+than the tail gate; the R1 confirmation therefore requires a class-A boot (the class-A
+bench-session runs 259/262 did enter the block). If class0 reads state=0 on an A boot, R1 is
+confirmed; if 1/2, it is falsified and the next instrument is a forward-flag trace. No write and
+no firmware patch was made.
