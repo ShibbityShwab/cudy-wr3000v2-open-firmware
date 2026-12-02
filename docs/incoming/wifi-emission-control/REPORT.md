@@ -6992,3 +6992,40 @@ every 2 s - the remaining host-side D2H handshake after the ack/publish negative
 **supplicant is pre-started before the rung** so its ~10 s init finishes as the AP comes up and
 its first scan+auth lands ~t=56-59 (box time), before the 64th node (~t=65), with `p2p_disabled=1`
 to shorten the init. Landed in `tools/lineA-box.sh` and `tools/assoc-final-fire-lineA.sh`.
+
+---
+
+## 249. ROUND 227 (2026-12-02 13:05, ATTENDED): THE ANNOUNCE PATH IS ONE-SHOT BY DRIVER POLICY; A CLASS-A BOOT SHIPS ZERO-BSSID FRAMES; THE PRE-START TIPING MARGIN IS MEASURED (10 s)
+
+### 249.1 The announce (negative, policy-blocked) [V]
+
+The round-227 fire re-posted `hcc_sr_announce` in the 2 s kick loop to test the ETE
+availability handshake. Every call was refused by the driver's own policy:
+`HCC H2D: refused - a REAL post-ready frame was already committed this load (h2d_txq_sync/
+h2d_send); liveness stub and real message are one idea: one frame per module load`. The rung's
+boot ladder already committed the one real post-ready frame, so the announce cannot be re-posted
+without changing that policy (a rebuild) - **the announce is not a usable periodic D2H lever as
+shipped.**
+
+### 249.2 The class-A zero-BSSID frames [V]
+
+This boot was **CLASS A** (post-window: `state[1]=3`, `D1 0x40108214=0x0`, `D4=0x0`; not armed).
+New symptom: the client's scan found our SSID with **BSSID `00:00:00:00:00:00`** at -38 dBm
+(`Add new id ... BSSID 00:00:00:00:00:00 SSID 'cudy-ap-test'`; `selected BSS 00:00:00:00:00:00`;
+then "Already associated or trying to connect with the selected AP"). The AP's air frames carried
+a **zero addr2** on this boot, so the supplicant never sent a valid authentication to
+`02:00:68:69:35:01` (`CLIENT EVENTS: none`). The same boot's dmesg shows the driver's own
+`vap_set_mac post: ... fw_mac=06:05:04:03:02:01 (mismatch - the readback identity differs from
+the posted MAC)` - the firmware VAP object's MAC identity was not updated on this class-A boot.
+The correct-BSSID air frames in the previous class-A/self-armed fire (round 224, -29 dBm at
+`02:00:68:69:35:01`) came with the hostapd probe responses/host TX path, so the zero-BSSID mode
+is boot-dependent, not a fixed property of class A.
+
+### 249.3 The pre-start timing margin [V]
+
+The round-227 fire measured the timing the design needs: the pre-started client's probe requests
+reached the AP at **t=61.5 s** (7 `mgmt RX delivered` lines, subtype 0x04) and the D2H stream
+reached its 64th node at **t=71.46 s** - a **~10 s margin**. On a class-C boot (AP armed at the
+start, correct BSSID) the client's scan+auth at t~63-66 should therefore be **delivered before the
+stall**. The class-A boot (no arm + zero BSSID) prevented this fire from testing it, so the same
+fire is retried for a class-C boot (round 228).
