@@ -7431,3 +7431,18 @@ module already contains the plan). The fire is armed: `STOCK_PARITY=1 VAP_TWO_CY
 CLIENT=1 CLIENT_EARLY=1 D2H_KICK_S=2` plus the P1-P11 attribution pack - one cold boot tests the
 stock's full AP-setup order against both open questions: the emission (do the band-config
 messages change it?) and the unicast-auth forwarding (does the firmware path change?).
+
+---
+
+## 261. ROUND 240 (2026-12-02 15:17, HOST-ONLY): THE STOCK-PARITY CHANdef FIXED - THE VENDOR FIXTURE IS NOHT AND WOULD HAVE REFUSED THE FIRST-EVER STOCK-PARITY FIRE
+
+The stock-parity plan refuses a `20_NOHT` chandef (`-EOPNOTSUPP` before any frame, lane
+`wifi-stock-parity` FIRE-RECIPE §1). The vendor `hostapd-wpa2.conf` fixture has `hw_mode=g` +
+`channel=6` and **no `ieee80211n`/`ht_capab`** - hostapd would negotiate **20_NOHT** and the
+armed stock-parity fire would have refused at `start_ap`. Fix: a lane-local research variant
+`build/hostapd-fixtures/hostapd-wpa2-ht20.conf` (= the vendor fixture + `ieee80211n=1` +
+`ht_capab=[HT20][SHORT-GI-20]`, the vendor fixture itself untouched); the wrapper now deploys it
+for `STOCK_PARITY=1` fires. The fire is re-armed with the HT20 fixture
+(`stock_parity=1 vap_two_cycle=0` + the P1-P11 pack + the client), so the first execution of the
+stock's full AP-setup order should reach the five vendor band-config messages instead of a
+chandef refusal.

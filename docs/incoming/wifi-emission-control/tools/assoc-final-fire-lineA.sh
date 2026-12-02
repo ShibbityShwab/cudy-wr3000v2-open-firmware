@@ -130,7 +130,12 @@ tools/rscp.sh "$MOD" root@192.168.1.1:/lib/modules/6.18.60/hi5622_wifi.ko >/dev/
 # ROUND 204: the PD13R firmware (the emission-era image); FW_ARG overrides
 tools/rscp.sh /home/shibbityshwab/admitpatch/FIRMWARE.PD13R.bin root@192.168.1.1:/lib/firmware/hi_wifi/FIRMWARE.PD13R.bin >/dev/null 2>&1
 tools/rscp.sh $EX/usr/sbin/hi5622-load root@192.168.1.1:/usr/sbin/hi5622-load >/dev/null 2>&1
-tools/rscp.sh $EX/etc/hi5622/hostapd-wpa2.conf root@192.168.1.1:/etc/hi5622/hostapd-wpa2.conf >/dev/null 2>&1
+# ROUND 239: the stock-parity plan needs the stock's HT20 chandef; the vendor fixture is NOHT
+# (no ieee80211n/ht_capab) and start_ap would refuse -EOPNOTSUPP before any frame.  Deploy the
+# lane's HT20 research variant for a STOCK_PARITY=1 fire.
+HAPD_CONF="$EX/etc/hi5622/hostapd-wpa2.conf"
+if [ "${STOCK_PARITY:-0}" != "0" ]; then HAPD_CONF=build/hostapd-fixtures/hostapd-wpa2-ht20.conf; fi
+tools/rscp.sh "$HAPD_CONF" root@192.168.1.1:/etc/hi5622/hostapd-wpa2.conf >/dev/null 2>&1
 tools/rscp.sh $EX/etc/hi5622/hostapd-open.proven.conf root@192.168.1.1:/etc/hi5622/hostapd-open.proven.conf >/dev/null 2>&1
 [ -f /tmp/hi5622-uci.txt ] && tools/rscp.sh /tmp/hi5622-uci.txt root@192.168.1.1:/etc/config/hi5622 >/dev/null 2>&1
 # ROUND 211: the boot classifier + the read-only devmem reader (CA->PA needs no module attr)
