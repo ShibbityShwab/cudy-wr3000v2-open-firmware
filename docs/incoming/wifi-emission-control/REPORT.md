@@ -7446,3 +7446,49 @@ for `STOCK_PARITY=1` fires. The fire is re-armed with the HT20 fixture
 (`stock_parity=1 vap_two_cycle=0` + the P1-P11 pack + the client), so the first execution of the
 stock's full AP-setup order should reach the five vendor band-config messages instead of a
 chandef refusal.
+
+---
+
+## 262. ROUND 243 (2026-12-02 15:22, HOST-ONLY): THE FIRMWARE MESSAGE-DISPATCH TABLE DECODED AND THE MISSING RX PRODUCER IDENTIFIED (`FUN_00085914`)
+
+### 262.1 The dispatch table [V]
+
+A literal scan of the pinned image for the handler/builder addresses found them in a **12-byte
+`{u32 id, u32 handler (Thumb), u32 0}` table starting at CA `0x10CC08`** - the firmware's
+message dispatch table. The entries read:
+
+| id | handler | note |
+| ---: | ---: | --- |
+| 1 | `0x40A31` | |
+| 2 | `0xB9781` (Thumb) | = `FUN_000b9780`, the CRX builder / mgmt path |
+| **3** | **`0xBBC9D`** | = the **RX-complete handler 0xBBC9C** (the sibling lane's registration) |
+| 4 | `0x8F52D` | |
+| 5 | `0xB9781` | = `FUN_000b9780` again |
+| 6 | `0x92889` | |
+| 9 | `0x627FD` | |
+| 0x27 | `0x8CF85` | |
+| 0xA | `0x956A9` | |
+| 0xB | `0x60B4D` | |
+| ... | ... | further groups follow at 0x10CC84 (ids 0x0C, 0x0E, 0x1A, 0x1B, 0x1F, 0x23, 0x25, 0x26, 0x28, 0x2A) and 0x10CD08 (ids 1, 2, 3, 6, 7) |
+
+### 262.2 The missing producer identified [V]
+
+The producer that posts the **id-3 messages** is **`FUN_00085914`** (the only deposit caller
+writing `hdr[6] = 3`): it allocates a node (`FUN_00102822`), fills the header
+(`hdr[0]` low nibble 1, `hdr[6]=3`, `hdr[7]=0`, `hdr[1]` high nibble = the dst from
+`param_1[2]<<4`, `hdr[2]=param_1[1]`, `hdr[3]=param_1[0]`, the event code `param_2` at node
++0x14), builds the payload via `FUN_000c1e44`, and deposits through `FUN_00102760`; failures log
+0x253/0x269/0x271 and free the node. Its callers (with the event code each passes as `param_2`)
+are: `FUN_00042740` 0x7e9, `FUN_00086b78` 0x7e2, `FUN_00086be4` 0x7d1, `FUN_00091bb4` 0x1F3
+(499), `FUN_000a2088` 0x7da, `FUN_000a3fc0` 0x7d6, `FUN_000a66d4` 0x4c2, `FUN_000c0a28` 5,
+`FUN_000d5fa6` 0x101. So the id-3 family is the firmware's **host-notification/event** channel,
+with per-event codes - and the id-3 dispatch (0xBBC9C) turns those events into the host's
+mgmt-RX (`g1 id13`) and other D2H messages.
+
+### 262.3 Next [U]
+
+Decompile the **id-3 dispatch handler at CA 0xBBC9C** (a function entry per the table; Ghidra did
+not split it out of the large `FUN_000b9780`, so it needs a ForceFunc/rizin focus) to map its
+event-code cases to the CRX builder calls: the received-mgmt-frame event code then names the RX
+producer path, and the `info[+6]` forward flag's writer becomes visible - the last step to
+explaining the unicast-auth drop.
