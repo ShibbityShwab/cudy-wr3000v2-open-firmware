@@ -7279,3 +7279,30 @@ drained mgmt MPDU), dumps `dp_rx_capture`, and the client's post-rescan auth run
 boot gives: the AP_START/CLASS/sightings triple, `RX_ARM`/`RX_DRAIN`, the mgmt delivery and
 `rx_mgmt_escalated` counters, and the client's association state - the first test of the RX-path
 fix. The recovery door is armed; the operator cold cycle starts it.
+
+---
+
+## 256. ROUND 235 (2026-12-02 14:54, ATTENDED): THE FIRST ESCALATION-MODULE FIRE WAS A CLASS-A BOOT AND THE RX DRAIN WAS GATE-REFUSED - TWO STAGING GAPS FOUND AND FIXED; THE FIRE IS RE-ARMED
+
+### 256.1 The fire [V]
+
+The round-236 module (`73fa5acd`) booted **CLASS A** (D1=0, state[1]=3; the lottery) with the
+pair A/pair B registers **both present** (`0x200/0x68693501` - the firmware's chain-A wrote them
+again). The client's 4 auths (post-rescan, correct BSSID) all timed out. The RX experiment
+evidence showed `RX_ARM: rc=0` and `RX_DRAIN: started (22 iterations)` but **every drain was
+refused**: `DP rx_drain: refused by gate 'phase_or_ctx_or_txq_gate' - no device write (needs
+dp_setup + dp_txq_sync in this load)` - the rung ran `dp_setup` but never the **`dp_txq_sync`**
+attr the drain's write gate requires. The mgmt escalation therefore never ran
+(`rx escalation: ... escalated=` empty; no captures).
+
+### 256.2 The fixes [V]
+
+1. the rung now runs `echo 1 > $P/dp_txq_sync` in the boot ladder (the RX-drain gate's other
+   half; independent of the `h2d_txq_sync72` address sync); it logs `DP_TXQ_SYNC=<rc>`;
+2. the ap_mlme counters are read from the **`cfg80211_status`** attr (not `status`), so the
+   escalation fire records the MLME's auth/assoc counters (`auth_rsp_tx`, `rx_queued`,
+   `rx_parsed`, `rx_forwarded`, the deliver-gates) - the decisive readout for the escalation.
+Both are staged in `tools/lineA-box.sh`; the fire is re-armed (`CLIENT=1 CLIENT_EARLY=1
+D2H_KICK_S=2`) on the round-236 module. A class-C boot is required for the escalation test (the
+class-A boot cannot answer the auth anyway). The boot-class lottery remains the gating variable;
+the observed frequency over the recent cold boots stays ~50/50.

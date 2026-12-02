@@ -69,6 +69,10 @@ ip link set wlan0 up
 echo 1 > $P/dp_probe 2>/dev/null; echo "DP_PROBE=$?"
 echo 1 > $P/dp_setup 2>/dev/null; echo "DP_SETUP=$?"
 echo 1 > $P/dp_mac_tail_init 2>/dev/null; echo "MAC_TAIL=$?"
+# ROUND 235: the RX-drain write gate needs dp_setup + dp_txq_sync in the same load (the
+# round-236 fire's dp_rx_drain was refused: "gate 'phase_or_ctx_or_txq_gate'").  dp_txq_sync
+# publishes the DP TXQ table (the gate's other half); it is independent of h2d_txq_sync72.
+echo 1 > $P/dp_txq_sync 2>/dev/null; echo "DP_TXQ_SYNC=$?"
 echo "== rings before AP:"; cat $P/dp_rings 2>/dev/null | grep -iE "host rings" | head -1
 # THE AP START.  hostapd's rc is the definitive evidence: a refused start_ap makes it fail
 # (round 210: rc=1, "Failed to set beacon parameters") and the driver logs a start_ap REFUSED /
@@ -222,6 +226,10 @@ echo "== vap-array fix: $(cat /sys/module/hi5622_wifi/parameters/vap_fix_auto 2>
 dmesg | grep -a "frame post 'keepalive'" | tail -3
 echo "== frame posts: total=$(dmesg | grep -ac 'frame post') refused=$(dmesg | grep -ac 'frame post.*REFUSED')"
 echo "== mgmt path: rx_delivered=$(dmesg | grep -ac 'mgmt RX delivered') tx_posted=$(dmesg | grep -ac 'mgmt TX posted') probe_resp=$(dmesg | grep -ac 'subtype 0x05')"
+# ROUND 234: the mgmt-escalation evidence (the RX-drain fix's readout).
+echo "== rx escalation: drain actions=$(dmesg | grep -ac 'DP rx_drain') escalated=$(dmesg | grep -a 'DP rx_drain' | grep -aoE 'escalated=[0-9]+' | tail -1 | cut -d= -f2)"
+echo "== ap_mlme status: $(cat /sys/bus/pci/devices/0000:00:00.0/cfg80211_status 2>/dev/null | grep -a 'ap-mlme' | head -3 | tr '\n' ' ')"
+dmesg | grep -aE "ap_mlme: (AUTH|ASSOC|PROBE|DEAUTH|.*dropped)|DP rx_drain:.*(escalated|drained)" | tail -10
 echo "== AP-ENABLED dmesg verdict: $(dmesg | grep -acE 'start_ap REFUSED|sequence aborted') refusal/aborted line(s)"
 echo "== dmesg AP: $(dmesg | grep -iE 'AP VAP|AP-ENABLED|start_ap|band_start|wiphy registered' | tail -6 | tr '\n' ' ')"
 [ -n "${D2H_KICK_PID:-}" ] && kill "$D2H_KICK_PID" 2>/dev/null
