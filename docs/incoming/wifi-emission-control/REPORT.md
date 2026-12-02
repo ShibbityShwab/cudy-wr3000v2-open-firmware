@@ -7237,3 +7237,40 @@ client's auth MPDU (fc 0xB0) appears in the capture, the RX-ring path is proven 
 fix is the driver's **mgmt escalation** (the §86.3 change: classify the 802.11 type in the drain
 and call `cfg80211_rx_mgmt`, plus an autonomous consumer). That driver change + rebuild is the
 next host-side build; the RX fire is the attended confirmation.
+
+---
+
+## 255. ROUND 234 (2026-12-02 14:52, HOST-ONLY BUILD): THE RX-DRAIN MGMT ESCALATION IMPLEMENTED AND BUILT - THE ROUND-236 MODULE (`73fa5acd`); THE ESCALATION FIRE IS ARMED
+
+### 255.1 The change (lane §86.3, now in the driver) [V]
+
+The RX audit (§86) found the RX rings' drained management frames are never escalated (no
+`cfg80211_rx_mgmt` on that path), while the D2H mgmt path is the only other receive path and it
+drops the client's unicast auth. The fix is now in the drain loop of `hi5622_dp_txrx.c`
+(`hi5622_dp_rx_drain_store`): after the per-frame validation and the capture, every **management**
+MPDU (`fc` type 0, `payload_len >= 24`) is handed to the **same delivery chain the D2H path uses**
+via `hi5622_hcc_deliver(ctx, HCC_SRC_DIRECT, mhdr, mpdu, payload_len, payload_len + 12)` with a
+synthetic 12-byte g1/id13 transport header (`hdr[0] & 0xF = HIMG2_RX_GROUP = 1`,
+`hdr[6] = HIMG2_RX_ID = 13`). That routes it through `hi5622_scan_deliver` -> the in-driver
+**`hi5622_ap_mlme_deliver`** -> the `hi5622_mgmt_deliver`/`hi5622_rx_parse_deliver` fallbacks - so
+the ap_mlme answers auth/assoc exactly as on the D2H path (and with `ap_mlme=0` the legacy
+deliveries to cfg80211 run). A new counter `rx_mgmt_escalated` is logged in the drain line.
+
+### 255.2 The build [V]
+
+`bash /home/shibbityshwab/stockparity/tools/build.sh`: **CC=62, warnings=0, errors=0, params=91,
+ALL GATES PASS**. New artifacts:
+* `hi5622_wifi.stockparity.ko` (unstripped) **1,833,844 B** sha256 `5f82228d73b893f38617e0809f777461ce63da825a55f66c44d89554313d475c`;
+* `hi5622_wifi.stockparity.strip-debug.ko` (deploy form) **521,044 B** sha256
+  `73fa5acd460eeebdf340867ef68b2b95d7acf8c1823d8846a0860249ac81fa9b`.
+The round-215 pin (`e1a9f99c`, 520,840 B) is superseded; `wifi-stock-parity/FIRE-RECIPE.md` now
+names the round-236 pins.
+
+### 255.3 The fire (armed) [U]
+
+`CLIENT=1 CLIENT_EARLY=1 D2H_KICK_S=2` on the round-236 module: the rung arms the read-only RX
+bank, runs the bounded `dp_rx_drain` loop across the client window (the escalation runs on every
+drained mgmt MPDU), dumps `dp_rx_capture`, and the client's post-rescan auth runs against it. One
+boot gives: the AP_START/CLASS/sightings triple, `RX_ARM`/`RX_DRAIN`, the mgmt delivery and
+`rx_mgmt_escalated` counters, and the client's association state - the first test of the RX-path
+fix. The recovery door is armed; the operator cold cycle starts it.
