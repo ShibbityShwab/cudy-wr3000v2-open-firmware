@@ -7404,3 +7404,30 @@ per-chip RX ctx / the **per-frame forward flag `info[+6]`** / the cap) or the fa
 fire's bracketed `PACK_START`/`PACK_END` gives the same datum with exact endpoints, so it can
 separate "the intake produced nodes for the auth too" (then the per-frame forward flag is the
 lever) from "only the probe frames were produced".
+
+---
+
+## 260. ROUND 239 (2026-12-02 15:14, HOST-ONLY): THE STOCK-PARITY PLAN IS ONE PARAM AWAY - THE FIVE VENDOR BAND-CONFIG MESSAGES OUR RUNG HAS NEVER POSTED; THE FIRE IS ARMED
+
+### 260.1 The gap [V]
+
+The driver has carried the stock's own AP-setup parity rung since the `wifi-stock-parity` lane
+(`stock_parity=1`): the **five vendor band-config messages** the stock H2D capture sends around
+the channel step - `0x01CF` mib_by_bw, `0x03E4` chan_follow, `0x000B` uapsd, `0x0052` set_freq,
+`0x003C` sync - plus the forced `0x0073 {3}` FSM state, the key-0x0124 re-post and key-0x015D,
+and the real-width threading (the lane's RUNG S1, its proven line = the accepted MLME line +
+`stock_parity=1`, 67 params, the HT20 2.4 GHz chandef). **Our LINE A rung never enables it**
+(`stock_parity` absent = 0), so the five band-config messages have never been posted in the
+current era's fires. Per the lane, they are "the only host-side difference still known" against
+the stock's AP-setup order - and they configure the firmware's band/channel/U-APSD/sync state,
+which is exactly the kind of state the firmware's mgmt-RX forwarding decision could depend on.
+
+### 260.2 Staged (param-only, no rebuild) [V]
+
+The rung and wrapper now take `STOCK_PARITY`/`VAP_TWO_CYCLE` envs (the plan's fail-closed gate
+refuses `stock_parity=1` with `vap_two_cycle=1`, so a stock-parity fire sets `VAP_TWO_CYCLE=0`;
+the hostapd fixture is `hw_mode=g` + ch 6 = the required HT20 chandef; the current 91-param
+module already contains the plan). The fire is armed: `STOCK_PARITY=1 VAP_TWO_CYCLE=0
+CLIENT=1 CLIENT_EARLY=1 D2H_KICK_S=2` plus the P1-P11 attribution pack - one cold boot tests the
+stock's full AP-setup order against both open questions: the emission (do the band-config
+messages change it?) and the unicast-auth forwarding (does the firmware path change?).

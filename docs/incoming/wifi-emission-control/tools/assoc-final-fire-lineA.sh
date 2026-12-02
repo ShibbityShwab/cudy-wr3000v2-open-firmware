@@ -55,9 +55,13 @@ AP_MLME=${AP_MLME:-1}
 # after a class-C/golden AP start (the decisive unicast-auth experiment).  Needs build/bar0write4
 # (ARM, deployed by this wrapper).
 PAIRB=${PAIRB:-0}
+# ROUND 239: the stock-parity plan selector (stock_parity=1 + vap_two_cycle=0 posts the stock's
+# five vendor band-config messages + the forced FSM state; see the rung header).
+STOCK_PARITY=${STOCK_PARITY:-0}
+VAP_TWO_CYCLE=${VAP_TWO_CYCLE:-1}
 # ROUND 215: the handler VAP-array fix (1=on default; ported from the association line)
 VAP_FIX_AUTO=${VAP_FIX_AUTO:-1}
-export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO D2H_KICK_S CLIENT_EARLY AP_MLME PAIRB
+export KEEPALIVE_MS ALLOW_FRAMES FRAME_GAP_MS VAP_FIX_AUTO D2H_KICK_S CLIENT_EARLY AP_MLME PAIRB STOCK_PARITY VAP_TWO_CYCLE
 EX=opensource/docs/incoming/wifi-final-image/build-evidence/work/verify/extract
 MOD=/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko   # LINE A (the emission-proven stockparity module)
 PROBE=opensource/docs/incoming/wifi-beacon-variance/tools/beaconvar-2g-probe.sh
@@ -73,7 +77,7 @@ if [ "${VAP_FIX_AUTO:-1}" != "0" ] && ! modinfo "$MOD" 2>/dev/null | grep -q '^p
   exit 6
 fi
 echo "== preflight: keepalive_ms=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *keepalive_ms:') vap_fix_auto=$(modinfo "$MOD" 2>/dev/null | grep -c '^parm: *vap_fix_auto:') param(s) present" | tee -a "$LOG"
-echo "== emission=$EMISSION client=$CLIENT early=$CLIENT_EARLY ap_mlme=$AP_MLME pairb=$PAIRB wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO d2h_kick_s=$D2H_KICK_S" | tee -a "$LOG"
+echo "== emission=$EMISSION client=$CLIENT early=$CLIENT_EARLY ap_mlme=$AP_MLME pairb=$PAIRB stock_parity=$STOCK_PARITY vap_two_cycle=$VAP_TWO_CYCLE wave=$W keepalive_ms=$KEEPALIVE_MS allow_frames=$ALLOW_FRAMES gap_ms=$FRAME_GAP_MS vap_fix_auto=$VAP_FIX_AUTO d2h_kick_s=$D2H_KICK_S" | tee -a "$LOG"
 echo "== wait for a fresh cold boot (uptime < 300 s, module not loaded)" | tee -a "$LOG"
 FRESH=0
 for i in $(seq 1 240); do
@@ -173,7 +177,7 @@ if [ "${CLIENT_EARLY:-0}" = "1" ] && [ "${CLIENT:-0}" = "1" ]; then
   echo "== phase 2 PRE: the host WPA2 client started BEFORE the rung ($(date +%H:%M:%S)) - its first scan finds the AP as it comes up" | tee -a "$LOG"
 fi
 echo "== run the rung" | tee -a "$LOG"
-timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO D2H_KICK_S=$D2H_KICK_S AP_MLME=$AP_MLME PAIRB=$PAIRB sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
+timeout 380 tools/rsh.sh "RESP_MS=$RESP_MS BVS=$BVS KEEPALIVE_MS=$KEEPALIVE_MS ALLOW_FRAMES=$ALLOW_FRAMES FRAME_GAP_MS=$FRAME_GAP_MS VAP_FIX_AUTO=$VAP_FIX_AUTO D2H_KICK_S=$D2H_KICK_S AP_MLME=$AP_MLME PAIRB=$PAIRB STOCK_PARITY=$STOCK_PARITY VAP_TWO_CYCLE=$VAP_TWO_CYCLE sh /root/final-assoc-box.sh ${FW_ARG:-FIRMWARE.PD4.bin} 1 2>&1" > "$W/box-out.log" 2>&1 &
 BOX=$!
 # ---------------------------------------------------------------- phase 2: the client
 # ROUND 218 timing fix: the round-217 fire showed the emission window is ~57 s, and the old
