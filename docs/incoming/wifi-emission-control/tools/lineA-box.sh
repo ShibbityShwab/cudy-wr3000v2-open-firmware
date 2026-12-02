@@ -147,6 +147,8 @@ echo "== authuser probe (post-start, pre-client; read-only):"
 cat $P/rx_attrib 2>/dev/null | grep -a 'authuser'
 echo "== authclass probe (post-start, pre-client; read-only; A9 R1 class-state):"
 cat $P/authclass 2>/dev/null
+echo "== poststate probe (post-start, pre-client; read-only; Phase-4 enqueue decision):"
+cat $P/poststate 2>/dev/null
 # ROUND 224: the D2H WAKE-KICK (env D2H_KICK_S seconds; default 0 = off).  The round-224 fire
 # (2026-12-02) showed the D2H mgmt-RX stream stopping at EXACTLY 64 nodes (~t=52.7 s: the D2H
 # node histogram g1 28 + g3 4 + g4 32 = 64, the known EV-367 stall), so the host client's auth
