@@ -160,6 +160,13 @@ else
     # ROUND 237: the P8 producer readout (lane wifi-macrx-admit H4): byte0 of CA 0x174BF0+0xCC0 is
     # the MAC's receive producer; it must move across the client's auth iff the MAC accepted it.
     echo "P8_START=$($READER 0x4082D8B0 2>/dev/null)"
+
+  # ROUND 238: the mac-delivery P-pack (lane wifi-rx-mac-delivery P1-P11, read-only): the
+  # counters that say whether the MAC/firmware RX intake produced ANY node for the client's
+  # frames - P1-P4 the PPDU list precondition, P5/P6 the CRX cap + negative-status counters,
+  # P7/P8 the per-frame flags, P9/P10 the MAC live-bank status/mask, P11 the list tail.
+  echo "PACK_START: P1=$($READER 0x4082D26C 2>/dev/null) P2=$($READER 0x4082D25C 2>/dev/null) P3=$($READER 0x4082D264 2>/dev/null) P4=$($READER 0x4082E094 2>/dev/null) P5=$($READER 0x4082D8B4 2>/dev/null) P6=$($READER 0x4082E6C8 2>/dev/null) P7=$($READER 0x4082E6C4 2>/dev/null) P8=$($READER 0x4082F4EC 2>/dev/null) P9=$($READER 0x40408000 2>/dev/null) P10=$($READER 0x403F8048 2>/dev/null) P11=$($READER 0x4082D260 2>/dev/null)"
+
     ( i=0; while [ "$i" -lt 22 ]; do
         echo 1 > "$P/dp_rx_drain" 2>/dev/null
         i=$((i+1)); sleep 2
@@ -240,6 +247,13 @@ echo "D2H_KICK=done"
 # ROUND 233: the RX evidence dump (the §86.2 readout).
 [ -n "${RXDRAIN_PID:-}" ] && kill "$RXDRAIN_PID" 2>/dev/null
 echo "P8_END=$($READER 0x4082D8B0 2>/dev/null)"
+
+  # ROUND 238: the mac-delivery P-pack (lane wifi-rx-mac-delivery P1-P11, read-only): the
+  # counters that say whether the MAC/firmware RX intake produced ANY node for the client's
+  # frames - P1-P4 the PPDU list precondition, P5/P6 the CRX cap + negative-status counters,
+  # P7/P8 the per-frame flags, P9/P10 the MAC live-bank status/mask, P11 the list tail.
+  echo "PACK_END: P1=$($READER 0x4082D26C 2>/dev/null) P2=$($READER 0x4082D25C 2>/dev/null) P3=$($READER 0x4082D264 2>/dev/null) P4=$($READER 0x4082E094 2>/dev/null) P5=$($READER 0x4082D8B4 2>/dev/null) P6=$($READER 0x4082E6C8 2>/dev/null) P7=$($READER 0x4082E6C4 2>/dev/null) P8=$($READER 0x4082F4EC 2>/dev/null) P9=$($READER 0x40408000 2>/dev/null) P10=$($READER 0x403F8048 2>/dev/null) P11=$($READER 0x4082D260 2>/dev/null)"
+
 if [ -e "$P/dp_rx_capture" ]; then
   echo "== RX_CAPTURE:"; cat "$P/dp_rx_capture" 2>/dev/null
   echo "== RX_DP_STATUS:"; cat "$P/dp_status" 2>/dev/null | head -6

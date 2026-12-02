@@ -7344,3 +7344,29 @@ and the firmware forwarding the auth) are both firmware-side.
 The next decode target is the **firmware's D2H mgmt RX forwarding condition**: the g1 id13
 builder (the lane's earlier decode: builder CA `0xBA14A`) and the caller's subtype/gate logic that
 forwards probe requests but not the unicast auth. Host-only, from the pinned image.
+
+---
+
+## 258. ROUND 237 (2026-12-02 15:08, HOST-ONLY): THE MAC-RX DELIVERY ATTRIBUTION STAGED - THE P1-P11 PACK + THE DECISION TABLE
+
+### 258.1 The lane's decode (wifi-rx-mac-delivery, task-220) [V]
+
+The mgmt-RX delivery is a single shared firmware->host D2H channel; the intake is the per-frame
+consumer **`0xB9780`**, whose gates are: the per-chip RX context `[chip+0x1a00]` must exist;
+the **forward flag `info[+6] != 0`** (0xBA0FC/0xBA134, else drop + log id 0x49F); the total cap
+(0xBA12E, over-cap counter `+0xCC5`); and `frame_len = info[+0x11]`. None of these gates is
+host-controlled **except the RX-context object's existence**; the producer of the frame nodes
+(the SMAC RX-completion -> descriptor -> node path) is the lane's missing layer. The lane's
+P1-P11 read-only probe pack + decision table discriminates: (a) intake produced frames (the drop
+is in the consumer's gates), (b) intake dry (the MAC/firmware never produced a node), (c) the MAC
+completion path ran but the firmware never saw a node.
+
+### 258.2 Staged in the rung [V]
+
+The rung now records the **P1-P11 pack before and after the client window** (`PACK_START`/
+`PACK_END`): P1-P4 the PPDU-list precondition/heads/counts, P5/P6 the CRX over-cap +
+negative-status counters, P7/P8 the per-frame flags, P9/P10 the MAC live-bank status/mask, P11
+the list tail - plus the previously added **P8 producer** (CA 0x174BF0+0xCC0, host phys
+0x4082D8B0) and the MLME counters. The packed values fit the lane's decision table, so one
+class-C-capable cold boot attributes the unicast-auth drop to the MAC intake, the firmware
+consumer gates, or the host delivery. The wrapper is armed; the next cold cycle runs it.
