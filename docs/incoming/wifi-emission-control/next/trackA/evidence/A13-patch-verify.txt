@@ -1,0 +1,33 @@
+== A13 patch verification: 0006-poststate-probe.patch
+   (the new read-only sysfs attr "poststate" in hi5622_cfg80211.c)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0006-poststate-probe.patch
+sha256: c190670834d036f7a57453d5f54f8cb1a379a56a5591d2dca435343f274733b9
+size: 14063 B  lines: 278  hunks: 2  files: 1 (hi5622_cfg80211.c)
+NOTE: this is a NEW patch; NOT folded into 0004/0005 (their pins are unchanged).
+
+-- patch base: a FRESH pre-edit copy of hi5622_cfg80211.c taken before the edit --
+  /tmp/a13/snapshot/hi5622_cfg80211.c
+  sha256 f93094d1d32fadf8242b206fdacff783ead8fe520275e415c3365997e19d9470 (87807 B)
+  (this is the A11 state of the file: A11 added authclass to the same file; A10 touched
+   only hi5622_scan.c and the pure stock_setmac_once files)
+
+-- dry run on a FRESH copy of the pre-edit source (/tmp/a13/verify) --
+$ cd /tmp/a13/verify && patch -p1 --dry-run < ../0006-poststate-probe.patch
+checking file hi5622_cfg80211.c
+(dry-run rc 0)
+
+-- real apply + source comparison against the edited tree --
+$ patch -p1 < ../0006-poststate-probe.patch
+patching file hi5622_cfg80211.c
+$ cmp /tmp/a13/verify/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c
+IDENTICAL hi5622_cfg80211.c
+
+-- regeneration command (pre-edit copy + the edited tree) --
+cd /tmp/a13
+diff -u --label a/hi5622_cfg80211.c --label b/hi5622_cfg80211.c \
+     snapshot/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c \
+     > 0006-poststate-probe.patch
+sha256sum 0006-poststate-probe.patch   # c1906708...
+
+VERDICT: the tracked patch applies cleanly with patch -p1 to the documented pre-edit
+copy and reproduces the edited driver source byte-for-byte.

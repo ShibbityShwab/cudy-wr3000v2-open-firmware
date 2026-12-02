@@ -1,0 +1,278 @@
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -1518,6 +1518,267 @@
+ }
+ static DEVICE_ATTR_RO(authclass);
+ 
++/* =====================================================================
++ * lane wifi-emission-control PHASE4 (2026-12-02): READ-ONLY CPU0
++ * host-forward/queue probe, sysfs attr "poststate".  This is the A12 sec. 7
++ * probe (next/trackA/A12-post-snapshot-lost-path.md): the client auth reaches
++ * the caller append and is built as g1/id13 at 0xBA0A0-0xBA17A and posted via
++ * 0x102760 into hcc queue0; this attribute observes the hcc/D2H delivery
++ * state so ONE boot can decide:
++ *   I1 stats delta 0 while the auth snapshot updates -> the g1/id13 post was
++ *      rejected / never reached hcc (R3; read class00 dest_nibble: != 0 means
++ *      the destination routing byte is the gate);
++ *   I1 +1 and queue0 count returns to 0 with the D2H latch/shadow (or out[1]
++ *      bit6) stuck -> ENQUEUED-BUT-NOT-DELIVERED (R1, transport/notify/host);
++ *   I1 +1 and queue0 count stays > 0 (or the notifier is 0) -> enqueued but
++ *      not drained (R2, TX-thread/credit/consumer registration).
++ * MANDATORY liveness normalization: read g1/id3 stats (config_syn, same queue0
++ * and the same item-stats mechanism) and the D2H/out[1] words in the same
++ * boot; if the g1/id3 counter or the D2H path is dead, the boot cannot convict
++ * the auth path (round268 was such a boot: G18 config_syn timeout + only
++ * id1/id2 in D2H DIRECT).
++ *
++ * CAs (fixed firmware-RAM; phys = CA + 0x406B8000; A12 sec. 4.3/5/7), with the
++ * driver's own constants reused where they exist:
++ *   hcc instance 0x171B6C (A12 image literal), dest record 0 0x171FB4
++ *   (hcc+0x448; its queue-array ptr cell 0x171FBC expects 0x171B70 and its
++ *   group-array ptr cell 0x171FC4 expects 0x171F54); queue0 = [0x171FBC] with
++ *   state +0x08 (expect 1), list count +0x48 (steady 0; >0 = pending), and
++ *   notifier +0xC0 / flag +0xC4 (notifier 0 = no transport customer);
++ *   group1 record = [0x171FC4]+0xC {max_id expect 40, item_array, u16 qidx
++ *   expect 0}; item stats = item_array + id*16 + 8 (id13 = the auth host msg,
++ *   id3 = config_syn control);
++ *   class00 = table[0x171458] + u16[0x171504] (the A11 table/base): the word at
++ *   class00 carries the dest stamp (byte0 idx, byte1 f1, byte2 = the g1/id13
++ *   destination nibble, byte3 f2), +4 type (the A11 R1 byte), +0xC>>16 state,
++ *   +0x188 u16 mgmt bitmap;
++ *   band0 counters reuse HI5622_BEACON5G_BANK0_CTX_CPU (0x174BF0) + the
++ *   rx_attrib offsets (0xCC0/0xCC4/0xCCC -> 0x1758B0/B4/BC; cc5 = G8 drop,
++ *   cce = 0x102760 post failure); the band0 auth-snapshot ts/seq reuse the
++ *   rx_attrib lastauth offsets on the fixed band0 snapshot base 0x15CA08;
++ *   D2H notify object ptr cell 0x172130 with in-flight latch +0xB4 and
++ *   deferred shadow +0xB8 (both steady 0);
++ *   out[1] D2H bitmap reuses hi5622_contract.h's HI5622_CA_D2H_BITMAP
++ *   (0x40039014, read-only; 0 idle, 0x40/bit6 stuck = host not draining).
++ *
++ * READ-ONLY / BOUNDED: only hi5622_fw_ram_read() on fixed CAs and at most five
++ * indirect objects (queue0, group1, the g1 item array, class00, the D2H notify
++ * object), each bounds-checked (A11 rule: 0x00100000..0x0217FD0) BEFORE any
++ * dereference; a zero/unexpected/out-of-window pointer prints SKIPPED for that
++ * row and is never dereferenced.  No writes, no posts, no locks, no /dev/mem,
++ * no new module parameter.  Output: one header + 7 fixed lines, well inside
++ * PAGE_SIZE.
++ */
++#define HI5622_POSTSTATE_HCC_CPU		0x171b6cu	/* hcc instance (A12 4.3 image literal) */
++#define HI5622_POSTSTATE_DEST0_CPU		0x171fb4u	/* hcc+0x448 dest-record 0 (A12 4.3) */
++#define HI5622_POSTSTATE_DEST0_MAP_OFF		0x004u		/* dest0 record map pointer (A12 4.3 resolver) */
++#define HI5622_POSTSTATE_DEST0_QARR_CPU		0x171fbcu	/* dest0+8 = queue-array ptr (A12 4.3) */
++#define HI5622_POSTSTATE_DEST0_GARR_CPU		0x171fc4u	/* dest0+0x10 = group-array ptr (A12 4.3) */
++#define HI5622_POSTSTATE_QARR_EXPECT		0x171b70u	/* A12 7.1 H1 expected value */
++#define HI5622_POSTSTATE_GARR_EXPECT		0x171f54u	/* A12 7.1 H2 expected value */
++#define HI5622_POSTSTATE_QUEUE_STATE_OFF	0x008u		/* expect 1 (A12 7.1 Q1) */
++#define HI5622_POSTSTATE_QUEUE_COUNT_OFF	0x048u		/* list count (Q2: steady 0) */
++#define HI5622_POSTSTATE_QUEUE_NOTIFY_OFF	0x0c0u		/* notifier ptr (Q3) */
++#define HI5622_POSTSTATE_QUEUE_FLAG_OFF		0x0c4u		/* notifier flag (Q4, informational) */
++#define HI5622_POSTSTATE_GROUP1_OFF		0x00cu		/* group record 1 (A12 4.3) */
++#define HI5622_POSTSTATE_GROUP_MAXID_OFF	0x000u		/* u32 max_id (expect 40) */
++#define HI5622_POSTSTATE_GROUP_IARR_OFF		0x004u		/* u32 item_array */
++#define HI5622_POSTSTATE_GROUP_QIDX_OFF		0x008u		/* u16 qidx (expect 0 = queue0) */
++#define HI5622_POSTSTATE_ITEM_STRIDE		0x010u		/* item record stride (A12 4.3) */
++#define HI5622_POSTSTATE_ITEM_STATS_OFF		0x008u		/* u32 accepted-post counter */
++#define HI5622_POSTSTATE_G1ID13		13u		/* g1/id13 = the auth host message */
++#define HI5622_POSTSTATE_G1ID3		3u		/* g1/id3 = config_syn liveness control */
++#define HI5622_POSTSTATE_NOTIFY_CPU		0x172130u	/* D2H notify object ptr cell (A12 7.1 D1) */
++#define HI5622_POSTSTATE_NOTIFY_LATCH_OFF	0x0b4u		/* in-flight latch (D2, steady 0) */
++#define HI5622_POSTSTATE_NOTIFY_SHADOW_OFF	0x0b8u		/* deferred shadow (D3, steady 0) */
++#define HI5622_POSTSTATE_BAND0_CC0_CPU \
++	(HI5622_BEACON5G_BANK0_CTX_CPU + HI5622_RX_ATTRIB_CNT_CC0_OFF)	/* 0x1758b0 */
++#define HI5622_POSTSTATE_BAND0_CC4_CPU \
++	(HI5622_BEACON5G_BANK0_CTX_CPU + HI5622_RX_ATTRIB_CNT_CC4_OFF)	/* 0x1758b4 */
++#define HI5622_POSTSTATE_BAND0_CCC_CPU \
++	(HI5622_BEACON5G_BANK0_CTX_CPU + HI5622_RX_ATTRIB_CNT_CCC_OFF)	/* 0x1758bc */
++#define HI5622_POSTSTATE_BAND0_SNAP_CPU		0x15ca08u	/* fixed band0 auth snapshot base (A12 7.1 A1) */
++#define HI5622_POSTSTATE_AUTH_TS_CPU \
++	(HI5622_POSTSTATE_BAND0_SNAP_CPU + HI5622_RX_ATTRIB_LASTAUTH_TS_OFF)
++#define HI5622_POSTSTATE_AUTH_SEQ_CPU \
++	(HI5622_POSTSTATE_BAND0_SNAP_CPU + HI5622_RX_ATTRIB_LASTAUTH_SEQ_OFF)
++
++static ssize_t poststate_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct hi5622_pci *ctx = pci_get_drvdata(to_pci_dev(dev));
++	u32 hcc_inst, dest0_map, qbase, gbase;
++	u32 q_state = 0u, q_count = 0u, q_notify = 0u, q_flag = 0u;
++	bool q_ok = false;
++	u32 g_maxid = 0u, g_iarr = 0u, g_qidx = 0u;
++	bool g_ok = false, i_ok = false;
++	u32 g1id13 = 0u, g1id3 = 0u;
++	u32 class_ptr, class_base, class_obj = 0u;
++	u32 class_idx = 0u, class_dest = 0u, class_f1 = 0u, class_f2 = 0u;
++	u32 class_type = 0u, class_state = 0u, class_bmp = 0u;
++	bool class_ok = false;
++	u32 notify_ptr, latch = 0u, shadow = 0u;
++	bool notify_ok = false;
++	u32 cc0_w, cc4_w, ccc_w, last_ts, last_seqw, out1;
++	int n = 0;
++
++	(void)attr;
++	/* Fail-closed guard: without the programmed iATU windows there is no valid
++	 * firmware-RAM address at all - print and return without any device read. */
++	if (!ctx || !ctx->windows_programmed)
++		return sysfs_emit(buf,
++				 "poststate: windows not programmed; no reads\n");
++
++	/* ---- fixed-CA reads (no pointer involved) ----------------------- */
++	hcc_inst = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_HCC_CPU);
++	dest0_map = hi5622_fw_ram_read(ctx,
++			HI5622_POSTSTATE_DEST0_CPU + HI5622_POSTSTATE_DEST0_MAP_OFF);
++	qbase = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_DEST0_QARR_CPU);
++	gbase = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_DEST0_GARR_CPU);
++	cc0_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND0_CC0_CPU);
++	cc4_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND0_CC4_CPU);
++	ccc_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND0_CCC_CPU);
++	last_ts = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_AUTH_TS_CPU);
++	last_seqw = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_AUTH_SEQ_CPU);
++	notify_ptr = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_NOTIFY_CPU);
++	out1 = hi5622_reg_read_ca(ctx, HI5622_CA_D2H_BITMAP);
++
++	/* ---- queue0 (indirect; exact expected base only) ---------------- */
++	if (qbase == HI5622_POSTSTATE_QARR_EXPECT) {
++		q_state = hi5622_fw_ram_read(ctx,
++			qbase + HI5622_POSTSTATE_QUEUE_STATE_OFF);
++		q_count = hi5622_fw_ram_read(ctx,
++			qbase + HI5622_POSTSTATE_QUEUE_COUNT_OFF);
++		q_notify = hi5622_fw_ram_read(ctx,
++			qbase + HI5622_POSTSTATE_QUEUE_NOTIFY_OFF);
++		q_flag = hi5622_fw_ram_read(ctx,
++			qbase + HI5622_POSTSTATE_QUEUE_FLAG_OFF);
++		q_ok = true;
++	}
++
++	/* ---- group1 + the per-id accepted-post counters (indirect) ------ */
++	if (gbase == HI5622_POSTSTATE_GARR_EXPECT) {
++		u32 g1 = gbase + HI5622_POSTSTATE_GROUP1_OFF;
++
++		g_maxid = hi5622_fw_ram_read(ctx,
++			g1 + HI5622_POSTSTATE_GROUP_MAXID_OFF);
++		g_iarr = hi5622_fw_ram_read(ctx,
++			g1 + HI5622_POSTSTATE_GROUP_IARR_OFF);
++		g_qidx = hi5622_fw_ram_read(ctx,
++			g1 + HI5622_POSTSTATE_GROUP_QIDX_OFF) & 0xffffu;
++		g_ok = true;
++		if (g_iarr >= HI5622_RX_ATTRIB_CLASS_OBJ_LO &&
++		    g_iarr <= HI5622_RX_ATTRIB_CLASS_OBJ_HI) {
++			i_ok = true;
++			g1id13 = hi5622_fw_ram_read(ctx, g_iarr +
++				HI5622_POSTSTATE_G1ID13 *
++				HI5622_POSTSTATE_ITEM_STRIDE +
++				HI5622_POSTSTATE_ITEM_STATS_OFF);
++			g1id3 = hi5622_fw_ram_read(ctx, g_iarr +
++				HI5622_POSTSTATE_G1ID3 *
++				HI5622_POSTSTATE_ITEM_STRIDE +
++				HI5622_POSTSTATE_ITEM_STATS_OFF);
++		}
++	}
++
++	/* ---- class00 dest stamp + the A11 R1 bytes (indirect) ----------- */
++	class_ptr = hi5622_fw_ram_read(ctx,
++		HI5622_RX_ATTRIB_CHIP_CPU + HI5622_RX_ATTRIB_CLASSTAB_OFF);
++	class_base = hi5622_fw_ram_read(ctx,
++		HI5622_RX_ATTRIB_CHIP_CPU + HI5622_RX_ATTRIB_CLASS6DC_OFF) &
++		0xffffu;
++	class_obj = class_ptr + class_base;
++	if (class_ptr && class_obj >= HI5622_RX_ATTRIB_CLASS_OBJ_LO &&
++	    class_obj <= HI5622_RX_ATTRIB_CLASS_OBJ_HI) {
++		u32 w0 = hi5622_fw_ram_read(ctx, class_obj);
++
++		class_idx = w0 & 0xffu;
++		class_f1 = (w0 >> 8) & 0xffu;		/* dest stamp byte 1 */
++		class_dest = (w0 >> 16) & 0xffu;	/* dest stamp byte 2 */
++		class_f2 = (w0 >> 24) & 0xffu;		/* dest stamp byte 3 */
++		class_type = hi5622_fw_ram_read(ctx, class_obj + 0x4u) & 0xffu;
++		class_state = (hi5622_fw_ram_read(ctx, class_obj + 0xcu) >>
++			       16) & 0xffu;
++		class_bmp = hi5622_fw_ram_read(ctx, class_obj + 0x188u) &
++			    0xffffu;
++		class_ok = true;
++	}
++
++	/* ---- D2H notify in-flight latch / deferred shadow (indirect) ---- */
++	if (notify_ptr && notify_ptr >= HI5622_RX_ATTRIB_CLASS_OBJ_LO &&
++	    notify_ptr <= HI5622_RX_ATTRIB_CLASS_OBJ_HI) {
++		latch = hi5622_fw_ram_read(ctx,
++			notify_ptr + HI5622_POSTSTATE_NOTIFY_LATCH_OFF);
++		shadow = hi5622_fw_ram_read(ctx,
++			notify_ptr + HI5622_POSTSTATE_NOTIFY_SHADOW_OFF);
++		notify_ok = true;
++	}
++
++	/* ---- output: one header + 7 fixed labelled rows ----------------- */
++	n += sysfs_emit_at(buf, n,
++		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats\n");
++	n += sysfs_emit_at(buf, n,
++		"hcc: inst=0x171b6c word=0x%08x dest0=0x171fb4 map=0x%08x qbase=0x%08x(expect 0x171b70) gbase=0x%08x(expect 0x171f54)\n",
++		hcc_inst, dest0_map, qbase, gbase);
++	if (q_ok)
++		n += sysfs_emit_at(buf, n,
++			"queue0: state=%u(expect 1) count=%u(steady 0; >0 = undrained) notifier=0x%08x(0 = never drained) flag=%u\n",
++			(unsigned int)q_state, (unsigned int)q_count,
++			q_notify, (unsigned int)q_flag);
++	else
++		n += sysfs_emit_at(buf, n,
++			"queue0: SKIPPED (qbase=0x%08x != expect 0x171b70 or zero; no deref)\n",
++			qbase);
++	if (g_ok) {
++		if (i_ok)
++			n += sysfs_emit_at(buf, n,
++				"group1: max_id=%u(expect 40) item_array=0x%08x qidx=%u(expect 0) | g1id13_stats=%u g1id3_stats=%u(liveness)\n",
++				(unsigned int)g_maxid, g_iarr,
++				(unsigned int)g_qidx,
++				(unsigned int)g1id13, (unsigned int)g1id3);
++		else
++			n += sysfs_emit_at(buf, n,
++				"group1: max_id=%u(expect 40) item_array=0x%08x qidx=%u(expect 0) | SKIPPED (item_array out-of-window; no stats deref)\n",
++				(unsigned int)g_maxid, g_iarr,
++				(unsigned int)g_qidx);
++	} else {
++		n += sysfs_emit_at(buf, n,
++			"group1: SKIPPED (gbase=0x%08x != expect 0x171f54 or zero; no deref)\n",
++			gbase);
++	}
++	if (class_ok)
++		n += sysfs_emit_at(buf, n,
++			"class00: ptr=0x%08x obj=0x%08x idx=%u dest_nibble=%u f1=%u f2=%u type=%u(expect 2) state=%u(expect 1) bmp=0x%04x(expect 0x3c15)\n",
++			class_ptr, class_obj, (unsigned int)class_idx,
++			(unsigned int)class_dest, (unsigned int)class_f1,
++			(unsigned int)class_f2, (unsigned int)class_type,
++			(unsigned int)class_state, class_bmp);
++	else
++		n += sysfs_emit_at(buf, n,
++			"class00: SKIPPED (ptr=0x%08x obj=0x%08x not addressable; no deref)\n",
++			class_ptr, class_obj);
++	if (notify_ok)
++		n += sysfs_emit_at(buf, n,
++			"d2h: notify=0x%08x latch=0x%08x(steady 0) shadow=0x%08x(steady 0)\n",
++			notify_ptr, latch, shadow);
++	else
++		n += sysfs_emit_at(buf, n,
++			"d2h: notify=0x%08x SKIPPED (zero/out-of-window; no deref)\n",
++			notify_ptr);
++	n += sysfs_emit_at(buf, n,
++		"band0: cc0=%u cc1=%u cc5=%u cce=%u | lastauth ts=0x%08x seq=%u (snapshot update = auth-entry witness)\n",
++		(unsigned int)(cc0_w & 0xffu),
++		(unsigned int)((cc0_w >> 8) & 0xffu),
++		(unsigned int)((cc4_w >> 8) & 0xffu),
++		(unsigned int)((ccc_w >> 16) & 0xffu),
++		last_ts, (unsigned int)(last_seqw & 0xffffu));
++	n += sysfs_emit_at(buf, n,
++		"out1: 0x40039014=0x%08x (D2H bitmap: 0 idle; bit6 0x40 stuck = host not draining the mailbox)\n",
++		out1);
++	return n;
++}
++static DEVICE_ATTR_RO(poststate);
++
+ /* wifi-data-tx (task-150): read-only lane evidence + the synthetic EAPOL-Key
+  * probe action (same builder/ring post as ndo_start_xmit, for the attended
+  * ladder before an association is possible).  The attribute objects must live
+@@ -2139,6 +2400,7 @@
+ 	&dev_attr_cfg80211_status.attr,
+ 	&dev_attr_rx_attrib.attr,	/* PHASE2: read-only RX attribution */
+ 	&dev_attr_authclass.attr,	/* PHASE3-A11: read-only CPU0 class-state probe */
++	&dev_attr_poststate.attr,	/* PHASE4: read-only CPU0 host-forward/queue probe */
+ 	&dev_attr_data_tx_status.attr,
+ 	&dev_attr_data_tx_probe.attr,
+ 	&dev_attr_smac_gate.attr,

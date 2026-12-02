@@ -64,6 +64,7 @@ NOT changed and is NOT folded into.
    host_kat                   3174a42472ae136ad2df6ba0b14374881e867f7d477d95852377c04a2fad9109
    host_kat_rx_attrib         769182bc31a4dbbcfa231e7bada08430912d4d8e9ece1b02611eaa433cb1b37a
 
--- the shared build artifact supersedes the A10-recorded artifact (same module now carries
-   the read-only authclass attribute); A10's own build pins (dfcf02b6..., 1869984 B /
-   917ea716..., 538056 B) remain in evidence/A10-*.txt as the A10-round record.
+-- the shared build artifact was later rebuilt again by PHASE4-A13 (read-only "poststate",
+   patch 0006); current artifact pins are in A13-pins.txt.  A11's own build pins (1b347abf...,
+   1872628 B / 19936416..., 539380 B) remain here / in evidence/A11-*.txt as the A11-round
+   record, and A10's (dfcf02b6..., 1869984 B / 917ea716..., 538056 B) in evidence/A10-*.txt.

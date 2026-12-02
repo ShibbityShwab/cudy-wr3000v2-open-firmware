@@ -189,3 +189,33 @@ the AP start). The decoded answer and its evidence are `next/trackA/A9-post-snap
   round-trip verified in A9). Requires the owner's explicit go-ahead.
 * **L4 - sibling patch (only if L1 shows `type==2` but `state!=0`).** File offset `0x5148F: 0x02
   -> 0xFF` (`cmp r3,#2` at 0x9148E).
+
+## PHASE 4 STAGING - THE ONE-BOOT ENQUEUE DECISION (2026-12-02 23:35)
+
+Artifact: module `b4505cc6...` (1,879,068 B, 93 params), deploy strip-debug `0a8fc835...` (543,224 B),
+patch 0006 `c1906708...`; the rung does NOT yet dump `poststate` (add the `cat` in the fire, or read it
+live after the client window as with the earlier probes).
+
+WHY: Phase 4 decoded that the CPU0 forwarder passes the auth and the caller appends it (A12); the round268
+bench datum was confounded because that boot's g1 channel was already dead at AP start. The remaining
+candidates are all downstream: R1 enqueued-but-not-delivered, R2 undrained hcc queue0, R3 the g1 id13
+post rejected at 0xBA17A.
+
+WHAT TO RUN: one attended fire with the existing stock-identity configuration
+(`SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=0 STOCK_PARITY=1 VAP_TWO_CYCLE=0 CLIENT=1 CLIENT_EARLY=1
+KEEPALIVE_MS=0 D2H_KICK_S=2`), then ONE read of `cat /sys/bus/pci/devices/0000:00:00.0/poststate`
+(plus `rx_attrib` and `cfg80211_status`) DURING the auth window (the readout is idle-safe; reading twice,
+before the client starts and after the client window, gives the I1 delta).
+
+DECISION MATRIX (normalize with the g1 id3 liveness counter in the same boot):
+* g1 id13 accepted-post counter I1 **delta 0** while the band0 last-auth snapshot updates -> **R3**: the
+  post was rejected at 0xBA17A; read the class00 dest nibble (+2) and the dest/group pointers.
+* I1 **+1**, queue0 count returns to 0, D2H latch/shadow and `out1` stuck -> **R1**: enqueued but not
+  delivered (transport/deposit/host-read); next work is on that stage (host drain obligations first).
+* I1 **+1**, queue0 count stays > 0 (or notifier 0) -> **R2**: enqueued but never drained (TX-thread
+  credit/notifier); next work is the hcc drain/credit side.
+* If the snapshot does not update at all, that boot did not receive the auth (the known timing variance:
+  check the g1 id3/id1 liveness and retry on another boot).
+
+No writes, no firmware patch. L2/L3 from Phase 3 remain moot until this read lands; L3 (the one-byte
+firmware patch `0x51497`) is still staged and UNAUTHORIZED.

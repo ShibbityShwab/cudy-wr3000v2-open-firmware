@@ -8434,3 +8434,89 @@ flag must be cleared (or the append/return skipped) elsewhere on this path - the
 candidates are the 0x908E4 peer-lookup-failure continuation, the caller's `sl/r6` gating at
 0x91906-0x91938, and a post-enqueue D2H stall; a new instrument (a read-only driver probe of the
 enqueue state, or a flag-store trace) is needed. L2/L3 are moot until that is resolved.
+
+## 280. PHASE 4 (2026-12-02 22:30-23:30, HOST-ONLY): THE FORWARDER IS EXONERATED - THE LOST AUTH IS APPENDED AND LOST DOWNSTREAM OF THE APPEND (hcc/D2H delivery), AND A READ-ONLY ENQUEUE PROBE IS BUILT
+
+Phase 4 responded to the round268 falsification (section 279.5). Host-only; no device contact; no
+fire. The decode answer and the next-fire instrument are delivered.
+
+### 280.1 The answer: the forwarder passes the frame, the caller appends it
+
+The Phase-3 answer (the 0x9148C-0x9149C tail gate) was falsified on round268 (the live class
+table had no `type==2 && state==0` object while the auth was in the block). Phase 4 traced every
+branch of the remaining path [V code / V* live class table]:
+
+1. The 0xB0 branch (`0x906C8`: `strb r9,[flag]`) continues at `0x90178`; for FC 0xB0 it goes to
+   `0x9086A`, where `class_obj[+4]==2` (the live module-ctx class) takes `bne 0x908E4`.
+2. `0x908E4` calls the station-table lookup `FUN_1028F4` with (class, SA, 6, &out); for the
+   unassociated SA the lookup fails and `0x908F4 bne.w 0x911FC` jumps to the **flag
+   re-evaluation block** - NOT to a drop and NOT to the 0x911F6 provisional clear (that entry
+   belongs to action/control/beacon branches).
+3. At `0x911FC` the flag is still 1 (set to `class_obj[0xE]` = 1 at `0x906C8`; `chip+0x51C`=0
+   skipped the other clear block; the auth-block dup/rate/attack exits were bench-excluded), so
+   the flow goes `0x914A0 -> 0x9148C`; the tail predicate is false for every live class object,
+   so `bne.w 0x8F9B6` = **return 0 with flag == 1**.
+4. The caller FUN_914CC therefore **appends** the frame at `0x91966/0x9196A` (nothing can skip
+   it: `return==0 && flag==1`).
+5. The builder `0xBA0A0-0xBA17A` drains the L2, sets the g1 **id 13** on the node (`movs
+   r3,#13` at 0xBA150) and posts it through `0x102760` at 0xBA17A.
+
+So the loss is **downstream of the append**: in hcc queue0 and its drainer, or in the
+D2H deposit/notify/host-read stage. The Phase-3 'forwarder drop' and Phase-4's own fallback
+('the peer-lookup failure is the drop') are both **dead**. The round268 bench datum itself is
+**confounded**: the same boot logged a G18 config_syn timeout (no g1 id3 response) and the
+D2H DIRECT decode saw only id1/id2 - the host-bound g1 channel was already dead during AP start,
+before the client's auth.
+
+### 280.2 The ranked candidates and the discriminating read
+
+| rank | candidate | discriminating observable |
+| --- | --- | --- |
+| **R1** | **ENQUEUED-BUT-NOT-DELIVERED** (the known 64-node/H4 D2H stall family): built and posted, stuck in transport/deposit/notify/host-read | g1 id13 item-stats counter (accepted-post) +1, queue0 count returns to 0, D2H latch/shadow/out[1] stuck, host census `auth30=0` |
+| R2 | enqueued into hcc queue0 but never drained (TX-thread credit / NULL notifier) | item-stats +1 and queue0 count stays elevated across the burst |
+| R3 | post rejected at 0xBA17A (dest/group/queue resolution - dest nibble != 0) | item-stats delta 0 while the auth snapshot updates; read the dest stamp byte |
+| R4 | append skipped by a pre-append flag clear | code-excluded (no auth-path clear; the only one is the falsified tail gate) |
+
+The decisive instrument is a read-only **`poststate`** probe: the hcc instance `0x171B6C`, dest0
+record `0x171FB4` (queue-array ptr `0x171FBC`, group-array ptr `0x171FDC`-family as decoded),
+queue0 list count `+0x48`, notifier `+0xC0`, group1 record `+0xC`, the **g1 id13 item-stats word at
+`[group1+4]+13*16+8`** (the 0x102760 accepted-post counter), the class00 dest-stamp byte `+2`,
+band counters `0x1758B0/B1/B5/BE`, the D2H notify latch/shadow at `*(0x172130)+0xB4/+0xB8`, and
+`out[1] 0x40039014`; plus the **g1 id3 (config_syn) control counter** as the mandatory liveness
+normalization. Full design + evidence: `next/trackA/A12-post-snapshot-lost-path.md` (885 lines;
+per-instruction answers, 5 corrections to the A9 trace, honest uncertainties).
+
+### 280.3 The probe build (A13)
+
+The read-only **`poststate`** attribute is built beside `authclass`/`rx_attrib`
+(`0006-poststate-probe.patch` `c1906708...`, 14,063 B, 278 lines, 2 hunks, 1 file; base
+`f93094d1...` = A11 state, edited `2618664a...`; reverse+forward apply reproduces the tree
+byte-for-byte). Output rows: hcc instance/dest0/queue-array/group-array (with expected
+`0x171b70`/`0x171f54`), queue0 state/count/notifier/flag, group1 max_id/item_array/qidx, the
+**g1 id13 accepted-post counter** `[group1+4]+13*16+8` and the mandatory **g1 id3 liveness
+counter**, class00 dest-stamp nibble + type/state/bmp (expect `2`/`1`/`0x3c15`), the D2H notify
+latch/shadow at `[0x172130]+0xB4/+0xB8`, band counters `0x1758B0/B1/B5/BE`, the band0 last-auth
+snapshot (the auth-entry witness), and `out1` `0x40039014` (D2H bitmap: 0 idle, bit6 `0x40` =
+host not draining). Read-only/bounded proof: no writes/posts/locks/devmem; only fixed-CA
+`hi5622_fw_ram_read()` + at most 5 indirect objects, each bounds-checked `0x100000..0x217FD0`
+before any dereference; ~28 aligned words + 1 device-IO word; no new parameter (93).
+
+Two identical clean builds (CC=63, 0 warnings, ALL GATES PASS), KAT 116/116 + 87/87 + 85/85.
+FINAL PHASE-4 PINS: module `b4505cc6577a2b9859e841cdd1281cbbcb5c7fc3b78f9620a5faa08b7d3320e8`
+(1,879,068 B, 93 params), deploy strip-debug
+`0a8fc835ea0ec9dd747f5a5f7b35da061ddab389c6bacfa5972c0c1a77af0fc0` (543,224 B); tracked
+patches 0002 `74eae4e8...`, 0003 `3792f1e3...`, 0004 `d15adc9a...`, 0005 `673096c6...`, 0006
+`c1906708...`. Report: `next/trackA/A13-poststate-probe.md`. The decision matrix is in A12
+section 6/7 and A13: I1 (g1 id13 stats delta) 0 while the auth snapshot updates -> R3 post
+rejected (read the dest nibble); +1 with queue0 back to 0 and the D2H latch/shadow/out1 stuck ->
+R1 enqueued-not-delivered; +1 with queue0 elevated (or notifier 0) -> R2 undrained; always read
+the g1 id3 control counter in the same boot as the liveness normalization.
+
+### 280.4 Next attended fire (staged, human-attended)
+
+One fire with the existing stock-identity configuration + client burst, then one `cat poststate`
+(and `rx_attrib`/`cfg80211_status`) during/after the auth window, with the id3 control counter
+read in the same boot: item-stats delta 0 while the snapshot updates -> R3; +1 with queue0
+draining and the D2H side stuck -> R1; +1 with queue0 elevated -> R2. That one boot decides where
+the auth is lost and which side (host transport vs firmware) the next fix targets. No writes, no
+firmware patch; L2/L3 from Phase 3 remain moot until this read lands.

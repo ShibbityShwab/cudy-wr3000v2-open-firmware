@@ -1,0 +1,18 @@
+== wifi-stock-parity KAT (2569-12-02T16:30:41Z)
+== tree: /home/shibbityshwab/stockparity/tree
+== KAT compile
+KAT compile: PASS (0 warnings)
+== wifi-stock-parity host KAT ==
+stockparity host KAT: 116 passed, 0 failed, 116 total
+KAT: PASS
+default identity: PASS (stock_parity is uninitialised -> 0; the rung is off by default)
+== TrackA-5 stock_setmac_once KAT compile
+TrackA-5 KAT compile: PASS (0 warnings)
+== TrackA-5 stock_setmac_once host KAT ==
+stock_setmac_once host KAT: 87 passed, 0 failed, 87 total
+TrackA-5 KAT: PASS (the pinned 86 core checks + the count assertion)
+== PHASE2 rx-attrib KAT compile
+PHASE2 rx-attrib KAT compile: PASS (0 warnings)
+== PHASE2 rx-attrib host KAT ==
+PHASE2 rx-attrib host KAT: 85 passed, 0 failed, 85 total
+PHASE2 rx-attrib KAT: PASS (pure module device-access free)

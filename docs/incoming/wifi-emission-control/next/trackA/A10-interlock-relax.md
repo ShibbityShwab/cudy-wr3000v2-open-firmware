@@ -94,10 +94,10 @@ the pinned OpenWrt 6.18.60 luofu kernel tree; the toolchain is the pinned
 | item | pin |
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
-| builds | built TWICE after the fix; module sha256 identical both times (`dfcf02b6...`); the saved build-1/build-2 modules are byte-identical (`cmp`). The shared module artifact was later rebuilt by A11 (the read-only `authclass` attribute); the current artifact pins are in the artifact rows below, while A10's own two-build record is `dfcf02b6...` / 1,869,984 B (evidence/A10-pins.txt) |
-| tree module `tree/hi5622_wifi.ko` | **1,872,628 B, sha256 `1b347abff6b00521525d4906e86ac65c74e5e17872e00e57b861c8955dea69ae`** (shared post-A11 build; the A10-round build was 1,869,984 B / `dfcf02b6...`) |
-| unstripped deploy artifact | same 1,872,628 B / sha256 as the tree module (build.sh copy, shared post-A11 build) |
-| **strip-debug deploy artifact** (the fire wrapper's file) `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko` | **539,380 B, sha256 `199364165d80bf8efea16c39a1e480ae75809eff59786367eb39a400de66d394`** (shared post-A11 build; the A10-round artifact was 538,056 B / `917ea716...`), 93 params, .symtab/.strtab kept |
+| builds | built TWICE after the fix; module sha256 identical both times (`dfcf02b6...`); the saved build-1/build-2 modules are byte-identical (`cmp`). The shared module artifact was later rebuilt by A11 (read-only `authclass`) and A13 (read-only `poststate`); the current artifact pins are in the artifact rows below, while A10's own two-build record is `dfcf02b6...` / 1,869,984 B (evidence/A10-pins.txt) |
+| tree module `tree/hi5622_wifi.ko` | **1,879,068 B, sha256 `b4505cc6577a2b9859e841cdd1281cbbcb5c7fc3b78f9620a5faa08b7d3320e8`** (shared post-A13 build; the A10-round build was 1,869,984 B / `dfcf02b6...`) |
+| unstripped deploy artifact | same 1,879,068 B / sha256 as the tree module (build.sh copy, shared post-A13 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) `/home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko` | **543,224 B, sha256 `0a8fc835ea0ec9dd747f5a5f7b35da061ddab389c6bacfa5972c0c1a77af0fc0`** (shared post-A13 build; A10-round 538,056 B / `917ea716...`, A11-round 539,380 B / `19936416...`), 93 params, .symtab/.strtab kept |
 | module param set | 93 (unchanged); `parm: stock_setmac_once:uint` (name/type/default 0 unchanged) |
 | patch `patches/0004-interlock-rolebyte-logonly.patch` | sha256 `d15adc9a392bad6c29c6b5fc517469ff4bba1f323a8059cd781ec129c5e92065`, 27,970 B, 446 lines, 17 hunks, 3 files |
 | patch base (documented phase-2 pre-edit snapshot) | scan.c `3ce03e23...`, setmac_once.c `def3a124...`, setmac_once.h `955049b4...` (full values in A10-pins.txt) |

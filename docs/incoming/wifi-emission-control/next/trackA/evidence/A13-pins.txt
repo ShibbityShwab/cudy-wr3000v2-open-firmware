@@ -1,0 +1,88 @@
+== A13 read-only "poststate" host-forward/queue probe pins
+host stamp: 2569-12-02T16:30:57Z (raw host clock; lane doc date 2026-12-02)
+lane: wifi-emission-control, TrackA PHASE4-A13; host-only, no device contact
+what this is: the A12 sec. 7 read-only probe realized as a new sysfs attribute
+"poststate" beside authclass/rx_attrib in hi5622_cfg80211.c.  NEW tracked patch 0006;
+0004/0005 are unchanged and NOT folded in.
+
+-- tree module (kbuild output):
+   path   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size   1879068
+   sha256 b4505cc6577a2b9859e841cdd1281cbbcb5c7fc3b78f9620a5faa08b7d3320e8
+   params 93   (unchanged; the probe adds NO module parameter)
+   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact:
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size   1879068
+   sha256 b4505cc6577a2b9859e841cdd1281cbbcb5c7fc3b78f9620a5faa08b7d3320e8
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size   543224
+   sha256 0a8fc835ea0ec9dd747f5a5f7b35da061ddab389c6bacfa5972c0c1a77af0fc0
+   params 93, .symtab/.strtab kept (never a plain strip)
+-- build gates (build.sh): EXPECT_CC=63 -> CC=63; EXPECT_PARAMS=93 -> params=93;
+   0 warnings, 0 errors; ALL GATES PASS on two clean builds with identical module shas;
+   the saved build-1/build-2 modules are byte-identical (cmp)
+   (A13-build-gates.txt, A13-build-determinism.txt).
+-- attribute count: the cfg80211 group gains exactly ONE read-only attr
+   (DEVICE_ATTR_RO(poststate), registered right after authclass); no write/wo attr added.
+
+-- tracked patch 0006:
+   path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0006-poststate-probe.patch
+   sha256 c190670834d036f7a57453d5f54f8cb1a379a56a5591d2dca435343f274733b9
+   size   14063 bytes
+   lines  278
+   hunks  2
+   files  hi5622_cfg80211.c (only)
+   verify A13-patch-verify.txt (dry-run rc 0 on the fresh pre-edit copy; real apply
+          reproduces the edited source byte-for-byte)
+
+-- patch base (fresh pre-edit copy of hi5622_cfg80211.c, the A11 state):
+   sha256 f93094d1d32fadf8242b206fdacff783ead8fe520275e415c3365997e19d9470 (87807 B)
+-- edited source (post-patch):
+   hi5622_cfg80211.c  2618664af392f314c7f304b93741caaeff9fe21d9116f96b6c3831af3b48fb66
+-- unchanged A10 driver sources / earlier patch pins:
+   hi5622_scan.c                2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
+   hi5622_stock_setmac_once.c   ec8a38b40b8f925b0491686888e403dc8fc96c64e17a2807af4e624185d3a6ac
+   hi5622_stock_setmac_once.h   e80b45b3949d287965f1e57cdd7aa5d98882fd443ec7b8e303ca8b343fd001e7
+   patch 0004 sha256 d15adc9a392bad6c29c6b5fc517469ff4bba1f323a8059cd781ec129c5e92065 (unchanged)
+   patch 0005 sha256 673096c60d111b91f164218fe742b2a0340949660d2d181d7a9197e3173fa8a2 (unchanged)
+
+-- KAT (unchanged sources; read-only emit needs no KAT change):
+   next/trackA/tools/stockparity_kat_stock_setmac_once.c  sha256 95499e6af244758c61efec9fa3ff36b05a592c31e13bbca07ef0c669617a102d  87/87
+   next/trackA/tools/stockparity_kat_rx_attrib.c          sha256 cc0733a49b0b44f7cc601919ba5f25c5f483ac106a294b7a3eb2b9c332292168  85/85
+   opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c sha256 d7c3ff04aeae17054da5a2f6b15a19242eff3c5efd394db6b1ea25bcb7d65f28 116/116
+   all three blocks PASS: 116/116 + 87/87 + 85/85 (identical to A10/A11)
+
+-- read-only / bounded proof points:
+   * the poststate_show() block contains only hi5622_fw_ram_read()/hi5622_reg_read_ca()
+     calls: no hi5622_fw_ram_write, no hi5622_reg_write, no frame_post, no lock, no
+     /dev/mem (grep-able, see A13 report sec. 4);
+   * at most five indirect objects (queue0 via [0x171FBC], group1 via [0x171FC4], the
+     g1 item array via [group1+4], class00 via the A11 table+base, the D2H notify
+     object via [0x172130]); each is bounds-checked (0x00100000..0x0217FD0) BEFORE any
+     dereference, and a zero/unexpected/out-of-window pointer prints SKIPPED (never
+     dereferenced);
+   * fixed-CA reads only besides those pointers; ~28 aligned u32 words + 1 device-IO
+     word (out[1]) worst case;
+   * fail-closed guard first: !ctx || !ctx->windows_programmed -> one line, no reads;
+   * no new module parameter (93 before/after); the attribute only runs when catted
+     (no behavioural/default-off path change).
+
+-- cross-checks against the driver's own constants (used verbatim in the code):
+   out[1] 0x40039014      -> hi5622_contract.h HI5622_CA_D2H_BITMAP (via hi5622_reg_read_ca)
+   band0 counters         -> HI5622_BEACON5G_BANK0_CTX_CPU (0x174BF0) +
+                             rx_attrib offsets 0xCC0/0xCC4/0xCCC (0x1758B0/B4/BC)
+   band0 auth snapshot    -> rx_attrib lastauth offsets on base 0x15CA08 (ts 0x15e4cc, seq 0x15e4d0)
+   class00 table/base     -> the A11 authclass defines (0x171458 + u16[0x171504])
+   hcc instance 0x171B6C / dest0 0x171FB4 / [0x171FBC]/[0x171FC4] / g1 record /
+   D2H notify [0x172130] are A12-image-derived (A12 sec. 4.3/5/7); the host driver has
+   no constants for those firmware-internal pointers.
+-- host-side artifact check:
+   nm shows poststate_show (t) and dev_attr_poststate (d); strings shows the
+   "poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts)..." header;
+   .symtab/.strtab present; modinfo params=93.
+
+-- the shared build artifact supersedes the A10/A11-recorded artifacts (same module now
+   also carries the read-only poststate attribute); the A10/A11 per-round build pins
+   remain in evidence/A10-*.txt and evidence/A11-*.txt as their round records.
