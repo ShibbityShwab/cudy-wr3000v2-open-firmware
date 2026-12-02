@@ -8392,3 +8392,16 @@ there - if class0 is `state=0` on A boots, the A9 tail gate explains the class-A
 * No action was taken beyond the read-only probes; no firmware patch, no write; L2/L3 remain
   staged and unauthorized.
 * Waves: round264/265/266-authclass (box-out, authclass-postfire.txt, L1-RESULT.md).
+
+### 279.4 Fourth attempt (round267) - still class C
+
+A fourth attended L1 attempt (round267-authclass, same config/artifact) also came back **VALID
+CLASS C**: the class table was identical (`class00 type=2 state=1 bmp=0x3c15`), the last-auth
+snapshot stayed ZERO (`auth30=0`), and `id13_events=8` delivered only large frames (410-413 B,
+the probe-request bucket empty this time) - again the unicast auth was not routed into the block.
+So the four post-Phase-3 boots (rounds 264/265/266/267, 21:42-22:07) were all class C, whereas
+the earlier class-A boots (rounds 259/262, ~18:45) followed the day's first cold cycles after a
+long settled bench period. Practical reading: rapid repeated power cycles are not restoring class
+A; a longer power-off (minutes) is the untried variable, and if class A does not return in a later
+session the R1 read must be taken then. The L1 instrument and the class table datum stand; no
+write, no patch, no conclusion about R1 either way.
