@@ -254,9 +254,10 @@ instrument for it. The Phase-4 one-boot decision recipe itself is unchanged.
 
 ## PHASE 5 STAGING - THE INTAKE-TO-DISPATCH WITNESS (2026-12-03 14:20)
 
-Artifact: the Phase-5 build (extended `poststate`, patch 0007; pins in lane REPORT SS281.3 and
-`next/trackA/A15-poststate-items.md` when the build lands). The rung already dumps `authuser`,
-`authclass`, the classgate3 class words and `poststate` right after the AP start (`ab68d79a...`).
+Artifact: the Phase-5 build (**built and verified**: module `80f871a0...` 1,880,968 B, deploy
+`96c8eb2b...` 544,604 B, patch 0007 `09640764...`; KAT 116/87/85). The rung already dumps `authuser`,
+`authclass`, the classgate3 class words and `poststate` right after the AP start (`ab68d79a...`). Live
+no-entry baseline: item13=17, item20=item21=0, band0 VAP count=1, authgate=0x02.
 
 WHY: A14 decoded the intake-to-dispatch chain. On no-entry boots the delivered g1 id13 frames prove
 the class/Gmgmt/SPLIT!=8/fan-out gates pass, so the auth-specific candidates are (R1) the MAC-stamped

@@ -101,10 +101,10 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 | item | pin |
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
-| builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A13 (read-only `poststate`): current pins are in the artifact rows below; the A11-round record is 1,872,628 B / `1b347abf...` (evidence/A11-pins.txt) |
-| tree module `tree/hi5622_wifi.ko` | **1,879,068 B, sha256 `b4505cc6577a2b9859e841cdd1281cbbcb5c7fc3b78f9620a5faa08b7d3320e8`** (shared post-A13 build; A11-round was 1,872,628 B / `1b347abf...`) |
-| unstripped deploy artifact | same 1,879,068 B / sha256 as the tree module (build.sh copy, shared post-A13 build) |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **543,224 B, sha256 `0a8fc835ea0ec9dd747f5a5f7b35da061ddab389c6bacfa5972c0c1a77af0fc0`** (shared post-A13 build; A11-round 539,380 B / `19936416...`), 93 params, .symtab/.strtab kept |
+| builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A13 (read-only `poststate`) and A15 (poststate item/stat extension): current pins are in the artifact rows below; the A11-round record is 1,872,628 B / `1b347abf...` (evidence/A11-pins.txt) |
+| tree module `tree/hi5622_wifi.ko` | **1,880,968 B, sha256 `80f871a0148e7181c6f8ba8bfba315f549e5a27301a62876f7a01d8f183dbbc8`** (shared post-A15 build; A11-round was 1,872,628 B / `1b347abf...`) |
+| unstripped deploy artifact | same 1,880,968 B / sha256 as the tree module (build.sh copy, shared post-A15 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **544,604 B, sha256 `96c8eb2b275bfd6aa68904ac2877f2b92ef4380b882c0d699e6f05bc88e790b7`** (shared post-A15 build; A11-round 539,380 B / `19936416...`, A13-round 543,224 B / `0a8fc835...`), 93 params, .symtab/.strtab kept |
 | new patch `patches/0005-authclass-probe.patch` | sha256 `673096c60d111b91f164218fe742b2a0340949660d2d181d7a9197e3173fa8a2`, 7,157 B, 151 lines, 2 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`) | sha256 `cd7bc4ea995ec0984f7558fe4c31b44827e7d5e9feec570dfcdd2ca27444e0f9` (81,400 B) |
 | edited `hi5622_cfg80211.c` | sha256 `f93094d1d32fadf8242b206fdacff783ead8fe520275e415c3365997e19d9470` |

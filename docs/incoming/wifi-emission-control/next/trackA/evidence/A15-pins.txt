@@ -1,0 +1,92 @@
+== A15 poststate item/stat extension (A14 sec. 5.2) pins
+host stamp: 2569-12-03T07:02:53Z (raw host clock; lane doc date 2026-12-03)
+lane: wifi-emission-control, TrackA PHASE5-A15; host-only, no device contact
+what this is: the READ-ONLY poststate attribute (A13 patch 0006) extended, per
+A14 sec. 5.2, with the g1 item 13/20/21 accepted-post counters (the R1 SPLIT
+local-report discriminator), chip+0x501 authgate byte, the band0/band1 VAP list
+counts and the band1 lastauth row.  NEW tracked patch 0007; patches 0004/0005/0006
+are unchanged and NOT folded in.
+
+-- tree module (kbuild output):
+   path   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size   1880968
+   sha256 80f871a0148e7181c6f8ba8bfba315f549e5a27301a62876f7a01d8f183dbbc8
+   params 93   (unchanged; the extension adds NO module parameter)
+   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact:
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size   1880968
+   sha256 80f871a0148e7181c6f8ba8bfba315f549e5a27301a62876f7a01d8f183dbbc8
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size   544604
+   sha256 96c8eb2b275bfd6aa68904ac2877f2b92ef4380b882c0d699e6f05bc88e790b7
+   params 93, .symtab/.strtab kept (never a plain strip)
+-- build gates (build.sh): EXPECT_CC=63 -> CC=63; EXPECT_PARAMS=93 -> params=93;
+   0 warnings, 0 errors; ALL GATES PASS on two clean builds with identical module shas;
+   the saved build-1/build-2 modules are byte-identical (cmp)
+   (A15-build-gates.txt, A15-build-determinism.txt).
+
+-- tracked patch 0007:
+   path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0007-poststate-items.patch
+   sha256 09640764ba808f149f81e2f15b32deb831506c1794a5d82e5e6c414faa83cabe
+   size   9218 bytes
+   lines  171
+   hunks  10
+   files  hi5622_cfg80211.c (only)
+   verify A15-patch-verify.txt (dry-run rc 0 on the fresh pre-edit copy; real apply
+          reproduces the edited source byte-for-byte)
+
+-- patch base (fresh pre-edit copy of hi5622_cfg80211.c, the A13 state):
+   sha256 2618664af392f314c7f304b93741caaeff9fe21d9116f96b6c3831af3b48fb66 (100965 B)
+-- edited source (post-patch):
+   hi5622_cfg80211.c  7fc92dc000f85253bba04644197d53abc1428df0799f8f762843aed0fa862a7b
+-- unchanged A10 driver sources / earlier patch pins:
+   hi5622_scan.c                2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
+   hi5622_stock_setmac_once.c   ec8a38b40b8f925b0491686888e403dc8fc96c64e17a2807af4e624185d3a6ac
+   hi5622_stock_setmac_once.h   e80b45b3949d287965f1e57cdd7aa5d98882fd443ec7b8e303ca8b343fd001e7
+   patch 0004 d15adc9a... 0005 673096c6... 0006 c1906708... (all unchanged)
+
+-- the A14 sec. 5.2 read set realized here (live item_array 0x001191B8; stride 16):
+   item13 stats  CA 0x1191B8 + 13*16 + 8 = 0x119290  (phys 0x407D1290)  host-route g1/id13
+   item20 stats  CA 0x1191B8 + 20*16 + 8 = 0x119300  (phys 0x407D1300)  split-8 local g1/id0x14
+   item21 stats  CA 0x1191B8 + 21*16 + 8 = 0x119310  (phys 0x407D1310)  split-8 local g1/id0x15
+   item3  stats  CA 0x1191B8 +  3*16 + 8 = 0x1191F0  (phys 0x407D11F0)  liveness (already there)
+   all four are read from the SAME live [group1+4] item array (bounds-checked, max_id-bounded)
+   and the probe prints item_array=0x%08x so the stride/CA derivation is verifiable.
+   authgate      word CA 0x171328, byte1 = u8 CA 0x171329 (phys 0x40829328/0x40829329)
+                 reuses the driver's HI5622_RX_ATTRIB_AUTHGATE_CPU; expect 0x02
+   band0 VAP count  word CA 0x15CA18, byte2 = u8 CA 0x15CA1A (phys 0x40814A18); expect 1
+   band1 VAP count  word CA 0x15E580 (= band1 obj 0x15E570 + 0x10), byte2 = u8 0x15E582
+                 (phys 0x40816580/0x40816582); informational
+   band1 lastauth  band1 obj 0x15E570 + rx_attrib lastauth offsets:
+                 ts CA 0x160034, seq word 0x160038, SA word 0x16003C, dur word 0x160040
+                 (phys 0x40818034/38/3C/40); informational (A14 R4 wrong-band check)
+
+-- LIVE no-entry baseline (manual reads reported by the Lead; NOT a fire):
+   item_array = 0x001191B8; item13 stats = 0x00000011 (17) = g1id13_stats 17;
+   item20 stats = 0; item21 stats = 0;
+   band-VAP word 0x40814A18 = 0x00010000 -> u8[0x40814A1A] = 0x01 (count 1);
+   authgate word 0x40829328 = 0x01000201 -> u8[0x171329] = 0x02 (auth block armed).
+   These are the expected steady values the extended probe should reproduce; the
+   item20/21 zeros are the current no-entry baseline (one boot, no conclusion yet).
+
+-- KAT (unchanged sources; read-only emit needs no KAT change):
+   next/trackA/tools/stockparity_kat_stock_setmac_once.c  sha256 95499e6a...  87/87
+   next/trackA/tools/stockparity_kat_rx_attrib.c          sha256 cc0733a4...  85/85
+   opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c sha256 d7c3ff04... 116/116
+   all three blocks PASS: 116/116 + 87/87 + 85/85 (unchanged)
+
+-- read-only / bounded proof points:
+   * poststate_show() contains only hi5622_fw_ram_read()/hi5622_reg_read_ca() calls;
+     no hi5622_fw_ram_write, no hi5622_reg_write, no frame_post, no lock, no /dev/mem;
+   * still at most five indirect objects; the item array reads are bounded by the live
+     group1 max_id (and a sane 64-id cap) BEFORE any item read (A14 sec. 5.2 guard rail);
+   * all new rows are fixed-CA reads; fail-closed guard first; no new module parameter
+     (93 before/after); the attribute only runs when catted (no behavioural path).
+
+-- artifact content check: strings on the strip-debug deploy artifact show the new
+   g1items/gate/vaps/band1 rows; nm shows poststate_show/dev_attr_poststate; params=93.
+-- host-side artifact check: the shared build artifact supersedes the A10/A11/A13-round
+   artifacts (same module now carries the extended poststate); their per-round pins remain
+   in evidence/A10-*.txt, A11-*.txt, A13-*.txt.

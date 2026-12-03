@@ -1,0 +1,171 @@
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -1561,13 +1561,28 @@
+  *   out[1] D2H bitmap reuses hi5622_contract.h's HI5622_CA_D2H_BITMAP
+  *   (0x40039014, read-only; 0 idle, 0x40/bit6 stuck = host not draining).
+  *
++ * A14 PHASE5 EXTENSION (next/trackA/A14-intake-to-dispatch-gap.md sec. 5.2):
++ * the intake-to-dispatch decode's R1 (the SPLIT route nibble sending the auth
++ * to the firmware-local g1/id0x14-0x15 report path) is discriminated by the
++ * accepted-post counters of g1 item 20 (id0x14) / item 21 (id0x15), read from
++ * the SAME live group1 item array that already feeds item 13/3; the probe also
++ * prints the item-array CA so the id*16+8 stride is verifiable.  Added fixed-CA
++ * rows: chip+0x501 byte1 (the auth-block witness gate; reuses
++ * HI5622_RX_ATTRIB_AUTHGATE_CPU 0x171328; expect 0x02, 0x00 = the A8 round261
++ * no-witness signature), the band-VAP list counts u8[0x15CA1A] (band0 word at
++ * 0x15CA18, byte2; expect 1) and u8[0x15E582] (band1 object 0x15E570, same
++ * +0x12 offset; informational), and the band1 auth snapshot row (band1 base
++ * 0x15E570 + the rx_attrib lastauth offsets: ts 0x160034, seq 0x160038,
++ * SA 0x16003C, dur 0x160040) for the A14 R4 wrong-band check.
++ *
+  * READ-ONLY / BOUNDED: only hi5622_fw_ram_read() on fixed CAs and at most five
+  * indirect objects (queue0, group1, the g1 item array, class00, the D2H notify
+  * object), each bounds-checked (A11 rule: 0x00100000..0x0217FD0) BEFORE any
+- * dereference; a zero/unexpected/out-of-window pointer prints SKIPPED for that
+- * row and is never dereferenced.  No writes, no posts, no locks, no /dev/mem,
+- * no new module parameter.  Output: one header + 7 fixed lines, well inside
+- * PAGE_SIZE.
++ * dereference; the item ids read are bounded by the live group1 max_id (and a
++ * sane 64-item cap) before any item read.  A zero/unexpected/out-of-window
++ * pointer prints SKIPPED for that row and is never dereferenced.  No writes,
++ * no posts, no locks, no /dev/mem, no new module parameter.  Output: one header
++ * + 11 fixed rows, well inside PAGE_SIZE.
+  */
+ #define HI5622_POSTSTATE_HCC_CPU		0x171b6cu	/* hcc instance (A12 4.3 image literal) */
+ #define HI5622_POSTSTATE_DEST0_CPU		0x171fb4u	/* hcc+0x448 dest-record 0 (A12 4.3) */
+@@ -1588,6 +1603,22 @@
+ #define HI5622_POSTSTATE_ITEM_STATS_OFF		0x008u		/* u32 accepted-post counter */
+ #define HI5622_POSTSTATE_G1ID13		13u		/* g1/id13 = the auth host message */
+ #define HI5622_POSTSTATE_G1ID3		3u		/* g1/id3 = config_syn liveness control */
++#define HI5622_POSTSTATE_G1ID20		20u		/* g1/id0x14 = split-8 local report (A14 R1) */
++#define HI5622_POSTSTATE_G1ID21		21u		/* g1/id0x15 = split-8 local report (A14 R1) */
++#define HI5622_POSTSTATE_MAXID_SANE	64u		/* item-id sanity cap before any item read (A14 5.2) */
++#define HI5622_POSTSTATE_AUTHGATE_CPU	HI5622_RX_ATTRIB_AUTHGATE_CPU	/* 0x171328 word; byte1 = chip+0x501 */
++#define HI5622_POSTSTATE_BAND0_VAPLIST_CPU	0x15ca18u	/* word; byte2 = u8[0x15ca1a] count */
++#define HI5622_POSTSTATE_BAND1_OBJ_CPU		0x15e570u	/* fixed band1 object (A5/A12 evidence) */
++#define HI5622_POSTSTATE_BAND1_VAPLIST_CPU \
++	(HI5622_POSTSTATE_BAND1_OBJ_CPU + 0x10u)	/* word; byte2 = u8[0x15e582] count */
++#define HI5622_POSTSTATE_BAND1_TS_CPU \
++	(HI5622_POSTSTATE_BAND1_OBJ_CPU + HI5622_RX_ATTRIB_LASTAUTH_TS_OFF)	/* 0x160034 */
++#define HI5622_POSTSTATE_BAND1_SEQ_CPU \
++	(HI5622_POSTSTATE_BAND1_OBJ_CPU + HI5622_RX_ATTRIB_LASTAUTH_SEQ_OFF)	/* 0x160038 */
++#define HI5622_POSTSTATE_BAND1_SA_CPU \
++	(HI5622_POSTSTATE_BAND1_OBJ_CPU + HI5622_RX_ATTRIB_LASTAUTH_SA_OFF)	/* 0x16003c */
++#define HI5622_POSTSTATE_BAND1_DUR_CPU \
++	(HI5622_POSTSTATE_BAND1_OBJ_CPU + HI5622_RX_ATTRIB_LASTAUTH_DUR_OFF)	/* 0x160040 */
+ #define HI5622_POSTSTATE_NOTIFY_CPU		0x172130u	/* D2H notify object ptr cell (A12 7.1 D1) */
+ #define HI5622_POSTSTATE_NOTIFY_LATCH_OFF	0x0b4u		/* in-flight latch (D2, steady 0) */
+ #define HI5622_POSTSTATE_NOTIFY_SHADOW_OFF	0x0b8u		/* deferred shadow (D3, steady 0) */
+@@ -1612,7 +1643,7 @@
+ 	bool q_ok = false;
+ 	u32 g_maxid = 0u, g_iarr = 0u, g_qidx = 0u;
+ 	bool g_ok = false, i_ok = false;
+-	u32 g1id13 = 0u, g1id3 = 0u;
++	u32 g1id13 = 0u, g1id3 = 0u, g1id20 = 0u, g1id21 = 0u;
+ 	u32 class_ptr, class_base, class_obj = 0u;
+ 	u32 class_idx = 0u, class_dest = 0u, class_f1 = 0u, class_f2 = 0u;
+ 	u32 class_type = 0u, class_state = 0u, class_bmp = 0u;
+@@ -1620,6 +1651,8 @@
+ 	u32 notify_ptr, latch = 0u, shadow = 0u;
+ 	bool notify_ok = false;
+ 	u32 cc0_w, cc4_w, ccc_w, last_ts, last_seqw, out1;
++	u32 gate501_w, b0_vap_w, b1_vap_w;
++	u32 b1_ts, b1_seqw, b1_saw, b1_durw;
+ 	int n = 0;
+ 
+ 	(void)attr;
+@@ -1640,6 +1673,13 @@
+ 	ccc_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND0_CCC_CPU);
+ 	last_ts = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_AUTH_TS_CPU);
+ 	last_seqw = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_AUTH_SEQ_CPU);
++	gate501_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_AUTHGATE_CPU);
++	b0_vap_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND0_VAPLIST_CPU);
++	b1_vap_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND1_VAPLIST_CPU);
++	b1_ts = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND1_TS_CPU);
++	b1_seqw = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND1_SEQ_CPU);
++	b1_saw = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND1_SA_CPU);
++	b1_durw = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND1_DUR_CPU);
+ 	notify_ptr = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_NOTIFY_CPU);
+ 	out1 = hi5622_reg_read_ca(ctx, HI5622_CA_D2H_BITMAP);
+ 
+@@ -1667,8 +1707,12 @@
+ 		g_qidx = hi5622_fw_ram_read(ctx,
+ 			g1 + HI5622_POSTSTATE_GROUP_QIDX_OFF) & 0xffffu;
+ 		g_ok = true;
++		/* A14 5.2 guard rail: only read ids that are inside the live array
++		 * (max_id bounds the id space) and inside a sane item count. */
+ 		if (g_iarr >= HI5622_RX_ATTRIB_CLASS_OBJ_LO &&
+-		    g_iarr <= HI5622_RX_ATTRIB_CLASS_OBJ_HI) {
++		    g_iarr <= HI5622_RX_ATTRIB_CLASS_OBJ_HI &&
++		    g_maxid > HI5622_POSTSTATE_G1ID21 &&
++		    g_maxid <= HI5622_POSTSTATE_MAXID_SANE) {
+ 			i_ok = true;
+ 			g1id13 = hi5622_fw_ram_read(ctx, g_iarr +
+ 				HI5622_POSTSTATE_G1ID13 *
+@@ -1678,6 +1722,14 @@
+ 				HI5622_POSTSTATE_G1ID3 *
+ 				HI5622_POSTSTATE_ITEM_STRIDE +
+ 				HI5622_POSTSTATE_ITEM_STATS_OFF);
++			g1id20 = hi5622_fw_ram_read(ctx, g_iarr +
++				HI5622_POSTSTATE_G1ID20 *
++				HI5622_POSTSTATE_ITEM_STRIDE +
++				HI5622_POSTSTATE_ITEM_STATS_OFF);
++			g1id21 = hi5622_fw_ram_read(ctx, g_iarr +
++				HI5622_POSTSTATE_G1ID21 *
++				HI5622_POSTSTATE_ITEM_STRIDE +
++				HI5622_POSTSTATE_ITEM_STATS_OFF);
+ 		}
+ 	}
+ 
+@@ -1714,9 +1766,9 @@
+ 		notify_ok = true;
+ 	}
+ 
+-	/* ---- output: one header + 7 fixed labelled rows ----------------- */
++	/* ---- output: one header + 11 fixed labelled rows ---------------- */
+ 	n += sysfs_emit_at(buf, n,
+-		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats\n");
++		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats; A14 R1: item20/21_stats delta\n");
+ 	n += sysfs_emit_at(buf, n,
+ 		"hcc: inst=0x171b6c word=0x%08x dest0=0x171fb4 map=0x%08x qbase=0x%08x(expect 0x171b70) gbase=0x%08x(expect 0x171f54)\n",
+ 		hcc_inst, dest0_map, qbase, gbase);
+@@ -1746,6 +1798,15 @@
+ 			"group1: SKIPPED (gbase=0x%08x != expect 0x171f54 or zero; no deref)\n",
+ 			gbase);
+ 	}
++	if (i_ok)
++		n += sysfs_emit_at(buf, n,
++			"g1items: item_array=0x%08x(CA; item = +id*16+8) item13_stats=%u(host-route g1/id13) item20_stats=%u(split-8 local g1/id0x14) item21_stats=%u(split-8 local g1/id0x15)\n",
++			g_iarr, (unsigned int)g1id13,
++			(unsigned int)g1id20, (unsigned int)g1id21);
++	else
++		n += sysfs_emit_at(buf, n,
++			"g1items: SKIPPED (item_array=0x%08x or max_id=%u not sane; no stats deref)\n",
++			g_iarr, (unsigned int)g_maxid);
+ 	if (class_ok)
+ 		n += sysfs_emit_at(buf, n,
+ 			"class00: ptr=0x%08x obj=0x%08x idx=%u dest_nibble=%u f1=%u f2=%u type=%u(expect 2) state=%u(expect 1) bmp=0x%04x(expect 0x3c15)\n",
+@@ -1773,6 +1834,23 @@
+ 		(unsigned int)((ccc_w >> 16) & 0xffu),
+ 		last_ts, (unsigned int)(last_seqw & 0xffffu));
+ 	n += sysfs_emit_at(buf, n,
++		"gate: chip+0x501=0x%02x(expect 0x02 = auth-witness armed; 0x00 = witness suppressed, A8 round261 signature)\n",
++		(unsigned int)((gate501_w >> 8) & 0xffu));
++	n += sysfs_emit_at(buf, n,
++		"vaps: band0 count=%u(u8[0x15ca1a], expect 1) band1 count=%u(u8[0x15e582], expect 1; informational)\n",
++		(unsigned int)((b0_vap_w >> 16) & 0xffu),
++		(unsigned int)((b1_vap_w >> 16) & 0xffu));
++	n += sysfs_emit_at(buf, n,
++		"band1: lastauth ts=0x%08x seq=%u sa=%02x:%02x:%02x:%02x:%02x:%02x dur=0x%04x (informational; wrong-band check R4)\n",
++		b1_ts, (unsigned int)(b1_seqw & 0xffffu),
++		(unsigned int)((b1_seqw >> 16) & 0xffu),
++		(unsigned int)((b1_seqw >> 24) & 0xffu),
++		(unsigned int)(b1_saw & 0xffu),
++		(unsigned int)((b1_saw >> 8) & 0xffu),
++		(unsigned int)((b1_saw >> 16) & 0xffu),
++		(unsigned int)((b1_saw >> 24) & 0xffu),
++		(unsigned int)(b1_durw & 0xffffu));
++	n += sysfs_emit_at(buf, n,
+ 		"out1: 0x40039014=0x%08x (D2H bitmap: 0 idle; bit6 0x40 stuck = host not draining the mailbox)\n",
+ 		out1);
+ 	return n;

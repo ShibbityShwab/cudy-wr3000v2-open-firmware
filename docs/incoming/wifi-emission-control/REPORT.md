@@ -8626,10 +8626,21 @@ candidates:
 
 Extending the read-only `poststate` attribute with: g1 item-array stats for items 13/20/21 (the
 existing bounded item array + 16*id + 8; item_array CA printed), chip+0x501 byte1, the band-VAP list
-count, and the band1 lastauth row. Decision lines: snapshot updates + item20/21 delta > 0 -> R1
-local-report path; snapshot 0 + item20/21 delta 0 + gate 0x02 -> pre-class gates / never-decoded
-(then the per-gate FC-keyed counter cave is the decisive technique). Pins filled when the build
-returns.
+counts (band0 u8[0x15CA1A], band1 u8[0x15E582]), and the band1 lastauth row. The build is done and
+verified (`0007-poststate-items.patch` `09640764...`, 9,218 B, 171 lines, 10 hunks, 1 file; base
+`2618664a...` = A13 state, edited `7fc92dc0...`; reverse+forward apply reproduces the tree
+byte-for-byte). Live baseline on the no-entry boot (manual reads): item_array `0x001191B8`,
+item13=17 (formula check OK), item20=0, item21=0, band0 VAP count=1, authgate=0x02. New output rows:
+`g1items:` (item_array CA + items 13/20/21 stats), `gate:` (chip+0x501), `vaps:` (both bands),
+`band1 lastauth` (informational / wrong-band check R4); the existing rows are unchanged. Decision
+lines: snapshot updates + item20/21 delta > 0 -> R1 local-report path; snapshot 0 + item20/21
+delta 0 + gate 0x02 -> pre-class gates / never-decoded (then the per-gate FC-keyed counter cave is
+the decisive technique); gate 0x00 -> R2 witness-suppressed (not observed, refuted on the read
+boot); band1 lastauth > 0 -> R4 wrong-band. FINAL PHASE-5 PINS: module
+`80f871a0148e7181c6f8ba8bfba315f549e5a27301a62876f7a01d8f183dbbc8` (1,880,968 B, 93 params),
+deploy strip-debug `96c8eb2b275bfd6aa68904ac2877f2b92ef4380b882c0d699e6f05bc88e790b7` (544,604 B);
+two identical clean builds (CC=63, 0 warnings, ALL GATES PASS); KAT 116/116 + 87/87 + 85/85;
+patches 0002-0007. Report: `next/trackA/A15-poststate-items.md`.
 
 ### 281.4 Next fire (staged, human-attended)
 
