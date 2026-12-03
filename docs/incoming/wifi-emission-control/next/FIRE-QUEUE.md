@@ -239,3 +239,15 @@ cycles, after round268's entry witness (which followed a minutes-long power-off)
 hypothesis: the entry witness correlates with a LONGER POWER-OFF interval, not the boot class or
 cycle type. Next session: leave the box unplugged ~10 minutes, then cycle once and run the same
 fire; check the live `rx_attrib` lastauth first, and only then read `poststate` for the decision.
+
+### SIXTH ATTEMPT (round274, 2026-12-03 08:57) - overnight off, no entry witness: hypothesis REFUTED
+
+An ~8-hour power-off did NOT produce the entry witness (VALID class C; lastauth ZERO, `auth30=0`;
+`poststate` clean). Rounds 269-274 are six consecutive no-entry boots. The entry-witness variance
+is unexplained by off-time, boot class or cycle type, and it is now the limiting bench problem.
+On no-entry boots the MAC intake counters move and probes are delivered, so the gap is between
+the MAC intake and the `0x8F77C` dispatch (the frame's class/route/forward-flag on the way IN),
+not in the D2H side. Next-session options: (a) keep sampling the existing fire on fresh boots
+until an entry witness lands (the decision is then one `cat poststate`); (b) host-only: decode
+the intake-to-dispatch gap (the class/route decision for the received auth) and design an
+instrument for it. The Phase-4 one-boot decision recipe itself is unchanged.

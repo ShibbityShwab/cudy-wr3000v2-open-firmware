@@ -8553,3 +8553,14 @@ them was a QUICK power cycle; round268 - the only entry-witness boot in this str
 minutes-long power-off. Working hypothesis (not yet proven): **the auth-entry witness correlates
 with a longer power-OFF interval**, not with the golden-page boot class or a quick cycle. That is
 cheap to test next session: leave the box unplugged ~10 minutes, then cycle once.
+
+**Sixth attempt (round274, 2026-12-03 08:57) - the overnight power-off test.** The box had been
+powered off for ~8 hours. The run was VALID (class C, AP_START=OK, client 4 auths timed out) but
+the last-auth snapshot was ZERO again (`auth30=0`; id13 delivered only 410-413 B frames).
+`poststate` was clean as always (`queue0 count=0`, `g1id13_stats=17`, g1id3 35, D2H latch/shadow/
+out1 0). **So the longer-power-off hypothesis is REFUTED:** an 8-hour off interval did not produce
+the entry witness, and rounds 269-274 are now six consecutive no-entry boots, while the entries
+(259/262/268) remain unexplained by off-time, boot class or cycle type. The entry-witness variance
+is the open bench problem; the Phase-4 decision remains a one-read test on the next entry-witness
+boot (id13-stats delta 0 while the snapshot updates -> R3; +1 with queue0 drained and the D2H side
+stuck -> R1; +1 with queue0 elevated -> R2; normalize with g1 id3).
