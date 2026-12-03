@@ -9115,3 +9115,44 @@ frontier: if the control shows no entry witness, the host-side admission fix is 
 problem is purely the D2H delivery path; if the control shows entry too, the remaining problem is the
 same but the attribution is boot-class. Next after the control: decode/attack the D2H delivery
 (Phase-4 R1) - the only wall left between a delivered auth and a working association.
+
+# 289. CONTROL FIRE (round278): THE ENTRY WITNESS IS NOT CAUSED BY set_mac_twice=1 - AND THE HOST STILL GETS NOTHING
+
+Control fire: set_mac_twice=0, otherwise identical env, class-C boot. Result:
+
+* **Entry witness present anyway:** lastauth ts=0x010315C9 seq=1, SA words decoding to the client
+  14:ac:60:46:83:9d. So the 2/2 P2 correlation is FALSIFIED as causation - the admission-record branch
+  is not what admits the auth. (Fire A earlier was also set_mac_twice=0 and missed; entry witness is
+  now 3/4 fires today across configs and boot classes A and C.)
+* **Host still received nothing:** rx_delivered=0, ap_mlme rx queued=0, D2H 0 frames; firmware
+  g1id13_stats=17 (same post-window value as the P2 fires), queue0 drained, d2h latch/shadow 0.
+  Client sent 4 auths, all timed out, no-assoc.
+
+Interpretation: on the current bench state the client auth reaches the CPU0 auth block most of the
+time (3/4 today), independent of set_mac_twice and boot class, and in every such boot the host driver
+receives ZERO mgmt frames while the firmware post counters move and the host-bound queue drains. That
+is the Phase-4 R1 signature, now reproducible: the remaining wall is the **host-bound D2H
+delivery/deposit/consumer path**, not the intake or admission. The entry-witness lottery of
+2026-12-02/03 (0/6) is apparently a different bench condition (module 0a8fc835 era / other state),
+and today the entry-witness state is the NORM. Next work is host-only: decode and instrument the D2H
+delivery of the accepted auth (the known 64-node D2H stall family, EV-367) - no more fires needed to
+know where the frame is lost.
+
+# 290. THE REMAINING WALL IS THE 64-NODE D2H CONSUMER STALL (post-control readout)
+
+Post-window D2H readout on the control boot (round278, entry witness present, host received 0):
+
+* `rd_status`: **nodes=64 frames=64** consumed=32 overruns=0 bad=0 stall=0; polls=9882; the DIRECT
+  (device group-A) path is the one that works with the ETE engine idle.
+* `hcc_events`: d2h words=40, last=0x4, need_dr=39, excp_announce=1; per-id counts id6=39, id2=1,
+  all other ids 0; core frames=64, unknown=18, g4{excp=1 oam=13 hb=16}, g3=14.
+* Host-side: "mgmt path rx_delivered=0", ap_mlme rx queued=0, D2H decode log 0 frames kept.
+
+This is the known **64-node D2H stall** (EV-367 / the round-224 finding): the firmware delivers 64
+D2H nodes/frames and then the host-bound stream stops; the client auth is posted later (g1 id13 posts
+move, queue0 drains) and is never consumed. The D2H kick mitigation (ete_intr_ack + hcc_dr_republish)
+ran (pub=0x410, announces=30) but did not restart the consumer. So the last wall is now precisely
+identified, host-side and decodable: the D2H DIRECT consumer stops after 64 nodes and the host never
+reads the auth node. Next: host-only driver work on the D2H consumer/deposit path (why the loop stops
+at 64; whether the host-owned +0x38 republish needs a consumer-side advance; where the fence is), then
+one test fire after a fix. No more fires are needed to know where the frame is lost.
