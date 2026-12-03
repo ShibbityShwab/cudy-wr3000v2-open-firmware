@@ -1,0 +1,100 @@
+== A16 poststate W1/W2 witness rows (fmt_stamp, user0 b3d, full band0/band1 cc block) pins
+host stamp: 2569-12-03T07:17:49Z (raw host clock; lane doc date 2026-12-03)
+lane: wifi-emission-control, TrackA PHASE5-A16; host-only, no device contact
+what this is: the READ-ONLY poststate attribute (A13 patch 0006, extended by A15
+patch 0007) extended again with the remaining read-only witnesses identified after
+the log-store read-only witness turned out unusable on this image/boot (the store is
+EMPTY: list head/tail both the 0x001181B4 sentinel, current chunk 0 at phys
+0x407D01B4/B8/BC; RX log filter OFF: u8 at phys 0x407C4120 = 0x00, while the other
+enable words at 0x4082A000/0x4082A001/0x4082A03B are set - so the pre-SPLIT gate
+records were never stored).  NEW tracked patch 0008; patches 0004/0005/0006/0007 are
+unchanged and NOT folded in.
+
+-- tree module (kbuild output):
+   path   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size   1884088
+   sha256 241d3c95ded3e5984778d43bc47b526ce292a8fc2d92f13ed626516938d58856
+   params 93   (unchanged; the extension adds NO module parameter)
+   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact:
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size   1884088
+   sha256 241d3c95ded3e5984778d43bc47b526ce292a8fc2d92f13ed626516938d58856
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size   546660
+   sha256 01f1cc6a11b628bd8563c0cd9572e9ef13697dd9b4551f15b3ce6266e17d2759
+   params 93, .symtab/.strtab kept (never a plain strip)
+-- build gates (build.sh): EXPECT_CC=63 -> CC=63; EXPECT_PARAMS=93 -> params=93;
+   0 warnings, 0 errors; ALL GATES PASS on two clean builds with identical module shas;
+   the saved build-1/build-2 modules are byte-identical (cmp)
+   (A16-build-gates.txt, A16-build-determinism.txt).
+
+-- tracked patch 0008:
+   path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0008-poststate-witnesses.patch
+   sha256 e3acf1b13bbcdf08be567a35515e1770892523d37d5ad6a65dad07cbd9fd1c7e
+   size   10553 bytes
+   lines  189
+   hunks  6
+   files  hi5622_cfg80211.c (only)
+   verify A16-patch-verify.txt (dry-run rc 0 on the fresh pre-edit copy; real apply
+          reproduces the edited source byte-for-byte)
+
+-- patch base (fresh pre-edit copy of hi5622_cfg80211.c, the A15 state):
+   sha256 7fc92dc000f85253bba04644197d53abc1428df0799f8f762843aed0fa862a7b (105719 B)
+-- edited source (post-patch):
+   hi5622_cfg80211.c  bb1f745943bb0da6a9d0b1a153ba75f567c968cea0e9d049054f5b6e6fdc44cb
+-- unchanged A10 driver sources / earlier patch pins:
+   hi5622_scan.c                2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
+   hi5622_stock_setmac_once.c   ec8a38b40b8f925b0491686888e403dc8fc96c64e17a2807af4e624185d3a6ac
+   hi5622_stock_setmac_once.h   e80b45b3949d287965f1e57cdd7aa5d98882fd443ec7b8e303ca8b343fd001e7
+   patch 0004 d15adc9a... 0005 673096c6... 0006 c1906708... 0007 09640764... (all unchanged)
+
+-- the new rows / reads (all aligned u32 via hi5622_fw_ram_read, phys = CA + 0x406B8000):
+   fmt_stamp   CA 0x171FFC (phys 0x40829FFC) u32 - the 0xBD738 local-report
+               formatter/rate-limit stamp; 0 = formatter never ran; a change across
+               the auth window (compare with the band0 lastauth ts/1000) = W2-positive.
+   user0       A8/A11 table resolved exactly like the rx_attrib authuser probe:
+               count CA 0x171510 (chip+0x6E8), stride CA 0x171514, base CA 0x171524
+               (chip+0x6E8+0x14); bitmap CA 0x171518 (chip+0x6F0) count + ptr at +8.
+               user id 0: obj = base + stride*0; read u32 at obj+0x3C, print
+               byte1 = u8[user+0x3D]; ==3 disables the id20 local report.  Bounds:
+               stride 1..0x800, base in [0x100000, 0x217ff0), bitmap ptr likewise,
+               obj+0x40 <= 0x217ff0 - else SKIPPED, never dereferenced.
+   cc block    full 0xCC0..0xCCF counter block (16 labelled bytes cc0..ccF):
+               band0 CA 0x1758B0 (rxctx 0x174BF0 + 0xCC0; phys 0x4082D8B0),
+               band1 CA 0x1766D8 (rxctx 0x175A18 + 0xCC0; phys 0x4082D8B0+0xE28).
+               NB the brief said "12 bytes" but also named cc0..ccF and A14 11.3's
+               census is the 0xCC0-0xCCF block; the probe prints the full 16-byte
+               block so the failure counters ccC/ccD/ccE are not cut off.  These
+               are u8 counters that WRAP and are NOT family-specific (A14 11.3:
+               only cc0/cc1 move for a decoded pre-SPLIT drop; cc5/cc6/ccC/ccD/ccE
+               are the length-cap/forward-prep/alloc/post-failure counters).
+-- log-store dead end (context for why these witnesses are the only ones left):
+   log-store list head = sentinel 0x001181B4, tail = sentinel, current chunk = 0 at
+   phys 0x407D01B4/B8/BC (empty); RX log filter u8 at phys 0x407C4120 = 0x00 while
+   the other enable words 0x4082A000/0x4082A001/0x4082A03B are set -> the pre-SPLIT
+   gate records were never stored on this image/boot.
+
+-- KAT (unchanged sources; read-only emit needs no KAT change):
+   next/trackA/tools/stockparity_kat_stock_setmac_once.c  sha256 95499e6a...  87/87
+   next/trackA/tools/stockparity_kat_rx_attrib.c          sha256 cc0733a4...  85/85
+   opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c sha256 d7c3ff04... 116/116
+   all three blocks PASS: 116/116 + 87/87 + 85/85 (unchanged)
+
+-- read-only / bounded proof points:
+   * poststate_show() contains only hi5622_fw_ram_read()/hi5622_reg_read_ca() calls;
+     no hi5622_fw_ram_write, no hi5622_reg_write, no frame_post, no lock, no /dev/mem;
+   * at most six indirect objects now (queue0, group1, the g1 item array, class00, the
+     D2H notify object, the A8/A11 user0 object); the item ids are bounded by the live
+     group1 max_id and a sane 64-id cap; user0 is bounds-checked BEFORE the +0x3C read;
+   * all other new reads are fixed CAs; fail-closed guard first; no new module parameter
+     (93 before/after); the attribute only runs when catted (no behavioural path).
+   * output is one header + 15 fixed rows, still well inside PAGE_SIZE (~2.5 KB).
+
+-- artifact content check: strings on the strip-debug deploy artifact show the new
+   fmt_stamp/user0/cc band0/cc band1 rows; nm shows poststate_show/dev_attr_poststate;
+   params=93.
+-- host-side: the shared build artifact supersedes the A10/A11/A13/A15-round artifacts
+   (same module now carries the A16 rows); their per-round pins remain in evidence/
+   A10-*.txt, A11-*.txt, A13-*.txt and A15-*.txt.

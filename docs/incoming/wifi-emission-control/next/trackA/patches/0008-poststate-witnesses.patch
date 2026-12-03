@@ -1,0 +1,189 @@
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -1575,14 +1575,30 @@
+  * 0x15E570 + the rx_attrib lastauth offsets: ts 0x160034, seq 0x160038,
+  * SA 0x16003C, dur 0x160040) for the A14 R4 wrong-band check.
+  *
+- * READ-ONLY / BOUNDED: only hi5622_fw_ram_read() on fixed CAs and at most five
+- * indirect objects (queue0, group1, the g1 item array, class00, the D2H notify
+- * object), each bounds-checked (A11 rule: 0x00100000..0x0217FD0) BEFORE any
+- * dereference; the item ids read are bounded by the live group1 max_id (and a
+- * sane 64-item cap) before any item read.  A zero/unexpected/out-of-window
+- * pointer prints SKIPPED for that row and is never dereferenced.  No writes,
+- * no posts, no locks, no /dev/mem, no new module parameter.  Output: one header
+- * + 11 fixed rows, well inside PAGE_SIZE.
++ * A16 PHASE5 EXTENSION (log-store dead end + the remaining read-only
++ * witnesses; the decoder's log-store read found the store EMPTY - list
++ * head/tail both the 0x001181B4 sentinel, current chunk 0, and the RX log
++ * filter OFF at phys 0x407C4120 - so the pre-SPLIT gate records are not
++ * stored on this image/boot).  Added rows:
++ *   fmt_stamp u32 at CA 0x171FFC (the 0xBD738 local-report formatter/rate-limit
++ *     stamp; 0 = never ran; a change across the auth window vs lastauth ts/1000
++ *     is W2-positive);
++ *   user0 b3d = u8[user0+0x3D] via the A8/A11 user table (chip+0x6E8 count/
++ *     stride/base + bitmap at chip+0x6F0, user id 0; ==3 disables the id20
++ *     local report);
++ *   the full 12-byte band0/band1 counter block at rxctx+0xCC0 (band0 CA
++ *     0x1758B0, band1 CA 0x1766D8) as labelled bytes cc0..ccF - the narrow
++ *     pre/post deltas are the only W1 proxy; the bytes wrap and are NOT
++ *     family-specific (A14 11.3: only cc0/cc1 move on a pre-SPLIT drop).
++ *
++ * READ-ONLY / BOUNDED: only hi5622_fw_ram_read() on fixed CAs and a small set
++ * of indirect objects (queue0, group1, the g1 item array, class00, the D2H
++ * notify object, the A8/A11 user0 object), each bounds-checked (A11 rule:
++ * 0x00100000..0x0217FD0) BEFORE any dereference; the item ids read are bounded
++ * by the live group1 max_id (and a sane 64-item cap) before any item read.  A
++ * zero/unexpected/out-of-window pointer prints SKIPPED for that row and is
++ * never dereferenced.  No writes, no posts, no locks, no /dev/mem, no new
++ * module parameter.  Output: one header + 15 fixed rows, well inside PAGE_SIZE.
+  */
+ #define HI5622_POSTSTATE_HCC_CPU		0x171b6cu	/* hcc instance (A12 4.3 image literal) */
+ #define HI5622_POSTSTATE_DEST0_CPU		0x171fb4u	/* hcc+0x448 dest-record 0 (A12 4.3) */
+@@ -1619,6 +1635,15 @@
+ 	(HI5622_POSTSTATE_BAND1_OBJ_CPU + HI5622_RX_ATTRIB_LASTAUTH_SA_OFF)	/* 0x16003c */
+ #define HI5622_POSTSTATE_BAND1_DUR_CPU \
+ 	(HI5622_POSTSTATE_BAND1_OBJ_CPU + HI5622_RX_ATTRIB_LASTAUTH_DUR_OFF)	/* 0x160040 */
++#define HI5622_POSTSTATE_FMT_STAMP_CPU		0x171ffcu	/* 0xBD738 local-report formatter stamp (W2) */
++#define HI5622_POSTSTATE_USER0_B3D_OFF		0x3cu		/* u32; byte1 = u8[user0+0x3D] (==3 disables id20) */
++#define HI5622_POSTSTATE_USER_STRIDE_MAX	0x800u		/* same sanity bound as the rx_attrib authuser probe */
++#define HI5622_POSTSTATE_USER_BASE_HI		0x217ff0u	/* same upper bound as the rx_attrib authuser probe */
++#define HI5622_POSTSTATE_BAND0_CC_CPU \
++	(HI5622_BEACON5G_BANK0_CTX_CPU + HI5622_RX_ATTRIB_CNT_CC0_OFF)	/* 0x1758b0 */
++#define HI5622_POSTSTATE_BAND1_CC_CPU \
++	(HI5622_BEACON5G_BANK1_CTX_CPU + HI5622_RX_ATTRIB_CNT_CC0_OFF)	/* 0x1766d8 */
++#define HI5622_POSTSTATE_BYTE(w, n)	(((w) >> (8u * (n))) & 0xffu)
+ #define HI5622_POSTSTATE_NOTIFY_CPU		0x172130u	/* D2H notify object ptr cell (A12 7.1 D1) */
+ #define HI5622_POSTSTATE_NOTIFY_LATCH_OFF	0x0b4u		/* in-flight latch (D2, steady 0) */
+ #define HI5622_POSTSTATE_NOTIFY_SHADOW_OFF	0x0b8u		/* deferred shadow (D3, steady 0) */
+@@ -1650,9 +1675,15 @@
+ 	bool class_ok = false;
+ 	u32 notify_ptr, latch = 0u, shadow = 0u;
+ 	bool notify_ok = false;
+-	u32 cc0_w, cc4_w, ccc_w, last_ts, last_seqw, out1;
++	u32 cc0_w, cc4_w, cc8_w, ccc_w, last_ts, last_seqw, out1;
++	u32 cc_b1[4];
+ 	u32 gate501_w, b0_vap_w, b1_vap_w;
+ 	u32 b1_ts, b1_seqw, b1_saw, b1_durw;
++	u32 fmt_stamp;
++	u32 u0_count, u0_stride, u0_base, u0_bm_meta, u0_bm_ptr;
++	u32 u0_obj = 0u, u0_word = 0u, u0_b3d = 0u, u0_alloc = 0u;
++	bool u0_ok = false;
++	unsigned int cci;
+ 	int n = 0;
+ 
+ 	(void)attr;
+@@ -1680,6 +1711,19 @@
+ 	b1_seqw = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND1_SEQ_CPU);
+ 	b1_saw = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND1_SA_CPU);
+ 	b1_durw = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND1_DUR_CPU);
++	cc8_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_BAND0_CC_CPU + 0x8u);
++	for (cci = 0u; cci < 4u; cci++)
++		cc_b1[cci] = hi5622_fw_ram_read(ctx,
++			HI5622_POSTSTATE_BAND1_CC_CPU + 4u * cci);
++	fmt_stamp = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_FMT_STAMP_CPU);
++	u0_count = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_USER_TABLE_CPU);
++	u0_stride = hi5622_fw_ram_read(ctx,
++		HI5622_RX_ATTRIB_USER_TABLE_CPU + 4u);
++	u0_base = hi5622_fw_ram_read(ctx,
++		HI5622_RX_ATTRIB_USER_TABLE_CPU + 0x14u);
++	u0_bm_meta = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_USER_BITMAP_CPU);
++	u0_bm_ptr = hi5622_fw_ram_read(ctx,
++		HI5622_RX_ATTRIB_USER_BITMAP_CPU + 8u);
+ 	notify_ptr = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_NOTIFY_CPU);
+ 	out1 = hi5622_reg_read_ca(ctx, HI5622_CA_D2H_BITMAP);
+ 
+@@ -1766,9 +1810,36 @@
+ 		notify_ok = true;
+ 	}
+ 
+-	/* ---- output: one header + 11 fixed labelled rows ---------------- */
++	/* ---- A16: user0 u8[user+0x3D] via the A8/A11 user table (indirect) ----
++	 * Resolved exactly like the rx_attrib authuser probe: count/stride/base at
++	 * chip+0x6E8 (CA 0x171510), allocator bitmap at chip+0x6F0 (CA 0x171518);
++	 * user id 0 is obj = base + stride*0.  The byte is ==3 when the id20 local
++	 * report is disabled.  Bounds-checked BEFORE any dereference. */
++	if (u0_stride > 0u && u0_stride <= HI5622_POSTSTATE_USER_STRIDE_MAX &&
++	    u0_base >= HI5622_RX_ATTRIB_CLASS_OBJ_LO &&
++	    u0_base < HI5622_POSTSTATE_USER_BASE_HI) {
++		u32 bm = 0u;
++
++		if (u0_bm_ptr) {
++			bool bm_ok = u0_bm_ptr >= HI5622_RX_ATTRIB_CLASS_OBJ_LO &&
++				     u0_bm_ptr < HI5622_POSTSTATE_USER_BASE_HI;
++
++			bm = bm_ok ? hi5622_fw_ram_read(ctx, u0_bm_ptr) : 0u;
++		}
++		u0_alloc = bm & 1u;
++		u0_obj = u0_base;
++		if (u0_obj >= HI5622_RX_ATTRIB_CLASS_OBJ_LO &&
++		    u0_obj + 0x40u <= HI5622_POSTSTATE_USER_BASE_HI) {
++			u0_word = hi5622_fw_ram_read(ctx,
++				u0_obj + HI5622_POSTSTATE_USER0_B3D_OFF);
++			u0_b3d = (u0_word >> 8) & 0xffu;
++			u0_ok = true;
++		}
++	}
++
++	/* ---- output: one header + 15 fixed labelled rows ---------------- */
+ 	n += sysfs_emit_at(buf, n,
+-		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats; A14 R1: item20/21_stats delta\n");
++		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats; A14 R1: item20/21_stats delta; A16 W1/W2: narrow cc delta / fmt_stamp change\n");
+ 	n += sysfs_emit_at(buf, n,
+ 		"hcc: inst=0x171b6c word=0x%08x dest0=0x171fb4 map=0x%08x qbase=0x%08x(expect 0x171b70) gbase=0x%08x(expect 0x171f54)\n",
+ 		hcc_inst, dest0_map, qbase, gbase);
+@@ -1851,6 +1922,55 @@
+ 		(unsigned int)((b1_saw >> 24) & 0xffu),
+ 		(unsigned int)(b1_durw & 0xffffu));
+ 	n += sysfs_emit_at(buf, n,
++		"fmt_stamp: 0x171ffc=0x%08x(0xBD738 local-report formatter/rate stamp; 0 = never ran; change across the auth window vs lastauth ts/1000 = W2-positive)\n",
++		fmt_stamp);
++	if (u0_ok)
++		n += sysfs_emit_at(buf, n,
++			"user0: obj=0x%08x alloc=%u(bitmap bit0) b3d=%u(==3 disables the id20 local report) [table 0x171510 count=0x%04x stride=0x%08x base=0x%08x bmap_meta=0x%08x]\n",
++			u0_obj, (unsigned int)u0_alloc, (unsigned int)u0_b3d,
++			(unsigned int)(u0_count & 0xffffu), u0_stride, u0_base,
++			u0_bm_meta);
++	else
++		n += sysfs_emit_at(buf, n,
++			"user0: SKIPPED (user table/obj not addressable: count=0x%04x stride=0x%08x base=0x%08x; no deref)\n",
++			(unsigned int)(u0_count & 0xffffu), u0_stride, u0_base);
++	n += sysfs_emit_at(buf, n,
++		"cc band0 0x1758b0: cc0=0x%02x cc1=0x%02x cc2=0x%02x cc3=0x%02x cc4=0x%02x cc5=0x%02x cc6=0x%02x cc7=0x%02x cc8=0x%02x cc9=0x%02x ccA=0x%02x ccB=0x%02x ccC=0x%02x ccD=0x%02x ccE=0x%02x ccF=0x%02x (W1 proxy; wraps, not family-specific)\n",
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc0_w, 0u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc0_w, 1u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc0_w, 2u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc0_w, 3u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc4_w, 0u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc4_w, 1u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc4_w, 2u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc4_w, 3u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc8_w, 0u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc8_w, 1u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc8_w, 2u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc8_w, 3u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(ccc_w, 0u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(ccc_w, 1u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(ccc_w, 2u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(ccc_w, 3u));
++	n += sysfs_emit_at(buf, n,
++		"cc band1 0x1766d8: cc0=0x%02x cc1=0x%02x cc2=0x%02x cc3=0x%02x cc4=0x%02x cc5=0x%02x cc6=0x%02x cc7=0x%02x cc8=0x%02x cc9=0x%02x ccA=0x%02x ccB=0x%02x ccC=0x%02x ccD=0x%02x ccE=0x%02x ccF=0x%02x (W1 proxy; wraps, not family-specific)\n",
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[0], 0u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[0], 1u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[0], 2u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[0], 3u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[1], 0u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[1], 1u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[1], 2u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[1], 3u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[2], 0u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[2], 1u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[2], 2u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[2], 3u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[3], 0u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[3], 1u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[3], 2u),
++		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[3], 3u));
++	n += sysfs_emit_at(buf, n,
+ 		"out1: 0x40039014=0x%08x (D2H bitmap: 0 idle; bit6 0x40 stuck = host not draining the mailbox)\n",
+ 		out1);
+ 	return n;

@@ -1,0 +1,33 @@
+== A16 patch verification: 0008-poststate-witnesses.patch
+   (extends the read-only poststate attr with the W1/W2 witness rows: fmt_stamp,
+    user0 u8[+0x3D] and the full band0/band1 cc counter block)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0008-poststate-witnesses.patch
+sha256: e3acf1b13bbcdf08be567a35515e1770892523d37d5ad6a65dad07cbd9fd1c7e
+size: 10553 B  lines: 189  hunks: 6  files: 1 (hi5622_cfg80211.c)
+NOTE: this is a NEW patch; not folded into 0004/0005/0006/0007 (their pins are unchanged).
+
+-- patch base: a FRESH pre-edit copy of hi5622_cfg80211.c taken before the edit --
+  /tmp/a16/snapshot/hi5622_cfg80211.c
+  sha256 7fc92dc000f85253bba04644197d53abc1428df0799f8f762843aed0fa862a7b (105719 B)
+  (the A15 state of the file)
+
+-- dry run on a FRESH copy of the pre-edit source (/tmp/a16/verify) --
+$ cd /tmp/a16/verify && patch -p1 --dry-run < ../0008-poststate-witnesses.patch
+checking file hi5622_cfg80211.c
+(dry-run rc 0)
+
+-- real apply + source comparison against the edited tree --
+$ patch -p1 < ../0008-poststate-witnesses.patch
+patching file hi5622_cfg80211.c
+$ cmp /tmp/a16/verify/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c
+IDENTICAL hi5622_cfg80211.c
+
+-- regeneration command (pre-edit copy + the edited tree) --
+cd /tmp/a16
+diff -u --label a/hi5622_cfg80211.c --label b/hi5622_cfg80211.c \
+     snapshot/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c \
+     > 0008-poststate-witnesses.patch
+sha256sum 0008-poststate-witnesses.patch   # e3acf1b1...
+
+VERDICT: the tracked patch applies cleanly with patch -p1 to the documented pre-edit
+copy and reproduces the edited driver source byte-for-byte.

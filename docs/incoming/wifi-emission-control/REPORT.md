@@ -8709,3 +8709,44 @@ State of the Phase-5 answer: W4 excluded (gate 0x02 + lastauth ZERO); W2 in repo
 the tested boot (fmt_stamp 0, item20/21 0, user0+0x3D=4); the identity/address-filter hypothesis
 refuted (both pair A and pair B programmed); W1 vs W3 (never decoded vs dropped at a pre-SPLIT
 gate) NOT separable read-only on this image - the cave is the decisive technique.
+
+### 281.7 The final Phase-5 instrument (A16): fmt_stamp + user0+0x3D + the full cc block
+
+The read-only `poststate` attribute is extended again (patch `0008-poststate-witnesses.patch`
+`e3acf1b1...`, 10,553 B, 189 lines, 6 hunks, 1 file; base `7fc92dc0...` = A15 state, edited
+`bb1f7459...`; reverse+forward apply reproduces the tree byte-for-byte) with the last W1/W2
+witnesses:
+
+* **fmt_stamp** (u32 CA 0x171FFC, phys 0x40829FFC) - the `0xBD738` local-report formatter/
+  rate-limit stamp; 0 = never ran; a change across the auth window (vs `lastauth ts/1000`) =
+  W2-positive.
+* **user0** (resolved like the authuser probe: table CA 0x171510, stride +4, base +0x14, bitmap
+  0x171518) - prints the user-0 object CA, the allocator bit and `u8[user+0x3D]`; `==3` disables
+  the id20 local report (so it qualifies any R1 exclusion).
+* **cc band0 / cc band1** - the full 16-byte `0xCC0..0xCCF` block per band (the A14 gate census)
+  as labelled bytes: the only W1 proxy (wraps; not family-specific); a zero pre/post delta
+  excludes a total MAC-level intake, a positive delta is not attributable to the auth.
+
+Read-only proof: `poststate_show()` contains only `hi5622_fw_ram_read()` (46) + one
+`hi5622_reg_read_ca()`; at most six bounds-checked indirect objects (user0 added); fail-closed
+guard first; no new parameter (93). Two identical clean builds (CC=63, 0 warnings, ALL GATES
+PASS); KAT 116/116 + 87/87 + 85/85. FINAL PHASE-5 PINS: module
+`241d3c95ded3e5984778d43bc47b526ce292a8fc2d92f13ed626516938d58856` (1,884,088 B, 93 params),
+deploy strip-debug `01f1cc6a11b628bd8563c0cd9572e9ef13697dd9b4551f15b3ce6266e17d2759` (546,660 B);
+patches 0002-0008. Report: `next/trackA/A16-poststate-witnesses.md`; the live no-entry baseline for
+the new rows: fmt_stamp 0, user0 b3d=4 (report form W2 excluded), cc block recorded.
+
+### 281.8 The Phase-5 answer, final
+
+* The intake-to-dispatch chain is decoded end to end and the only routing decision is the
+  MAC-stamped SPLIT route nibble (A14).
+* On the tested no-entry boot: **W4 excluded** (gate 0x02 + lastauth ZERO); **W2 in report form
+  excluded** (fmt_stamp 0, item20/21 0, user0+0x3D=4); **identity/address-filter refuted** (pair A
+  and pair B both programmed); the **RX log filter is off and the store empty**, so the pre-SPLIT
+  gate records cannot be read (A14 section 12; EV-459).
+* **W1 vs W3 (never decoded vs dropped at a pre-SPLIT gate) is not separable read-only on this
+  image.** The deterministic separator is the FC-keyed per-gate counter cave (a firmware patch
+  experiment, staged, NOT authorized).
+* The next fire (any entry/no-entry boot) with the final `poststate` gives the W1/W2/W3 evidence
+  the read-only surface can provide; the Phase-4 post-append decision stays a one-read test on the
+  next entry-witness boot.

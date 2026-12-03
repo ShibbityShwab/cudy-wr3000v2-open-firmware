@@ -3,9 +3,10 @@ host stamp: 2569-12-02T14:16Z (raw host clock; lane doc date 2026-12-02)
 lane: wifi-emission-control, TrackA Phase 3 (A10 + follow-up); host-only, no device contact
 NOTE: the ARTIFACT pins below are the A10-round build.  The shared module artifact was later
       rebuilt by PHASE3-A11 (read-only "authclass", patch 0005), PHASE4-A13 (read-only
-      "poststate", patch 0006) and PHASE5-A15 (poststate item/stat extension, patch 0007); the
-      current artifact pins are in A15-pins.txt and in the A10 report sec. 4 (updated).  The A10
-      patch (0004, d15adc9a...) and all A10 KAT pins below are unchanged.
+      "poststate", patch 0006), PHASE5-A15 (poststate item/stat extension, patch 0007) and
+      PHASE5-A16 (W1/W2 witness rows, patch 0008); the current artifact pins are in
+      A16-pins.txt and in the A10 report sec. 4 (updated).  The A10 patch (0004, d15adc9a...)
+      and all A10 KAT pins below are unchanged.
 what this pin set covers: the complete A10 change - the per-link role byte is (a) really
 read (phase-2 only read the pointer word; the follow-up dereferences the per-link pointer)
 and (b) LOG-ONLY (a nonzero true byte is logged and never refuses).

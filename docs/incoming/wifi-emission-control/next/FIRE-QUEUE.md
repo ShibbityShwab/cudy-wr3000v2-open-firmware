@@ -306,3 +306,14 @@ unavailable on this image.** Remaining read-only witnesses (folded into probe 00
 item 13/20/21, `fmt_stamp` 0x171FFC, `user0+0x3D`, the cc block pre/post. The deterministic W1/W3
 separator is the **FC-keyed per-gate counter cave** - a firmware-patch experiment that needs an
 explicit attended-fire decision (staged, not authorized).
+
+### PHASE 5 FINAL ARTIFACT (2026-12-03 15:50)
+
+Module `241d3c95...` (1,884,088 B, 93 params), deploy strip-debug `01f1cc6a...` (546,660 B), patches
+0002-0008 (latest 0008 `e3acf1b1...`); KAT 116/87/85; two identical clean builds. `poststate` now
+carries: g1 item 13/20/21, gate, both VAP counts, band1 lastauth, **fmt_stamp (0x171FFC)**, **user0
+obj/alloc/u8[user+0x3D]**, and the full **cc block** per band - the complete read-only W1/W2/W3
+surface. Fire decision lines: entry witness -> Phase-4 post-append decision; no entry + fmt_stamp
+change -> W2; no entry + fmt_stamp 0 + item20/21 0 + user0 b3d!=3 + cc delta 0 -> pre-SPLIT/MAC-level
+loss (log store unavailable; FC-keyed counter cave staged, NOT authorized); cc delta >0 excludes a
+total MAC-level intake but is not attributable. The next attended fire (any boot) uses this artifact.
