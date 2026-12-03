@@ -1,5 +1,4 @@
 # THE NEXT FIRE QUEUE (2026-12-02, HOST-ONLY PREP) - the Mode-B decode's staged experiments
-
 **Status:** the queue RAN at the bench on 2026-12-02 (attended; five fires; lane REPORT §277 and
 `next/trackA/A8-bench-session.md`). **Q1 is CLOSED as a valid negative** (the stock identity path is
 not the gate), and two more candidate levers are closed (the auth-block gate bypass and the host
@@ -54,6 +53,18 @@ PASS = the client's auth reaches the host AND the client associates (or at minim
 entry witness appears where the accepted line shows none); FAIL = no change (closes the
 record/role axis); INVALID = no client scan/on-air proof. Revert: reboot (params are load-time);
 stop on AP-start refusal, page/mask anomaly, or module fault.
+### Live baseline (read-only, 2026-12-03 16:5x; compare against the fire)
+filter master 0x407C40F0=0x01 (ENABLED), old 0x407C4120=0x00; gates 0x4082A000=0x02020101,
+0x4082A03B=0x02; logstore head=tail=0x001181B4 chunk=0 (empty post-hoc, seq 0x09a8);
+admission bitmap=0x00000001 bucket[0x109]=0x01067260 (AP admission row present+linked); band0
+lastauth ts=0. Poller self-test: `tools/fireA-poll.py --selftest` PASS (synthetic 0x017E parse).
+
+### P2 operation (exact)
+`SET_MAC_TWICE=1 build/assoc-final-fire-lineA.sh` (the wrapper exports it to the box rung). Fail-closed:
+set_mac_twice=1 requires vap_set_mac=1 and a pre-post gate3e9==0; >1 or a refused write/precondition
+aborts the AP start (recorded in dmesg); never combine with vap_add_body6=2. Revert = reboot (load-time
+parameter). role_temp_write/vap_wait_valid stay 0 (probe-audit NO-GO).
+
 ### Probe-audit verdict (independent, 2026-12-03, folded in)
 Patches 0002-0010: read-only / no-new-param / bounds+alignment+primitive usage OK; patch 0010's
 addresses were re-derived from the pinned firmware and are correct (first look - never fired).
