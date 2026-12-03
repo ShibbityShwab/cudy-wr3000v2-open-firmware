@@ -8750,3 +8750,57 @@ the new rows: fmt_stamp 0, user0 b3d=4 (report form W2 excluded), cc block recor
 * The next fire (any entry/no-entry boot) with the final `poststate` gives the W1/W2/W3 evidence
   the read-only surface can provide; the Phase-4 post-append decision stays a one-read test on the
   next entry-witness boot.
+
+## 282. PHASE 6 (2026-12-03, HOST-ONLY): THE ROUTE/CLASS/D2 STAMP IS MAC-OWNED (NO HOST LEVER), THE CAVE IS DESIGNED, AND THE SMAC MODE WORD BECOMES THE PER-BOOT LEAD
+
+Phase 6 targeted the last read-only gap around the entry/no-entry variance and the staging of the
+decisive techniques. Host-only; the box was only read read-only.
+
+### 282.1 A17: route/class/D2 stamping - MAC-owned
+
+The RX descriptor stamp that the SPLIT consumes is written by the MAC/SMAC, not by CPU0 or the
+host: D2 is bits 4-6 of the raw route word `u16[slotbase+0x2A]`; the CPU0 builder only reads it at
+`0xB9A04`, copies it verbatim to `rxinfo[0x15]` (`0xB9A26`, memcpy `0xB9A56`) and tests it once at
+`0xB9D4E` on the route==8 local branch. No CPU store to that word exists anywhere in the RX intake
+(whole-image census), no driver message/bit writes it, and the D2 gate does not apply to host-route
+frames - **if the MAC did not stamp D2=0x40, no host-settable input in this decode puts it there.**
+The classgate3 RC words (`0x403B82B0/C4/CC/D0`) are RC-block config read only by the boot
+descriptor-template packer; they are **not** the per-frame class stamp (delivered frames measure
+class=1, route word `0x0040`, D2 `0x40`). Full doc: `next/trackA/A17-route-stamp-and-cave.md`
+(1,137 lines; stamping table, host-lever census, the cave design, the RX-mask analysis, evidence,
+uncertainties).
+
+### 282.2 The per-boot lead: the SMAC mode word
+
+A17's new decode: the band SMAC mode word `+0x50` is written by two different firmware code paths -
+the normal constant `0xF3BF037B` (candidates at CA `0xAE9C4` and `0xD26D0`) and the alternate
+`0xF3BD027B` (CA `0xAEEBC`) - and the two differ in exactly two bits (0x00020000 and 0x00000200).
+Live read-only check on the still-up no-entry boot (round274):
+
+* **band0 mode word (phys 0x403FA050) = 0xf3bd027b (alternate)**, while an entry boot (round259)
+  read `0xf3bf037b` (normal);
+* **band1 mode word (phys 0x4041A050) = 0xf3bf037b (normal)** - so the alternate value is
+  band0-specific on the no-entry boot, not a global boot constant;
+* **RX-complete mask +0xE8 (phys 0x403FA0E8) = 0xc6000002 -> bit2 = 0, RX-complete UNMASKED** on
+  that boot (so the class-route lane's masked-window candidate is excluded for it); `+0xE4 = 0x08`,
+  `+0xE0 = 0x4e20`; band1 mask the same;
+* template class byte `0x40827BD7` read 0x07 (informational; the template's identity address byte).
+
+So the no-entry boot took the ALTERNATE SMAC start/init path on band0. Decoding which path is
+normal, what selects the alternate (error/recovery/timeout? ordering?), and whether a host-side
+lever (message/ordering or a readback-verified post-start RMW of band0+0x50) can force the normal
+value is the current follow-up task; the cave remains the decisive W1/W3 technique (staged, not
+authorized: sites S0/S1/S8/S9/S10 + EXT hooks, code cave CA 0x108280, counters CA 0x1083C0-0x1083FF
+-> phys 0x407C03C0-0x407C03FF, built with the fw_patch_builder from PD4 + PD11, deployed only as a
+new fw blob in an attended fire; effort ~2-4 h build + one boot).
+
+### 282.3 Next
+
+* Follow-up decode (A17 addendum): normal-vs-alternate SMAC path selection + the mode-word bit
+  semantics + host-leverage verdict + corrected saved-state addresses.
+* Probe extension (patch 0009/A18): SMAC mode words +0x50/+0x54 (both bands, already visible in
+  `rx_attrib`), mask/+0xE4/+0xE0, saved mask/mode, template class byte - so the next fire records
+  the SMAC path state directly.
+* Staged (not authorized): the post-start band0+0x50 RMW experiment (force 0xF3BF037B, readback
+  verified, then the client retries; observable = lastauth snapshot updates) if A17's safety
+  analysis supports it; and the FC-keyed counter cave for the deterministic W1/W3 answer.

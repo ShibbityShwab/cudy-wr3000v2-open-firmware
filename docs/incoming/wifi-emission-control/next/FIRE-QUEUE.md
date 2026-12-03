@@ -317,3 +317,20 @@ surface. Fire decision lines: entry witness -> Phase-4 post-append decision; no 
 change -> W2; no entry + fmt_stamp 0 + item20/21 0 + user0 b3d!=3 + cc delta 0 -> pre-SPLIT/MAC-level
 loss (log store unavailable; FC-keyed counter cave staged, NOT authorized); cc delta >0 excludes a
 total MAC-level intake but is not attributable. The next attended fire (any boot) uses this artifact.
+
+## PHASE 6 STAGING (2026-12-03 16:05)
+
+**The per-boot lead:** the SMAC band0 mode word `+0x50` (phys 0x403FA050) differs per boot -
+normal `0xf3bf037b` (entry boots) vs alternate `0xf3bd027b` (no-entry boots; band1 stays normal).
+The two constants are written by different firmware paths (normal CA 0xAE9C4/0xD26D0, alternate
+CA 0xAEEBC; differ in bits 0x00020000/0x00000200). The RX-complete mask +0xE8 = 0xc6000002
+(bit2=0, unmasked) on the no-entry boot. A17's route/class/D2 decode says the SPLIT stamp is
+MAC-owned (no host lever for D2).
+
+**Next actions (host-only first):** (1) the A17-addendum decode of the normal-vs-alternate SMAC path
+selection and a host-leverage verdict, including whether a readback-verified post-start RMW of
+band0+0x50 to the normal value is safe and a valid bench experiment (STAGED, NOT AUTHORIZED);
+(2) the SMAC/mask read-only probe extension (patch 0009/A18) so the next fire records the mode
+words, mask/+0xE4/+0xE0, saved state and template class directly; (3) the FC-keyed counter cave
+(A17 design: cave CA 0x108280, counters CA 0x1083C0..0x1083FF / phys 0x407C03C0, CORE+EXT hooks,
+fw_patch_builder, attended fire) - STAGED, NOT AUTHORIZED, the deterministic W1/W3 separator.
