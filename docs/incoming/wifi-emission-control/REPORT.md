@@ -9156,3 +9156,26 @@ identified, host-side and decodable: the D2H DIRECT consumer stops after 64 node
 reads the auth node. Next: host-only driver work on the D2H consumer/deposit path (why the loop stops
 at 64; whether the host-owned +0x38 republish needs a consumer-side advance; where the fence is), then
 one test fire after a fix. No more fires are needed to know where the frame is lost.
+
+# 291. SESSION OUTCOME (2026-12-03 evening) AND THE NEXT TARGET: START THE ETE D2H ENGINE
+
+Four fires tonight (round275 Fire A, round276/277 P2, round278 control): the entry witness is now
+common (3/4, independent of set_mac_twice and boot class; the P2 attribution was falsified by the
+control), and on every entry boot the host receives zero mgmt frames while the firmware posts move and
+the host-bound queue drains (R1 signature). The D2H readout pins the loss: `rd_status nodes=64
+frames=64`, `hcc_events id6=39/id2=1`, stream dead - the known 64-node D2H stall.
+
+Prior art (REPORT 15-18, rounds 197-209) already proved the direct-read fixes do not work: the
+host-written device consumer +0x1C is engine-owned and ignores writes (16,499 writes, readback 0), the
++0x38 republish alone does not revive the engine, and the remap enable CA 0x4003A200=1 is not the
+gate. The recorded conclusion stands: the device ETE DMA engine is idle/unstarted in our boot; the
+vendor D2H path is engine-driven. The recorded next decode targets are the SR +0x08 ctrl / +0x48
+channel ctrl, the ETE completion interrupt init, the +0x2E8 global RMW, and the exact
+pcie_ete_init_dst_ring sequence - i.e. find the engine start/arm the vendor performs and that our arm
+path misses.
+
+NEXT (Phase 8, host-only + one test fire): decode that engine-start sequence (decoder7, A21), compare
+with our hcc_ete_intr_init/hcc_arm_rings path, and produce a fail-closed, param-gated host-side arm
+patch; if the engine can be started by the host, one test fire should show rd_status advancing beyond
+64 nodes, the mgmt path delivering the auth, and (hopefully) the client associating. No firmware patch
+is needed for this line. No more fires until the patch exists.
