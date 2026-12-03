@@ -9214,3 +9214,43 @@ status comparison and the firmware deposit-path decode above it.
 Next: decoder8 is decoding the firmware deposit worker (why publishing stops at 64; the chain CA
 0xC192A / notify CA 0xC6170 roles; any host lever; and a read-only witness for the next boot). No fire
 until a credible lever or a decisive read-only comparison exists.
+
+# 293. A22: THE FIRMWARE DEPOSIT TASK STOPS BECAUSE ITS PROGRESS IS NEVER COMMANDED - HOST LEVERAGE: NONE
+
+A22 (decoder8, next/trackA/A22-firmware-deposit-stop.md, 609 lines) decoded the D2H deposit worker and
+answered why publishing stops:
+
+* The firmware D2H deposit task (CA 0xC63C0, registered by pcie_msg_init at 0x4972A-0x49750) moves
+  host-bound messages from the per-channel DR record pending list (record+0x60, count record+0x68)
+  into the device PKTRAM ring only through a window = min(msg_count, frontier - producer). The free
+  frontier record+0x18 may advance only up to progress record+0x10, and progress is advanced only by
+  the sending trigger 0xC625A, invoked only by the ETE event-0x2E handler 0x4624C when the
+  device-hardware-authored status word CA 0x4003A874 raises bits 24-28. In our boot that word, the
+  send words 0x4003AC00+4i and the trigger counters record+0x344 are all zero -> the A->B copy is
+  never commanded.
+* Consequence: at boot the window grants exactly one blind lap (32 slots/channel: producer 0x000->0x400,
+  frontier frozen at 0 => pending = 0), after which the channel is skipped by the pending==0 gate
+  (0xC66CA-0xC66D0); the independent slot-free guard (ops+0x24 = CA 0xC1834, node.word1 & 0x1FFF =
+  0xD2B) would stop it at the same point because nothing clears node ownership.
+* The 11 accepted g1/id13 auth posts leave queue0 (post counters move), park in record+0x60, and never
+  become nodes -> no d2h_notify -> nothing for the direct reader.
+* **64 = 2 active DR channels x ring depth 32** (one blind lap each: DR0 32 + DR3 32), not a firmware
+  queue cap (the caps in the path are 100 batch / 40 group1 max_id / 1 cadence; ring depth 0x20).
+
+**Host leverage: NONE.** The deposit loop reads no host-owned state; the host obligations (drain out[1],
+publish DR group-B +0x38) are met or irrelevant (the firmware never reads +0x38; deposits ignore notify
+return values); the status/send words are hardware-authored with no image writer and no image site that
+raises event 0x2E; no H2D/mailbox route reaches 0x4624C/0xC625A; the host-facing ETE intr word has no
+firmware reader. Only two speculative engine-state parity writes remain: W1 glue chn_res
+CA 0x400392E8 &= 0xFFFFFC20 (vendor-exact missing init write - best fire candidate) and E1a +0x38 := fill.
+A real restart needs a firmware patch (staged, NOT authorized): F1 = 3x 2-byte edits at CA
+0xC66D0/0xC66B4-6/0xC676E to bypass the window/slot gates (about 2-3 h build + one attended cold boot;
+watch overruns).
+
+**Best next experiment (N1): the zero-write witness pack** (~1-2 h host build + 15 min reads): add to
+ete_dump the ETE status/ack words CA 0x4003A86C/870/874 and DR send words 0x4003AC00+4i; add to
+rd_status, per DR record (CA 0x10F2B8+0x354*ch): producer +0xC, progress +0x10, frontier +0x18,
+pending +0x68, counters +0x338/33C/340/344/34C/350, plus node word1 at the producer index via PKTRAM.
+The expected matrix separates "window wall" (progress=0, trigger=0, status=0, pending>0, word1=0xD2B)
+from an event-delivery gap, a splice drop, or engine-copies. If a fire happens anyway, fold W1 in
+(ete_arm_parity=1, readback-verified). Firmware patch F1 is the only route to actually deliver the auth.
