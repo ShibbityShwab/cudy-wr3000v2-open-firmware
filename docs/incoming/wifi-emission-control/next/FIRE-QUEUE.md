@@ -9,6 +9,38 @@ built the read-only `authclass` class-state probe (A11, patch 0005) and relaxed 
 interlock (A10, patch 0004).** The CURRENT next work is the L1-L4 staging in the last section.
 Every item is attended (a human at the router), with the recovery door armed first.
 
+## AUDIT CORRECTIONS (2026-12-03, adversarial audits) - READ BEFORE THE NEXT FIRE
+
+Two independent adversarial audits (claims/evidence + technical) ran on 2026-12-03. Summary of what
+changes for the bench line:
+
+1. **The staged mode-word RMW (old Option B) is WITHDRAWN.** Its premise was wrong: both entry boots
+   (round259, round268) read the WORK-type2 mode word 0xF3BD027B, exactly like the no-entry boots;
+   IDLE 0xF3BF037B is the not-started value (invalid round258 boot, band1). Do not write band0+0x50.
+2. **The strongest untested host-side lever is the pre-stamp admission surface**, and the current
+   module already carries three never-fired admission mechanisms: **set_mac_twice=1** (chain-A pair
+   + record branch + admission readback), **role_temp_write=1** (role 0x000B record), **
+   vap_wait_valid=1** (ordering wait + admission probe). Every accepted-line fire ran
+   set_mac_twice=0. New staged fire **P2** = arm set_mac_twice=1 + role_temp_write=1 with the P1
+   read pack. Possible finish with NO firmware patch; needs the owner's go-ahead (start composition
+   change).
+3. **P1 = one read-only fire, zero writes, highest information:** read the CORRECTED filter bytes
+   (0x407C40F0 and 0x407C4120 - the earlier "filter off" used the wrong one; 0x407C40F0 = 0x01 =
+   enabled), poll the log-store head/tail/chunk DURING the auth burst and parse it (A14 section
+   12.6), read the PKTRAM admission pack (0x4023F260 / 0x4023EE84 / 0x40865A40), poststate/
+   rx_attrib pre/during/post, and if a phone client + host monitor can be validated, capture the
+   client's auth on air (the lane's standing precondition).
+4. **The cave (old Option C) is NOT implementation-ready:** the S9/E5 hook destroys the route
+   register before its comparison; needs a BL-based trampoline fix + lint/qualification boot; budget
+   >=2 attended boots. Do not schedule it as "one boot".
+5. **The bench artifact is stale:** the Phase-6 probe module (b1f4790d) has never been fired; the
+   last fired module is 0a8fc835 (round274). P1 needs a deploy + first hardware use of the new rows.
+6. **On-air precondition:** the decisive no-entry/entry runs never captured the client's auth on air
+   (single-radio host); client-side supplicant logs show the SME requested auth. Record which
+   evidence class is available on every future fire.
+7. **"Host side exhausted" / "~95% done" / "two-layer causal map" are withdrawn** as proven claims;
+   see WHERE-WE-ARE.md sections 4-5 and 11.
+
 ## The standing precondition (every fire from now on)
 
 1. **On-air precondition [V]:** a fire that interprets box-side silence must first capture the

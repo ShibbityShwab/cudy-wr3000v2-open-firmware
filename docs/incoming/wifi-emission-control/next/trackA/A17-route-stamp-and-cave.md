@@ -1,5 +1,7 @@
 # A17 - route/class/D2 stamping, the D2 verdict, the host levers, and the FC-keyed per-gate counter cave
 
+> **AUDIT CORRECTION (2026-12-03):** the cave design in this doc is NOT implementation-ready (the S9/E5 hook destroys the route register before its comparison; it needs a BL-based trampoline fix and a lint/qualification boot, budget >=2 attended boots). Also: the per-boot mode-word lead discussed here was falsified - both entry boots read WORK-type2 (`0xF3BD027B`); IDLE `0xF3BF037B` is the not-started value. See lane REPORT section 283 and WHERE-WE-ARE.md section 11.
+
 STATUS: host-only Phase-6 decode, 2026-12-03. Lane wifi-emission-control, TrackA (decoder6).
 HOST-ONLY: no router/SSH/bench/fire contact; no device read or write. Wrote only this file under
 `opensource/docs/incoming/wifi-emission-control/next/trackA/` and scratch under /tmp/a17/.

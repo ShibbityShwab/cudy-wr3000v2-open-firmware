@@ -1,5 +1,7 @@
 # A14 - the intake-to-dispatch gap: what decides that a received mgmt frame reaches FUN_914CC, and why the unicast 30-B auth misses it on most boots
 
+> **AUDIT CORRECTION (2026-12-03):** the Phase-5 conclusion "the RX log filter is OFF / store unavailable" used the wrong address (`0x407C4120`). The correct filter-enable byte is `0x407C40F0` and it reads `0x01` (enabled); the store was read only post-hoc and an in-window poll during the auth burst was never tried. The log-store witness may still exist (see lane REPORT section 283).
+
 STATUS: host-only Phase-5 decode, 2026-12-03. Lane wifi-emission-control, TrackA. HOST-ONLY: no
 router/SSH/bench/fire contact; no device read or write.
 

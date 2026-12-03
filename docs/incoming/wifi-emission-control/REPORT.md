@@ -8906,3 +8906,93 @@ Read-only proof: `poststate_show()` still contains only `hi5622_fw_ram_read()` (
 `6dfda93d380050eee390e3cd74b0f3de1d792c54f4657e064db972976274904f` (1,890,620 B, 93 params),
 deploy strip-debug `b1f4790d0b6cdecb25175a581082daeabd7c331508e9dfd30b20903b183dcded` (550,692 B);
 patches 0002-0010. Report: `next/trackA/A19-smac-state-rows.md`.
+
+# 283. ADVERSARIAL AUDITS AND CORRECTIONS (2026-12-03)
+
+Two independent adversarial audits ran on the record: a **claims/evidence audit** and a **technical
+audit**. They found one central claim to be false, several summary claims over-stated, and - most
+importantly - a **missing host-side lever** that the three-day decode summary had wrongly declared
+exhausted. This section records the corrections and the revised plan; the one-page truth is
+`WHERE-WE-ARE.md` (corrected), the operational queue is `next/FIRE-QUEUE.md` (audit-corrections
+section added).
+
+## 283.1 F1 (blocker) - the per-boot mode-word correlation is FALSE
+
+The claim "entry boots run band0 in IDLE (0xF3BF037B), no-entry boots in WORK-type2 (0xF3BD027B)"
+was the entire rationale of the staged band0+0x50 RMW (Phase-6 Option B) and was graded [V*]. The
+project's own wave files contradict it:
+
+* `build/linux-kbuild/waves/round259-phase2-setmac-nogate/rx-attrib-postfire.txt` (the canonical
+  **entry** boot - lastauth SA is the client MAC) reads band0 `mode+0x50=0xf3bd027b`.
+* `build/linux-kbuild/waves/round268-authclass/rx-attrib-postfire.txt` (the other entry boot)
+  reads band0 `0xf3bd027b` too.
+* The only band0 `0xf3bf037b` read is `round258-phase2-stockonce/instrument-smoke.txt` - the
+  **INVALID** boot whose AP start was refused by the stock_setmac_once interlock (band never
+  started). The same value in round259 is the **band1** row (never started).
+
+So the mode word indicates "band started" (WORK-type2) vs "not started" (IDLE), not entry/no-entry.
+**The mode-word RMW experiment is WITHDRAWN**; the per-boot variance remains unexplained and is the
+limiting open question. Correction banners were added to A17, A18-mode and A14; the false safety
+citation for that write (the "accepted PD18 pair-B write") is also corrected: both PAIRB fires
+logged `PAIRB=SKIP` and the PD18 result was a firmware-patch effect, not a live host write.
+
+## 283.2 Claims audit - over-statements corrected
+
+* "The host side is exhausted / every host-side lever was tested and closed" -> **withdrawn**:
+  the lane's own queue still lists open host-side hypotheses (Q4 H2D regwrite closed only by
+  decode; Q6 the class-register pre-release timing, "the only timing not tried"; L2 a possible
+  missing start message; the host-D2H read/drain/credit candidate for R1; and an unreconciled
+  earlier-era host write that cleared the SMAC ACK gate - `0x401D6595 1->0`, ledger
+  2026-11-29 - which the current line dropped).
+* "The loss is firmware-side in two layers" -> **downgraded to a decode hypothesis + read-only
+  witnesses**; the post-append layer has no unconfounded live datum (the one "confounded" boot's
+  G18 timeout is itself documented as expected/benign), and the intake-layer verdict rests on runs
+  that never met the lane's own on-air precondition (client-side SME logs show auth requests were
+  issued; a radio capture was impossible on the single-radio host).
+* "Diagnosis ~95%" -> **withdrawn as unmeasured**; the audit also found verification became
+  self-referential after Phase 2 (the false mode-word datum was graded [V*] without opening the
+  cited file; patch 0009 shipped with wrong saved-state addresses, caught only by the follow-up
+  decode).
+* "Probe requests delivered and answered" -> "delivered (response path observed on some boots)".
+* The artifact layer held up: all pins the audit checked verify (firmware sha, module/deploy/patch
+  hashes, cave/counter bytes, mode-word constants), and the four read-only probes are genuinely
+  read-only in source.
+
+## 283.3 Technical audit - the missed host-side lever and the corrected experiment plan
+
+1. **The strongest untested host-side lever is the pre-stamp unicast admission surface** (the
+   class-route lane's M1/M2 PKTRAM table recipe). The current module already contains three
+   admission mechanisms that were **never armed on the accepted line**:
+   `set_mac_twice=1` (full chain-A pair + record branch + admission readback),
+   `role_temp_write=1` (role 0x000B record) and `vap_wait_valid=1` (ordering wait + admission
+   probe). Every accepted-line fire logged `set_mac_twice=0`; the 93-param artifact carries all
+   three (verified: `module_param_named` in `tree/hi5622_scan.c:1996/2453/2499`, modinfo lists
+   them). This is the only remaining host-side path that could produce a working auth with no
+   firmware patch.
+2. **The "RX log filter OFF / store unavailable" conclusion used the wrong address.** The correct
+   filter-enable byte is `0x407C40F0` (not `0x407C4120`) and it reads **0x01 = ENABLED** live
+   (re-read 2026-12-03 read-only). The post-hoc store read was taken long after the fire; an
+   in-window log-store poll during the auth burst was never attempted. A cheap read-only W1/W3
+   witness may still exist.
+3. **The cave (Option C) is NOT implementation-ready:** the S9/E5 entry cannot work as written
+   (the classify path destroys the route register r3 before `cmp r3,#8`, and the replay needs a
+   BL-based trampoline); budget >=2 attended boots + a lint/qualification boot, not one.
+4. **The bench artifact is stale:** the Phase-6 probe module `b1f4790d` has never been deployed;
+   the last fired module is `0a8fc835` (round274). Any "read-only fire" needs a deploy + first
+   hardware use of the new rows.
+5. Recommended plan (audit): **P1** one read-only fire with the corrected filter bytes, the
+   in-window log-store parse, the PKTRAM admission pack, poststate/rx_attrib pre/during/post (and
+   on-air capture via a phone client + host monitor if validated); **P2** one fire with
+   `SET_MAC_TWICE=1` + `ROLE_TEMP_WRITE=1` (possible finish, no firmware patch); **P3** if P1 shows
+   the filter is genuinely off, a ~2-byte "enable vendor gate logging" patch beats the 11-hook cave;
+   **P4** the (withdrawn) mode-word RMW only as a last resort on a verified WORK-type2 boot; **P5**
+   the fixed cave. Ride-alongs: phone-client on-air capture, 5 GHz band A/B, stock-boot read oracle.
+
+## 283.4 Record changes
+
+`WHERE-WE-ARE.md` rewritten (sections 4, 5, 6, 9, 11) and set as the single truth; `STATUS.md` top
+rewritten; `FIRE-QUEUE.md` gained an "AUDIT CORRECTIONS" section; correction banners added to
+A17/A18-mode/A14; EVIDENCE-INDEX EV-466 added; this section added. The process/AI-usage audit
+(decomposition, verification discipline, doc architecture) is folded into a dedicated audit report
+file. Bench untouched: these corrections are host-only, and the only device contact was read-only
+re-reads of the filter/mode bytes.

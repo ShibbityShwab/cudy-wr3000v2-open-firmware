@@ -1,5 +1,7 @@
 # A18 - the SMAC mode-word state machine: normal vs alternate, the bit meanings, host leverage, and the corrected saved-state probe
 
+> **AUDIT CORRECTION (2026-12-03):** the claim in this doc that entry boots read the IDLE signature `0xF3BF037B` and no-entry boots the WORK-type2 signature `0xF3BD027B` is WRONG. Both entry boots (round259, round268) read `0xF3BD027B`; `0xF3BF037B` is the not-started value (invalid round258 boot and band1). The mode word is a "band started" indicator, not an entry/no-entry discriminator; the staged mode-word RMW is withdrawn. Also: the PD18 pair-B write safety citation is false (both PAIRB fires logged PAIRB=SKIP). See lane REPORT section 283.
+
 STATUS: host-only Phase-6 addendum to A17, 2026-12-03 (decoder6). Lane wifi-emission-control,
 TrackA. HOST-ONLY: no router/SSH/bench/fire contact. Wrote only this file and the A17 address
 corrections under `opensource/docs/incoming/wifi-emission-control/next/trackA/` + /tmp/a17 scratch.
