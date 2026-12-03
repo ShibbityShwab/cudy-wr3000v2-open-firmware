@@ -251,3 +251,32 @@ not in the D2H side. Next-session options: (a) keep sampling the existing fire o
 until an entry witness lands (the decision is then one `cat poststate`); (b) host-only: decode
 the intake-to-dispatch gap (the class/route decision for the received auth) and design an
 instrument for it. The Phase-4 one-boot decision recipe itself is unchanged.
+
+## PHASE 5 STAGING - THE INTAKE-TO-DISPATCH WITNESS (2026-12-03 14:20)
+
+Artifact: the Phase-5 build (extended `poststate`, patch 0007; pins in lane REPORT SS281.3 and
+`next/trackA/A15-poststate-items.md` when the build lands). The rung already dumps `authuser`,
+`authclass`, the classgate3 class words and `poststate` right after the AP start (`ab68d79a...`).
+
+WHY: A14 decoded the intake-to-dispatch chain. On no-entry boots the delivered g1 id13 frames prove
+the class/Gmgmt/SPLIT!=8/fan-out gates pass, so the auth-specific candidates are (R1) the MAC-stamped
+SPLIT route nibble == 8 sending the unicast auth to the firmware-local g1 id 0x14/0x15 report path,
+and (W3) a pre-class drop. R2 (the auth-block gate chip+0x501 bit1 == 0) is REFUTED by direct read
+(0x02 on a no-entry boot). R1's counters (g1 item[20]/[21]) read 0 after a fire with four auths.
+
+WHAT TO RUN (one attended fire): the stock-identity config as before, then `cat` `rx_attrib` and the
+extended `poststate` BEFORE and AFTER the client window (the rung gives the before rows; read after
+the client window live).
+
+DECISION LINES:
+* lastauth snapshot updates + item20/21 delta > 0 -> **R1** (local-report path); the lever is
+  host-side: consume the firmware-local g1 id 0x14/0x15 report (if it carries the frame) and feed
+  the AP MLME - a driver fix, no firmware patch.
+* lastauth snapshot 0 + item20/21 delta 0 + authgate 0x02 -> **W3/W1** (the auth is dropped at a
+  pre-class gate or never decoded): the decisive technique is the A14 per-gate counter cave
+  (firmware patch, attended decision), or a new read-only pre-class witness.
+* if authgate reads 0x00 on some boot -> R2 would apply (force bit1 = the old AUTHGATE instrument
+  sets 0; a set-1 mode would be needed) - but this was not observed on the no-entry boot read.
+
+No writes, no firmware patch. The Phase-4 one-boot decision (post-append R1/R2/R3) remains staged
+for the next entry-witness boot.

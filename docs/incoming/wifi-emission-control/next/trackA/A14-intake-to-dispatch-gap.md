@@ -1,0 +1,934 @@
+# A14 - the intake-to-dispatch gap: what decides that a received mgmt frame reaches FUN_914CC, and why the unicast 30-B auth misses it on most boots
+
+STATUS: host-only Phase-5 decode, 2026-12-03. Lane wifi-emission-control, TrackA. HOST-ONLY: no
+router/SSH/bench/fire contact; no device read or write. Scope: decode the path from the MAC RX
+completion (the producer the P8 probe reads) to the host-route dispatch FUN_914CC -> FUN_8F77C, name
+every gate with its exact predicate and the rxinfo field it tests, separate frame-content predicates
+from runtime/boot-state predicates, enumerate every branch that can take the client's 30-B FC 0xB0
+auth away from the dispatch, reconcile that with the rounds 259-274 bench record, and design the
+decisive read-only probe / instrument.
+
+Inputs: the pinned image /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin
+(928,920 B, sha256 7fc87e2051e80b5e3935a9481d666aefb8426efe7e7bcb3ec5ede352c3ef311b, re-verified this
+session; CA = file offset + 0x40000), the Ghidra 12.2 whole-image dump (/tmp/ghfw/dump.c, generated
+from the same sha256), the committed lane records (cited per claim), and the local wave evidence of
+rounds 259-274 (build/linux-kbuild/waves/round*-*, read-only, not re-fired).
+
+Grades: [V] verified by my own forced-Thumb objdump / decompile of the pinned image this session;
+[V*] committed lane/bench datum cited, not re-assumed; [I] inference; [U] needs a device read.
+
+Nothing outside opensource/docs/incoming/wifi-emission-control/next/trackA/ (this file) and /tmp was
+written. REPORT / EVIDENCE-INDEX / STATUS / ledger are untouched; the Lead integrates.
+
+---
+
+## 0. TL;DR - the answer, before the evidence
+
+> The intake chain is: MAC RX completion -> SMAC producer 0xB53A4 (g2/id3 post) -> g2/id3 consumer
+> 0xBBC9C -> per-descriptor decoder 0xBA1C8 -> CRX builder FUN_B9780 (0xB9780) -> host-route dispatch
+> FUN_914CC (two call sites: 0xBA092 ordinary / 0xB9F92 mgmt fan-out) -> FUN_8F77C. The bench
+> counters that move on no-entry boots (+0xCC0 producer / +0xCC1 decoder, 17-23) prove the frame
+> reaches the decoder, i.e. the first three stages, on every boot; they say nothing about anything
+> after the decoder's 0xBA48A bl 0xB9780.
+>
+> Inside FUN_B9780 the frame must pass, in order: chip resolve (0xB97AE), RX-context publish
+> u32[chip+0x1A00]!=0 (0xB97EE), the forward-flag/class pre-read (0xB980E-0xB9832), Gclass (0xB9864:
+> class nibble {0,3} -> log 0xA6A drop-all), the 48-byte normalization + route/length
+> (0xB98F8-0xB9A56), G4 (0xB9A84), the S4/G6 window family (0xB9A8E-0xB9B98) and S5 window record
+> lookup (0xB9B9E), class-object resolve (0xB9B7A -> 0x961AE), the probe-report bypass
+> (0xB9C12-0xB9CE8, FC 0x40 only), Gmgmt#1 (0xB9CFE: class nibble must be exactly 1, else log 0x984),
+> the SPLIT (0xB9D16: rxinfo[0x15]&0xC == 8 -> the firmware-local g1 id0x14/0x15 report path, never
+> the dispatcher; else -> host route), and on the host route the fan-out list u8[chip+0x12]/u8[chip+i]
+> (empty -> log 0x84E; per-class resolve -> log 0x85C), then FUN_914CC (which itself early-returns on
+> band==0||class==0, log 0x7D7).
+>
+> The decisive deduction from the bench record: g1 id13 has exactly one build site (0xBA150/0xBA17A)
+> and it is reached only via the two FUN_914CC call sites - so every g1 id13 the driver counts on a
+> no-entry boot (round274: id13_events=7, delivered=6, 410-413 B; round270/273 similar) proves that
+> Gclass, Gmgmt#1, the SPLIT!=8 branch and the fan-out all pass on those boots for those frames, and
+> that the host list/post path is alive. Therefore the boot-constant candidates Gclass and Gmgmt#1
+> are refuted as the auth-specific no-entry mechanism (they would silence those delivered frames
+> too), and so are "empty fan-out list" and "class band==0".
+>
+> What is left is exactly what is frame-specific or boot-state-specific: (i) the SPLIT route nibble
+> rxinfo[0x15]&0xC (a MAC-stamped descriptor word, raw u16[slotbase+0x2A]; ==8 sends the frame to the
+> local g1 id0x14/0x15 report path, so the dispatcher/0x8F77C is never entered); (ii) the auth-block
+> entry-witness gate chip+0x501 bit1 (inside FUN_8F77C: if 0 the function is entered but the snapshot
+> write is skipped - A8 round261 proved exactly the no-entry signature with this bit cleared);
+> (iii) the residual frame-specific pre-class gates (G4/S4/S5/Gsel) whose inputs are MAC descriptor
+> fields.
+>
+> The single biggest hole in the bench record: rounds 269-274 (the six no-entry boots) never captured
+> chip+0x501 - in the whole 259-274 series the only saved capture with an authgate line is round268
+> (an entry boot, value 0x02), and round270's rx-attrib capture is a single lastauth line - and no
+> boot ever read the g1 id0x14 (20) / id0x15 (21) accepted-post counters that would prove the
+> local-report route. Both are already-built
+> read-only probe surfaces. The decisive next bench read is named in section 5; the decisive next
+> technique (if the read is inconclusive) is a PD9/PD11-style per-gate counter cave (section 6).
+>
+> Ranked no-entry mechanisms (section 4): R1 SPLIT route==8 local report (fits all four bench
+> conditions without any class/boot contradiction; discriminant = g1 item[20]/[21] delta + the D2
+> reject log 0x6FC); R2 auth-block witness gate chip+0x501 bit1==0 (fits (a),(b),(c),(d) and is
+> proven by A8 round261; discriminant = the existing authgate line, never captured on a no-entry
+> boot); R3 per-frame S4/S5/G4/Gsel reject (no counter, needs the cave/log store); everything else is
+> refuted or low-prior.
+
+---
+
+## 1. Q1 - the intake path, per instruction (CA / instruction / meaning / grade)
+
+### 1.1 The stage map (who calls whom, and where the bench counters live)
+
+| stage | CA | what it is | bench witness | grade |
+| --- | ---: | --- | --- | --- |
+| 0 MAC RX completion | - | the MAC hands a received descriptor to the CPU0 RX machinery (the P8 producer's input) | - | [V*] prior lanes |
+| 1 SMAC producer | 0xB53A4 (g2/id3 post; group/id at 0xB5462-0xB5470, dest nibble = u8[band] 0xB5472-0xB5476, post 0x102760 0xB5492, post-fail band+0xCCE++ 0xB5442) | builds the g2/id3 "frame chain" message per PPDU | band0+0xCC0 moves (producer entries) | [V*] rxdisp2 T1 |
+| 2 g2/id3 consumer | 0xBBC9C (handler table g2 id3 = 0xBBC9D; band=hdr[0x14] 0xBBCB8, chip=0xA4FC8 0xBBCC0, splice hdr[0xC] chain 0xBBCCE-0xBBCF0, call decoder at 0xBBD0C, 0x8B2D re-arm 0xBBD40) | per-band descriptor-callback executor | - | [V*] + [V] call site |
+| 3 per-descriptor decoder | 0xBA1C8; band+0xCC1++ at 0xBA240-0xBA248; 0xB2C5C forward prep (fail band+0xCCC++); g2/id2 report alloc (fail band+0xCCD++); calls the builder at 0xBA48A, frees the wrapper at 0x102820 | per-descriptor frame forward into the CRX builder | band0+0xCC1 moves 17-23 on no-entry boots; +0xCC5/+0xCCC/+0xCCD/+0xCCE stay 0 | [V] (objdump 0xBA48A) + [V*] bench |
+| 4 CRX builder gates | FUN_B9780 0xB9780-0xBA1C7 | the whole class/route decision (1.2) | no counter on any of its drops (only the log store, section 3.3/6.1) | [V] |
+| 5 host-route dispatch | FUN_914CC 0x914CC, two call sites only: 0xB9F92 (mgmt fan-out, per class; clone for non-last) and 0xBA092 (ordinary route) | resolves class/band, calls FUN_8F77C, appends on flag==1 | none | [V] |
+| 6 the auth block | FUN_8F77C 0x8F77C; entry-witness snapshot write at 0x8F90E-0x8F954 into band+0x1AC4.. (ts/seq/SA/algo) | band0 lastauth ts/seq/SA = the entry witness | [V] code; [V*] bench |
+| 7 host report | g1/id13 header build 0xBA144-0xBA17A (id 13 at 0xBA150; only build site in the image), post 0x102760 | g1 item[13].stats (CA 0x179290 / phys 0x40831290) and the driver's id13 census | [V] uniqueness census |
+
+Decoder -> builder call, verified (objdump 0xBA470-0xBA4A0):
+
+    ba470: 9b04       ldr    r3, [sp, #16]
+    ba472: 70c2       strb   r2, [r0, #3]
+    ba474: 7743       strb   r3, [r0, #29]
+    ba47c: 6183       str    r3, [r0, #24]
+    ba484: 60c7       str    r7, [r0, #12]
+    ba486: 83c3       strh   r3, [r0, #30]
+    ba488: 980a       ldr    r0, [sp, #40]     ; 0x28  <- the wrapper message
+    ba48a: f7ff f979  bl     0xb9780           ; THE CALL INTO THE CRX BUILDER
+    ba48e: 4602       mov    r2, r0
+    ba490: b120       cbz    r0, 0xba49c       ; 0 -> drop/no log; otherwise log 0x761
+    ba49c: 980a       ldr    r0, [sp, #40]
+    ba49e: f048 ...   bl     0x102820          ; free the wrapper
+
+Consumer -> decoder call, verified (objdump 0xBBCF6-0xBBD14):
+
+    bbcf6: b130       cbz    r0, 0xbbd06
+    bbcf8: f640 1155  movw   r1, #2389   ; 0x955  (TLSF alloc fail)
+    bbd06: 4620       mov    r0, r4      ; chip
+    bbd08: 466a       mov    r2, sp      ; frame-list head
+    bbd0a: 4629       mov    r1, r5      ; per-PPDU record
+    bbd0c: f7fe fa5c  bl     0xba1c8     ; THE DECODER
+    bbd10: f648 332d  movw   r3, #35629  ; 0x8b2d
+    bbd14: 4298       cmp    r0, r3
+    bbd16: 4604       mov    r4, r0
+    bbd18: d115       bne.n  0xbbd46
+
+So the chain is a straight line - there is no alternate producer of the frame into the builder. The
+frame-path intake is single-threaded: one decoder call per received PPDU chain, one builder call per
+chain, and the builder loops the chain's frames itself.
+
+### 1.2 FUN_B9780 gate by gate (the heart of Q1)
+
+Frame/field names: slotbase = 0x409EA(msg); rxinfo = 0x40CBA(msg) = slotbase+0xC; FCptr =
+0x40CCE(msg) = slotbase+0x3C. The raw RX descriptor occupies slotbase+0x1C..0x3B and is normalized
+into the 48-byte rxinfo block; the SPLIT's rxinfo[0x15] is the normalized copy of the raw
+u16[slotbase+0x2A] (read at 0xB9A04, stored at 0xB9A26, copied by the memcpy at 0xB9A56).
+
+| # | CA | instruction (objdump) | predicate | tests | on failure |
+| --- | ---: | --- | --- | --- | --- |
+| G0 | 0xB9786 | cbnz r0, 0xB979C | arg != NULL | - | log 0xA89, return 100 |
+| G2 | 0xB97AE | bl 0xA4FC8 | chip = A4FC8(u8[banddesc[0]],u8[banddesc[1]]) != 0; banddesc = u32[slotbase+0x14]; requires u8[banddesc[0]]==0, u8[banddesc[1]]<=1 | frame band descriptor | log 0xA94, return 100 (0xB97B6 -> 0xB978C; the caller treats nonzero as error: log 0x761) |
+| G1 | 0xB97EE | add.w r3,r6,#0x1A00 / ldr r8,[r3] / cmp.w r8,#0 | RX context published: u32[chip+0x1A00] != 0 | chip runtime state (set by the RX-ctx installer 0x48A68 at host AP-start) | log 0xA4E, return 0x8B2D |
+| Gsel | 0xB980E-0xB9832 | ldr r5,[sl,#12] ; ldr r4,[r5,#-4] ; bl 0x40cce ; ldrb r7,[r0,#-0x1f] ; ldrb r4,[r0,#-0x1d] ; ubfx r7,r7,#6,#1 ; lsrs r4,r4,#4 | forward flag = raw u8[slotbase+0x1D] bit6; class = raw u8[slotbase+0x1F]>>4 | raw MAC descriptor bytes | fwd set: prep via 0xB2CF4, fail -> log 0xA5D, 0x8B2D; fwd clear: append the frame to the per-frame list (0x102662) |
+| Gclass | 0xB9864-0xB9868 | cmp r4,#3 / beq 0xB989A ; cbz r4,0xB989A | class nibble not in {0,3} | raw u8[slotbase+0x1F]>>4 (same field as Gmgmt#1 after normalization) | log 0xA6A, free the whole list (0xC510A), return 0x8B2D - drops every frame of the descriptor, no counter |
+| G3 | 0xB98F8-0xB9A56 | 40+ loads from FCptr-0x20..-0x05, then bl 0xC1E44(rxinfo,0x30,sp+0x30,0x30) | the 48-byte normalize + route/length arithmetic | raw descriptor -> rxinfo | log 0x5AC if memcpy fails; route 4/0xC adds log 0x599/0x5A2 |
+| G4 | 0xB9A84-0xB9A8C | ldrb r2,[r5,#2] / ldrh r3,[r5,#0x11] / cmp r2,r3 / bhi 0xB9AE0 | rxinfo[2] <= rxinfo[0x11] (MAC header length <= frame length) | rxinfo[2] u8, rxinfo[0x11] u16 | log 0x9A4 (+ frame byte dump 0x9AF), drop that frame (0x8B2D), free it and continue the frame loop (0xB9B04 -> 0xB98C8) |
+| G5 | 0xB9A8E-0xB9A98 | ldrb.w r3,[r6,#0x5e] / cmp r3,#0 | chip+0x5E selects the S4 window family | chip runtime/config state | picks G6 family |
+| G6/S4 | 0xB9A9A-0xB9B98 | ldrb r8,[r5,#4] (rxinfo[4]); sub.w r3,r8,#0x1c; cmp r3,#0xe2; bhi 0xB9B6C; family B: sub #0x4d/cmp #0xb1, sub #0x4c/cmp #0xb2, sub #0x40/cmp #0x0b | accepted rxinfo[4]: family A (chip+0x5E==0) = [0,0x1B] else default; family B = [0,0x1B] U [0x40,0x4B] else default | rxinfo[4] u8 (raw descriptor byte +0x2E) | log 0x9F5 / 0x9EE / 0x3B7+0x9FF, drop |
+| S5 | 0xB9B9E-0xB9BC6 | movs r3,#0 / str r3,[sp,#0x30] / ldr r0,[r6,#0x1A00] (rxctx) / bl 0xF4B58(rxctx, rxinfo[4], &rec); rec!=0 -> ldrb r9,[rec,#5] = class index else class=0x12; bl 0x961AE(class) | rxctx window record lookup; rec==0 -> log 0x36F drop; class_obj==0 -> log 0x384 drop | rxinfo[4] into rxctx table; class index | logs 0x36F / 0x384, drop |
+| H-mod | 0xB9BDA | ldrb r3,[r0,#0] / strb r3,[r5,#6] | rxinfo[6] := class_obj[0] (the dispatched class index) | class object | - |
+| J-link | 0xB9BEA-0xB9C16 | ldr r5,[r9,#0xE20] (band+0xE20) ; cbz ; ldrb r3,[r5,#0x70] | per-link object present; probe gate | band/VAP runtime object | log 0x1AC/0xA28/0x1B3, drop |
+| J-probe | 0xB9C18-0xB9CE8 | bl 0x40cce ; ldrb r2,[r0,#0] ; and #0xfc ; cmp #0x40 | FC 0x40 only: builds and posts the probe report message (hdr[3]=0x12, hdr[6]=0x27) - a different host message, not g1 id13, and it does not dispatch | FC byte, u8[link+0x70] | (falls through) |
+| Gmgmt#1 | 0xB9CFE-0xB9D06 | ldrb r2,[r5,#8] / and.w r3,r2,#0xf0 / cmp r3,#0x10 / beq 0xB9D16 | the normalized class nibble (rxinfo[8]>>4) must equal 1 | rxinfo[8] bits 7:4 = raw u8[slotbase+0x1F]>>4 preserved by 0xB99CC | log 0x984, free node, return 0x8B2D, no counter |
+| SPLIT | 0xB9D16-0xB9D20 | ldrh.w r3,[r5,#0x15] / and.w r3,r3,#0xc / cmp r3,#8 / bne.w 0xB9EAA | route nibble rxinfo[0x15]&0xC == 8 -> firmware-local report path (fall-through 0xB9D24); != 8 -> host route (0xB9EAA) | rxinfo[0x15] = normalized raw u16[slotbase+0x2A] bits 2-3 (MAC-written RX descriptor word) | local path: Gmgmt#2 log 0x6ED, D2 log 0x6FC, then a g1 id0x14/0x15 report or drop |
+| LOCAL | 0xB9D24-0xB9E9C | ldrb r2,[r0,#8] / and #0xf0 / cmp #0x10 (0xB9D3C); ldrh r2,[r0,#0x15] / and #0x70 / cmp #0x40 (0xB9D4E); bl 0xBD738(...,7) (0xB9E5A) / bl 0xBD738(...,6) (0xB9E7E) | D2 field rxinfo[0x15]&0x70==0x40; then report | rxinfo[0x15] bits 4-6 | posts g1 id0x14 (20) / id0x15 (21) address/type reports; the node is freed - never the dispatcher |
+| H-mod18 | 0xB9EAA-0xB9EB0 | ldrb r1,[r5,#6] / cmp r1,#0x12 / bne.w 0xBA07E | rxinfo[6]==0x12 -> mgmt fan-out, else ordinary route | rxinfo[6] (class index) | - |
+| F-list | 0xB9EB4-0xB9EDC | bl 0x581C8 ; ldrb r3,[r6,#0x12] ; cbnz r3,0xB9EE2 | fan-out list count u8[chip+0x12] != 0 (list bytes u8[chip+0..count-1]) | chip runtime list (the band-VAP list at 0x15CA08/+0x12) | log 0x84E, free, no dispatch |
+| F-loop | 0xB9EE2-0xB9F92 | per i: ldrb r1,[r6,r8] / bl 0xFE578(0,class) (fail log 0x85C); probe-only filters (FC 0x40 only: class[4]==2 && class[0x10]!=rxinfo[7] -> skip; class[0xE]==0 -> skip; class[4]==1 && (class[0x534]==0 || chip+0x51C!=1 || chip+0x4F2 bit4 clear) -> skip); last -> strb class_obj[0],rxinfo[6] + bl 0x914CC(frame,class_obj,host_list) (0xB9F92); non-last -> clone (0xBEE68) + copy 0x30+MPDU + call | per-class resolve + dispatch | - | clone alloc fail log 0x86E; dispatch fail log 0x882 |
+| H-ord | 0xBA07E-0xBA092 | bl 0xFE578(0,rxinfo[6]) ; cbnz r0,0xBA08E ; bl 0x914CC(frame,class,host_list) | ordinary-route class resolve + dispatch | rxinfo[6] | log 0x8A5 / 0x822, no dispatch |
+| D-early | inside 0x914CC (A12 section 3) | band = u32[class_obj+0x4B8]; class = 0x961AE(u8[class_obj]); if band==0 or class==0 | dispatch precondition | class-object runtime fields | log 0x7D7, return 100 - before FUN_8F77C |
+| W-gate | inside FUN_8F77C 0x8F7FE-0x8F806 | ldrb.w r3,[r3,#0x501] / lsls r2,r3,#30 / bpl.n 0x8f82e | chip+0x501 bit1: 1 -> auth block runs (snapshot write), 0 -> general path (no witness) | chip runtime bit (boot init sets 1; H2D config-event worker 0x84A44 RMWs it; see 3.4) | no snapshot write; frame continues on the general path |
+| POST | 0xBA0A0-0xBA186 | tail: pop host list; ldrb r0,[r0,#6] -> bl 0xBC524; G8 cmp #0x680 -> band+0xCC5++; G7 dest==0 -> log 0x49F; build id13 (0xBA150) + MPDU copy 0x4BDCE + bl 0x102760 (0xBA17A) | - | - | logs 0x48C/0x497/0x49F/0x4B3 |
+
+### 1.3 Frame-content vs runtime/boot-state predicates (the Q1 answer)
+
+| predicate | input | kind | per-boot mutable? |
+| --- | --- | --- | --- |
+| G1 u32[chip+0x1A00]!=0 | RX context publish (installer 0x48A68) | runtime, host-set at AP start | yes (a host message / its delivery) |
+| Gsel forward flag / class | raw MAC descriptor +0x1D bit6, +0x1F>>4 | MAC-stamped | only if the MAC stamps per boot |
+| Gclass class nibble | same class nibble | MAC-stamped (same field as Gmgmt#1) | - |
+| G4 header-len<=len | rxinfo[2], rxinfo[0x11] | frame content | no |
+| G5 chip+0x5E | chip object | runtime/config | possible |
+| G6 rxinfo[4] window | raw descriptor +0x2E | MAC-stamped / RX-ring derived | possible |
+| S5 rxctx window record | rxctx table (built at init) | runtime | possible |
+| J-link band+0xE20 / link+0x70 | band/VAP objects | runtime, host-config | possible |
+| J-probe FC==0x40 | MPDU FC byte | frame content | no |
+| Gmgmt#1 class==1 | normalized class nibble | MAC-stamped (boot-constant per RX template) | only if the template/MAC config differs per boot |
+| SPLIT route==8 | rxinfo[0x15]=raw u16[slotbase+0x2A] bits 2-3 | MAC-stamped descriptor route | yes, if the MAC classification/attribution differs per boot |
+| F-list count | chip+0x12 | runtime, host-config (VAP create/bind) | possible |
+| F-loop per-class filters | class objects (chip+0x51C, +0x4F2, class+0x534) - probe frames only | runtime | possible |
+| D-early band/class | class_obj+0x4B8, class_obj[0] | runtime (VAP bind) | possible |
+| W-gate chip+0x501 bit1 | chip byte, boot init + H2D RMW | runtime, host-settable | yes |
+| everything after POST | hcc/D2H | runtime | (A12 scope) |
+
+The only predicate that is a routing decision (as opposed to a failure test) is the SPLIT. Gclass and
+Gmgmt#1 are drops; G1/G4/G5/G6/S5/J-link/F-list/D-early are failure tests; the W-gate is a witness
+gate inside the destination function. That distinction is what makes the SPLIT the prime intake
+suspect for "the frame is received but the 0x8F77C block never sees it".
+
+### 1.4 What the bench counters actually prove (stage bounds)
+
+* band0 +0xCC0 (producer) and +0xCC1 (per-descriptor decoder) move 17-23 on every boot (rounds
+  259/261/262/263/268/269-274) -> stage 3 is reached; the frame is a real MAC-delivered frame, not a
+  MAC drop. [V*]
+* +0xCC5/+0xCCC/+0xCCD/+0xCCE stay 0 on those boots -> the decoder's forward-prep, the g2/id2 report
+  alloc and the producer's post did not fail -> the builder call at 0xBA48A is reached. [V*]
+* No counter exists anywhere between 0xBA48A and the g1 id13 build - Gclass, G4, S4, S5, Gmgmt#1, the
+  SPLIT, the fan-out and the dispatcher are all log-only or silent. This is the structural reason the
+  six no-entry boots could not be attributed by counters.
+
+---
+
+## 2. Q2 - every branch that can take the received 30-B FC 0xB0 auth away from the 0x8F77C dispatch
+
+The frame is unicast (addr1 = 02:00:68:69:35:01), FC byte0 = 0xB0, len = 0x1E (30 B).
+
+| id | branch | CA | requires | consistent with (a) lastauth 0, (b) intake counters move, (c) probes delivered, (d) auth on air? |
+| --- | --- | ---: | --- | --- |
+| A | Gclass drop (class nibble 0/3 -> log 0xA6A) | 0xB9864 | the boot-constant class stamp is 0 or 3 | (a)(b) yes; (c) NO - it drops every frame of the descriptor, so no g1 id13 at all; contradicted by the delivered id13 frames on the same boots |
+| B | Gsel forward-prep fail (log 0xA5D) | 0xB983E | fwd flag set and 0xB2CF4 fails | possible but frame-class independent; no evidence |
+| C | G4 header-len > frame-len (log 0x9A4) | 0xB9A84 | malformed descriptor | no for a well-formed 30-B auth (24 <= 30) - refuted |
+| D | S4 window reject (log 0x9F5/0x9EE/0x3B7/0x9FF) | 0xB9A9A-0xB9B98 | rxinfo[4] in a rejected range (family A: 0x1C-0xFE; family B: 0x4C-0xFE) | possible only if the auth's window index differs from delivered frames'; no counter |
+| E | S5 window-record miss (log 0x36F) | 0xB9B9E | rxinfo[4] accepted but the rxctx record is NULL | possible; runtime table; no counter |
+| F | class-object resolve NULL (log 0x384) | 0xB9B7A | 0x961AE(class) == 0 | contradicted: the class table is fully populated and identical on entry/no-entry boots [V*] |
+| G | probe-report bypass | 0xB9C12 | FC 0x40 | not the auth (FC 0xB0 skips it) |
+| H | Gmgmt#1 class != 1 (log 0x984) | 0xB9CFE | boot-constant class stamp != 1 | (a)(b) yes; (c) NO - same argument as A; the delivered id13 frames prove the live stamp is 1 |
+| I | SPLIT route==8 -> local report path | 0xB9D16-0xB9D20 | the MAC stamps raw u16[slotbase+0x2A] bits2-3 = 8 for this frame | (a)(b)(c)(d) ALL YES - the auth is a unicast mgmt frame to the AP, broadcast probe/beacon frames get a different MAC route; the dispatcher is never entered, the local path reports (g1 id20/21) or logs 0x6FC, the intake counters still move, probes still deliver |
+| J | fan-out list empty (log 0x84E) | 0xB9EBA-0xB9ED0 | u8[chip+0x12] == 0 | (c) NO - probes/beacons use the same fan-out; zero count silences everything |
+| K | ordinary-route class resolve NULL (log 0x8A5) | 0xBA07E | 0xFE578(0,rxinfo[6]) == 0 | same as F - refuted by the populated class table; note this is only taken when rxinfo[6]!=0x12 |
+| L | FUN_914CC early return (log 0x7D7) | inside 0x914CC | u32[class_obj+0x4B8] == 0 or 0x961AE(u8[class_obj]) == 0 | contradicted: class00 band = 0x15CA08 on every recent boot (round268 and rounds 269-274 all print band=0x0015ca08) [V*] |
+| M | auth-block witness gate off (inside 0x8F77C) | 0x8F7FE-0x8F806 | chip+0x501 bit1 == 0 | (a)(b)(c)(d) ALL YES - and this is the A8 round261 proven signature: bit cleared -> lastauth ZERO, id13_events=4 (non-auth), auth30=0, counters moving. Note this is a witness suppression: the frame did reach FUN_8F77C |
+| N | the forward-flag clears inside FUN_8F77C before the append | 0x8F996/0x8FA18/0x8FEF8/0x8FB1C/0x91246 | duplicate/rate/attack exits or the A9 tail gate | A9/A12 territory (post-dispatch); A11 falsified the tail gate for round268; the A8 authuser probe excluded the attack/rate exits (user record byte-identical); the dup exit needs retransmits only |
+
+Q2 answer: the only branches that are consistent with all four bench facts and that route/drop this
+frame rather than the whole boot's frames are I (SPLIT==8 local report) and M (auth-block witness gate
+bit == 0); D/E/B are possible but low-prior and frame-specific; A/H/F/J/K/L are refuted by the same
+boots' delivered id13 frames or by the live class table; G is not applicable; N is post-dispatch
+(already decoded as A9/A12 and, for round268, exonerated).
+
+---
+
+## 3. Q3 - per-boot state hypotheses, reconciled with the bench record
+
+Bench record used (all [V*], local waves, no new fire):
+
+* Entry boots 259/262/268: lastauth snapshot = client SA (round268: ts=0x00cfad40, seq=1,
+  sa=14:ac:60:46:83:9d); round268 authgate=0x02; class00 type=2 state=1 bmp=0x3c15 band=0x15CA08;
+  cc0/cc1=17/17; id13_events=1 (one 410-B frame), auth30=0.
+* No-entry boots 264-267, 269-274: lastauth ZERO; class00 identical (type=2 state=1 bmp=0x3c15
+  band=0x15CA08) on all of 264-274; cc0/cc1=17..23; probes/beacons delivered (round274:
+  id13_events=7 delivered=6 b160_511=6); round274 class words: 0x403B82C4=0x7298, 0x403B82CC=0x4f2e,
+  0x403B82D0=0x00000524, 0x403B82B0=0x00007187; chip+0x501 was NOT captured on any of the six
+  no-entry boots (only round268, an entry boot, has the authgate line; round270's rx-attrib capture is
+  the single lastauth line).
+* A8 round261 (deliberate AUTHGATE=1, i.e. bit1 cleared): lastauth ZERO, id13_events=4 (4x action),
+  auth30=0 - the exact no-entry signature produced on demand.
+
+| H | hypothesis | status vs the data | needs a new instrument? |
+| --- | --- | --- | --- |
+| H1 | class-object state (A9's type==2 && state==0 tail gate) | REFUTED - A11 round268 read type=2/state=1 with the witness present; every no-entry boot's class table is identical | no |
+| H2 | boot class / off-time / cycle type | REFUTED - 269-274 are six consecutive no-entry boots across classes A and C, including after ~8 h off; round268 (entry) was class C | no |
+| H3 | class stamp (Gclass/Gmgmt#1) boot-constant | REFUTED for the auth-specific gap - delivered id13 frames on the same no-entry boots traverse the same two gates | no (unless the delivered frames' provenance changes; see uncertainty 9.2) |
+| H4 | empty fan-out list / class band==0 / class resolve NULL | REFUTED - the same boots' g1 id13 frames pass the fan-out; class00 band=0x15CA08 on every read | no |
+| H5 | RX-context publish (G1) | REFUTED for the builder-level intake - G1 is before Gclass; a zero rxctx would drop all frames at 0xA4E, and the g1 id13 frames exist | no |
+| H6 | auth-block witness gate chip+0x501 bit1 == 0 on no-entry boots | NOT EXCLUDED, cheap and untested on no-entry boots. The bit has a boot-init default of 1 (0x48628-0x48646 sets bit0:=0, bit1:=1) and is host-RMW-able afterwards (worker 0x84A44 writes bit1 := body[0]&1); a boot where a start-sequence config event cleared it, or where the chip-init sweep did not complete, reads 0. A8 round261 proves bit=0 produces exactly the observed signature | no new instrument - the existing rx_attrib authgate line (u8 at CA 0x171329 / phys 0x40829329) was simply never captured on 269-274 |
+| H7 | SPLIT route nibble == 8 (MAC-stamped unicast-mgmt route) | NOT EXCLUDED, best fits the auth-vs-probe asymmetry. The route word is MAC-written (no CPU writer in the RX path census; the normalization reads it at 0xB9A04 before overwriting it) and is a routing decision. The PD5B/PD8 lane ranked the split #1 on the same reasoning; the id20/21 catalogue that would decide it was never read (the PD5B readout "missed" it per FIRE-NOTE-PD8B) | no new instrument for the read - g1 item[20]/[21] stats are in the same group1 item array the poststate probe already dereferences; a boot-state explanation for the route stamp (why the same auth frame would read 0 on one boot and 8 on another) still needs the full rx_attrib pack (rxmode table/chain pairs) captured on both kinds of boot |
+| H8 | pre-class frame-specific gate G4/S4/S5/Gsel | not excluded, low prior (a well-formed 30-B auth should pass G4; S4/S5 depend on the MAC window field) | yes - no counter and no stable log surface; needs the section 6 cave or a validated log store |
+| H9 | wrong band object (snapshot written into band1) | low prior, cheaply checkable: the rx_attrib band1 lastauth row is already printed (informational) and reads zero on entry boots; it was never examined on a no-entry boot | no - one existing line |
+| H10 | the append did not run although the block was entered (flag clear / duplicate) | A8 authuser probe excluded the user-record writes; the dup exit needs retransmits (~1 s apart vs the 4999-unit window); the A9/A12 census has no reachable clear for a first 0xB0 | no (A9/A12 territory; excluded for round268) |
+| H11 | a run-time race in the RX-ctx publish / VAP bind (e.g. u32[chip+0x1A00] or class+0x4B8 not yet published when the auth arrives, later published) | not excluded for the timing variance; but both are publish-only-once-at-AP-start and the AP is up before the client auth burst | maybe (the same rx_attrib lines read them: rxctx@+0x1a00=0x00174bf0 was correct on round268) |
+
+Q3 answer: the existing data supports a destination-side or witness-side mechanism, not a
+class-object or boot-class mechanism. The two state variables that can differ per boot and that the
+bench has never read are chip+0x501 bit1 (H6) and the MAC RX classification/route state (H7: the SPLIT
+input plus, if H7 is about boot state, the rxmode table/chain pairs that the rx_attrib probe prints).
+Either way, the next read is one boot, read-only, no patch.
+
+### 3.4 The witness gate, decoded (why H6 is a real mechanism, not a guess)
+
+Band0/1 auth-block entry witness (FUN_8F77C, objdump 0x8F7FE-0x8F958, abridged - full command in 7.1):
+
+    8f7fe: 9b06       ldr    r3, [sp, #24]        ; chip
+    8f800: f893 3501  ldrb.w r3, [r3, #1281]     ; chip+0x501
+    8f804: 079a       lsls   r2, r3, #30
+    8f806: d512       bpl.n  0x8f82e             ; bit1 == 0 -> SKIP the auth block (no witness)
+    8f808: 4628       mov    r0, r5
+    8f80a: f7b1 fa60  bl     0x40cce             ; FCptr
+    8f80e: 4607       mov    r7, r0
+    8f810: 4628       mov    r0, r5
+    8f812: f7b1 fa52  bl     0x40cba             ; rxinfo
+    8f816: 4682       mov    sl, r0
+    8f818: f8b0 0013  ldrh.w r0, [r0, #19]       ; u16[rxinfo+0x13] = user id
+    8f81c: f047 f8ff  bl     0xd6a1e             ; user lookup
+    8f820: 4606       mov    r6, r0
+    8f822: bb3f       cbnz   r7, 0x8f874
+    8f824: ...        log 0x728 -> 0x8f82e
+    8f874: 783b       ldrb   r3, [r7, #0]        ; MPDU FC byte0
+    8f876: f003 03f0  and.w  r3, r3, #0xf0
+    8f87a: 2bb0       cmp    r3, #0xb0           ; auth only
+    8f87c: d1d7       bne.n  0x8f82e
+    8f87e: f8ba 3011  ldrh.w r3, [sl, #17]       ; u16[rxinfo+0x11] = frame length
+    8f882: 2b1d       cmp    r3, #29
+    8f884: f240 8097  bls.w  0x8f9b6             ; len <= 0x1D -> no witness
+    ...
+    8f90e: f84b 0001  str.w  r0, [fp, r1]        ; band+0x1AC4 = now (ts)
+    8f91a: f80b 1000  strb.w r1, [fp, r0]        ; band+0x1ACA..+0x1ACF = MPDU+0xA.. (SA)
+    8f948: f82b 1002  strh.w r1, [fp, r2]        ; band+0x1AC8 = MPDU[26]<<8|MPDU[27] (seq)
+    8f954: f82b 1003  strh.w r1, [fp, r3]        ; band+0x1AD0 = MPDU[24]|MPDU[25]<<8 (algo)
+    8f95e: f241 3187  movw   r1, #4999    ; 0x1387 ; the dup window, AFTER the write
+
+So the snapshot write is unconditional on block entry except for: chip+0x501 bit1, FC==0xB0,
+len>0x1D, FCptr!=NULL. It is independent of the user record (the A8 authuser probe's byte-identical
+user record does not mean the block was skipped - it means the attack/rate exits did not run).
+Consequently "lastauth ZERO" has exactly two code-level meanings: (1) FUN_8F77C was not entered with
+a 0xB0/len>29 frame, or (2) chip+0x501 bit1 was 0. The bench currently cannot distinguish them on a
+no-entry boot because it never read the bit there.
+
+The bit's writers, verified in the pinned image:
+
+    ; boot init: chip+0x501 bit0 := 0, bit1 := 1   (0x48628-0x48646)
+      48628: f895 3501  ldrb.w r3, [r5, #1281]
+      4862c: f885 451d  strb.w r4, [r5, #1309]     ; chip+0x51D = r4 (0)
+      48630: f364 0300  bfi    r3, r4, #0, #1      ; bit0 := 0
+      48636: f043 0302  orr.w  r3, r3, #2
+      48646: f885 3501  strb.w r3, [r5, #1281]     ; bit1 := 1  -> 0x02
+
+    ; H2D config-event worker 0x84A44: chip+0x501 bit1 := body[0]&1  (host-settable)
+      84a54: f7d3 fbb3  bl     0x581c8             ; chip = FUN_581C8(0)
+      84a76: 782a       ldrb   r2, [r5, #0]        ; body[0]
+      84a78: f890 3501  ldrb.w r3, [r0, #1281]     ; chip+0x501
+      84a7c: f002 0201  and.w  r2, r2, #1
+      84a80: f362 0341  bfi    r3, r2, #1, #1
+      84a84: f880 3501  strb.w r3, [r0, #1281]
+
+The key identity (FIRE-QUEUE Q5, verifier): the H2D key is 0x0FDC (hmac_config_set_auth_attack_en),
+not 0x02C2 as the older B2 lane had it. The boot default is 0x02, so a no-entry boot with the bit at 0
+requires either a host config event with body[0]&1==0 or a boot where the chip-init sweep did not
+reach 0x48628-0x48646. Both are testable read-only.
+
+---
+
+## 4. Ranked no-entry mechanisms and the discriminating check for each
+
+Rank by (fits all four bench conditions) x (no contradiction with the recorded boots) x (cost of the
+deciding read). The first two need no new instrument, no patch, one boot.
+
+### R1 - the SPLIT route nibble is 8 (firmware-local report route) for the auth on no-entry boots
+
+Mechanism: the MAC stamps the received descriptor's route word (raw u16[slotbase+0x2A]); if bits 2-3
+read 8 the builder takes 0xB9D24, posts a g1 id0x14 (20) / g1 id0x15 (21) address/type report
+(0xBD738), frees the node, and never calls 0x914CC or 0x8F77C. If D2 (bits 4-6) != 0x40 the local path
+instead logs 0x6FC and drops. Probes/beacons (broadcast, or a different MAC route class) keep the host
+route -> delivered; the intake counters still move; the auth is on air; lastauth stays zero. Exactly
+the observed signature.
+
+Discriminating check (read-only, existing surfaces): the g1 item[20].stats / item[21].stats delta
+across the auth burst. The group1 item array is 0x001191B8 (live; the poststate probe already reads
+the pointer and the bounds), so item[20] = item_array + 20*16 + 8 = 0x119300 and item[21] =
+item_array + 21*16 + 8 = 0x119310 (see 5.2 for the phys). A pre/post delta > 0 on a no-entry boot
+means a frame took the local-report route. Attribute it to the auth by the on-air precondition
+(subtype 0x0b) + the usual KEEPALIVE_MS=0/isolated stimulus. If item[20]/[21] do not move, R1 is only
+excluded for the D2-accepted case; the D2-rejected case needs the log id 0x6FC (section 6) - or the
+same read on a boot where the auth-entry witness is present for comparison.
+
+Confidence: [I] mechanism (code [V]), rank 1 because it is the only routing branch and because the
+PD5B/PD8 lane independently ranked it #1 (its own readout missed the id20/21 catalogue, so the test
+has literally never been run).
+
+### R2 - the auth-block witness gate chip+0x501 bit1 is 0 on no-entry boots
+
+Mechanism: the frame does reach FUN_8F77C (dispatch happens, the append may or may not run), but the
+auth block is bypassed, so no snapshot -> the boot is scored "no entry". A8 round261 produced this
+signature on demand; the bit is host-settable (worker 0x84A44, key 0x0FDC) and boot-defaults to 1.
+
+Discriminating check: the authgate chip+0x501 cpu 0x171329=0x%02x line of the existing rx_attrib probe
+(u8 at CA 0x171329 / phys 0x40829329; the driver already defines HI5622_RX_ATTRIB_AUTHGATE_CPU
+0x171328 and reads byte1). Never captured on 269-274. If a no-entry boot reads 0x00, R2 is confirmed
+and the fix is host-side: force the bit (the AUTHGATE RMW instrument already writes this word; use it
+to set bit1 rather than clear it) and re-run the same boot - the witness should appear on every boot,
+which then unblocks the Phase-4 read. If every no-entry boot reads 0x02, R2 is dead and R1 is the lead.
+
+Confidence: [I] mechanism (code [V], precedent [V*]).
+
+### R3 - a frame-specific pre-class gate (G4/S4/S5/Gsel) rejects the auth
+
+Mechanism: one of 0xB9A84 (log 0x9A4), 0xB9A9A-0xB9B98 (0x9F5/0x9EE/0x3B7/0x9FF) or 0xB9B9E (0x36F)
+drops the auth on its descriptor fields while the 410-B frames pass. No counter anywhere.
+
+Discriminating check: none read-only; needs the log store (section 6.1, correcting the ring CAs) or
+the per-gate counter cave (section 6.2). Lowest prior (a well-formed auth should pass G4; the window
+field is MAC-stamped) but cannot be excluded without one of those.
+
+### R4 - the snapshot lands in band1 (wrong band object)
+
+Mechanism: the class object that the fan-out/ordinary route selects carries a band pointer to
+0x15E570 (band1); the witness writes band1+0x1AC4. Band0 stays zero. Cheap to exclude: the rx_attrib
+band1 lastauth row is already printed ("informational"); read it on a no-entry boot. Class00's band is
+0x15CA08 on all recent boots, and class04 (type 1, band 0x15E570) is probe-filtered on the fan-out
+only for FC 0x40, not for auth, so the fan-out could in principle dispatch band1 for some list
+content - but the list content per boot is unread (u8[0x15CA1A] = count; fw-admit T5-7 expects 1).
+
+### Refuted / not the mechanism (do not spend a fire on these)
+
+* class-object state (type==2 && state==0) - A11 falsified with the witness present; identical tables
+  on no-entry boots.
+* boot class, cycle type, off-time - round274.
+* Gclass / Gmgmt#1 / empty fan-out / class band==0 / class resolve NULL - the same boots deliver g1
+  id13 frames through all of them.
+* the RX-context publish (G1) - it precedes Gclass; all-frames drop only.
+* the A9 tail gate / append for round268 - A11/A12.
+
+---
+
+## 5. Q4 - the observable: what exists read-only, and the probe design
+
+### 5.1 Is there a per-frame read-only stash of "this frame was classified host-route"?
+
+No. The evidence:
+
+* The builder's drops are log-only: Gclass 0xA6A, G4 0x9A4, S4 0x9F5/0x9EE/0x3B7/0x9FF, S5 0x36F,
+  Gmgmt#1 0x984, Gmgmt#2 0x6ED, D2 0x6FC, fan-out 0x84E/0x85C, ordinary 0x8A5, early 0x7D7. None of
+  them increments any counter (the only counter in the whole post path is band+0xCC5 for the G8
+  length cap, which is after the dispatch).
+* The received-frame node is freed by the builder (0xC510A / 0x1024E6 / 0x102820) and its bytes are
+  reused - no persistent "last mgmt frame" record exists in the RX path (the only persistent
+  per-frame records are the auth snapshot (auth frames only) and the g1 reports).
+* The g1 report messages themselves carry the route/class/fc of the delivered frame in their header /
+  payload (the driver's rx_parse line prints route=0x%04x class=%u fc=... for delivered frames), but
+  that line is only produced for frames that were delivered and only with rx_parse=1/2.
+* The firmware's log store: see 6.1 - the 25-byte log records do not go to the ring the earlier lanes
+  assumed.
+
+So the answer to Q4 is: no stable per-frame read-only stash exists; the closest thing is the pair of
+firmware-side per-id accepted-post counters, which classify the outcome into host-route delivered (g1
+id13), firmware-local reported (g1 id0x14/0x15) or neither (dropped pre-report), plus the auth-entry
+witness for the dispatch.
+
+### 5.2 The probe: extend the existing poststate attribute (one read, zero risk)
+
+Same machinery and style as poststate/authclass (read-only; hi5622_fw_ram_read() on fixed CAs; every
+indirect object bounds-checked before any dereference; aligned u32 reads only; fail-closed
+windows_programmed guard; no writes/posts/locks; no /dev/mem; no new module parameter; rows that are
+zero/out-of-range print SKIPPED and are never dereferenced). It adds only fixed-CA reads and two more
+ids from the already-bounds-checked item array:
+
+| row | CA (cpu) | phys | width | expected / meaning |
+| --- | ---: | ---: | ---: | --- |
+| g1id13_stats | [group1+4] + 13*16 + 8 = 0x119290 (live item_array 0x001191b8) | 0x407D1290 | u32 | host-route delivery count (already in poststate) |
+| g1id20_stats | item_array + 20*16 + 8 = 0x119300 | 0x407D1300 | u32 | the split-8 local-report count (g1 id0x14) - NEW |
+| g1id21_stats | item_array + 21*16 + 8 = 0x119310 | 0x407D1310 | u32 | the split-8 local-report count (g1 id0x15) - NEW |
+| g1id3_stats | item_array + 3*16 + 8 = 0x1191F0 | 0x407D11F0 | u32 | liveness control (config_syn) |
+| authgate | CA 0x171329 (byte1 of 0x171328) | 0x40829329 | u8 | 0x02 = auth block armed (boot default); 0x00 = witness suppressed - NEW in this rung (already exists in rx_attrib) |
+| vaplist | u8 count CA 0x15CA1A (chip band0 +0x12) + list bytes CA 0x15CA08.. | 0x40814A1A.. | u8 | fan-out list count/content; expect count=1 [V*] and a class index; count 0 would log 0x84E |
+| band1 lastauth | CA 0x15E570+0x1AC4/0x1AC8/0x1ACA (ts/seq/SA) | 0x4082... | u32/u16/6B | the wrong-band check (R4); the same offsets as band0 with base 0x15E570 |
+| chip+0x51C, +0x4F2, class00 type/state/bmp/band | (already in authclass/poststate) | - | - | the per-boot config comparison |
+
+Address note: item_array must be taken from the live group1 record ([group1+4]); on the bench it read
+0x001191B8, so the item addresses above are 0x1191B8 + id*16 + 8 (phys = CA + 0x406B8000 + 0x40000000
+= the same identity window the poststate probe already uses). The wifi-rx-class-gate lane's table
+lists the same counter as CA 0x179290 / phys 0x40831290 (a +0x60000 view of the module-ctx pool
+region). The two cannot both be the live counter: the poststate probe's g1id3 read moves with the
+liveness counter at the 0x119xxx view, which is the view consistent with [group1+4]=0x001191B8. The
+probe must compute from the live pointer and print the pointer it used; if the pointer is not
+0x001191B8, do not use the 0x119xxx addresses - record the value and re-derive. This ambiguity is
+pre-existing (not introduced here) and is called out in section 9.
+
+Guard rails to state in the patch (copy the poststate comment block verbatim where possible):
+* fail-closed on !ctx->windows_programmed (no device read at all);
+* only fixed CAs except the item array (obtained from [group1+4] after the group base is verified
+  0x171F54), each dereference guarded by 0x00100000 <= ptr <= 0x0217FD0 (the A11 bounds constants);
+* id arithmetic bounded by max_id (40) before any item read; never compute past the array;
+* one header + at most 10 lines, well inside PAGE_SIZE; no new parameter (keeps the 93-param pin);
+* if the group/item base is not the expected value print SKIPPED and do not dereference.
+
+### 5.3 The discriminating fire (read-only; the same Phase-4 line, one extra cat)
+
+Stimulus: the standard stock-identity line (SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=0 STOCK_PARITY=1
+VAP_TWO_CYCLE=0 CLIENT=1 CLIENT_EARLY=1 KEEPALIVE_MS=0 D2H_KICK_S=2), on-air auth precondition
+satisfied. Reads: cat .../rx_attrib and cat .../poststate before the client window and after it (the
+readout is idle-safe; two reads give the delta). One fresh boot per row.
+
+| snapshot (band0 lastauth) | g1id13 delta | g1id20/21 delta | authgate | verdict |
+| --- | --- | --- | --- | --- |
+| 0 | 0 | >0 | 0x02 | R1 CONFIRMED: the auth took the SPLIT==8 local report route; the dispatcher was never entered. Next: the MAC route stamp's boot-state (why this boot's unicast mgmt reads 8) - read the rxmode table/chain pairs from the same capture; the firmware side is closed |
+| 0 | 0 | 0 | 0x00 | R2 CONFIRMED: the witness gate was off. Next: force bit1 (AUTHGATE-set RMW or the driver H2D 0x0FDC body=1) and re-run - the entry witness should land, unblocking the Phase-4 decision |
+| 0 | 0 | 0 | 0x02 | R1-D2-rejected or R3 (pre-class gate): no read-only witness left. Go to 6.1 (log store) then 6.2 (counter cave) |
+| 0 | >0 | 0 | any | anomaly: a host-route report was posted but the auth block did not run - check the g1 id13 frame's subtype on air (it was not the auth) and the gate bit |
+| >0 | 0 | 0 | 0x02 | entry + no delivery: the A12 post-append decision (R1/R2/R3 of A12); read queue0/latch as designed |
+| band1 lastauth >0 | any | any | any | R4: the witness went to band1; record and re-open the class/VAP band binding |
+
+---
+
+## 6. If the read-only set is inconclusive: the decisive next techniques
+
+### 6.1 The log store - a correction, and why the earlier "log ring" plan would not have worked
+
+The committed lanes (wifi-rx-post-class TABLES T4, wifi-fw-admit T5-11) plan to decode the gates from
+the ring at CA 0x1181CE (cap 0x650, write offset CA 0x11881E, count CA 0x118820, record magic 0x17E,
+id at +0xE). That ring is real but it does not receive the 25-byte gate records. Verified
+(0x41B28-0x41C4E, 0x413AC-0x4141E, 0x41F90-0x41FF0):
+
+    ; the log wrapper 0x41F90 builds a 0x19-byte record and calls the store
+      41fca: 9901       ldr    r1, [sp, #4]
+      41fcc: a804       add    r0, sp, #16
+      41fce: 4632       mov    r2, r6          ; r2 = the log id
+      41fd0: f7ff f9ec  bl     0x413ac         ; record: magic 0x17E @+0, id @+0xE, ...
+      41fda: f8ad 1014  strh.w r1, [sp, #20]   ; +4 = 0x19 record length
+      41fde: 9509       str    r5, [sp, #36]   ; +0x14 = the argument
+      41fe0: 930a       str    r3, [sp, #40]   ; +0x18 = level 0x7E
+      41fe2: f7ff fda1  bl     0x41b28         ; STORE(record, 0x19)
+
+    ; the store 0x41B28: len > 0x80 -> the RING at 0x1181CE; len <= 0x80 -> a chunk queue
+      41b30: 460d       mov    r5, r1          ; len
+      41b32: 4c48       ldr    r4, [pc, #288]  ; (0x41c54) = 0x00117C00   (the OBJECT base)
+      41b5c: 2d80       cmp    r5, #128        ; 0x80
+      41b5e: 4680       mov    r8, r0
+      41b60: d937       bls.n  0x41bd2         ; len <= 0x80 -> the chunk-queue path
+      ...        (ring path, len > 0x80: 0x41B62-0x41BCE, offset/count at base+0xC1E/+0xC20)
+      41bd2: f8d4 35bc  ldr.w  r3, [r4, #1468]  ; 0x5BC = the current chunk record
+      41bd6: b953       cbnz   r3, 0x41bee
+      41bd8: f7ff ff40  bl     0x41a5c         ; alloc the first chunk (0x102822(588,7))
+      41c20: f8d4 75bc  ldr.w  r7, [r4, #1468]  ; chunk
+      41c42: 895a       ldrh   r2, [r3, #10]   ; +0x0A = write offset
+      41c44: 4415       adds   r5, r2
+      41c4a: 815d       strh   r5, [r3, #10]   ; advance
+
+* base literal = 0x117C00 (0x41C54; also 0x4141C, 0x41B20). Fields: +0x5B8 (1464) tail/linked-list,
+  +0x5BC (1468) current chunk record, +0x5CC (1484) last record seq, +0x5D4 (1492) spare. A chunk
+  record: +0 = message handle (whose FUN_409EA(chunk[0])+offset is the byte buffer), +8 = capacity,
+  +0xA = write offset; chunk capacity 588 = 0x24C (0x41A62).
+* Every gate record in the RX path is 0x19 = 25 bytes <= 0x80, so the gate log ids (0xA6A, 0x984,
+  0x9A4, 0x9F5, 0x6FC, 0x84E, 0x8A5, 0x7D7, ...) live in the chunk queue at 0x117C00+0x5BC, not in
+  the 0x1181CE ring; the ring only receives records > 128 bytes. This is a complete explanation of
+  A8's "the L-ring did not decode on this image (no 0x17E magic; L-cnt read 0x02)": the ring was
+  being read for records that were never written there, and the 0x02 count was some unrelated
+  >128-byte record.
+* Consequence for the campaign: the "decode the ring to name the gate" plan should be re-aimed at the
+  chunk queue (or dropped; the chunk may be posted/drained as a D2H log message - the host's
+  "d2h oam-log" read 0 frames on round274, and the per-record level byte comes from
+  u8[0x1100044C] (PKTRAM), both [U]). The queue is a possible read-only gate witness but its drain
+  state is unverified; grade [I]/[U] and do not plan a fire on it without a pre-read that shows
+  records.
+
+### 6.2 The decisive technique: a PD9/PD11-style per-gate counter cave (diagnostic image, one boot)
+
+If the section 5.3 read is inconclusive (snapshot 0, id13 0, id20/21 0, gate 0x02), the only
+remaining discriminators are the no-counter gates. The proven template is PD9/PD11: 4-byte
+register-preserving trampolines on the gate sites into a code cave, per-site counters in the PD4 zero
+static-data gap, behaviour byte-identical (no BL in the cave; push {r0,r1} / counter RMW / pop / bx
+callee). Proposed sites and counters (cave base 0x1083C0+, free in PD4; verify the gap before
+building):
+
+| site | CA | trampoline purpose | counter semantics |
+| --- | ---: | --- | --- |
+| Gclass | 0xB9864 (or the log site 0xB98A2) | class nibble read + branch | Gclass pass/drop, keyed by MPDU FC byte0 high nibble if a frame pointer is live |
+| G4 | 0xB9A84 | len compare | G4 pass/drop |
+| S4 reject | 0xB9AA6 (log 0x9F5) / 0xB9AE8 (0x9A4) | log sites (always executed on the reject) | S4/G4 rejects |
+| S5 miss | 0xB9B8C (log 0x384) / 0xB9BC6 | | S5/class-resolve drops |
+| Gmgmt#1 | 0xB9CFE / branch at 0xB9D06 | class compare | Gmgmt#1 pass/drop |
+| SPLIT | 0xB9D16-0xB9D20 (compare/branch) | route nibble | route==8 vs !=8, keyed by the MPDU FC byte (auth 0xB0 vs probe 0x40) - the single most valuable datum |
+| delivery entry | 0xB9EAA | | host-route entered |
+| enqueue | 0xBA07E / 0xBA092 | | class resolve / dispatch ok |
+| post | 0xBA17A | | g1 id13 posted |
+
+The FC byte is available at each site: at 0xB9D16 r5 = rxinfo, so FCptr = r5+0x30; at 0xB9CFE the
+same; at 0xB9EAA r5 = rxinfo. A cave can load ldrb ip,[r5,#0x30] (FC byte0) and increment one of a
+small counter matrix (auth B0 / probe 40 / other). That yields, in ONE boot, the exact gate the auth
+dies at and the route the MAC stamped - no log store, no D2H, no host timing. The image is a
+diagnostic (retire after the boot; rollback PD4), exactly the PD9/PD11 discipline: no re-routing, no
+new branch targets outside the cave, counters in the zero gap, KAT-asserted byte-identical elsewhere.
+
+---
+
+## 7. Evidence
+
+### 7.1 Commands (all host-only; toolchain and image pins)
+
+    FW=/home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin   # 928,920 B sha256 7fc87e20...c3ef311b
+    OD=/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/build/linux-kbuild/toolchain/bin/arm-none-linux-gnueabihf-objdump
+    # main windows used this session (CA = file offset + 0x40000; objdump may exit 139 on some starts - retry +-4 bytes)
+    $OD -D -b binary -m arm -M force-thumb --adjust-vma=0x40000 --start-address=0xB9780 --stop-address=0xB98C0 $FW   # builder entry + G2/G1/Gsel/Gclass
+    $OD ... --start-address=0xB98C0 --stop-address=0xB9A60 $FW   # normalize + G3 + G4
+    $OD ... --start-address=0xB9A60 --stop-address=0xB9BD0 $FW   # S4/S5
+    $OD ... --start-address=0xB9BD0 --stop-address=0xB9D80 $FW   # probe bypass + Gmgmt#1 + SPLIT
+    $OD ... --start-address=0xB9E20 --stop-address=0xB9FD0 $FW   # local-report tail + fan-out + 0x914CC call
+    $OD ... --start-address=0xBA040 --stop-address=0xBA1E0 $FW   # ordinary route + host list + g1 id13 build/post
+    $OD ... --start-address=0xBA470 --stop-address=0xBA4A0 $FW   # decoder -> builder call 0xBA48A
+    $OD ... --start-address=0xBBCC0 --stop-address=0xBBD20 $FW   # consumer -> decoder call 0xBBD0C
+    $OD ... --start-address=0xBA230 --stop-address=0xBA250 $FW   # band+0xCC1++ (decoder)
+    $OD ... --start-address=0x8F7C0 --stop-address=0x8F9A0 $FW   # auth block: gate, FC/len checks, snapshot write
+    $OD ... --start-address=0x48610 --stop-address=0x48660 $FW   # chip+0x501 boot init (bit1:=1)
+    $OD ... --start-address=0x84A44 --stop-address=0x84AA0 $FW   # chip+0x501 H2D RMW worker
+    $OD ... --start-address=0x41380 --stop-address=0x41420 $FW   # log record format 0x413AC
+    $OD ... --start-address=0x41B00 --stop-address=0x41C20 $FW   # log store 0x41B28 (ring vs chunk queue)
+    $OD ... --start-address=0x41F70 --stop-address=0x42010 $FW   # log wrapper 0x41F90
+    $OD ... --start-address=0x41A40 --stop-address=0x41B00 $FW   # chunk alloc 0x41A5C
+    # decompiler cross-check (Ghidra 12.2 headless, whole image, ~36 s; dump exists at /tmp/ghfw/dump.c, same sha256)
+    /usr/local/bin/ghidra-headless /tmp/ghfw proj -import $FW -processor ARM:LE:32:v7 \
+      -loader BinaryLoader -loader-baseAddr 0x40000 -scriptPath "$PWD/tools/ghidra" \
+      -postScript DumpFuncs.java /tmp/ghfw/dump.c -deleteProject
+    grep -n 'FUN_000b9780\|FUN_000914cc' /tmp/ghfw/dump.c   # lines 65023 / 40729
+
+### 7.2 Key objdump quotes (builder + dispatch)
+
+Builder entry / G2 / G1 / Gsel / Gclass (0xB9780-0xB98B2):
+
+    b9780: e92d 4ff0  stmdb sp!, {r4, r5, r6, r7, r8, r9, sl, fp, lr}
+    b9784: b0b9       sub   sp, #228 ; 0xe4
+    b9786: b948       cbnz  r0, 0xb979c
+    b9788: f640 2189  movw  r1, #2697 ; 0xa89        ; NULL message -> log 0xA89, return 100
+    b979c: f787 f925  bl    0x409ea                 ; slotbase
+    b97a0: 6943       ldr   r3, [r0, #20]           ; u32[slotbase+0x14] = band descriptor
+    b97a8: 7859       ldrb  r1, [r3, #1]
+    b97aa: 7818       ldrb  r0, [r3, #0]
+    b97ae: f7eb fc0b  bl    0xa4fc8                 ; chip = A4FC8(u8[band],u8[band+1])
+    b97b4: b910       cbnz  r0, 0xb97bc ; else 0xA94, return 0x8B2D
+    b97ee: f506 53d0  add.w r3, r6, #6656 ; 0x1a00
+    b97f2: f8d3 8000  ldr.w r8, [r3]               ; r8 = u32[chip+0x1A00] = RX context
+    b97f6: f1b8 0f00  cmp.w r8, #0
+    b97fa: d105       bne.n 0xb9808 ; else log 0xA4E, return 0x8B2D
+    b980e: f8da 500c  ldr.w r5, [sl, #12]
+    b9812: f855 4c04  ldr.w r4, [r5, #-4]          ; the first frame message
+    b981a: 4620       mov   r0, r4
+    b981c: f787 fa57  bl    0x40cce                 ; FCptr
+    b9820: f810 7c1f  ldrb.w r7, [r0, #-31]        ; raw u8[slotbase+0x1D]  (forward flag byte)
+    b982a: f810 4c1d  ldrb.w r4, [r0, #-29]        ; raw u8[slotbase+0x1F]  (class byte)
+    b982e: f3c7 1780  ubfx  r7, r7, #6, #1         ; fwd flag = bit6
+    b9832: 0924       lsrs  r4, r4, #4             ; class nibble
+    b9834: b187       cbz   r7, 0xb9858            ; fwd clear -> single-frame list
+    b9836..b983e      (fwd set) r2=[sl+12]; r1=r8; r0=sp+0xA0; bl 0xB2CF4  ; fail -> 0xA5D, 0x8B2D
+    b9858: f855 0c04  ldr.w r0, [r5, #-4]
+    b985c: b1a0       cbz   r0, 0xb9888            ; NULL frame -> log 0xA65
+    b9860: f048 feff  bl    0x102662                ; append the frame to the per-frame list
+    b9864: 2c03       cmp   r4, #3
+    b9866: d018       beq.n 0xb989a                 ; class == 3 -> DROP-ALL
+    b9868: b1bc       cbz   r4, 0xb989a             ; class == 0 -> DROP-ALL
+    b989a: 4622       mov   r2, r4
+    b989c: f640 216a  movw  r1, #2666 ; 0xa6a
+    b98a0: 488b       ldr   r0, [pc, #556]          ; log(0xA6A, class)
+    b98a2: f788 fb75  bl    0x41f90
+    b98ac: f00b fc2d  bl    0xc510a                 ; free the descriptor list
+
+G4 / G5 / S4 / S5 (0xB9A84-0xB9B9E):
+
+    b9a84: 78aa       ldrb  r2, [r5, #2]            ; rxinfo[2]  = MAC header length
+    b9a86: f8b5 3011  ldrh.w r3, [r5, #17]          ; rxinfo[0x11] = frame length
+    b9a8a: 429a       cmp   r2, r3
+    b9a8c: d828       bhi.n 0xb9ae0                 ; hdr > len -> log 0x9A4, return 0x8B2D
+    b9a8e: f896 305e  ldrb.w r3, [r6, #94]          ; chip+0x5E = S4 family selector
+    b9a92: f895 8004  ldrb.w r8, [r5, #4]           ; rxinfo[4]  = window index
+    b9a96: 2b00       cmp   r3, #0
+    b9a98: d14a       bne.n 0xb9b30                 ; family B
+    b9a9a: f1a8 031c  sub.w r3, r8, #28
+    b9a9e: b2db       uxtb  r3, r3
+    b9aa0: 2be2       cmp   r3, #226 ; 0xe2
+    b9aa2: d863       bhi.n 0xb9b6c                 ; family A: [0x1C,0xFE] rejected...
+    b9aa6: f640 11f5  movw  r1, #2549 ; 0x9f5        ; ...log 0x9F5, drop
+    b9b30: f1a8 034d  sub.w r3, r8, #77  ; 0x4d
+    b9b34: b2db       uxtb  r3, r3
+    b9b36: 2bb1       cmp   r3, #177 ; 0xb1
+    b9b38: d807       bhi.n 0xb9b4a                 ; family B rejects [0x4D,0xFE] -> 0x9EE
+    b9b4a: f1a8 034c  sub.w r3, r8, #76  ; 0x4c
+    b9b4e: b2db       uxtb  r3, r3
+    b9b50: 2bb2       cmp   r3, #178 ; 0xb2
+    b9b52: d821       bhi.n 0xb9b98                 ; [0x4C,0xFE] -> 0x3B7/0x9FF
+    b9b6c: f1b8 0f1b  cmp.w r8, #27 ; 0x1b
+    b9b70: d915       bls.n 0xb9b9e                 ; <=0x1B -> S5 lookup
+    b9b72: 2300       movs  r3, #0
+    b9b74: f04f 0912  mov.w r9, #18  ; 0x12         ; else default class = 0x12 (mgmt)
+    b9b9e: 2300       movs  r3, #0
+    b9ba0: 930c       str   r3, [sp, #48]
+    b9ba2: f506 53d0  add.w r3, r6, #6656 ; 0x1a00
+    b9ba6: 6818       ldr   r0, [r3, #0]            ; rxctx
+    b9ba8: aa0c       add   r2, sp, #48
+    b9baa: 4641       mov   r1, r8
+    b9bac: f03a ffd4  bl    0xf4b58                 ; rxctx window record lookup
+    b9bb0: 9b0c       ldr   r3, [sp, #48]
+    b9bb2: b96b       cbnz  r3, 0xb9bd0            ; record -> class index = u8[rec+5]
+    b9bb4: ...        log 0x36F (window record missing) -> drop
+    b9bd0: f893 9005  ldrb.w r9, [r3, #5]           ; class index
+    b9b7a: 4648       mov   r0, r9
+    b9b7c: f7dc fb17  bl    0x961ae                 ; class object
+    b9b80: bb48       cbnz  r0, 0xb9bd6 ; else log 0x384 (class object missing) -> drop
+    b9bd6: 7803       ldrb  r3, [r0, #0]
+    b9bda: 71ab       strb  r3, [r5, #6]             ; rxinfo[6] := class index
+
+Gmgmt#1 + SPLIT (0xB9CFE-0xB9D24):
+
+    b9cfe: 7a2a       ldrb  r2, [r5, #8]            ; rxinfo[8] = class nibble|flags
+    b9d00: f002 03f0  and.w r3, r2, #240 ; 0xf0
+    b9d04: 2b10       cmp   r3, #16 ; 0x10          ; class nibble == 1 ?
+    b9d06: d006       beq.n 0xb9d16                 ; PASS -> the split
+    b9d08: f640 1184  movw  r1, #2436 ; 0x984        ; FAIL -> log 0x984, free, 0x8B2D
+    b9d0c: 0912       lsrs  r2, r2, #4
+    b9d16: f8b5 3015  ldrh.w r3, [r5, #21]          ; rxinfo[0x15] = the route/D2 word
+    b9d1a: f003 030c  and.w r3, r3, #12  ; 0xc        ; route selector bits 2-3
+    b9d1e: 2b08       cmp   r3, #8
+    b9d20: f040 80c3  bne.w 0xb9eaa                 ; != 8 -> HOST ROUTE (delivery)
+    b9d24: 4620       mov   r0, r4                    ; == 8 -> the FIRMWARE-LOCAL report path
+
+Local path's D2 + report posts (0xB9D3C-0xB9E7E), and the host delivery entry (0xB9EAA-0xB9F96):
+
+    b9d3c: 7a02       ldrb  r2, [r0, #8]
+    b9d3e: f002 01f0  and.w r1, r2, #240 ; 0xf0
+    b9d42: 2910       cmp   r1, #16 ; 0x10          ; Gmgmt#2 (class == 1) else log 0x6ED
+    b9d4e: f003 0370  and.w r3, r3, #112 ; 0x70       ; D2 field
+    b9d52: 2b40       cmp   r3, #64 ; 0x40          ; D2 == 0x40 ? else log 0x6FC
+    b9d54: f040 80a3  bne.w 0xb9e9e
+    b9d64: 4620       mov   r0, r4
+    b9d66: f786 ffa8  bl    0x40cba
+    b9d72: f8b0 8013  ldrh.w r8, [r0, #19]          ; u16[rxinfo+0x13] = user id
+    b9d76: 7980       ldrb  r0, [r0, #6]
+    b9d78: f7dc fa19  bl    0x961ae
+    b9d8e: ...        (user/chip-record path)
+    b9e36: 792b       ldrb  r3, [r5, #4]            ; class_obj[4]
+    b9e38: 2b02       cmp   r3, #2
+    b9e3a: f47f ad4a  bne.w 0xb98d2                 ; not type 2 -> free only
+    b9e3e: f898 303d  ldrb.w r3, [r8, #61]          ; user+0x3D
+    b9e42: 2b03       cmp   r3, #3
+    b9e44: f43f ad45  beq.w 0xb98d2
+    b9e48: a90c       add   r1, sp, #48
+    b9e4a: 4620       mov   r0, r4
+    b9e4c: f003 fc34  bl    0xbd6b8
+    b9e54: a90c       add   r1, sp, #48
+    b9e56: 4628       mov   r0, r5
+    b9e58: 2207       movs  r2, #7
+    b9e5a: f003 fc6d  bl    0xbd738                 ; -> g1 id0x14 (20) report
+    b9e7e: ...        bl    0xbd738 (arg 6)          ; -> g1 id0x15 (21) report (other branch)
+    b9e9e: ...        log 0x6FC, drop
+    b9eaa: 79a9       ldrb  r1, [r5, #6]            ; rxinfo[6] = class/module index
+    b9eac: 2000       movs  r0, #0
+    b9eae: 2912       cmp   r1, #18 ; 0x12          ; mgmt module?
+    b9eb0: f040 80e5  bne.w 0xba07e                 ; no -> the ordinary host route
+    b9eb4: f79e f988  bl    0x581c8                 ; chip
+    b9ec8: 7cb3       ldrb  r3, [r6, #18]          ; u8[chip+0x12] = fan-out list count
+    b9eca: b953       cbnz  r3, 0xb9ee2             ; 0 -> log 0x84E, free
+    b9f0e: f816 1008  ldrb.w r1, [r6, r8]          ; class = u8[chip+i]
+    b9f12: 2000       movs  r0, #0
+    b9f14: f044 fb30  bl    0xfe578                 ; class object; NULL -> log 0x85C
+    b9f6e: 7cb3       ldrb  r3, [r6, #18]
+    b9f70: 3b01       subs  r3, #1
+    b9f72: 4598       cmp   r8, r3                 ; last class?
+    b9f76: ...        (last) r0=r4; bl 0x40cba; ... info[6]=class_obj[0]
+    b9f8c: 7193       strb  r3, [r2, #6]            ; rxinfo[6] := class_obj[0]
+    b9f8e: 4640       mov   r0, r8
+    b9f90: aa18       add   r2, sp, #96 ; 0x60       ; the host-delivery list
+    b9f92: f7d7 fa9b  bl    0x914cc                 ; <-- THE MGMT-FANOUT DISPATCH
+    b9f98: 2800       cmp   r0, #0
+    b9f9a: d0c6       beq.n 0xb9f2a ; else log 0x882, free clone
+    ba07e: f044 fa7b  bl    0xfe578                 ; ordinary route: 0xFE578(0, rxinfo[6])
+    ba082: 4601       mov   r1, r0
+    ba084: b918       cbnz  r0, 0xba08e
+    ba086: 79aa       ldrb  r2, [r5, #6]
+    ba088: f640 01a5  movw  r1, #2213 ; 0x8a5        ; class missing -> log 0x8A5
+    ba08e: aa18       add   r2, sp, #96 ; 0x60
+    ba090: 4620       mov   r0, r4
+    ba092: f7d7 fa1b  bl    0x914cc                 ; <-- THE ORDINARY-ROUTE DISPATCH
+    ba096: 4602       mov   r2, r0
+    ba098: 2800       cmp   r0, #0
+    ba09a: f43f abe7  beq.w 0xb986c               ; success -> next item; fail -> log 0x822
+
+Host list -> g1 id13 build/post (0xBA0A0-0xBA18C):
+
+    ba0a0: 2106       movs  r1, #6
+    ba0a2: f896 0d6d  ldrb.w r0, [r6, #3437]       ; chip+0xD6D (channel)
+    ba0a6: f792 fc85  bl    0x4c9b4                 ; channel/queue kick
+    ba0a8: f04f 0901  mov.w r9, #1                  ; hdr[0] low nibble = 1 (group 1)
+    ba0b6: 9b18       ldr   r3, [sp, #96] ; 0x60     ; host list head
+    ba0b8: 42bb       cmp   r3, r7
+    ba0ba: f43f abe0  beq.w 0xb987e                 ; empty -> finish
+    ba0c0: f048 fa13  bl    0x1024ea                ; pop
+    ba0c6: f786 fc90  bl    0x409ea
+    ba0ca: 4604       mov   r4, r0
+    ba0ce: f786 fdf4  bl    0x40cba                 ; rxinfo (NULL -> log 0x48C, free)
+    ba0f8: f8b0 b011  ldrh.w fp, [r0, #17]          ; frame_len
+    ba0fc: 7980       ldrb  r0, [r0, #6]             ; rxinfo[6]
+    ba108: f002 fa0c  bl    0xbc524                 ; dest resolver
+    ba110: f102 010c  add.w r1, r2, #12
+    ba114: f5b1 6fd0  cmp.w r1, #1664 ; 0x680        ; G8 cap
+    ba11a: f240 4197  movw  r1, #1175 ; 0x497        ; fail -> log 0x497 + band+0xCC5++
+    ba124: 9b02       ldr   r3, [sp, #8]
+    ba128: f893 3cc5  ldrb.w r3, [r3, #3269] ; 0xcc5
+    ba12c: 3301       adds  r3, #1
+    ba12e: f882 3cc5  strb.w r3, [r2, #3269]         ; the ONLY counter in the post path
+    ba134: b930       cbnz  r0, 0xba144
+    ba136: 799a       ldrb  r2, [r3, #6]
+    ba138: f240 419f  movw  r1, #1183 ; 0x49f        ; G7 dest NULL -> log 0x49F
+    ba144: 7823       ldrb  r3, [r4, #0]
+    ba14a: f369 0303  bfi   r3, r9, #0, #4           ; hdr[0] = (x&0xF0)|1
+    ba150: 230d       movs  r3, #13                   ; hdr[6] = 13  <- THE g1/id13 ID (unique site)
+    ba152: 71a3       strb  r3, [r4, #6]
+    ba15c: ...        hdr[1..3] = dest bytes; bl 0x4bdce (MPDU copy)
+    ba17a: f048 faf1  bl    0x102760                 ; post; fail -> log 0x4B3
+
+### 7.3 Key objdump quotes (auth block + witness gate)
+
+See section 3.4 for the abridged quote; the full command is in 7.1. The three properties that matter:
+the witness write is unconditional on block entry (after chip+0x501 bit1 / FC 0xB0 / len>0x1D), the
+user record is not part of the witness, and the dup/rate checks run after the write (0x8F95E onward).
+
+### 7.4 Lane-doc citations (the claims above that are not my own re-derivation)
+
+* wifi-emission-control/next/trackA/A9-post-snapshot-decode.md - the caller append contract
+  (0x918E2-0x9196A), the FUN_8F77C flag census, the class-object accessor and band pointer, the
+  "entered but not appended" framing (cited, not re-derived).
+* .../A12-post-snapshot-lost-path.md - the peer-lookup continuation and the post-append (hcc/D2H)
+  loss ranking; the "caller appends, loss downstream" conclusion for round268; the FUN_914CC early
+  return (band==0||class==0).
+* .../A11-class-state-probe.md and the round268 authclass-postfire.txt - the live class table (class00
+  type=2 state=1 bmp=0x3c15 band=0x15CA08; no type==2/state==0 object; identical on no-entry boots)
+  -> the H1/H3/H4 refutations.
+* wifi-rx-post-class/TABLES.md + REPORT.md - the post-class gate map, the split is a routing decision
+  not a sink, the g1 id0x14/0x15 reports from 0xBD738, the "PD5B fire was negative" datum, the
+  recommendation of the PD5B/PD4 + id20/21 catalogue pass, and the (now corrected) log-ring
+  assumption.
+* wifi-rx-frame-filter/TABLES.md - the split site bytes 0xB9CFE/0xB9D16-0xB9D20, the D2 field, the
+  alternate-route formatter callers, the client route nibble 8 [V* PD9] datum.
+* rxdisp2/TABLES.md - the producer/consumer/decoder/counter wiring (+0xCC0/+0xCC1/+0xCCC/+0xCCD/
+  +0xCC5/+0xCCE), the CRX builder gate matrix, the chip+0x1A00 RX-ctx installer.
+* wifi-rx-class-gate/TABLES.md + REPORT.md (and the classgate3 corrections) - Gclass/Gmgmt#1, the
+  class-byte provenance (template 0x16FBB8+0x1F from u32[0x400002CC] bits 9-12 on chip-type 3), the
+  config-word host-unwritable datum.
+* wifi-fw-admit/TABLES.md - the band-VAP list (CA 0x15CA08, count +0x12 = CA 0x15CA1A, expect 1 [V*]),
+  the create/bind worker.
+* wifi-macrx-admit/PROBES.md - the P8 producer read (0x4082D8B0 = band+0xCC0/0xCC1) and the P10 pair-B
+  write context.
+* wifi-emission-control/next/FIRE-QUEUE.md - the six no-entry boots, the longer-off-time refutation,
+  "no writes, no firmware patch" for phase 4, the key-0x0FDC auth-gate correction (Q5), and the
+  id13-size census interpretation.
+* .../next/DECODE-PLAN.md - "the SAME firmware (PD4) works with the VENDOR driver" and the
+  MAC-stamps-the-descriptor-route framing (Track B).
+* .../trackB/B2-rx-classify.md section 5 - the chip+0x501 bit1 block decode and the boot-default/writer
+  analysis (reader 0x8F800; worker 0x84A44).
+* Driver tree /home/shibbityshwab/stockparity/tree: hi5622_cfg80211.c (rx_attrib: the authgate line,
+  HI5622_RX_ATTRIB_AUTHGATE_CPU 0x171328; poststate: g1 item-array + item[13] access, bounds/guard
+  style), hi5622_mgmt.c (hi5622_mgmt_id13_census: (hdr[0]&0xf)==1 && u16[hdr+6]==13 - the g1 id13
+  definition), hi5622_rx_parse.c (rx_parse prints route/class/fc for delivered frames). Read-only;
+  nothing in the tree was modified.
+
+### 7.5 Bench evidence cited (local waves; no device contact this session)
+
+| datum | value | source |
+| --- | --- | --- |
+| entry boot witness | round268 lastauth ts=0x00cfad40 seq=1 sa=14:ac:60:46:83:9d; authgate=0x02 | build/linux-kbuild/waves/round268-authclass/rx-attrib-postfire.txt |
+| entry vs no-entry class tables identical | class00 type=2 state=1 bmp=0x3c15 band=0x15CA08 on 264-274 | round264-authclass ... round274-poststate (authclass-postfire.txt / box-out.log) |
+| no-entry intake | round274: cc0=17 cc1=17 cc5=0 cce=0; g1id13_stats=17; g1id3_stats=35; id13_events=7 delivered=6 | round274-poststate/poststate-postfire.txt, P4-RESULT.md |
+| no-entry class words | 0x403B82C4=0x7298, 0x403B82CC=0x4f2e, 0x403B82D0=0x00000524, 0x403B82B0=0x00007187; the rung now reads them post-start (sha ab68d79a) | round274-poststate/P4-RESULT.md |
+| no authgate read on any no-entry boot | only round268 has the line; round270's rx-attrib capture is one lastauth line | grep of all round2{64..74}-* wave dirs |
+| AUTHGATE=1 (bit cleared) signature | RMW 0x01000201->0x01000001; lastauth ZERO; id13_events=4 (action); auth30=0 | A8-bench-session.md section 2 / round261-authgate |
+| round259/262 entry | lastauth = client SA (round259); snapshot still updated on round262 | A8-bench-session.md section 2 |
+
+---
+
+## 8. Citation block (for the lane REPORT; Lead integrates - not edited here)
+
+> A14 - the intake-to-dispatch gap (2026-12-03, host-only). The received-frame path from the MAC RX
+> completion to the host-route dispatcher is a single line - SMAC producer 0xB53A4 (g2/id3) ->
+> consumer 0xBBC9C -> per-descriptor decoder 0xBA1C8 (band+0xCC1, the counter the bench reads) -> CRX
+> builder FUN_B9780 (0xB9780, called at 0xBA48A) - and inside the builder the frame must pass, in
+> order: chip resolve (0xB97AE), RX-context publish u32[chip+0x1A00] (0xB97EE), Gsel forward-flag/
+> class pre-read (0xB980E-0xB9832), Gclass {0,3} drop (0xB9864, log 0xA6A), the 48-byte normalization
+> + route/length (0xB98F8-0xB9A56), G4 (0xB9A84, log 0x9A4), the S4 window family (0xB9A8E-0xB9B98,
+> logs 0x9F5/0x9EE/0x3B7/0x9FF), S5 window-record lookup (0xB9B9E, log 0x36F), class-object resolve
+> (0xB9B7A, log 0x384), the FC-0x40 probe-report bypass (0xB9C12-0xB9CE8), Gmgmt#1 class==1 (0xB9CFE,
+> log 0x984), the SPLIT (0xB9D16-0xB9D20: route nibble rxinfo[0x15]&0xC==8 -> the firmware-local
+> g1 id0x14/0x15 report path, never the dispatcher; else the host route), the fan-out list
+> u8[chip+0x12]/u8[chip+i] (0xB9EBA, log 0x84E), and only then FUN_914CC (call sites 0xB9F92 fan-out /
+> 0xBA092 ordinary; early return band==0||class==0, log 0x7D7) -> FUN_8F77C. What decides host route:
+> the MAC-stamped route word (raw u16[slotbase+0x2A], bits 2-3; 8 = local report, 0/4/0xC =
+> host/alternate) - the only routing decision in the intake, and the only structurally plausible
+> "received but never dispatched" branch. The witness has a second gate: the auth-block snapshot write
+> inside FUN_8F77C is conditional on chip+0x501 bit1 (0x8F7FE-0x8F806); A8 round261 proved bit=0
+> yields exactly the no-entry signature, and the bit is host-RMW-able (worker 0x84A44, H2D key
+> 0x0FDC) with a boot default of 1 (0x48628-0x48646). Bench consequence: every g1 id13 frame a
+> no-entry boot delivers (round274: id13_events=7 delivered=6) proves Gclass/Gmgmt#1/SPLIT!=8/fan-out
+> all pass on that boot, so the class-object, boot-class, class-stamp, empty-fan-out and class-band
+> hypotheses are refuted as the auth-specific mechanism; the surviving candidates are the SPLIT route
+> stamp (R1) and the witness gate (R2), and neither was ever read on a no-entry boot: the phase-4 rung
+> never captured chip+0x501, and no boot ever read the g1 id0x14/0x15 counters. The decisive read is a
+> two-cat pass (rx_attrib + poststate extended with item[20]/[21] and the gate/vaplist rows); the
+> decisive fallback is a PD9/PD11-style per-gate counter cave keyed by the MPDU FC byte. Also
+> corrected: the firmware log store's 25-byte gate records do not go to the 0x1181CE ring (that takes
+> records >0x80); they go to the chunk queue at object base 0x117C00 (+0x5BC current chunk, +0x5B8
+> linkage), which explains A8's failed L-ring decode and invalidates the "name the gate from the ring"
+> plan as written.
+
+Proposed EVIDENCE-INDEX row (EV-456, section 6.23; Lead integrates):
+
+| EV-456 | 6.23 | THE INTAKE-TO-DISPATCH GAP (2026-12-03, host-only): the received-frame path from the MAC RX completion to the host-route dispatcher is decoded end to end, and the six no-entry boots are localised to two never-read state bits. Chain: SMAC producer 0xB53A4 (g2/id3) -> consumer 0xBBC9C -> per-descriptor decoder 0xBA1C8 (band+0xCC1, the P8 counter) -> CRX builder FUN_B9780 (call at 0xBA48A) -> FUN_914CC (call sites 0xB9F92 mgmt fan-out / 0xBA092 ordinary) -> FUN_8F77C. Builder gates (CA/predicate/failure): G2 0xB97AE chip resolve (0xA94), G1 0xB97EE u32[chip+0x1A00]!=0 (0xA4E), Gsel 0xB980E-0xB9832 fwd flag raw u8[slotbase+0x1D] bit6 / class raw u8[slotbase+0x1F]>>4 (0xA5D), Gclass 0xB9864 class nibble in {0,3} -> log 0xA6A drop-all, G4 0xB9A84 rxinfo[2]<=rxinfo[0x11] (0x9A4), S4 0xB9A8E-0xB9B98 window rxinfo[4] per chip+0x5E family (0x9F5/0x9EE/0x3B7/0x9FF), S5 0xB9B9E rxctx F4B58 record -> class index (0x36F), class resolve 0xB9B7A -> 0x961AE (0x384), FC-0x40 probe-report bypass 0xB9C12-0xB9CE8, Gmgmt#1 0xB9CFE class nibble == 1 (0x984), SPLIT 0xB9D16-0xB9D20 rxinfo[0x15]&0xC == 8 -> the firmware-local g1 id0x14(20)/id0x15(21) report path (0xBD738), else the host route, fan-out list u8[chip+0x12]/u8[chip+i] (0x84E/0x85C), FUN_914CC early return band==0||class==0 (0x7D7). Every gate record is 25 B (log wrapper 0x41F90 -> store 0x41B28): the store sends len>0x80 to the 0x1181CE ring and len<=0x80 to the chunk queue at object base 0x117C00 (+0x5BC/-+0x5B8) - so the earlier "decode the 0x1181CE ring to name the gate" plan cannot work (A8's failed L-ring read explained). Bench reconciliation: the g1 id13 frames delivered on the no-entry boots (round274 id13_events=7 delivered=6; round270/273 similar) prove the class/SPLIT!=8/fan-out gates pass there, refuting the class-object (A11), boot-class/off-time (round274), class-stamp, empty-list and class-band hypotheses as the auth-specific mechanism; the two surviving candidates are (R1) the MAC-stamped SPLIT route nibble ==8 for the unicast auth and (R2) the auth-block witness gate chip+0x501 bit1==0 (A8 round261's proven signature; boot default 1 per 0x48628-0x48646, host-RMW via worker 0x84A44 / H2D key 0x0FDC). Neither was ever read on a no-entry boot: rounds 269-274 captured no authgate line (only round268, an entry boot, 0x02) and no g1 item[20]/[21] counter. Decisive read (zero risk, one boot): rx_attrib pre/post + poststate extended with g1 item[20]/[21] stats (item_array+0x148/+0x158, same bounded array), chip+0x501, the band-VAP list count u8[0x15CA1A], and the band1 lastauth row; decision matrix: snapshot 0 + id20/21 delta>0 -> R1; snapshot 0 + gate 0x00 -> R2 (force bit1 and re-run to unblock Phase 4); all zero + gate 0x02 -> the pre-class gates and the PD9/PD11-style per-gate FC-keyed counter cave is the decisive technique | [V] code / [V*] bench | next/trackA/A14-intake-to-dispatch-gap.md (this doc: per-gate table, branch/consistency table, per-boot hypotheses, probe design, verbatim objdump, honest uncertainties) | sed -n '/## 1/,/## 2/p' opensource/docs/incoming/wifi-emission-control/next/trackA/A14-intake-to-dispatch-gap.md; sed -n '/## 4/,/## 5/p' ...A14...; disassembly: OD=/home/shibbityshwab/Documents/GitHub/cudy-wr3000v2/build/linux-kbuild/toolchain/bin/arm-none-linux-gnueabihf-objdump; $OD -D -b binary -m arm -M force-thumb --adjust-vma=0x40000 --start-address=0xB9780 --stop-address=0xB98C0 /home/shibbityshwab/recovery-extract/lib/firmware/hi_wifi/FIRMWARE.bin (and --start-address=0xB9CFE --stop-address=0xB9D28, --start-address=0xB9EAA --stop-address=0xB9F98, --start-address=0x8F7C0 --stop-address=0x8F9A0) |
+
+---
+
+## 9. Honest uncertainties and falsifiers
+
+1. The SPLIT route stamp's provenance is not fully pinned. The raw u16 is DMA-written by the MAC; no
+   CPU writer was found in the RX path (the normalization reads it at 0xB9A04 and then overwrites the
+   byte with the normalized block at 0xB9A56), but I did not run a whole-image writer census for
+   slotbase+0x2A. If a boot-time CPU writer exists (e.g. the RX-descriptor template), the route could
+   be boot-constant, and R1 would then be unable to explain the entry/no-entry variance (it would
+   predict always-local or always-host). Falsifier: a live read of a delivered frame's route (the
+   driver's rx_parse line prints it, with rx_parse=1) showing 8 for a frame that was nevertheless
+   delivered as g1 id13 - impossible by code; or the section 5.3 matrix showing id20/21 moving on
+   no-entry boots while the gate reads 0x02 (would move R1 up, not down).
+2. The received-frame class nibble's live value is contested between lanes. wifi-rx-post-class REPORT
+   section 3.2 says the init-template route is falsified by PD5 (the PD5 fire read the template stamp
+   0x01 yet delivery stayed 0; the config word 0x4F2E -> nibble 7, and no CPU reader of the
+   template's +0x1F exists); wifi-rx-class-gate says the stamp is the config nibble. My deduction that
+   the live class is 1 rests on the delivered g1 id13 frames (they must pass Gmgmt#1). If those
+   delivered frames came through a path I have not found (I found exactly two FUN_914CC call sites and
+   one id-13 build site), the deduction weakens. Falsifier: the section 5.3 probe on a no-entry boot
+   showing g1 id13 delta 0 while the driver's census still reports id13 events (would mean the
+   counters are not the same object) - then re-open with the counter cave.
+3. chip+0x501 on no-entry boots is [U]. The bit has a boot-init write of 1 and a host RMW worker;
+   whether any boot's sequence clears it (our driver does not post key 0x0FDC in the current tree -
+   grep found no reference - but the stock-parity rung posts captured vendor messages, and the H2D
+   post-boot processing is the PD4 poll loop) is exactly what the read decides.
+4. g1id13_stats read a boot-fixed 17 on the phase-4 boots, so the id13 delta has never been
+   demonstrated across the auth window (EV-455). The item[20]/[21] extension inherits the same
+   caveat: read pre and post, never a single sample; normalise with g1 id3.
+5. The log-store correction is code-verified but its drain/readability is not. The 0x117C00 chunk
+   queue is written by every <=0x80-byte log record, but whether the chunk is drained (posted as a
+   D2H log message / flushed) before a host read, and whether the per-record level byte (from PKTRAM
+   CA 0x100044C) filters the RX-path records, are [U]. Do not plan a fire on the queue without a
+   pre-read that shows records.
+6. A9 vs A8 conflict on the gate-cleared path. A9 concludes the general path (gate cleared) still
+   appends (flag=1), but A8 round261 measured auth30=0 with the gate cleared and the g1 channel
+   otherwise alive. If the gate-cleared path really does append and deliver, R2 would be insufficient
+   to explain auth30=0 on no-entry boots (a second, A12-class loss would be needed). The section 5.3
+   read resolves this operationally: if gate=0x00 and the snapshot stays 0 but the id13 delta is 1,
+   the append ran (A9 right, delivery loss); if id13 delta 0, the gate-cleared path does not deliver
+   (A8 right).
+7. I did not re-fire or read the device. Every bench number above is a committed local wave datum;
+   the six no-entry boots were not re-analysed for lines beyond the ones cited.
+8. The g1 item-stats address view is ambiguous between lanes (0x119290/phys 0x407D1290 from the live
+   [group1+4]=0x001191B8, versus CA 0x179290/phys 0x40831290 in wifi-rx-class-gate T5). The probe must
+   derive the address from the live pointer and print it; do not hard-code either view. The
+   round274 g1id13_stats=17 and the moving g1id3 value are consistent with the 0x119xxx view.
+
+## 10. Reproducibility checklist (host-only)
+
+1. sha256sum the firmware (= 7fc87e20...c3ef311b) and run the section 7.1 objdump windows; confirm
+   0xB9864/0xB9CFE/0xB9D16/0xB9EAA/0xBA092/0xBA48A/0x8F800 bytes.
+2. grep -n 'FUN_000b9780\|FUN_000914cc' /tmp/ghfw/dump.c -> lines 65023/40729 (the decompile used).
+3. Confirm the g1 id13 uniqueness: grep -n 'pbVar12\[6\] = 0xd' /tmp/ghfw/dump.c -> exactly one hit
+   (line 65475, inside FUN_000b9780).
+4. Re-read the wave data with the exact greps in section 7.5; the entry/no-entry class-table identity
+   and the delivery counters are the load-bearing bench facts.
+5. For the probe: diff the patch against the poststate block (hi5622_cfg80211.c lines ~1521-1769) and
+   keep the fail-closed guard, the bounds constants (HI5622_RX_ATTRIB_CLASS_OBJ_LO/HI), the
+   aligned-read-only style, and the 93-param pin (no new parameter).

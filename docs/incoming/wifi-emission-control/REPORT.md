@@ -8564,3 +8564,77 @@ the entry witness, and rounds 269-274 are now six consecutive no-entry boots, wh
 is the open bench problem; the Phase-4 decision remains a one-read test on the next entry-witness
 boot (id13-stats delta 0 while the snapshot updates -> R3; +1 with queue0 drained and the D2H side
 stuck -> R1; +1 with queue0 elevated -> R2; normalize with g1 id3).
+
+## 281. PHASE 5 (2026-12-03, HOST-ONLY): THE INTAKE-TO-DISPATCH PATH IS DECODED END TO END - AND THE TWO NEVER-READ CANDIDATES ARE NOW BEING MEASURED (R2 already refuted by a direct read)
+
+Phase 5 attacks the remaining bench variance: why the client's unicast auth reaches the CPU0
+`0x8F77C` block on only some boots (entry witness on 259/262/268; six consecutive no-entry boots
+269-274 despite moving MAC intake counters and delivered probes). Host-only; the bench box was only
+read read-only for the extra data points below.
+
+### 281.1 The decoded intake-to-dispatch chain (A14)
+
+The received-frame path is a single line: SMAC producer `0xB53A4` (g2/id3) -> consumer `0xBBC9C` ->
+per-descriptor decoder `0xBA1C8` (band+0xCC1, the P8 counter) -> CRX builder `FUN_B9780` (called at
+`0xBA48A`). Inside the builder the frame must pass, in order: chip resolve (`0xB97AE`), RX-context
+publish `u32[chip+0x1A00]` (`0xB97EE`), Gsel forward-flag/class pre-read (`0xB980E-0xB9832`),
+Gclass {0,3} drop (`0xB9864`, log `0xA6A`), the 48-byte normalization + route/length
+(`0xB98F8-0xB9A56`), G4 (`0xB9A84`, log `0x9A4`), the S4 window family (`0xB9A8E-0xB9B98`), S5
+window-record lookup (`0xB9B9E`), class-object resolve (`0xB9B7A`), the FC-0x40 probe-report bypass
+(`0xB9C12-0xB9CE8`), Gmgmt#1 class==1 (`0xB9CFE`, log `0x984`), **the SPLIT (`0xB9D16-0xB9D20`: route
+nibble `rxinfo[0x15]&0xC == 8` -> the firmware-local g1 id `0x14`/`0x15` report path, never the
+dispatcher; else the host route)**, the fan-out list (`0xB9EBA`, log `0x84E`), and only then
+`FUN_914CC` (call sites `0xB9F92` mgmt fan-out / `0xBA092` ordinary) -> `FUN_8F77C`. The only
+routing decision in the intake is the MAC-stamped route word (`u16[slotbase+0x2A]` bits 2-3; 8 =
+local report, 0/4/0xC = host/alternate).
+
+Two bench-level consequences: (a) every g1 id13 frame a no-entry boot delivers (e.g. round274
+`id13_events=7 delivered=6`) proves Gclass/Gmgmt#1/SPLIT!=8/fan-out all pass on that boot, so the
+class-object, boot-class/off-time, class-stamp, empty-fan-out and class-band hypotheses are refuted
+as the auth-specific mechanism; (b) the two surviving candidates are **R1** the SPLIT route nibble
+being 8 for the unicast auth (local report path) and **R2** the auth-block witness gate
+`chip+0x501` bit1 being 0 (A8 round261's proven signature), neither of which had ever been read on a
+no-entry boot.
+
+Also corrected: the 25-byte gate log records never reach the `0x1181CE` ring (it takes records
+>0x80); they go to the chunk queue at object base `0x117C00` (+0x5BC/+0x5B8) - which explains A8's
+failed L-ring decode and invalidates the earlier 'name the gate from the ring' plan as written.
+Full doc: `next/trackA/A14-intake-to-dispatch-gap.md` (934 lines; per-gate table, branch/
+consistency table, per-boot hypotheses, probe design, verbatim objdump, honest uncertainties).
+
+### 281.2 Bench update from read-only reads on the still-up no-entry boot
+
+While the follow-ups run, two direct read-only reads on the round274 boot were used to test the two
+candidates:
+
+* **R2 is REFUTED:** `rx_attrib` authgate = **0x02** (armed) with lastauth still ZERO - so the
+  auth-block gate bit1 was 1 on a no-entry boot, not 0.
+* **R1's discriminator read: no local reports.** With the poststate-confirmed item array
+  (`item_array=0x001191b8`, stride 16, stats at +8): item13 stats CA `0x119290` = `0x11` (17 -
+  matches the `g1id13_stats` read, confirming the formula), while **item20 (`0x119300`) = 0 and
+  item21 (`0x119310`) = 0** after a fire with four client auth attempts. So either R1 is wrong for
+  that boot, or the local-report path does not increment those counters, or the auth never reached
+  the CRX decoder at all - three possibilities the follow-up decode must separate (W1 never
+  received/decoded; W2 routed local/R1; W3 dropped at a pre-class gate; W4 dispatched/entry
+  witness).
+* Read-only side data: band-VAP count `u8[0x40814A1A]` = 1 (expected); authgate word
+  `0x40829328` = `0x01000201`; classgate3 MAC class word `0x403B82CC` = `0x00004f2e` (class nibble
+  `(v>>9)&0xF` = 7; pool word `0x403B82C4` = `0x00007298` expected) - the rung now reads these same
+  class words post-start so a future fire compares entry vs no-entry directly (rung `ab68d79a...`).
+
+### 281.3 Instrument (A15, in progress)
+
+Extending the read-only `poststate` attribute with: g1 item-array stats for items 13/20/21 (the
+existing bounded item array + 16*id + 8; item_array CA printed), chip+0x501 byte1, the band-VAP list
+count, and the band1 lastauth row. Decision lines: snapshot updates + item20/21 delta > 0 -> R1
+local-report path; snapshot 0 + item20/21 delta 0 + gate 0x02 -> pre-class gates / never-decoded
+(then the per-gate FC-keyed counter cave is the decisive technique). Pins filled when the build
+returns.
+
+### 281.4 Next fire (staged, human-attended)
+
+One fire with the extended `poststate` read pre/post the client window (plus `rx_attrib`): the
+three new counters + the gate + the lastauth snapshot decide W1/W2/W3 in one boot. If R1 holds, the
+practical lever becomes host-side: consume the firmware-local g1 id `0x14`/`0x15` mgmt report
+(if it carries the frame) and feed the AP MLME - a driver fix, no firmware patch. No writes, no
+firmware patch in this phase.
