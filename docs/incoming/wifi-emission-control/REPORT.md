@@ -9037,3 +9037,31 @@ resulting corrections:
   `ON_AIR_CAPTURE=1`. This closes the audit finding about mislabelled runs.
 * The Fire-A packet now names the poller, the wrapper change, the evidence-class rule and the
   corrected read set; the packet remains frozen pending the owner D1/D2/D3 decision.
+
+# 286. FIRE A RAN (round275, 2026-12-03 17:33-17:39): CLIENT AUTH TX PROVEN, NO ENTRY WITNESS, AND THE STORE IS EMPTY DESPITE ALL LOG FILTERS ON
+
+First fire on the never-fired Phase-6 module (b1f4790d) with the frozen Fire-A packet, class-C boot,
+stock-parity env (set_mac_twice=0, stock_parity=1, vap_two_cycle=0, keepalive_ms=0, client early).
+
+* AP_START=OK; BOOT CLASS C; wrapper verdict now "RUN COMPLETE - BOX-SIDE EVIDENCE ONLY" (no on-air
+  witness; honest label).
+* **The client transmitted: "nl80211: Authentication request sent successfully" x4, "SME: Authentication
+  timed out" x4**, then SSID temp-disabled. This is direct client-side TX proof (stronger than the
+  supplicant-attempt-only evidence used before).
+* **No entry witness:** band0 lastauth ts=0 seq=0 post-fire.
+* Pre-client read-only state (Fire-A block): filter master 0x407C40F0=0x01 ENABLED; gates
+  0x4082A000=0x02020101 (b0=1,b1=1) and 0x4082A03B=0x02 (all four A14 12.5 enable bytes pass);
+  **log store EMPTY** (head=tail=0x001181B4, chunk=0) even though the filters are enabled;
+  admission bitmap=0x1, bucket[0x109]=0x01067260, slot0 = {00 00000000, 02 0x02000001, 68693501}
+  (the AP admission row is present and linked; note its flag word differs from the audit-expected
+  0x0009 - the record branch ran on the accepted line).
+* poststate: item13_stats=5, item20/21=0 (no local reports), fmt_stamp=0, user0 b3d=4, smac b0
+  m50=0xF3BD027B (WORK-type2, state=WORK), mask +0xE8 bit2=0 (unmasked), saved-state 0,
+  smacother=0x1e00. P8 produced. cc0=cc1=5 (cumulative, not isolated).
+
+Interpretation: on this class-C no-entry boot the auth was sent by the client and the firmware accepted
+a MAC-level PPDU (P8 moved) but no host-route/auth-block witness exists and **the gate-log store is
+empty despite every decoded enable byte being set** - so the store either is not the alive log target
+in this state or the level/module mask still blocks the RX gate records. W2-report form is excluded by
+the counters; W1 vs W3 remains the question (cave or a better log-target decode). Next: P2
+(SET_MAC_TWICE=1) on a fresh cold boot, with the in-window poller this time.
