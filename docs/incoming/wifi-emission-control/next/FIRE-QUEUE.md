@@ -362,3 +362,20 @@ reboot-reverted; same writer class as the accepted PD18 pair-B write.
 
 Probe correction (patch 0010/A19) in flight: corrected saved-state (0x407FF12C/138/13C) + smacother
 (0x4082D8A8) rows and the new state-byte/work-list rows.
+
+### PHASE 6 FINAL PROBE (2026-12-03 17:00): the state-machine rows are in
+
+Final artifact: module `6dfda93d...` (1,890,620 B, 93 params), deploy `b1f4790d...` (550,692 B),
+patch 0010 `5c06fe53...`; KAT 116/87/85. `poststate` now records: smac ptr + mode words (signature-
+named), mask/+0xE4/+0xE0, +0x8FC, the corrected saved-state rows, the corrected smacother, the
+state byte per band (0=IDLE/1=WORK/2=SCAN [I]) and the 12-byte work list per band. The next fire
+reads the SMAC state directly on any boot.
+
+**STAGED EXPERIMENTS (both NOT AUTHORIZED - each needs the owner's explicit go-ahead):**
+1. **Mode-word RMW:** after AP-ENABLED + a confirmed beacon, read phys 0x403FA050 and write
+   `0xF3BF037B` (or `W | 0x00020100`) with the same /root/bw4m writer, readback-verify, ONE write
+   per boot, then the client auth; PASS = band0 lastauth updates; re-read +0x50 after the stimulus;
+   abort on page/mask/AP anomaly; RAM/register-only, reboot-reverted.
+2. **FC-keyed per-gate counter cave** (A17 design): cave CA 0x108280, counters CA
+   0x1083C0..0x1083FF (phys 0x407C03C0), CORE+EXT hooks, fw_patch_builder from PD4+PD11, deployed
+   only as a new fw blob in an attended fire; the deterministic W1/W3 separator.

@@ -102,10 +102,10 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 | item | pin |
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
-| builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A16 (W1/W2 witness rows) and A18 (SMAC/mask witness rows): current pins are in the artifact rows below, while the A15-round record is 1,880,968 B / `80f871a0...` (evidence/A15-pins.txt) |
-| tree module `tree/hi5622_wifi.ko` | **1,888,356 B, sha256 `3b4664011584e228ed90dac73321109872953c3616de9e8dfee960934556ea1d`** (shared post-A18 build; A15-round was 1,880,968 B / `80f871a0...`) |
-| unstripped deploy artifact | same 1,888,356 B / sha256 as the tree module (build.sh copy, shared post-A18 build) |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **549,496 B, sha256 `a6cfcafac0019a01c498972da197b77e3f03e97ebb56338d09bf31b275ab38f5`** (shared post-A18 build; A15-round 544,604 B / `96c8eb2b...`, A16-round 546,660 B / `01f1cc6a...`), 93 params, .symtab/.strtab kept |
+| builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A16 (W1/W2 witness rows), A18 (SMAC/mask witness rows) and A19 (SMAC state-machine rows/corrections): current pins are in the artifact rows below, while the A15-round record is 1,880,968 B / `80f871a0...` (evidence/A15-pins.txt) |
+| tree module `tree/hi5622_wifi.ko` | **1,890,620 B, sha256 `6dfda93d380050eee390e3cd74b0f3de1d792c54f4657e064db972976274904f`** (shared post-A19 build; A15-round was 1,880,968 B / `80f871a0...`) |
+| unstripped deploy artifact | same 1,890,620 B / sha256 as the tree module (build.sh copy, shared post-A19 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **550,692 B, sha256 `b1f4790d0b6cdecb25175a581082daeabd7c331508e9dfd30b20903b183dcded`** (shared post-A19 build; A15-round 544,604 B / `96c8eb2b...`, A16-round 546,660 B / `01f1cc6a...`, A18-round 549,496 B / `a6cfcafa...`), 93 params, .symtab/.strtab kept |
 | new patch `patches/0007-poststate-items.patch` | sha256 `09640764ba808f149f81e2f15b32deb831506c1794a5d82e5e6c414faa83cabe`, 9,218 B, 171 lines, 10 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`, the A13 state) | sha256 `2618664af392f314c7f304b93741caaeff9fe21d9116f96b6c3831af3b48fb66` (100,965 B) |
 | edited `hi5622_cfg80211.c` | sha256 `7fc92dc000f85253bba04644197d53abc1428df0799f8f762843aed0fa862a7b` |

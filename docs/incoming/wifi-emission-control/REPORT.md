@@ -8877,3 +8877,32 @@ only, reverted by reboot.
 **Probe correction (in flight):** the built patch 0009 carries the earlier A17 draft's saved-state
 and smacother addresses; a follow-up patch 0010/A19 is adding the corrected CAs, the state byte and
 the work-list rows, with the state labels [I]-graded.
+
+### 282.6 The probe correction and the state rows (A19) - final Phase-6 pins
+
+The follow-up patch `0010-smac-state-rows.patch` `5c06fe53...` (10,653 B, 209 lines, 10 hunks, 1
+file; base `1f791ca5...` = A18 state, edited `09e7cef2...`; reverse+forward apply reproduces the
+tree byte-for-byte) fixes the built probe to the decoder's corrected map:
+
+* **smacother** corrected to CA `0x1758A8` (band1 `0x1766D0`); the old `0x1757A8/0x1765D0`
+  candidates are dropped (the old CA read 0; corrected live value `0x0000c800`);
+* **saved b0/b1** corrected to CA `0x14712C/138/13C` (band1 `0x1471A8/B4/B8` -> phys
+  `0x407FF12C/138/13C`, `0x407FF1A8/B4/B8`), kept `[I]` with the note that 0 means the driver's
+  `mode_words` attr did not run pre-start (not an error);
+* **state (new)**: byte0 of the word at band0 CA `0x174DB8` (rxctx+0x1C8; phys `0x4082CDB8`) and
+  band1 CA `0x175BE0`, labelled 0=IDLE / 1=WORK / 2=SCAN `[I]`; live no-entry band0 = `0x01`
+  (WORK), band1 expected 0 (IDLE);
+* **worklist (new)**: the 12-byte WORK-list block `[rxctx+0x1EC]`, band0 CA `0x174DDC/DE0/DE4`
+  (phys `0x4082CDDC/DE0/DE4`), band1 `0x175C04/08/0C`, verbatim;
+* the mode row now names which signature `+0x50` matches (IDLE `0xF3BF037B` / WORK-normal
+  `0xF3BF027B` / WORK-type2 `0xF3BD027B` / SCAN `0xF3B5037B` / unknown); live band0 = WORK-type2,
+  band1 = IDLE.
+
+Read-only proof: `poststate_show()` still contains only `hi5622_fw_ram_read()` (57) +
+`hi5622_reg_read_ca()` (13), no write/post/lock/devmem; SMAC device rows still gated on the exact
+`[rxctx+0x2A0]` match; no new parameter (93); output = header + 24 rows, worst-case bounded at
+3,988 B < PAGE_SIZE. Two identical clean builds (CC=63, 0 warnings, ALL GATES PASS); KAT
+116/116 + 87/87 + 85/85. FINAL PHASE-6 PINS: module
+`6dfda93d380050eee390e3cd74b0f3de1d792c54f4657e064db972976274904f` (1,890,620 B, 93 params),
+deploy strip-debug `b1f4790d0b6cdecb25175a581082daeabd7c331508e9dfd30b20903b183dcded` (550,692 B);
+patches 0002-0010. Report: `next/trackA/A19-smac-state-rows.md`.

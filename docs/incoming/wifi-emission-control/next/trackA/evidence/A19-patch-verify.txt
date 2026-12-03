@@ -1,0 +1,34 @@
+== A19 patch verification: 0010-smac-state-rows.patch
+   (corrects the A18 saved-state/smacother addresses and adds the SMAC state-machine rows)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0010-smac-state-rows.patch
+sha256: 5c06fe53904475739c2453338c27ad7cdfeb22beecb3a2af57af96e0b529e709
+size: 10653 B  lines: 209  hunks: 10  files: 1 (hi5622_cfg80211.c)
+NOTE: this is a NEW patch; 0009 (and 0004..0008) are unchanged and are NOT folded in.
+
+-- patch base: a FRESH pre-edit copy of hi5622_cfg80211.c taken before the edit --
+  /tmp/a19/snapshot/hi5622_cfg80211.c
+  sha256 1f791ca5277c22e7b77eb7dc82e20b309d6037e6c431b311e7c3b8a2064ee32e (121226 B)
+  (the accepted A18 tree state.  NB the task brief said "A18 state bb..." - bb1f7459...
+   was A18's own patch BASE (the A16 state), not the A18 post-patch state; the accepted
+   A18 state, and therefore this patch's base, is 1f791ca5...)
+
+-- dry run on a FRESH copy of the pre-edit source (/tmp/a19/verify) --
+$ cd /tmp/a19/verify && patch -p1 --dry-run < ../0010-smac-state-rows.patch
+checking file hi5622_cfg80211.c
+(dry-run rc 0)
+
+-- real apply + source comparison against the edited tree --
+$ patch -p1 < ../0010-smac-state-rows.patch
+patching file hi5622_cfg80211.c
+$ cmp /tmp/a19/verify/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c
+IDENTICAL hi5622_cfg80211.c
+
+-- regeneration command (pre-edit copy + the edited tree) --
+cd /tmp/a19
+diff -u --label a/hi5622_cfg80211.c --label b/hi5622_cfg80211.c \
+     snapshot/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c \
+     > 0010-smac-state-rows.patch
+sha256sum 0010-smac-state-rows.patch   # 5c06fe53...
+
+VERDICT: the tracked patch applies cleanly with patch -p1 to the documented pre-edit
+copy and reproduces the edited driver source byte-for-byte.

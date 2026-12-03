@@ -1,0 +1,209 @@
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -1614,6 +1614,22 @@
+  *   tmplclass the template class byte at CA 0x16FBD7 (aligned word 0x16FBD4,
+  *            byte3; expect 0x07 = the boot template packer ran).
+  *
++ * A19 PHASE6 CORRECTION (A18-mode-word-state-machine.md sec. 5, which supersedes
++ * the earlier A17 draft): the saved-state table base is CA 0x1470A8 (the literal
++ * read at CA 0x4E170), so band0 saved mask CA 0x14712C (phys 0x407FF12C), saved
++ * +0x50/+0x54 CA 0x147138/0x14713C (phys 0x407FF138/13C), band1 saved mask CA
++ * 0x1471A8 (phys 0x407FF1A8) and band1 saved mode CA 0x1471B4/0x1471B8 (phys
++ * 0x407FF1B4/B8).  A17's 0x16F0A8/0x4081F1xx family was off by +0x20000 and its
++ * smacother CA 0x1757A8 was off by 0x100; both are dropped.  The live no-entry
++ * read of the saved rows is 0x00000000 - the driver mode_words attr did not run
++ * pre-start on that boot, so 0 is NOT an error (the rows stay [I] with that note).
++ * A19 also adds the band-task state machine rows: the state byte u8[rxctx+0x1C8]
++ * (band0 word CA 0x174DB8, band1 CA 0x175BE0; 0=IDLE / 1=WORK / 2=SCAN [I]) and
++ * the 12-byte WORK-list block [rxctx+0x1EC] (band0 CA 0x174DDC/0x174DE0/0x174DE4,
++ * band1 CA 0x175C04/08/0C).  The mode row now names which state signature the
++ * +0x50 word matches: IDLE 0xF3BF037B / WORK-normal 0xF3BF027B / WORK-type2
++ * 0xF3BD027B / SCAN 0xF3B5037B.
++ *
+  * READ-ONLY / BOUNDED: only hi5622_fw_ram_read() on fixed CAs / the SMAC block
+  * and hi5622_reg_read_ca() for the device-IO words, plus a small set of indirect
+  * objects (queue0, group1, the g1 item array, class00, the D2H notify object,
+@@ -1623,7 +1639,7 @@
+  * are read only when [rxctx+0x2A0] is the exact expected block CA (0x40042000 /
+  * 0x40062000), else they print SKIPPED; a zero/unexpected/out-of-window pointer
+  * prints SKIPPED for that row and is never dereferenced.  No writes, no posts,
+- * no locks, no /dev/mem, no new module parameter.  Output: one header + 22 fixed
++ * no locks, no /dev/mem, no new module parameter.  Output: one header + 24 fixed
+  * rows, well inside PAGE_SIZE.
+  */
+ #define HI5622_POSTSTATE_HCC_CPU		0x171b6cu	/* hcc instance (A12 4.3 image literal) */
+@@ -1681,16 +1697,17 @@
+ #define HI5622_POSTSTATE_SMAC_ACK_OFF		0x0e4u		/* activity ack, read-only observation */
+ #define HI5622_POSTSTATE_SMAC_E0_OFF		0x0e0u		/* informational companion word */
+ #define HI5622_POSTSTATE_SMAC_8FC_OFF		0x8fcu		/* bit2 expected 0 */
+-#define HI5622_POSTSTATE_SAVED_A_BASE_CPU	0x16f0a8u	/* [I] A17 phys-consistent candidate base */
+-#define HI5622_POSTSTATE_SAVED_B_BASE_CPU	0x1470a8u	/* [I] A17 literal CA base */
++#define HI5622_POSTSTATE_SAVED_BASE_CPU		0x1470a8u	/* A18-mode 5: save-table base (CA 0x4E170 literal) */
+ #define HI5622_POSTSTATE_SAVED_BAND_STRIDE	0x07cu		/* band1 = base + 0x7C */
+ #define HI5622_POSTSTATE_SAVED_MASK_OFF		0x084u
+ #define HI5622_POSTSTATE_SAVED_MODE50_OFF	0x090u
+ #define HI5622_POSTSTATE_SAVED_MODE54_OFF	0x094u
+-#define HI5622_POSTSTATE_SMACOTHER0_CPU		0x1757a8u	/* A17 Q5 CA (label says rxctx+0xCB8) */
+-#define HI5622_POSTSTATE_SMACOTHER0_ALT_CPU	0x1758a8u	/* [I] rxctx0+0xCB8 candidate */
+-#define HI5622_POSTSTATE_SMACOTHER1_CPU		0x1765d0u	/* band1 mirror of the A17 CA (+0xE28) */
+-#define HI5622_POSTSTATE_SMACOTHER1_ALT_CPU	0x1766d0u	/* [I] rxctx1+0xCB8 candidate */
++#define HI5622_POSTSTATE_STATE0_CPU		0x174db8u	/* u32[rxctx0+0x1C8]; byte0 = band task state */
++#define HI5622_POSTSTATE_STATE1_CPU		0x175be0u	/* u32[rxctx1+0x1C8] */
++#define HI5622_POSTSTATE_WORKLIST0_CPU		0x174ddcu	/* 12-byte WORK-list block [rxctx0+0x1EC] */
++#define HI5622_POSTSTATE_WORKLIST1_CPU		0x175c04u	/* [rxctx1+0x1EC] */
++#define HI5622_POSTSTATE_SMACOTHER0_CPU		0x1758a8u	/* corrected CA 0x1758A8 (phys 0x4082D8A8) */
++#define HI5622_POSTSTATE_SMACOTHER1_CPU		0x1766d0u	/* corrected band1 mirror (rxctx1+0xCB8) */
+ #define HI5622_POSTSTATE_TMPLCLASS_WORD_CPU	0x16fbd4u	/* aligned word holding CA 0x16FBD7 (byte3) */
+ #define HI5622_POSTSTATE_NOTIFY_CPU		0x172130u	/* D2H notify object ptr cell (A12 7.1 D1) */
+ #define HI5622_POSTSTATE_NOTIFY_LATCH_OFF	0x0b4u		/* in-flight latch (D2, steady 0) */
+@@ -1707,6 +1724,32 @@
+ #define HI5622_POSTSTATE_AUTH_SEQ_CPU \
+ 	(HI5622_POSTSTATE_BAND0_SNAP_CPU + HI5622_RX_ATTRIB_LASTAUTH_SEQ_OFF)
+ 
++/* A19: the four known SMAC mode-word state signatures (A18-mode sec. 2). */
++static const char *hi5622_poststate_mode_sig(u32 w)
++{
++	if (w == 0xf3bf037bu)
++		return "IDLE";
++	if (w == 0xf3bf027bu)
++		return "WORK-normal";
++	if (w == 0xf3bd027bu)
++		return "WORK-type2";
++	if (w == 0xf3b5037bu)
++		return "SCAN";
++	return "unknown";
++}
++
++/* A19: the band-task state byte values (A18-mode sec. 5, [I]-graded). */
++static const char *hi5622_poststate_task_state(unsigned int s)
++{
++	if (s == 0u)
++		return "IDLE";
++	if (s == 1u)
++		return "WORK";
++	if (s == 2u)
++		return "SCAN";
++	return "?";
++}
++
+ static ssize_t poststate_show(struct device *dev,
+ 			      struct device_attribute *attr, char *buf)
+ {
+@@ -1737,8 +1780,10 @@
+ 	u32 smac1_m50 = 0u, smac1_m54 = 0u, smac1_e8 = 0u;
+ 	u32 smac1_e4 = 0u, smac1_e0 = 0u, smac1_8fc = 0u;
+ 	bool smac0_ok = false, smac1_ok = false;
+-	u32 saved_b0[6], saved_b1[6];	/* A mask/m50/m54, B mask/m50/m54 */
+-	u32 smacother[4];
++	u32 saved_b0[3], saved_b1[3];	/* mask/m50/m54, corrected A18-mode CA */
++	u32 smacother[2];
++	u32 state0_w, state1_w;
++	u32 worklist0[3], worklist1[3];
+ 	u32 tmplclass_w;
+ 	unsigned int cci;
+ 	int n = 0;
+@@ -1795,17 +1840,10 @@
+ 
+ 		for (si = 0u; si < 3u; si++) {
+ 			saved_b0[si] = hi5622_fw_ram_read(ctx,
+-				HI5622_POSTSTATE_SAVED_A_BASE_CPU +
+-				saved_off[si]);
+-			saved_b0[si + 3u] = hi5622_fw_ram_read(ctx,
+-				HI5622_POSTSTATE_SAVED_B_BASE_CPU +
++				HI5622_POSTSTATE_SAVED_BASE_CPU +
+ 				saved_off[si]);
+ 			saved_b1[si] = hi5622_fw_ram_read(ctx,
+-				HI5622_POSTSTATE_SAVED_A_BASE_CPU +
+-				HI5622_POSTSTATE_SAVED_BAND_STRIDE +
+-				saved_off[si]);
+-			saved_b1[si + 3u] = hi5622_fw_ram_read(ctx,
+-				HI5622_POSTSTATE_SAVED_B_BASE_CPU +
++				HI5622_POSTSTATE_SAVED_BASE_CPU +
+ 				HI5622_POSTSTATE_SAVED_BAND_STRIDE +
+ 				saved_off[si]);
+ 		}
+@@ -1813,11 +1851,19 @@
+ 	smacother[0] = hi5622_fw_ram_read(ctx,
+ 		HI5622_POSTSTATE_SMACOTHER0_CPU);
+ 	smacother[1] = hi5622_fw_ram_read(ctx,
+-		HI5622_POSTSTATE_SMACOTHER0_ALT_CPU);
+-	smacother[2] = hi5622_fw_ram_read(ctx,
+ 		HI5622_POSTSTATE_SMACOTHER1_CPU);
+-	smacother[3] = hi5622_fw_ram_read(ctx,
+-		HI5622_POSTSTATE_SMACOTHER1_ALT_CPU);
++	state0_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_STATE0_CPU);
++	state1_w = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_STATE1_CPU);
++	{
++		unsigned int wi;
++
++		for (wi = 0u; wi < 3u; wi++) {
++			worklist0[wi] = hi5622_fw_ram_read(ctx,
++				HI5622_POSTSTATE_WORKLIST0_CPU + 4u * wi);
++			worklist1[wi] = hi5622_fw_ram_read(ctx,
++				HI5622_POSTSTATE_WORKLIST1_CPU + 4u * wi);
++		}
++	}
+ 	tmplclass_w = hi5622_fw_ram_read(ctx,
+ 		HI5622_POSTSTATE_TMPLCLASS_WORD_CPU);
+ 
+@@ -1979,9 +2025,9 @@
+ 		}
+ 	}
+ 
+-	/* ---- output: one header + 22 fixed labelled rows ---------------- */
++	/* ---- output: one header + 24 fixed labelled rows ---------------- */
+ 	n += sysfs_emit_at(buf, n,
+-		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats; A14 R1: item20/21_stats delta; A16 W1/W2: narrow cc delta / fmt_stamp change; A18: SMAC mode/mask\n");
++		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats; A14 R1: item20/21_stats delta; A16 W1/W2: narrow cc delta / fmt_stamp change; A18: SMAC mode/mask; A19: state/worklist\n");
+ 	n += sysfs_emit_at(buf, n,
+ 		"hcc: inst=0x171b6c word=0x%08x dest0=0x171fb4 map=0x%08x qbase=0x%08x(expect 0x171b70) gbase=0x%08x(expect 0x171f54)\n",
+ 		hcc_inst, dest0_map, qbase, gbase);
+@@ -2114,9 +2160,11 @@
+ 		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[3], 3u));
+ 	if (smac0_ok && smac1_ok)
+ 		n += sysfs_emit_at(buf, n,
+-			"smac: b0 ptr=0x%08x(exp 0x40042000) m50=0x%08x m54=0x%08x | b1 ptr=0x%08x(exp 0x40062000) m50=0x%08x m54=0x%08x (m50 normal f3bf037b / alt f3bd027b)\n",
+-			smacptr0, smac0_m50, smac0_m54,
+-			smacptr1, smac1_m50, smac1_m54);
++			"smac: b0 ptr=0x%08x(exp 0x40042000) m50=0x%08x(%s) m54=0x%08x | b1 ptr=0x%08x(exp 0x40062000) m50=0x%08x(%s) m54=0x%08x\n",
++			smacptr0, smac0_m50,
++			hi5622_poststate_mode_sig(smac0_m50), smac0_m54,
++			smacptr1, smac1_m50,
++			hi5622_poststate_mode_sig(smac1_m50), smac1_m54);
+ 	else
+ 		n += sysfs_emit_at(buf, n,
+ 			"smac: b0 ptr=0x%08x b1 ptr=0x%08x SKIPPED (ptr != expected SMAC base; fixed-CA device rows not read)\n",
+@@ -2140,16 +2188,24 @@
+ 		n += sysfs_emit_at(buf, n,
+ 			"smac8fc: SKIPPED (SMAC base ptr != expected; no device row read)\n");
+ 	n += sysfs_emit_at(buf, n,
+-		"saved b0: A[I] mask=0x%08x m50=0x%08x m54=0x%08x | B[I] mask=0x%08x m50=0x%08x m54=0x%08x\n",
+-		saved_b0[0], saved_b0[1], saved_b0[2],
+-		saved_b0[3], saved_b0[4], saved_b0[5]);
+-	n += sysfs_emit_at(buf, n,
+-		"saved b1: A[I] mask=0x%08x m50=0x%08x m54=0x%08x | B[I] mask=0x%08x m50=0x%08x m54=0x%08x\n",
+-		saved_b1[0], saved_b1[1], saved_b1[2],
+-		saved_b1[3], saved_b1[4], saved_b1[5]);
++		"saved b0: mask=0x%08x m50=0x%08x m54=0x%08x (CA 0x14712c/38/3c [I]; 0 = mode_words not run pre-start, not an error)\n",
++		saved_b0[0], saved_b0[1], saved_b0[2]);
++	n += sysfs_emit_at(buf, n,
++		"saved b1: mask=0x%08x m50=0x%08x m54=0x%08x (CA 0x1471a8/b4/b8 [I]; 0 = mode_words not run pre-start, not an error)\n",
++		saved_b1[0], saved_b1[1], saved_b1[2]);
++	n += sysfs_emit_at(buf, n,
++		"smacother: b0 0x1758a8=0x%08x b1 0x1766d0=0x%08x (CB9 timer-ISR counter)\n",
++		smacother[0], smacother[1]);
+ 	n += sysfs_emit_at(buf, n,
+-		"smacother: b0 0x1757a8=0x%08x 0x1758a8[I]=0x%08x | b1 0x1765d0=0x%08x 0x1766d0[I]=0x%08x\n",
+-		smacother[0], smacother[1], smacother[2], smacother[3]);
++		"state: b0=%u(%s) b1=%u(%s) (0=IDLE/1=WORK/2=SCAN [I]; sigs f3bf037b IDLE / f3bf027b WORKn / f3bd027b WORKt2 / f3b5037b SCAN)\n",
++		(unsigned int)(state0_w & 0xffu),
++		hi5622_poststate_task_state(state0_w & 0xffu),
++		(unsigned int)(state1_w & 0xffu),
++		hi5622_poststate_task_state(state1_w & 0xffu));
++	n += sysfs_emit_at(buf, n,
++		"worklist: b0=%08x/%08x/%08x b1=%08x/%08x/%08x (CA 174ddc/dde0/dde4, 175c04/08/0c)\n",
++		worklist0[0], worklist0[1], worklist0[2],
++		worklist1[0], worklist1[1], worklist1[2]);
+ 	n += sysfs_emit_at(buf, n,
+ 		"tmplclass: 0x16fbd4=0x%08x byte3=0x%02x (expect 0x07 packer ran; 0x00/0xff = not run; 0x01 = PD5 datum)\n",
+ 		tmplclass_w, (unsigned int)((tmplclass_w >> 24) & 0xffu));

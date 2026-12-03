@@ -1,0 +1,107 @@
+== A19 poststate SMAC state-machine corrections + rows pins
+host stamp: 2569-12-03T07:57:27Z (raw host clock; lane doc date 2026-12-03)
+lane: wifi-emission-control, TrackA PHASE6-A19; host-only, no device contact
+what this is: the follow-up to A18 patch 0009 after A18-mode-word-state-machine.md
+(sec. 2/5) corrected the saved-state and smacother addresses and decoded the SMAC
+band-task state machine.  Corrections: the A17 saved-state 0x16F0A8/0x4081F1xx family
+(+0x20000 error) is dropped in favour of CA 0x1470A8+... (the literal read at CA
+0x4E170); smacother is moved from 0x1757A8 to 0x1758A8 (rxctx+0xCB8, +0x100 error).
+Additions: the band-task state byte rows and the WORK-list block rows, and the mode
+row now names which of the four state signatures the +0x50 word matches.  NEW tracked
+patch 0010; patches 0004..0009 unchanged and NOT folded in.
+
+-- tree module (kbuild output):
+   path   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size   1890620
+   sha256 6dfda93d380050eee390e3cd74b0f3de1d792c54f4657e064db972976274904f
+   params 93   (unchanged; the correction adds NO module parameter)
+   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact:
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size   1890620
+   sha256 6dfda93d380050eee390e3cd74b0f3de1d792c54f4657e064db972976274904f
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size   550692
+   sha256 b1f4790d0b6cdecb25175a581082daeabd7c331508e9dfd30b20903b183dcded
+   params 93, .symtab/.strtab kept (never a plain strip)
+-- build gates (build.sh): EXPECT_CC=63 -> CC=63; EXPECT_PARAMS=93 -> params=93;
+   0 warnings, 0 errors; ALL GATES PASS on two clean builds with identical module shas;
+   the saved build-1/build-2 modules are byte-identical (cmp)
+   (A19-build-gates.txt, A19-build-determinism.txt).
+
+-- tracked patch 0010:
+   path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0010-smac-state-rows.patch
+   sha256 5c06fe53904475739c2453338c27ad7cdfeb22beecb3a2af57af96e0b529e709
+   size   10653 bytes
+   lines  209
+   hunks  10
+   files  hi5622_cfg80211.c (only)
+   verify A19-patch-verify.txt (dry-run rc 0 on the fresh pre-edit copy; real apply
+          reproduces the edited source byte-for-byte)
+
+-- patch base (fresh pre-edit copy of hi5622_cfg80211.c, the accepted A18 state):
+   sha256 1f791ca5277c22e7b77eb7dc82e20b309d6037e6c431b311e7c3b8a2064ee32e (121226 B)
+   (the brief's "A18 state bb..." was A18's patch BASE = the A16 state; the A18
+    post-patch state - this patch's base - is 1f791ca5...)
+-- edited source (post-patch):
+   hi5622_cfg80211.c  09e7cef2a1ad827b51a88dffc61c733f553a87f56f849b2e67cb626387434335
+-- unchanged A10 driver sources / earlier patch pins:
+   hi5622_scan.c                2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
+   hi5622_stock_setmac_once.c   ec8a38b40b8f925b0491686888e403dc8fc96c64e17a2807af4e624185d3a6ac
+   hi5622_stock_setmac_once.h   e80b45b3949d287965f1e57cdd7aa5d98882fd443ec7b8e303ca8b343fd001e7
+   patch 0004 d15adc9a... 0005 673096c6... 0006 c1906708... 0007 09640764...
+   0008 e3acf1b1... 0009 a203be44... (all unchanged)
+
+-- corrected / added rows (all fixed CAs; fw-RAM phys = CA + 0x406B8000,
+   device-IO phys = CA + 0x3B8000):
+   smacother   corrected CA 0x1758A8 (rxctx0+0xCB8; phys 0x4082D8A8); band1 mirror
+               CA 0x1766D0 (rxctx1+0xCB8; phys 0x4082E6D0).  Live on the no-entry boot
+               the old CA 0x1757A8 read 0; the corrected CA reads 0x0000C800 (CB9
+               common-timer ISR counter).
+   saved b0    corrected CAs: mask 0x14712C (phys 0x407FF12C), mode50 0x147138
+               (phys 0x407FF138), mode54 0x14713C (phys 0x407FF13C) - [I] graded.
+   saved b1    corrected CAs: mask 0x1471A8 (phys 0x407FF1A8), mode50 0x1471B4
+               (phys 0x407FF1B4), mode54 0x1471B8 (phys 0x407FF1B8) - [I] graded.
+               Expected 0xFFFFFFFF/0xFFFFFFFF if the driver mode_words attr wrote the
+               pre-start 0xFFFFFFFF (A18-mode 5); LIVE 0x00000000 on the no-entry boot
+               means the attr did not run pre-start - 0 is NOT an error and must not be
+               treated as one.  The rows carry that note in the output.
+   state       band task-state byte u8[rxctx+0x1C8]: band0 word CA 0x174DB8
+               (phys 0x4082CDB8), band1 word CA 0x175BE0 (phys 0x4082DBE0); byte0
+               labels 0=IDLE / 1=WORK / 2=SCAN ([I]-graded).  Live no-entry: band0
+               byte0 = 0x01 (WORK), band1 expected 0 (IDLE).
+   worklist    the 12-byte WORK-list block [rxctx+0x1EC] that 0xAEE18 scans:
+               band0 CA 0x174DDC/0x174DE0/0x174DE4 (phys 0x4082CDDC/DE0/DE4),
+               band1 CA 0x175C04/08/0C (phys 0x4082DC04/08/0C).  The type-2 test is
+               on fetched entries, so these words are recorded verbatim.
+   mode row    now prints which state signature the +0x50 word matches:
+               IDLE 0xF3BF037B / WORK-normal 0xF3BF027B / WORK-type2 0xF3BD027B /
+               SCAN 0xF3B5037B (A18-mode sec. 2).  Live no-entry band0 = 0xF3BD027B
+               -> WORK-type2; band1 = 0xF3BF037B -> IDLE.
+
+-- KAT (unchanged sources; read-only emit needs no KAT change):
+   next/trackA/tools/stockparity_kat_stock_setmac_once.c  sha256 95499e6a...  87/87
+   next/trackA/tools/stockparity_kat_rx_attrib.c          sha256 cc0733a4...  85/85
+   opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c sha256 d7c3ff04... 116/116
+   all three blocks PASS: 116/116 + 87/87 + 85/85 (unchanged)
+
+-- read-only / bounded proof points:
+   * poststate_show() contains only hi5622_fw_ram_read()/hi5622_reg_read_ca() calls;
+     no hi5622_fw_ram_write, no hi5622_reg_write, no frame_post, no lock, no /dev/mem;
+   * the SMAC device rows are still read only after the [rxctx+0x2A0] pointer
+     exact-matches the expected block CA; the saved/state/worklist/smacother/tmpl rows
+     are fixed fw-RAM CAs; all aligned u32 reads;
+   * still no new pointer follow beyond the existing ones; fail-closed guard; no new
+     module parameter (93 before/after); the attribute only runs when catted;
+   * output budget: one header + 24 rows; a host-side worst-case simulation over all
+     poststate_show() format strings (numeric fields at max width, including the
+     mutually exclusive SKIPPED branches) bounds it at 3988 bytes < PAGE_SIZE (4096)
+     - conservative because exclusive branches cannot co-occur.
+
+-- artifact content check: strings on the strip-debug deploy artifact show the new/
+   corrected rows (saved b0/b1 with the corrected CA labels and [I] note, smacother
+   0x1758a8/0x1766d0, state, worklist, smac m50 signature labels); nm shows
+   poststate_show/dev_attr_poststate; params=93.
+-- host-side: the shared build artifact supersedes the A10/A11/A13/A15/A16/A18-round
+   artifacts; their per-round pins remain in evidence/A10-*.txt .. evidence/A18-*.txt.

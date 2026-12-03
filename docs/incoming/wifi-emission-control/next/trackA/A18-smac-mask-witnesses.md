@@ -94,10 +94,10 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 | item | pin |
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
-| builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`) |
-| tree module `tree/hi5622_wifi.ko` | 1,888,356 B, sha256 `3b4664011584e228ed90dac73321109872953c3616de9e8dfee960934556ea1d` |
-| unstripped deploy artifact | 1,888,356 B, same sha256 |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **549,496 B, sha256 `a6cfcafac0019a01c498972da197b77e3f03e97ebb56338d09bf31b275ab38f5`**, 93 params, .symtab/.strtab kept |
+| builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A19 (SMAC state-machine rows/corrections): current artifact pins are in the rows below, while the A18-round record is 1,888,356 B / `3b466401...` (evidence/A18-pins.txt) |
+| tree module `tree/hi5622_wifi.ko` | **1,890,620 B, sha256 `6dfda93d380050eee390e3cd74b0f3de1d792c54f4657e064db972976274904f`** (shared post-A19 build; the A18-round build was 1,888,356 B / `3b466401...`) |
+| unstripped deploy artifact | same 1,890,620 B / sha256 as the tree module (build.sh copy, shared post-A19 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **550,692 B, sha256 `b1f4790d0b6cdecb25175a581082daeabd7c331508e9dfd30b20903b183dcded`** (shared post-A19 build; A18-round 549,496 B / `a6cfcafa...`), 93 params, .symtab/.strtab kept |
 | new patch `patches/0009-smac-mask-witnesses.patch` | sha256 `a203be44fe6da713cce033eb1756456751345c102d7357163795b1f902223625`, 12,961 B, 248 lines, 6 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`, the A16 state) | sha256 `bb1f745943bb0da6a9d0b1a153ba75f567c968cea0e9d049054f5b6e6fdc44cb` (112,304 B) |
 | edited `hi5622_cfg80211.c` | sha256 `1f791ca5277c22e7b77eb7dc82e20b309d6037e6c431b311e7c3b8a2064ee32e` |
