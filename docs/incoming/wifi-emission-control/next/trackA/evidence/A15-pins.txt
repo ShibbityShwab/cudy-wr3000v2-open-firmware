@@ -88,7 +88,8 @@ are unchanged and NOT folded in.
 -- artifact content check: strings on the strip-debug deploy artifact show the new
    g1items/gate/vaps/band1 rows; nm shows poststate_show/dev_attr_poststate; params=93.
 -- host-side artifact check: the shared build artifact was later rebuilt again by PHASE5-A16
-   (W1/W2 witness rows, patch 0008): current artifact pins are in A16-pins.txt.  A15's own
-   round pins (80f871a0..., 1880968 B / 96c8eb2b..., 544604 B) remain here / in
-   evidence/A15-*.txt, and the A10/A11/A13 round pins in evidence/A10-*.txt, A11-*.txt,
-   A13-*.txt.
+   (W1/W2 witness rows, patch 0008) and PHASE6-A18 (SMAC/mask witness rows, patch 0009):
+   current artifact pins are in A18-pins.txt.  A15's own round pins (80f871a0..., 1880968 B /
+   96c8eb2b..., 544604 B) remain here / in evidence/A15-*.txt, A16's (241d3c95..., 1884088 B /
+   01f1cc6a..., 546660 B) in evidence/A16-*.txt, and the A10/A11/A13 round pins in
+   evidence/A10-*.txt, A11-*.txt, A13-*.txt.

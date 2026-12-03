@@ -1,0 +1,248 @@
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -1591,14 +1591,40 @@
+  *     pre/post deltas are the only W1 proxy; the bytes wrap and are NOT
+  *     family-specific (A14 11.3: only cc0/cc1 move on a pre-SPLIT drop).
+  *
+- * READ-ONLY / BOUNDED: only hi5622_fw_ram_read() on fixed CAs and a small set
+- * of indirect objects (queue0, group1, the g1 item array, class00, the D2H
+- * notify object, the A8/A11 user0 object), each bounds-checked (A11 rule:
+- * 0x00100000..0x0217FD0) BEFORE any dereference; the item ids read are bounded
+- * by the live group1 max_id (and a sane 64-item cap) before any item read.  A
+- * zero/unexpected/out-of-window pointer prints SKIPPED for that row and is
+- * never dereferenced.  No writes, no posts, no locks, no /dev/mem, no new
+- * module parameter.  Output: one header + 15 fixed rows, well inside PAGE_SIZE.
++ * A18 PHASE6 EXTENSION (A17 sec. 4a/1.4/Q5: the SMAC start-state and RX-complete
++ * mask witnesses).  The band0 SMAC mode word +0x50 is the one confirmed
++ * boot-varying word (0xF3BF037B normal completion path vs 0xF3BD027B alternate
++ * path, firmware-written by the 0xAE970 / 0xAEE18 handlers - the host mode_words
++ * write is overwritten), and the RX-complete mask +0xE8 bit2 gates the whole
++ * band before the P8 producer (A14 11.3: bit2 set -> return before +0xCC0++).
++ * Added rows (device-IO reads use hi5622_reg_read_ca, the same primitive the
++ * rx_attrib mode+0x50 rows use; the 0x40042000/0x40062000 SMAC bases are
++ * exact-matched from [rxctx+0x2A0] before the fixed-CA device rows are read):
++ *   smac     band0/1 SMAC block ptr, mode +0x50 / +0x54 (0xF3BF037B normal,
++ *            0xF3BD027B alternate);
++ *   mask     +0xE8 (bit2 = RX-complete mask; 1 = masked; steady 0x3B after a
++ *            completed start, boot-init 0xC6000002), +0xE4 ack, +0xE0;
++ *   smac8fc  +0x8FC, bit2 expected 0 (start-completion clears it);
++ *   saved    the pre-start saved mask/+0x50/+0x54 copies.  A17 prints the CA
++ *            family 0x1470A8+... while its own phys column matches CA base
++ *            0x16F0A8, so BOTH candidate sets are printed side by side [I];
++ *   smacother rxctx+0xCB8/CB9 ISR witness - A17 names CA 0x1757A8 (its label
++ *            says +0xCB8 = CA 0x1758A8, so both are printed [I]) plus the
++ *            band1 mirrors;
++ *   tmplclass the template class byte at CA 0x16FBD7 (aligned word 0x16FBD4,
++ *            byte3; expect 0x07 = the boot template packer ran).
++ *
++ * READ-ONLY / BOUNDED: only hi5622_fw_ram_read() on fixed CAs / the SMAC block
++ * and hi5622_reg_read_ca() for the device-IO words, plus a small set of indirect
++ * objects (queue0, group1, the g1 item array, class00, the D2H notify object,
++ * the A8/A11 user0 object), each bounds-checked (A11 rule: 0x00100000..0x0217FD0)
++ * BEFORE any dereference; the item ids read are bounded by the live group1
++ * max_id (and a sane 64-item cap) before any item read.  The SMAC device rows
++ * are read only when [rxctx+0x2A0] is the exact expected block CA (0x40042000 /
++ * 0x40062000), else they print SKIPPED; a zero/unexpected/out-of-window pointer
++ * prints SKIPPED for that row and is never dereferenced.  No writes, no posts,
++ * no locks, no /dev/mem, no new module parameter.  Output: one header + 22 fixed
++ * rows, well inside PAGE_SIZE.
+  */
+ #define HI5622_POSTSTATE_HCC_CPU		0x171b6cu	/* hcc instance (A12 4.3 image literal) */
+ #define HI5622_POSTSTATE_DEST0_CPU		0x171fb4u	/* hcc+0x448 dest-record 0 (A12 4.3) */
+@@ -1644,6 +1670,28 @@
+ #define HI5622_POSTSTATE_BAND1_CC_CPU \
+ 	(HI5622_BEACON5G_BANK1_CTX_CPU + HI5622_RX_ATTRIB_CNT_CC0_OFF)	/* 0x1766d8 */
+ #define HI5622_POSTSTATE_BYTE(w, n)	(((w) >> (8u * (n))) & 0xffu)
++/* ---- A18 PHASE6: SMAC start-state / RX-complete mask witnesses (A17 4a/Q5) ---- */
++#define HI5622_POSTSTATE_SMACPTR0_CPU		0x174e90u	/* u32[rxctx0+0x2A0]; expect 0x40042000 */
++#define HI5622_POSTSTATE_SMACPTR1_CPU		0x175cb8u	/* u32[rxctx1+0x2A0]; expect 0x40062000 */
++#define HI5622_POSTSTATE_SMAC0_CA		0x40042000u	/* band0 SMAC block device CA */
++#define HI5622_POSTSTATE_SMAC1_CA		0x40062000u	/* band1 SMAC block device CA */
++#define HI5622_POSTSTATE_SMAC_MODE50_OFF	0x050u		/* 0xF3BF037B normal / 0xF3BD027B alternate */
++#define HI5622_POSTSTATE_SMAC_MODE54_OFF	0x054u
++#define HI5622_POSTSTATE_SMAC_MASK_OFF		0x0e8u		/* bit2 = RX-complete mask: 1 = masked */
++#define HI5622_POSTSTATE_SMAC_ACK_OFF		0x0e4u		/* activity ack, read-only observation */
++#define HI5622_POSTSTATE_SMAC_E0_OFF		0x0e0u		/* informational companion word */
++#define HI5622_POSTSTATE_SMAC_8FC_OFF		0x8fcu		/* bit2 expected 0 */
++#define HI5622_POSTSTATE_SAVED_A_BASE_CPU	0x16f0a8u	/* [I] A17 phys-consistent candidate base */
++#define HI5622_POSTSTATE_SAVED_B_BASE_CPU	0x1470a8u	/* [I] A17 literal CA base */
++#define HI5622_POSTSTATE_SAVED_BAND_STRIDE	0x07cu		/* band1 = base + 0x7C */
++#define HI5622_POSTSTATE_SAVED_MASK_OFF		0x084u
++#define HI5622_POSTSTATE_SAVED_MODE50_OFF	0x090u
++#define HI5622_POSTSTATE_SAVED_MODE54_OFF	0x094u
++#define HI5622_POSTSTATE_SMACOTHER0_CPU		0x1757a8u	/* A17 Q5 CA (label says rxctx+0xCB8) */
++#define HI5622_POSTSTATE_SMACOTHER0_ALT_CPU	0x1758a8u	/* [I] rxctx0+0xCB8 candidate */
++#define HI5622_POSTSTATE_SMACOTHER1_CPU		0x1765d0u	/* band1 mirror of the A17 CA (+0xE28) */
++#define HI5622_POSTSTATE_SMACOTHER1_ALT_CPU	0x1766d0u	/* [I] rxctx1+0xCB8 candidate */
++#define HI5622_POSTSTATE_TMPLCLASS_WORD_CPU	0x16fbd4u	/* aligned word holding CA 0x16FBD7 (byte3) */
+ #define HI5622_POSTSTATE_NOTIFY_CPU		0x172130u	/* D2H notify object ptr cell (A12 7.1 D1) */
+ #define HI5622_POSTSTATE_NOTIFY_LATCH_OFF	0x0b4u		/* in-flight latch (D2, steady 0) */
+ #define HI5622_POSTSTATE_NOTIFY_SHADOW_OFF	0x0b8u		/* deferred shadow (D3, steady 0) */
+@@ -1683,6 +1731,15 @@
+ 	u32 u0_count, u0_stride, u0_base, u0_bm_meta, u0_bm_ptr;
+ 	u32 u0_obj = 0u, u0_word = 0u, u0_b3d = 0u, u0_alloc = 0u;
+ 	bool u0_ok = false;
++	u32 smacptr0, smacptr1;
++	u32 smac0_m50 = 0u, smac0_m54 = 0u, smac0_e8 = 0u;
++	u32 smac0_e4 = 0u, smac0_e0 = 0u, smac0_8fc = 0u;
++	u32 smac1_m50 = 0u, smac1_m54 = 0u, smac1_e8 = 0u;
++	u32 smac1_e4 = 0u, smac1_e0 = 0u, smac1_8fc = 0u;
++	bool smac0_ok = false, smac1_ok = false;
++	u32 saved_b0[6], saved_b1[6];	/* A mask/m50/m54, B mask/m50/m54 */
++	u32 smacother[4];
++	u32 tmplclass_w;
+ 	unsigned int cci;
+ 	int n = 0;
+ 
+@@ -1724,6 +1781,91 @@
+ 	u0_bm_meta = hi5622_fw_ram_read(ctx, HI5622_RX_ATTRIB_USER_BITMAP_CPU);
+ 	u0_bm_ptr = hi5622_fw_ram_read(ctx,
+ 		HI5622_RX_ATTRIB_USER_BITMAP_CPU + 8u);
++
++	/* ---- A18: SMAC start-state / mask witnesses (A17 4a / Q5) -------- */
++	smacptr0 = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_SMACPTR0_CPU);
++	smacptr1 = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_SMACPTR1_CPU);
++	{
++		static const u32 saved_off[3] = {
++			HI5622_POSTSTATE_SAVED_MASK_OFF,
++			HI5622_POSTSTATE_SAVED_MODE50_OFF,
++			HI5622_POSTSTATE_SAVED_MODE54_OFF,
++		};
++		unsigned int si;
++
++		for (si = 0u; si < 3u; si++) {
++			saved_b0[si] = hi5622_fw_ram_read(ctx,
++				HI5622_POSTSTATE_SAVED_A_BASE_CPU +
++				saved_off[si]);
++			saved_b0[si + 3u] = hi5622_fw_ram_read(ctx,
++				HI5622_POSTSTATE_SAVED_B_BASE_CPU +
++				saved_off[si]);
++			saved_b1[si] = hi5622_fw_ram_read(ctx,
++				HI5622_POSTSTATE_SAVED_A_BASE_CPU +
++				HI5622_POSTSTATE_SAVED_BAND_STRIDE +
++				saved_off[si]);
++			saved_b1[si + 3u] = hi5622_fw_ram_read(ctx,
++				HI5622_POSTSTATE_SAVED_B_BASE_CPU +
++				HI5622_POSTSTATE_SAVED_BAND_STRIDE +
++				saved_off[si]);
++		}
++	}
++	smacother[0] = hi5622_fw_ram_read(ctx,
++		HI5622_POSTSTATE_SMACOTHER0_CPU);
++	smacother[1] = hi5622_fw_ram_read(ctx,
++		HI5622_POSTSTATE_SMACOTHER0_ALT_CPU);
++	smacother[2] = hi5622_fw_ram_read(ctx,
++		HI5622_POSTSTATE_SMACOTHER1_CPU);
++	smacother[3] = hi5622_fw_ram_read(ctx,
++		HI5622_POSTSTATE_SMACOTHER1_ALT_CPU);
++	tmplclass_w = hi5622_fw_ram_read(ctx,
++		HI5622_POSTSTATE_TMPLCLASS_WORD_CPU);
++
++	/* The SMAC block device rows are read ONLY when the [rxctx+0x2A0] pointer
++	 * is the exact expected block CA (same exact-match discipline as the
++	 * rx_attrib mode rows); otherwise they print SKIPPED. */
++	if (smacptr0 == HI5622_POSTSTATE_SMAC0_CA) {
++		smac0_m50 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC0_CA +
++			HI5622_POSTSTATE_SMAC_MODE50_OFF);
++		smac0_m54 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC0_CA +
++			HI5622_POSTSTATE_SMAC_MODE54_OFF);
++		smac0_e8 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC0_CA +
++			HI5622_POSTSTATE_SMAC_MASK_OFF);
++		smac0_e4 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC0_CA +
++			HI5622_POSTSTATE_SMAC_ACK_OFF);
++		smac0_e0 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC0_CA +
++			HI5622_POSTSTATE_SMAC_E0_OFF);
++		smac0_8fc = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC0_CA +
++			HI5622_POSTSTATE_SMAC_8FC_OFF);
++		smac0_ok = true;
++	}
++	if (smacptr1 == HI5622_POSTSTATE_SMAC1_CA) {
++		smac1_m50 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC1_CA +
++			HI5622_POSTSTATE_SMAC_MODE50_OFF);
++		smac1_m54 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC1_CA +
++			HI5622_POSTSTATE_SMAC_MODE54_OFF);
++		smac1_e8 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC1_CA +
++			HI5622_POSTSTATE_SMAC_MASK_OFF);
++		smac1_e4 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC1_CA +
++			HI5622_POSTSTATE_SMAC_ACK_OFF);
++		smac1_e0 = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC1_CA +
++			HI5622_POSTSTATE_SMAC_E0_OFF);
++		smac1_8fc = hi5622_reg_read_ca(ctx,
++			HI5622_POSTSTATE_SMAC1_CA +
++			HI5622_POSTSTATE_SMAC_8FC_OFF);
++		smac1_ok = true;
++	}
+ 	notify_ptr = hi5622_fw_ram_read(ctx, HI5622_POSTSTATE_NOTIFY_CPU);
+ 	out1 = hi5622_reg_read_ca(ctx, HI5622_CA_D2H_BITMAP);
+ 
+@@ -1837,9 +1979,9 @@
+ 		}
+ 	}
+ 
+-	/* ---- output: one header + 15 fixed labelled rows ---------------- */
++	/* ---- output: one header + 22 fixed labelled rows ---------------- */
+ 	n += sysfs_emit_at(buf, n,
+-		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats; A14 R1: item20/21_stats delta; A16 W1/W2: narrow cc delta / fmt_stamp change\n");
++		"poststate: READ-ONLY CPU0 host-forward/queue probe (no writes, no posts). steady: qcount 0, notifier!=0, latch/shadow 0, out1 0; liveness: g1id3_stats; A14 R1: item20/21_stats delta; A16 W1/W2: narrow cc delta / fmt_stamp change; A18: SMAC mode/mask\n");
+ 	n += sysfs_emit_at(buf, n,
+ 		"hcc: inst=0x171b6c word=0x%08x dest0=0x171fb4 map=0x%08x qbase=0x%08x(expect 0x171b70) gbase=0x%08x(expect 0x171f54)\n",
+ 		hcc_inst, dest0_map, qbase, gbase);
+@@ -1970,6 +2112,47 @@
+ 		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[3], 1u),
+ 		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[3], 2u),
+ 		(unsigned int)HI5622_POSTSTATE_BYTE(cc_b1[3], 3u));
++	if (smac0_ok && smac1_ok)
++		n += sysfs_emit_at(buf, n,
++			"smac: b0 ptr=0x%08x(exp 0x40042000) m50=0x%08x m54=0x%08x | b1 ptr=0x%08x(exp 0x40062000) m50=0x%08x m54=0x%08x (m50 normal f3bf037b / alt f3bd027b)\n",
++			smacptr0, smac0_m50, smac0_m54,
++			smacptr1, smac1_m50, smac1_m54);
++	else
++		n += sysfs_emit_at(buf, n,
++			"smac: b0 ptr=0x%08x b1 ptr=0x%08x SKIPPED (ptr != expected SMAC base; fixed-CA device rows not read)\n",
++			smacptr0, smacptr1);
++	if (smac0_ok && smac1_ok)
++		n += sysfs_emit_at(buf, n,
++			"mask: b0 e8=0x%08x bit2=%u e4=0x%08x e0=0x%08x | b1 e8=0x%08x bit2=%u e4=0x%08x e0=0x%08x (bit2=1: RX-complete masked)\n",
++			smac0_e8, (unsigned int)((smac0_e8 >> 2) & 1u),
++			smac0_e4, smac0_e0,
++			smac1_e8, (unsigned int)((smac1_e8 >> 2) & 1u),
++			smac1_e4, smac1_e0);
++	else
++		n += sysfs_emit_at(buf, n,
++			"mask: SKIPPED (SMAC base ptr != expected; no device row read)\n");
++	if (smac0_ok && smac1_ok)
++		n += sysfs_emit_at(buf, n,
++			"smac8fc: b0=0x%08x bit2=%u | b1=0x%08x bit2=%u (bit2 expect 0)\n",
++			smac0_8fc, (unsigned int)((smac0_8fc >> 2) & 1u),
++			smac1_8fc, (unsigned int)((smac1_8fc >> 2) & 1u));
++	else
++		n += sysfs_emit_at(buf, n,
++			"smac8fc: SKIPPED (SMAC base ptr != expected; no device row read)\n");
++	n += sysfs_emit_at(buf, n,
++		"saved b0: A[I] mask=0x%08x m50=0x%08x m54=0x%08x | B[I] mask=0x%08x m50=0x%08x m54=0x%08x\n",
++		saved_b0[0], saved_b0[1], saved_b0[2],
++		saved_b0[3], saved_b0[4], saved_b0[5]);
++	n += sysfs_emit_at(buf, n,
++		"saved b1: A[I] mask=0x%08x m50=0x%08x m54=0x%08x | B[I] mask=0x%08x m50=0x%08x m54=0x%08x\n",
++		saved_b1[0], saved_b1[1], saved_b1[2],
++		saved_b1[3], saved_b1[4], saved_b1[5]);
++	n += sysfs_emit_at(buf, n,
++		"smacother: b0 0x1757a8=0x%08x 0x1758a8[I]=0x%08x | b1 0x1765d0=0x%08x 0x1766d0[I]=0x%08x\n",
++		smacother[0], smacother[1], smacother[2], smacother[3]);
++	n += sysfs_emit_at(buf, n,
++		"tmplclass: 0x16fbd4=0x%08x byte3=0x%02x (expect 0x07 packer ran; 0x00/0xff = not run; 0x01 = PD5 datum)\n",
++		tmplclass_w, (unsigned int)((tmplclass_w >> 24) & 0xffu));
+ 	n += sysfs_emit_at(buf, n,
+ 		"out1: 0x40039014=0x%08x (D2H bitmap: 0 idle; bit6 0x40 stuck = host not draining the mailbox)\n",
+ 		out1);

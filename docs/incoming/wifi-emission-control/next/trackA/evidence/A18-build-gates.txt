@@ -1,0 +1,38 @@
+== A18 poststate SMAC/mask witness rows (A17 sec. 4a / Q5): clean-build gates
+   (HOST-ONLY; no device contact)
+tool:  /home/shibbityshwab/stockparity/tools/build.sh
+pins:  EXPECT_CC=63, EXPECT_PARAMS=93 (unchanged; the extension adds NO module parameter)
+tree:  /home/shibbityshwab/stockparity/tree (changed file: hi5622_cfg80211.c only)
+host stamp: 2569-12-03T07:45-07:46Z (raw host clock; lane doc date 2026-12-03)
+NOTE: build.sh deletes every *.o/*.ko in the tree first, then builds the whole module.
+      Raw logs: A18-build1.log / A18-build2.log; full captured stdout:
+      A18-build1-gates.out / A18-build2-gates.out.
+
+-- build 1 (OUT=build/linux-kbuild/a18/build1) --
+CC=63 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+  size=1888356 sha256=3b4664011584e228ed90dac73321109872953c3616de9e8dfee960934556ea1d
+  symtab_symbols=3752 params=93
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+  size=549496 sha256=a6cfcafac0019a01c498972da197b77e3f03e97ebb56338d09bf31b275ab38f5
+  symtab_symbols=3691 params=93
+ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+sha256=3b4664011584e228ed90dac73321109872953c3616de9e8dfee960934556ea1d size=1888356 params=93 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS
+
+-- build 2 (OUT=build/linux-kbuild/a18/build2) --
+CC=63 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+  size=1888356 sha256=3b4664011584e228ed90dac73321109872953c3616de9e8dfee960934556ea1d
+  symtab_symbols=3752 params=93
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+  size=549496 sha256=a6cfcafac0019a01c498972da197b77e3f03e97ebb56338d09bf31b275ab38f5
+  symtab_symbols=3691 params=93
+ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+sha256=3b4664011584e228ed90dac73321109872953c3616de9e8dfee960934556ea1d size=1888356 params=93 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS
+
+== VERDICT: 2/2 clean builds PASS the pins and their module shas are IDENTICAL
+   (determinism evidence: A18-build-determinism.txt)

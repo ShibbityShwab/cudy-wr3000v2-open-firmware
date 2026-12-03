@@ -84,7 +84,8 @@ what this is: the A12 sec. 7 read-only probe realized as a new sysfs attribute
    .symtab/.strtab present; modinfo params=93.
 
 -- the shared build artifact was later rebuilt again by PHASE5-A15 (poststate item/stat
-   extension, patch 0007) and PHASE5-A16 (W1/W2 witness rows, patch 0008): current artifact pins
-   are in A16-pins.txt.  A13's own round pins (b4505cc6..., 1879068 B / 0a8fc835..., 543224 B)
-   remain here / in evidence/A13-*.txt, and the A10/A11/A15 round pins in evidence/A10-*.txt,
-   evidence/A11-*.txt and evidence/A15-*.txt.
+   extension, patch 0007), PHASE5-A16 (W1/W2 witness rows, patch 0008) and PHASE6-A18
+   (SMAC/mask witness rows, patch 0009): current artifact pins are in A18-pins.txt.  A13's own
+   round pins (b4505cc6..., 1879068 B / 0a8fc835..., 543224 B) remain here / in
+   evidence/A13-*.txt, and the A10/A11/A15/A16 round pins in evidence/A10-*.txt,
+   evidence/A11-*.txt, evidence/A15-*.txt and evidence/A16-*.txt.

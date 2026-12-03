@@ -334,3 +334,14 @@ band0+0x50 to the normal value is safe and a valid bench experiment (STAGED, NOT
 words, mask/+0xE4/+0xE0, saved state and template class directly; (3) the FC-keyed counter cave
 (A17 design: cave CA 0x108280, counters CA 0x1083C0..0x1083FF / phys 0x407C03C0, CORE+EXT hooks,
 fw_patch_builder, attended fire) - STAGED, NOT AUTHORIZED, the deterministic W1/W3 separator.
+
+### PHASE 6 PROBE (2026-12-03 16:20): the SMAC/mask witnesses are now in `poststate`
+
+Artifact: module `3b466401...` (1,888,356 B, 93 params), deploy `a6cfcafa...` (549,496 B), patch 0009
+`a203be44...`; KAT 116/87/85. The new rows: smac pointer + mode words per band (normal
+`0xf3bf037b` / alternate `0xf3bd027b`), mask `+0xE8` with decoded bit2 (+0xE4/+0xE0), `+0x8FC` bit2,
+the saved mask/mode copies, the CB8/CB9 ISR candidates and the template class byte. The next attended
+fire (any boot) reads the SMAC path state directly: mode==alternate + mask bit2 clear -> the
+alternate SMAC start path is the per-boot state to attack; mask bit2 set -> masked RX window; both
+normal -> not-SMAC. Still in flight: the A17-addendum decode of what selects the normal vs alternate
+path and whether a staged post-start band0+0x50 RMW is safe/valid.

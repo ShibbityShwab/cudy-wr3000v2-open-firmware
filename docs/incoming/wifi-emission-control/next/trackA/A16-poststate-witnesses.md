@@ -79,10 +79,10 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 | item | pin |
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
-| builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`) |
-| tree module `tree/hi5622_wifi.ko` | 1,884,088 B, sha256 `241d3c95ded3e5984778d43bc47b526ce292a8fc2d92f13ed626516938d58856` |
-| unstripped deploy artifact | 1,884,088 B, same sha256 |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **546,660 B, sha256 `01f1cc6a11b628bd8563c0cd9572e9ef13697dd9b4551f15b3ce6266e17d2759`**, 93 params, .symtab/.strtab kept |
+| builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A18 (SMAC/mask witness rows): current pins are in the artifact rows below, while the A16-round record is 1,884,088 B / `241d3c95...` (evidence/A16-pins.txt) |
+| tree module `tree/hi5622_wifi.ko` | **1,888,356 B, sha256 `3b4664011584e228ed90dac73321109872953c3616de9e8dfee960934556ea1d`** (shared post-A18 build; A16-round was 1,884,088 B / `241d3c95...`) |
+| unstripped deploy artifact | same 1,888,356 B / sha256 as the tree module (build.sh copy, shared post-A18 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **549,496 B, sha256 `a6cfcafac0019a01c498972da197b77e3f03e97ebb56338d09bf31b275ab38f5`** (shared post-A18 build; A16-round 546,660 B / `01f1cc6a...`), 93 params, .symtab/.strtab kept |
 | new patch `patches/0008-poststate-witnesses.patch` | sha256 `e3acf1b13bbcdf08be567a35515e1770892523d37d5ad6a65dad07cbd9fd1c7e`, 10,553 B, 189 lines, 6 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`, the A15 state) | sha256 `7fc92dc000f85253bba04644197d53abc1428df0799f8f762843aed0fa862a7b` (105,719 B) |
 | edited `hi5622_cfg80211.c` | sha256 `bb1f745943bb0da6a9d0b1a153ba75f567c968cea0e9d049054f5b6e6fdc44cb` |

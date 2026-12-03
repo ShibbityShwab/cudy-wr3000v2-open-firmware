@@ -1,0 +1,32 @@
+== A18 patch verification: 0009-smac-mask-witnesses.patch
+   (extends the read-only poststate attr with the A17 SMAC start-state / RX-complete mask rows)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0009-smac-mask-witnesses.patch
+sha256: a203be44fe6da713cce033eb1756456751345c102d7357163795b1f902223625
+size: 12961 B  lines: 248  hunks: 6  files: 1 (hi5622_cfg80211.c)
+NOTE: this is a NEW patch; not folded into 0004..0008 (their pins are unchanged).
+
+-- patch base: a FRESH pre-edit copy of hi5622_cfg80211.c taken before the edit --
+  /tmp/a18/snapshot/hi5622_cfg80211.c
+  sha256 bb1f745943bb0da6a9d0b1a153ba75f567c968cea0e9d049054f5b6e6fdc44cb (112304 B)
+  (the A16 state of the file)
+
+-- dry run on a FRESH copy of the pre-edit source (/tmp/a18/verify) --
+$ cd /tmp/a18/verify && patch -p1 --dry-run < ../0009-smac-mask-witnesses.patch
+checking file hi5622_cfg80211.c
+(dry-run rc 0)
+
+-- real apply + source comparison against the edited tree --
+$ patch -p1 < ../0009-smac-mask-witnesses.patch
+patching file hi5622_cfg80211.c
+$ cmp /tmp/a18/verify/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c
+IDENTICAL hi5622_cfg80211.c
+
+-- regeneration command (pre-edit copy + the edited tree) --
+cd /tmp/a18
+diff -u --label a/hi5622_cfg80211.c --label b/hi5622_cfg80211.c \
+     snapshot/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c \
+     > 0009-smac-mask-witnesses.patch
+sha256sum 0009-smac-mask-witnesses.patch   # a203be44...
+
+VERDICT: the tracked patch applies cleanly with patch -p1 to the documented pre-edit
+copy and reproduces the edited driver source byte-for-byte.

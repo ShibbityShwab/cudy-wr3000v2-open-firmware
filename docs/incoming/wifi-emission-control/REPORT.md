@@ -8804,3 +8804,33 @@ new fw blob in an attended fire; effort ~2-4 h build + one boot).
 * Staged (not authorized): the post-start band0+0x50 RMW experiment (force 0xF3BF037B, readback
   verified, then the client retries; observable = lastauth snapshot updates) if A17's safety
   analysis supports it; and the FC-keyed counter cave for the deterministic W1/W3 answer.
+
+### 282.4 The SMAC/mask read-only probe (A18) - built and verified
+
+The read-only `poststate` attribute is extended once more (patch
+`0009-smac-mask-witnesses.patch` `a203be44...`, 12,961 B, 248 lines, 6 hunks, 1 file; base
+`bb1f7459...` = A16 state, edited `1f791ca5...`; reverse+forward apply reproduces the tree
+byte-for-byte) with the SMAC/mask witnesses from A17:
+
+* **smac**: the per-band smac-block pointer (`[rxctx+0x2A0]`, expected device CA
+  `0x40042000`/`0x40062000`) and the mode words `+0x50/+0x54` (read only on an exact pointer match -
+  else SKIPPED), labelled with the normal `0xf3bf037b` / alternate `0xf3bd027b` values;
+* **mask**: band `+0xE8` with a decoded `bit2` (1 = RX-complete masked; steady `0x3B` after a
+  completed start, boot-init `0xc6000002`), `+0xE4` ack and `+0xE0`;
+* **smac8fc**: `+0x8FC` bit2 (expect 0);
+* **saved b0/b1**: the pre-start saved mask/mode copies from A17's two candidate address families,
+  printed side by side `[I]`;
+* **smacother**: the CB8/CB9 ISR witness candidates `[I]`;
+* **tmplclass**: the descriptor-template class byte (expect `0x07` = packer ran; `0x00/0xff` = not
+  run).
+
+Read-only proof: `poststate_show()` contains only `hi5622_fw_ram_read()` (57) +
+`hi5622_reg_read_ca()` (13), no write/post/lock/devmem; device rows gated on exact pointer matches;
+no new parameter (93); a worst-case output-size simulation bounds it at 3,770 B < PAGE_SIZE. Two
+identical clean builds (CC=63, 0 warnings, ALL GATES PASS); KAT 116/116 + 87/87 + 85/85. FINAL
+PHASE-6 PINS: module
+`3b4664011584e228ed90dac73321109872953c3616de9e8dfee960934556ea1d` (1,888,356 B, 93 params),
+deploy strip-debug `a6cfcafac0019a01c498972da197b77e3f03e97ebb56338d09bf31b275ab38f5` (549,496 B);
+patches 0002-0009. Report: `next/trackA/A18-smac-mask-witnesses.md`. Decision lines: mode == alternate
++ mask bit2 clear -> the alternate SMAC start path is the per-boot state to attack; mask bit2 set ->
+masked RX window; both normal -> not-SMAC; plus saved-copy mismatch / cc0/cc1 / CB9 interpretations.
