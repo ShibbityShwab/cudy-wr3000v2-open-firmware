@@ -9179,3 +9179,38 @@ with our hcc_ete_intr_init/hcc_arm_rings path, and produce a fail-closed, param-
 patch; if the engine can be started by the host, one test fire should show rd_status advancing beyond
 64 nodes, the mgmt path delivering the auth, and (hopefully) the client associating. No firmware patch
 is needed for this line. No more fires until the patch exists.
+
+# 292. A21 AND THE READ-ONLY GLUE/STATUS DUMP: THE ETE ENGINE IS UP; THE WALL IS THE FIRMWARE DEPOSIT PATH
+
+A21 (decoder7, next/trackA/A21-ete-engine-start.md) audited the vendor host driver (hi5622v100_plat.ko,
+sha256 27c69791...) for a D2H ETE start/arm write: **there is none**. Vendor bring-up is
+pcie_ete_intr_init -> rings_init -> pcie_ete_chn_res; the only "completion enable" is the intr-init
+RMW of CA 0x40039508 (=0x3F201818); the per-channel enable block+0x00 is written by the DEVICE FIRMWARE
+(pcie_ete_chn_enable @0x147DC has no host call sites). The engine is not idle/unstarted: our read-only
+dump shows ETE id 0x10A, intr 0x3F201818, all 7 channels enable=1/ctrl=0/+0x48=1. The DR A-side
+producer is 0 on all four channels because the firmware stages its direct deposits in its own PKTRAM
+rings and never publishes them to the ETE DR input. So the 64-node stall is downstream of the firmware
+deposit path and is NOT curable by a host engine-start write.
+
+A21 also corrected an artifact point: the pcie_ete_* functions are host .ko offsets (CA 0x7528/0x7820/
+0x14A48 etc., below the firmware image base), not firmware CAs; the pinned image was used only for its
+actual half (channel enable, device-local ring programming, D2H mailbox notify).
+
+Read-only glue/status dump taken on the still-up round278 boot (this pins the W1/W2 candidates):
+
+* glue CA 0x40039000 = 0x10B (stock id per A21); glue chn_res CA 0x400392E8 = **0x3FF** (vendor RMWs
+  it to 0x20 at init -> ours is the pre-init value); 0x400392EC = 0;
+* ETE status CA 0x40039510 = **0x100** (stock idle 0x00), 0x40039514 = 0x1100, 0x4003950C = 0
+  (the clear register), 0x40039508 = 0x3F201818;
+* ete_dump: ETE block g+0x000 = 0x10A; channels 0-6 enable=1, ctrl=0, +0x48=1; ch0/ch3 carry the boot
+  burst data (ch3 pub 0x410 fill 0x10).
+
+Staged W1/W2 falsification experiment (A21, default-off param ete_arm_parity 0/1/2, fail-closed): W1 =
+glue chn_res RMW CA 0x400392E8 &= 0xFFFFFC20 (expected readback 0x3FF -> 0x20); W2 = completion-status
+ack (OR CA 0x4003950C with 0x40039510 & 0x001F0707). A21 predicts FAIL (no rd_status change); a PASS
+(nodes>64 / mgmt delivered) would falsify the verdict. A21 ranks the read-only stock-vs-ours glue/
+status comparison and the firmware deposit-path decode above it.
+
+Next: decoder8 is decoding the firmware deposit worker (why publishing stops at 64; the chain CA
+0xC192A / notify CA 0xC6170 roles; any host lever; and a read-only witness for the next boot). No fire
+until a credible lever or a decisive read-only comparison exists.
