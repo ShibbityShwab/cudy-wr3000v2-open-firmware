@@ -8684,3 +8684,28 @@ records, it names the exact gate (or the absence of any) without a fire.
 
 Probe additions identified for the next build (deferred until the log-store read): `fmt_stamp`
 (0x171FFC), `user0+0x3D` (via the authuser lookup) and the full cc block pre/post per band.
+
+### 281.6 The log-store read attempt (2026-12-03 14:15-15:30): the store is EMPTY and the RX log filter is OFF - no read-only gate witness exists on this image
+
+Following A14 section 12 (the log-store decode: object CA 0x117C00, triage words at phys 0x407D01B4,
+chunk records, PKTRAM payload formula, record format with the log id at +0x0E), a read-only hex-dump
+tool (`ramdump4`, /dev/mem O_RDONLY) was built and run on the still-up no-entry boot. Result:
+
+* **The store is empty:** list head = `0x001181B4` (sentinel), tail = `0x001181B4`, **current chunk
+  = 0** (phys 0x407D01B4/B8/BC). So no chunk payload to parse - the streaming transport had already
+  posted/cleared everything (or nothing was stored).
+* **The RX log filter is OFF:** the first enable byte `u8[phys 0x407C4120] = 0x00` (the other enable
+  words at 0x4082A000/0x4082A001/0x4082A03B are set), so the pre-SPLIT gate records were never
+  written on this boot (and there is no driver message that turns this filter on).
+
+So the read-only pre-SPLIT gate witness is **unavailable on this image/boot**; the log-store plan is
+recorded as a dead end (the A8 L-ring plan was already dead for the same class of reason). The
+remaining read-only W1/W2 witnesses are the counters the probe extension now carries (g1 item
+13/20/21, fmt_stamp, user0+0x3D, the cc block pre/post), and the deterministic W1/W3 separator stays
+the **FC-keyed per-gate counter cave** (a firmware patch experiment - staged, requires an explicit
+attended-fire decision; not done).
+
+State of the Phase-5 answer: W4 excluded (gate 0x02 + lastauth ZERO); W2 in report form excluded on
+the tested boot (fmt_stamp 0, item20/21 0, user0+0x3D=4); the identity/address-filter hypothesis
+refuted (both pair A and pair B programmed); W1 vs W3 (never decoded vs dropped at a pre-SPLIT
+gate) NOT separable read-only on this image - the cave is the decisive technique.

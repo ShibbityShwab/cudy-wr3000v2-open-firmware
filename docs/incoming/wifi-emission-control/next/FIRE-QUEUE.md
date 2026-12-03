@@ -294,3 +294,15 @@ gate records at the chunk queue object base 0x117C00 (+0x5BC/+0x5B8; not the 0x1
 decoder is delivering the layout+parse recipe; the next action is a read-only read on the still-up
 no-entry boot (if the queue still holds the fire's records, it names the gate without a fire).
 Fallback: the FC-keyed counter cave (firmware patch, attended decision).
+
+### PHASE 5 LOG-STORE ATTEMPT (2026-12-03 15:30): store EMPTY, RX log filter OFF - read-only gate witness unavailable
+
+The A14 section-12 log-store read (object CA 0x117C00; triage phys 0x407D01B4) was executed read-only
+on the still-up no-entry boot with a /dev/mem O_RDONLY hex-dump tool. Result: list head and tail are
+the sentinel `0x001181B4` and the **current chunk is 0** (nothing to parse); the RX log filter enable
+byte `u8[0x407C4120] = 0x00` (the other enable words are set), so the pre-SPLIT gate records were
+never stored and no driver message turns the filter on. **The read-only log-store gate witness is
+unavailable on this image.** Remaining read-only witnesses (folded into probe 0008, in flight): g1
+item 13/20/21, `fmt_stamp` 0x171FFC, `user0+0x3D`, the cc block pre/post. The deterministic W1/W3
+separator is the **FC-keyed per-gate counter cave** - a firmware-patch experiment that needs an
+explicit attended-fire decision (staged, not authorized).

@@ -1191,3 +1191,268 @@ make W2 positive and W1 weakly negative.
    "rank 1 by default"; R1/W2 and R3/W3 are now comparably open with W1.
 5. The chapter-0 claim "the only wave in the 259-274 series with a captured authgate line is round268"
    is superseded: the 2026-12-03 live read adds a no-entry-boot authgate = 0x02.
+
+---
+
+## 12. 2026-12-03: the log store / chunk queue (read-only post-hoc gate witness)
+
+Scope: decode the CPU0 firmware log store so the Lead can read, post-hoc and read-only, the gate
+records the RX path wrote during a fire. Host-only decode of the pinned image; no device access from
+this session. The Lead's live values on the no-entry boot (fmt_stamp = 0, user0+0x3D = 4, pair A+B
+both correct) are folded in at 12.10.
+
+Read this first (the honest shape of the answer):
+
+* the store object is at CA 0x117C00 (live fw RAM; the file bytes at that CA are init code, so never
+  infer the object from the image - read live through the identity window, phys = 0x406B8000 + CA);
+* small records (all the RX gate logs) go to a chunk queue, not to the 0x1181CE ring; the ring only
+  takes records > 0x80 bytes (the gate records are 0x19/0x21/0x25 = 25/33/37 B);
+* the queue is a streaming transport: a full chunk is linked to a transport list and a periodic
+  D2H/OAM service (FUN_C6A08 -> FUN_419E8) posts chunks through 0x102760 (group 4, id 0) and clears
+  them on success. So a post-hoc read sees only the unflushed tail (current chunk + chunks still in
+  the transport list). On a 5 h-live box the fire-era records are only there if the log transport is
+  stuck - which the fire's "d2h oam-log: 0 frame(s)" may indicate. If the current chunk and the list
+  are both empty, the store cannot be a post-hoc witness and the cave (A14 6.2) or an in-window read
+  on a future fire is the fallback.
+
+### 12.1 The store object (CA 0x117C00 = L; phys = 0x407CFC00)
+
+All fields are byte-addressable live fw RAM. Widths below are the widths the code uses.
+
+| field | CA | phys | width | meaning |
+| --- | ---: | ---: | ---: | --- |
+| L+0x000 | 0x117C00 | 0x407CFC00 | u8 | flush mode: 0 = a full chunk triggers an immediate flush (FUN_419E8); nonzero = the full chunk is linked into the transport list |
+| L+0x3D0 | 0x117FD0 | 0x407CFFD0 | u8 | the global log-level byte copied into every record at +0x0A |
+| L+0x4EC + 0x14*(idx-1) | 0x1180EC+ | 0x407D00EC+ | 0x14 | the chunk-pool records (see 12.2); idx = 1..N |
+| L+0x58C | 0x11818C | 0x407D018C | - | chunk-slot allocator header (FUN_FE5C0 waits on it) |
+| L+0x5B4 | 0x1181B4 | 0x407D01B4 | u32 | transport-list head: first node CA (the sentinel value is L+0x5B4 itself = 0x001181B4 = empty) |
+| L+0x5B8 | 0x1181B8 | 0x407D01B8 | u32 | transport-list tail node CA (last chunk+0xC) |
+| L+0x5BC | 0x1181BC | 0x407D01BC | u32 | CA of the current (open) chunk record, 0 when none |
+| L+0x5C0 / L+0x5C4 | 0x1181C0/4 | 0x407D01C0/4 | u32/u32 | the allocator's flood-control time pair |
+| L+0x5C8 | 0x1181C8 | 0x407D01C8 | u32 | chunk no-free-slot / fallback counter |
+| L+0x5CC | 0x1181CC | 0x407D01CC | u16 | last record seq (dedupe/notify: the store compares rec+6 with it) |
+| L+0x5D4 | 0x1181D4 | 0x407D01D4 | u16 | ring-reset notify argument |
+| L+0x5CE | 0x1181CE | 0x407D01CE | 0x650 | the big-record ring (records > 0x80 only; NOT the gate logs) |
+| L+0xC1E | 0x11881E | 0x407D081E | u16 | ring write offset (valid <= 0x650) |
+| L+0xC20 | 0x118820 | 0x407D0820 | u8 | ring record count |
+
+Note: L+0x5B4 (list head next) and L+0x5B8 (tail) and L+0x5BC (current chunk) are the three words
+that answer "is there anything in the store".
+
+### 12.2 The chunk record (0x14 bytes; CA = u32[L+0x5BC] or a list node - 0xC)
+
+| field | offset | width | meaning |
+| --- | ---: | ---: | --- |
+| msg | +0x00 | u32 | CA of the chunk message (a PKTRAM object) - needed for the payload formula (12.3) |
+| idx | +0x04 | u32 | 1-based slot index (freed via FUN_419B0 on successful flush) |
+| cap | +0x08 | u16 | payload capacity = 600 (0x258) |
+| woff | +0x0A | u16 | write offset: where the next record starts; initialised 12 (0x0C) by the normal allocator (so the first record is at payload+12) |
+| link1 | +0x0C | u32 | transport-list node: next node CA, or the sentinel 0x001181B4 at the end |
+| link2 | +0x10 | u32 | transport-list node: previous tail node CA |
+
+Transport list: append at tail; walk from u32[L+0x5B4] following link1 until the value 0x001181B4.
+Chunks are in append (oldest to newest) order; the current chunk (L+0x5BC) is the newest. A record
+is valid from payload+woff_initial to payload+woff-1.
+
+### 12.3 The chunk payload (PKTRAM) and the record area
+
+The message data base is FUN_409EA(msg); its formula is decoded from FUN_409EA/FUN_408F8/FUN_40858/
+FUN_4088C (0x409EA, 0x408F8, 0x40858, 0x4088C):
+
+    FUN_40858(type)        = type*0x90 + 0x117C28 - 0x360      (type 6..8; DAT_00040870 = 0x00117C28)
+    FUN_4088C(type,class)  = FUN_40858(type) + 0x40 + class*0x14
+    log message: type 7 (alloc 0x24C = 588 B), class 0
+      descriptor = 0x117C28 + 0x90*7 - 0x360 + 0x40 = 0x117CF8
+      stride     = 0x25C (DAT_000409B4 = pool base = 0x010030B0, PKTRAM)
+      blockidx   = (u8[msg+7]<<4) | (u8[msg+6]>>4)      (FUN_409EA's v4)
+      baseidx    = u16[0x117CF8+4] = u16[0x117CFC]      (LIVE read: 0x407CFCFC)
+      payload_CA = 0x010030B0 + 0x25C*(blockidx - baseidx)
+      payload_phys = 0x401DB0B0 + 0x25C*(blockidx - baseidx)
+
+Header (12 bytes, written at flush time by FUN_40C48): payload+0 = 4 (group nibble 4), payload+1 =
+(x&0xF), payload+3 = 0, u16[payload+4] = total length W, payload+6/7 = 0 (so the transport sees a
+group 4, id 0 message = the "OAM log"). Records occupy payload+woff_initial .. payload+W-1; their
+own lengths are at record+4, so the parser must step by that length (do not assume 25).
+
+### 12.4 The record format
+
+All log wrappers build the same header through FUN_413AC then append their own argument block and
+length (verified): 1-arg wrapper FUN_41F90 -> len 0x19 (25 B, arg at +0x14, 0x7E at +0x18);
+3-arg FUN_41CDE -> len 0x21 (33 B, args at +0x14/+0x18/+0x1C, 0x7E at +0x20); 4-arg FUN_41C70 ->
+len 0x25 (37 B). Fields:
+
+| offset | width | meaning |
+| ---: | ---: | --- |
+| +0x00 | u16 | magic 0x017E |
+| +0x02 | u8 | 1 |
+| +0x03 | u8 | 0 |
+| +0x04 | u16 | record length (0x19 / 0x21 / 0x25, up to 0x80) |
+| +0x06 | u16 | stream seq (from u16[0x171B68]; increments per record) |
+| +0x08 | u8 | descriptor byte3 = level byte (e.g. 0x20) |
+| +0x09 | u8 | descriptor byte2 = module id (0x38 for the RX-path logs) |
+| +0x0A | u8 | the global level byte u8[0x117FD0] |
+| +0x0C | u16 | descriptor low 16 bits (packed tag, e.g. 0x0CF8) |
+| +0x0E | u16 | LOG ID (e.g. 0xA6A, 0x984, 0x6FC, ...) |
+| +0x10 | u32 | timestamp = ~FUN_40DEC() (relative only; same clock for all records in a boot) |
+| +0x14 | u32 | ARG 1 (the single argument for the 0x41F90 wrapper) |
+| +0x18 | u32 | ARG 2 (multi-arg wrappers) / 0x7E for the 1-arg form |
+| +0x1C | u32 | ARG 3 (multi-arg) |
+| +0x20 | u32 | ARG 4 / 0x7E for the 3-arg form |
+
+### 12.5 Are the RX gate logs enabled at all? (filter FUN_401A4 - read before trusting a null result)
+
+The wrapper filters every record through FUN_401A4(module, level): log_enabled =
+(u8[0x10C0C0+0x30] != 0) && (u8[0x172001] != 0) && (u8[0x172000] != 0) &&
+(u8[0x172003+module] >= level). The RX-path gate calls pass a packed descriptor whose byte2 = 0x38
+(module 56) and byte3>>4 = 2 (level), e.g. 0x20380CF8. So the four bytes to check live are:
+
+| what | CA | phys | expected |
+| --- | ---: | ---: | --- |
+| global enable object +0x30 | 0x10C0F0 | 0x407C40F0 | != 0 |
+| master enable | 0x172000 | 0x4082A000 | != 0 |
+| master arm | 0x172001 | 0x4082A001 | != 0 |
+| module 0x38 threshold | 0x17203B | 0x4082A03B | >= 2 |
+
+If any of the first three is 0, or the threshold < 2, the RX gate records are not stored and a null
+store read proves nothing (fall back to the cave / a future in-window read).
+
+### 12.6 Parse recipe (python; read(phys,width) = the bench bar0read helper)
+
+    FW = 0x406B8000                    # phys = 0x40000000 + 0x6B8000 + CA                     (fw RAM)
+    PK = 0x401D8000                    # phys = 0x40000000 + 0x1D8000 + (CA - 0x01000000)     (PKTRAM)
+    L, SENT, POOL, STRIDE, DESCBASE = 0x117C00, 0x001181B4, 0x010030B0, 0x25C, 0x117CF8
+
+    def u8(p):  return read(p,1)
+    def u16(p): return read(p,2)
+    def u32(p): return read(p,4)
+    def fw(off): return FW + L + off                    # a field of the store object
+    def pkw(ca): return PK + (ca - 0x01000000)          # PKTRAM CA -> phys
+
+    def payload_ca(msg):
+        b6 = u8(pkw(msg) + 6); b7 = u8(pkw(msg) + 7)
+        v4 = (b7 << 4) | (b6 >> 4)
+        return POOL + STRIDE * (v4 - u16(FW + DESCBASE + 4))   # 0x407CFCFC
+
+    def records(chunk_ca):
+        msg = u32(FW + chunk_ca)
+        W   = u16(FW + chunk_ca + 0xA)
+        pc  = payload_ca(msg)
+        data = bytes(read(pkw(pc) + i, 1) for i in range(W))   # or a block read
+        out, off = [], 0
+        while off + 0x19 <= W:
+            if (data[off] | (data[off+1] << 8)) != 0x017E:
+                off += 1; continue
+            ln = data[off+4] | (data[off+5] << 8)
+            if not (0x19 <= ln <= 0x80) or off + ln > W:
+                off += 1; continue
+            out.append({"ca": pc + off, "len": ln,
+                        "seq": data[off+6] | (data[off+7] << 8),
+                        "logid": data[off+0x0E] | (data[off+0x0F] << 8),
+                        "arg": int.from_bytes(data[off+0x14:off+0x18], "little"),
+                        "raw": data[off:off+ln]})
+            off += ln
+        return out
+
+    # 1) triage words
+    head = u32(fw(0x5B4)); tail = u32(fw(0x5B8)); cur = u32(fw(0x5BC))
+    print(hex(head), hex(tail), hex(cur), u32(fw(0x5C8)), u16(fw(0x5CC)))
+    # empty store: head == SENT (0x001181B4) and cur == 0
+    # 2) walk the transport list (oldest -> newest) then the current chunk
+    node = head
+    while node != SENT:
+        print("queued", records(node - 0xC)); node = u32(FW + node)
+    if cur: print("current", records(cur))
+
+Sanity checks: cur should be a CA in 0x1180EC..0x1182xx (the chunk pool inside L); the first record
+in a chunk should have seq = u16[L+0x5CC] (or one less) and magic 0x017E; a chunk with woff == 12
+and no magic is an empty chunk. If payload_ca looks wrong (baseidx not plausible), the fallback is
+to scan the PKTRAM log pool: read u16[0x117CFA] (count) and u16[0x117CFC] (baseidx), then read each
+block 0x401DB0B0 + 0x25C*(i-baseidx) (600 B) for the magic and parse with the same scanner.
+
+### 12.7 Ordering, wrap and lifetime
+
+* Records append in time order inside a chunk (offset increases); chunks are appended to the
+  transport list tail, so walking head -> tail -> current gives oldest -> newest.
+* The chunk pool is fixed (idx from the FUN_FE5C0 allocator); on a successful flush the chunk's slot
+  is freed (FUN_419B0) and the current-chunk cell is zeroed. So the store is a bounded streaming
+  buffer, not a ring of history: the last flush clears everything delivered.
+* The >0x80-byte ring at L+0x5CE is a separate path (records > 128 B, e.g. big dumps) and does not
+  carry the gate ids. Its offset/count CAs are 0x11881E/0x118820 (exactly the addresses the earlier
+  lanes called "L-off/L-cnt" - they were right about the address and wrong about which records go
+  there).
+* If the D2H log transport is stuck (post 0x102760 keeps failing), chunks stay in the list and the
+  list can hold the oldest unflushed records - the best case for a post-hoc read.
+
+### 12.8 Expected log IDs for the auth intake (what a hit would mean)
+
+| id | gate | site | arg (record +0x14) | reading |
+| ---: | --- | ---: | --- | --- |
+| 0xA94 | G2 chip resolve | 0xB97B6 | - | band descriptor/chip missing |
+| 0xA4E | G1 RX context | 0xB97FC | - | u32[chip+0x1A00] == 0 |
+| 0xA65 | first frame message NULL | 0xB9888 | - | - |
+| 0xA5D | Gsel forward-prep fail | 0xB9844 | - | fwd-flag frame prep failed |
+| 0xA6A | Gclass drop-all | 0xB98A2 | class nibble | class 0/3 - drops every frame of the descriptor |
+| 0x5AC / 0x599 / 0x5A2 | G3 normalize / route 4,0xC | 0xB9A5E / 0xBA1AC / 0xBA1B8 | - | length/route form anomalies |
+| 0x9A4 | G4 header-len > frame-len | 0xB9AE8 | rxinfo[2], rxinfo[0x11], class | frame-content reject |
+| 0x9F5 / 0x9EE / 0x3B7 / 0x9FF | S4 window family reject | 0xB9AA6 / 0xB9B3E / 0xB9B5E / 0xB9B66 | rxinfo[4] | MAC window-field reject - a W3 candidate |
+| 0x36F | S5 window record missing | 0xB9B8C | band, rxinfo[4] | rxctx table miss - a W3 candidate |
+| 0x384 | S5 class object missing | 0xB9B86 | class index | class table anomaly |
+| 0x1AC / 0xA28 / 0x1B3 | J-link VAP/link object | 0xB9BF6 / 0xB9C04 / 0xB9C0C | - | band+0xE20 / rxinfo NULL |
+| 0x984 | Gmgmt#1 class != 1 | 0xB9D10 | class nibble | would drop every mgmt frame (not expected: id13 frames exist) |
+| 0x6E5 / 0x686 | local path rxinfo NULL | 0xB9D2C / 0xB9D6C | - | route-8 path |
+| 0x6ED | local Gmgmt#2 | 0xB9D14 | class | route-8 class check |
+| 0x6FC | local D2 reject | 0xB9EA2 | rxinfo[0x15]>>4 | route==8 but D2 != 0x40 - the surviving "R1 without report" case |
+| 0x68E | local class NULL | 0xB9D86 | - | - |
+| 0x629 / 0x62F / 0x63A / 0x660 | local formatter/consumption | 0xB9DEE / 0xB9E2E / 0xB9E8E / 0xB9E6C | - | report path ran |
+| 0x249 / 0x251 / 0x260 / 0x270 | 0xBD738 internals (payload odd / class NULL / rate-limited / logged) | 0xBD74A-0xBD824 | - | report formatter diagnostics |
+| 0x84E | fan-out list empty | 0xB9ED0 | band | would silence all frames |
+| 0x85C | fan-out class resolve NULL | 0xB9F18 | class index | - |
+| 0x8A5 | ordinary-route class NULL | 0xBA088 | rxinfo[6] | - |
+| 0x822 | dispatch (0x914CC) failed | 0xBA078 / 0xB9FA2 | err | - |
+| 0x761 | builder returned nonzero | 0xBA492 | err | builder top-level failure |
+| 0x48C / 0x497 / 0x49F / 0x4B3 | tail post gates | 0xBA0DC / 0xBA11A / 0xBA138 / 0xBA18C | - | post-dispatch (A12 territory) |
+
+For the auth-drop question the high-value hits are 0x9F5/0x9EE/0x36F/0x9A4 (W3, pre-SPLIT), 0x6FC
+(route-8 + D2 reject = R1's surviving form), 0x984/0xA6A (class - should be absent because the same
+boots deliver g1 id13 frames), and the absence of any of them in the auth window while records do
+exist = the frame never reached the builder (W1) or the store was flushed.
+
+### 12.9 What this read can and cannot prove
+
+* A hit names a gate and its frame-specific argument -> that is a W3 (or R1-D2) separator on the spot.
+* A null store (empty list, empty current chunk, or the filter disabled) proves nothing: the store is
+  streaming and filtered, so absence is not evidence.
+* The records are global, not per-frame: attribute by the auth window (timestamp/order) and the
+  on-air precondition, not by frame content.
+
+### 12.10 The Lead's 2026-12-03 live values folded in
+
+* fmt_stamp (CA 0x171FFC) = 0: the 0xBD738 local-report formatter has not run since init on that
+  boot -> W2 in its report-producing form is excluded for the whole boot.
+* user0+0x3D = 4 (not 3): the id20 report was not disabled by the user-state condition, so the
+  item20/21 = 0 reading is a real "no local report", not a disabled witness.
+* Combined with item20 = item21 = 0: no split-8 local report was generated. R1/W2 therefore survives
+  only as the D2-reject form (route==8, rxinfo[0x15]&0x70 != 0x40 -> log 0x6FC, no report) - which
+  the log store, if it holds the fire records, would name directly.
+* pair A + pair B both = 0x00000200/0x68693501: the MAC address-filter/chain-programming hypothesis
+  for the no-entry variance is refuted; the intake failure is not a missing address entry.
+* b0 mode+0x50 = 0xf3bd027b (no-entry) vs 0xf3bf037b (entry, round259): the words differ in byte1
+  (0x02 vs 0x03, bit0) and byte2 (0xbd vs 0xbf, bit1). This is a MAC chain/pipeline mode word; its
+  bits are not decoded ([U]) and it is a candidate per-boot state byte - record it on every future
+  boot (rx_attrib prints it) and correlate entry vs no-entry before giving it meaning.
+* After these: the surviving classes are W1 (never decoded), W3 (pre-SPLIT gate), and W2-D2-reject.
+  The log store read (12.8) is the cheapest read-only separator for all three; the cave (A14 6.2) is
+  the decisive one.
+
+### 12.11 Corrections to the earlier A14 text
+
+1. A14 section 6.1 said the 25-byte gate records go to "the chunk queue at object base 0x117C00
+   (+0x5BC current chunk, +0x5B8 linkage)". That is right, and this section fixes the exact
+   semantics: +0x5B4 is the list head, +0x5B8 the tail, +0x5BC the current chunk (a CA, not an
+   offset), chunk = L+0x4EC+0x14*(idx-1), records in a PKTRAM message payload, payload =
+   0x010030B0 + 0x25C*(blockidx - u16[0x117CFC]).
+2. The earlier lanes' "L-off 0x407D081E / L-cnt 0x407D0820 / ring 0x407D01CE" are the big-record
+   ring, correctly addressed but not the gate-record store; A8's failed ring decode is fully
+   explained.
+3. The store's records are filtered (12.5) and streamed (12.7): a null read must be interpreted with
+   those two checks first.
