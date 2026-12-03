@@ -54,16 +54,14 @@ entry witness appears where the accepted line shows none); FAIL = no change (clo
 record/role axis); INVALID = no client scan/on-air proof. Revert: reboot (params are load-time);
 stop on AP-start refusal, page/mask anomaly, or module fault.
 ### Live baseline (read-only, 2026-12-03 16:5x; compare against the fire)
-filter master 0x407C40F0=0x01 (ENABLED), old 0x407C4120=0x00; gates 0x4082A000=0x02020101,
-0x4082A03B=0x02; logstore head=tail=0x001181B4 chunk=0 (empty post-hoc, seq 0x09a8);
-admission bitmap=0x00000001 bucket[0x109]=0x01067260 (AP admission row present+linked); band0
-lastauth ts=0. Poller self-test: `tools/fireA-poll.py --selftest` PASS (synthetic 0x017E parse).
+filter master 0x407C40F0=0x01 ENABLED (old 0x407C4120=0x00); gates 0x4082A000=0x02020101, 0x4082A03B=0x02;
+logstore head=tail=0x001181B4 chunk=0 seq 0x09a8 (empty post-hoc); admission bitmap=0x00000001
+bucket[0x109]=0x01067260 (row present+linked); lastauth ts=0. Poller `--selftest` PASS.
 
 ### P2 operation (exact)
-`SET_MAC_TWICE=1 build/assoc-final-fire-lineA.sh` (the wrapper exports it to the box rung). Fail-closed:
-set_mac_twice=1 requires vap_set_mac=1 and a pre-post gate3e9==0; >1 or a refused write/precondition
-aborts the AP start (recorded in dmesg); never combine with vap_add_body6=2. Revert = reboot (load-time
-parameter). role_temp_write/vap_wait_valid stay 0 (probe-audit NO-GO).
+`SET_MAC_TWICE=1 build/assoc-final-fire-lineA.sh` (wrapper exports it). Fail-closed: requires
+vap_set_mac=1 and pre-post gate3e9==0; >1/refused write aborts AP start (dmesg); never with
+vap_add_body6=2. Revert = reboot. role_temp_write/vap_wait_valid stay 0 (probe-audit NO-GO).
 
 ### Probe-audit verdict (independent, 2026-12-03, folded in)
 Patches 0002-0010: read-only / no-new-param / bounds+alignment+primitive usage OK; patch 0010's
@@ -78,7 +76,7 @@ Only if the owner authorizes after Fire A/P2 results. The cave design is not imp
 (needs the S9/E5 fix + lint/qualification boot, >=2 boots). The mode-word RMW is withdrawn (false
 premise) and would be a last-resort shot on a verified WORK-type2 boot only.
 
-## AUDIT CORRECTIONS (2026-12-03, adversarial audits) - READ BEFORE THE NEXT FIRE
+## AUDIT CORRECTIONS (2026-12-03) - READ BEFORE THE NEXT FIRE
 
 Two independent adversarial audits (claims/evidence + technical) ran on 2026-12-03. Summary of what
 changes for the bench line:
