@@ -117,7 +117,8 @@ patch 0009; patches 0004..0008 unchanged and NOT folded in.
    smac/mask/smac8fc/saved/smacother/tmplclass rows; nm shows
    poststate_show/dev_attr_poststate; params=93.
 -- host-side: the shared build artifact was later rebuilt again by PHASE6-A19 (SMAC
-   state-machine rows/corrections, patch 0010): current artifact pins are in A19-pins.txt.
+   state-machine rows/corrections, patch 0010) and N1 (D2H deposit-stop witness pack,
+   patch 0011): current artifact pins are in A23-pins.txt.
    A18's own round pins (3b466401..., 1888356 B / a6cfcafa..., 549496 B) remain here / in
    evidence/A18-*.txt, and the A10/A11/A13/A15/A16 round pins in evidence/A10-*.txt ..
    evidence/A16-*.txt.

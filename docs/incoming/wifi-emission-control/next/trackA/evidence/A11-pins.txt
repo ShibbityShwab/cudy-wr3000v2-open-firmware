@@ -66,8 +66,9 @@ NOT changed and is NOT folded into.
 
 -- the shared build artifact was later rebuilt again by PHASE4-A13 (read-only "poststate",
    patch 0006), PHASE5-A15 (poststate item/stat extension, patch 0007), PHASE5-A16 (W1/W2
-   witness rows, patch 0008), PHASE6-A18 (SMAC/mask witness rows, patch 0009) and PHASE6-A19
-   (SMAC state-machine rows/corrections, patch 0010); current artifact pins are in A19-pins.txt.  A11's own build pins (1b347abf..., 1872628 B /
+   witness rows, patch 0008), PHASE6-A18 (SMAC/mask witness rows, patch 0009), PHASE6-A19
+   (SMAC state-machine rows/corrections, patch 0010) and N1 (D2H deposit-stop witness pack,
+   patch 0011); current artifact pins are in A23-pins.txt.  A11's own build pins (1b347abf..., 1872628 B /
    19936416..., 539380 B) remain here / in evidence/A11-*.txt as the A11-round record, A13's
    (b4505cc6..., 1879068 B / 0a8fc835..., 543224 B) in evidence/A13-*.txt, A15's (80f871a0...,
    1880968 B / 96c8eb2b..., 544604 B) in evidence/A15-*.txt, A16's (241d3c95..., 1884088 B /

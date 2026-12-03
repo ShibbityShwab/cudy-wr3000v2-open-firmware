@@ -1,0 +1,168 @@
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -2697,6 +2697,32 @@
+ 				       (HI5622_CA_ETE_INTR - 8u -
+ 					HI5622_IO_CA_LO) + i));
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	/* lane wifi-emission-control N1 (A22 sec. 7 V1-V4): the ETE DR
++	 * service/status/ack words and the per-channel DR send words - the
++	 * read-only witness for "did the hardware ever raise the DR service
++	 * that commands the firmware engine copy".  Same BAR0 mapping class
++	 * as the rows above; zero device writes. */
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "  ete status/control/ack CA 0x4003a86c/70/74 (BAR0 0x%05x+0x86c):",
++			 HI5622_ETE_BAR0);
++	for (i = 0; i < 3; i++)
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, " +%03x=%08x",
++				 0x86cu + 4u * i,
++				 readl(ctx->bar0 + HI5622_ETE_BAR0 +
++				       0x86cu + 4u * i));
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "  DR send words CA 0x4003ac00+4i (BAR0 0x%05x+0xac00):",
++			 HI5622_ETE_BAR0);
++	for (i = 0; i < 4; i++)
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, " dr%u=%08x",
++				 i, readl(ctx->bar0 + HI5622_ETE_BAR0 +
++					  0xac00u + 4u * i));
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "  (status 0x4003a874 bits 24-28 = per-DR-channel service events; all 0 = the hardware never raised DR service - A22 7 V1, the predicted stop; ack 0x4003a870 nonzero residual = an ack-path issue; ctrl 0x4003a86c is init-masked 0xE0E0F8F8 with bits 12/29 cleared)\n");
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "  (send word = {hi16 target, lo16 progress}: 0 = the engine side never ran; vendor live DR0 0x041e041e, DR3 0x00050005 - nonzero means the device/engine path has run)\n");
+ 	return pos;
+ }
+ static DEVICE_ATTR_RO(ete_dump);
+--- a/d2h.c
++++ b/d2h.c
+@@ -47,6 +47,17 @@
+ 				 4u * (ch))
+ #define RD_DR_CHAN_OFF(ch)	(HI5622_ETE_DR0_OFF + HI5622_ETE_CH_STRIDE * (ch))
+ 
++/* lane wifi-emission-control N1 (A22 sec. 2.3/7): the firmware DR record
++ * (CA 0x0010F2B8 + 0x354*ch) deposit-stop fields the decode names and the
++ * contract does not yet carry.  Read-only witnesses; no writer here. */
++#define RD_DEP_OFF_FRONTIER	0x018u	/* free frontier (packed; only the deposit task advances) */
++#define RD_DEP_OFF_PENDING	0x068u	/* DR send-list pending messages (parked when the window is 0) */
++#define RD_DEP_OFF_IN		0x338u	/* messages received from the transport */
++#define RD_DEP_OFF_DEPOSITED	0x33cu	/* nodes deposited by the emit loop */
++#define RD_DEP_OFF_NOTIFY	0x340u	/* notifying deposits (present=1) */
++#define RD_DEP_OFF_TRIGGER	0x344u	/* sending-trigger 0xC625A invocations */
++#define RD_DEP_OFF_FREED	0x350u	/* freed messages */
++
+ /* Experimental device group-A consumer (+0x1C) write.  Default 0 = this
+  * service performs no device-ring consumer writes at all.  The bench
+  * procedure treats a 1 only as a documented fallback experiment. */
+@@ -933,6 +944,104 @@
+ }
+ static DEVICE_ATTR_RO(rd_status);
+ 
++/* lane wifi-emission-control N1 (A22 sec. 7): READ-ONLY deposit-stop witness
++ * pack.  The firmware D2H deposit task (CA 0xC63C0) stops moving host-bound
++ * messages once its deposit window collapses: its free-ring window is bounded
++ * by the channel's progress (record+0x10), which is advanced ONLY by the
++ * sending trigger 0xC625A, itself invoked ONLY when the hardware-authored ETE
++ * status word CA 0x4003A874 raises bits 24-28.  Zero writes, no new module
++ * parameter: the record is exact-matched against the A22 formula and self-
++ * checked (chan/send CA + cfg pointer + depth, rd_chan_layout) before any read;
++ * the node word1 is read through the existing PKTRAM window (bounded by
++ * rd_pktram_va) at the producer index.  A non-plausible record prints SKIPPED
++ * and is never read.
++ *
++ * Expected steady state (A22 sec. 7 decision matrix):
++ *   progress 0 + trigger 0 + status 0 + pending > 0 + node word1 low13 flags
++ *     0xD2B (or the ready 0x6D2B)  -> the predicted window wall (hardware never
++ *     raised the DR service, the engine copy is never commanded);
++ *   status bits 24-28 set         -> the firmware event-delivery gap (0x2E
++ *     registration/enable), not the hardware;
++ *   trigger > 0, progress 0       -> the trigger ran but the copy did not;
++ *   pending 0 with in > 0         -> the transport splice (0xC6364) dropped the
++ *     batch before the record (check its type/DR-record/list filters). */
++static ssize_t rd_dep_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	struct hi5622_pci *ctx = pci_get_drvdata(to_pci_dev(dev));
++	struct hi5622_d2h_direct *rd;
++	struct rd_out o;
++	int ch;
++
++	(void)attr;
++	if (!ctx)
++		return -ENODEV;
++	rd = hi5622_d2h_of(ctx);
++	if (!rd)
++		return -ENODEV;
++	rd_out_init(&o, buf, PAGE_SIZE);
++	rd_printf(&o, "D2H deposit witness (READ-ONLY, zero writes; record CA 0x%06x + 0x%x*ch; progress=0 = the sending trigger 0xC625A never advanced it)\n",
++		  HI5622_D2H_REC_CPU0, HI5622_D2H_REC_STRIDE);
++	mutex_lock(&rd->lock);
++	if (!ctx->windows_programmed) {
++		rd_printf(&o, "windows not programmed; no record reads\n");
++		mutex_unlock(&rd->lock);
++		return o.pos;
++	}
++	for (ch = 0; ch < HI5622_D2H_DR_COUNT; ch++) {
++		struct hi5622_d2h_chan *c = &rd->ch[ch];
++		u32 rec = HI5622_D2H_REC_CPU0 + HI5622_D2H_REC_STRIDE * (u32)ch;
++		u32 prod, prog, front, pend, in, dep, notif, trig, rel, freed;
++		u32 node_idx = 0, node_ca = 0, word1 = 0;
++		bool node_ok = false;
++
++		if (c->rec_cpu != rec || !rd_fw_cpu_ok(rec)) {
++			rd_printf(&o, "dr%d dep: SKIPPED (record 0x%06x != A22 0x%06x or out of window; no read)\n",
++				  ch, c->rec_cpu, rec);
++			continue;
++		}
++		rd_chan_layout(ctx, rd, ch);
++		if (!c->layout_ok) {
++			rd_printf(&o, "dr%d dep: SKIPPED (record layout self-check MISMATCH; no read)\n",
++				  ch);
++			continue;
++		}
++		prod = rd_fw_u32(ctx, rec + HI5622_D2H_REC_OFF_PROD);
++		prog = rd_fw_u32(ctx, rec + HI5622_D2H_REC_OFF_PROGRESS);
++		front = rd_fw_u32(ctx, rec + RD_DEP_OFF_FRONTIER);
++		pend = rd_fw_u32(ctx, rec + RD_DEP_OFF_PENDING);
++		in = rd_fw_u32(ctx, rec + RD_DEP_OFF_IN);
++		dep = rd_fw_u32(ctx, rec + RD_DEP_OFF_DEPOSITED);
++		notif = rd_fw_u32(ctx, rec + RD_DEP_OFF_NOTIFY);
++		trig = rd_fw_u32(ctx, rec + RD_DEP_OFF_TRIGGER);
++		rel = rd_fw_u32(ctx, rec + HI5622_D2H_REC_OFF_REL_CNT);
++		freed = rd_fw_u32(ctx, rec + RD_DEP_OFF_FREED);
++		node_idx = prod & HI5622_ETE_IDX_LOW_MASK;
++		if (c->base_ca) {
++			void __iomem *va;
++
++			node_ca = c->base_ca + node_idx * 8u + 4u;
++			va = rd_pktram_va(ctx, node_ca);
++			if (va) {
++				word1 = readl(va);
++				node_ok = true;
++			}
++		}
++		rd_printf(&o, "dr%d dep: prod(+0xc)=0x%08x prog(+0x10)=0x%08x front(+0x18)=0x%08x pend(+0x68)=%u | in(+0x338)=%u deposited(+0x33c)=%u notify(+0x340)=%u trigger(+0x344)=%u released(+0x34c)=%u freed(+0x350)=%u | node idx=%u ca=0x%06x w1=%s\n",
++			  ch, prod, prog, front, pend, in, dep, notif, trig, rel,
++			  freed, node_idx, node_ca,
++			  node_ok ? "read" : "SKIPPED");
++		if (node_ok)
++			rd_printf(&o, "dr%d node word1=0x%08x (low13=0x%03x: 0xD2B/0x6D2B = committed/busy - the emit copy never released it; 0 = free slot)\n",
++				  ch, word1,
++				  (unsigned int)(word1 & 0x1fffu));
++	}
++	rd_printf(&o, "expected (A22 7): progress 0 + trigger 0 + status 0x4003a874 bits24-28 == 0 + pend>0 = the window wall; status bits set = the firmware event-delivery gap; trigger>0 with progress 0 = the trigger ran but the copy did not; pend==0 with in>0 = the transport splice dropped the batch\n");
++	mutex_unlock(&rd->lock);
++	return o.pos;
++}
++static DEVICE_ATTR_RO(rd_dep);
++
+ static ssize_t rd_decode_show(struct device *dev, struct device_attribute *attr,
+ 			      char *buf)
+ {
+@@ -1024,6 +1133,7 @@
+ 	&dev_attr_rd_poll.attr,
+ 	&dev_attr_rd_advance.attr,
+ 	&dev_attr_rd_status.attr,
++	&dev_attr_rd_dep.attr,
+ 	&dev_attr_rd_decode.attr,
+ 	&dev_attr_rd_catalog.attr,
+ 	NULL,

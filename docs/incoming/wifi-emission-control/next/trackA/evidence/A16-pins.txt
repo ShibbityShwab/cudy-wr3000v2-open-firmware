@@ -96,7 +96,8 @@ unchanged and NOT folded in.
    fmt_stamp/user0/cc band0/cc band1 rows; nm shows poststate_show/dev_attr_poststate;
    params=93.
 -- host-side: the shared build artifact was later rebuilt again by PHASE6-A18 (SMAC/mask
-   witness rows, patch 0009) and PHASE6-A19 (SMAC state-machine rows/corrections, patch 0010);
-   current artifact pins are in A19-pins.txt.  A16's own round pins
+   witness rows, patch 0009), PHASE6-A19 (SMAC state-machine rows/corrections, patch 0010) and
+   N1 (D2H deposit-stop witness pack, patch 0011); current artifact pins are in A23-pins.txt.
+   A16's own round pins
    (241d3c95..., 1884088 B / 01f1cc6a..., 546660 B) remain here / in evidence/A16-*.txt, and
    the A10/A11/A13/A15 round pins in evidence/A10-*.txt, A11-*.txt, A13-*.txt and A15-*.txt.

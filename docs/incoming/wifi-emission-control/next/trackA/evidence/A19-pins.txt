@@ -103,5 +103,7 @@ patch 0010; patches 0004..0009 unchanged and NOT folded in.
    corrected rows (saved b0/b1 with the corrected CA labels and [I] note, smacother
    0x1758a8/0x1766d0, state, worklist, smac m50 signature labels); nm shows
    poststate_show/dev_attr_poststate; params=93.
--- host-side: the shared build artifact supersedes the A10/A11/A13/A15/A16/A18-round
-   artifacts; their per-round pins remain in evidence/A10-*.txt .. evidence/A18-*.txt.
+-- host-side: the shared build artifact was later rebuilt again by N1 (D2H deposit-stop
+   witness pack, patch 0011): current artifact pins are in A23-pins.txt.  A19's own round pins
+   (6dfda93d..., 1890620 B / b1f4790d..., 550692 B) remain here / in evidence/A19-*.txt, and
+   the A10/A11/A13/A15/A16/A18 round pins in evidence/A10-*.txt .. evidence/A18-*.txt.

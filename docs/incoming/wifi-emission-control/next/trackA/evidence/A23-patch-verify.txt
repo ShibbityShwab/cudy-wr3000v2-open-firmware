@@ -1,0 +1,33 @@
+== A23 patch verification: 0011-d2h-witness-pack.patch
+   (the A22 sec. 7 zero-write D2H deposit-stop witness pack: ete_dump V1-V4 in
+    hi5622_cfg80211.c + the rd_dep attribute in d2h.c)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0011-d2h-witness-pack.patch
+sha256: 087ae32c50ce13a4fa9b19c978d4ed364314e57958a8c1171b221e92f02bec2b
+size: 7958 B  lines: 168  hunks: 4  files: 2 (hi5622_cfg80211.c, d2h.c)
+NOTE: this is a NEW patch on top of the accepted 0002-0010 chain (all their pins are
+unchanged; the pre-edit base is the A19 tree state).
+
+-- patch base: FRESH pre-edit copies of the two changed files taken before the edit --
+  /tmp/a23/snapshot/hi5622_cfg80211.c  sha256 09e7cef2a1ad827b51a88dffc61c733f553a87f56f849b2e67cb626387434335 (123615 B)
+  /tmp/a23/snapshot/d2h.c              sha256 3734bea5d5780e606afd1ccb549eeaa62b5547767a5eebc3a2d19bccad709ab4 (36642 B)
+  (the A19 state of cfg80211.c; d2h.c is the untouched phase-2 service source)
+
+-- forward: apply to a fresh copy of the pre-edit base --
+$ cd /tmp/a23/fwd && patch -p1 --dry-run < ../0011-d2h-witness-pack.patch
+checking file hi5622_cfg80211.c
+checking file d2h.c
+(dry-run rc 0)
+$ patch -p1 -s < ../0011-d2h-witness-pack.patch
+$ cmp /tmp/a23/fwd/hi5622_cfg80211.c /home/shibbityshwab/stockparity/tree/hi5622_cfg80211.c  -> FWD_IDENTICAL
+$ cmp /tmp/a23/fwd/d2h.c             /home/shibbityshwab/stockparity/tree/d2h.c             -> FWD_IDENTICAL
+
+-- reverse: apply -R to a copy of the edited tree --
+$ cd /tmp/a23/rev && patch -p1 -R --dry-run < ../0011-d2h-witness-pack.patch
+checking file hi5622_cfg80211.c
+checking file d2h.c
+(dry-run rc 0)
+$ patch -p1 -R -s < ../0011-d2h-witness-pack.patch
+$ cmp /tmp/a23/rev/hi5622_cfg80211.c /tmp/a23/snapshot/hi5622_cfg80211.c -> REV_IDENTICAL
+$ cmp /tmp/a23/rev/d2h.c             /tmp/a23/snapshot/d2h.c             -> REV_IDENTICAL
+
+VERDICT: reverse+forward apply reproduces the tree and the pre-edit base byte-for-byte.

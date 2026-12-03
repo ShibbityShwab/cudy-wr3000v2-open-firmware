@@ -9254,3 +9254,29 @@ pending +0x68, counters +0x338/33C/340/344/34C/350, plus node word1 at the produ
 The expected matrix separates "window wall" (progress=0, trigger=0, status=0, pending>0, word1=0xD2B)
 from an event-delivery gap, a splice drop, or engine-copies. If a fire happens anyway, fold W1 in
 (ete_arm_parity=1, readback-verified). Firmware patch F1 is the only route to actually deliver the auth.
+
+# 294. N1 WITNESS PACK BUILT (patch 0011): ete_dump + rd_dep - THE ZERO-WRITE WALL CONFIRMATION IS READY
+
+Patch `0011-d2h-witness-pack.patch` (sha 087ae32c..., 7,958 B, 168 lines, 4 hunks, 2 files:
+hi5622_cfg80211.c + d2h.c; base = accepted A19 tree cfg80211 09e7cef2..., d2h 3734bea5...; edited
+557592b9.../9528d7e1...; reverse AND forward apply byte-identical) adds the A22 witness pack:
+
+* `ete_dump` gains the ETE status/ctrl/ack words at CA 0x4003A86C/870/874 (the event-0x2E source) and
+  the DR send words CA 0x4003AC00+4i (hi16 target, lo16 progress), with expected-value labels.
+* New read-only `rd_dep` attr: per DR channel (record CA 0x10F2B8+0x354*ch): producer +0xC, progress
+  +0x10, frontier +0x18, pending +0x68, counters +0x338/33C/340/344/34C/350, and the node word1 at the
+  producer index via PKTRAM (0xD2B/0x6D2B = committed/busy, 0 = free slot). Decision matrix labelled:
+  window wall (progress=0, trigger=0, status bits 24-28 = 0, pending>0, word1 committed/busy) vs
+  firmware event-delivery gap (status bits set) vs engine-copies (trigger>0/progress 0) vs
+  transport-splice drop (pending==0 with in>0).
+* Read-only: no writes/register writes/posts; plausibility guards (rec_cpu/layout/PKTRAM bounds)
+  fail-closed to SKIPPED; no new module parameter (93 kept); budgets ~2311 B (ete_dump) / ~2199 B
+  (rd_dep) < PAGE_SIZE; KAT 116/87/85; two identical clean builds; module ddacac45... (1,898,736 B),
+  deploy bf5eb480... (554,444 B). Report: next/trackA/A23-d2h-witness-pack.md.
+
+An independent verifier (n1-verify) is now auditing the patch (addresses vs A22/firmware, read-only,
+bounds, alignment, budgets, pins) - GO/NO-GO before any fire. Next fire: fresh cold boot with the N1
+module; read ete_dump + rd_dep + poststate pre/during/post the client window (fold W1 glue-parity
+ete_arm_parity=1 if the verifier allows); PASS/expected = the window-wall matrix (progress=0, trigger=0,
+status=0, pending>0, word1 committed). If the matrix confirms, the only remaining route to delivery is
+the staged firmware patch F1 (NOT authorized).
