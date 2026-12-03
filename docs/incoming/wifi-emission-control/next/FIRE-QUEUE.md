@@ -281,3 +281,16 @@ DECISION LINES:
 
 No writes, no firmware patch. The Phase-4 one-boot decision (post-append R1/R2/R3) remains staged
 for the next entry-witness boot.
+
+### PHASE 5 SECOND READ-ONLY ROUND (2026-12-03 15:10): W1/W3 separator = the log store
+
+Witness map settled (A14 section 11): W4 = band0 lastauth + gate chip+0x501 (excluded on the no-entry
+boot: gate 0x02, lastauth ZERO); W2 = positive-only via g1 item20 delta and/or the 0xBD738 formatter
+stamp CA 0x171FFC (read 0 on the no-entry boot -> W2 unlikely; u8[user0+0x3D]=0x04 so the item20
+report was not disabled); W3 = log-only gates; W1 = only narrow cc0/cc1 pre/post deltas. The
+identity hypothesis is REFUTED (band0 chain pair A and pair B both programmed on the no-entry boot).
+No per-frame-family RX counter exists, so the read-only W1/W3 separator is the **log store**: 25-byte
+gate records at the chunk queue object base 0x117C00 (+0x5BC/+0x5B8; not the 0x1181CE ring). The
+decoder is delivering the layout+parse recipe; the next action is a read-only read on the still-up
+no-entry boot (if the queue still holds the fire's records, it names the gate without a fire).
+Fallback: the FC-keyed counter cave (firmware patch, attended decision).

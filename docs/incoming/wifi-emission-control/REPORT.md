@@ -8649,3 +8649,38 @@ three new counters + the gate + the lastauth snapshot decide W1/W2/W3 in one boo
 practical lever becomes host-side: consume the firmware-local g1 id `0x14`/`0x15` mgmt report
 (if it carries the frame) and feed the AP MLME - a driver fix, no firmware patch. No writes, no
 firmware patch in this phase.
+
+### 281.5 The W1-W4 witness map and the second round of read-only tests (2026-12-03)
+
+The decoder follow-up (A14 section 11; doc 1,193 lines) settled the witness map:
+
+| state | witness | status |
+| --- | --- | --- |
+| **W4** received + dispatched to 0x8F77C | the band0 lastauth snapshot (rx_attrib); chip+0x501 is the only other precondition | decided: the no-entry boot had gate 0x02 and lastauth ZERO -> **not-W4** |
+| **W2** received but routed local (SPLIT==8) | positive-only: g1 item[20] delta > 0, and/or the 0xBD738 formatter/rate-limit stamp CA 0x171FFC changing; suppressed by the D2!=0x40 log 0x6FC, `u8[user+0x3D]==3`, alloc failure | new reads below |
+| **W3** received but dropped at a pre-SPLIT gate | no counter exists (all gates log-only) -> log store or the FC-keyed cave | open |
+| **W1** never received/decoded | no family counter; only narrow pre/post cc0/cc1 deltas | open |
+
+New read-only reads on the still-up no-entry boot (round274's, uptime ~5.2 h; no fire):
+
+* **fmt_stamp CA 0x171FFC = 0** - the 0xBD738 formatter/rate-limiter never ran on this boot; combined
+  with item20=item21=0 this makes a generated local report (W2) unlikely on this boot.
+* **u8[user0+0x3D] = 0x04** (word at CA 0x126D54 = 0x00000400; the object base CA 0x126D18 resolves
+  as authuser reports) - NOT 3, so the item20 report was not disabled by that condition; the
+  item20/21 = 0 reading is therefore meaningful, but W2 is only excluded once the log store rules
+  out the D2-reject path.
+* **Band0 chain slot0: pair A AND pair B both = 0x00000200/0x68693501** on the no-entry boot - the
+  identity/address-filter state is CORRECT there, refuting the 'pair not programmed' hypothesis for
+  the no-entry variance (mode+0x50 read 0xf3bd027b on this boot; an entry boot read 0xf3bf037b -
+  the difference is bit 0x02 of byte1; semantics unknown, noted).
+* band1 chain still the boot default (informational; band1 unused).
+
+The decoder's gate census also confirmed: **no per-frame-family RX counter exists** (cc0..ccF are
+producer/decoder/G8/prep-fail/alloc-fail/post-fail only), so a read-only W1/W3 separator must come
+from the **log store**: the 25-byte gate records go to the chunk queue at object base 0x117C00
+(+0x5BC current chunk, +0x5B8 linkage), not the 0x1181CE ring. Decoding that store's layout and
+reading it on the still-up no-entry boot is the current step - if the queue still holds the fire's
+records, it names the exact gate (or the absence of any) without a fire.
+
+Probe additions identified for the next build (deferred until the log-store read): `fmt_stamp`
+(0x171FFC), `user0+0x3D` (via the authuser lookup) and the full cc block pre/post per band.
