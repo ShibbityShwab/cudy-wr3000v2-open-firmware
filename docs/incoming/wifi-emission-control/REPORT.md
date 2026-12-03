@@ -9065,3 +9065,30 @@ empty despite every decoded enable byte being set** - so the store either is not
 in this state or the level/module mask still blocks the RX gate records. W2-report form is excluded by
 the counters; W1 vs W3 remains the question (cave or a better log-target decode). Next: P2
 (SET_MAC_TWICE=1) on a fresh cold boot, with the in-window poller this time.
+
+# 287. P2 RAN (round276, 2026-12-03 22:05-22:12): ENTRY WITNESS WITH THE CLIENT SA, AND THE HOST STILL GETS NOTHING (R1-TYPE)
+
+Second fire of the session: set_mac_twice=1 (P2), class-A boot, same env otherwise. The in-window
+poller ran during the client window.
+
+* **Entry witness appeared:** at t=10.9 s the poller read band0 lastauth ts=0x00D2737C (nonzero) and
+  post-window the snapshot persists (seq=1) with the SA words decoding to **14:ac:60:46:83:9d = the
+  client**. This is the first entry-witness boot in this session and the first ever with confirmed
+  client TX (3 auth requests sent, all timed out).
+* Admission table changed with P2: bitmap=0x3 (2 entries), slot0 = {0x0106726C link, 0x02000009
+  (VALID=1/band=0/bit3=1 - the record-branch flag word the probe audit expected), 0x68693501};
+  Fire A (set_mac_twice=0) had slot0 flags 0x02000001 and link 0. So the admission-record branch
+  ran - the strongest untested host-side lever identified by the audit is now fired.
+* But the host mlme still received NOTHING: dmesg "mgmt path: rx_delivered=0 tx_posted=0"; ap_mlme
+  "rx queued=0 parsed=0"; D2H decode log 0 frames kept. Meanwhile firmware-side post activity moved:
+  g1id13_stats 6 (pre-client) -> 17 (post-window, +11), queue0 drained (count 0), d2h latch/shadow 0,
+  out1 0. P8 producer moved 0x330707 -> 0x5A1111; cc0=cc1=17.
+* Client outcome: no-assoc, 3 auth timeouts (it keeps trying: "Authentication request sent
+  successfully" x3).
+
+Reading: on this boot the auth was admitted/stamped/processed all the way to the firmware host-route
+post counter, and the host-bound queue drained - yet the frame never reached the host driver. That is
+the Phase-4 R1 signature (accepted/appended, not delivered: the loss is below the append, in the
+D2H/deposit/host-consumer path), now measured in flight rather than inferred. Whether the entry witness
+is caused by set_mac_twice=1 (admission record) or is boot variance (class-A) is NOT determined by one
+fire - a repeat P2 fire is the next step.
