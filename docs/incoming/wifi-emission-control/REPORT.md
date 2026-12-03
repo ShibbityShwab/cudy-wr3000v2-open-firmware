@@ -8834,3 +8834,46 @@ deploy strip-debug `a6cfcafac0019a01c498972da197b77e3f03e97ebb56338d09bf31b275ab
 patches 0002-0009. Report: `next/trackA/A18-smac-mask-witnesses.md`. Decision lines: mode == alternate
 + mask bit2 clear -> the alternate SMAC start path is the per-boot state to attack; mask bit2 set ->
 masked RX window; both normal -> not-SMAC; plus saved-copy mismatch / cc0/cc1 / CB9 interpretations.
+
+### 282.5 The mode-word STATE MACHINE decoded (A18-mode) - and the live state confirms it
+
+The decoder follow-up (next/trackA/A18-mode-word-state-machine.md, 424 lines, plus a correction
+banner on A17) resolved the mode word into a per-band **task state signature**, not a config word:
+
+| state | signature | handler |
+| --- | --- | --- |
+| IDLE | `0xF3BF037B` | CA `0xAE970` |
+| WORK-normal | `0xF3BF027B` | CA `0xAEE18` (12-byte work list at `[rxctx+0x1EC]`, no type-2 entry) |
+| WORK-type2 | `0xF3BD027B` | CA `0xAEE18` (a work-list entry with `u8[+3]==2`) |
+| SCAN | `0xF3B5037B` | CA `0xAE8FC` (a third signature, new) |
+
+The selector is the **band task state byte `u8[rxctx+0x1C8]`** (CA `0x174DB8`, phys
+`0x4082CDB8`) at the last state entry, plus the work-list content inside WORK. The bit meanings
+were corrected: the IDLE-vs-WORK-type2 XOR is `0x00020100` (bit17 and bit8; the earlier
+`0x00000200` note was a slip); WORK-normal vs WORK-type2 differ only in bit17. The alternate is a
+**normal WORK-state branch, not an error/timeout/recovery path**, and no CPU instruction tests the
+word (resolved readers: the band-start save at `0x4DE88` and the user-message RMWs); the word is
+SMAC device-IO space, so the consumer is hardware [U].
+
+**Live validation on the still-up no-entry boot (read-only):** the state byte word at
+`0x4082CDB8` = `0x00030001` -> `u8[rxctx+0x1C8] = 0x01` = **WORK**, exactly matching band0's
+`0xF3BD027B` (WORK-type2) signature and band1's `0xF3BF037B` (IDLE, consistent with band1 being
+unused). The state-machine map is therefore confirmed on hardware; the corrected saved-state
+addresses (`0x407FF12C/138/13C`, band1 `0x407FF1A8/B4/B8`) and the corrected `smacother`
+(`0x4082D8A8` = `0x0000c800`) were also read (saved-state slots read 0 on this boot - kept as [I]).
+
+**Host leverage:** the `mode_words` attribute is refuted (it writes 0xFFFFFFFF pre-start and the
+band start/state handlers overwrite). The only decoded message touching the word is the Table B
+user/station family (CA `0x10CD34`, key `0x000F` user-connect worker `0x62EC0`): if `body[0x1C]==1`
+it ORs `0x20000` then `0x10000` into `+0x50` - a host-settable bit17, but with side effects
+(it programs pair B / vap+0x494 / +0x52E) and it cannot restore bit8, so it turns WORK-type2 into
+WORK-normal, not IDLE. **A direct post-start RMW is STAGED / NOT AUTHORIZED:** after AP-ENABLED + a
+confirmed beacon, read `0x403FA050` and write `0xF3BF037B` (or `W | 0x00020100`), readback-verify,
+one write per boot, then the client auth; PASS = band0 lastauth updates; stop on page/mask/AP
+anomaly; re-read after the stimulus (a state handler may overwrite) and do not retry. Same writer
+class/window as the accepted PD18 pair-B write and the driver's own mode_words widget; RAM/register-
+only, reverted by reboot.
+
+**Probe correction (in flight):** the built patch 0009 carries the earlier A17 draft's saved-state
+and smacother addresses; a follow-up patch 0010/A19 is adding the corrected CAs, the state byte and
+the work-list rows, with the state labels [I]-graded.

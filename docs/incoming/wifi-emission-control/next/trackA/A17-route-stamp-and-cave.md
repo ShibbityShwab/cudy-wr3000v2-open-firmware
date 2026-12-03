@@ -29,6 +29,8 @@ mode word b0 `mode+0x50` = 0xf3bd027b (vs 0xf3bf037b on the round259 entry boot)
 was EMPTY and the RX log filter OFF (u8[0x407C4120]=0), so the pre-SPLIT gate records were never
 stored; probes are delivered on the same boots (g1 id13). [V* lead bench]
 
+CORRECTION 2026-12-03 (A18): the saved-state phys addresses in this doc carried a +0x20000 error - correct band0 values are 0x407FF12C (saved mask) / 0x407FF138 / 0x407FF13C (saved mode), band1 0x407FF1A8 / 0x407FF1B4 / 0x407FF1B8; the `smacother` CA is 0x1758A8 (phys 0x4082D8A8). The mode-word decode (sec. 1.4/4) is superseded by A18-mode-word-state-machine.md: the word is a per-band state-machine signature (IDLE 0xF3BF037B / WORK-normal 0xF3BF027B / WORK+type2 0xF3BD027B / SCAN 0xF3B5037B), selected by u8[rxctx+0x1C8] plus the work list at [rxctx+0x1EC].
+
 ---
 
 ## 0. TL;DR - the answers in one page
@@ -297,11 +299,11 @@ should capture, in one boot and pre-client as well as post-stimulus:
    route=0x0040 (D2=0x40, route bits 0). This is the only ground truth for the live stamp; the auth's
    stamp is [U] until a delivered auth or the cave.
 2. the **SMAC mode word pair** (rx_attrib's existing `mode+0x50`/`mode+0x54` row) and its saved
-   copies at CA 0x147138/0x14713C (host phys 0x4081F138/0x4081F13C). Prediction: 0xF3BF037B
+   copies at CA 0x147138/0x14713C (host phys 0x407FF138/0x407FF13C - corrected in A18). Prediction: 0xF3BF037B
    (entry) vs 0xF3BD027B (no-entry); if this holds across the next boots it is a read-only boot-class
    predictor and it *orders* the difference at the SMAC start/completion phase (read it pre-client).
 3. the **RX-complete mask** +0xE8 (phys 0x403FA0E8) and the saved mask at CA 0x14712C (phys
-   0x4081F12C); expected 0x0000003B or the boot-init 0xC6000002 - **bit2 must be 0**. Bit2=1 is the
+   0x407FF12C); expected 0x0000003B or the boot-init 0xC6000002 (the Lead's live no-entry read is 0xC6000002) - **bit2 must be 0**. Bit2=1 is the
    whole-band RX gate (section 4).
 4. the **template class byte** at CA 0x16FBD7 (phys 0x40827BD7, aligned read 0x40827BD4 byte3):
    expected 0x07 if the boot packer ran with the recorded RC value; 0x00/0xFF = packer did not run;
@@ -387,9 +389,9 @@ session (objdump 0xB53A0-0xB53D8):
 | **+0xE8 event mask** (producer gate bit2 = RX-complete) | 0x400420E8 / 0x400620E8 | **0x403FA0E8 / 0x4041A0E8** | u32 | **0x0000003B** after a completed band start (bits 0,1,3,4,5 masked, **bit2 clear**); boot-init value 0xC6000002 (bit2 clear) [V* beacon-driver-id T1] |
 | +0xE4 event ack / W1C | 0x400420E4 / 0x400620E4 | 0x403FA0E4 / 0x4041A0E4 | u32 | producer writes 4 on completion; timer ISR acks 0x80; mask-ack body 82/84 writes `(word0[obj+0x2BC] & 0x01000200) & ~status`; band start/stop write 0xFFFFFFFF. Read-only: a value that never changes across a stimulus = no SMAC activity; no side effects from reading |
 | +0x8FC bit2 | 0x400428FC / 0x400628FC | 0x403FA8FC / 0x4041A8FC | u32 | cleared by the start-completion path 0x4B6FE-0x4B70A; expected bit2 = 0 |
-| saved mask (pre-start copy) | 0x1470A8 + 0x7C*band + 0x84 | band0 0x14712C -> **0x4081F12C**; band1 0x1471A8 -> 0x4081F1A8 | u32 | equals the live mask when the save/restore completed cleanly; a mismatch = mid-flight or an extra writer |
-| saved +0x50/+0x54 mode copies | 0x1470A8+0x7C*band+0x90/0x94 | band0 **0x4081F138 / 0x4081F13C**; band1 0x4081F1B4/B8 | u32 | the pre-start mode word pair; the live +0x50 is later overwritten by the completion handlers (sec. 1.4), so live != saved is expected |
-| other SMAC-source ISR witnesses (related) | rxctx+0xCB8 / +0xCB9 / +0xCC2 | band0 0x4082D7A8 (CB8/CB9 bytes) and the cc block 0x4082D8B0 (CC2) | u8 | CB9 = common-timer ISR fire counter (bench 9 vs 0 discriminator, beacon-driver-id T5); CC2 = event-processor run counter. Movement while +0xCC0 is still = other SMAC sources are serviced -> an RX-complete-source-only fault |
+| saved mask (pre-start copy) | 0x1470A8 + 0x7C*band + 0x84 | band0 0x14712C -> **0x407FF12C**; band1 0x1471A8 -> 0x407FF1A8 (corrected in A18) | u32 | equals the live mask when the save/restore completed cleanly; a mismatch = mid-flight or an extra writer |
+| saved +0x50/+0x54 mode copies | 0x1470A8+0x7C*band+0x90/0x94 | band0 **0x407FF138 / 0x407FF13C**; band1 0x407FF1B4/B8 (corrected in A18) | u32 | the pre-start mode word pair; the live +0x50 is later overwritten by the completion handlers (sec. 1.4), so live != saved is expected |
+| other SMAC-source ISR witnesses (related) | rxctx+0xCB8 / +0xCB9 / +0xCC2 | band0 0x4082D8A8 (CB8/CB9 bytes; corrected in A18) and the cc block 0x4082D8B0 (CC2) | u8 | CB9 = common-timer ISR fire counter (bench 9 vs 0 discriminator, beacon-driver-id T5); CC2 = event-processor run counter. Movement while +0xCC0 is still = other SMAC sources are serviced -> an RX-complete-source-only fault |
 | MAC band interrupt-enable words (related) | 0x4010820C/0x40108214 (band0), 0x4010C200/0x4010C220 (band1) | 0x404C020C/0x404C0214, 0x404C4200/0x404C4220 | u32 | host-visible view of the MAC enables (smac-complete P8/P9: band0 0xF healthy, band1 0x1029/0x1039); not pending registers |
 | INTC pending | CA 0x4016xxxx | **not host-mapped** | - | the interrupt-pending words cannot be read from the host (smac-complete PROBES note); the fw-RAM ISR counters above are the substitute |
 
@@ -891,9 +893,9 @@ pointer exact-matched before following, aligned u32 reads only, no writes/locks)
 | `smacmask` | base+0xE8 -> phys **0x403FA0E8** / **0x4041A0E8** | u32 | steady after a completed band start **0x0000003B** (bit2 = RX-complete **0**; masked bits 0,1,3,4,5); boot-init 0xC6000002; **bit2=1 -> whole-band RX-complete gate shut** (section 4b) |
 | `smacack` | base+0xE4 -> phys **0x403FA0E4** / **0x4041A0E4** | u32 | informational: producer writes 4 per completion, timer ISR 0x80, mask-ack `(…0x01000200)&~status`; a value unchanged across the stimulus = no SMAC activity; reading has no side effect, **never write** |
 | `smac8fc` | base+0x8FC -> phys **0x403FA8FC** / **0x4041A8FC** | u32 | bit2 expected 0 (cleared by the start-completion path 0x4B6FE-0x4B70A) |
-| `savedmask` | CA 0x1470A8+0x7C*band+0x84 -> band0 **0x4081F12C**, band1 0x4081F1A8 | u32 | the pre-start mask copy; live==saved==bit2-clear excludes a persistent mask; a bit2-set saved copy explains a later masked interval |
-| `savedmode` | CA 0x1470A8+0x7C*band+0x90/0x94 -> band0 **0x4081F138 / 0x4081F13C** | u32 pair | the pre-start mode word pair; live +0x50 differs because the SMAC completion handlers write it after the save (sec. 1.4) |
-| `smacother` | rxctx+0xCB8/0xCB9 -> CA 0x1757A8 -> phys **0x4082D7A8** | u32 bytes | CB9 = common-timer ISR fire counter (beacon lane: bench 9 vs 0 = a top discriminator); movement while +0xCC0 does not = other SMAC sources serviced -> RX-source-only fault |
+| `savedmask` | CA 0x1470A8+0x7C*band+0x84 -> band0 **0x407FF12C**, band1 0x407FF1A8 (corrected in A18) | u32 | the pre-start mask copy; live==saved==bit2-clear excludes a persistent mask; a bit2-set saved copy explains a later masked interval |
+| `savedmode` | CA 0x1470A8+0x7C*band+0x90/0x94 -> band0 **0x407FF138 / 0x407FF13C** (corrected in A18) | u32 pair | the pre-start mode word pair; live +0x50 differs because the SMAC completion handlers write it after the save (sec. 1.4) |
+| `smacother` | rxctx+0xCB8/0xCB9 -> CA **0x1758A8** -> phys **0x4082D8A8** (corrected in A18) | u32 bytes | CB9 = common-timer ISR fire counter (beacon lane: bench 9 vs 0 = a top discriminator); movement while +0xCC0 does not = other SMAC sources serviced -> RX-source-only fault |
 | `tmplclass` | CA 0x16FBD7 (identity **0x40827BD7**; read aligned u32 at 0x40827BD4, take byte3) | u8 | **0x07** if the boot template packer ran with the recorded RC word 0x4f2e; 0x00/0xFF = packer did not run; 0x01 = the PD5 lane's datum reproduced (record; do not infer a frame class) |
 
 Keep the existing rows unchanged (authgate, g1items item13/20/21, band0/1 lastauth, vaps, fmt_stamp,
@@ -1074,7 +1076,7 @@ Mode-word writers (0xAE996-0xAE99E and 0xAEE6C-0xAEE7C) are quoted in section 1.
 > back with bar0read3, with a one-boot decision matrix that separates W1 (MAC/builder entry), W2
 > (route==8 local, D2 accepted or rejected) and W3 (named pre-SPLIT gate). Read-only probe addition:
 > SMAC start-state rows (smacptr 0x4082CE90, mask 0x403FA0E8 expected 0x3B bit2=0, ack 0x403FA0E4,
-> +0x8FC bit2, saved mask 0x4081F12C, saved mode 0x4081F138/3C, template class byte 0x40827BD7) in the
+> +0x8FC bit2, saved mask 0x407FF12C, saved mode 0x407FF138/3C, template class byte 0x40827BD7) in the
 > attribution family; no new module parameter.
 
 Proposed EVIDENCE-INDEX row (the Lead renumbers if EV-461 is taken; the latest current entry is 6.27):

@@ -345,3 +345,20 @@ fire (any boot) reads the SMAC path state directly: mode==alternate + mask bit2 
 alternate SMAC start path is the per-boot state to attack; mask bit2 set -> masked RX window; both
 normal -> not-SMAC. Still in flight: the A17-addendum decode of what selects the normal vs alternate
 path and whether a staged post-start band0+0x50 RMW is safe/valid.
+
+### PHASE 6 STATE-MACHINE FINDING (2026-12-03 16:45) + STAGED MODE-WORD RMW
+
+The SMAC band mode word `+0x50` is a per-band TASK-STATE SIGNATURE: IDLE `0xF3BF037B`, WORK-normal
+`0xF3BF027B`, WORK-type2 `0xF3BD027B`, SCAN `0xF3B5037B`; selected by `u8[rxctx+0x1C8]` (phys
+0x4082CDB8) + the work list inside WORK. Live on the no-entry boot: state byte 0x01 (WORK) and band0
+mode = WORK-type2; band1 = IDLE. The alternate is a normal WORK branch, not an error path.
+
+**STAGED EXPERIMENT (STAGED / NOT AUTHORIZED - needs the owner's explicit go-ahead):** after
+AP-ENABLED + a confirmed beacon, read phys 0x403FA050 and write `0xF3BF037B` (or `W | 0x00020100`)
+via the same /root/bw4m writer, readback-verify, ONE write per boot, then the client auth attempt;
+PASS = band0 lastauth snapshot updates (entry witness); re-read +0x50 after the stimulus (a state
+handler may overwrite - record, do not retry); abort on page/mask/AP anomaly; RAM/register-only,
+reboot-reverted; same writer class as the accepted PD18 pair-B write.
+
+Probe correction (patch 0010/A19) in flight: corrected saved-state (0x407FF12C/138/13C) + smacother
+(0x4082D8A8) rows and the new state-byte/work-list rows.
