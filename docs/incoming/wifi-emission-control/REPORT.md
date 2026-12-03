@@ -9092,3 +9092,26 @@ the Phase-4 R1 signature (accepted/appended, not delivered: the loss is below th
 D2H/deposit/host-consumer path), now measured in flight rather than inferred. Whether the entry witness
 is caused by set_mac_twice=1 (admission record) or is boot variance (class-A) is NOT determined by one
 fire - a repeat P2 fire is the next step.
+
+# 288. P2 REPRODUCED (rounds 276 + 277): set_mac_twice=1 GETS THE CLIENT AUTH INTO THE FIRMWARE AUTH BLOCK (2/2), BUT THE HOST STILL RECEIVES NOTHING (R1-TYPE)
+
+Two consecutive P2 fires (SET_MAC_TWICE=1, class-A boots, stock-parity otherwise):
+
+* **Entry witness in both:** round276 lastauth ts=0x00D2737C, round277 lastauth ts=0x00D22B83, both
+  decoding to the client SA 14:ac:60:46:83:9d; round276 post-window persistent (seq=1).
+* **Admission record branch ran in both:** bitmap=3 (2 entries), slot0 = {link 0x0106726C, flags
+  0x02000009, MAC tail} - versus Fire A (set_mac_twice=0): bitmap=1, flags 0x02000001, no link.
+  This is the audit-identified "pre-stamp admission surface" host lever, now fired and correlating
+  2/2 with the entry witness.
+* **Host still got nothing, both fires:** "mgmt path rx_delivered=0", ap_mlme "rx queued=0 parsed=0",
+  D2H decode 0 frames. Firmware post counters moved (g1id13_stats 6->17 both, queue0 drained,
+  d2h latch/shadow 0). That is the Phase-4 R1 signature, now measured in flight: accepted/appended,
+  lost below in the D2H/deposit/consumer path.
+* Client: 3 then 2 auth requests sent, all timed out; no-assoc.
+
+Caveat: both P2 fires were class-A boots. A control fire (set_mac_twice=0, round278) is armed to test
+whether the entry witness tracks set_mac_twice or the boot class. Either way the session has moved the
+frontier: if the control shows no entry witness, the host-side admission fix is real and the remaining
+problem is purely the D2H delivery path; if the control shows entry too, the remaining problem is the
+same but the attribution is boot-class. Next after the control: decode/attack the D2H delivery
+(Phase-4 R1) - the only wall left between a delivered auth and a working association.
