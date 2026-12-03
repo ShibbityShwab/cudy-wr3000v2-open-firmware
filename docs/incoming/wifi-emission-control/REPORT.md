@@ -9020,3 +9020,20 @@ resulting corrections:
   all 16 slots, SMAC band byte) - sha 3a7b4b3d..., bash -n OK.
 * **Frozen packet:** FIRE-QUEUE "DECISION PACKET" now carries the corrected Fire A + reduced P2
   (owner approval still required; no firmware patch).
+
+# 285. PHASE 7: ENTRY-DOC CAPS, THE READ-ONLY FIRE-A POLLER, AND THE HONEST RUN VERDICT (2026-12-03)
+
+* Entry docs capped/rotated: WHERE-WE-ARE <=60 lines, FIRE-QUEUE history moved to
+  `next/archive/FIRE-QUEUE-history-2026-12-03.md` (current packet 112 lines), STATUS 58, DECISIONS 17,
+  BENCH-LOG 16.
+* New tracked tool `tools/fireA-poll.py` (sha 01a537e5...): host-side, read-only Fire-A poller and
+  firmware log-store parser (snapshot / in-window poll / A14 section 12.6 parse), tested live on the
+  still-up boot. Live read-only result: filter master 0x407C40F0 = 0x01 (ENABLED; the old address
+  0x407C4120 reads 0), gates 0x4082A000 = 0x02020101, 0x4082A03B = 0x02, log store empty post-hoc
+  (head=tail=0x001181B4, chunk 0, seq 0x4c98), admission bitmap 0x00000001 and bucket[0x109] =
+  0x01067260 (the AP admission row is present and linked), band0 lastauth zero.
+* The bench wrapper `build/assoc-final-fire-lineA.sh` (sha 0dfd15a2...) no longer prints "VALID RUN"
+  for a run without an on-air witness; it prints "RUN COMPLETE - BOX-SIDE EVIDENCE ONLY" unless
+  `ON_AIR_CAPTURE=1`. This closes the audit finding about mislabelled runs.
+* The Fire-A packet now names the poller, the wrapper change, the evidence-class rule and the
+  corrected read set; the packet remains frozen pending the owner D1/D2/D3 decision.
