@@ -149,6 +149,8 @@ echo "== authclass probe (post-start, pre-client; read-only; A9 R1 class-state):
 cat $P/authclass 2>/dev/null
 echo "== poststate probe (post-start, pre-client; read-only; Phase-4 enqueue decision):"
 cat $P/poststate 2>/dev/null
+echo "== mac class words (read-only; classgate3 P-class CAs; entry-vs-no-entry comparison):"
+echo "   pool 0x403B82C4=$($READER 0x403B82C4 2>/dev/null) class 0x403B82CC=$($READER 0x403B82CC 2>/dev/null) d0 0x403B82D0=$($READER 0x403B82D0 2>/dev/null) b0 0x403B82B0=$($READER 0x403B82B0 2>/dev/null)"
 # ROUND 224: the D2H WAKE-KICK (env D2H_KICK_S seconds; default 0 = off).  The round-224 fire
 # (2026-12-02) showed the D2H mgmt-RX stream stopping at EXACTLY 64 nodes (~t=52.7 s: the D2H
 # node histogram g1 28 + g3 4 + g4 32 = 64, the known EV-367 stall), so the host client's auth
