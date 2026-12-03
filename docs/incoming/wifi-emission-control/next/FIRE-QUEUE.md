@@ -22,11 +22,15 @@ The probe-audit verdict (`build/audit/probe-audit.md`) must be folded in before 
 1. Deploy the current module (6dfda93d... / deploy b1f4790d...) - NOTE: never fired yet; this is its
    first hardware use. Stock-parity config as in the last accepted line.
 2. Pre-client reads (read-only): `rx_attrib`; `authuser`; `authclass`; `poststate` (all rows,
-   including the new smac/mask/saved/state/worklist/smacother/template rows); filter bytes
-   **0x407C40F0** (expect 0x01) and 0x407C4120 (old wrong address, for the record); log-store triage
-   **0x407D01B4/B8/BC** (head/tail/current-chunk; if chunk != 0 and list non-empty, dump the chunk
-   payload and parse with the A14 section 12.6 recipe); PKTRAM admission pack
-   **0x4023F260 / 0x4023EE84 / 0x40865A40**.
+   including the new smac/mask/saved/state/worklist/smacother/template rows); filter/gate bytes
+   **0x407C40F0** (expect 0x01), 0x407C4120 (old address, for the record), and the other three
+   log-filter gates **0x4082A000 byte0/byte1 and 0x4082A03B byte3** (a null store read is
+   uninterpretable without all four; A14 section 12.5); log-store triage **0x407D01B4/B8/BC**
+   (head/tail/current-chunk; if chunk != 0 and list non-empty, dump the chunk payload and parse with
+   the A14 section 12.6 recipe); PKTRAM admission: bitmap **0x40865A40**, hash bucket for the AP MAC
+   sum 0x109 at **0x4023EE84**, and the pool as **16 slots x 12 B = 0x4023F260..0x4023F31F** (the
+   firmware says 16 slots - the driver's HI5622_ADMISSION_SLOTS=128 can false-positive; the rung
+   build/lineA-box.sh now prints all 16 slots, sha 3a7b4b3d...).
 3. Client window: pinned client connects to cudy-ap-test; capture supplicant log (SME auth attempts)
    and, if a monitor radio is available, the on-air auth.
 4. During-window poll (tight loop, read-only): log-store triage words + cc0/cc1 + lastauth; after the
@@ -37,12 +41,21 @@ The probe-audit verdict (`build/audit/probe-audit.md`) must be folded in before 
    STOP, record, teardown.
 
 ### P2 - host-side admission fire (only with owner approval; fresh boot)
-Config: accepted line + `SET_MAC_TWICE=1` + `ROLE_TEMP_WRITE=1` (module params; the line already
-uses vap_set_mac=1, beacon_static=1, vap_add_body6=0, vap_two_cycle=0). Same read pack as Fire A.
+Config: accepted line + **`SET_MAC_TWICE=1` alone** (module param; the line already uses
+vap_set_mac=1, beacon_static=1, vap_add_body6=0, vap_two_cycle=0). **`ROLE_TEMP_WRITE=1` is NO-GO**
+(probe audit: the firmware copies the band byte u8[perlink+1]=0x4082CBF1 into admission-entry band
+bits, not a role; the role field comes from a dead writer; arming it would tag the 2.4 GHz record
+band=1). `VAP_WAIT_VALID` stays off. Same read pack as Fire A.
 PASS = the client's auth reaches the host AND the client associates (or at minimum the lastauth
 entry witness appears where the accepted line shows none); FAIL = no change (closes the
 record/role axis); INVALID = no client scan/on-air proof. Revert: reboot (params are load-time);
 stop on AP-start refusal, page/mask anomaly, or module fault.
+### Probe-audit verdict (independent, 2026-12-03, folded in)
+Patches 0002-0010: read-only / no-new-param / bounds+alignment+primitive usage OK; patch 0010's
+addresses were re-derived from the pinned firmware and are correct (first look - never fired).
+Fire A gaps fixed: 3 extra log-filter gate bytes, the hash bucket, 16-slot pool read (rung updated,
+sha 3a7b4b3d...). Known risk: `rx_attrib` predicted worst case can exceed PAGE_SIZE with >=4-5
+allocated user rows (truncation only; vscnprintf bounded; live 3,617/3,894 B).
 Record in `BENCH-LOG.md` (one line) and update `DECISIONS.md` D1/D5.
 
 ### Fire C (optional, separate packet) - firmware cave or mode-word RMW

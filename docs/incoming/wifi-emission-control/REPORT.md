@@ -8996,3 +8996,27 @@ A17/A18-mode/A14; EVIDENCE-INDEX EV-466 added; this section added. The process/A
 (decomposition, verification discipline, doc architecture) is folded into a dedicated audit report
 file. Bench untouched: these corrections are host-only, and the only device contact was read-only
 re-reads of the filter/mode bytes.
+
+# 284. INDEPENDENT PROBE AUDIT AND THE FROZEN FIRE-A/P2 PACKET (2026-12-03)
+
+The independent probe audit (the verification-asymmetry fix from the adversarial audit) audited every
+read in the attribution family against the pinned firmware and live captures. Findings and the
+resulting corrections:
+
+* **Verified:** all four attributes are read-only/no-new-param/bounded/aligned; the never-fired patch
+  0010 addresses (smacother 0x1758A8/band1 0x1766D0; saved-state 0x1470A8+0x7C family; state byte
+  0x4082CDB8/0x4082DBE0; worklist 0x174DDC/0x175C04; mode words 0x40042050 family; mask +0xE8 bit2)
+  were re-derived from the firmware and match live data - but the rows are first-look (never fired).
+* **P2 premise corrected:** `ROLE_TEMP_WRITE=1` is mispremised and unwired - the record builder
+  copies the band byte u8[perlink+1]=0x4082CBF1 into admission-entry band bits, and the real role
+  field has a dead writer. P2 is reduced to `SET_MAC_TWICE=1` alone (GO); `ROLE_TEMP_WRITE=1` is
+  NO-GO until re-scoped.
+* **Fire A reads extended:** add the other three log-filter gate bytes (0x4082A000/1, 0x4082A03B
+  byte3) - a null store read is uninterpretable without all four; wire the hash-bucket read
+  (0x4023EE84); read the admission pool as 16 slots x 12 B (0x4023F260..0x4023F31F; firmware says
+  16, the driver 128 can false-positive); note rx_attrib can exceed PAGE_SIZE with >=4-5 allocated
+  user rows (truncation only).
+* **Rung:** build/lineA-box.sh now prints the Fire-A block (gates, log-store triage, bitmap, bucket,
+  all 16 slots, SMAC band byte) - sha 3a7b4b3d..., bash -n OK.
+* **Frozen packet:** FIRE-QUEUE "DECISION PACKET" now carries the corrected Fire A + reduced P2
+  (owner approval still required; no firmware patch).
