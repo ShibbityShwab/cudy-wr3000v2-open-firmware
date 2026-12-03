@@ -8,7 +8,7 @@ interface must already be in monitor mode on the AP's channel:
     sudo iw dev wlanX set type monitor
     sudo ip link set wlanX up
     sudo iw dev wlanX set channel 6
-    sudo python3 auth-inject.py -i wlanX --sa 14:ac:60:46:83:9d --count 5
+    sudo python3 auth-inject.py -i wlanX --sa [client-mac-redacted] --count 5
 
 Why this exists: on a boot where the AP does not radiate its beacon, mac80211 refuses
 `iw connect` (no BSS entry) and wpa_supplicant's ap_scan=0 never associates. A crafted

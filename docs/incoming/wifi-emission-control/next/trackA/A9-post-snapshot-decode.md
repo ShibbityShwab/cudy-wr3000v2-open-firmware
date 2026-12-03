@@ -640,7 +640,7 @@ EVIDENCE-INDEX row:
 
 IMPORTANT, READ BEFORE CITING SECTION 6: the answer in 6.1 (the 0x9148C-0x9149C tail gate) was
 put to the bench with the read-only `authclass` probe (A11). On round268 (after a longer
-power-off) the `rx_attrib` last-auth snapshot read ts=0x00cfad40 seq=1 SA=14:ac:60:46:83:9d - the
+power-off) the `rx_attrib` last-auth snapshot read ts=0x00cfad40 seq=1 SA=[client-mac-redacted] - the
 unicast auth DID enter the CPU0 auth block - while the live class-00 object (the module ctx) read
 `type=2 state=1` (NOT state=0) and the auth was still not delivered (`auth30=0`, block user fields
 unchanged). So the tail-gate predicate was false on a boot with the entry witness: R1 is

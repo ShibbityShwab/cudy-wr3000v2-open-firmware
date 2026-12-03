@@ -79,7 +79,7 @@ mode-word write) plus the corrected probe constants - detailed in sec. 9.
 | The mode-B failure survives: stock-parity AP plan (round 242), the invented 0x02EA filter on/off (round 246), the vendor-parity single set_mac (round 247, a class-A variance), the pd18/pair-B boots | [V*] | `round242-stockparity`..`round247-setmaconce`, `mem-entries.md` 2026-12-02 |
 | the round-245 line is `set_mac_twice=1`; round-247 is `set_mac_twice=0`; `vap_add_body6` is not in the line = default 0 | [V] | `round245-pinned/fire.log:3`, `round247-setmaconce/fire.log:3`; `vapstart_frames.c:28` |
 | **the round-87 precondition is UNMET**: no lane has captured the client's unicast auth ON AIR; the fire is invalid without an observer frame `DA=02:00:68:69:35:01 SA=<client> subtype 0x0b` | [V*] | `mem-entries.md` 2026-11-30 02:10 item (4) |
-| on the decisive Dec-2 boots, no box log contains a received frame with `addr2` = the client MAC `14:ac:60:46:83:9d` (the MAC appears only in the supplicant logs) | [V] re-grep of `round24x/*` | `build/linux-kbuild/waves/round245-pinned` etc. |
+| on the decisive Dec-2 boots, no box log contains a received frame with `addr2` = the client MAC `[client-mac-redacted]` (the MAC appears only in the supplicant logs) | [V] re-grep of `round24x/*` | `build/linux-kbuild/waves/round245-pinned` etc. |
 | the box's RX is alive in those windows: a neighbour's probe is received and delivered; the producer counter is not frozen | [V*] | `round245-pinned/box-out.log:272` (`rx_delivered=6 tx_posted=12`), round-89/95 ledger |
 
 **Limit.** The delivery story currently rests on "probes delivered"; on rounds 242-247 the

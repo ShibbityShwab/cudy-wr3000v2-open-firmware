@@ -22,7 +22,7 @@ REPORT / EVIDENCE-INDEX / STATUS / ledger are untouched; the Lead integrates the
 
 > **The peer-lookup-failure continuation does not drop the frame.** At 0x908E4 the class object's
 > station-table lookup (FUN_1028F4, args class / SA / 6 / &out) returns 0x8B2D for the
-> unassociated SA 14:ac:60:46:83:9d; the code then branches at 0x908F4 straight to **0x911FC**,
+> unassociated SA [client-mac-redacted]; the code then branches at 0x908F4 straight to **0x911FC**,
 > which is a *flag re-evaluation* block, not a drop: with the forward flag still 1 (it was set to
 > class_obj[0xE] at 0x906C8 for FC 0xB0, and the auth-block clears were excluded by A8/A11) the
 > code goes 0x911FC -> 0x914A0 -> 0x9148C and, because no live class object satisfies
@@ -765,7 +765,7 @@ hexdumps (not reproduced as vendor bytes).
 ### 8.3 Round268 bench pins (cited, not re-derived)
 
 build/linux-kbuild/waves/round268-authclass/:
-rx-attrib-postfire.txt (lastauth ts=0x00cfad40 seq=1 SA=14:ac:60:46:83:9d),
+rx-attrib-postfire.txt (lastauth ts=0x00cfad40 seq=1 SA=[client-mac-redacted]),
 authclass-postfire.txt (class00 ptr=0x00119758 idx=0 type=2 state=1 bmp=0x3c15 band=0x0015ca08;
 class04 type=1 state=0; class18 type=0 state=0; chip51C=0x00 chip6DC=0x0000),
 census-postfire.txt (id13_events=1 auth30=0 probe191=0 b160_511=1 min_wire=max_wire=410),

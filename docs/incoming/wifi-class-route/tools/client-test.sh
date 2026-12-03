@@ -15,7 +15,7 @@
 # must have the recovery door READY and the read-only UART capture running.
 #
 # Usage: client-test.sh <client-mac> [timeout-seconds]
-#   client-test.sh 14:ac:60:46:83:9d 90
+#   client-test.sh [client-mac-redacted] 90
 #
 # Preconditions: human at the bench; client set to join `bench-ap` (open, ch 6); no other
 # process uses the box's SSH link.

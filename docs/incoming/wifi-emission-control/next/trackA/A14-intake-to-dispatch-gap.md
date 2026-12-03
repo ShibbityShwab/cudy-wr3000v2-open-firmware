@@ -237,7 +237,7 @@ boots' delivered id13 frames or by the live class table; G is not applicable; N 
 Bench record used (all [V*], local waves, no new fire):
 
 * Entry boots 259/262/268: lastauth snapshot = client SA (round268: ts=0x00cfad40, seq=1,
-  sa=14:ac:60:46:83:9d); round268 authgate=0x02; class00 type=2 state=1 bmp=0x3c15 band=0x15CA08;
+  sa=[client-mac-redacted]); round268 authgate=0x02; class00 type=2 state=1 bmp=0x3c15 band=0x15CA08;
   cc0/cc1=17/17; id13_events=1 (one 410-B frame), auth30=0.
 * No-entry boots 264-267, 269-274: lastauth ZERO; class00 identical (type=2 state=1 bmp=0x3c15
   band=0x15CA08) on all of 264-274; cc0/cc1=17..23; probes/beacons delivered (round274:
@@ -844,7 +844,7 @@ user record is not part of the witness, and the dup/rate checks run after the wr
 
 | datum | value | source |
 | --- | --- | --- |
-| entry boot witness | round268 lastauth ts=0x00cfad40 seq=1 sa=14:ac:60:46:83:9d; authgate=0x02 | build/linux-kbuild/waves/round268-authclass/rx-attrib-postfire.txt |
+| entry boot witness | round268 lastauth ts=0x00cfad40 seq=1 sa=[client-mac-redacted]; authgate=0x02 | build/linux-kbuild/waves/round268-authclass/rx-attrib-postfire.txt |
 | entry vs no-entry class tables identical | class00 type=2 state=1 bmp=0x3c15 band=0x15CA08 on 264-274 | round264-authclass ... round274-poststate (authclass-postfire.txt / box-out.log) |
 | no-entry intake | round274: cc0=17 cc1=17 cc5=0 cce=0; g1id13_stats=17; g1id3_stats=35; id13_events=7 delivered=6 | round274-poststate/poststate-postfire.txt, P4-RESULT.md |
 | no-entry class words | 0x403B82C4=0x7298, 0x403B82CC=0x4f2e, 0x403B82D0=0x00000524, 0x403B82B0=0x00007187; the rung now reads them post-start (sha ab68d79a) | round274-poststate/P4-RESULT.md |

@@ -1142,7 +1142,7 @@ Wi-Fi password; our own AP `bench-ap` is open.)
 3. **The client-side scan HEARD the AP**: `try2 ch6_bench_ap=1` - the last valid, independent
    air confirmation of the emission from a real client radio.
 4. **The box RECEIVED the client's probe requests through the RX path**: `rx_parse ... subtype
-   0x04 ... addr2=14:ac:60:46:83:9d ... rssi=-37/-66/-70/-77` (the host's wlan0 MAC), delivered to
+   0x04 ... addr2=[client-mac-redacted] ... rssi=-37/-66/-70/-77` (the host's wlan0 MAC), delivered to
    cfg80211 - the box's downlink RX works with a real client.
 5. The association did **not** complete: the `iw connect` attempts after the AP's MLME came up sent
    no auth frames the box could hear (no `AUTH`/`NEW_STATION` in the box log), and the interface
@@ -2808,7 +2808,7 @@ The real-DA and repeated-probe fires showed two artifacts:
   frame, so a rapid loop exhausts it) - the one-frame probe's 7 status events became 0 under the
   loop;
 * the destination `d6:0d:ab:64:1c:73` was **stale**: the laptop's wlan0 now uses a randomized MAC
-  (`72:95:d2:56:48:8c`, permaddr `14:ac:60:46:83:9d`) - so the seven no-ACKs were a frame aimed
+  (`72:95:d2:56:48:8c`, permaddr `[client-mac-redacted]`) - so the seven no-ACKs were a frame aimed
   at an address the client does not answer, not a broken TX path.
 
 ### 85.2 The fix [V]
@@ -8206,7 +8206,7 @@ SET_MAC_TWICE=0 STOCK_SETMAC_ONCE=0 (the one-frame stock identity composition, w
 
 * Pair A AND pair B both read 0x00000200/0x68693501 (rx_attrib slot 0): the stock composition programs the identity correctly; the old pair-B-is-zero story is dead for good.
 * T2 census: id13_events=1 auth30=0 (only the client's 116-B probe delivered).
-* rx_attrib last-auth snapshot: ts=0x00c3dfa4 seq=0x0001 SA=14:ac:60:46:83:9d - the client's own MAC. The snapshot is written only by the CPU0 auth-forward block (0x8F77C/0x8F874, store sites 0x8F90E-0x8F954), before its checks. So the unicast auth passed the MAC admission, the SPLIT host route and the class==1 gate and entered the auth block - then nothing reached the host.
+* rx_attrib last-auth snapshot: ts=0x00c3dfa4 seq=0x0001 SA=[client-mac-redacted] - the client's own MAC. The snapshot is written only by the CPU0 auth-forward block (0x8F77C/0x8F874, store sites 0x8F90E-0x8F954), before its checks. So the unicast auth passed the MAC admission, the SPLIT host route and the class==1 gate and entered the auth block - then nothing reached the host.
 * Valid negative for Q1: the stock identity path is exonerated; the wall is firmware-side in the CPU0 management-forwarding chain.
 
 ### 277.3 round260-authgate (ABORTED) and round261-authgate (VALID): clearing the block gate is not the bypass
@@ -8410,7 +8410,7 @@ write, no patch, no conclusion about R1 either way.
 
 A fifth L1 attempt followed a longer power-off (box unplugged for minutes). The verdict was again
 VALID with BOOT CLASS C - but this time the entry witness was present: the `rx_attrib` last-auth
-snapshot read `ts=0x00cfad40 seq=0x0001 SA=14:ac:60:46:83:9d` (the client's MAC), i.e. the unicast
+snapshot read `ts=0x00cfad40 seq=0x0001 SA=[client-mac-redacted]` (the client's MAC), i.e. the unicast
 auth DID enter the CPU0 auth block on this boot. The live `authclass` read on the same boot:
 
 ```

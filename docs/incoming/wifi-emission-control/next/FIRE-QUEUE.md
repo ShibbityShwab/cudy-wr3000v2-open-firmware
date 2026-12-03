@@ -9,6 +9,47 @@ built the read-only `authclass` class-state probe (A11, patch 0005) and relaxed 
 interlock (A10, patch 0004).** The CURRENT next work is the L1-L4 staging in the last section.
 Every item is attended (a human at the router), with the recovery door armed first.
 
+## DECISION PACKET (frozen 2026-12-03 16:06, real clock) - Fire A + P2 in one attended session
+
+**This is the only fire plan that is current. Older sections are history.**
+Prereqs (all must PASS before the first read): `tools/bench-link.sh` PASS; recovery door READY
+(`tools/recovery-card.sh`); `tools/check-init-shadow.sh` PASS; one cold boot (uptime < 300 s), one
+module load; `KEEPALIVE_MS=0`; bench operator present. Record the evidence class of the run
+("on-air" if the client's auth is captured: DA=02:00:68:69:35:01 subtype 0x0b; else "box-side only").
+The probe-audit verdict (`build/audit/probe-audit.md`) must be folded in before the fire.
+
+### Fire A - read-only, any boot class (highest information, zero writes)
+1. Deploy the current module (6dfda93d... / deploy b1f4790d...) - NOTE: never fired yet; this is its
+   first hardware use. Stock-parity config as in the last accepted line.
+2. Pre-client reads (read-only): `rx_attrib`; `authuser`; `authclass`; `poststate` (all rows,
+   including the new smac/mask/saved/state/worklist/smacother/template rows); filter bytes
+   **0x407C40F0** (expect 0x01) and 0x407C4120 (old wrong address, for the record); log-store triage
+   **0x407D01B4/B8/BC** (head/tail/current-chunk; if chunk != 0 and list non-empty, dump the chunk
+   payload and parse with the A14 section 12.6 recipe); PKTRAM admission pack
+   **0x4023F260 / 0x4023EE84 / 0x40865A40**.
+3. Client window: pinned client connects to cudy-ap-test; capture supplicant log (SME auth attempts)
+   and, if a monitor radio is available, the on-air auth.
+4. During-window poll (tight loop, read-only): log-store triage words + cc0/cc1 + lastauth; after the
+   window: the full pre-read set again, plus `poststate` (checks whether +0x50/state change after
+   auth - reverse causality).
+5. PASS/FAIL: entry witness (lastauth snapshot) present -> R1/R2/R3 read from poststate; absent ->
+   W1/W3 still open but P1 data (filter/logs/admission) narrowed. Any read fault or page alarm ->
+   STOP, record, teardown.
+
+### P2 - host-side admission fire (only with owner approval; fresh boot)
+Config: accepted line + `SET_MAC_TWICE=1` + `ROLE_TEMP_WRITE=1` (module params; the line already
+uses vap_set_mac=1, beacon_static=1, vap_add_body6=0, vap_two_cycle=0). Same read pack as Fire A.
+PASS = the client's auth reaches the host AND the client associates (or at minimum the lastauth
+entry witness appears where the accepted line shows none); FAIL = no change (closes the
+record/role axis); INVALID = no client scan/on-air proof. Revert: reboot (params are load-time);
+stop on AP-start refusal, page/mask anomaly, or module fault.
+Record in `BENCH-LOG.md` (one line) and update `DECISIONS.md` D1/D5.
+
+### Fire C (optional, separate packet) - firmware cave or mode-word RMW
+Only if the owner authorizes after Fire A/P2 results. The cave design is not implementation-ready
+(needs the S9/E5 fix + lint/qualification boot, >=2 boots). The mode-word RMW is withdrawn (false
+premise) and would be a last-resort shot on a verified WORK-type2 boot only.
+
 ## AUDIT CORRECTIONS (2026-12-03, adversarial audits) - READ BEFORE THE NEXT FIRE
 
 Two independent adversarial audits (claims/evidence + technical) ran on 2026-12-03. Summary of what

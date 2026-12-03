@@ -514,7 +514,7 @@ def main():
                 txt = open(p, errors="replace").read()
             except OSError:
                 continue
-            if "14:ac:60:46:83:9d" in txt:
+            if "[client-mac-redacted]" in txt:
                 (hits_sup if f == "supplicant.log" else hits_box).append(p)
     ck(not hits_box, "no box/other log contains the client MAC (observer precondition unmet)")
     ck(len(hits_sup) >= 4, "the client MAC appears in the round24x supplicant logs")

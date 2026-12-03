@@ -20,7 +20,7 @@ KAT: 116/116 + 75/75 + 85/85 (unchanged); two identical clean builds (CC=63, 0 w
 | wave | config | result | key evidence |
 | --- | --- | --- | --- |
 | round258-phase2-stockonce | stock_setmac_once=1 | INVALID: interlock pre-post refused (per-link[+1]=75 != 0); no AP | first live rx_attrib read: all identities/gate/C2/chain bases confirmed; slots held the boot test pattern |
-| round259-phase2-setmac-nogate | set_mac_twice=0, interlock off | VALID: AP_START=OK, client 3 auths timed out | pair A AND pair B = 0x00000200/0x68693501; T2 id13_events=1 auth30=0; lastauth snapshot SA = client 14:ac:60:46:83:9d seq=1 -> the auth ENTERED the block 0x8F77C |
+| round259-phase2-setmac-nogate | set_mac_twice=0, interlock off | VALID: AP_START=OK, client 3 auths timed out | pair A AND pair B = 0x00000200/0x68693501; T2 id13_events=1 auth30=0; lastauth snapshot SA = client [client-mac-redacted] seq=1 -> the auth ENTERED the block 0x8F77C |
 | round261-authgate | AUTHGATE=1 (gate bit1 cleared) | VALID: AP_START=OK, client 3 auths timed out | RMW verified 0x01000201 -> 0x01000001; T2 id13_events=4 auth30=0 (4x subtype 0x0d action 353 B); lastauth snapshot ZERO (block bypassed) -> bypass does not deliver |
 | round262-authuser | probe module, gate ON | VALID: AP_START=OK, client 3 auths timed out | user table: only id 0 allocated (b29=0x00 b204=0x32 w240=0 w244=0 b25f=0x00), identical before/after -> the block's attack/rate/dup exits (which write these) did NOT run; lastauth snapshot still updated |
 | round263-mgmtfilter0 | MGMT_FILTER=0 (no 0x02EA post) | VALID class C: AP_START=OK, client 2 auths timed out | filter_posts=0, filter_bitmap=0, id13_events=0, lastauth snapshot ZERO -> the host filter post is load-bearing (the firmware default delivers nothing) |

@@ -73,10 +73,10 @@
  },
  {
   "id": "B1-10",
-  "claim": "The round-87 on-air precondition was never met: no lane captured the client's unicast auth on air, and no box log in rounds 242-247 contains a received frame with addr2 = the client MAC 14:ac:60:46:83:9d (the MAC appears only in the supplicant logs). Therefore box-side silence on those boots cannot yet be attributed to the MAC filter.",
+  "claim": "The round-87 on-air precondition was never met: no lane captured the client's unicast auth on air, and no box log in rounds 242-247 contains a received frame with addr2 = the client MAC [client-mac-redacted] (the MAC appears only in the supplicant logs). Therefore box-side silence on those boots cannot yet be attributed to the MAC filter.",
   "grade": "V*",
   "evidence": "mem-entries.md 2026-11-30 02:10 item (4); grep of build/linux-kbuild/waves/round24x/*.log",
-  "regen": "grep -rln '14:ac:60:46:83:9d' build/linux-kbuild/waves/round24* | head",
+  "regen": "grep -rln '[client-mac-redacted]' build/linux-kbuild/waves/round24* | head",
   "confidence": "high"
  },
  {
