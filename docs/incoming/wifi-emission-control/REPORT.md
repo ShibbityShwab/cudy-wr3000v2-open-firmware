@@ -9429,3 +9429,31 @@ commanded, and no host-side lever exists (A21/A22). The only remaining route to 
 **staged F1 firmware patch** (build/fw-staged/FIRMWARE.F1.bin, sha bee59288..., NOT authorized).
 
 The N1 witness pack did its job: the zero-write read settled the last open mechanism with finality.
+
+# 301. W1/W2 REVISION 2: VERIFIER B1-B6 FIXES IMPLEMENTED; RE-AUDIT IN FLIGHT
+
+Following the independent verifier NO-GO (placement + W2 mask), the implementer produced revision 2 of
+patch 0012 (service.c only; still default-off; still 94 params):
+
+* **B1 placement:** the pre-release call was removed from hcc_arm_rings; the one-shot now runs in
+  `hcc_service_pass()` (service.c:832-833) after the D2H poll, guarded by `hi5622_ete_parity_ready`
+  (param != 0 && !attempted && boot_latched && plat_ready && dev_ready && phase in
+  {READY_TXQ_SYNC, ACTIVE} && all four rd layout_ok); the six hard gates are re-checked inside try;
+  one attempt per load; param 0 cannot reach the experiment.
+* **B2 W2 mask:** SR-error status[10:8] = 0x00000700 is recorded and **never acked**; ack only SR-done
+  [2:0] = 0x7; DR-done [20:16] = 0x001F0000 captured, never acked; >2 refused.
+* **B3 ack semantics:** CA 0x4003950C is write-1-to-clear; readback recorded not compared; verification
+  = acked bits clearing in the status register; still set -> ABORT_ACK_SEM, no further writes.
+* **B4:** every experiment readl is 0xFFFFFFFF-checked -> ABORT_WINDOW.
+* **B6:** writes go through the NEVER_WRITE-guarded hcc_writel (no raw writel added); attr gains the
+  post-ack `after[]` state.
+* Pins REV 2: module f43170b7... (1,915,556 B), deploy 7abdb3f8... (563,572 B), patch d74661a3...
+  (20,464 B, 487 lines, 5 hunks, additions-only 450/0), base service.c 9522c9cc... -> edited
+  2ba9a239...; two identical clean builds; KAT 116/87/85; reverse+forward byte-identical; default-off
+  proof via source first statement + inlined disasm. Report: next/trackA/A25-ete-arm-parity.md (REV 2).
+
+Also re-pinned the shared artifact rows in A10/A11/A13/A15/A16/A18/A19/A23 to the REV 2 module/deploy
+(the implementer could not touch them). The independent verifier (w1w2-verify) is re-auditing REV 2
+(build/audit/w1w2-verify2.md) before any fire. Note: W1 timing is now post-boot (the vendor applies it
+pre-release), documented as the verifier-mandated trade-off; in the expected boot the status is 0x100
+(SR-error only) so W2 performs zero writes and the W1 leg carries the decision.

@@ -1,0 +1,52 @@
+== A25 REVISION 2 placement + runtime gate verification (host-side read of stored live evidence)
+
+1. Why the pre-release arm point could never pass the gates (verifier B1)
+   file: build/uart-logs/20261203T152157Z-uart-fire-lineA.log
+   line 676   [51.732312] HCC arm: vendor-exact ETE init ... released=0
+   lines 679-685  every SR/DR channel enable read 0x00000000 at arm time
+   line 686   [51.882825] HCC arm: 7 channels armed ... firmware-owned enable still 0x0
+   line 688   [51.913377] release: 0x5a5a -> CA 0x40000108
+   line 762   [52.713098] hcc-core: boot_latched data=0x00000001
+   line 787   [53.042116] hcc-core: device_ready data=0x00000001
+   line 788   [53.065340] D2H DIRECT READY #2: g4 id2 device_ready decoded directly
+   line 789   [53.084729] cfg80211: ready handshake decoded (phase=READY_TXQ_SYNC, id1+id2)
+   => the old call ran inside hcc_arm_rings 0.98 s before boot_latched and 1.8 s
+      before the ready handshake; boot_complete, all-7-enables==1 and layout_ok
+      were all false there, so the SKIP path was the only possible outcome.
+
+2. New placement (revision 2)
+   hi5622_ete_arm_parity_try() is now called from hcc_service_pass(), inside the
+   existing h->lock, directly after hi5622_d2h_poll() (the direct-reader pass) and
+   before the cfg80211 ready step, only when hi5622_ete_parity_ready() is true:
+     param != 0 && !attempted
+     && core->boot_latched && core->plat_ready && core->dev_ready
+     && core->phase in {HCC_PHASE_READY_TXQ_SYNC, HCC_PHASE_ACTIVE}
+     && all four h->rd.ch[i].layout_ok
+   The trigger reads host-memory fields only; the hard gates are unchanged and are
+   re-evaluated inside the try before the first write.
+
+3. Live post-boot gate values (stored box read-out, host-side)
+   file: build/linux-kbuild/waves/round211-intrack-fire/box-out.log
+   line 3   handshake page CA 0x001bf000 = ... / ... / 2 / ... (+8==2:1 golden:1)
+            => hi5622_boot_complete() true (gate bit 1)
+   line 41  g+0x000 = 0x0000010a            => ETE block id gate (bit 2)
+   lines 48-54  ch0..ch6 +0x00=00000001     => all 7 channel enables == 1 (bit 4)
+   line 55  intr block (CA 0x40039500) 08=3f201818 => intr word gate (bit 3)
+            and 10=00000100                  => expected W2 status, bit 8 SR-error
+   (these are the same live values A21 sec. 6.2 quotes; the read-out is a read-only
+   ete_dump from the documented box boot)
+
+4. layout_ok (gate bit 5)
+   rd_chan_layout() sets h->rd.ch[i].layout_ok during the direct-reader poll that runs
+   in the same hcc_service_pass immediately BEFORE the trigger: the firmware record is
+   self-checked (chan/send CA + cfg pointer + depth) before any record read (A23 sec. 2;
+   the A23 witness read the records successfully on the box).  The flag is also visible
+   read-only to the fire operator BEFORE enabling the experiment: cat rd_status prints
+   "layout=OK/MISMATCH" per DR channel (d2h.c rd_status_show).  If a channel is not OK,
+   the trigger never fires (attempted=0, no write); the fire plan treats that as INVALID.
+
+5. W2 expected state in our boot
+   status CA 0x40039510 = 0x00000100 (round-211 line 55; A21 sec. 5.A).  The corrected
+   W2 acks ONLY the SR-done completion bits [2:0] (0x00000007); bit 8 is inside the
+   SR-error field [10:8] = 0x00000700 and is recorded, NEVER acked.  Therefore in the
+   expected boot W2 performs ZERO writes and reports "SR-error bits in status, NOT acked".

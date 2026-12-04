@@ -1,41 +1,44 @@
-== A25 W1/W2 ETE engine-parity staged experiment (ete_arm_parity): clean-build gates
-   (HOST-ONLY; no device contact)
+== A25 REVISION 2 (W1/W2 ETE engine-parity staged experiment): clean-build gates
+   (HOST-ONLY; no device contact).  Revision 2 is the fix for the independent
+   NO-GO in build/audit/w1w2-verify.md: placement B1, W2 mask B2, 0xFFFFFFFF
+   read coverage B4, ack-readback semantics B3, and the minor B6 items.
 tool:  /home/shibbityshwab/stockparity/tools/build.sh
        sha256 bb8c42153e8521e9e5fabbeeeb766550cd569c2496359063e24d56e7f1879bb9
-       CHANGED FOR THIS PATCH: EXPECT_PARAMS 93 -> 94 (the new ete_arm_parity param;
-       documented in A25 sec. 6).  EXPECT_CC stays 63 of course.
+       UNCHANGED by revision 2: EXPECT_PARAMS=94 (the A25 ete_arm_parity param),
+       EXPECT_CC=63.
 pins:  EXPECT_CC=63, EXPECT_PARAMS=94
 tree:  /home/shibbityshwab/stockparity/tree (changed file for this patch: service.c only)
-host stamp: 2569-12-04T04:41-04:43Z (raw host clock; lane doc date 2026-12-04)
+host stamp: 2569-12-04T05:07Z (raw host clock; lane doc date 2026-12-04)
 NOTE: build.sh deletes every *.o/*.ko in the tree first, then builds the whole module.
       Raw logs: A25-build1.log / A25-build2.log; full captured stdout:
-      A25-build1-gates.out / A25-build2-gates.out.
+      A25-build1-gates.out / A25-build2-gates.out; local (gitignored) saved
+      modules/logs: build/linux-kbuild/a25-r2/.
 
--- build 1 (OUT=build/linux-kbuild/a25/build1) --
+-- build 1 (OUT=/tmp/a25r2/build1) --
 CC=63 warnings=0 errors=0
 artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
-  size=1911572 sha256=4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c
-  symtab_symbols=3826 params=94
+  size=1915556 sha256=f43170b76086c5ec8f1a7274e827e2915b7bddacbb911d34bca9d9217297b49f
+  symtab_symbols=3843 params=94
 artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
-  size=560912 sha256=451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639
-  symtab_symbols=3765 params=94
+  size=563572 sha256=7abdb3f82f17bd079e97d652907a1433d4b19da9215b5b348c37ad6bb3296ab9
+  symtab_symbols=3782 params=94
 ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
-sha256=4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c size=1911572 params=94 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8
+sha256=f43170b76086c5ec8f1a7274e827e2915b7bddacbb911d34bca9d9217297b49f size=1915556 params=94 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
 strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
 ALL GATES PASS
 
--- build 2 (OUT=build/linux-kbuild/a25/build2) --
+-- build 2 (OUT=/tmp/a25r2/build2) --
 CC=63 warnings=0 errors=0
 artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
-  size=1911572 sha256=4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c
-  symtab_symbols=3826 params=94
+  size=1915556 sha256=f43170b76086c5ec8f1a7274e827e2915b7bddacbb911d34bca9d9217297b49f
+  symtab_symbols=3843 params=94
 artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
-  size=560912 sha256=451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639
-  symtab_symbols=3765 params=94
+  size=563572 sha256=7abdb3f82f17bd079e97d652907a1433d4b19da9215b5b348c37ad6bb3296ab9
+  symtab_symbols=3782 params=94
 ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
-sha256=4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c size=1911572 params=94 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8
+sha256=f43170b76086c5ec8f1a7274e827e2915b7bddacbb911d34bca9d9217297b49f size=1915556 params=94 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
 strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
 ALL GATES PASS
 
-== VERDICT: 2/2 clean builds PASS the pins and their module shas are IDENTICAL
+== VERDICT: 2/2 clean builds PASS the pins and their module/deploy shas are IDENTICAL
    (determinism evidence: A25-build-determinism.txt)

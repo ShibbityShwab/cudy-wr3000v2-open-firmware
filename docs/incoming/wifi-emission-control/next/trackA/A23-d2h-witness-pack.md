@@ -133,9 +133,9 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=94, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
 | builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`) |
-| tree module `tree/hi5622_wifi.ko` | 1,911,572 B, sha256 `4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c` |
-| unstripped deploy artifact | 1,911,572 B, same sha256 |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **560,912 B, sha256 `451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639`**, 94 params, .symtab/.strtab kept |
+| tree module `tree/hi5622_wifi.ko` | 1,915,556 B, sha256 `f43170b76086c5ec8f1a7274e827e2915b7bddacbb911d34bca9d9217297b49f` |
+| unstripped deploy artifact | 1,915,556 B, same sha256 |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **563,572 B, sha256 `7abdb3f82f17bd079e97d652907a1433d4b19da9215b5b348c37ad6bb3296ab9`**, 94 params, .symtab/.strtab kept |
 | new patch `patches/0011-d2h-witness-pack.patch` (REV 2b) | sha256 `69cbfe8f063a79e30b348d2e9d33038f087446c62b754727e249626495a649ab`, 8,181 B, 170 lines, 4 hunks, 2 files (hi5622_cfg80211.c, d2h.c) |
 | patch base (fresh accepted-A19 copies) | cfg80211.c `09e7cef2...` (123,615 B), d2h.c `3734bea5...` (36,642 B) |
 | edited sources (REV 2b) | cfg80211.c `b0d18337...`, d2h.c `cb04f88e...` |

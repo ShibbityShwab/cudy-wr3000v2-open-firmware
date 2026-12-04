@@ -1,36 +1,116 @@
-== A25 patch verification: 0012-ete-arm-parity.patch
-   (the A21 sec. 4 / A22-ranked W1+W2 default-off engine-parity experiment)
+== A25 REVISION 2 patch verification: 0012-ete-arm-parity.patch
+   (the A21 sec. 4 / A22-ranked W1+W2 default-off engine-parity experiment,
+    revision 2 = independent-verifier NO-GO fixes: placement B1, W2 mask B2,
+    0xFFFFFFFF read coverage B4, ack-readback semantics B3)
 file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0012-ete-arm-parity.patch
-sha256: ddc6845cae31e88ad6cf7009c1950a488680cf33bfabdc5cf5c57d7ce03d6150
-size: 13777 B  lines: 340  hunks: 5  files: 1 (service.c)
-NOTE: new patch on top of the accepted 0002-0011 chain.  The base tree is the REV2b
-state: cfg80211.c b0d18337... / d2h.c cb04f88e... (both UNCHANGED by this patch) and
-service.c 9522c9cc... (the only changed file).
+sha256: d74661a3ea4bccbc65f2dc9a331ab934ff898b204821f2a1d1831eff76610644
+size: 20464 B  lines: 487  hunks: 5  files: 1 (service.c)
+ADDITIONS ONLY: 450 added lines, 0 removed (diff header lines excluded).  The accepted
+line's source lines are not modified; revision 2 only adds the experiment (the
+hi5622_ete_arm_parity_try() call was moved from hcc_arm_rings to hcc_service_pass by
+adding it there - the patch is against the REV2b base, which contains neither).
 
 -- patch base (fresh pre-edit copy of service.c, the REV2b tree state):
-   /tmp/a25/snapshot/service.c  sha256 9522c9cc40e0fa75637de6532b222234c4d90d698ecf9ecb78b0c354f6317c9f
+   /home/shibbityshwab/stockparity/tree.leadbase/service.c
+   sha256 9522c9cc40e0fa75637de6532b222234c4d90d698ecf9ecb78b0c354f6317c9f
 -- edited source (post-patch):
-   /home/shibbityshwab/stockparity/tree/service.c  sha256 29fac5a92dddb356d03108b1a059063e24aadc3b668c988401c9e82cbbe7dd6b
+   /home/shibbityshwab/stockparity/tree/service.c
+   sha256 2ba9a239144d40b778bf66cc9d79a255fc557b465ff84062f40d1cc8034240f3
 
--- forward: apply to a fresh copy of the pre-edit base --
-$ cd /tmp/a25/fwd && patch -p1 -s < ../0012-ete-arm-parity.patch
-$ cmp /tmp/a25/fwd/service.c /home/shibbityshwab/stockparity/tree/service.c -> FWD_IDENTICAL
-
+-- forward: apply the INSTALLED patch to a fresh copy of the pre-edit base --
+$ cd /tmp/a25r2/fwd2 && patch -p1 -s < .../patches/0012-ete-arm-parity.patch
+$ cmp fwd2/service.c /home/shibbityshwab/stockparity/tree/service.c -> FWD_IDENTICAL
 -- reverse: apply -R to a copy of the edited tree --
-$ cd /tmp/a25/rev && patch -p1 -R -s < ../0012-ete-arm-parity.patch
-$ cmp /tmp/a25/rev/service.c /tmp/a25/snapshot/service.c -> REV_IDENTICAL
+$ cd /tmp/a25r2/rev2 && patch -p1 -R -s < .../patches/0012-ete-arm-parity.patch
+$ cmp rev2/service.c /tmp/a25r2/snapshot/service.c -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/service.c --label b/service.c snapshot/service.c tree/service.c
+  -> cmp with the installed patch -> PATCH_REGEN_IDENTICAL
 
--- DEFAULT-OFF PROOF (byte-identical behaviour of the accepted line):
-   * the param is declared default 0 (module_param_named(ete_arm_parity, ..., uint, 0644);
-     no value assigned -> 0);
-   * hi5622_ete_arm_parity_try() is called once from hcc_arm_rings after the ring readbacks
-     pass; its FIRST statement is:
-         if (!hi5622_ete_arm_parity)
-                 return;
-     i.e. with the default 0 it returns before any readl/writel in the function - the two
-     write sites (W1 glue writel, W2 ack writel) are unreachable and even the gates are not
-     evaluated.  No other existing code path is changed.
-   * a static scan of the whole patch shows writel() only at the two new experiment sites;
-   * the pre-existing arm writes (intr RMW, SR/DR programs, remap) are untouched by 0012.
+-- DEFAULT-OFF PROOF (source) --
+* the param is declared with no initialiser (BSS zero) and is named exactly
+  ete_arm_parity (module_param_named, uint, 0644);
+* hi5622_ete_arm_parity_try() first statement (service.c:379):
+      if (!hi5622_ete_arm_parity)
+              return;
+  i.e. before any readl/writel - the two experiment write sites are unreachable;
+* the new trigger hi5622_ete_parity_ready() also returns false when the param is 0
+  (host-memory check only), so the default path does not even call the try;
+* the patch adds NO raw writel()/writew()/writeb()/iowrite()/memcpy_toio()/PCI
+  config write.  The only two experiment writes go through the EXISTING
+  NEVER_WRITE-guarded hcc_writel() helper:
+      service.c:446   hcc_writel(ctx, glue_off, post);        (W1)
+      service.c:550   hcc_writel(ctx, intr_off + 4u, post);   (W2)
+* the accepted-line arm path (hcc_arm_rings) is unchanged except that it no longer
+  calls the experiment.
 
-VERDICT: reverse+forward apply reproduce the tree/base byte-for-byte; param 0 is a no-op.
+-- DEFAULT-OFF PROOF (built module, objdump --disassemble=hcc_service_pass) --
+The function is inlined into hcc_service_pass (no standalone symbol in the .ko).
+Path with the parameter at 0 (r6 = adjacent .bss state; [r6] = hi5622_ete_arm_parity):
+    64cc:	e5963000 	ldr	r3, [r6]
+    64d0:	e1a05000 	mov	r5, r0
+    64d4:	e3530000 	cmp	r3, #0
+    64d8:	0a00007f 	beq	66dc <hcc_service_pass+0x260>
+    64dc:	e5d62004 	ldrb	r2, [r6, #4]
+    64e0:	e3520000 	cmp	r2, #0
+    64e4:	1a00007c 	bne	66dc <hcc_service_pass+0x260>
+    64e8:	e594a00c 	ldr	sl, [r4, #12]
+    64ec:	e5da2051 	ldrb	r2, [sl, #81]	@ 0x51
+    64f0:	e3520000 	cmp	r2, #0
+    64f4:	0a000078 	beq	66dc <hcc_service_pass+0x260>
+    64f8:	e5da20a8 	ldrb	r2, [sl, #168]	@ 0xa8
+    64fc:	e3520000 	cmp	r2, #0
+    6500:	0a000075 	beq	66dc <hcc_service_pass+0x260>
+    6504:	e5da20a9 	ldrb	r2, [sl, #169]	@ 0xa9
+    6508:	e3520000 	cmp	r2, #0
+    650c:	0a000072 	beq	66dc <hcc_service_pass+0x260>
+    6510:	e59a2094 	ldr	r2, [sl, #148]	@ 0x94
+    6514:	e2422004 	sub	r2, r2, #4
+    6518:	e3520001 	cmp	r2, #1
+  64d8: beq 66dc   ; param 0 -> skip to 0x66dc = mutex_unlock (the experiment block exit)
+  64dc: ldrb r2,[r6,#4]   ; hi5622_ete_parity.attempted (must be 0)
+  ... host-state ready predicate: boot_latched / plat_ready / dev_ready / phase /
+      all four layout_ok (no device IO) ...
+  6570: ldr r3,[r4,#4]    ; ctx->bar0   (gate 0)
+  6578: cmp r3,#0 ... windows_programmed
+  6590: bl hi5622_boot_complete  ; first device read: only after param+ready+gates 0
+  65a8: ldr r3,[r3]       ; ETE block id (gate 2) - first experiment MMIO
+  => with ete_arm_parity=0 the block branches out at 0x64d8, before any experiment MMIO.
+
+-- forbidden-CA scan (added lines only) --
+grep -i -E '392f0|10161000|pci_(read|write)_config|memcpy_toio|iowrite|writeb|writew'
+on the added lines: NONE.  Added numeric CA constants are only 0x400392E8 (W1 glue
+chn_res), 0x4003950C / 0x40039510 (W2 ack/status), 0x3F201818 (intr gate word),
+0x0000010A (ETE block id), 0x000003FF / 0x00000020 (W1 pre/post), 0xFFFFFC20 (W1
+mask), 0x001F0707 / 0x00000700 / 0x00000007 / 0x001F0000 (W2 status fields), and
+0xFFFFFFFF (window sentinel).  No 0x400392F0, no 0x10161000, no +0x28/+0x48 channel
+writes, no DR A-side write, no channel-enable write.
+
+-- W2 mask fix (verifier B2) --
+status = readl(CA 0x40039510); bits = status & 0x001F0707 (A21 1.3)
+  [2:0]   = 0x00000007  SR done   -> the ONLY acked completion bits
+  [10:8]  = 0x00000700  SR error  -> recorded verbatim, NEVER acked (0x100 = bit 8;
+                                     expected latched status in our boot, A21 5.A)
+  [20:16] = 0x001F0000  DR done   -> captured, NEVER acked (A21 4.2; abort DR_DONE)
+The old revision tested bits & 0x0000F800 (dead mask: cannot intersect 0x001F0707)
+and would have acked status 0x100; revision 2 acks only 0x7.
+
+-- W2 ack-readback semantics (verifier B3) --
+A21 1.3 annotates the clear register CA 0x4003950C as write-1-to-clear (vendor ISR:
+read ; OR status bits ; write).  A write-1-to-clear register has no sticky readback,
+so revision 2 does NOT compare readback == ack|bits.  It records the clear-register
+readback (after=[]) and verifies the write effect where it is observable: the acked
+SR-done bits must clear in the STATUS register on the next read; if they are still
+set the experiment aborts with ABORT_ACK_SEM (8) and issues no further writes.  Any
+0xFFFFFFFF on any read aborts ABORT_WINDOW (2) with no further writes.
+
+-- apply-compatibility cross-check --
+$ git apply --check -p1 0012-ete-arm-parity.patch   (in a dir holding the base service.c) -> OK
+$ git apply -p1 0012-ete-arm-parity.patch           -> resulting service.c == edited tree -> FWD_IDENTICAL
+$ patch -p1 --dry-run -s < 0012-ete-arm-parity.patch (applied to tree.leadbase/service.c) -> OK
+=> the patch is clean under both git apply and plain patch(1) on the pinned REV2b base.
+
+-- scope check --
+the tree source edit for this revision is exactly one file: stockparity/tree/service.c
+(9522c9cc... -> 2ba9a239...); all other source files in the tree are untouched by
+revision 2 (only generated build products changed under the clean rebuilds).
