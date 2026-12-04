@@ -9852,3 +9852,32 @@ Independent a30-verify audit is running (pins, default-off disassembly, ordering
 patch reversibility, fire readiness). The rung-only A29 retest delta audit is also in flight; whichever
 GO arrives first determines the next attended entry-witness fire - the rung-only retest is preferred as
 it needs no new module, with A30 as the fallback/next lever.
+
+# 316. A30 AUDIT: THE DRIVER PATCH IS GO; THE MODULE STAGING/FIRE-LINE PREP IS THE SECOND-LEVER TASK (B1-B7) - THE RUNG-ONLY RETEST REMAINS THE FIRST FIRE
+
+a30-verify audited the A30 assoc-response patch independently (build/audit/a30-verify.md):
+
+* **Patch/module: GO, no code MUST-FIX.** Pins reproduced (module 72f5dc82..., deploy 45958989...,
+  patch 0014 e147e92b..., build.sh 22fdcdc8..., KATs 116/87/85); three builds section-identical apart
+  from the build-id note; default-off parity proven by an independent A/B/C harness (gate 0 == A28
+  live assoc post 196 B/106 IE/0x0fff; gate 1 = +22-B RSNE 218 B/128 IE) and by disassembly of each
+  gate; ordering/rollback verified (response is the first wire post; cfg80211 notify before it;
+  user_add/asoc_syn after; failure paths roll back the notified station); patch reverse/forward exact;
+  only the 3 files changed.
+* **NO-GO to fire "this module" at this stamp:** the artifacts deploy slot and the live fire line still
+  pin the A28 module (6d0e9001..., 95 params) and the wrapper/rung do not pass `ap_mlme_assoc_fix`/
+  `assoc_tx_aid`; the staging + pins + re-audit (B1-B7) are required, and only as the D10 SECOND lever
+  after the rung-only retest.
+* **Prep list for the A30 fire (after the rung-only fire):** B1 stage deploy 45958989.../565,848 B/
+  97 params; B2 wrapper pin/size/params + identity loop add ap_mlme_assoc_fix/assoc_tx_aid + require
+  fix=1/aid=0; B3 rung insmod add the two params, gate sha/params and fix=1/aid=0; B4 correct the
+  A30 report expectation (~245 ms removed from the internal chain, not the measured +579 ms
+  handler-start term; still-late is likely [I]); B5 operationalize PARTIAL/FAIL from the numeric
+  rx_ms -> post delta (<320 ms PARTIAL-H2, >=320 ms PARTIAL-H1/FAIL-on-latency); B6 note the
+  AID/user_add confound (clean AID A/B only at fix=0); B7 re-pin the live wrapper.
+* Residual risks recorded: gate-1-only asoc_syn(1)-failure leaves a notified station; host-table
+  refusal flag optimism; early notify vs hostapd key posts; AID<->firmware-user-index [U]; latency
+  most likely PARTIAL/FAIL; build-id path dependence.
+
+The armed fire is the D10 FIRST lever: the rung-only retest (MGMT_CTL_PARITY=0, FRAME_GAP_MS=20) with
+the A28 module, awaiting the operator cold boot. A30 staging happens after that result.
