@@ -9596,3 +9596,20 @@ works (probes prove it). The remaining blocker on this boot is the ORIGINAL inta
 admitted to the auth block on some boots). The decisive next fire: F1b again, hoping for an
 entry-witness boot (rate was ~3/4 tonight) - then the auth should be deposited, delivered, and (for the
 first time) answered, potentially completing the client association.
+
+# 307. F1b RUN 3: VALID AND EFFECTIVE AGAIN, BUT ANOTHER NO-ENTRY BOOT (THE INTAKE LOTTERY IS NOW THE ONLY GATE)
+
+Third F1b run (round284-f1b2, class-C boot):
+
+* AP started (valid run; invalid gates pass), F1b deposit effective again: rd_dep dr0 deposited=237,
+  dr3=33 over the run; rd_status nodes=153 (>64); no overruns/bad.
+* **No entry witness** (live post-window lastauth ts=0): the client sent 4 auth requests, none reached
+  the CPU0 auth block, so no auth entered the deposited stream; mgmt RX delivered=5 (the neighbours
+  action frames), probe responses 5; client no-assoc.
+* This is the second consecutive no-entry boot (round283, round284). Earlier tonight the entry-witness
+  rate was 3/4; the intake lottery is now the only gate between F1b and a delivered+answered auth.
+
+Status: the deposit wall is crossed and validated by three F1b runs (safe, no invalid gates); the host
+reader, in-driver MLME and TX path are proven by probe responses. The remaining requirement is an
+entry-witness boot (auth admitted to the auth block) - no host-side lever for it is known. The next
+F1b run is armed; the operator can keep rolling cold boots or stop for the day.
