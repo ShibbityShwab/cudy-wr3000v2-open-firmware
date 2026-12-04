@@ -9637,3 +9637,40 @@ question is why the two posted auth responses produce no TX completion while pro
 host-side decode of the TX path (the probe path logs a "TX PRIME (the SMAC response handshake opens on
 this submission)"; the auth path may need the same prime/handshake, or the emission window/timing
 closed), then one more fire on an entry-witness boot.
+
+# 309. A27: WHY THE AUTH RESPONSES DO NOT COMPLETE - AND THE FIX DESIGN (ctl parity + TX-window prime + readout)
+
+A27 (decoder10, next/trackA/A27-auth-rsp-tx-decode.md, 382 lines) decoded the last wall:
+
+* The round285 auth responses travel the **same wire** as the probe responses that did complete:
+  hap_tx_mgmt -> himg_build_hcc_mgmt_tx -> g0 id6, and the current builder writes ctl[4]=0/ctl[5]=0,
+  so probe (202 B) and auth (90 B) differ only in frame length/subtype/ring position. The firmware
+  g0-id6 handler (CA 0x601FC) routes both through the same ctl[4]!=1 fallback (CA 0x60860) -> force
+  class 5 -> queue manager 0xBFE54 -> class-5 TX queue (band+0xD78) -> drain 0xB889E -> submit
+  0xB8528/0x52FB4 -> SMAC response builder 0x11C964; the round286 saved capture proves that leg
+  delivers and reports probe frames (7 mgmt posts -> 7 g1 id3 syn 0x01f3 completions 66-430 ms), and
+  there is **no subtype discriminator** rejecting 0x0B while accepting 0x05.
+* What can silently lose an enqueued frame with no host-visible counter is the **TX handshake state**:
+  the per-class credit byte [band+class*20+0xDFD] (>1 makes the drain skip) and the per-link window
+  u8[+0x115] + staged descriptor u32[+0x40] the SMAC builder requires. The round285 timeline (probe
+  completions through 65.81 s, auth posts 66.65/66.78 s, client on-channel and timing out) fits that
+  state/timing wall (H1, [I]), not a per-frame auth drop.
+* **Recommended minimal fix:** restore the two vendor control-block bytes the current tree lost -
+  ctl[4]=0x01, ctl[5]=(frame[0]>>4)&0x0f (the historical validated fill in
+  build/assoc-build-tree/hi5622_mgmt_logic.c:211-212; the Dec-2 rewrite dropped it) - and in the same
+  fire prime/keep the TX-event window hot with the existing driver keepalive (KEEPALIVE_MS=1000,
+  KA_SHAPE=0 = the historic 30-B auth frame on the same g0 id6 carrier). Also fix the readout: save
+  full dmesg, print the cfg80211_status mgmt line (tx_status_0x1f3), and take read-only post-window
+  reads of smac_gate (+0x40/+0x114/+0x115), the class-5 queue (band+0xD78/+0xD80) and the credit byte
+  (band+5*20+0xDFD = +0xE61).
+* Fire plan: one attended ENTRY-WITNESS F1b boot; PASS = the client moves past authentication or an
+  0x01f3 completion pairs the two ap_mlme AUTH posts; FAIL = unchanged; INVALID = AP/golden/page/lane
+  gates, sha mismatch, or no entry witness. If the reads show queued-but-never-fetched, the staged next
+  technique is the firmware-side bounded patch (queue-drain early-out 0xB88E4 / SMAC handshake 0x11CA2E),
+  not another host lever.
+
+A27 also corrected two record points: the 10 completions from round285 were [V-lead] live dmesg reads
+(now backed by the round286 saved capture for probe completions), and the F1b edited sites in the
+firmware are CA 0xC66B4/0xC676E and the caves 0x108240/0x1083A0 - the TX path is stock code.
+An implementer is now building P1 (mgmt_ctl_parity param) + P3 (readout rows) with rebuild/KATs/patch
+and an independent verifier will audit before the fire.
