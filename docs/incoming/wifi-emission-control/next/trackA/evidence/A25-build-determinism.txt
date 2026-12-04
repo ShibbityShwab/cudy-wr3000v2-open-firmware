@@ -1,0 +1,20 @@
+== A25 two-build determinism + saved-module byte comparison
+claim: two clean builds of the SAME tree (A10+A11+A13+A15+A16+A18+A19+N1rev2b+A25) produce
+the SAME module bytes.
+
+-- two sequential clean builds (build.sh: full clean; -j$(nproc)) --
+build 1 output (A25-build1-gates.out): tree/hi5622_wifi.ko sha256=4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c size=1911572
+build 2 output (A25-build2-gates.out): tree/hi5622_wifi.ko sha256=4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c size=1911572
+
+-- the tree module's local copies from builds 1 and 2 were kept and compared --
+paths (gitignored build/ evidence):
+  build/linux-kbuild/a25/build1-module.ko
+  build/linux-kbuild/a25/build2-module.ko
+sha256sum: both 4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c
+cmp build1-module.ko build2-module.ko -> IDENTICAL (exit 0, no output)
+
+-- the --strip-debug deploy artifact (the fire wrapper's file) is identical too --
+build 1 and 2: size=560912 sha256=451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639
+
+VERDICT: the two builds are byte-identical; the fire artifact is reproducible from the
+tracked sources + the pinned toolchain (build.sh with EXPECT_PARAMS=94).

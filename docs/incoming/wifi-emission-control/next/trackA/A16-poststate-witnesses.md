@@ -73,16 +73,16 @@ D2H latch/shadow, out1) so one capture carries the whole decision.
 
 ## 5. Pins
 
-Built with `/home/shibbityshwab/stockparity/tools/build.sh` (EXPECT_CC=63, EXPECT_PARAMS=93),
+Built with `/home/shibbityshwab/stockparity/tools/build.sh` (EXPECT_CC=63, EXPECT_PARAMS=94),
 pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 
 | item | pin |
 | --- | --- |
-| clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
+| clean build gates | CC=63, warnings=0, errors=0, params=94, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
 | builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A18 (SMAC/mask witness rows), A19 (SMAC state-machine rows/corrections) and N1 (D2H witness pack): current pins are in the artifact rows below, while the A16-round record is 1,884,088 B / `241d3c95...` (evidence/A16-pins.txt) |
-| tree module `tree/hi5622_wifi.ko` | **1,898,764 B, sha256 `6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f`** (shared post-N1 build; A16-round was 1,884,088 B / `241d3c95...`) |
-| unstripped deploy artifact | same 1,898,764 B / sha256 as the tree module (build.sh copy, shared post-N1 build) |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **554,504 B, sha256 `29e7567323567b8991075f666ab08f2a9df84f16b53e7cb17085fdd3aaec29f8`** (shared post-N1 build; A16-round 546,660 B / `01f1cc6a...`, A18-round 549,496 B / `a6cfcafa...`, A19-round 550,692 B / `b1f4790d...`), 93 params, .symtab/.strtab kept |
+| tree module `tree/hi5622_wifi.ko` | **1,911,572 B, sha256 `4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c`** (shared post-A25 build; A16-round was 1,884,088 B / `241d3c95...`) |
+| unstripped deploy artifact | same 1,911,572 B / sha256 as the tree module (build.sh copy, shared post-A25 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **560,912 B, sha256 `451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639`** (shared post-A25 build; A16-round 546,660 B / `01f1cc6a...`, A18-round 549,496 B / `a6cfcafa...`, A19-round 550,692 B / `b1f4790d...`), 94 params, .symtab/.strtab kept |
 | new patch `patches/0008-poststate-witnesses.patch` | sha256 `e3acf1b13bbcdf08be567a35515e1770892523d37d5ad6a65dad07cbd9fd1c7e`, 10,553 B, 189 lines, 6 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`, the A15 state) | sha256 `7fc92dc000f85253bba04644197d53abc1428df0799f8f762843aed0fa862a7b` (105,719 B) |
 | edited `hi5622_cfg80211.c` | sha256 `bb1f745943bb0da6a9d0b1a153ba75f567c968cea0e9d049054f5b6e6fdc44cb` |

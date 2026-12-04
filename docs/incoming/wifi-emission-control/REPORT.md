@@ -9355,3 +9355,33 @@ pre-verified artifact so a future decision is a yes/no rather than a build:
 No firmware was deployed or flashed; nothing was run on the device. The order of operations remains:
 (1) N1 cold-boot fire (armed) -> expected window wall; (2) optional W1/engine-parity parity fire;
 (3) F1 firmware fire ONLY on explicit owner authorization.
+
+# 298. W1/W2 ENGINE-PARITY EXPERIMENT STAGED (patch 0012) - THE FIRST WRITE-CAPABLE PATCH, DEFAULT-OFF
+
+Patch `0012-ete-arm-parity.patch` (sha ddc6845c..., 13,777 B, 340 lines, 5 hunks, 1 file service.c;
+base REV2b service.c 9522c9cc..., edited 29fac5a9...; patches 0002-0011 unchanged) adds the A21/A22
+falsification experiment behind `ete_arm_parity` (uint, default 0 = accepted-line behavior):
+
+* **0** = off: the try function returns before any MMIO read/write; the accepted line is unchanged
+  (the only build-visible change is the extra parameter, 93->94; tools/build.sh EXPECT_PARAMS=94,
+  sha bb8c4215...).
+* **1** = W1 only: the vendor-exact missing init write, glue chn_res CA 0x400392E8 (BAR0 0x3F12E8)
+  RMW `v & 0xFFFFFC20` (expected 0x3FF -> 0x20), once per load, readback logged.
+* **2** = W1 + W2: plus the completion-status ack the vendor does: status CA 0x40039510 & 0x001F0707
+  OR'd into clear CA 0x4003950C, at most 4 writes, never when the mask is zero, readback each.
+* Hard gates before any write (all must hold, else SKIP with zero writes): windows_programmed,
+  boot_complete, ETE id == 0x10A, intr word 0x40039508 == 0x3F201818, all 7 channel enables == 1,
+  rd layout_ok, W1 pre-read exactly 0x3FF, any 0xFFFFFFFF read aborts. Abort also on readback
+  mismatch, firmware exception-mask CA 0x00040008 change, intr-word change under W2, or a DR
+  transfer-done bit. New read-only `ete_parity` attr shows param/gates/W1/W2/abort state.
+* Placement: once at the end of hcc_arm_rings(), after the ring readbacks and before the armed
+  release (vendor order intr -> rings -> glue chn_res).
+* Pins: module 4eacba74... (1,911,572 B, 94 params), deploy 451a52f5... (560,912 B, 94 params); two
+  identical clean builds; KAT 116/87/85; reverse+forward patch byte-identical; additions-only
+  (0 removed lines). Report: next/trackA/A25-ete-arm-parity.md.
+
+An independent verifier (w1w2-verify) is auditing this first write-capable patch (default-off proof,
+gates, exact writes, abort list, forbidden-CA scan) for GO/NO-GO before any fire. Expected outcome of a
+W1/W2 fire: FAIL (no rd_status change) - falsification of the engine-start hypothesis; PASS would be
+rd_status nodes > 64 / mgmt delivered. The N1 fire (REV 2b, module 29e756...) remains armed and waiting
+for the operator cold boot.

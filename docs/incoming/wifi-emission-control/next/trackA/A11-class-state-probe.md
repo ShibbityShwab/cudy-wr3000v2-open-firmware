@@ -95,16 +95,16 @@ windows are not programmed the attribute prints only
 
 ## 5. Pins
 
-Built with `/home/shibbityshwab/stockparity/tools/build.sh` (EXPECT_CC=63, EXPECT_PARAMS=93),
+Built with `/home/shibbityshwab/stockparity/tools/build.sh` (EXPECT_CC=63, EXPECT_PARAMS=94),
 pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 
 | item | pin |
 | --- | --- |
-| clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
+| clean build gates | CC=63, warnings=0, errors=0, params=94, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
 | builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A13 (read-only `poststate`), A15 (poststate item/stat extension), A16 (W1/W2 witness rows), A18 (SMAC/mask witness rows), A19 (SMAC state-machine rows/corrections) and N1 (D2H witness pack): current pins are in the artifact rows below; the A11-round record is 1,872,628 B / `1b347abf...` (evidence/A11-pins.txt) |
-| tree module `tree/hi5622_wifi.ko` | **1,898,764 B, sha256 `6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f`** (shared post-N1 build; A11-round was 1,872,628 B / `1b347abf...`) |
-| unstripped deploy artifact | same 1,898,764 B / sha256 as the tree module (build.sh copy, shared post-N1 build) |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **554,504 B, sha256 `29e7567323567b8991075f666ab08f2a9df84f16b53e7cb17085fdd3aaec29f8`** (shared post-N1 build; A11-round 539,380 B / `19936416...`, A13-round 543,224 B / `0a8fc835...`, A15-round 544,604 B / `96c8eb2b...`, A16-round 546,660 B / `01f1cc6a...`, A18-round 549,496 B / `a6cfcafa...`, A19-round 550,692 B / `b1f4790d...`), 93 params, .symtab/.strtab kept |
+| tree module `tree/hi5622_wifi.ko` | **1,911,572 B, sha256 `4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c`** (shared post-A25 build; A11-round was 1,872,628 B / `1b347abf...`) |
+| unstripped deploy artifact | same 1,911,572 B / sha256 as the tree module (build.sh copy, shared post-A25 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **560,912 B, sha256 `451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639`** (shared post-A25 build; A11-round 539,380 B / `19936416...`, A13-round 543,224 B / `0a8fc835...`, A15-round 544,604 B / `96c8eb2b...`, A16-round 546,660 B / `01f1cc6a...`, A18-round 549,496 B / `a6cfcafa...`, A19-round 550,692 B / `b1f4790d...`), 94 params, .symtab/.strtab kept |
 | new patch `patches/0005-authclass-probe.patch` | sha256 `673096c60d111b91f164218fe742b2a0340949660d2d181d7a9197e3173fa8a2`, 7,157 B, 151 lines, 2 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`) | sha256 `cd7bc4ea995ec0984f7558fe4c31b44827e7d5e9feec570dfcdd2ca27444e0f9` (81,400 B) |
 | edited `hi5622_cfg80211.c` | sha256 `f93094d1d32fadf8242b206fdacff783ead8fe520275e415c3365997e19d9470` |

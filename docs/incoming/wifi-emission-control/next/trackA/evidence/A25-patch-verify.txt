@@ -1,0 +1,36 @@
+== A25 patch verification: 0012-ete-arm-parity.patch
+   (the A21 sec. 4 / A22-ranked W1+W2 default-off engine-parity experiment)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0012-ete-arm-parity.patch
+sha256: ddc6845cae31e88ad6cf7009c1950a488680cf33bfabdc5cf5c57d7ce03d6150
+size: 13777 B  lines: 340  hunks: 5  files: 1 (service.c)
+NOTE: new patch on top of the accepted 0002-0011 chain.  The base tree is the REV2b
+state: cfg80211.c b0d18337... / d2h.c cb04f88e... (both UNCHANGED by this patch) and
+service.c 9522c9cc... (the only changed file).
+
+-- patch base (fresh pre-edit copy of service.c, the REV2b tree state):
+   /tmp/a25/snapshot/service.c  sha256 9522c9cc40e0fa75637de6532b222234c4d90d698ecf9ecb78b0c354f6317c9f
+-- edited source (post-patch):
+   /home/shibbityshwab/stockparity/tree/service.c  sha256 29fac5a92dddb356d03108b1a059063e24aadc3b668c988401c9e82cbbe7dd6b
+
+-- forward: apply to a fresh copy of the pre-edit base --
+$ cd /tmp/a25/fwd && patch -p1 -s < ../0012-ete-arm-parity.patch
+$ cmp /tmp/a25/fwd/service.c /home/shibbityshwab/stockparity/tree/service.c -> FWD_IDENTICAL
+
+-- reverse: apply -R to a copy of the edited tree --
+$ cd /tmp/a25/rev && patch -p1 -R -s < ../0012-ete-arm-parity.patch
+$ cmp /tmp/a25/rev/service.c /tmp/a25/snapshot/service.c -> REV_IDENTICAL
+
+-- DEFAULT-OFF PROOF (byte-identical behaviour of the accepted line):
+   * the param is declared default 0 (module_param_named(ete_arm_parity, ..., uint, 0644);
+     no value assigned -> 0);
+   * hi5622_ete_arm_parity_try() is called once from hcc_arm_rings after the ring readbacks
+     pass; its FIRST statement is:
+         if (!hi5622_ete_arm_parity)
+                 return;
+     i.e. with the default 0 it returns before any readl/writel in the function - the two
+     write sites (W1 glue writel, W2 ack writel) are unreachable and even the gates are not
+     evaluated.  No other existing code path is changed.
+   * a static scan of the whole patch shows writel() only at the two new experiment sites;
+   * the pre-existing arm writes (intr RMW, SR/DR programs, remap) are untouched by 0012.
+
+VERDICT: reverse+forward apply reproduce the tree/base byte-for-byte; param 0 is a no-op.

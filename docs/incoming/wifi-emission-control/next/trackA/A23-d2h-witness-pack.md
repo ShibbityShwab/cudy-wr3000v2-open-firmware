@@ -99,7 +99,7 @@ mutually exclusive SKIPPED/dep branches): **ete_dump 1,975 B** and **rd_dep 2,08
   contract constant the accepted hcc_rings service.c uses); no writes.
 * `rd_dep` performs only `rd_fw_u32()` (firmware-RAM window) and one bounded `rd_pktram_va()`
   read; **no** write helper, no register write, no frame post, no /dev/mem, no new module
-  parameter (93-param pin); it runs only when catted, so no behavioural path.
+  parameter (94-param pin); it runs only when catted, so no behavioural path.
 * It takes the existing `rd->lock` (same as `rd_status`), fails closed on
   `!ctx->windows_programmed`, exact-matches the record CA and self-checks the record layout
   before reading, re-checks `(c->base_ca & 3)` and bounds-checks the PKTRAM node address; a bad
@@ -126,16 +126,16 @@ reference for the staged W1/E1a falsification fires.
 
 ## 6. Pins
 
-Built with `/home/shibbityshwab/stockparity/tools/build.sh` (EXPECT_CC=63, EXPECT_PARAMS=93),
+Built with `/home/shibbityshwab/stockparity/tools/build.sh` (EXPECT_CC=63, EXPECT_PARAMS=94),
 pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 
 | item | pin |
 | --- | --- |
-| clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
+| clean build gates | CC=63, warnings=0, errors=0, params=94, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
 | builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`) |
-| tree module `tree/hi5622_wifi.ko` | 1,898,764 B, sha256 `6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f` |
-| unstripped deploy artifact | 1,898,764 B, same sha256 |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **554,504 B, sha256 `29e7567323567b8991075f666ab08f2a9df84f16b53e7cb17085fdd3aaec29f8`**, 93 params, .symtab/.strtab kept |
+| tree module `tree/hi5622_wifi.ko` | 1,911,572 B, sha256 `4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c` |
+| unstripped deploy artifact | 1,911,572 B, same sha256 |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **560,912 B, sha256 `451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639`**, 94 params, .symtab/.strtab kept |
 | new patch `patches/0011-d2h-witness-pack.patch` (REV 2b) | sha256 `69cbfe8f063a79e30b348d2e9d33038f087446c62b754727e249626495a649ab`, 8,181 B, 170 lines, 4 hunks, 2 files (hi5622_cfg80211.c, d2h.c) |
 | patch base (fresh accepted-A19 copies) | cfg80211.c `09e7cef2...` (123,615 B), d2h.c `3734bea5...` (36,642 B) |
 | edited sources (REV 2b) | cfg80211.c `b0d18337...`, d2h.c `cb04f88e...` |
@@ -144,7 +144,7 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 
 Host-side artifact check: `strings` on the strip-debug deploy artifact shows the new
 `ete status/control/ack`, `DR send words` and `D2H deposit witness` rows; `nm` shows
-`ete_dump_show`/`rd_dep_show` and `dev_attr_rd_dep`; 93 params.
+`ete_dump_show`/`rd_dep_show` and `dev_attr_rd_dep`; 94 params.
 
 ## 7. Regeneration commands
 
@@ -162,7 +162,7 @@ sha256sum /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko \
 /home/shibbityshwab/stockparity/tools/build.sh /tmp/a23fix2/build2
 sha256sum /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko \
           /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
-# expect both pairs identical: 6b330122... and 29e75673...
+# expect both pairs identical: 4eacba74... and 451a52f5... (A25 module; 0012 added the param)
 
 # 2. host KAT (all three blocks; unchanged)
 OUT=/tmp/a23fix2 bash /home/shibbityshwab/stockparity/tools/run-kat.sh
@@ -196,7 +196,7 @@ cmp /tmp/a23/rev/d2h.c /tmp/a23/snapshot/d2h.c
   `A23-build1/2-gates.out` - the two clean builds and their identical shas
 * `evidence/A23-kat.txt` - the full run-kat.sh output (116/116, 87/87, 85/85)
 * `evidence/A23-patch-verify.txt` - forward + reverse apply, both byte-for-byte identical
-* `evidence/A23-pins.txt` - every sha/size above + the read addresses, expected values, decision
+* `evidence/A25-pins.txt` - every sha/size above + the read addresses, expected values, decision
   matrix and the output-budget arithmetic
 * local (gitignored) build evidence: `build/linux-kbuild/a23fix2/` (REV 2; the REV 1 `a23/` logs are
   superseded)

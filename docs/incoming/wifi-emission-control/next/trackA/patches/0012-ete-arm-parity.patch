@@ -1,0 +1,340 @@
+--- a/service.c
++++ b/service.c
+@@ -42,6 +42,60 @@
+ MODULE_PARM_DESC(hcc_cece_mode,
+ 		 "CECE policy: 0=evidence-driven (default), 1=never, 2=+manual kick");
+ 
++/* W1/W2 ETE engine-parity falsification experiment (A21 sec. 4; A22 ranked W1
++ * as the best remaining host-side fire candidate and expects FAIL).
++ * DEFAULT 0 = the accepted line's behaviour: the try function returns on its
++ * first line, before any read or write, so a default boot is byte-identical.
++ *   1 = W1 only: the init-only glue channel-resource RMW the vendor performs
++ *       and our arm never did (CA 0x400392E8 &= 0xFFFFFC20, after the ring
++ *       programs, before release).
++ *   2 = W1 + W2: additionally the ETE completion-status ack service the vendor
++ *       ISR performs (status CA 0x40039510 & 0x001F0707 OR-ed into the clear
++ *       register CA 0x4003950C, at most 4 writes, never a zero-mask write).
++ * Hard fail-closed: every gate and every readback is checked BEFORE/after each
++ * write; any anomaly aborts the experiment with no further writes.  These are
++ * device-IO writes inside the glue/intr windows the vendor itself writes each
++ * boot; MMIO-only, nothing persists across a power-cycle. */
++unsigned int hi5622_ete_arm_parity;
++module_param_named(ete_arm_parity, hi5622_ete_arm_parity, uint, 0644);
++MODULE_PARM_DESC(ete_arm_parity,
++		 "ETE engine-parity experiment (A21 4): 0=off/accepted behaviour (default), 1=W1 glue chn_res RMW, 2=W1+W2 completion-status ack; read-only ete_parity attr shows the result");
++
++#define HI5622_CA_ETE_GLUE_CHN_RES	0x400392e8u	/* glue chn_res (A21 1.1 row 10) */
++#define HI5622_ETE_BLOCK_ID_OK		0x0000010au	/* ETE block id word (BAR0+0x00) */
++#define HI5622_ETE_INTR_POST		0x3f201818u	/* intr word after the vendor &= 0xFFE0F8F8 RMW */
++#define HI5622_ETE_PARITY_STATUS_MASK	0x001f0707u	/* completion/error bits (A21 1.3) */
++#define HI5622_ETE_PARITY_W2_MAX	4u
++
++enum hi5622_ete_parity_abort {
++	HI5622_ETE_PARITY_OK = 0,
++	HI5622_ETE_PARITY_ABORT_GATE,		/* a gate failed: no write attempted */
++	HI5622_ETE_PARITY_ABORT_WINDOW,		/* a read returned 0xffffffff */
++	HI5622_ETE_PARITY_ABORT_READBACK,	/* write readback mismatch */
++	HI5622_ETE_PARITY_ABORT_EXCP_MASK,	/* firmware exception-mask changed */
++	HI5622_ETE_PARITY_ABORT_INTR_MASK,	/* intr word changed under W2 */
++	HI5622_ETE_PARITY_ABORT_DR_DONE,	/* a DR completion appeared (capture, no write) */
++	HI5622_ETE_PARITY_ABORT_INVALID,	/* pre-state already the vendor post value */
++};
++
++struct hi5622_ete_parity_state {
++	bool		attempted;
++	u32		level;
++	u32		abort;
++	u32		gates;		/* bitmask of gates passed before the writes */
++	const char	*why;
++	u32		w1_pre;
++	u32		w1_post;
++	u32		w1_rb;
++	u32		w2_writes;
++	u32		w2_status[HI5622_ETE_PARITY_W2_MAX];
++	u32		w2_ack[HI5622_ETE_PARITY_W2_MAX];
++	u32		w2_rb[HI5622_ETE_PARITY_W2_MAX];
++	u32		excp_before;
++	u32		excp_after;
++};
++static struct hi5622_ete_parity_state hi5622_ete_parity;
++
+ #define HI5622_HCC_IDX_LOW_MASK	0x3ffu
+ 
+ /* ---------------------------------------------------------------------
+@@ -184,6 +238,226 @@
+ 	hr->fill_last = readl(ch + HI5622_ETE_CH_B_CNS);
+ }
+ 
++/* ---------------------------------------------------------------------
++ * W1/W2 ETE engine-parity experiment (A21 sec. 4; A22 ranked W1 first)
++ *
++ * READ-ONLY unless ete_arm_parity != 0.  All gates are checked BEFORE the
++ * first write and a failed gate means SKIP with no write.  Every write is
++ * followed by a readback compare; any anomaly sets an abort reason and stops
++ * the experiment immediately (no further writes).
++ * -------------------------------------------------------------------*/
++static u32 hi5622_ete_parity_excp(struct hi5622_pci *ctx)
++{
++	return readl(ctx->bar0 + HI5622_BAR0_EXCP_MASK) & 0xffffu;
++}
++
++/* Returns NULL when all gates hold; otherwise a static reason string and the
++ * bitmask of gates that did pass (bit 0 windows, 1 boot, 2 block id, 3 intr
++ * word, 4 all 7 channel enables, 5 DR record layout self-check). */
++static const char *hi5622_ete_parity_gates(struct hi5622_pci *ctx,
++					   struct hi5622_hcc_service *h,
++					   u32 *gate_bits)
++{
++	u32 id, intr, i, en;
++
++	*gate_bits = 0;
++	if (!ctx->bar0 || !ctx->windows_programmed)
++		return "windows not programmed";
++	*gate_bits |= 1u << 0;
++	if (!hi5622_boot_complete(ctx))
++		return "boot not complete";
++	*gate_bits |= 1u << 1;
++	id = readl(ctx->bar0 + HI5622_ETE_BAR0);
++	if (id == 0xffffffffu)
++		return "ETE block read 0xffffffff";
++	if (id != HI5622_ETE_BLOCK_ID_OK)
++		return "ETE block id != 0x10a";
++	*gate_bits |= 1u << 2;
++	intr = readl(ctx->bar0 + hi5622_io_bar0(HI5622_CA_ETE_INTR));
++	if (intr == 0xffffffffu)
++		return "intr word read 0xffffffff";
++	if (intr != HI5622_ETE_INTR_POST)
++		return "intr word != 0x3f201818";
++	*gate_bits |= 1u << 3;
++	for (i = 0; i < HI5622_HCC_SR_CH_COUNT; i++) {
++		en = readl(ctx->bar0 + HI5622_ETE_BAR0 +
++			   h->sr[i].ete.chan_off + HI5622_ETE_CH_ENABLE);
++		if (en != 1u)
++			return "SR channel enable != 1";
++	}
++	for (i = 0; i < HI5622_HCC_DR_CH_COUNT; i++) {
++		en = readl(ctx->bar0 + HI5622_ETE_BAR0 +
++			   h->dr[i].ete.chan_off + HI5622_ETE_CH_ENABLE);
++		if (en != 1u)
++			return "DR channel enable != 1";
++	}
++	*gate_bits |= 1u << 4;
++	for (i = 0; i < HI5622_HCC_DR_CH_COUNT; i++) {
++		if (!h->rd.ch[i].layout_ok)
++			return "DR record layout self-check MISMATCH";
++	}
++	*gate_bits |= 1u << 5;
++	return NULL;
++}
++
++static void hi5622_ete_arm_parity_try(struct hi5622_pci *ctx)
++{
++	struct hi5622_hcc_service *h = ctx->hcc;
++	struct device *dev = &ctx->pdev->dev;
++	struct hi5622_ete_parity_state *st = &hi5622_ete_parity;
++	const char *why;
++	u32 gate_bits = 0u, i, v, post, rb, status, bits, ack;
++	u32 glue_off = hi5622_io_bar0(HI5622_CA_ETE_GLUE_CHN_RES);
++	u32 intr_off = hi5622_io_bar0(HI5622_CA_ETE_INTR);
++
++	/* DEFAULT-OFF: the accepted line's behaviour is unchanged - this is the
++	 * first statement, before any read, and no writel is reachable from
++	 * here when the parameter is 0. */
++	if (!hi5622_ete_arm_parity)
++		return;
++	st->level = hi5622_ete_arm_parity;
++	st->abort = HI5622_ETE_PARITY_OK;
++	if (st->attempted) {
++		dev_warn(dev, "ETE parity: already attempted in this module load (level %u, abort %u) - refusing a second run\n",
++			 st->level, st->abort);
++		return;
++	}
++	st->attempted = true;
++	st->excp_before = hi5622_ete_parity_excp(ctx);
++	why = hi5622_ete_parity_gates(ctx, h, &gate_bits);
++	st->gates = gate_bits;
++	if (why) {
++		st->abort = HI5622_ETE_PARITY_ABORT_GATE;
++		st->why = why;
++		dev_warn(dev, "ETE parity: SKIP (%s) - gates 0x%02x pass; no write performed\n",
++			 why, gate_bits);
++		return;
++	}
++	dev_info(dev, "ETE parity: gates OK (0x%02x), level %u; W1 glue CA 0x%08x pre=0x%08x\n",
++		 gate_bits, st->level, HI5622_CA_ETE_GLUE_CHN_RES,
++		 readl(ctx->bar0 + glue_off));
++
++	/* W1: the vendor init-only glue channel-resource RMW (A21 1.1 row 10). */
++	v = readl(ctx->bar0 + glue_off);
++	st->w1_pre = v;
++	if (v == 0xffffffffu) {
++		st->abort = HI5622_ETE_PARITY_ABORT_WINDOW;
++		st->why = "glue read 0xffffffff";
++		dev_warn(dev, "ETE parity: ABORT - glue CA 0x%08x read 0xffffffff (window bound/unmapped); no write\n",
++			 HI5622_CA_ETE_GLUE_CHN_RES);
++		return;
++	}
++	if (v == 0x00000020u) {
++		st->abort = HI5622_ETE_PARITY_ABORT_INVALID;
++		st->why = "glue pre already vendor post 0x20";
++		dev_warn(dev, "ETE parity: INVALID (inconclusive) - glue CA 0x%08x pre-read already equals the vendor post value 0x00000020; no write\n",
++			 HI5622_CA_ETE_GLUE_CHN_RES);
++		return;
++	}
++	if (v != 0x000003ffu) {
++		st->abort = HI5622_ETE_PARITY_ABORT_GATE;
++		st->why = "glue pre != 0x3ff";
++		dev_warn(dev, "ETE parity: SKIP - glue CA 0x%08x pre-read 0x%08x is not the expected vendor pre-state 0x000003ff; no write\n",
++			 HI5622_CA_ETE_GLUE_CHN_RES, v);
++		return;
++	}
++	post = v & 0xfffffc20u;
++	writel(post, ctx->bar0 + glue_off);
++	wmb();
++	rb = readl(ctx->bar0 + glue_off);
++	st->w1_post = post;
++	st->w1_rb = rb;
++	dev_info(dev, "ETE parity W1: glue CA 0x%08x 0x%08x -> 0x%08x readback=0x%08x (%s)\n",
++		 HI5622_CA_ETE_GLUE_CHN_RES, v, post, rb,
++		 rb == post ? "OK" : "MISMATCH");
++	if (rb != post) {
++		st->abort = HI5622_ETE_PARITY_ABORT_READBACK;
++		st->why = "W1 readback mismatch";
++		dev_err(dev, "ETE parity: ABORT - W1 readback mismatch; no further writes this load\n");
++		return;
++	}
++	if (hi5622_ete_parity_excp(ctx) != st->excp_before) {
++		st->abort = HI5622_ETE_PARITY_ABORT_EXCP_MASK;
++		st->why = "exception mask changed after W1";
++		dev_err(dev, "ETE parity: ABORT - firmware exception-mask changed after W1; no further writes\n");
++		return;
++	}
++	if (st->level < 2u)
++		return;
++
++	/* W2: vendor completion-status ack (status -> clear register OR-write),
++	 * at most HI5622_ETE_PARITY_W2_MAX writes, never a zero-mask write. */
++	for (i = 0; i < HI5622_ETE_PARITY_W2_MAX; i++) {
++		status = readl(ctx->bar0 + intr_off + 8u);
++		st->w2_status[i] = status;
++		if (status == 0xffffffffu) {
++			st->abort = HI5622_ETE_PARITY_ABORT_WINDOW;
++			st->why = "status read 0xffffffff";
++			dev_warn(dev, "ETE parity W2: ABORT - status CA 0x%08x read 0xffffffff; no write\n",
++				 HI5622_CA_ETE_INTR + 8u);
++			break;
++		}
++		bits = status & HI5622_ETE_PARITY_STATUS_MASK;
++		if (!bits)
++			break;
++		if (bits & 0x001f0000u) {
++			st->abort = HI5622_ETE_PARITY_ABORT_DR_DONE;
++			st->why = "DR transfer-done bit appeared";
++			dev_warn(dev, "ETE parity W2: ABORT - status CA 0x%08x = 0x%08x has a DR transfer-done bit (0x%06x); capture rd_status now, NOT acking\n",
++				 HI5622_CA_ETE_INTR + 8u, status, bits);
++			break;
++		}
++		if (bits & 0x0000f800u) {
++			/* SR error bits: record verbatim, do not ack (A21 1.3). */
++			st->why = "SR error bits in status (not acked)";
++			dev_warn(dev, "ETE parity W2: status 0x%08x has SR error bits 0x%06x - recording, NOT acking\n",
++				 status, bits);
++			break;
++		}
++		if (readl(ctx->bar0 + intr_off) != HI5622_ETE_INTR_POST) {
++			st->abort = HI5622_ETE_PARITY_ABORT_INTR_MASK;
++			st->why = "intr word changed under W2";
++			dev_warn(dev, "ETE parity W2: ABORT - intr word CA 0x%08x changed; no write\n",
++				 HI5622_CA_ETE_INTR);
++			break;
++		}
++		ack = readl(ctx->bar0 + intr_off + 4u);
++		if (ack == 0xffffffffu) {
++			st->abort = HI5622_ETE_PARITY_ABORT_WINDOW;
++			st->why = "ack read 0xffffffff";
++			dev_warn(dev, "ETE parity W2: ABORT - ack CA 0x%08x read 0xffffffff; no write\n",
++				 HI5622_CA_ETE_INTR + 4u);
++			break;
++		}
++		writel(ack | bits, ctx->bar0 + intr_off + 4u);
++		wmb();
++		rb = readl(ctx->bar0 + intr_off + 4u);
++		st->w2_ack[i] = ack;
++		st->w2_rb[i] = rb;
++		st->w2_writes++;
++		dev_info(dev, "ETE parity W2: status CA 0x%08x=0x%08x bits=0x%06x, ack CA 0x%08x 0x%08x -> 0x%08x readback=0x%08x (%s)\n",
++			 HI5622_CA_ETE_INTR + 8u, status, bits,
++			 HI5622_CA_ETE_INTR + 4u, ack, ack | bits, rb,
++			 rb == (ack | bits) ? "OK" : "MISMATCH");
++		if (rb != (ack | bits)) {
++			st->abort = HI5622_ETE_PARITY_ABORT_READBACK;
++			st->why = "W2 readback mismatch";
++			dev_err(dev, "ETE parity: ABORT - W2 readback mismatch; no further writes this load\n");
++			break;
++		}
++		if (hi5622_ete_parity_excp(ctx) != st->excp_before) {
++			st->abort = HI5622_ETE_PARITY_ABORT_EXCP_MASK;
++			st->why = "exception mask changed after W2";
++			dev_err(dev, "ETE parity: ABORT - firmware exception-mask changed after W2; no further writes\n");
++			break;
++		}
++	}
++	st->excp_after = hi5622_ete_parity_excp(ctx);
++	if (st->abort == HI5622_ETE_PARITY_OK && st->w2_writes > 0u)
++		dev_info(dev, "ETE parity: W2 completed %u ack write(s); next poll should show the status bits clear\n",
++			 st->w2_writes);
++}
++
+ static int hcc_arm_rings(struct hi5622_pci *ctx)
+ {
+ 	struct hi5622_hcc_service *h = ctx->hcc;
+@@ -286,6 +560,9 @@
+ 		dev_err(dev, "HCC arm: register readback MISMATCH - device state not trusted, stop\n");
+ 		return ret;
+ 	}
++	/* W1/W2 experiment: vendor order is intr -> rings -> chn_res, before the
++	 * release; param 0 makes this a no-op before any read/write. */
++	hi5622_ete_arm_parity_try(ctx);
+ 	h->armed = true;
+ 	h->prepost = npre;
+ 	dev_info(dev, "HCC arm: 7 channels armed, DR free idx=0x%08x/channel for %u buffers; firmware-owned enable still 0x0 (pcie_msg_init sets it later); send words +0xC00/+0xC18 read-only\n",
+@@ -859,6 +1136,31 @@
+ }
+ static DEVICE_ATTR_WO(hcc_clear);
+ 
++/* W1/W2 experiment result (read-only): the last attempt's gates, readbacks and
++ * abort reason, so the fire read can be a single cat. */
++static ssize_t ete_parity_show(struct device *dev, struct device_attribute *attr,
++			       char *buf)
++{
++	const struct hi5622_ete_parity_state *st = &hi5622_ete_parity;
++
++	(void)dev;
++	(void)attr;
++	return scnprintf(buf, PAGE_SIZE,
++			 "ete_parity: param=%u attempted=%d abort=%u why=%s gates=0x%02x | W1 glue CA 0x%08x pre=0x%08x post=0x%08x rd=0x%08x | W2 writes=%u status=[0x%08x,0x%08x,0x%08x,0x%08x] ack=[0x%08x,0x%08x,0x%08x,0x%08x] rd=[0x%08x,0x%08x,0x%08x,0x%08x] | excp 0x%04x -> 0x%04x\n",
++			 hi5622_ete_arm_parity, st->attempted, st->abort,
++			 st->why ? st->why : "none", st->gates,
++			 HI5622_CA_ETE_GLUE_CHN_RES, st->w1_pre, st->w1_post,
++			 st->w1_rb, st->w2_writes,
++			 st->w2_status[0], st->w2_status[1],
++			 st->w2_status[2], st->w2_status[3],
++			 st->w2_ack[0], st->w2_ack[1],
++			 st->w2_ack[2], st->w2_ack[3],
++			 st->w2_rb[0], st->w2_rb[1],
++			 st->w2_rb[2], st->w2_rb[3],
++			 st->excp_before, st->excp_after);
++}
++static DEVICE_ATTR_RO(ete_parity);
++
+ static struct attribute *hi5622_service_attrs[] = {
+ 	&dev_attr_hcc_status.attr,
+ 	&dev_attr_hcc_ready.attr,
+@@ -869,6 +1171,7 @@
+ 	&dev_attr_hcc_loop.attr,
+ 	&dev_attr_hcc_service.attr,
+ 	&dev_attr_hcc_clear.attr,
++	&dev_attr_ete_parity.attr,
+ 	NULL,
+ };
+ ATTRIBUTE_GROUPS(hi5622_service);

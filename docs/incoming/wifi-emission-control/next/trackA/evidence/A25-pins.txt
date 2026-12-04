@@ -1,0 +1,128 @@
+== A25 W1/W2 ETE engine-parity staged experiment (ete_arm_parity) pins
+host stamp: 2569-12-04T04:43:39Z (raw host clock; lane doc date 2026-12-04)
+lane: wifi-emission-control, TrackA A25; host-only, no device contact
+what this is: the A21 sec. 4 staged, DEFAULT-OFF falsification experiment that A22 ranked
+as the best remaining host-side fire candidate for the 64-node D2H stall (expected FAIL,
+decisive).  It adds one module param (ete_arm_parity), one try function called once from
+the existing arm path, and one read-only result attribute (ete_parity).  No bench contact,
+no commit/push.
+
+== PARAM (94 total; the accepted line had 93) ==
+   unsigned int hi5622_ete_arm_parity;
+   module_param_named(ete_arm_parity, hi5622_ete_arm_parity, uint, 0644);
+   0 (DEFAULT) = the accepted line's behaviour: the try function returns on its first
+                 statement, before any read or write - a default boot is behaviourally
+                 identical to REV2b;
+   1 = W1 only: the init-only glue channel-resource RMW the vendor performs and our arm
+       never did;
+   2 = W1 + W2: additionally the ETE completion-status ack the vendor ISR performs.
+   PARAM COUNT DOC: this is unavoidable (the experiment needs its own gate); the build
+   gate was updated EXPECT_PARAMS 93 -> 94 in
+   /home/shibbityshwab/stockparity/tools/build.sh (new sha below).  All other pins hold.
+
+== PLACEMENT / ORDER (A21 1.1) ==
+   hi5622_ete_arm_parity_try(ctx) is called at the end of hcc_arm_rings(), after the
+   existing ring-program readbacks pass and BEFORE h->armed = true (the release).  That is
+   the vendor order intr RMW -> rings -> glue chn_res, before release.  Once per module
+   load (re-arm is already refused by h->armed; the function also guards st->attempted).
+
+== HARD FAIL-CLOSED GATES (all before any write; a failed gate = SKIP, no write) ==
+   bit 0  ctx->bar0 and ctx->windows_programmed
+   bit 1  hi5622_boot_complete(ctx)
+   bit 2  ETE block id  readl(ETE_BAR0+0x00) == 0x0000010A
+   bit 3  intr word     readl(CA 0x40039508) == 0x3F201818
+   bit 4  all 7 channel enables readl(ETE_BAR0 + chan_off + 0x00) == 1
+   bit 5  ctx->hcc->rd.ch[0..3].layout_ok (the existing direct-reader record self-check)
+   additionally W1 refuses unless the glue pre-read is exactly the vendor pre-state
+   0x000003FF (0x20 already = INVALID/inconclusive; other = SKIP); every read that returns
+   0xFFFFFFFF aborts with no write.
+
+== EXACT WRITES (32-bit MMIO; BAR0 off = 0x3B8000 + (CA - 0x40000000)) ==
+   W1 (level >= 1), once:
+     CA 0x400392E8 (BAR0 0x3F12E8), glue chn_res
+       v = read();  if v == 0xFFFFFFFF ABORT;  if v == 0x20 INVALID;  if v != 0x3FF SKIP;
+       post = v & 0xFFFFFC20;  writel(post);  rd = readback;  log CA/v/post/rd
+       expected vendor pre 0x000003FF -> post 0x00000020 (vendor live); mismatch = ABORT
+   W2 (level >= 2), at most 4 writes total:
+     status CA 0x40039510 (BAR0 0x3F1510), ack/clear CA 0x4003950C (BAR0 0x3F150C)
+       s = read(status); bits = s & 0x001F0707;
+       if bits == 0: stop, NEVER write
+       if bits & 0x001F0000: ABORT (a DR transfer-done appeared: capture rd_status, do not ack)
+       if bits & 0x0000F800: record the SR error bits, do not ack
+       if intr word != 0x3F201818: ABORT
+       a = read(ack); writel(a | bits, ack); rd = readback; log status/bits/ack/rd
+       readback mismatch = ABORT; >4 writes impossible by loop bound
+   NOT written: channel enables (+0x00, firmware-owned), +0x28/+0x48, DR A-side regs,
+   CA 0x400392F0 (out[5]), RC misc 0x10161000, PKTRAM/device RAM/firmware image, PCI
+   config, no H2D message, no mailbox.
+
+== ABORT / FAULT STATES (set in the state struct + logged "ABORT", no further writes) ==
+   ABORT_GATE (1)     gate failed / unexpected pre-state -> SKIP, zero writes
+   ABORT_WINDOW (2)   a read returned 0xFFFFFFFF
+   ABORT_READBACK (3) write readback mismatch
+   ABORT_EXCP_MASK (4) firmware exception mask (CA 0x00040008 & 0xffff) changed
+   ABORT_INTR_MASK (5) intr word changed under W2
+   ABORT_DR_DONE (6)  status showed a DR transfer-done bit (capture, not acked)
+   ABORT_INVALID (7)  W1 pre-state already the vendor post 0x20 (inconclusive)
+   Note: the driver tracks no PCIe AER/page state of its own (there is no AER state in
+   the tree); the AER/SError STOP condition is therefore observed from dmesg by the fire
+   operator (A21 4.3 STOP), not by a register read here.
+
+== READ-ONLY RESULT ATTR (for the fire read) ==
+   /sys/bus/pci/devices/0000:00:00.0/ete_parity
+     "ete_parity: param=%u attempted=%d abort=%u why=%s gates=0x%02x | W1 glue CA 0x400392e8
+      pre=0x%08x post=0x%08x rd=0x%08x | W2 writes=%u status=[4] ack=[4] rd=[4] |
+      excp 0x%04x -> 0x%04x"
+   One line, well inside PAGE_SIZE; no device access in the show path.
+
+== DEFAULT-OFF PROOF ==
+   * param default 0 (no initializer);
+   * try() first statement: if (!hi5622_ete_arm_parity) return;  -> before any readl/writel;
+   * the only two writel() sites added by the patch are inside the W1/W2 bodies after the
+     gates; they are unreachable when the param is 0;
+   * no existing arm write/read is modified by patch 0012 (additions only: 5 hunks, one file);
+   * a default boot therefore takes exactly the accepted REV2b behaviour.
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 93 -> 94; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 bb8c42153e8521e9e5fabbeeeb766550cd569c2496359063e24d56e7f1879bb9
+-- tree module:
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1911572  sha256 4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c
+   params 94, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact: same 1911572 B / sha256
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 560912  sha256 451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639
+   params 94, .symtab/.strtab kept
+-- patch 0012:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0012-ete-arm-parity.patch
+   sha256 ddc6845cae31e88ad6cf7009c1950a488680cf33bfabdc5cf5c57d7ce03d6150
+   size 13777 B  lines 340  hunks 5  files 1 (service.c)
+-- patch base (fresh pre-edit copy, the REV2b tree state):
+   service.c 9522c9cc40e0fa75637de6532b222234c4d90d698ecf9ecb78b0c354f6317c9f (unchanged
+   by patches 0004-0011)
+   cfg80211.c b0d18337...  d2h.c cb04f88e...  (both unchanged by 0012)
+-- edited source: service.c 29fac5a92dddb356d03108b1a059063e24aadc3b668c988401c9e82cbbe7dd6b
+-- earlier patches 0004-0011 unchanged (d15adc9a..., 673096c6..., c1906708..., 09640764...,
+   e3acf1b1..., a203be44..., 5c06fe53..., 12e70f96..., 69cbfe8f... where applicable)
+-- KAT (unchanged sources; the KATs do not compile service.c):
+   stock_setmac_once 95499e6a... 87/87; rx_attrib cc0733a4... 85/85; stock_parity
+   d7c3ff04... 116/116 -> 116/116 + 87/87 + 85/85 PASS
+-- artifact content check: modinfo shows the ete_arm_parity param; nm shows
+   hi5622_ete_arm_parity / hi5622_ete_parity / ete_parity_show / dev_attr_ete_parity;
+   strings show the ete_parity attr row and the W1/W2 logs; params=94.
+
+== RISKS (documented for the fire plan) ==
+   1. W1 writes glue CA 0x400392E8 (device-IO, glue block).  Semantics of the cleared bits
+      are [U]; risk is wedging the glue/ETE path.  One write per load, MMIO-only, reverted
+      by power-cycle; no flash/firmware/PCI-config persistence.
+   2. W2 writes the ETE intr clear register CA 0x4003950C (write-1-to-clear OR of the
+      status bits).  At most 4 writes; never with a zero mask; not acked on SR-error bits
+      or a DR-done bit.
+   3. A bad write can wedge the ETE/PCIe path: the fire requires the recovery door armed
+      and a power-cycle at hand; abort/STOP on any anomaly (readback mismatch, 0xFFFFFFFF
+      window, exception-mask change, AER/SError in dmesg).
+   4. Default-off: with ete_arm_parity=0 there is no read and no write from this experiment.
+   5. No new host memory, no DMA, no firmware-RAM write, no mailbox write, no rmmod.

@@ -135,5 +135,7 @@ REV 2 (this build) fixes the independent verifier's BLOCKER (build/audit/n1-veri
    * artifact content check: strings on the strip-debug deploy artifact show the corrected
      "BAR0 0x%05x+0xc00" send-word label (the v1 "+0xac00" label is absent), the rd_dep rows
      and the node line; nm shows ete_dump_show / rd_dep_show / dev_attr_rd_dep; params=93.
--- host-side: the shared build artifact supersedes the A10/A11/A13/A15/A16/A18/A19-round and
-   N1-v1 artifacts; their per-round pins remain in evidence/A10-*.txt .. evidence/A19-*.txt.
+-- host-side: the shared build artifact was later rebuilt by A25 (the W1/W2 ete_arm_parity
+   experiment, patch 0012; module 4eacba74..., params 94) - current pins are in A25-pins.txt.
+   It supersedes the A10/A11/A13/A15/A16/A18/A19-round and N1-v1 artifacts; their per-round pins
+   remain in evidence/A10-*.txt .. evidence/A19-*.txt.

@@ -96,16 +96,16 @@ together with the band0 snapshot delta 0 in the same window.
 
 ## 5. Pins
 
-Built with `/home/shibbityshwab/stockparity/tools/build.sh` (EXPECT_CC=63, EXPECT_PARAMS=93),
+Built with `/home/shibbityshwab/stockparity/tools/build.sh` (EXPECT_CC=63, EXPECT_PARAMS=94),
 pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 
 | item | pin |
 | --- | --- |
-| clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
+| clean build gates | CC=63, warnings=0, errors=0, params=94, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
 | builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A16 (W1/W2 witness rows), A18 (SMAC/mask witness rows), A19 (SMAC state-machine rows/corrections) and N1 (D2H witness pack): current pins are in the artifact rows below, while the A15-round record is 1,880,968 B / `80f871a0...` (evidence/A15-pins.txt) |
-| tree module `tree/hi5622_wifi.ko` | **1,898,764 B, sha256 `6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f`** (shared post-N1 build; A15-round was 1,880,968 B / `80f871a0...`) |
-| unstripped deploy artifact | same 1,898,764 B / sha256 as the tree module (build.sh copy, shared post-N1 build) |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **554,504 B, sha256 `29e7567323567b8991075f666ab08f2a9df84f16b53e7cb17085fdd3aaec29f8`** (shared post-N1 build; A15-round 544,604 B / `96c8eb2b...`, A16-round 546,660 B / `01f1cc6a...`, A18-round 549,496 B / `a6cfcafa...`, A19-round 550,692 B / `b1f4790d...`), 93 params, .symtab/.strtab kept |
+| tree module `tree/hi5622_wifi.ko` | **1,911,572 B, sha256 `4eacba7427e13a090b0e8e3480590d144defef3bc340503e3c2482b3328a594c`** (shared post-A25 build; A15-round was 1,880,968 B / `80f871a0...`) |
+| unstripped deploy artifact | same 1,911,572 B / sha256 as the tree module (build.sh copy, shared post-A25 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **560,912 B, sha256 `451a52f55f85032840641702414c6c3f606b8e534f8920df3d15452c7e60e639`** (shared post-A25 build; A15-round 544,604 B / `96c8eb2b...`, A16-round 546,660 B / `01f1cc6a...`, A18-round 549,496 B / `a6cfcafa...`, A19-round 550,692 B / `b1f4790d...`), 94 params, .symtab/.strtab kept |
 | new patch `patches/0007-poststate-items.patch` | sha256 `09640764ba808f149f81e2f15b32deb831506c1794a5d82e5e6c414faa83cabe`, 9,218 B, 171 lines, 10 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`, the A13 state) | sha256 `2618664af392f314c7f304b93741caaeff9fe21d9116f96b6c3831af3b48fb66` (100,965 B) |
 | edited `hi5622_cfg80211.c` | sha256 `7fc92dc000f85253bba04644197d53abc1428df0799f8f762843aed0fa862a7b` |
