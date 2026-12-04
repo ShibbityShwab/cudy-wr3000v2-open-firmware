@@ -413,3 +413,31 @@ Preconditions (fail-closed, in addition to the standard A28 gates): recovery car
 * Fire line/param plumbing: build/assoc-final-fire-lineA.sh (:42 FRAME_GAP_MS, :72 MGMT_CTL_PARITY, :259-271 client pre-start, :285-286 client phase).
 
 **One-line status.** The association response is *posted* but arrives after the client's 336 ms association window (first response +0.77-0.85 s after the first assoc request, +0.43-0.49 s after ASSOC_TIMED_OUT; client kernel log + box dmesg alignment), and the A28 mgmt_ctl_parity=1 fill - not the vendor's AP-response parity - routes that subtype to the class-1 TX-descriptor body the driver never feeds, so even a timely frame would not be a valid MPDU; the frame also lacks the RSNE. Minimal fix: rung MGMT_CTL_PARITY=0 FRAME_GAP_MS=20 plus a small driver patch (assoc response posted first, RSN IE kept, user id in the TX control, station notify early, verbose hexdump/timestamps) and mandatory client-kernel-log capture; one attended entry-witness F1b fire decides client-side.
+
+## 7.6 Rung-only retest - outcome matrix and scope (added 2026-12-04 after the a28-verify delta audit B5)
+
+The client-side deciders for the rung-only retest are BSSID-specific and windowed (the host journal
+contains phone-AP RX AssocResp lines; a generic grep false-PASSes):
+
+* PASS (unlikely on the rung-only line): the fresh supplicant reaches association AND the client
+  kernel log (windowed since CLIENT_START) shows `RX AssocResp from 02:00:68:69:35:01` with
+  `wlan0: associated`/CTRL-EVENT-CONNECTED (or a fresh supplicant CTRL-EVENT-CONNECTED/WPA key
+  negotiation).
+* FAIL-on-latency (the EXPECTED rung-only outcome, A29 section 7.2): assoc response posted
+  (assoc_rsp_tx >= 1) but the BSSID-specific RX AssocResp is absent and the client logs
+  SME Association timed out - the late/retry timing points to the A30 driver fix (P-AS1 response-
+  first / P-AS2 RSNE / P-AS4 notify-before-posts), not to a parity regression.
+* INVALID: the A28 validity chain fails (effective ctl parity/frame_gap_ms/rung identity gate/
+  keepalive/prime/probes/completions/entry witness), the client log was not captured, the client
+  never reached association, or assoc_rsp_tx == 0.
+
+Scope note (B5): the `ap_mlme_tx_userid`/AID user-id precondition in section 7.5 applies to the A30
+patch (`assoc_tx_aid`), not to the rung-only retest; the rung-only line keeps A28 ctl parity at 0 and
+changes only `FRAME_GAP_MS` + the client-kernel capture.
+
+Fire-side implementation (a28-verify B1-B5): client-start walltime + windowed journal capture;
+BSSID-specific witness; frame_gap_ms captured and gated in both the rung identity gate and the
+wrapper validity chain; ASSOC RESULT subordinate to the A28 validity chain, assoc_rsp_tx>=1 and the
+supplicant reaching association; A28 RESULT relabelled A28 AUTH RES (auth wall only). Pins: wrapper
+`c8fb6532...`, rung `c64862ff...`; the A28 deploy artifact (`6d0e9001...`, 564,392 B, 95 params) was
+restored to the artifacts path after the A30 build overwrote it.
