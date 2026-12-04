@@ -1,5 +1,5 @@
-== A23 N1 D2H deposit-stop witness pack pins
-host stamp: 2569-12-03T16:29:21Z (raw host clock; lane doc date 2026-12-03)
+== A23 N1 D2H deposit-stop witness pack pins - REV 2 (post-verifier fix)
+host stamp: 2569-12-04T04:35:06Z (raw host clock; lane doc date 2026-12-04)
 lane: wifi-emission-control, TrackA N1; host-only, no device contact
 what this is: the A22 sec. 7 zero-write witness pack, realized as (a) four added groups in
 the existing read-only ete_dump attribute (hi5622_cfg80211.c) and (b) one new read-only
@@ -8,43 +8,53 @@ can name the stop: window wall (predicted) vs firmware event-delivery gap vs tra
 splice drop vs engine-copies.  No writes, no posts, no locks beyond the existing rd->lock,
 no /dev/mem, no new module parameter (93-param pin kept; patches 0002-0010 unchanged).
 
+REV 2 (this build) fixes the independent verifier's BLOCKER (build/audit/n1-verify.md):
+  * ete_dump DR send words now read ETE_BAR0 + HI5622_ETE_SEND_DR0 (contract 0xC00) + 4i
+    = BAR0 0x3F2C00+4i = CA 0x4003AC00+4i (v1 wrongly read ETE_BAR0+0xAC00 = BAR0
+    0x3FCC00 = CA 0x40044C00, a 2G-MAC block);
+  * rd_dep now re-checks (c->base_ca & 3) like rd_poll_chan before the node word1 read and
+    fails closed to SKIPPED (a corrupt unaligned base must not reach an unaligned readl).
+  v1 patch 0011 sha 087ae32c... / module ddacac45... / deploy bf5eb480... are SUPERSEDED.
+  REV 2b (final): the send-word label additionally spells out "= 0x3f2c00+4i" literally; the
+  reads are unchanged and the diff stays additions-only. Use the REV 2b pins below.
+
 -- tree module (kbuild output):
    path   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
-   size   1898736
-   sha256 ddacac45fd0988d2e464cea1ff1c31c673fc40d9df47c2ffb04b9a1ddcb15ee8
+   size   1898764
+   sha256 6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f
    params 93
    vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
 -- unstripped deploy artifact:
    path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
-   size   1898736
-   sha256 ddacac45fd0988d2e464cea1ff1c31c673fc40d9df47c2ffb04b9a1ddcb15ee8
+   size   1898764
+   sha256 6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f
 -- strip-debug deploy artifact (the fire wrapper deploys this one):
    path   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
-   size   554444
-   sha256 bf5eb4809804f621cb6608e33696f6901c75517164e44c90b39cb70d0e024339
+   size   554504
+   sha256 29e7567323567b8991075f666ab08f2a9df84f16b53e7cb17085fdd3aaec29f8
    params 93, .symtab/.strtab kept (never a plain strip)
 -- build gates (build.sh): EXPECT_CC=63 -> CC=63; EXPECT_PARAMS=93 -> params=93;
    0 warnings, 0 errors; ALL GATES PASS on two clean builds with identical module shas;
    the saved build-1/build-2 modules are byte-identical (cmp)
    (A23-build-gates.txt, A23-build-determinism.txt).
 
--- tracked patch 0011:
+-- tracked patch 0011 (REV 2):
    path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0011-d2h-witness-pack.patch
-   sha256 087ae32c50ce13a4fa9b19c978d4ed364314e57958a8c1171b221e92f02bec2b
-   size   7958 bytes
-   lines  168
+   sha256 69cbfe8f063a79e30b348d2e9d33038f087446c62b754727e249626495a649ab
+   size   8181 bytes
+   lines  170
    hunks  4
    files  hi5622_cfg80211.c, d2h.c
-   verify A23-patch-verify.txt: forward apply on the fresh pre-edit copies reproduces the
+   verify A23-patch-verify.txt: forward apply on the fresh accepted-A19 base reproduces the
           edited tree exactly; reverse (-R) apply from the edited tree reproduces the
-          pre-edit base exactly (both directions byte-for-byte)
+          accepted-A19 base exactly (both directions byte-for-byte)
 
--- patch base (fresh pre-edit copies, the A19 tree state):
+-- patch base (fresh accepted-A19 copies):
    hi5622_cfg80211.c  09e7cef2a1ad827b51a88dffc61c733f553a87f56f849b2e67cb626387434335 (123615 B)
    d2h.c              3734bea5d5780e606afd1ccb549eeaa62b5547767a5eebc3a2d19bccad709ab4 (36642 B)
--- edited sources (post-patch):
-   hi5622_cfg80211.c  557592b9b7bbfdd0854fd80f292c11ce146f328e72f2e83681a7bd5be89f1df5
-   d2h.c              9528d7e1980f11b671691f8249033130b29a02652f1a23e8f32adc42b76a5848
+-- edited sources (REV 2):
+   hi5622_cfg80211.c  b0d18337488875d7322f3a840444fadb8d69893567b567b17b7472857b46d4ec
+   d2h.c              cb04f88e7fa30d54b37aaad360fe28180f832ead98a7f4e1634155ddcab9ecce
 -- unchanged A10 driver sources / earlier patch pins:
    hi5622_scan.c                2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
    hi5622_stock_setmac_once.c   ec8a38b40b8f925b0491686888e403dc8fc96c64e17a2807af4e624185d3a6ac
@@ -53,43 +63,56 @@ no /dev/mem, no new module parameter (93-param pin kept; patches 0002-0010 uncha
            0008 e3acf1b1..., 0009 a203be44..., 0010 5c06fe53... (all unchanged)
 
 -- the reads (all aligned u32, read-only; device-IO BAR0 = 0x3f2000 + off):
-   ete_dump additions (V1-V4 of A22 sec. 7; same BAR0 mapping the attribute already uses):
+   ete_dump additions (A22 sec. 7 V1-V4; same BAR0 mapping the attribute already uses):
      CA 0x4003a86c -> BAR0 0x3f2000+0x86c  ETE status/control (init-masked 0xE0E0F8F8,
                                             bits 12/29 cleared; informational)
      CA 0x4003a870 -> BAR0 0x3f2000+0x870  ETE ack (nonzero residual = ack-path issue)
      CA 0x4003a874 -> BAR0 0x3f2000+0x874  ETE STATUS: bits 24-28 = per-DR-channel service
                                             events; ALL ZERO = the hardware never raised the
-                                            DR service (the predicted stop; the only path that
-                                            commands the engine copy / the 0xC625A trigger)
-     DR send words CA 0x4003ac00+4*i -> BAR0 0x3f2000+0xac00+4*i, i=0..3:
-                                            {hi16 target, lo16 progress}; 0 = the engine side
-                                            never ran; vendor live DR0 0x041e041e, DR3
-                                            0x00050005 (nonzero = the device/engine path ran)
+                                            DR service (the predicted stop)
+     DR send words CA 0x4003ac00+4*i -> BAR0 0x3f2000+0xc00+4*i (HI5622_ETE_SEND_DR0=0xc00)
+                                            = 0x3f2c00+4*i, i=0..3: {hi16 target, lo16
+                                            progress}; 0 = the engine side never ran; vendor
+                                            live DR0 0x041e041e, DR3 0x00050005
+                                            (the accepted hcc_rings service.c reads the same
+                                            words at HI5622_ETE_SEND_DR0; the ETE header
+                                            contract defines it 0xc00)
    rd_dep additions (A22 sec. 2.3/7 V5-V11; DR record CA 0x0010F2B8 + 0x354*ch):
-     ch0..3 record CAs 0x10f2b8 / 0x10f60c / 0x10f960 / 0x10fcf4
+     ch0..3 record CAs 0x10f2b8 / 0x10f60c / 0x10f960 / 0x10fcb4
+     (the ch3 value is 0x10FCB4 - the v1 A23 report printed 0x10FCF4, an arithmetic typo;
+      the code always used the 0x10F2B8+0x354*ch formula, so the code is unaffected)
      +0x00c producer (packed)             +0x010 progress (the deposit window bound;
                                           advances ONLY via the 0xC625A sending trigger)
      +0x018 free frontier                 +0x068 DR send-list pending count
      +0x338 in    +0x33c deposited        +0x340 notify   +0x344 trigger invocations
      +0x34c released                      +0x350 freed
      node word1 = PKTRAM (base_ca + (producer & 0x3ff)*8 + 4) through the existing
-     rd_pktram_va bound -> low-13 flags: 0xD2B/0x6D2B = committed/busy (the emit copy never
-     released it), 0 = free slot.
+     rd_pktram_va bound, after the (c->base_ca & 3) alignment re-check -> low-13 flags:
+     0xD2B for a committed node (the flags field, low 16 bits, is 0x6D2B; word1 =
+     len<<16 | flags), 0 = free slot.
    Record plausibility: exact-match of rec_cpu against the A22 formula + the existing
    rd_chan_layout() self-check (chan/send CA + cfg pointer + depth); a non-plausible record
    prints SKIPPED and is never read.  The node read is bounds-checked by rd_pktram_va.
+   NOTE: A22 sec. 7's V5-V9 BAR0 column is arithmetically off - do NOT use those numbers;
+   the CA column is the one the code uses, and the record offsets re-derived by the
+   independent verifier match A22 sec. 2.3.
 
--- expected steady state / decision matrix (A22 sec. 7):
-   V: progress 0 + trigger 0 + status bits24-28 == 0 + pend > 0 + node word1 low13
-      0xD2B/0x6D2B  ->  the predicted WINDOW WALL (hardware never raised the DR service,
-      the engine copy is never commanded, messages park in record+0x60)
+-- expected steady state / decision matrix (A22 sec. 7; read ete_dump + rd_dep pre/during/post auth):
+   progress 0 + trigger 0 + status bits24-28 == 0 + pend > 0 + node word1 busy
+       ->  the predicted WINDOW WALL (hardware never raised the DR service, the engine copy
+           is never commanded, messages park in record+0x60).  Meaningful on the POST-AUTH
+           read: after the boot blind lap the idle pending is 0, so only the pre/during/post
+           sequence shows pend > 0.
    status bits 24-28 set             ->  the firmware EVENT-DELIVERY GAP (0x2E
-      registration/enable), not the hardware - the next lever is the ETE/event side
-   trigger > 0 with progress 0       ->  the trigger ran but the copy did not (engine)
-   pending == 0 with in > 0          ->  the TRANSPORT SPLICE (0xC6364) dropped the batch
-      before the record (check its type / DR-record / list filters)
-   status words live 0x4003a86c/70/74/DR send words and the record counters normalise any
-   later W1/E1a fire.
+       registration/enable), not the hardware - the next lever is the ETE/event side.
+   trigger > 0 with progress 0       ->  the trigger ran but the copy did not (engine).
+   pending == 0 with in(+0x338) > 0  ->  ONLY meaningful as an IN-WINDOW check: +0x338 (in)
+       is already 64 after the boot blind lap, so a bare "in > 0" proves nothing.  The
+       splice-drop row requires (a) pending stays 0 across the auth window that produces the
+       accepted g1/id13 posts AND (b) the g1/id13 delivery counters moved (A13/A15 rows) /
+       the DR send words show the transport ran; otherwise the batch never reached this
+       record (transport splice 0xC6364, check its type/DR-record/list filters).
+   status words live 0x4003a86c/70/74 and the DR send words normalise any later W1/E1a fire.
 
 -- KAT (unchanged sources; read-only emit needs no KAT change):
    next/trackA/tools/stockparity_kat_stock_setmac_once.c  sha256 95499e6a...  87/87
@@ -97,23 +120,20 @@ no /dev/mem, no new module parameter (93-param pin kept; patches 0002-0010 uncha
    opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c sha256 d7c3ff04... 116/116
    all three blocks PASS: 116/116 + 87/87 + 85/85 (unchanged)
 
--- output budget (worst case, host-side arithmetic over every format string; loop counts
-   included, mutually exclusive branch rows counted at their max):
-   ete_dump  existing rows ~1631 B + status row 66+3*14=108 + send row 55+4*22=143
-             + 2 literal footers 262+167 = ~2311 B < PAGE_SIZE (4096)
-             (measured per-format worst lengths; header/global/chan/intr multipliers applied)
-   rd_dep    header 135 + 4 x max(SKIPPED rows 86/71, dep row 317 + node row 129 = 446)
-             + literal footer 280 = 2199 B < PAGE_SIZE
-   both attributes are bounded by construction (scnprintf / rd_printf stop at PAGE_SIZE).
+-- output budget (independent verifier numbers, worst case incl. loop multipliers and the
+   max of the mutually exclusive branches):
+   ete_dump 1975 B, rd_dep 2088 B, both < PAGE_SIZE (4096); both attributes are bounded by
+   construction (scnprintf / rd_printf stop at PAGE_SIZE).
 
 -- read-only / bounded proof points:
-   * ete_dump: unchanged read-only BAR0 readl() block; the additions are two fixed
-     CA ranges inside the same mapping; no writes.
+   * ete_dump: unchanged read-only BAR0 readl() block; the additions are two fixed CA ranges
+     inside the same mapping; no writes.
    * rd_dep: only rd_fw_u32()/rd_pktram_va()+readl() reads; no write helper, no frame post,
      no register write; ctx->windows_programmed fail-closed gate first; rec_cpu exact-match
-     and rd_chan_layout self-check before any record read; PKTRAM bounds before the node read;
-     no new module parameter; the attribute only runs when catted (no behavioural path).
-   * artifact content check: strings on the strip-debug deploy artifact show the new rows;
-     nm shows ete_dump_show / rd_dep_show and dev_attr_rd_dep; params=93.
--- host-side: the shared build artifact supersedes the A10/A11/A13/A15/A16/A18/A19-round
-   artifacts; their per-round pins remain in evidence/A10-*.txt .. evidence/A19-*.txt.
+     and rd_chan_layout self-check before any record read; (c->base_ca & 3) alignment
+     re-check before the node read; PKTRAM bounds by rd_pktram_va; no new module parameter.
+   * artifact content check: strings on the strip-debug deploy artifact show the corrected
+     "BAR0 0x%05x+0xc00" send-word label (the v1 "+0xac00" label is absent), the rd_dep rows
+     and the node line; nm shows ete_dump_show / rd_dep_show / dev_attr_rd_dep; params=93.
+-- host-side: the shared build artifact supersedes the A10/A11/A13/A15/A16/A18/A19-round and
+   N1-v1 artifacts; their per-round pins remain in evidence/A10-*.txt .. evidence/A19-*.txt.

@@ -95,9 +95,9 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=93, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
 | builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by A19 (SMAC state-machine rows/corrections) and N1 (D2H witness pack): current artifact pins are in the rows below, while the A18-round record is 1,888,356 B / `3b466401...` (evidence/A18-pins.txt) |
-| tree module `tree/hi5622_wifi.ko` | **1,898,736 B, sha256 `ddacac45fd0988d2e464cea1ff1c31c673fc40d9df47c2ffb04b9a1ddcb15ee8`** (shared post-N1 build; the A18-round build was 1,888,356 B / `3b466401...`) |
-| unstripped deploy artifact | same 1,898,736 B / sha256 as the tree module (build.sh copy, shared post-N1 build) |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **554,444 B, sha256 `bf5eb4809804f621cb6608e33696f6901c75517164e44c90b39cb70d0e024339`** (shared post-N1 build; A18-round 549,496 B / `a6cfcafa...`, A19-round 550,692 B / `b1f4790d...`), 93 params, .symtab/.strtab kept |
+| tree module `tree/hi5622_wifi.ko` | **1,898,764 B, sha256 `6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f`** (shared post-N1 build; the A18-round build was 1,888,356 B / `3b466401...`) |
+| unstripped deploy artifact | same 1,898,764 B / sha256 as the tree module (build.sh copy, shared post-N1 build) |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **554,504 B, sha256 `29e7567323567b8991075f666ab08f2a9df84f16b53e7cb17085fdd3aaec29f8`** (shared post-N1 build; A18-round 549,496 B / `a6cfcafa...`, A19-round 550,692 B / `b1f4790d...`), 93 params, .symtab/.strtab kept |
 | new patch `patches/0009-smac-mask-witnesses.patch` | sha256 `a203be44fe6da713cce033eb1756456751345c102d7357163795b1f902223625`, 12,961 B, 248 lines, 6 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`, the A16 state) | sha256 `bb1f745943bb0da6a9d0b1a153ba75f567c968cea0e9d049054f5b6e6fdc44cb` (112,304 B) |
 | edited `hi5622_cfg80211.c` | sha256 `1f791ca5277c22e7b77eb7dc82e20b309d6037e6c431b311e7c3b8a2064ee32e` |

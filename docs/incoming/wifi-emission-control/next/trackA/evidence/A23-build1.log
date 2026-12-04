@@ -1,4 +1,4 @@
-== wifi-stock-parity CLEAN build (2569-12-03T16:28:45Z)
+== wifi-stock-parity CLEAN build (2569-12-04T04:36:22Z)
 == tree:  /home/shibbityshwab/stockparity/tree
 == KDIR:  /home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/linux-hisilicon_luofu/linux-6.18.60
 == cross: /home/shibbityshwab/openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-gcc
@@ -7,8 +7,8 @@ make: Entering directory '/home/shibbityshwab/openwrt-lab-upstream-target/build_
 make[1]: Entering directory '/home/shibbityshwab/stockparity/tree'
   CC [M]  main.o
   CC [M]  transport.o
-  CC [M]  d2h.o
   CC [M]  ete.o
+  CC [M]  d2h.o
   CC [M]  hcc.o
   CC [M]  service.o
   CC [M]  hcc_core.o
@@ -17,8 +17,8 @@ make[1]: Entering directory '/home/shibbityshwab/stockparity/tree'
   CC [M]  h2d_send_logic.o
   CC [M]  h2d_send.o
   CC [M]  dp_rings.o
-  CC [M]  hi5622_dp.o
   CC [M]  dp_txrx.o
+  CC [M]  hi5622_dp.o
   CC [M]  hi5622_dp_txrx.o
   CC [M]  hi5622_rx_live.o
   CC [M]  hi5622_cfg80211_logic.o
@@ -43,8 +43,8 @@ make[1]: Entering directory '/home/shibbityshwab/stockparity/tree'
   CC [M]  hi5622_band_start.o
   CC [M]  hi5622_dfs_mode.o
   CC [M]  hi5622_vap_start_g0.o
-  CC [M]  hi5622_vap_fsm.o
   CC [M]  hi5622_vap_set_mac.o
+  CC [M]  hi5622_vap_fsm.o
   CC [M]  hi5622_chan_txcali.o
   CC [M]  hi5622_stock_parity.o
   CC [M]  hi5622_stock_setmac_once.o
@@ -56,8 +56,8 @@ make[1]: Entering directory '/home/shibbityshwab/stockparity/tree'
   CC [M]  hi5622_sta_frames.o
   CC [M]  hi5622_sta.o
   CC [M]  hi5622_sta_ops_logic.o
-  CC [M]  hi5622_mgmt_logic.o
   CC [M]  hi5622_sta_ops.o
+  CC [M]  hi5622_mgmt_logic.o
   CC [M]  hi5622_mgmt.o
   CC [M]  hi5622_rx_parse_logic.o
   CC [M]  hi5622_rx_parse.o

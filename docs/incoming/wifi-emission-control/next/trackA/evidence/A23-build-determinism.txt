@@ -1,20 +1,20 @@
-== A23 two-build determinism + saved-module byte comparison
-claim: two clean builds of the SAME tree (A10+A11+A13+A15+A16+A18+A19+N1) produce the SAME
+== A23 REV 2 two-build determinism + saved-module byte comparison
+claim: two clean builds of the SAME tree (A10+A11+A13+A15+A16+A18+A19+N1 rev2) produce the SAME
 module bytes.
 
 -- two sequential clean builds (build.sh: full clean; -j$(nproc)) --
-build 1 output (A23-build1-gates.out): tree/hi5622_wifi.ko sha256=ddacac45fd0988d2e464cea1ff1c31c673fc40d9df47c2ffb04b9a1ddcb15ee8 size=1898736
-build 2 output (A23-build2-gates.out): tree/hi5622_wifi.ko sha256=ddacac45fd0988d2e464cea1ff1c31c673fc40d9df47c2ffb04b9a1ddcb15ee8 size=1898736
+build 1 output (A23-build1-gates.out): tree/hi5622_wifi.ko sha256=6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f size=1898764
+build 2 output (A23-build2-gates.out): tree/hi5622_wifi.ko sha256=6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f size=1898764
 
 -- the tree module's local copies from builds 1 and 2 were kept and compared --
 paths (gitignored build/ evidence):
-  build/linux-kbuild/a23/build1-module.ko
-  build/linux-kbuild/a23/build2-module.ko
-sha256sum: both ddacac45fd0988d2e464cea1ff1c31c673fc40d9df47c2ffb04b9a1ddcb15ee8
+  build/linux-kbuild/a23fix2/build1-module.ko
+  build/linux-kbuild/a23fix2/build2-module.ko
+sha256sum: both 6b330122f46cd29f212a7351c4108088324f9abddc5737a0f2ad09ebf246e67f
 cmp build1-module.ko build2-module.ko -> IDENTICAL (exit 0, no output)
 
 -- the --strip-debug deploy artifact (the fire wrapper's file) is identical too --
-build 1 and 2: size=554444 sha256=bf5eb4809804f621cb6608e33696f6901c75517164e44c90b39cb70d0e024339
+build 1 and 2: size=554504 sha256=29e7567323567b8991075f666ab08f2a9df84f16b53e7cb17085fdd3aaec29f8
 
 VERDICT: the two builds are byte-identical; the fire artifact is reproducible from the
 tracked sources + the pinned toolchain.

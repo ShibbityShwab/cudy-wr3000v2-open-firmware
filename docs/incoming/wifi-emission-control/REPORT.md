@@ -9308,3 +9308,30 @@ boot; nothing was uploaded or fired); the implementer is fixing the one address 
 rebuilding twice, regenerating patch 0011 with new pins; the fast verifier will re-audit the fixed patch
 before the fire re-arms. This is exactly the verification-asymmetry rule working: the bad row would have
 misled the interpretation, and the independent audit caught it before the bench time was spent.
+
+# 296. N1 REV 2b FIXED, INDEPENDENTLY VERIFIED (GO), AND THE POST-FIRE ANALYZER READY
+
+The independent verifier caught a blocker in N1 REV 1 (the DR send-word row read BAR0 0x3FCC00 instead
+of the ETE send-word block 0x3F2C00); the armed fire was killed before any deploy. The implementer fixed
+it and hardened rd_dep (base_ca alignment guard) plus the report typos, producing REV 2b - now
+**independently verified GO**:
+
+* patch `0011-d2h-witness-pack.patch` **REV 2b** sha256 69cbfe8f... (8,181 B, 170 lines, 4 hunks, 2
+  files; additions-only; base A19 cfg80211 09e7cef2... / d2h 3734bea5...; edited b0d18337... /
+  cb04f88e...; reverse+forward byte-identical);
+* module 6b330122... (1,898,764 B), deploy 29e756... (554,504 B), 93 params, KAT 116/87/85;
+* verifier (build/audit/n1-verify-fast2.md): M1 confirmed (read+label use HI5622_ETE_SEND_DR0; 0x
+  occurrences of 0xac00, 1 of 0x3f2c00), M2 confirmed (base_ca & 3 guard with PKTRAM bounds),
+  budgets ete_dump ~2,025 B / rd_dep ~2,104 B < PAGE_SIZE, read-only/no-new-param; **GO**.
+
+REV 1 pins (patch 087ae32c... / module ddacac45... / deploy bf5eb480...) are superseded - do not fire.
+Also built a host-side post-fire analyzer `tools/n1-read.py` (read-only): reads ete_dump extras + rd_dep
++ poststate + rx_attrib + dmesg mgmt counts over tools/rsh.sh and prints the A22 decision matrix
+(window wall / event-delivery gap / engine-copy / pending==0) plus the PASS/FAIL line. It was tested
+against the current (old-module) box: correctly reports rd_dep missing and INCONCLUSIVE.
+
+The N1 fire wrapper is armed with REV 2b (waiting for a fresh cold boot; the operator power-cycles).
+When it runs: expected = window wall (progress/trigger/status bits 24-28 zero, pending > 0, node word1
+committed), host delivered 0 -> FAIL (predicted) and the only remaining route to actual delivery is the
+staged firmware patch F1 (NOT authorized). A PASS (host delivered > 0) would falsify A22 and reopen the
+host-side path.

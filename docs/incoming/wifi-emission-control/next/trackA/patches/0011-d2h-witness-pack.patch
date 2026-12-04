@@ -19,12 +19,12 @@
 +				       0x86cu + 4u * i));
 +	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
 +	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
-+			 "  DR send words CA 0x4003ac00+4i (BAR0 0x%05x+0xac00):",
++			 "  DR send words CA 0x4003ac00+4i (BAR0 0x%05x+0xc00 = 0x3f2c00+4i / ETE_BAR0+HI5622_ETE_SEND_DR0=0xc00):",
 +			 HI5622_ETE_BAR0);
 +	for (i = 0; i < 4; i++)
 +		pos += scnprintf(buf + pos, PAGE_SIZE - pos, " dr%u=%08x",
 +				 i, readl(ctx->bar0 + HI5622_ETE_BAR0 +
-+					  0xac00u + 4u * i));
++					  HI5622_ETE_SEND_DR0 + 4u * i));
 +	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
 +	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
 +			 "  (status 0x4003a874 bits 24-28 = per-DR-channel service events; all 0 = the hardware never raised DR service - A22 7 V1, the predicted stop; ack 0x4003a870 nonzero residual = an ack-path issue; ctrl 0x4003a86c is init-masked 0xE0E0F8F8 with bits 12/29 cleared)\n");
@@ -53,7 +53,7 @@
  /* Experimental device group-A consumer (+0x1C) write.  Default 0 = this
   * service performs no device-ring consumer writes at all.  The bench
   * procedure treats a 1 only as a documented fallback experiment. */
-@@ -933,6 +944,104 @@
+@@ -933,6 +944,106 @@
  }
  static DEVICE_ATTR_RO(rd_status);
  
@@ -130,7 +130,9 @@
 +		rel = rd_fw_u32(ctx, rec + HI5622_D2H_REC_OFF_REL_CNT);
 +		freed = rd_fw_u32(ctx, rec + RD_DEP_OFF_FREED);
 +		node_idx = prod & HI5622_ETE_IDX_LOW_MASK;
-+		if (c->base_ca) {
++		/* Harden like rd_poll_chan: a corrupt cached node base must not
++		 * reach an unaligned readl (ARM Device-memory alignment fault). */
++		if (c->base_ca && !(c->base_ca & 3u)) {
 +			void __iomem *va;
 +
 +			node_ca = c->base_ca + node_idx * 8u + 4u;
@@ -158,7 +160,7 @@
  static ssize_t rd_decode_show(struct device *dev, struct device_attribute *attr,
  			      char *buf)
  {
-@@ -1024,6 +1133,7 @@
+@@ -1024,6 +1135,7 @@
  	&dev_attr_rd_poll.attr,
  	&dev_attr_rd_advance.attr,
  	&dev_attr_rd_status.attr,
