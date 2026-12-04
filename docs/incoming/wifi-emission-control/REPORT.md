@@ -9457,3 +9457,50 @@ Also re-pinned the shared artifact rows in A10/A11/A13/A15/A16/A18/A19/A23 to th
 (build/audit/w1w2-verify2.md) before any fire. Note: W1 timing is now post-boot (the vendor applies it
 pre-release), documented as the verifier-mandated trade-off; in the expected boot the status is 0x100
 (SR-error only) so W2 performs zero writes and the W1 leg carries the decision.
+
+# 302. F1 DIAGNOSTIC ATTEMPT 1: INVALID - THE F1 IMAGE IS UNSAFE AS STAGED (FIRMWARE MESSAGE STATE CORRUPTED, AP START ABORTS)
+
+The owner authorized the F1 diagnostic fire; the staged F1 image was deployed as FIRMWARE.F1.bin (PD4
+left intact) and the fire ran. Result: **F1 loaded and verified** (fw_loaded=1, fw_verified=1, size
+928,920) **but the AP start aborted at the VAP-add step and the firmware message path was dead**:
+
+* dmesg: `start_ap beacon_static: VAP add not posted (-16) - sequence aborted, no AP frame sent`;
+  `== frame posts: total=17 refused=17`.
+* h2d_status post-run: `lane_closed=1`, `ok=0 timeout=1 refused=2`, `txq_addr_sent=0`,
+  `last attempt: msg=stub gate=lane_closed` - the first real H2D message timed out and the driver
+  closed the lane, refusing every subsequent post.
+* hcc_status: **handshake page changed/corrupted** (`hs=0017df44/00000000/001be000/00000000`,
+  `page_lost=10803`; the normal page is 0x86807fef/7/2/abcd, page_lost 0) - the F1 patch is writing
+  wildly in firmware state at boot, not just populating the deposit ring.
+* Client: never saw a working AP (`AP-committed=0`); no-assoc; the delivery question was not testable.
+
+Interpretation: F1 as specified (remove the window gate + remove the loop clamp + ignore busy slots)
+is **not a safe diagnostic** - it corrupts the firmware message task / handoff page, which kills the
+H2D path that the AP start needs. This is a worse failure than the predicted ring-overrun risk, and it
+tells us the patch-site interaction (the emit loop and the shared pcie-message task) needs a bounded
+redesign before any further firmware attempt. No evidence was gained for or against F1s delivery
+hypothesis; the attempt is INVALID, not a negative.
+
+Recovery: the box is up; a cold boot reloads PD4 (the default) - the F1 file is inert unless explicitly
+passed as FW_ARG. Next: a PD4 control fire with the same module (to confirm the 94-param W1/W2-build
+module is clean on hardware and restore the baseline); then decide whether to redesign F1 (bounded
+variant: keep the clamp, gate the emit by min(msg_count, ring depth), never ignore busy-slot ownership)
+or close with the bounded negative.
+
+# 303. PD4 CONTROL FIRE: BENCH + MODULE HEALTHY; THE F1 FAILURE WAS FIRMWARE-SPECIFIC
+
+Control fire with PD4 firmware and the same 94-param module (first hardware use of the W1/W2-build
+module with its param at default 0; class-A boot):
+
+* **AP_START=OK**, VAP pointer readback correct (0x01010f18), the AP exists and radiates.
+* Client sent 2 auth requests (timed out, no-assoc); **no entry witness on this boot** (lastauth 0).
+* So the module and bench are healthy: the F1 attempt-1 failure (AP start aborted, H2D lane closed,
+  handshake page corrupted, page_lost 10803) is **firmware-patch-specific**, not a module or bench
+  regression. F1 as staged is unsafe and cannot test the delivery question.
+
+After the F1 attempt the box was cold-booted back to PD4 (the default; the F1 file is inert unless
+explicitly passed as FW_ARG). The A22 wall stands as measured and confirmed by N1. Two honest options
+remain: (a) redesign F1 as a bounded variant (keep the emit clamp, cap the loop at min(msg_count, ring
+depth), never bypass busy-slot ownership, and re-derive the exact task interaction that the aggressive
+patch broke) - host-side work + one more attended fire; or (b) close with the bounded negative: the host
+side cannot deliver the auth; F1 remains staged/abandoned with this INVALID attempt recorded.
