@@ -288,3 +288,40 @@ same session; the harness + binary proof cover byte identity).
 * evidence/A28-pins.txt - all pins, the param/wire/readout tables and risks
 * local (gitignored): build/linux-kbuild/a28/
 * A27 is the decode this implements; A21/A22/A25/A26 were not edited.
+
+## 5b. FIRE-SIDE GATES AND CAPTURE (added 2026-12-04 15:45 after the a28-verify NO-GO on §5 as written)
+
+The driver patch was independently verified GO by a28-verify; the NO-GO was fire-side only (the wrapper
+never saved dmesg, the effective-param/module identity was not gated, the entry-witness read was not in
+the pack, and "completion pairs the AUTH posts" was confounded by the 1000 ms auth-shaped keepalive).
+The following were added to the fire line (gitignored bench scripts; the driver tree is UNCHANGED):
+
+* **F1 identity/effective-param gates (fail closed before any frame):** the wrapper now requires host
+  module sha `6d0e9001ee38328c11a78cf3f9a9ecc1b78c024b7dee7bb17fca09415dcef901`, size 564392 B,
+  95 params; the deployed box module sha must equal the same pin; the box dmesg capture path must
+  return >=2 lines (aborts exit 12/13/14). The rung re-gates AFTER insmod via sysfs: box module sha,
+  `/sys/module/hi5622_wifi/parameters` count == 95, and effective `mgmt_ctl_parity=1`,
+  `keepalive_ms=1000`, `keepalive_shape=0`; it prints `A28_GATE=PASS ...` or `A28_GATE=FAIL ...` and
+  exits 12 (a forgotten env var can no longer silently run the control line).
+* **F2 capture (the round285 loss):** after the client window the wrapper saves to `$W/a28/`: full
+  `dmesg` (kernel timestamps), full `cfg80211_status`, full `smac_gate`, `rd_status`, `rd_dep`,
+  `hcc_status`, `h2d_status`, `rx_attrib`, and `identity.txt` (F1b/PD4 shas + effective params).
+  The rung also prints an `A28_` capture pack and saves `/root/a28-capture-dmesg.txt` box-side.
+* **F3 entry witness:** band0 `lastauth` (ts/seq/SA) is read AFTER the client window, saved, and
+  GATED: ts != 0 -> `entry_ok=1`; otherwise the verdict is `INVALID FOR THE A28 TX TEST` (the TX wall
+  was not exercised).
+* **F4 PASS attribution:** the PRIMARY pass criterion is client progress past authentication
+  (supplicant `Authentication response` / `CTRL-EVENT-CONNECTED` / `Associated with` / WPA key
+  negotiation, or the client log); TX completions are SUPPORTING only. The 1000 ms keepalive posts are
+  the same 30-B auth-shaped g0-id6 frames, so completion pairing alone can never PASS. PARTIAL = auth
+  posts + completions but no client progress; FAIL (bounded) = auth posts but no completion for >=2
+  keepalive intervals and no client progress.
+* **F5 extra gates:** keepalive posts > 0, probe-response posts > 0 and completion events > 0 with
+  parity=1 (a P1 probe regression must not be misread as an auth result); the mgmt TX status line
+  (`tx_status_0x1f3`) is captured from `cfg80211_status` + full dmesg fallback (the 4 KiB status
+  assembly can truncate silently).
+* Script pins for the audited fire line: rung `9f71d67a5d9605ac636e1152a10eaaf470c190a01ac514af01d8e5e3b2d5deff`,
+  wrapper `634125b2aab2556aa6fde2c301cbb71c8a8491a241433a1cefbab1edd7162908` (both syntax-checked).
+* SHOULD-FIX (non-blocking, pre-existing): the P3 `smac_gate` guard upper bound is
+  0x0217f19b while the driver reader window is 0x0207ffff; a rogue bandobj in the gap could read BAR0
+  past region 5 (read-only; all-ones -> STOP). Left as-is for this fire; noted for the next patch.

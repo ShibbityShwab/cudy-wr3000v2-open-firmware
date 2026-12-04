@@ -9696,3 +9696,39 @@ The last-wall fix is implemented, built twice, KAT-clean, patched and pinned (ho
   `MGMT_CTL_PARITY=1`, `KEEPALIVE_MS=1000`, `KEEPALIVE_SHAPE=0`, `FW_ARG=FIRMWARE.F1b.bin`.
 * **Audit**: a28-verify (independent) is checking pins, default-off proof, readout safety, patch
   reversibility, and that the fire plan measures the TX wall honestly. Fire only after GO.
+
+# 311. A28 AUDIT: DRIVER PATCH GO, FIRE-SIDE NO-GO - THE FIRE LINE NOW GATES IDENTITY, CAPTURES THE PACK, AND CANNOT FALSE-PASS
+
+The independent a28-verify audit (build/audit/a28-verify.md, 360 lines) verified the driver patch
+fully (pins, canonical-path two-build reproduction, default-off disassembly + independent 4-way wire
+harness, P3 read-only/guarded reads, KATs, patch reversibility) but returned **NO-GO for the fire as
+A28 section 5 stood** - the blockers were fire-side only:
+
+* no effective-param/module-sha readback gate (a forgotten MGMT_CTL_PARITY env would silently run the
+  control line);
+* no full-dmesg / entry-witness / readout capture (the wrapper never saved dmesg - the exact round285
+  loss);
+* the PASS rule "a completion pairs the AUTH posts" is confounded by the 1000 ms auth-shaped keepalive
+  posts (same 30-B g0-id6 frames, same 0x01f3 completion, no per-post discriminator);
+* no probe-regression / keepalive-post gates.
+
+The fire line was fixed accordingly (driver tree UNCHANGED; gitignored scripts):
+
+* **F1 identity gates**: wrapper requires host module sha 6d0e9001.../564392 B/95 params, box module
+  sha == the pin, and a working box dmesg capture path (exit 12/13/14); the rung re-gates after
+  insmod via sysfs (module sha, 95 params, effective ctl_parity=1, keepalive_ms=1000,
+  keepalive_shape=0) and exits 12 with A28_GATE=FAIL.
+* **F2 capture**: $W/a28/ (full dmesg, full cfg80211_status/smac_gate/rd_status/rd_dep/hcc_status/
+  h2d_status/rx_attrib, identity.txt) + rung A28 capture pack + box dmesg file.
+* **F3 entry witness**: band0 lastauth (ts/seq/SA) read after the window and gated; no entry witness
+  => INVALID FOR THE A28 TX TEST.
+* **F4 attribution**: PASS PRIMARY = client past authentication (supplicant auth response/associated/
+  key negotiation); completions SUPPORTING only; PARTIAL/FAIL(bounded, >=2 keepalive intervals)
+  restated; keepalive confound documented.
+* **F5 gates**: keepalive posts > 0, probe posts > 0 and completions > 0; tx_status_0x1f3 captured via
+  cfg80211_status plus full dmesg fallback.
+* Script pins: rung 9f71d67a..., wrapper 634125b2... (both syntax-checked). A28 doc section 5b
+  records the gates and the SHOULD-FIX P3 guard-bound note.
+
+The verifier was asked to re-audit only these fire-side edits; the fire runs only after the re-audit
+says GO.
