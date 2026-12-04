@@ -170,7 +170,7 @@ lines: 0x0015ca08 -> the reads are CPU 0x0015d780 / 0x0015d788 / 0x0015d868.
 | queue count band+0xD80 > 0 after the auth posts, no matching 0x01f3 | frames queued but never fetched |
 | +0x115 != 0 or +0x40 == 0 after the posts | the CPU0 submit/SMAC handshake did not re-arm = H1(b)/(c) |
 | credit <= 1, count 0, no completion | the g0-id6 handler/queue leg itself did not take the auth frames |
-| a 0x01f3 completion pairs the auth posts | the auth response was submitted (and for us, P1/P2 worked); if the client still times out, next = 802.11 frame-byte audit |
+| **client past authentication (SUPERSEDED - see 5b-F4)** | PASS primary is CLIENT-side (supplicant auth response / associated / key negotiation); a 0x01f3 completion is SUPPORTING only because the 1000 ms keepalive posts are the same auth-shaped g0-id6 frames and confound completion pairing |
 
 ### 3.4 Fire-side read pack (must be saved in the wave dir; this is the P3a/P3c part)
 
@@ -289,6 +289,8 @@ same session; the harness + binary proof cover byte identity).
 * local (gitignored): build/linux-kbuild/a28/
 * A27 is the decode this implements; A21/A22/A25/A26 were not edited.
 
+**SUPERSEDED for PASS/FAIL:** the §5 PASS rule above is superseded by §5b-F4 (client-side primary, completions supporting); a fire is only valid with the §5b F1-F5 gates and capture.
+
 ## 5b. FIRE-SIDE GATES AND CAPTURE (added 2026-12-04 15:45 after the a28-verify NO-GO on §5 as written)
 
 The driver patch was independently verified GO by a28-verify; the NO-GO was fire-side only (the wrapper
@@ -321,7 +323,22 @@ The following were added to the fire line (gitignored bench scripts; the driver 
   (`tx_status_0x1f3`) is captured from `cfg80211_status` + full dmesg fallback (the 4 KiB status
   assembly can truncate silently).
 * Script pins for the audited fire line: rung `9f71d67a5d9605ac636e1152a10eaaf470c190a01ac514af01d8e5e3b2d5deff`,
-  wrapper `634125b2aab2556aa6fde2c301cbb71c8a8491a241433a1cefbab1edd7162908` (both syntax-checked).
+  wrapper `8d7d046ea4c83b248999baef821c86243615b230833b23fd824b9727207d35b0` (both syntax-checked).
 * SHOULD-FIX (non-blocking, pre-existing): the P3 `smac_gate` guard upper bound is
   0x0217f19b while the driver reader window is 0x0207ffff; a rogue bandobj in the gap could read BAR0
   past region 5 (read-only; all-ones -> STOP). Left as-is for this fire; noted for the next patch.
+
+**Exact run line (M5; the wrapper defaults are NOT this line):**
+
+```
+W=<fresh wave dir> FW_ARG=FIRMWARE.F1b.bin MGMT_CTL_PARITY=1 KEEPALIVE_MS=1000 KEEPALIVE_SHAPE=0 \
+CLIENT=1 CLIENT_EARLY=1 AP_MLME=1 MGMT_FILTER=1 ALLOW_FRAMES=4096 D2H_KICK_S=2 \
+STOCK_PARITY=1 VAP_TWO_CYCLE=0 SET_MAC_TWICE=0 PAIRB=0 AUTHGATE=0 STOCK_SETMAC_ONCE=0 EMISSION=1 \
+bash build/assoc-final-fire-lineA.sh
+```
+
+Pre-run identity gates now include the F1b image sha (`bac39a19...`, fail-closed exit 15) in addition to
+the driver module pin (`6d0e9001...`, exit 12/13), the box dmesg capture path (exit 14), and the rung
+effective-param gate (exit 12). M1 (remote-command quoting), M2 (stale supplicant/client log clear),
+M3 (keepalive/probe/completion/rung-gate fail-closed branches) are in wrapper `634125b2...` -> now
+re-recorded with the M-series fixes; script shas are refreshed in the ledger/REPORT entry.

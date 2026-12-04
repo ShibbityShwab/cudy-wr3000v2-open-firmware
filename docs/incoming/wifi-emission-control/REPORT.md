@@ -9732,3 +9732,33 @@ The fire line was fixed accordingly (driver tree UNCHANGED; gitignored scripts):
 
 The verifier was asked to re-audit only these fire-side edits; the fire runs only after the re-audit
 says GO.
+
+# 312. A28 RE-AUDIT M1-M5 FIXED: THE FIRE LINE NOW FAILS CLOSED ON IDENTITY, PRIME, PROBES, COMPLETIONS AND STALE LOGS
+
+The second a28-verify pass (audit doc section 10) confirmed the driver patch unchanged GO and the F1
+identity gates/entry-witness/PASS-primary logic working, but found five residual fire-side defects.
+All five are now fixed (driver tree UNCHANGED):
+
+* **M1 (blocking bash bug):** the post-window capture expanded `$p` in the LOCAL shell inside the
+  double-quoted rsh command under `set -u`, so the wrapper would die at capture (no identity.txt, no
+  A28 verdict, no host cleanup). The remote command is now SINGLE-QUOTED so `$p` expands on the box;
+  shellcheck shows only pre-existing SC2034s.
+* **M2 (stale-log false PASS):** the PASS rule reads `$W/supplicant.log`/`$W/client.log`, but
+  `wpa_supplicant -f` appends, so a reused wave dir could false-PASS a failed run. The wrapper now
+  removes both at start (fresh inputs only).
+* **M3 (F5 gates were not gates):** the verdict chain now fails closed in order: ctl_parity != 1 ->
+  INVALID; rung `A28_GATE=FAIL` -> INVALID; keepalive_posts < 1 -> INVALID (prime not hot);
+  probe-posted < 1 -> INVALID (P1 probe regression / AP not answering); tx_completions < 1 -> INVALID
+  (TX path not exercised); then the entry-witness gate; then PASS/PARTIAL/FAIL. `A28_PROBES` now
+  counts actual `frame post ap_mlme_probe_rsp ... posted` lines.
+* **M4 (doc contradiction):** A28 section 5 still defined PASS as "a 0x01f3 completion pairs the AUTH
+  posts"; that row now carries the section 5b-F4 client-side rule (completions supporting only) plus a
+  SUPERSEDED banner.
+* **M5 (fire correctness):** section 5b now carries the exact run line (W fresh, FW_ARG=FIRMWARE.F1b.bin,
+  MGMT_CTL_PARITY=1, KEEPALIVE_MS=1000, KEEPALIVE_SHAPE=0, stock-parity env), and the wrapper gates
+  the box F1b image sha == bac39a19... pre-run (fail-closed exit 15) in addition to the driver module
+  pin (exit 12/13) and capture-path probe (exit 14).
+
+Pins: wrapper `8d7d046e...` (466 lines), rung `9f71d67a...` (394 lines), A28 doc `74dd2bfc...`
+(344 lines). The verifier was asked to re-run its stub rehearsal against the new wrapper; the fire runs
+only after its GO.
