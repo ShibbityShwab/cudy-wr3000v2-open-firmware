@@ -9406,3 +9406,26 @@ would never execute and one W2 mask is wrong:
 The implementer is fixing placement + W2 mask, rebuilding twice and regenerating patch 0012; the
 independent verifier will re-audit before any fire. The N1 fire (REV 2b) remains armed and waiting for
 the operator cold boot; this W1/W2 item is an optional detour (DECISIONS D7) and does not block it.
+
+# 300. N1 FIRE (round279, 2026-12-04 11:55-11:59): THE A22 WINDOW WALL IS CONFIRMED EXACTLY - THE DECODE IS VALIDATED END TO END
+
+First fire of the zero-write N1 witness pack (REV 2b, module 29e756..., class-C boot, stock-parity env).
+The live readout matches A22 to the number:
+
+* **Entry witness present:** band0 lastauth ts=0x00D163A3 seq=1, SA=14:ac:60:46:83:9d (the client).
+* **rd_dep (the new attr):** dr0 producer=0x400, **progress=0**, frontier=0, pending=204; dr3
+  producer=0x400, **progress=0**, pending=2; in=236/34, deposited=32/32, notify=32/32,
+  **trigger=0**, released=0, freed=0; node word1 = 0x00106D2B (low13 0xD2B = committed/busy - the
+  emit copy never released it). 64 nodes = 2 active channels x ring depth 32 (dr0 32 + dr3 32).
+* **ete_dump (the new rows):** ETE status/ctrl/ack CA 0x4003A874 = 0 (bits 24-28 zero -> the hardware
+  never raised the DR service event); DR send words CA 0x4003AC00+4i = all 0 (the engine side never
+  ran).
+* **Matrix: WINDOW WALL** - progress 0 + trigger 0 + status bits 0 + pending > 0: exactly the A22
+  prediction. Host side: mgmt delivered=0 (client sent 4 auths, all timed out, no-assoc).
+
+**Verdict: FAIL (predicted) - the A22 mechanism is confirmed on hardware, not inferred.** The client
+auth is admitted and posted, the deposit window never advances because the firmware progress is never
+commanded, and no host-side lever exists (A21/A22). The only remaining route to actual delivery is the
+**staged F1 firmware patch** (build/fw-staged/FIRMWARE.F1.bin, sha bee59288..., NOT authorized).
+
+The N1 witness pack did its job: the zero-write read settled the last open mechanism with finality.
