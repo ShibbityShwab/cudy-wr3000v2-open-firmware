@@ -1,0 +1,63 @@
+== A30 readout / observable evidence (no device access in this patch beyond the
+   existing frame-post path; the only new host logging is verbose-only)
+
+== THE FOUR ITEMS AS IMPLEMENTED ==
+P-AS1 (gated by ap_mlme_assoc_fix=1, hi5622_ap_mlme.c hap_handle_assoc()):
+  The association response is BUILT and POSTED FIRST - before hap_post_user_add()
+  (g0 id7) and before both hap_post_asoc_syn() 0x07D2 state syncs.  Then the existing
+  tail runs unchanged: user_add, asoc state 1, [response already posted], asoc state 3,
+  optional per-user config family, cfg80211 station notify (already done in the gated
+  path), ASSOCIATED log + counters.  s->associated = true and hap.assoc_rsp_tx are set
+  at the response post, as before.  Default 0 = the original order (user_add ->
+  asoc state 1 -> response -> asoc state 3 -> notify).
+
+P-AS2 (same gate, hi5622_ap_mlme_logic.c hap_ie_keep()):
+  case HAP_IE_RSN (48) returns hap_assoc_rsp_fix != 0.  The beacon IE store
+  (hap_ies_store() -> hap_build_ap_ies()) uses the same picker, so at gate 1 the
+  stored beacon IE set keeps the RSNE and both the assoc response AND the probe
+  responses built from it carry it (probe frames grow by the same 22 B; legal for
+  probe responses).  At gate 0 EID 48 is dropped exactly as before.
+  Expected assoc response: 136 -> 158 B frame, 106 -> 128 IE bytes, ctl[0]=len-24
+  112 -> 134 (<= 0x91 CPU0 gate), g0-id6 post 196 -> 218 B.
+
+P-AS3 (assoc_tx_aid=1, hi5622_ap_mlme.c):
+  the assoc-response TX control user id (ctl[9..10]) becomes the assigned AID (1)
+  instead of 0x0fff, in BOTH the gated and the default response-post paths.
+  Default 0 keeps 0x0fff and the wire bytes identical.
+
+P-AS4 (ordering part gated by ap_mlme_assoc_fix=1; logging under the existing
+hi5622_ap_mlme_verbose):
+  cfg80211_new_sta() (hap_host_station_add()) is called before the first wire post in
+  the gated path, so hostapd has the station (and the request's RSN/HT IEs) when the
+  assoc response is on air.  The verbose-only capture line is:
+    ap_mlme: ASSOC req <sa> rx_ms=<ms> mpdu=<len> ies_len=<n> ies[:64]=<hex>
+  (kernel jiffies_ms of the handler run + the first 64 B of the client's request IEs;
+  the response post timestamp is already in the existing frame-post dmesg line).
+
+== EXPECTED OBSERVABLES IN THE NEXT FIRE (A29 sec. 7.3) ==
+1. dmesg (verbose=1): the new "ASSOC req ... rx_ms=..." line, then
+   "frame post 'ap_mlme_assoc_rsp': ... total 218 B" (fix=1) - and the gap between
+   the request RX and that post is the number the fire reads (A28 was +827 ms; the
+   fix target is ~100-200 ms).  With assoc_tx_aid=0 the assoc post is 218 B at fix=1
+   (the RSNE); the client's assoc-response IE parse should then log the RSN IE.
+2. cfg80211_status: ap-mlme wire counters assoc_rsp_tx=3 (or the number of received
+   assoc requests), user_add=0 asoc_syn=0 (no post refusals); the mgmt: line's
+   tx_status_0x1f3 is supporting-only (never the PASS criterion).
+3. Client kernel log (host is the client, capture mandatory):
+   "wlan0: RX AssocResp from 02:00:68:69:35:01 (capab=0x... status=0 aid=1)" then
+   "wlan0: associated"; the supplicant proceeds to the WPA 4-way
+   (CTRL-EVENT-CONNECTED / EAPOL), and the box data-tx line is the next-wall
+   indicator (A28 showed posts=1 completed=0).
+4. smac_gate: entry0 +0x40/+0x114/+0x115 and the tx-q5 queue/credit row must be read
+   right after the client window (late/post-window reads keep their A28 caveat).
+5. Box stays AP-UP, no last_err, no H2D refusals; recovery door armed.
+
+== WHAT THE FIRE CANNOT SHOW ==
+- Whether the AID equals the firmware's hmac user-table index (assoc_tx_aid=1 risk):
+  only the firmware user table knows; if the fallback drain's per-user lookup misses,
+  the frame can be dropped host-invisibly (A27 sec. 3.5).  That is why assoc_tx_aid is
+  a separate param and the first A30 attempt uses it at 0.
+- Whether a no-RSNE response would have been rejected client-side (A29 H3 client
+  effect [U]): the fire will show the client's assoc-response IE parse now that the
+  RSNE is present.
+- Any per-frame ACK/TX proof: the 0x01F3 events are not per-post (A27/A29 sec. 2.3).

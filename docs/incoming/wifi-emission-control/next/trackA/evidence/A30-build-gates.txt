@@ -1,0 +1,45 @@
+== A30 A29-assoc-response fix (P-AS1/P-AS2/P-AS3/P-AS4) clean-build gates
+   (HOST-ONLY; no device contact)
+tool:  /home/shibbityshwab/stockparity/tools/build.sh
+       sha256 22fdcdc81d4334b49eeb91c68bb789082645685098206ec0e86c0fb24e2d96b6
+       CHANGED FOR THIS PATCH: EXPECT_PARAMS 95 -> 97 (ap_mlme_assoc_fix +
+       assoc_tx_aid; A28's mgmt_ctl_parity is unchanged); EXPECT_CC stays 63.
+pins:  EXPECT_CC=63, EXPECT_PARAMS=97
+tree:  /home/shibbityshwab/stockparity/tree
+       (changed files for this patch: hi5622_ap_mlme.c, hi5622_ap_mlme_logic.c,
+        hi5622_ap_mlme_logic.h; service.c / hi5622_mgmt_logic.c / hi5622_mgmt.c /
+        hi5622_cfg80211.c are untouched)
+host stamp: 2569-12-04T09:2xZ (raw host clock; lane doc date 2026-12-04)
+NOTE: build.sh deletes every *.o/*.ko in the tree first, then builds the whole module.
+      Raw logs: A30-build1.log / A30-build2.log; full captured stdout:
+      A30-build1-gates.out / A30-build2-gates.out; local (gitignored) saved
+      modules/logs: build/linux-kbuild/a30/.
+
+-- build 1 (OUT=/tmp/a30/build1) --
+CC=63 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+  size=1919880 sha256=72f5dc82ba40bcb9155c7bce606387e6d0cac9fb1c3854a4d03df16c725d221f
+  symtab_symbols=3865 params=97
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+  size=565848 sha256=45958989e14895c41eda9e3505960baf6e111b236ad85b6e4fb88521836d1931
+  symtab_symbols=3804 params=97
+ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+sha256=72f5dc82ba40bcb9155c7bce606387e6d0cac9fb1c3854a4d03df16c725d221f size=1919880 params=97 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS
+
+-- build 2 (OUT=/tmp/a30/build2) --
+CC=63 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+  size=1919880 sha256=72f5dc82ba40bcb9155c7bce606387e6d0cac9fb1c3854a4d03df16c725d221f
+  symtab_symbols=3865 params=97
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+  size=565848 sha256=45958989e14895c41eda9e3505960baf6e111b236ad85b6e4fb88521836d1931
+  symtab_symbols=3804 params=97
+ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+sha256=72f5dc82ba40bcb9155c7bce606387e6d0cac9fb1c3854a4d03df16c725d221f size=1919880 params=97 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS
+
+== VERDICT: 2/2 clean builds PASS the pins and their module/deploy shas are IDENTICAL
+   (determinism evidence: A30-build-determinism.txt)

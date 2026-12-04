@@ -1,0 +1,258 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -76,6 +76,30 @@
+ MODULE_PARM_DESC(ap_mlme_verbose,
+ 		 "AP MLME dmesg verbosity: 0 (default) = state changes + failures + one line per admitted station; 1 = also one line per received management frame");
+ 
++/* A29 P-AS1/P-AS2/P-AS4 (2026-12-04): assoc-response fix gate, default 0 =
++ * the accepted line (wire bytes and post order unchanged).  1 = (a) the
++ * association response is posted FIRST in hap_handle_assoc() - before the
++ * g0-id7 user_add and the two 0x07D2 asoc-state syncs - so the frame the
++ * client is racing for is the first thing on the wire; (b) the RSNE (EID 48)
++ * is kept in the beacon IE store, so the assoc response carries the RSN IE
++ * (hap_ie_keep()/HAP_IE_RSN, hi5622_ap_mlme_logic.c); (c) cfg80211_new_sta()
++ * is notified before the wire posts so hostapd sees the station first.
++ * P-AS3 (the AID as the TX-control user id) is the separate assoc_tx_aid
++ * parameter. */
++module_param_named(ap_mlme_assoc_fix, hap_assoc_rsp_fix, uint, 0644);
++MODULE_PARM_DESC(ap_mlme_assoc_fix,
++		 "assoc-response fix (A29 P-AS1/P-AS2/P-AS4): 0 (default) = accepted line (response after user_add/asoc_syn, no RSNE, station notify last); 1 = response first, keep the RSNE, notify cfg80211 before the posts");
++
++/* A29 P-AS3 (2026-12-04): pass the assigned AID as the g0-id6 TX-control
++ * user id (ctl[9..10]) for the assoc response: 0 (default) = 0x0fff as
++ * before, 1 = the station's AID (vendor parity; A29 sec. 4.2/5.4).  Kept a
++ * separate default-off parameter so the fire can A/B the user id without
++ * changing the response ordering/RSNE. */
++unsigned int hi5622_assoc_tx_aid;
++module_param_named(assoc_tx_aid, hi5622_assoc_tx_aid, uint, 0644);
++MODULE_PARM_DESC(assoc_tx_aid,
++		 "assoc-response TX-control user id (A29 P-AS3): 0 (default) = 0x0fff/no per-user context, 1 = the assigned AID (the vendor's station hmac user id in ctl[9..10])");
++
+ /* ===================================================================
+  * Sizing
+  * =================================================================== */
+@@ -206,7 +230,8 @@
+  * The single wire path: build the g0 id6 management control message and post
+  * it through hi5622_frame_post() (allow_frames budget + wire gates).
+  * =================================================================== */
+-static int hap_tx_mgmt(const u8 *frame, size_t frame_len, const char *what)
++static int hap_tx_mgmt_user(const u8 *frame, size_t frame_len,
++			    const char *what, u16 user_id)
+ {
+ 	struct himg_tx_params p;
+ 	u8 *wire;
+@@ -227,7 +252,9 @@
+ 	p.frame_len = (u16)frame_len;
+ 	p.cookie = (u16)(hap.tx_cookie % HAP_TX_COOKIE_MAX);
+ 	hap.tx_cookie++;
+-	p.user_id = 0u;		/* no per-user context: 0x0fff [V builder] */
++	/* 0 = no per-user context (the builder writes 0x0fff); A29 P-AS3 passes
++	 * the assigned AID for the assoc response when assoc_tx_aid=1. */
++	p.user_id = user_id;
+ 	rc = himg_build_hcc_mgmt_tx(wire, HI5622_HCC_FRAME_MAX_TOTAL,
+ 				    &wire_len, &p);
+ 	if (!rc)
+@@ -236,6 +263,11 @@
+ 	return rc;
+ }
+ 
++static int hap_tx_mgmt(const u8 *frame, size_t frame_len, const char *what)
++{
++	return hap_tx_mgmt_user(frame, frame_len, what, 0u);
++}
++
+ /* The firmware's per-VAP management-subtype pass bitmap (g0 id1 key 0x02EA).
+  * The firmware host-list enqueue tests (filter >> subtype) & 1, so the MLME
+  * sub-types must be set or the firmware never delivers the assoc (the H1
+@@ -706,9 +738,11 @@
+ 	static u8 frame[HAP_MGMT_HDR_LEN + HAP_ASSOC_RSP_FIXED +
+ 			HAP_IE_BLOB_MAX + HAP_RATES_TOTAL_LEN];
+ 	u16 ie_len = 0;
+-	int len;
++	int len = 0;
+ 	int rc;
+ 	bool newly = false;
++	bool rsp_posted = false;
++	bool notified_now = false;
+ 
+ 	hap.rx_assoc++;
+ 	rc = hap_parse_assoc_req(f->mpdu, f->mpdu_len, &req);
+@@ -716,6 +750,17 @@
+ 		hap.assoc_bad++;
+ 		return;
+ 	}
++	/* A29 P-AS4 (capture only, under the existing verbose parameter): the
++	 * assoc-request RX timestamp and the first 64 B of its request IEs.
++	 * The request arrival time is otherwise absent from the box log (the
++	 * response post time is already in the frame-post line), and the IEs
++	 * are what hostapd's WPA authenticator consumes. */
++	if (hi5622_ap_mlme_verbose)
++		dev_info(&hap.ctx->pdev->dev,
++			 "ap_mlme: ASSOC req %pM rx_ms=%u mpdu=%u ies_len=%u ies[:64]=%*phN\n",
++			 req.sa, jiffies_to_msecs(jiffies), f->mpdu_len,
++			 req.ies_len,
++			 (int)min_t(u32, req.ies_len, 64u), req.ies);
+ 	/* The vendor's admission ticket: an auth node with result 1 must exist
+ 	 * before the station record is created (REPORT.md sec. 4.5). */
+ 	if (!hap_auth_ok(req.sa)) {
+@@ -751,6 +796,44 @@
+ 		}
+ 		newly = true;
+ 	}
++	if (hap_assoc_rsp_fix) {
++		/* A29 P-AS1/P-AS4 (gated; default 0 = the accepted line): post the
++		 * assoc response FIRST - before the g0-id7 user_add and the two
++		 * 0x07D2 asoc-state syncs - so the frame the client is racing for
++		 * is the first thing on the wire, and notify cfg80211/hostapd
++		 * before any post so the station is known when the response is on
++		 * air.  P-AS3: the TX-control user id is the AID only when
++		 * assoc_tx_aid=1 (default 0 keeps 0x0fff). */
++		len = hap_build_assoc_rsp(frame, sizeof(frame), req.sa,
++					  hap.bssid, hap.seq++, aid,
++					  HAP_STATUS_SUCCESS,
++					  hap_assoc_cap_info(hap.privacy, hap.band),
++					  ies, ie_len);
++		if (len < 0) {
++			hap.assoc_bad++;
++			return;
++		}
++		if (!s->host_notified) {
++			hap_host_station_add(req.sa, aid, req.ies, req.ies_len);
++			s->host_notified = true;
++			notified_now = true;
++		}
++		rc = hap_tx_mgmt_user(frame, (size_t)len, "ap_mlme_assoc_rsp",
++				      hi5622_assoc_tx_aid ? aid : 0u);
++		if (rc) {
++			hap.assoc_tx_refused++;
++			hap.last_err = rc;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ap_mlme: assoc response %pM AID %u (%d B, %u IE bytes) NOT posted (%d)\n",
++				 req.sa, aid, len, ie_len, rc);
++			if (notified_now)
++				hap_host_station_del(req.sa, 0u);
++			return;
++		}
++		hap.assoc_rsp_tx++;
++		s->associated = true;
++		rsp_posted = true;
++	}
+ 	if (!s->fw_user) {
+ 		rc = hap_post_user_add(req.sa, aid, hap_user_rssi(f));
+ 		if (rc) {
+@@ -759,6 +842,8 @@
+ 			dev_warn(&hap.ctx->pdev->dev,
+ 				 "ap_mlme: user_add (g0 id7) %pM AID %u NOT posted (%d) - no assoc response, station dropped\n",
+ 				 req.sa, aid, rc);
++			if (notified_now)
++				hap_host_station_del(req.sa, 0u);
+ 			hap_sta_find(req.sa, true);
+ 			return;
+ 		}
+@@ -774,25 +859,29 @@
+ 			 aid, rc);
+ 		return;
+ 	}
+-	len = hap_build_assoc_rsp(frame, sizeof(frame), req.sa, hap.bssid,
+-				   hap.seq++, aid, HAP_STATUS_SUCCESS,
+-				   hap_assoc_cap_info(hap.privacy, hap.band),
+-				   ies, ie_len);
+-	if (len < 0) {
+-		hap.assoc_bad++;
+-		return;
+-	}
+-	rc = hap_tx_mgmt(frame, (size_t)len, "ap_mlme_assoc_rsp");
+-	if (rc) {
+-		hap.assoc_tx_refused++;
+-		hap.last_err = rc;
+-		dev_warn(&hap.ctx->pdev->dev,
+-			 "ap_mlme: assoc response %pM AID %u (%d B, %u IE bytes) NOT posted (%d)\n",
+-			 req.sa, aid, len, ie_len, rc);
+-		return;
++	if (!rsp_posted) {
++		len = hap_build_assoc_rsp(frame, sizeof(frame), req.sa,
++					  hap.bssid, hap.seq++, aid,
++					  HAP_STATUS_SUCCESS,
++					  hap_assoc_cap_info(hap.privacy, hap.band),
++					  ies, ie_len);
++		if (len < 0) {
++			hap.assoc_bad++;
++			return;
++		}
++		rc = hap_tx_mgmt_user(frame, (size_t)len, "ap_mlme_assoc_rsp",
++				      hi5622_assoc_tx_aid ? aid : 0u);
++		if (rc) {
++			hap.assoc_tx_refused++;
++			hap.last_err = rc;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ap_mlme: assoc response %pM AID %u (%d B, %u IE bytes) NOT posted (%d)\n",
++				 req.sa, aid, len, ie_len, rc);
++			return;
++		}
++		hap.assoc_rsp_tx++;
++		s->associated = true;
+ 	}
+-	hap.assoc_rsp_tx++;
+-	s->associated = true;
+ 	/* asoc state 3 = associated (the vendor sender's success path) */
+ 	rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_FT);
+ 	if (rc) {
+@@ -811,7 +900,7 @@
+ 				 aid, rc);
+ 		}
+ 	}
+-	if (!s->host_notified) {
++	if (!rsp_posted && !s->host_notified) {
+ 		hap_host_station_add(req.sa, aid, req.ies, req.ies_len);
+ 		s->host_notified = true;
+ 	}
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -11,6 +11,13 @@
+  */
+ #include "hi5622_ap_mlme_logic.h"
+ 
++/* A29 P-AS2 (2026-12-04): default-off gate for keeping the RSNE (EID 48) in
++ * the AP's beacon IE store -> assoc-response pick.  The module parameter is
++ * ap_mlme_assoc_fix (registered in hi5622_ap_mlme.c); 0 = accepted line
++ * (EID 48 dropped, byte-identical frames), 1 = the RSN IE is kept.  Defined
++ * here so the portable unit stays host-testable. */
++unsigned int hap_assoc_rsp_fix;
++
+ static u16 hap_get_le16(const u8 *p)
+ {
+ 	return (u16)((u16)p[0] | ((u16)p[1] << 8));
+@@ -395,6 +402,8 @@
+ 	case HAP_IE_EXT_CAP:
+ 	case HAP_IE_VENDOR:
+ 		return 1;
++	case HAP_IE_RSN:
++		return hap_assoc_rsp_fix != 0u;
+ 	case HAP_IE_EXTENSION:
+ 		/* extension elements: HE capabilities / HE operation only */
+ 		return plen >= 1u &&
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -159,6 +159,7 @@
+ #define HAP_IE_RATES		1u
+ #define HAP_IE_DS		3u
+ #define HAP_IE_TIM		5u
++#define HAP_IE_RSN		48u	/* A29 P-AS2: RSNE, kept only when hap_assoc_rsp_fix != 0 */
+ #define HAP_IE_HT_CAP		45u
+ #define HAP_IE_HT_OP		61u
+ #define HAP_IE_EXT_RATES	50u
+@@ -171,6 +172,14 @@
+ #define HAP_EXT_ID_HE_OP	36u
+ #define HAP_IE_HDR_LEN		2u
+ 
++/* A29 P-AS2 gate (default 0): keep EID 48 (RSNE) in the assoc-response IE
++ * pick (and therefore in the stored beacon IE set the pick is built from).
++ * Defined in hi5622_ap_mlme_logic.c and registered as the module parameter
++ * ap_mlme_assoc_fix in hi5622_ap_mlme.c - the same gate also enables the
++ * P-AS1 response-first ordering and the P-AS4 station notify.  At 0 the
++ * accepted line's bytes are unchanged (EID 48 dropped as before). */
++extern unsigned int hap_assoc_rsp_fix;
++
+ /* The canonical supported-rate IE pair: 1,2,5.5,11 basic (0x80 bit) then
+  * 6,9,12,18 in the rates IE (8 entries) and 24,36,48,54 in the extended
+  * rates IE (rates are 500 kbit/s units; basic rates have the 0x80 bit). */

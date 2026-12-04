@@ -9824,3 +9824,31 @@ bench host itself, wlan0/mt7921e):
 Both tracks keep the accepted line byte-identical by default; the fire remains one attended
 entry-witness F1b boot with the strict A28/A29 gates. The client kernel log is now a mandatory fire
 capture (it is the decisive association-acceptance evidence).
+
+# 315. A30 ASSOC-RESPONSE PATCH BUILT AND PINNED (P-AS1..P-AS4, DEFAULT-OFF); INDEPENDENT AUDIT IN FLIGHT
+
+The A29 driver fix is implemented, built twice, KAT-clean, patched and pinned (host-only; the F1b image,
+firmware and fire scripts were not touched):
+
+* **`ap_mlme_assoc_fix`** (uint, 0644, default 0 = accepted line): 1 = P-AS1 response posted FIRST (then
+  user_add g0 id7 -> asoc_syn(1) -> asoc_syn(3) -> user_cfg, with rollback of the host station on
+  failure), P-AS2 EID-48 RSNE added to the assoc/probe IE keep list (assoc frame 136 -> 158 B, IE
+  106 -> 128, ctl[0]=134 <= 0x91; post 196 -> 218 B), P-AS4 cfg80211_new_sta before the first wire post
+  plus a verbose-only assoc-req timestamp/hexdump line.
+* **`assoc_tx_aid`** (uint, 0644, default 0 = 0x0fff): 1 = the assoc-response TX-control user id is the
+  assigned AID (P-AS3); kept separate because the AID <-> firmware user-index mapping is [U].
+* A28 `mgmt_ctl_parity` is untouched (default 0, same behavior); 97 params; build gate EXPECT_PARAMS
+  95 -> 97 (build.sh sha 22fdcdc8...).
+* Pins: module 1,919,880 B `72f5dc82...`; deploy 565,848 B `45958989...`; patch 0014 `e147e92b...`
+  (9,974 B, 258 lines, 14 hunks, 3 files, +129/-22); base shas documented; KATs 116/87/85; two
+  identical clean builds; default-off wire identity proven on the real builders (assoc 136 B/196 B wire
+  at gate 0, 158 B/218 B with RSNE at gate 1).
+* **Fire note:** the first A30 attempt loads the module with `ap_mlme_assoc_fix=1 assoc_tx_aid=0` on
+  the A29 rung line (`MGMT_CTL_PARITY=0 FRAME_GAP_MS=20`); PASS = the client logs `RX AssocResp ... /
+  associated` or the WPA 4-way begins; FAIL = unchanged `ASSOC_TIMED_OUT`; INVALID = the A28/A29 gates,
+  client-log gate, sha mismatch, or no entry witness.
+
+Independent a30-verify audit is running (pins, default-off disassembly, ordering/ownership semantics,
+patch reversibility, fire readiness). The rung-only A29 retest delta audit is also in flight; whichever
+GO arrives first determines the next attended entry-witness fire - the rung-only retest is preferred as
+it needs no new module, with A30 as the fallback/next lever.

@@ -1,0 +1,57 @@
+== A30 default-off / parity wire-identity evidence (host C99 harness, no kernel, no device)
+
+Method: a host harness compiles the portable hi5622_ap_mlme_logic.c (+ the unchanged
+hi5622_mgmt_logic.c for the g0-id6 wire) and calls the real builders with a synthetic
+AP beacon IE set shaped like the live one (the picked length is 106 B, exactly the A28
+live ie_bytes):
+  SSID(0, dropped) + rates(1, 10 B) + ext-rates(50, 6 B) + RSN(48, 22 B) +
+  HT-cap(45, 28 B) + HT-op(61, 24 B) + ext-cap(127, 10 B) + TIM(5, dropped) +
+  vendor(221, 28 B)
+Four builds:
+  A  pre-edit hi5622_ap_mlme_logic.c (snapshot 7a9c3845...) + its header
+  B  new hi5622_ap_mlme_logic.c at the DEFAULT gate hap_assoc_rsp_fix = 0
+  C  new hi5622_ap_mlme_logic.c with hap_assoc_rsp_fix = 1
+  (the mgmt builder is unchanged and runs at its A28 default mgmt_ctl_parity=0)
+
+-- A == B: every byte of the gate-0 wire/frame is identical to the current accepted
+   builder (cmp of the full IE-blob hex, assoc frame length, ctl fields, g0-id6 wire):
+   picked=106  rsn_present=0  assoc_rsp len=136  ctl[0]=len-24=112  wire total=196
+   ctl[0..2]=70 00 18  ctl[4]=00 ctl[5]=00  user=0x0fff (or 0x0001 with user_id=1)
+   -> the 196-byte / 136-frame / 106-IE-byte post matches the A28 live assoc post
+      (round287-a28 dmesg 49.073280: 'ap_mlme_assoc_rsp ... g0 id6 total 196 B',
+       ie_bytes=106) - the gate-0 chain reproduces the accepted line exactly.
+
+-- C (gate 1): the only change is the 22-B RSNE inserted at IE offset 16
+   (after rates + ext-rates; hostapd orders RSN before HT-cap):
+   picked=106 -> 128 (+22)   assoc_rsp 136 -> 158 B   ctl[0] = 158-24 = 134
+   ctl[0] <= 0x91 (145) firmware CPU0 length gate: PASS  wire total 196 -> 218
+   The C IE blob equals the A blob with the 22-B RSN IE inserted at offset 16
+   (asserted byte-for-byte by the harness comparison).
+
+Raw harness output (A30-wire-identity.raw.txt):
+DEFAULT build_ap_ies rc=0 picked=106 rsn_present=0
+010820212223242526273204303132332d1a505152535455565758595a5b5c5d5e5f606162636465666768693d16606162636465666768696a6b6c6d6e6f7071727374757f087071727374757677dd1a909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9
+DEFAULT assoc_rsp len=136 ctl0(len-24)=112 ctl2=24 gate_ok=1
+DEFAULT wire(user0) rc=0 total=196 ctl[70 00 18 00 00 00] user=ff0f
+DEFAULT wire(userAID) rc=0 total=196 user=0100
+
+DEFAULT build_ap_ies rc=0 picked=106 rsn_present=0
+010820212223242526273204303132332d1a505152535455565758595a5b5c5d5e5f606162636465666768693d16606162636465666768696a6b6c6d6e6f7071727374757f087071727374757677dd1a909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9
+DEFAULT assoc_rsp len=136 ctl0(len-24)=112 ctl2=24 gate_ok=1
+DEFAULT wire(user0) rc=0 total=196 ctl[70 00 18 00 00 00] user=ff0f
+DEFAULT wire(userAID) rc=0 total=196 user=0100
+
+FIX1 build_ap_ies rc=0 picked=128 rsn_present=1
+010820212223242526273204303132333014404142434445464748494a4b4c4d4e4f505152532d1a505152535455565758595a5b5c5d5e5f606162636465666768693d16606162636465666768696a6b6c6d6e6f7071727374757f087071727374757677dd1a909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9
+FIX1 assoc_rsp len=158 ctl0(len-24)=134 ctl2=24 gate_ok=1
+FIX1 wire(user0) rc=0 total=218 ctl[86 00 18 00 00 00] user=ff0f
+FIX1 wire(userAID) rc=0 total=218 user=0100
+
+-- P-AS3 (assoc_tx_aid) user-id wire evidence --
+The same harness builds the assoc-response g0-id6 wire with p.user_id = 0 (the default;
+the builder writes 0x0fff) and p.user_id = 1 (the AID form):
+  user 0  -> ctl[9..10] = ff 0f  (0x0fff, accepted line)
+  user 1  -> ctl[9..10] = 01 00  (the assigned AID, P-AS3)
+At assoc_tx_aid=0 the kernel glue passes 0u, so the wire is bit-identical to the
+accepted line; at 1 it passes aid.  (Source: hap_tx_mgmt_user(... hi5622_assoc_tx_aid ?
+aid : 0u) in both the gated and the default response-post paths.)

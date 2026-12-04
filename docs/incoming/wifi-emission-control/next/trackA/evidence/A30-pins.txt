@@ -1,0 +1,82 @@
+== A30 A29-assoc-response fix (P-AS1/P-AS2/P-AS3/P-AS4) pins
+host stamp: 2569-12-04T09:2xZ (raw host clock; lane doc date 2026-12-04)
+lane: wifi-emission-control, TrackA A30; host-only, no device contact, no fire, no
+commit/push.  service.c (A25), the A28 mgmt_ctl_parity path, the F1b image and the
+tracked firmware are untouched; no fire script was touched.
+
+== NEW PARAMETERS (95 -> 97 total; the driver-tree build gate is updated) ==
+1. ap_mlme_assoc_fix (uint, 0644, default 0)
+   /sys/module/hi5622_wifi/parameters/ap_mlme_assoc_fix
+   backing var hap_assoc_rsp_fix (defined in hi5622_ap_mlme_logic.c)
+   0 (DEFAULT) = accepted line: assoc response posted after user_add/asoc_syn 1,
+                 no RSNE, cfg80211 notify last; wire bytes unchanged.
+   1           = P-AS1 (assoc response first), P-AS2 (keep EID 48 RSNE),
+                 P-AS4 (cfg80211_new_sta() before the posts).
+2. assoc_tx_aid (uint, 0644, default 0)
+   /sys/module/hi5622_wifi/parameters/assoc_tx_aid
+   backing var hi5622_assoc_tx_aid (hi5622_ap_mlme.c)
+   0 (DEFAULT) = assoc rsp ctl[9..10] = 0x0fff (no per-user context, as before)
+   1           = the assigned AID (vendor parity, A29 sec. 4.2/5.4).
+   Kept separate so the fire can A/B the user id without touching the ordering/RSNE
+   (the AID != firmware user-index risk is [U]).
+(A28's mgmt_ctl_parity is untouched: parm still present, default 0, same code.)
+
+== EXACT WIRE EFFECT (A30-wire-identity.txt has the byte evidence) ==
+   gate 0 (accepted): assoc rsp 136 B, IE bytes 106, ctl[0]=112, g0-id6 post 196 B,
+                      user 0x0fff, no EID 48 - reproduces the A28 live post exactly.
+   gate 1:            assoc rsp 158 B, IE bytes 128, ctl[0]=134 (<= 0x91),
+                      g0-id6 post 218 B, RSNE (22 B from the AP beacon) inserted at
+                      IE offset 16; user 0x0fff (or 0x0001 with assoc_tx_aid=1).
+   probe responses at gate 1 also gain the 22-B RSNE (same beacon IE store), +22 B.
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 95 -> 97; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 22fdcdc81d4334b49eeb91c68bb789082645685098206ec0e86c0fb24e2d96b6
+   (previous A28 pin 59e0e584...)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1919880  sha256 72f5dc82ba40bcb9155c7bce606387e6d0cac9fb1c3854a4d03df16c725d221f
+   params 97, symtab symbols 3865, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1919880  sha256 72f5dc82ba40bcb9155c7bce606387e6d0cac9fb1c3854a4d03df16c725d221f
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 565848  sha256 45958989e14895c41eda9e3505960baf6e111b236ad85b6e4fb88521836d1931
+   params 97, .symtab/.strtab kept, symtab symbols 3804
+-- patch 0014:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0014-assoc-rsp-fix.patch
+   sha256 e147e92b0ef95d22d6310511671a1b87d082bc5037ceb286e6545e8dfb09ab55
+   size 9974 B  lines 258  hunks 14  files 3
+   applies on top of the 0002-0013 chain; forward+reverse+regeneration identical
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28 tree):
+   hi5622_ap_mlme.c       36df56b1eb9a8d1dc779cc25259fa49565e44bf2e7664e31d3509e9bd459e662
+   hi5622_ap_mlme_logic.c 7a9c3845b38c853b0e06727e25919b0f20360091b536a88c4375129e0266e683
+   hi5622_ap_mlme_logic.h bb14afafa498a72bdd8779603849ec4278601c63ba71842bce1ad35e13b81398
+   (hi5622_ap_mlme.h de3ae2c7..., service.c 2ba9a239..., hi5622_mgmt_logic.c
+    14799009..., hi5622_mgmt.c e00b8b3c..., hi5622_cfg80211.c b54798be... unchanged)
+-- edited sources:
+   hi5622_ap_mlme.c       a699ff6f2c894a5e315ce8c71c133d7b4348767a116d6f018877045cd68d3bb2
+   hi5622_ap_mlme_logic.c 66f2be0831e0514431587620b66df427193cf35abb3f483e5449789a6957a251
+   hi5622_ap_mlme_logic.h 23646d8279e1265ba221da23f34332359abbc796f375335aead7cc729cd7a34f
+-- KAT (unchanged sources; all three blocks): 116/116, 87/87, 85/85
+   (stock_parity d7c3ff04..., stock_setmac_once 95499e6a..., rx_attrib cc0733a4...)
+-- artifact content check: modinfo shows 97 params incl. ap_mlme_assoc_fix:uint,
+   assoc_tx_aid:uint and the A28 mgmt_ctl_parity:uint; nm shows hap_assoc_rsp_fix
+   and hi5622_assoc_tx_aid in .bss.
+
+== RISKS ==
+1. P-AS1 reverses the vendor order (response before user_add): the A28 auth response
+   proves a mgmt response needs no pre-existing firmware user record; the post path is
+   unchanged.  Risk LOW-MEDIUM (A29 sec. 7.4).
+2. P-AS2 grows the assoc response to 158 B and the probe responses by 22 B; both stay
+   inside the firmware ctl[0] <= 0x91 (=145) CPU0 gate (assoc 134, probe 142->? 164-24
+   = 140).  If the AP beacon IE store overflows HAP_IE_BLOB_MAX the existing -ENOSPC
+   rates-only fallback applies (unchanged); risk LOW.
+3. P-AS3 at 1 can mis-index the firmware user table if AID != hmac user index [U];
+   default 0 and the first A30 attempt uses 0.
+4. The 100 ms frame_gap is why the A29 P1 rung line uses FRAME_GAP_MS=20; the patch
+   only removes the two gated posts ahead of the response, not the gap itself.
+5. No new host memory/DMA/firmware-RAM write/mailbox write/rmmod; P-AS2/P-AS3 are
+   host wire bytes only; P-AS4 is host ordering + verbose logging.

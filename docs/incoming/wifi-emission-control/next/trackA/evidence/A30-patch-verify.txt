@@ -1,0 +1,56 @@
+== A30 patch verification: 0014-assoc-rsp-fix.patch
+   (A29 P-AS1 response-first, P-AS2 RSNE keep, P-AS3 AID user id, P-AS4
+    cfg80211-notify-first + verbose request capture; all default-off)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0014-assoc-rsp-fix.patch
+sha256: e147e92b0ef95d22d6310511671a1b87d082bc5037ceb286e6545e8dfb09ab55
+size: 9974 B  lines: 258  hunks: 14  files: 3
+added 129 / removed 22 source lines (diff headers excluded).  The removals are the
+reordered assoc-response build/post tail inside hap_handle_assoc() (the same code
+moved under the rsp_posted guard) plus the hap_tx_mgmt() signature line; no accepted-
+line wire behaviour changes (the gate-0 output is proven byte-identical in
+A30-wire-identity.txt).
+
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28 tree):
+   hi5622_ap_mlme.c       36df56b1eb9a8d1dc779cc25259fa49565e44bf2e7664e31d3509e9bd459e662
+   hi5622_ap_mlme_logic.c 7a9c3845b38c853b0e06727e25919b0f20360091b536a88c4375129e0266e683
+   hi5622_ap_mlme_logic.h bb14afafa498a72bdd8779603849ec4278601c63ba71842bce1ad35e13b81398
+   (unchanged by this patch: hi5622_ap_mlme.h de3ae2c7..., service.c 2ba9a239...,
+    hi5622_mgmt_logic.c 14799009..., hi5622_mgmt.c e00b8b3c...,
+    hi5622_cfg80211.c b54798be...)
+-- edited sources (post-patch):
+   hi5622_ap_mlme.c       a699ff6f2c894a5e315ce8c71c133d7b4348767a116d6f018877045cd68d3bb2
+   hi5622_ap_mlme_logic.c 66f2be0831e0514431587620b66df427193cf35abb3f483e5449789a6957a251
+   hi5622_ap_mlme_logic.h 23646d8279e1265ba221da23f34332359abbc796f375335aead7cc729cd7a34f
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a30/fwd && patch -p1 -s < .../patches/0014-assoc-rsp-fix.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the three files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0014-assoc-rsp-fix.patch (dir holding the three base files) -> OK
+=> clean under both git apply and plain patch(1) on the pinned base.
+
+-- hunk map --
+  hi5622_ap_mlme.c       @@ -76,6 +76,30 @@     the two new module params + docs
+  hi5622_ap_mlme.c       @@ -206,7 +230,8 @@   hap_tx_mgmt -> hap_tx_mgmt_user signature
+  hi5622_ap_mlme.c       @@ -227,7 +252,9 @@   p.user_id = user_id
+  hi5622_ap_mlme.c       @@ -236,6 +263,11 @@  hap_tx_mgmt() wrapper (user id 0)
+  hi5622_ap_mlme.c       @@ -706,9 +738,11 @@   handler locals + rsp_posted/notified_now
+  hi5622_ap_mlme.c       @@ -716,6 +750,17 @@   P-AS4 verbose assoc-req timestamp/hexdump
+  hi5622_ap_mlme.c       @@ -751,6 +796,44 @@   P-AS1/P-AS4 gated response-first block
+  hi5622_ap_mlme.c       @@ -759,6 +842,8 @@    user_add failure rollback
+  hi5622_ap_mlme.c       @@ -774,25 +859,29 @@  the old tail under !rsp_posted
+  hi5622_ap_mlme.c       @@ -811,7 +900,7 @@    host notify guard
+  hi5622_ap_mlme_logic.c @@ -11,6 +11,13 @@     hap_assoc_rsp_fix definition
+  hi5622_ap_mlme_logic.c @@ -395,6 +402,8 @@   HAP_IE_RSN case in hap_ie_keep()
+  hi5622_ap_mlme_logic.h @@ -159,6 +159,7 @@   HAP_IE_RSN 48u
+  hi5622_ap_mlme_logic.h @@ -171,6 +172,14 @@  extern hap_assoc_rsp_fix
+
+-- scope check --
+exactly three tree source files changed; the A28 files (mgmt_ctl_parity path),
+service.c (A25), the F1b firmware image and the tracked firmware were not touched; no
+fire script was touched.
