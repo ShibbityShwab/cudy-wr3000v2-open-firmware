@@ -9504,3 +9504,36 @@ remain: (a) redesign F1 as a bounded variant (keep the emit clamp, cap the loop 
 depth), never bypass busy-slot ownership, and re-derive the exact task interaction that the aggressive
 patch broke) - host-side work + one more attended fire; or (b) close with the bounded negative: the host
 side cannot deliver the auth; F1 remains staged/abandoned with this INVALID attempt recorded.
+
+# 304. F1 ATTEMPT 1 RE-DIAGNOSED: INVALID BY BUILD-BASE ERROR (VENDOR STOCK INSTEAD OF PD4), NOT F1 CORRUPTION - AND THE BOUNDED F1b IS STAGED
+
+The decoder that designed the bounded F1 variant re-derived the round280 failure and found the real
+cause (correcting REPORT 302):
+
+* The staged F1 image was built from the **vendor stock** blob 7fc87e20, not the accepted **PD4**
+  (cfe24bfb). PD4 = stock + 59 bytes (boot-epilogue redirect CA 0x4916A -> CA 0x108240 plus the
+  guarded post-boot `out[0]` mailbox poll stub). A stock-based image has **no post-boot reader of
+  out[0]**, so the firmware never consumes the first H2D publish; the host 1000 ms mailbox wait
+  expires, the lane closes, every later H2D post is refused (17/17) and the AP start aborts at the
+  VAP-add step - exactly the round280 signature readout. The handshake-page change (hs=0017df44...,
+  page_lost 10803) is the known un-parked-boot ABT clobber, not an F1 write (the deposit task makes no
+  reference to that page). The identical line on PD4 (round281-control2) passes.
+* F1 edits are still wrong by construction (they delete the count termination and the busy-slot guard
+  and drain the whole pending list in one locked call), but they never got a valid test; the "F1
+  corrupts firmware state" reading is withdrawn.
+
+**F1b (bounded variant), built on PD4, staged (NOT deployed):** 3 sites / 30 bytes - E1 CA 0xC66B4
+`28 bf 1f 46` -> `41 f0 74 be` (b.w CA 0x1083A0); E2 cave CA 0x1083A0: first ring lap (deposited
+<32) keeps the ORIGINAL clamp (boot parity: no emit), later calls use a hard cap `movs r7,#8`; E3
+CA 0xC676E busy-slot guard -> nop (bounded overwrite <=8 slots/call/channel). Preserved: count
+termination, null-list exit, list bookkeeping, producer/frontier/trigger path, and the ENTIRE
+H2D/PD4 mailbox path. Image: build/fw-staged/FIRMWARE.F1b.bin sha256
+**bac39a19544c4d5cdc3077918a3fad5b557e9e922534398bd21c47bde0c4b7c4** (928,920 B); builder
+tools/f1b-stage.py (fail-closed: full PD4 sha + both PD4 patch windows + per-site bytes + zero-gap;
+census 30 bytes vs PD4, 89 vs stock = 59 PD4 + 30 F1b). The old F1 builder is deprecated and now
+refuses a non-PD4 base. Report: next/trackA/A26-f1b-bounded-design.md (703 lines).
+
+An independent verifier (f1b-verify) is auditing the image/builder/design for GO/NO-GO before the
+attended fire. Fire plan: FW_ARG=FIRMWARE.F1b.bin, one attended cold boot; PASS = AP starts AND
+rd_status nodes > 64 / rd_dep deposited > 32 / a delivery witness; INVALID = AP start fails or H2D lane
+closes / page_lost > 0 / handshake not golden.
