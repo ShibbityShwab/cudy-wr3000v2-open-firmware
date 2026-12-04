@@ -9335,3 +9335,23 @@ When it runs: expected = window wall (progress/trigger/status bits 24-28 zero, p
 committed), host delivered 0 -> FAIL (predicted) and the only remaining route to actual delivery is the
 staged firmware patch F1 (NOT authorized). A PASS (host delivered > 0) would falsify A22 and reopen the
 host-side path.
+
+# 297. F1 STAGED OFFLINE (NOT AUTHORIZED) AND THE N1 FIRE RE-ARMED WITH A LONG WAIT
+
+The only remaining route to actual auth delivery (A22/A21/A20) is now staged as an offline,
+pre-verified artifact so a future decision is a yes/no rather than a build:
+
+* `tools/f1-stage.py` (tracked) builds `build/fw-staged/FIRMWARE.F1.bin` (gitignored) from the pinned
+  PD4 image: base sha 7fc87e20... (928,920 B), output sha bee59288... (928,920 B), exactly **6 changed
+  bytes** at the four A22 F1 instruction sites (CA 0xC66D0 bne->b; 0xC66B4 it cs -> nop; 0xC66B6
+  movcs -> nop; 0xC676E bne -> nop), with a fail-closed base-identity check and per-site original-byte
+  checks; a manifest records the edits, the deploy step (only under authorization) and the revert
+  (reboot / normal line; PD4 remains the base).
+* A24 (next/trackA/A24-f1-staged-patch.md) documents what F1 does, the exact edits, the verification,
+  the deploy procedure, PASS/FAIL/INVALID, the overrun risk and the explicit **NOT AUTHORIZED** status.
+* The N1 fire (REV 2b, module 29e756...) was re-armed with WAIT_MIN=180 so it stays ready for the
+  operator cold boot; the wrapper waits up to ~3 h.
+
+No firmware was deployed or flashed; nothing was run on the device. The order of operations remains:
+(1) N1 cold-boot fire (armed) -> expected window wall; (2) optional W1/engine-parity parity fire;
+(3) F1 firmware fire ONLY on explicit owner authorization.
