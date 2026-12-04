@@ -9280,3 +9280,31 @@ module; read ete_dump + rd_dep + poststate pre/during/post the client window (fo
 ete_arm_parity=1 if the verifier allows); PASS/expected = the window-wall matrix (progress=0, trigger=0,
 status=0, pending>0, word1 committed). If the matrix confirms, the only remaining route to delivery is
 the staged firmware patch F1 (NOT authorized).
+
+# 295. INDEPENDENT N1 VERIFIER: NO-GO AS BUILT (WRONG BAR0 ADDRESS IN THE DR SEND-WORD ROW) - FIX IN FLIGHT
+
+The independent verifier (build/audit/n1-verify.md, 318 lines) audited patch 0011 and returned **NO-GO**
+for firing it:
+
+* **BLOCKER:** the DR send-word row in ete_dump reads `HI5622_ETE_BAR0 + 0xac00 + 4i` = BAR0 0x3FCC00
+  (CA 0x40044C00, a 2g MAC block) instead of `HI5622_ETE_BAR0 + HI5622_ETE_SEND_DR0 (0xC00) + 4i` =
+  BAR0 0x3F2C00+4i (CA 0x4003AC00+4i). Evidence: the header contract HI5622_ETE_SEND_DR0=0xc00; the
+  accepted hcc_rings code reads the same words at +0xC00 (service.c ~704-705); A22 section 7 V4 says
+  BAR0 0x3F2C00; and the deployed module literally encodes the 0x3FCC00 read. The wrong row would
+  print unrelated MAC-block words as "DR send words" - silently "confirming" the predicted stop or
+  falsely suggesting the engine ran.
+* **Everything else passed:** ETE 0x86C/870/874 mapping OK; rd_dep record formula/offsets
+  (+0xC/+0x10/+0x18/+0x68/+0x338..+0x350; ch3 record CA 0x10FCB4) re-derived from the pinned firmware;
+  node word1 at +4 of the 8-B node with PKTRAM bounds OK; read-only (no writes/posts/new param, 93
+  params, DEVICE_ATTR_RO); fail-closed guards OK; all reads 4-byte aligned; worst-case ete_dump 1,975 B
+  / rd_dep 2,088 B < PAGE_SIZE; KAT 116/87/85; pins verified; forward+reverse patch apply byte-identical.
+* **Risky/doc items folded into the fix:** rd_dep must re-check `(c->base_ca & 3)` before the node read;
+  A23 ch3 record CA typo (0x10FCB4, not 0x10FCF4); the "pending==0 with in>0 = transport-splice drop"
+  row needs an in-window delta + g1/id13 movement to be meaningful (in +0x338 is already 64 after the
+  boot lap).
+
+Action: the armed N1 fire was killed before any deploy/run (the wrapper was still waiting for the cold
+boot; nothing was uploaded or fired); the implementer is fixing the one address (+hardening/label/typo),
+rebuilding twice, regenerating patch 0011 with new pins; the fast verifier will re-audit the fixed patch
+before the fire re-arms. This is exactly the verification-asymmetry rule working: the bad row would have
+misled the interpretation, and the independent audit caught it before the bench time was spent.
