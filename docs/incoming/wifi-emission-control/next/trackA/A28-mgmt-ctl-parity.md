@@ -202,6 +202,8 @@ mgmt_rx=1, mgmt_filter=1, allow_frames=4096, d2h_kick_s=2, CLIENT=1, CLIENT_EARL
 Control: the same boot class with mgmt_ctl_parity=0 is the accepted line (not needed in the
 same session; the harness + binary proof cover byte identity).
 
+**SUPERSEDED by 5b-F4 for PASS/FAIL attribution:** the PASS bullet below is kept as history; the fire PASS is CLIENT-side (client past authentication) and completions are supporting only.
+
 - **PASS:** >= 1 "mgmt TX completion event ... syn_id 0x01f3" whose timestamp pairs the two
   ap_mlme AUTH posts (within ~1 s), AND/OR the supplicant logs the received authentication
   response / moves to association; AP remains AP-UP; all INVALID gates pass.
@@ -307,7 +309,7 @@ The following were added to the fire line (gitignored bench scripts; the driver 
   exits 12 (a forgotten env var can no longer silently run the control line).
 * **F2 capture (the round285 loss):** after the client window the wrapper saves to `$W/a28/`: full
   `dmesg` (kernel timestamps), full `cfg80211_status`, full `smac_gate`, `rd_status`, `rd_dep`,
-  `hcc_status`, `h2d_status`, `rx_attrib`, and `identity.txt` (F1b/PD4 shas + effective params).
+  `hcc_status`, `h2d_status`, `rx_attrib`, and `identity.txt` (F1b image + driver-module shas + effective params).
   The rung also prints an `A28_` capture pack and saves `/root/a28-capture-dmesg.txt` box-side.
 * **F3 entry witness:** band0 `lastauth` (ts/seq/SA) is read AFTER the client window, saved, and
   GATED: ts != 0 -> `entry_ok=1`; otherwise the verdict is `INVALID FOR THE A28 TX TEST` (the TX wall

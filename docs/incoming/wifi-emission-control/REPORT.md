@@ -9762,3 +9762,29 @@ All five are now fixed (driver tree UNCHANGED):
 Pins: wrapper `8d7d046e...` (466 lines), rung `9f71d67a...` (394 lines), A28 doc `74dd2bfc...`
 (344 lines). The verifier was asked to re-run its stub rehearsal against the new wrapper; the fire runs
 only after its GO.
+
+# 313. A28 FIRE: PASS - THE AUTH WALL IS CLOSED. THE CLIENT AUTHENTICATES; THE AP ASSOCIATES IT; THE LAST WALL IS NOW THE ASSOC RESPONSE ON THE CLIENT SIDE
+
+The A28 fire (round287-a28) did what it was designed to do, on an entry-witness boot (class C):
+
+* **All gates passed before any frame:** F1b image sha `bac39a19...`, driver module pin `6d0e9001...`
+  (564,392 B, 95 params), rung identity/param gate `A28_GATE=PASS ctl=1 keepalive=1000/0`, box dmesg
+  capture path 550 lines. Entry witness after the window: ts=0x00D2CB59, SA=client.
+* **A28 gates:** keepalive_posts=127 (prime hot), probe_posts=2, tx_completions=12, auth_posts=3,
+  client_past_auth=1; verdict `A28 RESULT: PASS - the client progressed past authentication`.
+* **The auth wall is CLOSED:** the AP MLME answered 3 auths (`auth_rsp_tx=3`) and the client RECEIVED
+  the authentication response - `wlan0: SME: Authentication response: peer=02:00:68:69:35:01
+  auth_transaction=2 status_code=0` - then sent the association request.
+* **The AP associated the station:** `ap_mlme: STA 14:ac:60:46:83:9d ASSOCIATED (AID 1, 106 IE bytes,
+  new admission): user_add g0 id7 + 0x07D2 1->3 + assoc rsp posted, cfg80211 notified`;
+  `assoc_rsp_tx=3`; the assoc responses were posted in SR0 slots 18/22/30 and TX completions followed
+  them (49.1/50.5/50.8/51.6 s).
+* **But the client never accepts the assoc response:** it logs `nl80211: Association request sent
+  successfully` then `wlan0: SME: Association timed out`, and retries; the wrapper client state stays
+  no-assoc. The remaining wall is the ASSOCIATION RESPONSE (frame shape/validation on the client) -
+  the analogue of the auth-response decode that A27/A28 just solved, one layer up.
+
+This is the campaign milestone: the firmware deposit fix (F1b) + TX ctl parity (A28) turned the
+authentication path from impossible into working end-to-end. The box is up on this boot (module
+loaded); the next decode is host-only: why the client SME rejects/times out on the assoc response,
+then a minimal fix and one more entry-witness fire.
