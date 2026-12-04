@@ -9613,3 +9613,27 @@ Status: the deposit wall is crossed and validated by three F1b runs (safe, no in
 reader, in-driver MLME and TX path are proven by probe responses. The remaining requirement is an
 entry-witness boot (auth admitted to the auth block) - no host-side lever for it is known. The next
 F1b run is armed; the operator can keep rolling cold boots or stop for the day.
+
+# 308. THE BREAKTHROUGH FIRE (round285-f1b3): ENTRY WITNESS + F1b = THE CLIENT AUTH IS DELIVERED AND THE AP MLME ANSWERS IT (first ever) - THE LAST WALL IS THE AUTH-RESPONSE TX
+
+Fourth F1b run hit an entry-witness boot, and the whole chain lit up for the first time:
+
+* **Entry witness present:** band0 lastauth ts=0x00BECD64 seq=1 SA=14:ac:60:46:83:9d (the client).
+* **F1b deposit/delivery active:** rd_status nodes=141 (>64), rd_dep deposited 113-237 over the run,
+  no overruns/bad; all INVALID gates pass (AP_START=OK; golden hs 0x86807fef/7/2/0xabcd; page_lost=0;
+  H2D lane clean; 23/23 posts).
+* **The in-driver MLME received and answered the auth:** ap_mlme rx queued=15 parsed=15 dropped=0
+  fwd=13; dmesg: `ap_mlme: AUTH 14:ac:60:46:83:9d alg 0 seq 1 -> open 30 B 30 B posted (TX 1)` and
+  `(TX 2)`; **auth_rsp_tx=2**; the frames were posted as g0 id6 in SR0 slots 8/9 (producer
+  0x408 -> 0x40A), valid open-system auth responses (30 B, seq2, status success).
+* **But the client timed out anyway** (4 x AUTH_TIMED_OUT in the supplicant log), and **no mgmt TX
+  completion event appeared for the auth responses** (the earlier probe responses did produce
+  completion events; the two auth-response posts did not). So the AP built and posted the answer, but
+  the SMAC did not complete its transmission (or the completion event never came back).
+
+Conclusion: the campaign has reached the FINAL wall - the auth-response TX/completion path. Everything
+upstream now works end-to-end (intake, deposit, host delivery, MLME answer, frame post). The remaining
+question is why the two posted auth responses produce no TX completion while probe responses do. Next:
+host-side decode of the TX path (the probe path logs a "TX PRIME (the SMAC response handshake opens on
+this submission)"; the auth path may need the same prime/handshake, or the emission window/timing
+closed), then one more fire on an entry-witness boot.
