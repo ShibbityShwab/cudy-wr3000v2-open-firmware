@@ -1,0 +1,50 @@
+== A28 P3 readout evidence (read-only; no device writes/posts)
+
+== P3(a): the mgmt TX status counter tx_status_0x1f3 - ALREADY PRESENT in the accepted line ==
+The counter is mgmt_state.tx_status_events (hi5622_mgmt.c), incremented by
+hi5622_mgmt_cfg_syn() when the D2H g1 id3 payload's u16[payload+8] == 0x01f3
+(A27 sec. 3.7).  It is printed in the cfg80211_status "mgmt:" line:
+  hi5622_mgmt_status() in hi5622_mgmt.c (line 577):
+    "mgmt: tx=%u rx=%u filter=%u ... | posts=%u refused=%u errors=%u
+     tx_status_0x1f3=%u | rx_events=%u delivered=%u ..."
+and that line is appended to cfg80211_status by hi5622_cfg80211.c:984
+(hi5622_mgmt_status(ctx, tmp + n, ...) after the ap_mlme line).
+=> NO code change is needed for P3(a).  The round285 gap was the FIRE-SIDE read pack
+   (the wrapper grepped only "ap-mlme"): capture the complete cfg80211_status with
+   grep -a 'mgmt:' (A27 sec. 6.1 P3b) and save full dmesg (grep the completion line).
+
+== P3(b): TX-handshake state rows ==
+Existing smac_gate rows (already emitted, no change needed; hi5622_cfg80211.c smac_gate_show() (new row at line 2334)):
+  entry0 +0x40/+0x44/+0x48/+0x114/+0x115/+0x116  (the staged descriptor + window words)
+  entry1 +0x40/+0x114/+0x115/+0x116/+0x48
+  plus the tbtt/mctx/perlink lines.
+NEW row added by patch 0013 in the same read-only smac_gate attr:
+  tx-q5: band+0xD78(head)=0x%08x band+0xD80(count)=%u band+0xE61(credit8/class5)=0x%02x
+         (drain runs while credit<=1; count>31 = full)
+Read path / guard:
+  band object = the same TBTT walk the attr already performs:
+    mctx = hi5622_beacon5g_mctx_ca(fw_ram_read(0x171458), fw_ram_read(0x172504));
+    bandobj = mctx ? fw_ram_read(mctx + HI5622_BEACON5G_MCTX_BAND_OBJ_OFF) : 0;
+  plausible: bandobj >= HI5622_FW_RAM_CPU_LO (0x00100000) &&
+             bandobj <= HI5622_FW_RAM_CPU_HI - 0xE64 (0x0217ffff - 0xE64)
+  otherwise: "tx-q5: SKIPPED (band object 0x%08x not plausible; no device read)"
+  reads: hi5622_fw_ram_read(ctx, bandobj + 0xD78u)   (u32 queue head/list)
+         hi5622_fw_ram_read(ctx, bandobj + 0xD80u)   (u32 queue count, full when > 31)
+         hi5622_fw_ram_read(ctx, bandobj + 0xE60u) >> 8 (the u8 credit/state byte at
+                                                          band+5*20+0xDFD = +0xE61)
+  hi5622_fw_ram_read() is the existing range-checked region-5 window reader
+  (hi5622_fw_ram_bar0(): CPU 0..0x207fff); no writes, no posts, no new indirect object.
+
+Live address example: the saved TBTT lines in build/linux-kbuild/waves/*/box-out.log
+show bandobj=0x0015ca08, so the three reads are CPU 0x0015d780 / 0x0015d788 /
+0x0015d868 (credit byte 0x0015d869).
+
+Expected / diagnosis (A27 sec. 3.5/3.6/6.2):
+  credit byte band+0xE61 > 1   -> the class-5 drain skips the queue (frames stay
+                                  queued; no submit, no 0x01f3) = H1(a)
+  +0x115 != 0 or +0x40 == 0   -> the SMAC response handshake did not re-arm = H1(b)/(c)
+  queue count > 0 after the auth posts, no completions -> queued but never fetched
+  credit <= 1 and queue count 0 -> the enqueue/drain leg itself did not take the frames
+
+Budget: the new row is one ~190-B line; the smac_gate page stays far below PAGE_SIZE
+(existing emit set ~2.5 KB).  Read-only attribute; no new param beyond P1.

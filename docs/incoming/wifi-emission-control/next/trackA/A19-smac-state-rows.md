@@ -99,9 +99,9 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=94, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
 | builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`). The shared artifact was later rebuilt by N1 (D2H witness pack): current pins are in the rows below, while the A19-round record is 1,890,620 B / `6dfda93d...` (evidence/A19-pins.txt) |
-| tree module `tree/hi5622_wifi.ko` | **1,915,556 B, sha256 `f43170b76086c5ec8f1a7274e827e2915b7bddacbb911d34bca9d9217297b49f`** (shared post-A25 build; the A19-round build was 1,890,620 B / `6dfda93d...`) |
+| tree module `tree/hi5622_wifi.ko` | **1,917,024 B, sha256 `17ffc5ec2aa41b1fdf8448d6318066d07c39ddb984a94c7a59224bb2398d1d25`** (shared post-A25 build; the A19-round build was 1,890,620 B / `6dfda93d...`) |
 | unstripped deploy artifact | same 1,915,556 B / sha256 as the tree module (build.sh copy, shared post-A25 build) |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **563,572 B, sha256 `7abdb3f82f17bd079e97d652907a1433d4b19da9215b5b348c37ad6bb3296ab9`** (shared post-A25 build; A19-round 550,692 B / `b1f4790d...`), 94 params, .symtab/.strtab kept |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **564,392 B, sha256 `6d0e9001ee38328c11a78cf3f9a9ecc1b78c024b7dee7bb17fca09415dcef901`** (shared post-A25 build; A19-round 550,692 B / `b1f4790d...`), 95 params (A28 tree: +mgmt_ctl_parity), .symtab/.strtab kept |
 | new patch `patches/0010-smac-state-rows.patch` | sha256 `5c06fe53904475739c2453338c27ad7cdfeb22beecb3a2af57af96e0b529e709`, 10,653 B, 209 lines, 10 hunks, 1 file |
 | patch base (fresh pre-edit `hi5622_cfg80211.c`, the accepted A18 state) | sha256 `1f791ca5277c22e7b77eb7dc82e20b309d6037e6c431b311e7c3b8a2064ee32e` (121,226 B; the brief's "bb..." was A18's own patch base, the A16 state) |
 | edited `hi5622_cfg80211.c` | sha256 `09e7cef2a1ad827b51a88dffc61c733f553a87f56f849b2e67cb626387434335` |
@@ -110,7 +110,7 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 
 Host-side artifact check: `strings` on the strip-debug deploy artifact shows the corrected
 saved rows, smacother 0x1758a8/0x1766d0, the state and worklist rows and the mode signature
-labels; `nm` shows `poststate_show`/`dev_attr_poststate`; 94 params.
+labels; `nm` shows `poststate_show`/`dev_attr_poststate`; 95 params (A28 tree: +mgmt_ctl_parity).
 
 ## 6. Regeneration commands
 

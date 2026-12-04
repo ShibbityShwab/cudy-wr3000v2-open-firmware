@@ -9674,3 +9674,25 @@ A27 also corrected two record points: the 10 completions from round285 were [V-l
 firmware are CA 0xC66B4/0xC676E and the caves 0x108240/0x1083A0 - the TX path is stock code.
 An implementer is now building P1 (mgmt_ctl_parity param) + P3 (readout rows) with rebuild/KATs/patch
 and an independent verifier will audit before the fire.
+
+# 310. A28 PIPELINE: P1 (`mgmt_ctl_parity`) + P3 READOUT BUILT AND PINNED; INDEPENDENT AUDIT IN FLIGHT; FIRE LINE WIRED
+
+The last-wall fix is implemented, built twice, KAT-clean, patched and pinned (host-only so far):
+
+* **Param `mgmt_ctl_parity`** (uint, 0644, default 0 = accepted line, ctl[4]/ctl[5] remain zero;
+  1 = vendor fill ctl[4]=0x01, ctl[5]=(frame[0]>>4)&0x0f). 95 params; build gate EXPECT_PARAMS 94->95
+  (build.sh sha `59e0e584…`). Default-off proof: host wire harness A(pre)==B(new@0) for 30-B auth /
+  142-B probe / 238-B probe; C(new@1)==D(historical assoc-build-tree); B vs C differ only wire[16]
+  and wire[17]. Built module: cmp #0 branch around the two stores (.LANCHOR0 bss var).
+* **Readout**: `tx_status_0x1f3` already printed in `cfg80211_status` "mgmt:" (the round285 gap was
+  the fire-side grep); new read-only rows in `smac_gate`: `tx-q5: band+0xD78(head) band+0xD80(count)
+  band+0xE61(credit8/class5)`, range-guarded and fail-closed SKIPPED; the existing +0x40/+0x114/+0x115
+  words cover the staged-descriptor/window reads.
+* **Pins**: module 1,917,024 B `17ffc5ec…` (95 params); deploy 564,392 B `6d0e9001…`; patch 0013
+  `e9898c20…` (5,771 B, 111 lines, 5 hunks, additions-only 66/0); base shas documented; KAT 116/87/85;
+  two identical clean builds.
+* **Fire line wired** (gitignored scripts): rung `54ce9ca5…` passes `mgmt_ctl_parity=$MGMT_CTL_PARITY`
+  and prints the param; wrapper `3845bf25…` passes `MGMT_CTL_PARITY`; launcher sets
+  `MGMT_CTL_PARITY=1`, `KEEPALIVE_MS=1000`, `KEEPALIVE_SHAPE=0`, `FW_ARG=FIRMWARE.F1b.bin`.
+* **Audit**: a28-verify (independent) is checking pins, default-off proof, readout safety, patch
+  reversibility, and that the fire plan measures the TX wall honestly. Fire only after GO.

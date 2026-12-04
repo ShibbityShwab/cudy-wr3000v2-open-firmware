@@ -1,0 +1,44 @@
+== A28 patch verification: 0013-mgmt-ctl-parity.patch
+   (A27 P1 vendor ctl[4]/ctl[5] fill behind mgmt_ctl_parity + A27 P3b class-5
+    queue/credit readout row in smac_gate)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0013-mgmt-ctl-parity.patch
+sha256: e9898c20e08272077c95d8de6b576f58144caa25246d412f989dd54ffd73e8ac
+size: 5771 B  lines: 111  hunks: 5  files: 4
+ADDITIONS ONLY: 66 added lines, 0 removed (diff header lines excluded) - no accepted-line
+source line is modified; the patch only adds the parameter/gate and the read-only row.
+
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2 tree):
+   hi5622_mgmt.c         c38b4205a8624d907ef7e2d6eab82714cea553d09f517894f8aaa0d5969d32b5
+   hi5622_mgmt_logic.c   399ab5fac4b2e326acfdcdf650a3999c04d6a3c58ae7c2c858ac586143719697
+   hi5622_mgmt_logic.h   1f3ba796da7fc35f3912788febb704da88b9ea8d2fae626a183aea2514d7125e
+   hi5622_cfg80211.c     b0d18337488875d7322f3a840444fadb8d69893567b567b17b7472857b46d4ec
+   (service.c 2ba9a239... is UNCHANGED by this patch - the A25 W1/W2 revision)
+-- edited sources (post-patch):
+   hi5622_mgmt.c         e00b8b3c1aec984583d30d607099b3bf78e5aecb18a0eb1a5c93885a5c95c1fd
+   hi5622_mgmt_logic.c   147990094143dd06799a18d9148f2dc2cd89b1e682a090e05d93b19ebf7b0e64
+   hi5622_mgmt_logic.h   13df658594cc3d88bdc0db7b47825f7d2f1107254fba7b96fd0f292c5e67504b
+   hi5622_cfg80211.c     b54798bea3753d2e48b884e072aef7bc0c263435183faab754584a764555c536
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a28/fwd && patch -p1 -s < .../patches/0013-mgmt-ctl-parity.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cd /tmp/a28/rev && patch -p1 -R -s < .../patches/0013-mgmt-ctl-parity.patch
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the four files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0013-mgmt-ctl-parity.patch (in a dir holding the four base files) -> OK
+=> clean under both git apply and plain patch(1) on the pinned base.
+
+-- hunk map --
+  hi5622_mgmt.c        @@ -70,6 +70,19 @@    mgmt_ctl_parity param registration + desc
+  hi5622_mgmt_logic.c  @@ -19,6 +19,15 @@    the param backing variable + comment
+  hi5622_mgmt_logic.c  @@ -201,6 +210,17 @@  the param-gated vendor ctl[4]/ctl[5] fill
+  hi5622_mgmt_logic.h  @@ -112,8 +112,19 @@  HIMG_CTL_TYPE_CLASS/FRAME_CLASS + extern
+  hi5622_cfg80211.c    @@ -2331,6 +2331,28 @@ smac_gate class-5 queue/credit readout row
+
+-- scope check --
+the tree source edit for this patch is exactly four files (above); service.c is untouched
+and the F1b firmware image, the tracked firmware and every other repo file were not touched.

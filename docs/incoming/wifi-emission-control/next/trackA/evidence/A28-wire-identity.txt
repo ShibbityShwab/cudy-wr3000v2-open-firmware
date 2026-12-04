@@ -1,0 +1,46 @@
+== A28 P1 evidence: param-0 wire bytes unchanged / param-1 wire bytes == the historical builder
+
+Method: a host C99 harness (built in /tmp/a28/harness, no kernel, no device) calls the
+portable himg_build_hcc_mgmt_tx() with three frames - a 30-B auth response (frame[0]=0xB0,
+subtype 0x0B), a 142-B probe response (frame[0]=0x50, subtype 5) and a 238-B larger probe
+response (frame[0]=0x50) - and prints the full g0-id6 wire bytes.  Four builds:
+  A  pre-edit hi5622_mgmt_logic.c (snapshot 399ab5fa...) + pre-edit header
+  B  new hi5622_mgmt_logic.c at the DEFAULT parameter 0 (BSS zero)
+  C  new hi5622_mgmt_logic.c with hi5622_mgmt_ctl_parity = 1
+  D  historical association-era builder build/assoc-build-tree/hi5622_mgmt_logic.c
+     (the copy that still has the "Round 60 correction" ctl[4]/ctl[5] fill)
+
+-- A == B (default 0 produces the SAME wire bytes as the current accepted builder) --
+cmp A_preedit.txt B_param0.txt -> IDENTICAL for all three frames
+-- C == D (parameter 1 produces the SAME wire bytes as the historical vendor-fill builder) --
+cmp C_param1.txt D_historical.txt -> IDENTICAL for all three frames
+-- B vs C: the ONLY differing bytes are ctl[4] and ctl[5] --
+auth-response (90 B):   wire[0x10] 0x00 -> 0x01, wire[0x11] 0x00 -> 0x0b (auth subtype)
+probe-response (202 B): wire[0x10] 0x00 -> 0x01, wire[0x11] 0x00 -> 0x05 (probe subtype)
+hostapd-probe  (298 B): wire[0x10] 0x00 -> 0x01, wire[0x11] 0x00 -> 0x05 (probe subtype)
+
+Wire prefix of the auth response (bytes 0..23; ctl starts at wire[12]):
+  A/B (param 0): 00 01 00 00 5a 00 06 00 00 00 5a 5a 06 00 18 00 00 00 03 00 50 ff 0f 00
+  C/D (param 1): 00 01 00 00 5a 00 06 00 00 00 5a 5a 06 00 18 00 01 0b 03 00 50 ff 0f 00
+                  hdr(12) ctl[0..2]=06 00 18  ctl[3]=00  ctl[4]=00/01  ctl[5]=00/0b  ctl[6]=03
+                  ctl[8]=0x50 (cookie 5)  ctl[9..10]=ff 0f (user 0x0fff)
+
+-- built-module proof (objdump --disassemble=himg_build_hcc_mgmt_tx, new module) --
+hi5622_mgmt_ctl_parity is at .bss 0x3b4 (nm: "000003b4 B hi5622_mgmt_ctl_parity"); the
+compiler's .LANCHOR0 for this function resolves to that same .bss offset 0x3b4
+(readelf -s: "000003b4 ... .bss ... .LANCHOR0"), so the sequence below loads the
+parameter itself:
+  2d694: movw r2, #0 / 2d698: movt r2, #0     ; r2 = &hi5622_mgmt_ctl_parity (.LANCHOR0)
+  2d6bc: ldr  r3, [r2]                       ; r3 = mgmt_ctl_parity
+  2d6c0: cmp  r3, #0
+  ... independent wire stores ...
+  2d704: beq  2d720                          ; param 0 -> skip the two fill stores
+  2d708: mov  r3, #1
+  2d70c: strb r3, [r4, #16]                  ; ctl[4] = 0x01 (wire[16])
+  2d710: ldr  r3, [r5, #20]                  ; p->frame
+  2d714: ldrb r3, [r3]                       ; frame[0]
+  2d718: lsr  r3, r3, #4
+  2d71c: strb r3, [r4, #17]                  ; ctl[5] = (frame[0]>>4)&0x0f (wire[17])
+  2d720: ... user id / frame memcpy ...
+The whole wire was zeroed by memset at 0x2d65c before these stores, so at param 0 the
+two bytes stay 0x00 - exactly the accepted line's wire.

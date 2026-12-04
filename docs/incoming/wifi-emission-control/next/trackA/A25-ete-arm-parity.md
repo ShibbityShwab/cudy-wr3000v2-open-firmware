@@ -252,14 +252,14 @@ EXPECT_PARAMS=94, EXPECT_CC=63).
 | builds | built TWICE; module and deploy shas identical both times; saved build-1/build-2 modules byte-identical (cmp) |
 | tree module tree/hi5622_wifi.ko | **1,915,556 B, sha256 f43170b76086c5ec8f1a7274e827e2915b7bddacbb911d34bca9d9217297b49f** |
 | unstripped deploy artifact | 1,915,556 B, same sha256 |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **563,572 B, sha256 7abdb3f82f17bd079e97d652907a1433d4b19da9215b5b348c37ad6bb3296ab9**, 94 params, .symtab/.strtab kept |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **563,572 B, sha256 7abdb3f82f17bd079e97d652907a1433d4b19da9215b5b348c37ad6bb3296ab9**, 95 params (A28 tree: +mgmt_ctl_parity), .symtab/.strtab kept |
 | new patch patches/0012-ete-arm-parity.patch | sha256 **d74661a3ea4bccbc65f2dc9a331ab934ff898b204821f2a1d1831eff76610644**, 20,464 B, 487 lines, 5 hunks, 1 file (service.c), additions only (450/0) |
 | patch base (REV2b tree) | service.c 9522c9cc... (tree.leadbase/service.c; unchanged by 0004-0011) |
 | edited source | service.c 2ba9a239... |
 | patches 0002-0011 | UNCHANGED (the submodule diff for this revision is patch 0012 + A25 + A25 evidence only) |
 | KAT sources (unchanged) | sso 95499e6a... (87/87), rx-attrib cc0733a4... (85/85), stock-parity d7c3ff04... (116/116) |
 
-Host-side artifact check: modinfo shows ete_arm_parity:uint (94 params); nm shows
+Host-side artifact check: modinfo shows ete_arm_parity:uint (95 params (A28 tree: +mgmt_ctl_parity)); nm shows
 hi5622_ete_arm_parity, hi5622_ete_parity, ete_parity_show, dev_attr_ete_parity; the try
 and ready helpers are inlined into hcc_service_pass; strings show the ete_parity row.
 

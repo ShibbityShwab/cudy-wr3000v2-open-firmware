@@ -133,9 +133,9 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 | --- | --- |
 | clean build gates | CC=63, warnings=0, errors=0, params=94, vermagic `6.18.60 SMP mod_unload ARMv7 p2v8`, ALL GATES PASS |
 | builds | built TWICE; module sha256 identical both times; saved build-1/build-2 modules byte-identical (`cmp`) |
-| tree module `tree/hi5622_wifi.ko` | 1,915,556 B, sha256 `f43170b76086c5ec8f1a7274e827e2915b7bddacbb911d34bca9d9217297b49f` |
+| tree module `tree/hi5622_wifi.ko` | 1,917,024 B, sha256 `17ffc5ec2aa41b1fdf8448d6318066d07c39ddb984a94c7a59224bb2398d1d25` |
 | unstripped deploy artifact | 1,915,556 B, same sha256 |
-| **strip-debug deploy artifact** (the fire wrapper's file) | **563,572 B, sha256 `7abdb3f82f17bd079e97d652907a1433d4b19da9215b5b348c37ad6bb3296ab9`**, 94 params, .symtab/.strtab kept |
+| **strip-debug deploy artifact** (the fire wrapper's file) | **564,392 B, sha256 `6d0e9001ee38328c11a78cf3f9a9ecc1b78c024b7dee7bb17fca09415dcef901`**, 95 params (A28 tree: +mgmt_ctl_parity), .symtab/.strtab kept |
 | new patch `patches/0011-d2h-witness-pack.patch` (REV 2b) | sha256 `69cbfe8f063a79e30b348d2e9d33038f087446c62b754727e249626495a649ab`, 8,181 B, 170 lines, 4 hunks, 2 files (hi5622_cfg80211.c, d2h.c) |
 | patch base (fresh accepted-A19 copies) | cfg80211.c `09e7cef2...` (123,615 B), d2h.c `3734bea5...` (36,642 B) |
 | edited sources (REV 2b) | cfg80211.c `b0d18337...`, d2h.c `cb04f88e...` |
@@ -144,7 +144,7 @@ pinned OpenWrt 6.18.60 luofu kernel + pinned cross gcc.
 
 Host-side artifact check: `strings` on the strip-debug deploy artifact shows the new
 `ete status/control/ack`, `DR send words` and `D2H deposit witness` rows; `nm` shows
-`ete_dump_show`/`rd_dep_show` and `dev_attr_rd_dep`; 94 params.
+`ete_dump_show`/`rd_dep_show` and `dev_attr_rd_dep`; 95 params (A28 tree: +mgmt_ctl_parity).
 
 ## 7. Regeneration commands
 

@@ -1,0 +1,111 @@
+--- a/hi5622_mgmt.c
++++ b/hi5622_mgmt.c
+@@ -70,6 +70,19 @@
+ MODULE_PARM_DESC(mgmt_filter,
+ 		 "mgmt-frame RX filter: 0=no device write (fail-closed default), 1=translate cfg80211 mgmt-frame registrations into the vendor g0 id1 key 0x02EA frame (u16 subtype pass bitmap; firmware programs the VAP RX mgmt filter)");
+ 
++/* A27 P1 (2026-12-04): restore the vendor 48-byte TX-control fill in
++ * himg_build_hcc_mgmt_tx() (hi5622_mgmt_logic.c) behind a default-off
++ * parameter, so the accepted line's wire bytes are unchanged at 0.
++ * 1 = ctl[4]=0x01 (mpdu_num:7|netbuf_num:1 = one netbuf) and
++ * ctl[5]=(frame[0]>>4)&0x0f (the 802.11 subtype = the frame class the
++ * firmware g0-id6 handler reads).  The fill exists in the association-era
++ * builder (build/assoc-build-tree, "Round 60 correction") and the Dec-2
++ * rewrite dropped it (A27 sec. 5.1).  Host-side byte change only; this file
++ * still performs no device write outside the existing frame-post carrier. */
++module_param_named(mgmt_ctl_parity, hi5622_mgmt_ctl_parity, uint, 0644);
++MODULE_PARM_DESC(mgmt_ctl_parity,
++		 "mgmt TX control-block parity (A27 P1): 0=accepted line, ctl[4]/ctl[5] left zero (default), 1=vendor fill ctl[4]=0x01, ctl[5]=802.11 subtype");
++
+ /* One driver instance is the bench model; a second probe is refused rather
+  * than silently sharing the buffer/counters. */
+ struct hi5622_mgmt_state {
+--- a/hi5622_mgmt_logic.c
++++ b/hi5622_mgmt_logic.c
+@@ -19,6 +19,15 @@
+ #include <string.h>
+ #endif
+ 
++/* A27 P1 (2026-12-04): the module-parameter gate for the vendor 48-byte
++ * TX-control fill in himg_build_hcc_mgmt_tx().  This portable unit is
++ * compiled both by the kernel module and by the host selftest, so the
++ * backing variable lives here; the kernel half (hi5622_mgmt.c) registers it
++ * as the module parameter mgmt_ctl_parity.  Default 0 (BSS zero) = the
++ * accepted line: ctl[4]/ctl[5] are left zero and the wire bytes are
++ * unchanged.  1 = restore the vendor fill (A27 sec. 5.2). */
++unsigned int hi5622_mgmt_ctl_parity;
++
+ /* ------------------------------------------------------------------ */
+ /* little-endian wire helpers                                         */
+ /* ------------------------------------------------------------------ */
+@@ -201,6 +210,17 @@
+ 	ctl[HIMG_CTL_HDR_LEN] = (himg_u8)HIMG_MGMT_TX_HDR_LEN;
+ 	ctl[HIMG_CTL_FLAGS] = (himg_u8)HIMG_CTL_FLAGS_VAL;
+ 	ctl[HIMG_CTL_COOKIE] = (himg_u8)((p->cookie & 0x0fu) << 4);
++	if (hi5622_mgmt_ctl_parity) {
++		/* A27 5.2: restore the vendor fill the Dec-2 rewrite dropped.
++		 * ctl[4] = mpdu_num:7|netbuf_num:1 = 0x01 (one netbuf);
++		 * ctl[5] = the frame class = the 802.11 subtype.  The firmware
++		 * g0-id6 handler (CA 0x601FC) gates on ctl[4]==1 and reads
++		 * ctl[5]; the association-era builder (build/assoc-build-tree,
++		 * "Round 60 correction") wrote exactly these two bytes. */
++		ctl[HIMG_CTL_TYPE_CLASS] = 0x01u;
++		ctl[HIMG_CTL_FRAME_CLASS] =
++			(himg_u8)((p->frame[0] >> 4) & 0x0fu);
++	}
+ 	hg_put16(ctl + HIMG_CTL_USER,
+ 		 (himg_u16)(p->user_id ? p->user_id : HIMG_CTL_INVALID_USER));
+ 
+--- a/hi5622_mgmt_logic.h
++++ b/hi5622_mgmt_logic.h
+@@ -112,8 +112,19 @@
+ #define HIMG_CTL_FLAGS		0x06u
+ #define HIMG_CTL_FLAGS_VAL	0x03u	/* vendor value 3 [V] */
+ #define HIMG_CTL_COOKIE		0x08u
++/* A27 P1 (2026-12-04): the vendor 48-byte TX-control fields the Dec-2
++ * rewrite dropped.  0x04 = mpdu_num:7|netbuf_num:1 (vendor one-netbuf value
++ * 0x01); 0x05 = the frame class (the 802.11 subtype; the firmware g0-id6
++ * handler reads it).  Written only when the mgmt_ctl_parity module parameter
++ * is 1; default 0 leaves both bytes zero (accepted-line wire bytes). */
++#define HIMG_CTL_TYPE_CLASS	0x04u
++#define HIMG_CTL_FRAME_CLASS	0x05u
+ #define HIMG_CTL_USER		0x09u
+ #define HIMG_CTL_INVALID_USER	0x0fffu	/* vendor no-user value [V] */
++/* A27 P1: module-parameter gate for the vendor ctl[4]/ctl[5] fill.  Defined
++ * in hi5622_mgmt_logic.c (portable unit) and registered as the module
++ * parameter mgmt_ctl_parity in hi5622_mgmt.c.  0 = accepted line (default). */
++extern unsigned int hi5622_mgmt_ctl_parity;
+ #define HIMG_MAX_FRAME_TX	1612u	/* max frame in one g0 id6 message */
+ #define HIMG_MIN_MGMT_FRAME	24u	/* 802.11 header only */
+ 
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -2331,6 +2331,28 @@
+ 		n2 += sysfs_emit_at(buf, n2,
+ 			"tbtt-arm: perlink=0x%08x p2b8=0x%08x arm_word[+0x14]=0x%08x (bit0x20=%u)\n",
+ 			perlink, p2b8, armw, (armw >> 5) & 1u);
++		/* A27 P3 (2026-12-04): the class-5 TX queue the g0-id6 fallback
++		 * drains (band+0xD78 list head, band+0xD80 count) and the
++		 * per-class credit/state byte the drain checks
++		 * (band+class*20+0xDFD; class 5 -> band+0xE61).  READ-ONLY and
++		 * fail-closed: every address derives from the resolved band
++		 * object and is range-checked inside hi5622_fw_ram_read(); an
++		 * implausible band object prints SKIPPED and reads nothing. */
++		if (bandobj >= HI5622_FW_RAM_CPU_LO &&
++		    bandobj <= HI5622_FW_RAM_CPU_HI - 0xE64u) {
++			u32 q5_head = hi5622_fw_ram_read(ctx, bandobj + 0xD78u);
++			u32 q5_count = hi5622_fw_ram_read(ctx, bandobj + 0xD80u);
++			u32 credit_w = hi5622_fw_ram_read(ctx, bandobj + 0xE60u);
++
++			n2 += sysfs_emit_at(buf, n2,
++				"tx-q5: band+0xD78(head)=0x%08x band+0xD80(count)=%u band+0xE61(credit8/class5)=0x%02x (drain runs while credit<=1; count>31 = full)\n",
++				q5_head, q5_count,
++				(unsigned int)((credit_w >> 8) & 0xffu));
++		} else {
++			n2 += sysfs_emit_at(buf, n2,
++				"tx-q5: SKIPPED (band object 0x%08x not plausible; no device read)\n",
++				bandobj);
++		}
+ 		/* round 65: the wheel's state object (base 0x15DED8; state[0xb]
+ 		 * at 0x15DEE3) - the timer callback's drive gate state[1], the
+ 		 * re-arm pair state[7]/state[8], the wheel node state+0x10. */

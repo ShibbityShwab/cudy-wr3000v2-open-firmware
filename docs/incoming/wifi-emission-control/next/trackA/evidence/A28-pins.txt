@@ -1,0 +1,109 @@
+== A28 P1+P3 (A27 auth-response TX fix) pins
+host stamp: 2569-12-04T08:16Z (raw host clock; lane doc date 2026-12-04)
+lane: wifi-emission-control, TrackA A28; host-only, no device contact, no fire, no commit/push.
+what this is: the first host-side fix after A27's auth-response TX decode.  P1 restores
+the vendor 48-byte TX-control fill (ctl[4]=0x01, ctl[5]=802.11 subtype) behind a NEW
+default-off module parameter mgmt_ctl_parity; P3 adds the missing class-5 TX-queue /
+per-class-credit read-only row to the existing smac_gate attr (the tx_status_0x1f3
+counter and the smac_gate window words are already exposed - no change needed there).
+service.c (A25 W1/W2) is untouched; the F1b firmware image and the tracked firmware
+were not touched.
+
+== PARAM (94 -> 95 total; the build gate is updated) ==
+   unsigned int hi5622_mgmt_ctl_parity;        (defined in hi5622_mgmt_logic.c)
+   module_param_named(mgmt_ctl_parity, hi5622_mgmt_ctl_parity, uint, 0644);
+   registered in hi5622_mgmt.c; /sys/module/hi5622_wifi/parameters/mgmt_ctl_parity
+   0 (DEFAULT) = the accepted line: ctl[4]/ctl[5] are NOT written and stay 0x00
+                 (himg_build_hcc_mgmt_tx leaves them at the memset zero) - the wire
+                 bytes are identical to the accepted builder (host harness A==B)
+   1           = restore the vendor fill: ctl[4]=0x01 (mpdu_num:7|netbuf_num:1 = one
+                 netbuf) and ctl[5]=(frame[0]>>4)&0x0f (the 802.11 subtype = the frame
+                 class the firmware g0-id6 handler reads).  Byte-identical to the
+                 association-era builder with the "Round 60 correction" (harness C==D).
+   >1          = non-zero behaves as 1 (the fill is idempotent); the fire uses 1.
+   PARAM COUNT DOC: this is unavoidable (a new experiment gate); the driver-tree build
+   gate was updated EXPECT_PARAMS 94 -> 95 in
+   /home/shibbityshwab/stockparity/tools/build.sh (new sha below).
+
+== P1 EXACT WIRE EFFECT (A28-wire-identity.txt has the full byte evidence) ==
+   auth response   (30-B frame, frame[0]=0xB0): ctl[4]=0x00/0x01, ctl[5]=0x00/0x0b
+   probe response  (142-B frame, frame[0]=0x50): ctl[4]=0x00/0x01, ctl[5]=0x00/0x05
+   larger probe    (238-B frame, frame[0]=0x50): ctl[4]=0x00/0x01, ctl[5]=0x00/0x05
+   (wire offset = 12-byte HCC header + 48-byte control block; ctl[4]=wire[16],
+    ctl[5]=wire[17]; nothing else changes)
+
+== P3 READOUT (read-only; no writes/posts/new indirect objects) ==
+   P3(a) tx_status_0x1f3: ALREADY exposed in the cfg80211_status "mgmt:" line
+     (hi5622_mgmt_status() in hi5622_mgmt.c (the tx_status_0x1f3=%u line at 577), appended to cfg80211_status by hi5622_cfg80211.c:984); no code change.
+     The round285 gap was the fire-side read (it grepped only "ap-mlme"): the new
+     read pack must capture cfg80211_status with grep -a 'mgmt:' + full dmesg.
+   P3(b) smac_gate windows: the existing attr already prints entry0 +0x40/+0x44/+0x48
+     +0x114/+0x115/+0x116 and entry1 +0x40/+0x114/+0x115/+0x116; no change.
+     NEW row (patch 0013):
+       tx-q5: band+0xD78(head)=0x%08x band+0xD80(count)=%u
+              band+0xE61(credit8/class5)=0x%02x (drain runs while credit<=1;
+              count>31 = full)
+     guard: bandobj from the existing TBTT walk must be in
+     [HI5622_FW_RAM_CPU_LO, HI5622_FW_RAM_CPU_HI-0xE64], else
+       tx-q5: SKIPPED (band object 0x%08x not plausible; no device read)
+     reads: hi5622_fw_ram_read(bandobj+0xD78), +0xD80, and (+0xE60)>>8 (the u8 at
+     band+class*20+0xDFD, class 5 -> +0xE61).  hi5622_fw_ram_read is the existing
+     range-checked region-5 window reader.  Live bandobj example 0x0015ca08 -> reads
+     CPU 0x0015d780 / 0x0015d788 / 0x0015d868.  One ~190-B line; smac_gate stays
+     well below PAGE_SIZE.  No new param.
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 94 -> 95; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 59e0e584a81917e5805509de5e3b765875065790d5a9b3262ef90f19a5ded238
+   (previous A25 pin bb8c4215...)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1917024  sha256 17ffc5ec2aa41b1fdf8448d6318066d07c39ddb984a94c7a59224bb2398d1d25
+   params 95, symtab symbols 3851, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1917024  sha256 17ffc5ec2aa41b1fdf8448d6318066d07c39ddb984a94c7a59224bb2398d1d25
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 564392  sha256 6d0e9001ee38328c11a78cf3f9a9ecc1b78c024b7dee7bb17fca09415dcef901
+   params 95, .symtab/.strtab kept, symtab symbols 3790
+-- patch 0013:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0013-mgmt-ctl-parity.patch
+   sha256 e9898c20e08272077c95d8de6b576f58144caa25246d412f989dd54ffd73e8ac
+   size 5771 B  lines 111  hunks 5  files 4
+   additions only (66 added / 0 removed); applies on top of the 0002-0012 chain
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2 tree):
+   hi5622_mgmt.c         c38b4205a8624d907ef7e2d6eab82714cea553d09f517894f8aaa0d5969d32b5
+   hi5622_mgmt_logic.c   399ab5fac4b2e326acfdcdf650a3999c04d6a3c58ae7c2c858ac586143719697
+   hi5622_mgmt_logic.h   1f3ba796da7fc35f3912788febb704da88b9ea8d2fae626a183aea2514d7125e
+   hi5622_cfg80211.c     b0d18337488875d7322f3a840444fadb8d69893567b567b17b7472857b46d4ec
+   service.c             2ba9a239144d40b778bf66cc9d79a255fc557b465ff84062f40d1cc8034240f3 (UNCHANGED)
+-- edited sources:
+   hi5622_mgmt.c         e00b8b3c1aec984583d30d607099b3bf78e5aecb18a0eb1a5c93885a5c95c1fd
+   hi5622_mgmt_logic.c   147990094143dd06799a18d9148f2dc2cd89b1e682a090e05d93b19ebf7b0e64
+   hi5622_mgmt_logic.h   13df658594cc3d88bdc0db7b47825f7d2f1107254fba7b96fd0f292c5e67504b
+   hi5622_cfg80211.c     b54798bea3753d2e48b884e072aef7bc0c263435183faab754584a764555c536
+-- KAT (unchanged sources; all three blocks):
+   116/116, 87/87, 85/85  (stock_parity d7c3ff04..., stock_setmac_once 95499e6a...,
+   rx_attrib cc0733a4...)
+-- artifact content check: modinfo shows 95 params incl. mgmt_ctl_parity:uint; nm shows
+   hi5622_mgmt_ctl_parity (B .bss) and himg_build_hcc_mgmt_tx; the built builder's
+   param load/cmp and the two guarded ctl stores are in A28-wire-identity.txt.
+
+== RISKS (fire plan must account for these) ==
+   1. P1 changes two wire metadata bytes of EVERY g0-id6 mgmt frame when the param is 1
+      (probe responses, auth responses, keepalive frames).  Per A27 sec. 5.2 the firmware
+      g0-id6 handler gates on ctl[4]==1: probe responses move from the CA 0x60860
+      fallback queue leg to the direct class-5 dispatch (0x60332); auth responses stay
+      on the fallback but with the vendor class byte 0x0B.  No device register write, no
+      new carrier, no new buffer; the frames still go through the accepted
+      hi5622_frame_post() gate.  Risk LOW (host wire bytes only).
+   2. The default parameter 0 is byte-identical to the accepted line (harness A==B and
+      the built-module branch proof).  The fire must LOAD the module with
+      mgmt_ctl_parity=1; a default load changes nothing.
+   3. The P3 reads only observe firmware state (region-5 reads); no persistence, no
+      writes.  A wrong band object cannot cause a write - the row is fail-closed SKIPPED.
+   4. Recovery door armed and a power-cycle at hand for any fire (standard rule); the
+      F1b image is untouched by this patch.
+   5. No new host memory, no DMA, no firmware-RAM write, no mailbox write, no rmmod.
