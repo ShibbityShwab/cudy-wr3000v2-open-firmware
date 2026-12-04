@@ -9537,3 +9537,62 @@ An independent verifier (f1b-verify) is auditing the image/builder/design for GO
 attended fire. Fire plan: FW_ARG=FIRMWARE.F1b.bin, one attended cold boot; PASS = AP starts AND
 rd_status nodes > 64 / rd_dep deposited > 32 / a delivery witness; INVALID = AP start fails or H2D lane
 closes / page_lost > 0 / handshake not golden.
+
+# 305. F1b INDEPENDENTLY VERIFIED: GO FOR ONE ATTENDED COLD BOOT
+
+The independent verifier (build/audit/f1b-verify.md, 331 lines) audited the staged F1b image and
+returned **GO** for one attended cold boot (not an authorization by itself):
+
+* **Image identity:** F1b sha bac39a19... (928,920 B); PD4 cfe24bfb...; stock 7fc87e20...; diff sets
+  exactly 30 / 89 / 59 / 6 / 65 bytes at the expected disjoint offsets (file 0x866B4..B7, 0x8676E..6F,
+  0xC83A0..B7). The PD4 mailbox windows in the output are byte-identical to PD4 (bff069b8 + 64-byte
+  stub) - the A26 re-diagnosis is corroborated (the old F1 image had stock/none there).
+* **Edits:** E1 `41 f0 74 be` decodes to B.W T4 PC 0xC66B8 + 0x41CE8 = 0x1083A0 (objdump agrees); E2
+  cave: ldr.w r1,[r4,#0x33C]; cmp #32; bcc firstlap; movs r7,#8; b.w 0xC66B8; cmp r7,r3; it cs;
+  movcs r7,r3; b.w 0xC66B8 - all encodings hand-decoded, 24 bytes, zero-padded both sides; E3
+  `d1b0` (bne.n 0xC66D2) -> `bf00` NOP with `cmp r0,#0` left in place.
+* **Semantics proven by control-flow simulation on the real bytes:** PD4 = min(msg,window); F1b with
+  deposited<32 identical to PD4 in every tested case (boot parity); deposited>=32 = exactly 8 (or
+  list-limited via the original null-list exit); count termination at 0xC66D0 untouched; byte census
+  proves list bookkeeping, producer, +0xA0, notify, SR/trigger/progress/frontier and every other
+  instruction PD4-identical; r4=record, +0x33C=deposits (memset at 0x4947A, only increment at
+  0xC67EE), r7/r3 intact at cave entry.
+* **Placement:** the 24-byte cave sits in the PD4 zero gap 0x10827E..0x108413, cannot collide with the
+  PD4 0x108240 stub; boot memsets and exception staging outside; no branches target the replaced spans.
+* **Builder:** in-memory build(8) reproduces the artifact byte-identically; all fail-closed gates
+  refused under mutation; manifest matches. (Non-blocking: --check rewrites OUT before comparing -
+  recommend pinning the OUT sha and a read-only check later; the box sha is the real gate.)
+* **INVALID set adequate:** AP_START, H2D lane_closed/refusals (1000 ms mbox timeout -> refuse-all),
+  golden hs 0x86807FEF/7/2/0xABCD + page_lost>0 + mask!=0, exception storm, image identity. Residual
+  risk is host-side only (rd_status overruns / bad_* from the 5 ms poll window) - monitor at post-AP
+  and post-client; >0 = bounded host loss, not a firmware safety event.
+
+MUST-DO at the fire (operator, not fixable host-side): deploy F1b and read back the box sha
+(bac39a19...); read the box PD4 sha (cfe24bfb...); loaded-module sha 7abdb3f8... (563,572 B, has
+rd_dep/rd_status); take the A26 section 5.4 read pack (rd_status, rd_dep, rd_catalog, hcc_status,
+h2d_status, dmesg, ete_dump) before interpreting - the wrapper verdict only keys on AP_START, so
+non-golden hs / page_lost>0 / mask!=0 must be applied as INVALID by the operator.
+
+# 306. F1b WORKS: THE DEPOSIT WALL IS CROSSED, THE RUN IS VALID - BUT THIS BOOT HAD NO ENTRY WITNESS
+
+Second F1b run (round283-f1b, class-C boot) with the read pack added to the rung. Result: **the bounded
+F1b patch is safe and effective at the deposit layer**:
+
+* **INVALID gates all pass:** AP_START=OK; handshake golden 0x86807fef/7/2/0xabcd, page_lost=0, mask
+  0x00000000; H2D lane_closed=0, ok=3, refused=0; firmware loaded+verified.
+* **Deposit/readers advanced:** rd_status nodes=158 frames=158 (vs 64 before), overruns=0, bad_* = 0;
+  rd_dep dr0 in/deposited/notify = 138/138/138, dr3 = 29/29/29, trigger=0, progress=0, pend=0;
+  rd_catalog: g1 id13 count=17 (host-route frames now reach the reader).
+* **Probes are answered end-to-end:** the client (14:ac:60:46:83:9d) sent probe requests; the AP
+  delivered them, the in-driver MLME answered, probe responses were posted (TX 5, 6) - the full
+  RX -> host -> MLME -> TX path works for probes.
+* **But this boot had no entry witness** (band0 lastauth ts=0): the client sent 4 auth requests and
+  none reached the CPU0 auth block (the class-C no-entry intake variance again), so the auth was never
+  in the deposited stream; the client did not associate. Not an F1b failure - the auth never arrived
+  at the firmware to be deposited.
+
+Conclusion: F1b closes the deposit/delivery wall that A22 found, and the host reader + MLME + TX path
+works (probes prove it). The remaining blocker on this boot is the ORIGINAL intake variance (auth not
+admitted to the auth block on some boots). The decisive next fire: F1b again, hoping for an
+entry-witness boot (rate was ~3/4 tonight) - then the auth should be deposited, delivered, and (for the
+first time) answered, potentially completing the client association.
