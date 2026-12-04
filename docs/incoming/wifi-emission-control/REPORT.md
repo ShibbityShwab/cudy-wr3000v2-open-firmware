@@ -9385,3 +9385,24 @@ gates, exact writes, abort list, forbidden-CA scan) for GO/NO-GO before any fire
 W1/W2 fire: FAIL (no rd_status change) - falsification of the engine-start hypothesis; PASS would be
 rd_status nodes > 64 / mgmt delivered. The N1 fire (REV 2b, module 29e756...) remains armed and waiting
 for the operator cold boot.
+
+# 299. INDEPENDENT W1/W2 VERIFIER: NO-GO AS STAGED (PLACEMENT + W2 MASK); FIX IN FLIGHT
+
+The independent verifier (build/audit/w1w2-verify.md) audited the first write-capable patch and
+returned **NO-GO for the fire as staged** - the default-off safety itself is sound, but the experiment
+would never execute and one W2 mask is wrong:
+
+* **Placement:** try() runs pre-release in hcc_arm_rings, where `boot_complete`, all-7-enables==1 and
+  rd `layout_ok` are still FALSE (live log 20261203T152157Z: arm 51.7 s released=0 enable=0, release
+  51.9 s, ready 53.1 s). At the current placement W1/W2 would always abort at the gate (ete_parity
+  abort=1 why="boot not complete") and never write. FIX: one-shot attempt in a post-boot trusted
+  context (ready/poll context) with the same hard gates.
+* **W2 mask:** the SR-error/ack mask used is wrong (0x0000F800 is dead; A21 actual SR-error field is
+  0x00000700). FIX: ack only the intended completion bits, NEVER ack status 0x100, and verify ack
+  readback + 0xFFFFFFFF coverage on every read.
+* Verified otherwise: default-off proof sound (only two writel sites, param 0 branches before any
+  experiment MMIO), patch/module/deploy/build-gate/KAT pins all match.
+
+The implementer is fixing placement + W2 mask, rebuilding twice and regenerating patch 0012; the
+independent verifier will re-audit before any fire. The N1 fire (REV 2b) remains armed and waiting for
+the operator cold boot; this W1/W2 item is an optional detour (DECISIONS D7) and does not block it.
