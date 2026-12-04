@@ -9788,3 +9788,39 @@ This is the campaign milestone: the firmware deposit fix (F1b) + TX ctl parity (
 authentication path from impossible into working end-to-end. The box is up on this boot (module
 loaded); the next decode is host-only: why the client SME rejects/times out on the assoc response,
 then a minimal fix and one more entry-witness fire.
+
+# 314. A29 DECODE OF THE ASSOC WALL: THE RESPONSE IS TOO LATE AND PARITY=1 IS NOT VENDOR PARITY FOR AP RESPONSES - RUNG-ONLY RETEST + DRIVER PATCH PREPARED
+
+A29 (decoder11, next/trackA/A29-assoc-rsp-decode.md, 415 lines) decoded why the client rejects/times out
+on the assoc response after the A28 breakthrough. It recovered the CLIENT kernel log (the client is the
+bench host itself, wlan0/mt7921e):
+
+* **The client association window is only 335.9 ms** (3 assoc tries at 50.245943/50.364732/50.469723 s,
+  `ASSOC_TIMED_OUT` at 50.581845 s) and it **never logs `RX AssocResp`** - it never processed the frame.
+* **The AP response is too late:** clock-correlating the client journal with the D2H g1-id13 mgmt-RX
+  events puts the first assoc-response post at box 49.073280 s = ~0.83 s after the client assoc request
+  and ~0.49 s after the client final timeout (2nd/3rd responses +1.7 s/+3.4 s).
+* **A28 parity=1 is not vendor parity for AP responses:** the vendor assoc sender (disasm) uses a
+  zeroed 48-B CB with ctl[0]=len-24, ctl[2]=24, ctl[9..10]=station user id and ctl[4]=ctl[5]=0
+  (fallback CA 0x60860); parity=1 routes subtype 1 to the class-1 TX-descriptor body (CA 0x604E8),
+  which reads the frame last 32 bytes as a descriptor -> host-invisible drop or garbage-length submit.
+* **The 136-B assoc response carries no RSNE** (`hap_ie_keep()` has no EID-48 case) and ctl[9]=0x0fff.
+* The "TX completion" premise is not per-frame sound (12 completions vs 127 keepalive posts; the
+  emitter is gated by a firmware CB bit), so on-air ACK of the assoc responses is not established.
+
+**Plan of record (two tracks, no rebuild for either):**
+
+1. **Rung-only first retest** (cheapest, exact A29 recommendation): `MGMT_CTL_PARITY=0` (vendor
+   AP-response CB; auth path unchanged and ctl=0 is the accepted-line wire) + `FRAME_GAP_MS=20` (cuts
+   per-post latency) on the A28 PASS line, plus the mandatory client-kernel-log capture. Wrapper/rung
+   now take the expected ctl parity, save `$W/a28/client-kernel.log`, and print an `ASSOC RESULT` line
+   with a fail-closed client-log gate. Pins: wrapper `0860e06e...`, rung `9d413b82...`. A delta audit
+   is running before the fire.
+2. **Driver patch 0014 (A30, in build)**: post the assoc response first (before user_add/asoc_syn),
+   add EID 48 to the assoc IE keep list, pass the AID as the mgmt-TX user id (default-off param), move
+   cfg80211_new_sta before the posts, verbose assoc hexdump - the next lever if the rung-only retest
+   still misses the client window.
+
+Both tracks keep the accepted line byte-identical by default; the fire remains one attended
+entry-witness F1b boot with the strict A28/A29 gates. The client kernel log is now a mandatory fire
+capture (it is the decisive association-acceptance evidence).
