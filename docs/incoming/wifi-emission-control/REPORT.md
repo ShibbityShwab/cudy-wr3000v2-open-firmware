@@ -10489,3 +10489,25 @@ sent + rptr 0 -> FAIL; kick sent + rptr moved -> PER-USER QUEUE FETCHED; missing
 Final staged pins: wrapper `45dfaf4d...`, rung `31fb2b1e...`; module/deploy/patch unchanged; wave
 round293-a38. The R-series docs/pins are updated (A39 section 9); a final re-audit of the changed bytes
 is with a39-verify while the fire is armed and the box pre-staged.
+
+# 340. A39 FIRE (VALID BOOT): H4 REFUTED - THE SCHEDULE HANDSHAKE WAS SENT BUT THE USER-1 RING IS STILL NOT CONSUMED; THE WALL IS H5 (QUEUE-STATE/BIND) OR H12 (RAM-RESIDENT HAL BUILDER)
+
+The A39 retry fire (round293-a38, entry-witness boot, module `b0f028f0...`/102 params, `data_tx_kick=1`)
+ran a valid experiment (entry_ok=1, client authenticated and associated, `a28_valid=1`) and answered the
+H4 question:
+
+* **The kick frames WERE sent:** `A38 GATES: kick=tx_kick: switch_sent=1 notify_sent=1 (max 2) ...` -
+  both H2D g0 id 0x23 and id 0x22 went out through the accepted H2D gates.
+* **But the ring is still not consumed:** `u1t0=ok{0x841a5000, wptr 1->4, rptr=0}` at both samples
+  -> `A38 RESULT: FAIL` - **H4 (missing schedule handshake) is refuted** as the sufficient cause.
+* Post-run read-backs: `vap+0xdf0=0x00`, `vap+0xdf1=0x00`, `CA 0x1a8478=0x00000000` (read after the
+  handler ran; consistent with the firmware consuming/clearing them, not with the writes not landing).
+* A37: `b29=0x0C`, `cfg_posts=10`, `cfg_refused=0` -> the per-STA context was built (client
+  re-associated, so the family posted twice; the corrected `%5` rule accepts it).
+* A33 unchanged: 4 EAPOL posts, 0 completions, no client EAPOL -> PARTIAL-TX.
+
+So both prerequisites now exist (per-STA context + schedule notify) yet the HAL builder produces no
+fetch. The remaining candidates are **H5** (the SMAC bind/queue-state window the vendor fills at
+`0x564+0x40*user` vs the `0x524+0x40*user` count we publish) and **H12** (the HAL request builder
+`FUN_000B80D8` is RAM-resident, outside the pinned FIRMWARE.bin, so its body must be recovered from the
+vendor module blob). A40 will decode both and propose the next minimal fix; no bench action until then.
