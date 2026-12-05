@@ -10401,3 +10401,37 @@ narrowed the wall again:
 
 Next: A38 decode of the firmware TX pump and the queue-key bind/class encoding (with the class-control
 instrument re-validated). The per-STA context is no longer a suspect.
+
+# 337. A38 DECODE: THE MISSING LINK IS THE VENDOR TX-SCHEDULE HANDSHAKE (H2D g0 id 0x23 THEN id 0x22); THE PUMP CALLBACK IS DEAD CODE; THE CLASS CONTROL IS INVALID AS A FETCH DISCRIMINATOR; A39 FIX DISPATCHED
+
+A38 (decoder15, next/trackA/A38-tx-pump-decode.md, 631 lines) decoded the post-A37 wall:
+
+* **The class control is invalid as a fetch discriminator:** `dp_tx_frame` posts user 0/TID 0 broadcast
+  through the same ring/table/TXQ path (a genuine submission probe), but the whole host line never
+  sends the vendor per-VAP TX-schedule handshake, so NO DP-ring entry of any class/user is ever
+  requested - POST-ONLY cannot decide H3. A user-0 broadcast pair is also structurally unfetchable
+  after association: the per-user SMAC bind deterministically binds the highest allocated user (=1;
+  authuser bitmap 0x3), the STA peer pending bit is clear (peer[0x204]=0x12), and the multi-user
+  descriptor field is invalid (smac_gate musr=0xffffffff).
+* **The pump callback is dead code:** FUN_0006279C is installed at CA 0x48960 and cleared at
+  CA 0x86E24 but read nowhere, so the periodic/per-peer pump never runs - and even it only walks
+  peers with peer[0x204]&0x80 (clear) and builds a request only for the VAP multi-user (invalid).
+* **The real data-TX path is the H2D schedule handshake:** g0 id 0x23 (CA 0x8D4BC: sets vap+0xdf0
+  enable / vap+0xdf1 request count) then g0 id 0x22 (CA 0x8F668: bind + optional direct (user,tid)
+  request + FUN_0008F120(vap)); FUN_0008F120 builds the HAL request (FUN_000B80D8), evaluates the
+  A36 gate `(req+0x22 & 0x3f80)!=0` (the per-STA context the A37 fire now builds), and submits to the
+  SMAC. The vendor sends both after each ring push/TX completion (hmac_cfg_tx_sched_switch /
+  hmac_tx_schedule_notify); our line sends NEITHER (A37 h2d frames_sent=3 only). So the A37 context is
+  necessary but unread - the HAL builder is never invoked and rptr stays 0 for user 0 and user 1.
+* Ranking: **H4 (missing TX-schedule handshake) LEADING**; H2 refuted as the sole cause (it is a
+  necessary gate input); H5 (SMAC bind offsets 0x564 vs 0x524) secondary; H12 (HAL builder body is a
+  RAM function pointer outside FIRMWARE.bin) [U] fallback; H3 untestable until H4 is fixed.
+
+**Recommended fix (A39, dispatched):** driver-only default-off `data_tx_kick` (0 = accepted line;
+params 101 -> 102): after the first user-keyed DP-ring post + TXQ publish, from work context, send H2D
+g0 id 0x23 payload {01,01,00,00} once, then g0 id 0x22 payload {00,00,01,00,01,00,00,00} (0 = 500 ms
+retry; <=3 frames within the 8-frame H2D budget), one-shot per association, fail-closed/counted; plus
+witnesses. Rung changes for the fire: drop the user-0 class control, fix the A37 rule to
+`cfg_posts % 5 == 0 && cfg_refused == 0`, sample u1t0 twice, read CA 0x001A8478 read-only. Fire: the
+A37 line + `data_tx_kick=1`; PASS-STEP = user-1 rptr/completed advance + eapol msg1 + client EAPOL-Key
+RX; PASS-FULL = CTRL-EVENT-CONNECTED; FAIL (kick confirmed, rptr 0) -> H5 shadow-publish or H12 RAM dump.
