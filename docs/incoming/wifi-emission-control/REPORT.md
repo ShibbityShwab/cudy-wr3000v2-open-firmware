@@ -10915,3 +10915,23 @@ Self-test matrix on synthetic rows in the real driver format (in-row separators,
 node=SKIPPED, sel quadruples) passes all four classifications and keeps A43/A45 PRESENT. Final wrapper
 `32700d0f...`; a re-audit of the changed bytes is with a47-verify. The fire runs only after GO and needs
 one attended cold boot (round297-a46).
+
+# 357. A47 FIRE (VALID): DECIDER = H5 STOP - THE PER-BAND SELECTOR IS 0 (BAND PATH NOT SELECTED); THE PER-BAND RATE-CONTEXT BLOCK IS NOT INSTALLED (bmac ALL-ZERO) WHILE THE FAST-PATH CACHE HOLDS THE CLIENT MAC (cf1=umac1, f8=1)
+
+The A47 fire ran a valid experiment (A28 valid: entry witness, client authenticated+associated,
+probe_posts=5; UART capture live) and the decider delivered a clear answer:
+
+* **A46 GATES:** `bmac=00:00:00:00:00:00 flag=00 umac0=02:00:68:69:35:01 umac1=14:ac:60:46:83:9d
+  cf1=14:ac:60:46:83:9d f8=0001 sel=0`.
+* **A46 RESULT: H5 STOP** - the per-band selector (+2) is 0 (expected 1), so the band path is not
+  selected. In other words: the per-band rate-context block was never installed (bmac all-zero), the
+  fast-path cache holds the CLIENT MAC (cf1 = umac1, f8=1), and the selector byte that should choose the
+  band path is 0.
+* A38: handlers ran (runs=3) but submit=0, state=0x20 (band stage); A37 context built (b29=0x0C);
+  A33 PARTIAL-TX.
+* The record layer now reports end-to-end correctly (A43/A45/A46 PRESENT/H5 STOP on a valid run).
+
+So the next decode target is H5: what sets the per-band selector `u8[0x001A6C18+4*band+2]` and the
+per-band block (CA 0x001A8480+0x380*chip+0x1C0*band+0xA4), i.e. which host/firmware path must populate
+them (the 0x320-0x329 band/rate-context handler input, or a vendor band-config message our line never
+sends). A48 will decode that and propose the minimal fix. No bench action until it lands.
