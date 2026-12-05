@@ -308,3 +308,18 @@ data_tx_status, dp_tx_status, dp_txq_table, dp_rings, dp_mac_ext, full dmesg.
 `62e04fac442966b4b78eac78477954461ffbc2d171386a20921907f825f242fa`, rung
 `20b6228f89e0c3c015c9259d5d470959d3c8e9025a521711f6d730e087d33164`; module
 `522bcb30...`/deploy `d4db5479...`/patch `ce61a310...` unchanged; wave round291-a35.
+
+## 7. Round-2 staging fixes (a35-verify F1-F4, 2026-12-05) and FINAL pins
+
+* **F1:** the `tx_complete_poll: verdict=` string is emitted by `dp_tx_status` (not box-out); the
+  wrapper now reads `$A28C/dp_tx_status.txt`.
+* **F2/F3:** the user-1 cell parse now uses correct sed BRE escapes (`\(` groups, `\1` backrefs) and
+  also parses the wptr; the A35 INVALID branch now rejects non-`u1t0=ok` cells (SKIPPED), missing
+  rptr/wptr, and wptr=0 (bound-but-not-published), so FAIL is reserved for a published cell whose rptr
+  is still 0 (H1 refuted). Parse verified from the staged script on ok/rptr=0/SKIPPED fixtures.
+* **F4:** the rung class-control verdict is read from `dp_tx_status` (the `dp_tx_complete_poll` attr is
+  write-only), so the operator line is no longer empty.
+
+**FINAL staged pins:** wrapper `8d642478c734cc0415e3c0de63ec9ea5dcf00b06ea935ea5a94a65ec6cd44993`,
+rung `304c870dbc9985c118f37a84362225ff055d6c5dd6daaf11a14e5372623eddc9`; module `522bcb30...`/
+deploy `d4db5479...`/patch `ce61a310...` unchanged; wave round291-a35.

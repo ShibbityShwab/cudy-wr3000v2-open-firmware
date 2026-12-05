@@ -10227,3 +10227,21 @@ staging mistakes. Fixed:
 
 New staged pins: wrapper `62e04fac...`, rung `20b6228f...`; module/deploy/patch unchanged; wave
 round291-a35. A re-audit of the changed bytes only is with a35-verify; the fire runs only after GO.
+
+# 330. A35 ROUND-2 STAGING FIXES (F1-F4): VERDICT STREAM, SED ESCAPES, WPTR/SKIPPED CLASSIFICATION, CLASS-CONTROL VERDICT SOURCE; FINAL PINS
+
+The second a35-verify pass verified the pins/guard/rung gate/dp_rings but found the new A35 record layer
+broken in three ways; all fixed (driver artifact unchanged):
+
+* **F1:** the `tx_complete_poll: verdict=` string comes from `dp_tx_status`, not box-out - the wrapper
+  now reads the captured `$A28C/dp_tx_status.txt`.
+* **F2/F3:** the `u1t0` cell parse had unescaped sed BRE groups (rptr/ring empty) and no wptr/SKIPPED
+  handling - fixed to `\(...\)`/`\1` plus a wptr parse, and the A35 INVALID branch now rejects
+  non-`u1t0=ok` cells, missing rptr/wptr, and wptr=0; FAIL is reserved for a published cell whose rptr
+  is still 0. Parse verified from the staged script on ok / rptr=0 / SKIPPED fixtures.
+* **F4:** the rung class-control verdict now reads `dp_tx_status` (the `dp_tx_complete_poll` attribute
+  is write-only), so the operator line is no longer empty.
+
+Final staged pins: wrapper `8d642478...`, rung `304c870d...`; module/deploy/patch unchanged; wave
+round291-a35. A re-audit of only the A35 verdict lines (wrapper 543-558, rung 209-218) is with
+a35-verify; the fire runs only after GO.
