@@ -1,0 +1,136 @@
+== A43 readout / observable evidence (driver-only patch; rung/capture changes are owner-side)
+
+== P0 - READ-ONLY BAND-STAGE WITNESSES (A42 section 6 P0; no functional change) ==
+Appended to h2d_status (already in the fire read pack, PAGE_SIZE attribute; the
+cfg80211_status 4096-byte budget is not touched).  All reads are
+hi5622_fw_ram_read only and each section prints SKIPPED when the windows are
+not programmed/armed or the user object cannot be resolved:
+  bandstage vap:  vap144c (CA 0x0015DE54), d6f (CA 0x0015D774 byte 3),
+                  grp0..3 (CA 0x0015D804 + 0x14*g, byte 1 = vap+0xdfd+0x14g),
+                  vap3e0 (CA 0x0015CDE8 low16 = AID), vap3e2 (high16),
+                  vap3e4 (CA 0x0015CDEC), vap18c (CA 0x0015CB94)
+  bandstage band: r0..r7 = {word0,word1} at CA 0x001A852C+8r / +4 (valid byte is
+                  word0 byte 2 = CA 0x001A852E+8r)
+  bandstage rows u0/u1: firmware per-user rows at CA 0x00167E78+0x40*user
+                  (cnt = row+0 u16, sn = row+0x10 u16, r[] = row+0x20+4r words)
+  bandstage user aid=1: resolved through the A37 witness meta table
+                  (CA 0x00171510: count@+0, stride@+4, base@+0x14; bitmap
+                  ptr 0x00171518+8; bitmap bit 1 required): u18/u1c/u20/u24/u28,
+                  u3a/u3b/u3c/u3d, then the HT 44 B block at +0x50, VHT 24 B at
+                  +0x7C, HE 58 B at +0x94 as hex words, then the per-class
+                  0xEC/0xF0/0xF8/0xFC fields for r0..r7.
+These are the unmeasured zero candidates from A42 section 3: the read pack now
+names which input is zero (rate rows, band valid bytes, vap+0x144c, group
+counts, or the user HT/VHT/HE/per-class blocks) instead of forcing another
+decode guess.
+
+== P1 - NEW PARAMETER (103 -> 104) ==
+ap_mlme_sta_vap_info (uint, 0644, default 0) - hi5622_ap_mlme.c
+  0 = accepted line byte-identical: no 0x0077 post, 0x07D1 body[2]/[3] stay 0;
+      the parameter is only consulted inside hap_post_user_cfg(), which is
+      only reached when ap_mlme_user_cfg=1 (the existing single guarded call
+      site).
+  1 = inside the family, immediately after the 0x07D5 post, send the
+      vendor-parity g0 id1 key 0x0077 (len 4) body {AID bytes[0..1],
+      uapsd=0, txopps=0} on the same proven config-event carrier.  Body
+      provenance: the vendor builder CA 0x63704 (hmac_config_sta_vap_info_syn,
+      body = {AID, uapsd, txopps}) and the firmware worker CA 0x083E70
+      (body[0..1] -> vap+0x3e0 and the per-user AID row at
+      CA 0x01064260+0x50*user+8; body[2] -> vap+0x3e4; body[3] bit0 ->
+      vap+0x18c bit1).  bytes[2]/[3]=0 are decoded-safe (the zero tail).
+  2 = the same 0x0077 post plus the 0x07D1 body[2]/[3] bandwidth parity
+      (cur bw = 1, avail bw = 1; the vendor builder CA 0x634C4 sources them
+      from user+0x53/0x54 and the stock band-config bodies use bw=1 for the
+      20 MHz AP - A36's "0 = 20 MHz" was unproven).
+Every post is fail-closed: success increments assoc_user_cfg, refusal increments
+assoc_user_cfg_refused and logs a dev_warn; the association is never aborted.
+The 0x0077 frame is posted with its own dmesg marker ("frame post
+'ap_mlme_sta_vap_info': g0 id1 total 32 B ..."), so the fire can prove it in the
+dmesg even though 0x07D3 has the same 32-byte length (the vendor-parity frame is
+the only b0 id1 frame with that marker).  NOTE (corrects A42's "total 48 B"):
+the config-event carrier total is 28 + body_len, so len 4 = 32 B.
+
+FAMILY POST COUNT: with ap_mlme_sta_vap_info=1/2 each association posts SIX
+family frames (the five A37 ones + 0x0077), so the A37/A42 rung rule
+"cfg_posts % 5 == 0" must become "cfg_posts % 6 == 0" for this line (still with
+cfg_refused == 0).  Value 2 adds no post (only the 0x07D1 bw bytes change).
+
+== WITNESSES THE FIRE READS ==
+h2d_status: the corrected tx_kick row (A40) + the new bandstage rows above.
+dmesg: the existing "frame post 'ap_mlme_user_cfg'" lines (now six per family
+  when the 0x0077 is enabled) + one "frame post 'ap_mlme_sta_vap_info'"
+  (total 32 B) per association; refusals are dev_warn lines.
+data_tx_status / dp_tx_status / rx_attrib: unchanged (u1t0 cell, A37 nrates
+  witness, A40scheduler block).
+Deciders: the A40 witnesses (vapsched 1/1, handler_runs, submit, state,
+direct_flag), the P0 band-stage rows, the 0x0077 VAP fields (vap3e0 == AID and
+vap18c bit1 after P1).
+
+== DEFAULT-OFF PROOF ==
+Source: the 0x07D1 bw write and the 0x0077 post are inside
+"if (hi5622_ap_mlme_sta_vap_info)" / ">= 2" branches inside hap_post_user_cfg;
+the family function is called only from the existing
+"if (hi5622_ap_mlme_user_cfg)" site.  The P0 witness is read-only.
+Built module (A43-guard-disasm.txt): ap_mlme_sta_vap_info = hap+0x470 (0x884):
+  34880 ldr/cmp #1 -> movwhi #0x101 only when >= 2 (0x07D1 bw);
+  3489c ldr/cmp #0 -> beq 347d0 skips the 0x0077 body/post entirely at 0;
+  the 0x0077 key/len/marker/body immediates and the single
+  hap_post_user_cfg call site (0x35c78) are listed there; params 104 total.
+
+== EXPECTED FIRE EVIDENCE (A42 section 7, round295-a42) ==
+| witness | expected if the missing input was the cause |
+| bandstage rows u1 / rate words | become nonzero where the per-STA rate rows were empty |
+| bandstage band valid bytes (CA 0x001A852E+8r) | 1 for some class r |
+| vap144c (CA 0x0015DE54) | in 1..3 if the VAP rate-family state was the zero |
+| vap3e0 (CA 0x0015CDE8) | equals the client AID after the 0x0077 post (00 01) |
+| vap18c (CA 0x0015CB94) bit1 | set by 0x0077 body[3] bit0 = 0 -> recorded |
+| user blocks / per-class 0xEC..0xFC | name whether the user rate context is empty |
+| sched submit (CA 0x001675AC) | >= 1 (then u1t0 rptr > 0) |
+| u1t0 cell (CA 0x010608B0) | {ring,>=1,>0} |
+| data_tx_status | completed >= 1, eapol tx >= 1, msg1 >= 1 |
+| client | EAPOL-Key RX lines; CTRL-EVENT-CONNECTED on PASS-FULL |
+
+== FIRE PLAN (A42 round295-a42; owner-side) ==
+Line: the A41 line exactly (F1b image, round294 lineage) + this module (params
+104) + data_tx_kick=1 data_tx_notify_mode=1 data_tx_user=1
+ap_mlme_user_cfg=1 ap_mlme_sta_vap_info=1 h2d_send_budget=8.  (A42's report
+suggested value 2; this task's round uses 1 so the 0x0077 frame is the only
+functional delta; value 2 remains the next A/B if the P0 witnesses still show
+zero bw-dependent inputs.)  One attended cold boot, one module load, no
+rmmod/reload; recovery door armed, bench link PASS, UART read-only; keep every
+A28/A30/A33/A35/A37/A41 gate/verdict block.
+Entry witness (mandatory): u1t0 ring != 0 and wptr >= 1; switch_sent=1;
+notify_sent >= 2; handler_runs >= 1; corrected A40 witnesses present and not
+SKIPPED; every band-stage row not SKIPPED; cfg_posts % 6 == 0 && cfg_refused ==
+0 (updated rule); one "frame post 'ap_mlme_sta_vap_info'" line per association.
+A SKIPPED decider -> INVALID (never substitute a guess).
+PASS-STEP: submit >= 1 AND u1t0 rptr > 0 AND completed >= 1 AND eapol tx >= 1
+  AND msg1 >= 1 AND the client log shows an EAPOL-Key RX witness.
+PASS-FULL: CTRL-EVENT-CONNECTED.
+PARTIAL-TX: rptr/completed advance but no client EAPOL-Key RX -> next wall is
+  on-air/rate/RX (record, no retry in the same boot).
+FAIL classification (from the P0 witnesses):
+  * rows u1 == 0 for all 8 classes AND band valid bytes 0 -> H2R-1 (per-STA
+    rate context empty): next decode is the 0x07D5 HT/VHT/HE handle layouts
+    from the assoc IEs + the per-band valid-entry writer (A43).
+  * band valid bytes 1 for some class AND rows 0 AND vap144c == 0 -> H2R-3
+    (VAP rate-family state): next decode the writer of vap+0x144c.
+  * group counters >= 2 -> H2R-4 flow control: re-run with the AC queues
+    drained (no kick during the family window).
+  * user per-class 0xEC/0xF0/0xF8/0xFC nonzero/garbage -> H2R-5 helper
+    early-return: decode the user rate-class installer.
+  * state == 0 -> the different class path (re-read the class selector).
+  * state & 0x4 builder error / & 0x8 user object / & 0x2 pool.
+  * submit >= 1 and rptr 0 -> SMAC/queue side (H5/H6), no host shadow write.
+INVALID: any standard gate failure; module pin/sha/params mismatch; entry
+  witness missing; any decisive witness SKIPPED; class-control verdict used as
+  evidence.
+STOP: unchanged from A33/A35/A37/A39/A41 (no reload; failed table read-back
+  closes the lane; page/mask drift, SError/panic, H2D refusals beyond the
+  liveness stub -> stop; one completion poll per load).
+
+== WHAT THE PATCH DOES NOT DO ==
+- No firmware/F1b change, no new MAC register, no H5 shadow publish, no
+  HT/VHT/HE handle-block guess (their layouts are the A43 decode target if the
+  witnesses point there), no change to the A37/A40 frame bodies.
+- No fire script edit, no commit.

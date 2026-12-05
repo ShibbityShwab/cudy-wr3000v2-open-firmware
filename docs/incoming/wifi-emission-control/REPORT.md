@@ -10658,3 +10658,33 @@ per-class 0xec/0xf0/0xf8/0xfc fields, vap+0x3e0/0x3e4), inert/SKIPPED-gated; P1 
 bw=1 vendor parity); accepted line byte-identical at default, params 103 -> 104, no H5 shadow publish.
 Fire round295-a42: PASS-STEP = builder submit >= 1 AND u1t0 rptr > 0 AND eapol msg1/completed >= 1 AND
 client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED; FAIL classified by the new witnesses.
+
+# 347. A43 FIX BUILT AND STAGED (band-stage read-only witnesses + vendor-parity 0x0077 sta_vap_info_syn, DEFAULT-OFF); FIRE LINE = A41 + AP_MLME_STA_VAP_INFO=1 (round295-a42); INDEPENDENT AUDIT RUNNING
+
+A43 (impl2) implements the A42 plan and is staged:
+
+* **P0 band-stage witnesses** appended to h2d_status (read-only, SKIPPED-gated, via the RAM-read
+  helper; h2d_status is already in the fire read pack): vap+0x144c (CA 0x0015DE54), d6f, the 4 group
+  counts (CA 0x0015D804+0x14g), vap+0x3e0/0x3e2 (CA 0x0015CDE8), vap+0x3e4, vap+0x18c, the 8 band
+  rate entries (CA 0x001A852C+8r), the firmware per-user rows u0/u1 (CA 0x00167E78+0x40u), and the
+  AID-1 user object (A37 meta table CA 0x00171510, bitmap 0x00171518) incl. HT 44 B / VHT 24 B / HE
+  58 B blocks and the per-class 0xEC/0xF0/0xF8/0xFC fields. These name which A42 zero candidate is
+  actually zero.
+* **P1 `ap_mlme_sta_vap_info`** (uint 0644, default 0; only inside the ap_mlme_user_cfg=1 family):
+  value 1 posts the vendor frame right after the 0x07D5 - g0 id1 key **0x0077**, len 4, body
+  {AID LE, uapsd=0, txopps=0}, 32 B total, on the unchanged config-event carrier, fail-closed accounting,
+  assoc never aborted; value 2 additionally sets the 0x07D1 body[2]/[3] bandwidth parity (bw=1). No H5
+  shadow publish, no HT/VHT/HE handle guess.
+* **Pins:** module cff6d176... (1,976,744 B, 104 params); deploy adc7786d... (590,320 B, 104 params);
+  patch 0020 2f1f2a92... (15,620 B, 387 lines, 8 hunks, 2 files, +281/-36); build gate 103->104; KATs
+  116/87/85 + host harness 29/29; two identical clean builds; default-off proof.
+* **Fire line staged:** wrapper d33bf897..., rung 476f924c...; line = A41 + AP_MLME_STA_VAP_INFO=1,
+  wave round295-a42; the guard requires the new lever (isolated: A43 env pass, svi=0 exit 16; W
+  whitelist adds round295-a42); the rung prints the A43 BANDSTAGE witness line; the wrapper A43 block
+  marks INVALID on missing/SKIPPED witnesses and otherwise defers to A38 (submit/state/rptr) and A33;
+  the A37 cfg rule is now cfg_posts%6==0 (six frames per family).
+
+Independent a43-verify audit is running (pins, default-off, witness addresses/bounds/read-only, the
+0x0077 body/order, staging/verdict honesty). The fire runs only after GO; PASS-STEP = builder submit>=1
+AND u1t0 rptr>0 AND eapol msg1/completed>=1 AND client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED;
+FAIL classified by the new witnesses.

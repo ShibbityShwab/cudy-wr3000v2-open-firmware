@@ -1,0 +1,81 @@
+== A43 A42 band-stage witnesses + vendor-parity 0x0077 pins
+host stamp: 2026-12-05T16:2xZ (raw host clock)
+lane: wifi-emission-control, TrackA A43; host-only, no device contact, no fire,
+no commit/push.  A28/A30/A32/A34/A37/A39/A41 default behaviour, service.c (A25),
+the F1b image, the tracked firmware and the fire scripts are untouched.
+
+== P0 - READ-ONLY BAND-STAGE WITNESS (h2d_status, no functional change) ==
+New rows (all hi5622_fw_ram_read, SKIPPED-gated, no writes):
+  vap:    CA 0x0015DE54 (vap+0x144c), CA 0x0015D774 (d6f byte3),
+          CA 0x0015D804+0x14g (group counts), CA 0x0015CDE8 (vap+0x3e0/3e2),
+          CA 0x0015CDEC (vap+0x3e4), CA 0x0015CB94 (vap+0x18c);
+  band:   CA 0x001A852C+8r (rate entry words; valid byte CA 0x001A852E+8r);
+  rows:   CA 0x00167E78+0x40*user (u0/u1 cnt/sn/8 rate words);
+  user:   meta CA 0x00171510 (A37 witness table) + AID 1 object
+          +0x18/1c/20/24/28/3a/3b/3c/3d, HT 44 B @+0x50, VHT 24 B @+0x7C,
+          HE 58 B @+0x94, per-class 0xEC/0xF0/0xF8/0xFC r0..r7.
+
+== P1 - NEW PARAMETER (103 -> 104) ==
+ap_mlme_sta_vap_info (uint, 0644, default 0) - hi5622_ap_mlme.c
+  0 = accepted line byte-identical (no 0x0077, 0x07D1 bw fields 0; only read
+      inside the ap_mlme_user_cfg=1 family)
+  1 = after the 0x07D5 inside the family, post g0 id1 key 0x0077 len 4 body
+      {AID, uapsd=0, txopps=0} with its own dmesg marker; fail-closed counted
+  2 = the same plus 0x07D1 body[2]/[3] = bw parity (1/1 for the 20 MHz AP)
+Family post count becomes SIX per association at 1/2 -> the rung rule must be
+cfg_posts % 6 == 0 (was % 5) with cfg_refused == 0.
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 103 -> 104; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 195222a5036eeb8e5e5e0b89b23b9cc7845c2c1bcb5b75b7036bddc8ba2b29f3
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1976744  sha256 cff6d1763d2c909628a3e7fecf8a71aa8fac921b86830d2d135ed19c1693c99c
+   params 104, symtab symbols 3979, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1976744  sha256 cff6d1763d2c909628a3e7fecf8a71aa8fac921b86830d2d135ed19c1693c99c
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 590320  sha256 adc7786da0c02ca4f56bf323ec5917fc142d5bb88f0865aa7392118c212b769e
+   104 params, .symtab/.strtab kept, symtab symbols 3918
+-- patch 0020:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0020-band-stage-sta-vap-info.patch
+   sha256 2f1f2a920a6c19199d530d174cc649463da8b2810b5e3a7c3c4844ed47406c11
+   size 15620 B  lines 387  hunks 8  files 2  (+281/-36 lines)
+   applies on top of the 0002-0019 chain; forward+reverse+regeneration identical;
+   git apply --check OK
+-- patch base (fresh pre-edit copies):
+   h2d_send.c       c7d6631192f6bc54048e2a74af5f72213d38813c138d04d2b6303a08727416d9
+   hi5622_ap_mlme.c 32c88b48e9e4d0aeb9592845d61bb0ac106b903192d7033bf7d8cfc762655fb0
+   (hi5622_hcc.h 01e6609f..., h2d_send.h 89077911..., h2d_send_logic.h
+    7af05742..., hi5622_ap_mlme.h de3ae2c7... unchanged)
+-- edited sources:
+   h2d_send.c       6bff0206add0e8f14ae2c8505704c5f61af77367e38f41a733a9f236d20f1f32
+   hi5622_ap_mlme.c 8600160021c6c0f86332cd557a2677397cd5f2cc616c0273cfa5ff753851d612
+-- KAT (unchanged host logic): 116/116, 87/87, 85/85
+-- host frame/gate harness (h2d layer unchanged; regression re-run): 29/29 PASS
+   (A43-host-frames.log)
+-- artifact content check: modinfo shows 104 params incl. ap_mlme_sta_vap_info
+   (and ap_mlme_user_cfg); nm shows hap_post_cfg_frame (0x3455c),
+   hap_post_user_cfg (0x34664), h2d_status_show (0xbdd4, inlined bandstage
+   helper), and the strings "ap_mlme_sta_vap_info" / "h2d_bandstage_show".
+
+== RISKS (A42 section 7/8 + patch-specific) ==
+1. The 0x0077 body tail bytes are zero by decode ([V module] layout, [I]
+   acceptance by the firmware worker reads); bytes[2]/[3] are safe zeros.
+2. The family posts are attempted in vendor order but not gated on the previous
+   frame's success (our fail-closed family semantics); a refused 0x07D5 makes
+   the 0x0077 body's AID/user mapping less meaningful - the fire's dmesg
+   "NOT posted" lines and cfg_refused make this visible.
+3. The 0x07D5 HE/VHT/HT handle blocks remain ZERO in this fire (their layouts
+   are the A43 decode target); if the P0 witnesses show the user rate rows /
+   per-class sections empty, the next decode is those blocks from the assoc
+   IEs, not another H2D message hunt.
+4. The family post-count rule changes to cfg_posts % 6 == 0 at
+   ap_mlme_sta_vap_info=1/2; a rung still using % 5 would mark a valid run
+   INVALID.
+5. A SKIPPED band-stage row makes the classification INVALID - the rung must
+   capture h2d_status after the family posts and again after the client window.
+6. No on-air capture: PASS-STEP relies on the client's own EAPOL-Key RX witness.

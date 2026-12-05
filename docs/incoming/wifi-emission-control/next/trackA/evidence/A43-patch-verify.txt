@@ -1,0 +1,48 @@
+== A43 patch verification: 0020-band-stage-sta-vap-info.patch
+   (A42 P0 read-only band-stage witnesses + P1 default-off vendor-parity
+    0x0077 sta_vap_info_syn and the 0x07D1 bw sub-lever)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0020-band-stage-sta-vap-info.patch
+sha256: 2f1f2a920a6c19199d530d174cc649463da8b2810b5e3a7c3c4844ed47406c11
+size: 15620 B  lines: 387  hunks: 8  files: 2
+added 281 / removed 36 source lines (diff headers excluded).  The removals are
+the old inline carrier body of hap_post_user_cfg (factored into
+hap_post_cfg_frame and re-issued unchanged for the five family frames) plus the
+old h2d_status tail line flow; no accepted-line behaviour is removed.
+
+-- hunk map (8 hunks / 2 files) --
+  h2d_send.c:       A42 witness constants + h2d_bandstage_show() helper +
+                    the h2d_status call (VAP/group/band/rows/user-object/
+                    HT-VHT-HE/per-class sections, each SKIPPED-gated)
+  hi5622_ap_mlme.c: ap_mlme_sta_vap_info param + doc, hap_post_cfg_frame()
+                    carrier helper, 0x07D1 bw parity at param>=2, 0x0077
+                    post after the 0x07D5 with its own dmesg marker and
+                    fail-closed accounting
+
+-- patch base (fresh pre-edit copies of the current REV2b+...+A41 tree):
+  h2d_send.c       c7d6631192f6bc54048e2a74af5f72213d38813c138d04d2b6303a08727416d9
+  hi5622_ap_mlme.c 32c88b48e9e4d0aeb9592845d61bb0ac106b903192d7033bf7d8cfc762655fb0
+  (unchanged by this patch: h2d_send_logic.*, h2d_send.h, h2d_frames.*,
+   hi5622_hcc.h, hi5622_data_tx.*, hi5622_dp_txrx.*, hi5622_dp.c, service.c,
+   hi5622_scan.c, hi5622_cfg80211.c)
+-- edited sources (post-patch):
+  h2d_send.c       6bff0206add0e8f14ae2c8505704c5f61af77367e38f41a733a9f236d20f1f32
+  hi5622_ap_mlme.c 8600160021c6c0f86332cd557a2677397cd5f2cc616c0273cfa5ff753851d612
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a43/fwd && patch -p1 -s < .../patches/0020-band-stage-sta-vap-info.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the two files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0020-band-stage-sta-vap-info.patch -> OK
+
+-- scope check --
+exactly two tree source files changed; the accepted line is unchanged at
+ap_mlme_sta_vap_info=0 (no 0x0077 post, 0x07D1 bw fields 0) and at
+ap_mlme_user_cfg=0 (the whole family, including 0x0077, is unreachable); the P0
+witness is read-only and SKIPPED-gated; A28/A30/A32/A34/A37/A39/A41 code and the
+A37/A40 frame bodies untouched; the F1b image / tracked firmware / fire scripts
+untouched; no commit.

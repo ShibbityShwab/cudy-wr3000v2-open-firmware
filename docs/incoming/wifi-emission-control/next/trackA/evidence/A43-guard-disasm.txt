@@ -1,0 +1,75 @@
+== A43 default-off binary guard evidence + corrected-witness compiled immediates
+   (built module: build 2)
+module: build2-module.ko sha256 cff6d1763d2c909628a3e7fecf8a71aa8fac921b86830d2d135ed19c1693c99c
+        1,976,744 B, 104 params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claims (both levers):
+  * ap_mlme_sta_vap_info=0 -> the accepted line is byte-identical: no 0x0077
+    frame is built or posted and the 0x07D1 body[2]/[3] stay 0; the parameter
+    is only read inside hap_post_user_cfg(), which itself is only called from
+    the single "if (hi5622_ap_mlme_user_cfg)" call site;
+  * ap_mlme_user_cfg=0 -> the whole family (including 0x0077) is unreachable
+    (unchanged from A37);
+  * the P0 band-stage witness is read-only (hi5622_fw_ram_read only) and
+    SKIPPED-gated; params 103 -> 104 only adds the inert lever.
+
+-- symbols (nm -n) --
+00000884 B hi5622_ap_mlme_sta_vap_info      (hap+0x470; hap base 0x414)
+00000ce0 B hi5622_ap_mlme_user_cfg
+0000bdd4 t h2d_status_show
+0003455c t hap_post_cfg_frame
+00034664 t hap_post_user_cfg
+00035490 t hap_work
+
+-- hap_post_user_cfg has exactly ONE call site in the module, and it is the
+   existing ap_mlme_user_cfg-guarded family call in hap_work (A37 evidence) --
+   35c78:  bl 34664 <hap_post_user_cfg>
+  (objdump -d shows no other caller)
+
+-- ap_mlme_sta_vap_info guard for the 0x07D1 bandwidth sub-lever (param >= 2):
+   34880:  ldr   r3, [r4, #1136]   ; [hap+0x470] = ap_mlme_sta_vap_info
+   34884:  cmp   r3, #1            ; >= 2 ?
+   34888:  movwhi r3, #257        ; 0x101 -> body[2]=1 (cur bw), body[3]=1
+   3488c:  strhhi r3, [sp, #46]   ; (avail bw) for the 20 MHz AP parity
+   => at 0/1 the 0x07D1 body[2]/[3] remain 0 (accepted line).
+
+-- ap_mlme_sta_vap_info guard for the vendor-parity 0x0077 post (key == 0x07D5):
+   347c4:  movw  r3, #2005        ; 0x7d5
+   347c8:  cmp   r5, r3
+   347cc:  beq   3489c             ; only after the 0x07D5 family post
+   ...
+   3489c:  ldr   r3, [r4, #1136]   ; ap_mlme_sta_vap_info
+   348a0:  cmp   r3, #0
+   348a4:  beq   347d0             ; == 0 -> SKIP the 0x0077 post (accepted line)
+   348a8:  ldr   r3, [sp, #8]      ; AID (lo u16)
+   348ac:  add   r2, sp, #28
+   348b0:  strh  r3, [sp, #28]     ; body[0..1] = AID
+   348b4:  mov   r1, #119          ; key 0x0077
+   348b8:  mov   r3, #4            ; body len 4
+   348bc:  movw  r0, .LC4          ; what = "ap_mlme_sta_vap_info"
+   348c8:  strh  ip, [sp, #30]     ; body[2..3] = 0 (uapsd / txopps)
+   348cc:  bl    3455c <hap_post_cfg_frame>
+   348d0:  cmp   r0, #0
+   348d4:  ldreq r3, [r4, #1112]   ; assoc_user_cfg++ on success
+   ...
+   34920:  bl    _dev_warn          ; failure path: counted, logged, assoc continues
+  => default-off proven: param 0 branches over both body fields and the post.
+
+-- P0 band-stage witness compiled immediates (read-only, in h2d_status_show) --
+  The helper reads the A42 CAs, inlined into h2d_status_show:
+    c148: movw fp, #0x852c ; c14c: movt fp, #0x1a  -> CA 0x001A852C (rate entry r)
+    c234: movw r1, #0xde54 ; c238: movt r1, #0x15  -> CA 0x0015DE54 (vap+0x144c)
+    c244: movw r9, #0xd804 ; c248: movt r9, #0x15  -> CA 0x0015D804 (+0x14*g word;
+                                                    byte1 = vap+0xdfd+0x14g)
+    c2a0: movw r1, #0xcde8 ; c2a4: movt r1, #0x15  -> CA 0x0015CDE8 (vap+0x3e0 AID /
+                                                    +0x3e2 u16)
+    c2c8: movw r1, #0xcb94 ; c2cc: movt r1, #0x15  -> CA 0x0015CB94 (vap+0x18c)
+    c58c: movw r1, #0x1510 ; c590: movt r1, #0x17  -> CA 0x00171510 (user meta table)
+    c330: movw fp, #0x7eb8 ; c334: movt fp, #0x16  -> CA 0x00167EB8 (firmware row u1;
+                                                     u0 row base 0x00167E78)
+  All these sites appear only in h2d_status_show (inlined helper); every read
+  uses hi5622_fw_ram_read (objdump -dr shows the R_ARM_CALL), no write helper
+  exists in the block, and the surrounding status code prints SKIPPED when the
+  windows are not programmed/armed.
+
+-- strings: "ap_mlme_sta_vap_info" and "h2d_bandstage_show" are present in the
+   module (nm/strings), the former as the frame-post dmesg marker.

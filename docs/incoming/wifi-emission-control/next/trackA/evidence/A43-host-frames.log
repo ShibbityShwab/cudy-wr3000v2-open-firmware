@@ -1,0 +1,13 @@
+== A43 host (device-free) frame/gate harness re-run
+The A42 change adds no h2d_msg enum member (the 0x0077 frame is a g0 id1
+cfg-event built by the ap_mlme carrier, not an h2d_send message), so the A41
+harness is unchanged and is re-run as the regression guard for the H2D layer.
+command: /tmp/a43/host_frames_test (A41 29-check harness, compiled against the
+         current tree h2d_send_logic.c + h2d_frames.c + hcc_core.c; compile
+         PASS with -Wall -Wextra -Werror -pedantic)
+result: 29/29 checks pass.
+  switch wire = 000100001000230000005a5a01010000
+  notify direct wire = 000100001400220000005a5a0000010001000000
+  notify vendor wire = 000100001400220000005a5a0000010000000000
+A41 host frame/gate checks: 29 passed, 0 failed
+

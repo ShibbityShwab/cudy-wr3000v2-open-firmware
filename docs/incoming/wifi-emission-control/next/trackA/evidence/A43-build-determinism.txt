@@ -1,0 +1,20 @@
+== A43 two-build determinism
+claim: two clean builds of the SAME tree (accepted line + A25 W1/W2 0012 + A28
+P1/P3 0013 + A30 0014 + A32 EAPOL/data-TX 0015 + A34 per-STA queue key 0016 +
+A36 user_cfg family 0017 R1 + A38 TX-schedule kick 0018 + A40 witness fix /
+per-push notify 0019 + A42 band-stage witnesses / 0x0077 0020) produce the SAME
+module and deploy bytes.
+
+-- two sequential clean builds (build.sh full clean) --
+build 1: /tmp/a43/build1-gates.out -> module 1,976,744 B
+  sha256=cff6d1763d2c909628a3e7fecf8a71aa8fac921b86830d2d135ed19c1693c99c
+build 2: /tmp/a43/build2-gates.out -> module 1,976,744 B
+  sha256=cff6d1763d2c909628a3e7fecf8a71aa8fac921b86830d2d135ed19c1693c99c
+saved copies: /tmp/a43/build1-module.ko vs /tmp/a43/build2-module.ko -> cmp IDENTICAL
+/tmp/a43/build1-deploy.ko vs /tmp/a43/build2-deploy.ko -> cmp IDENTICAL
+deploy sha256=adc7786da0c02ca4f56bf323ec5917fc142d5bb88f0865aa7392118c212b769e 590,320 B
+
+-- content pins --
+params=104 (was 103; the new ap_mlme_sta_vap_info), symtab symbols 3979
+(unstripped) / 3918 (strip-debug), vermagic=6.18.60 SMP mod_unload ARMv7 p2v8.
+VERDICT: byte-identical reproducibility from the tracked sources + pinned toolchain.

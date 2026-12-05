@@ -1,0 +1,387 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -565,6 +565,182 @@
+ /* ------------------------------------------------------------------ */
+ /* sysfs: read-only status and the read-only preflight plan            */
+ /* ------------------------------------------------------------------ */
++/* A42 (2026-12-05): read-only band-stage witnesses (P0 in the A42 fix
++ * spec; exact CAs from A42 section 6, chip0/band0).  Every read goes through
++ * hi5622_fw_ram_read only, behind the same window/armed check as the tx_kick
++ * row; each section prints a SKIPPED prefix when the window is not ready or
++ * the object cannot be resolved (a SKIPPED decider makes a fire INVALID, it is
++ * not a value).  No writes anywhere in this helper.
++ *
++ * Provenance: vap0 = CA 0x0015CA08 (literal at CA 0xA4FF4 = 0x0015CA08); the
++ * rate-entry table is CA 0x001A852C + 8*r; the firmware per-user rate rows are
++ * CA 0x00167E78 + 0x40*user (the same rows FUN_000EE49C reads: chip object
++ * 0x00167954 + 0x524 + 0x40*user + 0x20 + 4*r); the user object is resolved
++ * through the A37 witness meta table (CA 0x00171510: count@+0, stride@+4,
++ * base@+0x14; bitmap pointer at 0x00171518+8) for the bench AID 1. */
++#define H2D_BS_VAP_144C_CPU	0x0015de54u	/* vap+0x144c rate-family byte  */
++#define H2D_BS_VAP_D6F_WORD_CPU	0x0015d774u	/* vap+0xd6f = byte 3            */
++#define H2D_BS_VAP_GRP_WORD_CPU	0x0015d804u	/* +0x14*g, byte 1 = vap+0xdfd+0x14g */
++#define H2D_BS_VAP_3E0_CPU	0x0015cde8u	/* low16 = +0x3e0 AID, high16 = +0x3e2 */
++#define H2D_BS_VAP_3E4_CPU	0x0015cdecu	/* vap+0x3e4 uapsd              */
++#define H2D_BS_VAP_18C_CPU	0x0015cb94u	/* vap+0x18c flag byte           */
++#define H2D_BS_RATE_CPU		0x001a852cu	/* +8*r: {u32,u32} rate entry    */
++#define H2D_BS_ROWS_CPU		0x00167e78u	/* +0x40*user firmware row base  */
++#define H2D_BS_USER_TABLE_CPU	0x00171510u	/* A37 witness meta table        */
++#define H2D_BS_USER_BITMAP_CPU	0x00171518u	/* +8 = allocator bitmap pointer */
++#define H2D_BS_USER_AID		1u		/* bench AID (A37 witness user)  */
++
++static void h2d_bandstage_show(struct hi5622_pci *ctx,
++			       struct hi5622_hcc_service *h,
++			       char *buf, int *pp)
++{
++	int pos = *pp;
++	bool have = ctx && ctx->windows_programmed && ctx->bar0 && h && h->armed;
++	const char *sk = have ? "" : "SKIPPED ";
++	u32 v = 0, d6fw = 0, g[4] = { 0u, 0u, 0u, 0u }, w = 0, e4 = 0, fl = 0;
++	unsigned int i, r, u;
++
++	if (have) {
++		v = hi5622_fw_ram_read(ctx, H2D_BS_VAP_144C_CPU);
++		d6fw = hi5622_fw_ram_read(ctx, H2D_BS_VAP_D6F_WORD_CPU);
++		for (i = 0; i < 4u; i++)
++			g[i] = hi5622_fw_ram_read(ctx, H2D_BS_VAP_GRP_WORD_CPU +
++						  0x14u * i);
++		w = hi5622_fw_ram_read(ctx, H2D_BS_VAP_3E0_CPU);
++		e4 = hi5622_fw_ram_read(ctx, H2D_BS_VAP_3E4_CPU);
++		fl = hi5622_fw_ram_read(ctx, H2D_BS_VAP_18C_CPU);
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "bandstage vap: vap144c=%s0x%02x d6f=%s0x%02x grp=%s0x%02x/%s0x%02x/%s0x%02x/%s0x%02x | vap3e0=%s0x%04x vap3e2=%s0x%04x vap3e4=%s0x%02x vap18c=%s0x%02x\n",
++			 sk, have ? (v & 0xffu) : 0u,
++			 sk, have ? ((d6fw >> 24) & 0xffu) : 0u,
++			 sk, have ? ((g[0] >> 8) & 0xffu) : 0u,
++			 sk, have ? ((g[1] >> 8) & 0xffu) : 0u,
++			 sk, have ? ((g[2] >> 8) & 0xffu) : 0u,
++			 sk, have ? ((g[3] >> 8) & 0xffu) : 0u,
++			 sk, have ? (w & 0xffffu) : 0u,
++			 sk, have ? (w >> 16) : 0u,
++			 sk, have ? (e4 & 0xffu) : 0u,
++			 sk, have ? (fl & 0xffu) : 0u);
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "bandstage band:");
++	for (r = 0; r < 8u; r++) {
++		u32 w0 = 0, w1 = 0;
++
++		if (have) {
++			w0 = hi5622_fw_ram_read(ctx, H2D_BS_RATE_CPU + 8u * r);
++			w1 = hi5622_fw_ram_read(ctx,
++						H2D_BS_RATE_CPU + 8u * r + 4u);
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 " r%u=%s{0x%08x,0x%08x}", r, sk, w0, w1);
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	for (u = 0; u < 2u; u++) {
++		u32 base = H2D_BS_ROWS_CPU + 0x40u * u;
++		u32 cnt = 0, sn = 0;
++
++		if (have) {
++			cnt = hi5622_fw_ram_read(ctx, base);
++			sn = hi5622_fw_ram_read(ctx, base + 0x10u);
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "bandstage rows u%u: cnt=%s0x%04x sn=%s0x%04x r=[",
++				 u, sk, have ? (cnt & 0xffffu) : 0u, sk,
++				 have ? (sn & 0xffffu) : 0u);
++		for (r = 0; r < 8u; r++) {
++			u32 rw = 0;
++
++			if (have)
++				rw = hi5622_fw_ram_read(ctx, base + 0x20u +
++							4u * r);
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "0x%08x%s", rw,
++					 r == 7u ? "" : ", ");
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "]\n");
++	}
++	{
++		u32 count = 0, stride = 0, base = 0, bmptr = 0, bm = 0;
++		u32 obj = 0;
++		bool uok = false;
++
++		if (have) {
++			count = hi5622_fw_ram_read(ctx,
++						   H2D_BS_USER_TABLE_CPU) &
++				0xffffu;
++			stride = hi5622_fw_ram_read(ctx,
++						    H2D_BS_USER_TABLE_CPU + 4u);
++			base = hi5622_fw_ram_read(ctx,
++						  H2D_BS_USER_TABLE_CPU + 0x14u);
++			bmptr = hi5622_fw_ram_read(ctx,
++						   H2D_BS_USER_BITMAP_CPU + 8u);
++			if (stride > 0u && stride <= 0x800u &&
++			    base >= 0x100000u && base <= 0x217ff0u &&
++			    H2D_BS_USER_AID < count) {
++				obj = base + stride * H2D_BS_USER_AID;
++				if (obj >= 0x100000u && obj <= 0x217fd0u) {
++					if (bmptr) {
++						bm = hi5622_fw_ram_read(ctx,
++									bmptr);
++						uok = (bm & (1u << H2D_BS_USER_AID)) != 0u;
++					} else {
++						uok = true;
++					}
++				}
++			}
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "bandstage user aid=%u: %s u18=0x%08x u1c=0x%08x u20=0x%08x u24=0x%08x u28=0x%08x u3a=0x%04x u3b=0x%02x u3c=0x%02x u3d=0x%02x\n",
++				 H2D_BS_USER_AID, uok ? "ok" : "SKIPPED",
++				 uok ? hi5622_fw_ram_read(ctx, obj + 0x18u) : 0u,
++				 uok ? hi5622_fw_ram_read(ctx, obj + 0x1cu) : 0u,
++				 uok ? hi5622_fw_ram_read(ctx, obj + 0x20u) : 0u,
++				 uok ? hi5622_fw_ram_read(ctx, obj + 0x24u) : 0u,
++				 uok ? hi5622_fw_ram_read(ctx, obj + 0x28u) : 0u,
++				 uok ? (hi5622_fw_ram_read(ctx, obj + 0x38u) >> 16) : 0u,
++				 uok ? (hi5622_fw_ram_read(ctx, obj + 0x38u) >> 24) : 0u,
++				 uok ? (hi5622_fw_ram_read(ctx, obj + 0x3cu) & 0xffu) : 0u,
++				 uok ? ((hi5622_fw_ram_read(ctx, obj + 0x3cu) >> 8) & 0xffu) : 0u);
++		if (uok) {
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "bandstage user blocks: ht=");
++			for (i = 0; i < 11u; i++)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "%08x",
++						 hi5622_fw_ram_read(ctx, obj + 0x50u +
++								    4u * i));
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, " vht=");
++			for (i = 0; i < 6u; i++)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "%08x",
++						 hi5622_fw_ram_read(ctx, obj + 0x7cu +
++								    4u * i));
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, " he=");
++			for (i = 0; i < 15u; i++)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "%08x",
++						 hi5622_fw_ram_read(ctx, obj + 0x94u +
++								    4u * i));
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "bandstage user cls:");
++			for (r = 0; r < 8u; r++) {
++				u32 b = obj + 0xecu + 0x20u * r;
++
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " r%u={0x%08x,0x%08x,0x%08x,0x%08x}",
++						 r,
++						 hi5622_fw_ram_read(ctx, b),
++						 hi5622_fw_ram_read(ctx, b + 4u),
++						 hi5622_fw_ram_read(ctx, b + 0x0cu),
++						 hi5622_fw_ram_read(ctx, b + 0x10u));
++			}
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++		}
++	}
++	*pp = pos;
++}
++
+ static ssize_t h2d_status_show(struct device *dev,
+ 			       struct device_attribute *attr, char *buf)
+ {
+@@ -646,6 +822,7 @@
+ 				 have ? "" : "SKIPPED ", state,
+ 				 have ? "" : "SKIPPED ", flag);
+ 	}
++	h2d_bandstage_show(ctx, h, buf, &pos);
+ 	if (!h->h2d_frames_sent && !h->h2d_send_refused &&
+ 	    !h->h2d_send_timeout)
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -72,6 +72,23 @@
+ MODULE_PARM_DESC(ap_mlme_user_cfg,
+ 		 "also post the partly-decoded per-user config family (0x07D1/0x07D3/0x07D4/0x07D5/0x07D7) on assoc: 0 (default) = station record is g0 id7 + the two 0x07D2 state syncs only (the other bodies are [U] beyond the leading user id) / 1 = post them with the known fields and zeros elsewhere");
+ 
++/* A42 (2026-12-05): vendor-parity sta_vap_info_syn (g0 id1 key 0x0077, 4-byte
++ * body {AID, uapsd, txopps}) - the one vendor assoc-window frame our line never
++ * sent (firmware worker CA 0x083E70 writes vap+0x3e0 = AID, the per-user AID
++ * row CA 0x01064260+0x50*user+8, vap+0x3e4 = uapsd and vap+0x18c bit1).  Only
++ * consulted inside hap_post_user_cfg(), i.e. only when ap_mlme_user_cfg=1:
++ *   0 (default) = accepted line byte-identical (same five family posts, the
++ *      0x07D1 body[2]/[3] stay 0);
++ *   1 = post the 0x0077 frame immediately after the 0x07D5 in the family;
++ *   2 = the same plus the 0x07D1 body[2]/[3] bandwidth parity (vendor bw=1 for
++ *       the 20 MHz AP; the stock band-config bodies use bw=1, A36's "0 = 20
++ *       MHz" was unproven).
++ * Fail-closed per post (counted/logged, the association is never aborted). */
++unsigned int hi5622_ap_mlme_sta_vap_info;
++module_param_named(ap_mlme_sta_vap_info, hi5622_ap_mlme_sta_vap_info, uint, 0644);
++MODULE_PARM_DESC(ap_mlme_sta_vap_info,
++	"vendor-parity sta_vap_info_syn (A42): 0 (default) = accepted line (no 0x0077 frame, 0x07D1 bw fields 0) / 1 = post g0 id1 key 0x0077 len 4 {AID,uapsd=0,txopps=0} after the 0x07D5 inside the ap_mlme_user_cfg family / 2 = the same plus the 0x07D1 body[2]/[3] bandwidth parity (bw=1)");
++
+ unsigned int hi5622_ap_mlme_verbose;
+ module_param_named(ap_mlme_verbose, hi5622_ap_mlme_verbose, uint, 0644);
+ MODULE_PARM_DESC(ap_mlme_verbose,
+@@ -490,10 +507,54 @@
+  *                                    [0x8D] protocol mode
+  *   0x07D3 user_mpdu_info_depth 4 B: [0..1] AID, [2] depth (0 first run)
+  *   0x07D4 init_user_security_port 8 B: [0..5] STA MAC
++ *   0x0077 sta_vap_info_syn     4 B: [0..1] AID, [2] uapsd, [3] txopps
++ *                                    (A42 vendor parity; only at
++ *                                     ap_mlme_sta_vap_info=1/2)
+  * Runs only at ap_mlme_user_cfg=1 (default 0 = the accepted line: this function
+  * is never called).  Each post is fail-closed: a refusal is counted and logged
+  * and the remaining frames are still attempted - the association is not
+  * aborted.  The g0 id1 config-event carrier is unchanged. */
++/* A42 (2026-12-05): post one g0 id1 config-event frame on the proven key
++ * carrier (hdr[12] token[8] key[2] len[2] body[len] pad[4], exactly the shape
++ * the A37 family used).  Factored out so the vendor-parity sta_vap_info_syn
++ * (key 0x0077) can be posted from the same family loop with its own dmesg
++ * marker ("ap_mlme_sta_vap_info"). */
++static int hap_post_cfg_frame(const char *what, u16 key, const u8 *body,
++			      u16 body_len)
++{
++	u8 wire[HSOP_HCC_HDR_LEN + 8u + 2u + 2u + 4u + 0x90u];
++	size_t total = HSOP_HCC_HDR_LEN + 8u + 2u + 2u + body_len + 4u;
++	u8 *b = wire;
++
++	if (!what || !body || body_len > 0x90u || total > sizeof(wire))
++		return -ENOSPC;
++	memset(wire, 0, total);
++	/* The g0 id1 config-event carrier (the proven key lane shape,
++	 * unchanged since A29): hdr[12] token[8] key[2] len[2] body[len]
++	 * pad[4]. */
++	b[0] = HSOP_HCC_GROUP_CHIP;
++	b[1] = HSOP_ALLOC_NIBBLE;
++	b[2] = 0u;
++	b[3] = (u8)(hap.vap_id & 0x0fu);
++	b[4] = (u8)(total & 0xffu);
++	b[5] = (u8)((total >> 8) & 0xffu);
++	b[6] = HSOP_ID_CFG_EVENT;
++	b[7] = 0u;
++	b[8] = 0u;
++	b[9] = 0u;
++	b[10] = (u8)(HSOP_HCC_TAG & 0xffu);
++	b[11] = (u8)(HSOP_HCC_TAG >> 8);
++	b[HSOP_HCC_HDR_LEN + HSOP_CFG_TOKEN_BYTE] = HSOP_CFG_TOKEN_VALUE;
++	b[20] = (u8)(key & 0xffu);
++	b[21] = (u8)(key >> 8);
++	b[22] = (u8)(body_len & 0xffu);
++	b[23] = (u8)(body_len >> 8);
++	memcpy(b + HSOP_HCC_HDR_LEN + 8u + 2u + 2u, body, body_len);
++	memset(b + HSOP_HCC_HDR_LEN + 8u + 2u + 2u + body_len,
++	       HSOP_CFG_PAD_VALUE, 4u);
++	return hi5622_frame_post(hap.ctx, wire, total, what, NULL);
++}
++
+ static unsigned int hap_collect_rates(const u8 *ies, u32 ies_len, u8 *rates)
+ {
+ 	unsigned int n = 0;
+@@ -535,37 +596,11 @@
+ 	int first_err = 0;
+ 
+ 	for (k = 0; k < ARRAY_SIZE(keys); k++) {
+-		u8 wire[HSOP_HCC_HDR_LEN + 8u + 2u + 2u + 4u + 0x90u];
++		u8 body[0x90];
+ 		u16 body_len = lens[k];
+-		size_t total = HSOP_HCC_HDR_LEN + 8u + 2u + 2u + body_len + 4u;
+-		u8 *b = wire;
+-		u8 *body;
+ 		int rc;
+ 
+-		if (total > sizeof(wire))
+-			return -ENOSPC;
+-		memset(wire, 0, total);
+-		/* The g0 id1 config-event carrier (the proven key lane shape,
+-		 * unchanged since A29): hdr[12] token[8] key[2] len[2]
+-		 * body[len] pad[4]. */
+-		b[0] = HSOP_HCC_GROUP_CHIP;
+-		b[1] = HSOP_ALLOC_NIBBLE;
+-		b[2] = 0u;
+-		b[3] = (u8)(hap.vap_id & 0x0fu);
+-		b[4] = (u8)(total & 0xffu);
+-		b[5] = (u8)((total >> 8) & 0xffu);
+-		b[6] = HSOP_ID_CFG_EVENT;
+-		b[7] = 0u;
+-		b[8] = 0u;
+-		b[9] = 0u;
+-		b[10] = (u8)(HSOP_HCC_TAG & 0xffu);
+-		b[11] = (u8)(HSOP_HCC_TAG >> 8);
+-		b[HSOP_HCC_HDR_LEN + HSOP_CFG_TOKEN_BYTE] = HSOP_CFG_TOKEN_VALUE;
+-		b[20] = (u8)(keys[k] & 0xffu);
+-		b[21] = (u8)(keys[k] >> 8);
+-		b[22] = (u8)(body_len & 0xffu);
+-		b[23] = (u8)(body_len >> 8);
+-		body = b + HSOP_HCC_HDR_LEN + 8u + 2u + 2u;
++		memset(body, 0, sizeof(body));
+ 		switch (keys[k]) {
+ 		case 0x07D7u:
+ 			/* [0..11] = the 12-byte per-user cap blob (zeros for
+@@ -575,11 +610,19 @@
+ 			body[13] = (u8)(aid >> 8);
+ 			break;
+ 		case 0x07D1u:
+-			/* [0..1] AID; [2] cur bw (0 = 20 MHz); [3] avail bw;
+-			 * [4..6] protocol modes (legacy = 0); [7] assoc state =
+-			 * associated; [10] PMF off; [11]/[12] 0. */
++			/* [0..1] AID; [2] cur bw; [3] avail bw; [4..6]
++			 * protocol modes (legacy = 0); [7] assoc state =
++			 * associated; [10] PMF off; [11]/[12] 0.
++			 * A42 sub-lever (ap_mlme_sta_vap_info>=2): vendor
++			 * parity bw fields = 1 for the 20 MHz AP (the vendor
++			 * builder CA 0x634C4 sources them from user+0x53/0x54;
++			 * the stock band-config bodies use bw=1). */
+ 			body[0] = (u8)(aid & 0xffu);
+ 			body[1] = (u8)(aid >> 8);
++			if (hi5622_ap_mlme_sta_vap_info >= 2u) {
++				body[2] = 1u;
++				body[3] = 1u;
++			}
+ 			body[7] = (u8)HSOP_ASOC_STATE_FT;
+ 			break;
+ 		case 0x07D5u:
+@@ -609,9 +652,8 @@
+ 		default:
+ 			break;
+ 		}
+-		memset(body + body_len, HSOP_CFG_PAD_VALUE, 4u);
+-		rc = hi5622_frame_post(hap.ctx, wire, total,
+-				       "ap_mlme_user_cfg", NULL);
++		rc = hap_post_cfg_frame("ap_mlme_user_cfg", keys[k], body,
++					body_len);
+ 		if (rc) {
+ 			hap.assoc_user_cfg_refused++;
+ 			hap.last_err = rc;
+@@ -620,9 +662,35 @@
+ 			dev_warn(&hap.ctx->pdev->dev,
+ 				 "ap_mlme: user_cfg key 0x%04x AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
+ 				 keys[k], aid, rc);
+-			continue;
++		} else {
++			hap.assoc_user_cfg++;
++		}
++		/* A42 P1: the vendor sends sta_vap_info_syn right after the
++		 * 0x07D5 (hmac_process_assoc_rsp_user_sync CA 0x547A8, call
++		 * 0x54804).  Body {AID, uapsd=0, txopps=0}: the firmware
++		 * worker CA 0x083E70 only consumes body[0..1]/[2]/[3] bit0,
++		 * so the zero tail is decoded-safe. */
++		if (keys[k] == 0x07D5u && hi5622_ap_mlme_sta_vap_info) {
++			u8 sv[4];
++
++			sv[0] = (u8)(aid & 0xffu);
++			sv[1] = (u8)(aid >> 8);
++			sv[2] = 0u;	/* uapsd   */
++			sv[3] = 0u;	/* txopps  */
++			rc = hap_post_cfg_frame("ap_mlme_sta_vap_info",
++						0x0077u, sv, 4u);
++			if (rc) {
++				hap.assoc_user_cfg_refused++;
++				hap.last_err = rc;
++				if (!first_err)
++					first_err = rc;
++				dev_warn(&hap.ctx->pdev->dev,
++					 "ap_mlme: sta_vap_info key 0x0077 AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++					 aid, rc);
++			} else {
++				hap.assoc_user_cfg++;
++			}
+ 		}
+-		hap.assoc_user_cfg++;
+ 	}
+ 	return first_err;
+ }
