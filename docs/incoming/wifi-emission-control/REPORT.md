@@ -10604,3 +10604,23 @@ armed wrapper was stopped before the edit, then the fire was re-armed with the n
 Final pins: wrapper `19fd490213315f4ea7baa6acb361bb1d5af433b99196d67fb37b71638f9d5d5d`, rung
 `a009b80f...` unchanged; module `361f6c01...`/deploy `b29e4d9a...`/patch 0019 `f883802f...` unchanged;
 wave round294-a40.
+
+# 345. A41 FIRE (VALID): DECISIVE NEW STATE - THE HANDLERS RAN (runs=4, notify_sent=4) BUT THE HAL BUILDER STOPPED AT THE BAND STAGE (state=0x20) AND SUBMITTED NOTHING; THE USER-1 RING STAYS UNCONSUMED
+
+The A41 fire (round294-a40, valid entry-witness boot, module `b29e4d9a...`/103 params, `data_tx_kick=1`
++ `data_tx_notify_mode=1`) finally produced an unambiguous classification:
+
+* **The dispatch and handshake are now proven working:** `switch_sent=1`, `notify_sent=4`, and the
+  corrected A40 witnesses read `sched_en=0x01`, `sched_cnt=0x01`, `handler_runs=4` - the id 0x23/id 0x22
+  handlers ran (4 times), so dispatch is NOT the wall.
+* **The builder entered the band stage but did not submit:** `submit=0`, `state=0x00000020` (bit 0x20 =
+  band stage; per A40 the other bits are 0x1 submitted, 0x2 alloc, 0x4 builder, 0x8 user). So the HAL
+  builder ran its sub-builder through alloc/builder/user and stopped at band handling without
+  submitting - the lead is the per-STA rate-table / band state the class-1 data sub-builder needs.
+* A37: context built (`b29=0x0C`, `cfg_posts=10`, `cfg_refused=0`); u1t0 rptr still 0 (wptr 4).
+* A33 unchanged: 4 EAPOL posts, 0 completions, no client EAPOL -> PARTIAL-TX.
+
+So the wall has moved one layer deeper: from dispatch (refuted), through the schedule handshake (works),
+to the **builder band stage** (state 0x20, submit 0). A42 will decode exactly what the band stage reads
+and why it stops (per-STA rate tables, band config, the 0x07D5 rate fields, or a missing band/queue
+state), then propose the next minimal fix. A confirmation retry of the same line is re-armed on request.
