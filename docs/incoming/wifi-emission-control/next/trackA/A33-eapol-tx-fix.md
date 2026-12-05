@@ -292,3 +292,33 @@ pin `a0c44b96...` was a pre-edit hash and is superseded (the staged wrapper now 
 17-value intent guard, the A33 verdict block, the dp_tx_status captures, the F1b deploy, the
 one-scan client window, the exact-fired-scripts preservation, and the guard moved above the recovery
 door).
+## 11. Staging re-audit round 2 (a33-verify B1-B8): corrections and FINAL staged pins
+
+* **B1 (blocker fixed):** the wrapper A33 parser now matches the driver emitted line
+  `data-tx eapol: posts=%u tx=%u msg1=%u msg3=%u ...` (the earlier `eapol posts=` pattern never
+  matched, so PASS-STEP/PARTIAL branches were unreachable and a valid PASS-STEP would have printed
+  FAIL). Parse self-test against a synthetic status: posts=4 tx=4 msg1=1 msg3=1 ap_ready=1
+  stalled=0 preattach=0 recovered=0 quarantined=0.
+* **B2:** PASS-STEP and PARTIAL require `msg1 >= 1` and `eapol tx >= 1` (the P2 late-completion clamp
+  can counterfeit completion counters, so the msg1 requirement plus the client EAPOL-Key RX witness
+  are required for PASS-STEP).
+* **B3:** the A33 INVALID gate now also requires `AP_START=OK`, the client having reached association
+  (`ASSOC_REACHED=1`), a windowed client log, and a non-empty POST-RUN `data_tx_status` capture; the
+  boot snapshot is diagnostics only.
+* **B4 (definition honesty):** the branch formerly labelled PARTIAL-RX (box completed, client RX witness
+  ABSENT) is renamed **PARTIAL-UNCONFIRMED**; the true RX-wall split needs the client EAPOL-Key RX
+  witness plus captured RX counters (not in the current pack). The contradictory PARTIAL-RX wording in
+  section 5 and the earlier section 10 note is superseded by this section.
+* **B5 (guard completeness):** the wrapper guard now also requires `AP_MLME=1 PAIRB=0 AUTHGATE=0
+  STOCK_SETMAC_ONCE=0` (the AUTHGATE=1 firmware RMW, PAIRB=1 pair-B write and STOCK_SETMAC_ONCE=1
+  identity-path changes can no longer slip through). The earlier "complete 17-value" claims are
+  superseded: the guard now checks 25 values.
+* **B6 (docs):** the withdrawn PASS-STEP "and/or no lone 10 s deauth" alternative in section 5 is
+  superseded by the strict form in section 10 (client EAPOL-Key RX witness + valid windowed log); this
+  section resolves the duplicate `## 10` headings; the report line count is now 300+.
+* **B8 (visibility):** the A33 GATES line now prints eapol_posts, eapol_tx, msg1, msg3, ap_ready,
+  stalled, preattach, recovered and quarantined.
+
+**FINAL staged pins for the fire:** wrapper
+`93da6c7b0d5f83e1a790c415d154b02130501c176a7be8747c0addf29902b9fc`, rung
+`b53493e7e103a3cb794db2205b3a7da3b65c3bef65abbe13a50c06742818b712` (unchanged in this round).

@@ -10097,3 +10097,28 @@ staged line as-is. The staging fixes are now applied (driver tree unchanged; no 
 New staged pins: wrapper `cea320a1...`, rung `b53493e7...`; wave `round290-a33`. The earlier recorded
 wrapper pin (`a0c44b96...`) was a pre-edit hash and is superseded. A re-audit of the changed bytes
 only is with a33-verify; the fire runs only after its GO.
+
+# 325. A33 RE-AUDIT ROUND 2: B1-B8 FIXED (EAPOL PARSER BLOCKER, MSG1 REQUIREMENT, INVALID GATE, PARTIAL-UNCONFIRMED, GUARD COMPLETENESS, DOCS); FINAL STAGED PINS
+
+a33-verify round 2 kept the driver artifact GO (unchanged: module db7dff6f, deploy 26f35a68, patch
+0015) but found a blocking parse bug and definition gaps in the new A33 verdict block. All are fixed in
+one wrapper edit (no driver change, no rebuild):
+
+* **B1 (blocker):** the A33 parser matched `eapol posts=` but the driver emits
+  `data-tx eapol: posts=...` - so A33_POSTS was always empty and PASS-STEP/PARTIAL were unreachable
+  (a valid PASS-STEP would have printed FAIL). The parser now matches the real line; a synthetic parse
+  self-test yields posts=4 tx=4 msg1=1 msg3=1 ap_ready=1.
+* **B2:** PASS-STEP/PARTIAL now require msg1 >= 1 and eapol tx >= 1 (plus the client EAPOL-Key RX
+  witness for PASS-STEP), because the P2 late-completion clamp can counterfeit completion counters.
+* **B3:** A33 INVALID now also requires AP_START=OK, the client having reached association, a windowed
+  client log, and a non-empty POST-RUN data_tx_status capture (boot snapshot diagnostics only).
+* **B4:** the false PARTIAL-RX label is now PARTIAL-UNCONFIRMED (box completed, client witness absent);
+  the contradictory earlier wording is superseded in A33 section 11.
+* **B5:** the intent guard adds AP_MLME=1 PAIRB=0 AUTHGATE=0 STOCK_SETMAC_ONCE=0 and now checks 25
+  values (the "17-value" claims in A33 section 10/REPORT 324/EV-501 are superseded).
+* **B6/B8:** A33 section 11 resolves the duplicate section-10 headings, strikes the withdrawn PASS-STEP
+  alternative, updates the line count, and the A33 GATES line prints eapol_posts/tx/msg1/msg3/ap_ready/
+  stalled/preattach/recovered/quarantined.
+
+Final staged pins: wrapper `93da6c7b...` (46,970+ B), rung `b53493e7...` (unchanged). A re-audit of
+these wrapper bytes only is with a33-verify; the fire runs only after its GO.
