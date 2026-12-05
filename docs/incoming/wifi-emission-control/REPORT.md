@@ -10895,3 +10895,23 @@ A47 (impl2) implements the A46 Stage-1 witness build and is staged:
   cache match / INVALID on missing or SKIPPED witnesses); guard unchanged (svi=2 required, tested).
 
 Independent a47-verify audit is running. The fire runs only after GO and needs one attended cold boot.
+
+# 356. A47 RE-AUDIT ROUND 2: THE FOUR DECIDER-PARSER MUST-FIX ITEMS FIXED AND SELF-TESTED (FIELD TRUNCATION, SELECTOR GROUP, A47 SECTION 4 TABLE, BCTX SKIP-COUNT FALSE INVALID); FINAL WRAPPER 32700d0f; RE-AUDIT REQUESTED
+
+The A47 audit gave GO on the build payload but NO-GO on the wrapper decider parser with four defects; all
+are fixed (wrapper-only; module `d776407f...`/599,924/104 and rung `bbb18023...` unchanged):
+
+1. the decider fields were truncated at the in-row ` | ` separators - they are now parsed from the whole
+   witness text with the SKIPPED prefix handled;
+2. `A46_SEL` took the first sel group - the selector is the third group (+2) and is normalized
+   (`${A46_SEL#0}`);
+3. the A47 section 4 table is complete: cf1==bmac && f8==1 -> H1 FALSIFIED; bmac all-zero -> H1
+   CONFIRMED; bmac matches no user && cf1!=bmac -> H1 CONFIRMED (stale/uninstalled); bmac==client MAC ->
+   H1 FALSIFIED; unmatched -> DECIDER PRESENT; INVALID on missing rows or decisive SKIPPED fields;
+4. the blanket A43/A45 SKIPPED counts now exclude the optional `bctx` row (an empty hash bucket with
+   `node=SKIPPED` no longer false-invalidates A43/A45).
+
+Self-test matrix on synthetic rows in the real driver format (in-row separators, SKIPPED prefixes,
+node=SKIPPED, sel quadruples) passes all four classifications and keeps A43/A45 PRESENT. Final wrapper
+`32700d0f...`; a re-audit of the changed bytes is with a47-verify. The fire runs only after GO and needs
+one attended cold boot (round297-a46).
