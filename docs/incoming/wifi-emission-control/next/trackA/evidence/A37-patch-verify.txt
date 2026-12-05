@@ -1,10 +1,18 @@
-== A37 patch verification: 0017-user-cfg-fix.patch
+== A37 patch verification: 0017-user-cfg-fix.patch (REVISION R1)
    (A36 corrected per-STA user_cfg family behind the existing ap_mlme_user_cfg
     parameter + the read-only b29 and TXQ-count witnesses)
+REVISION R1 (audit a37-verify M2): the b29 witness in hap_user_rate_witness()
+read the word at user-object +0x1C (byte +0x1D) instead of +0x28 (byte +0x29,
+the real 0x07D5 nrates cell).  The code is corrected in place and patch 0017 is
+regenerated from the same pre-edit bases (no separate 0018, because the A37
+docs/patch are still uncommitted and the chain must apply cleanly on 0002-0016).
+Only the witness read offset changed; the five frame bodies, the fail-closed
+loop, the TXQ-count witness and the default-off proof are otherwise untouched.
+
 file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0017-user-cfg-fix.patch
-sha256: 089be7809bab71bec65543d73d2d3ea3001c10a72c4077047dbd92c84417013a
-size: 11210 B  lines: 314  hunks: 7  files: 2
-added 219 / removed 20 source lines (diff headers excluded).  The removals are the
+sha256: 0e011304d91dd80df56f72b31023dfa5c5fb527efcc2683ce367a730af6691a0
+size: 11571 B  lines: 319  hunks: 7  files: 2
+added 224 / removed 20 source lines (diff headers excluded).  The removals are the
 old placeholder hap_post_user_cfg comment/body and its zero-AID body writes; the
 accepted line at ap_mlme_user_cfg=0 never enters the function and its behaviour is
 unchanged.
@@ -16,8 +24,9 @@ unchanged.
                                            0x07D4 bodies, fail-closed per post)
   hi5622_ap_mlme.c @@ -523,17 +565,66 @@  body builders / pad / post loop
   hi5622_ap_mlme.c @@ -908,7 +999,7 @@   call site passes AID+STA MAC+assoc IEs
-  hi5622_ap_mlme.c @@ -1327,6 +1418,61 @@ b29 witness helper (fw user+0x29)
-  hi5622_ap_mlme.c @@ -1365,6 +1511,23 @@ status line: user_cfg w line
+  hi5622_ap_mlme.c @@ -1327,6 +1418,66 @@ b29 witness helper (fw user+0x29;
+                                           R1: word +0x28, byte operator >>8)
+  hi5622_ap_mlme.c @@ -1365,6 +1516,23 @@ status line: user_cfg w line
   hi5622_dp_txrx.c @@ -805,6 +805,42 @@  dp_tx_status: per-(user,TID) TXQ count cells
 
 -- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30+A32+A35 tree):
@@ -25,8 +34,8 @@ unchanged.
    hi5622_dp_txrx.c  4686b49db016bdd2c31d8ea4fa17cf4c95f90153a89f9abb91fb43e61be9c32e
    (unchanged by this patch: hi5622_dp.c, hi5622_data_tx.c/.h, hi5622_dp_txrx.h,
     service.c, hi5622_scan.c, hi5622_cfg80211.c)
--- edited sources (post-patch):
-   hi5622_ap_mlme.c  a3798d36aa03dcb35aa804eea116565a036a9159b44d77776a2b7594e255b2c6
+-- edited sources (post-patch, REVISION R1):
+   hi5622_ap_mlme.c  32c88b48e9e4d0aeb9592845d61bb0ac106b903192d7033bf7d8cfc762655fb0
    hi5622_dp_txrx.c  f3a775189c566716fb3823ace9f83ff95c697a4e46cfcebb06141b3e2b3344bc
 
 -- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --

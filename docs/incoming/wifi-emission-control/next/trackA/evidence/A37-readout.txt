@@ -1,4 +1,9 @@
 == A37 readout / observable evidence (driver-only patch; rung/capture changes are owner-side)
+   REVISION R1 (audit a37-verify M2): the b29 witness read offset is corrected to the true
+   0x07D5 nrates cell (word at user-object +0x28, byte +0x29).  R0 read +0x1C / byte +0x1D,
+   which is the decimal +29 rx_attrib field, NOT the nrates cell; the A35 "b29=0x00" is
+   therefore not a valid baseline.  Expected value after the family install = 0x0C (12 rate
+   bytes for this client).  Patch 0017 was updated in place (no separate 0018).
 
 == WRONG PLACEHOLDER -> CORRECTED FAMILY (A36 section 3.5/5) ==
 The old hap_post_user_cfg() posted all five keys with the AID at body[0..1] and
@@ -51,11 +56,16 @@ Provenance (A36 section 3.5, read-only decode in place):
 cfg80211_status (ap_mlme line):
   "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x fw|SKIPPED-no-fw-user|
    SKIPPED-window cfg_posts=%u cfg_refused=%u (fw user+0x29, A36 b29)"
-  - nrates = the associated firmware user's +0x29 byte (the 0x07D5 worker's
-    cell).  Read-only: table fw-cpu 0x171510 (count@+0, stride@+4, base@+0x14 =
-    0x171524), allocator bitmap pointer @ 0x171520, all via hi5622_fw_ram_read;
+  - nrates = the associated firmware user's +0x29 byte - the true 0x07D5 nrates cell the
+    worker writes (firmware CA 0x083F84-0x083F8A: ldrb [body,#128]; adds r0,#42; strb
+    [r0,#-1]).  The R1 code reads the aligned word at user-object +0x28 and takes byte 1
+    (.text 0x3598c: add r1,r1,#40 ; bl hi5622_fw_ram_read ; ubfx r0,r0,#8,#8 - see
+    A37-guard-disasm.txt).  Read-only: table fw-cpu 0x171510 (count@+0, stride@+4, base@+0x14
+    = 0x171524), allocator bitmap pointer @ 0x171520, all via hi5622_fw_ram_read;
     bounds-checked; SKIPPED instead of a value when window/table/bit is invalid.
-    This is the direct H2 witness: 0x00 before the family, nonzero after.
+    This is the direct H2 witness: expected 0x0C (12 rate bytes) after the family posts;
+    0x00 means the 0x07D5 worker did not apply the body.  The rx_attrib "b29" number is the
+    different +0x1D byte and must not be used as the nrates baseline.
 dp_tx_status (A34 block):
   "A34 txq counts: u0t0=%u u%ut0=%u (host TXQ table 0x524+0x40*user + 2*tid,
    read-only; firmware pump reader)"
@@ -68,7 +78,7 @@ dp_tx_status (A34 block):
 
 == EXPECTED FIRE OBSERVABLES (A36 section 6.3) ==
 instrument | A35 fire (before) | expected with the corrected family
-authuser b29 / user_cfg w | 0x00 | nonzero after the 0x07D5 post (direct H2 witness)
+cfg80211 user_cfg w nrates (true +0x29) | [U] (the A35 rx_attrib b29=0x00 is the wrong byte, +0x1D) | 0x0C expected after the 0x07D5 post (12 rate bytes; direct H2 witness)
 dmesg | no user_cfg posts (ap_mlme_user_cfg=0) | five "frame post 'ap_mlme_user_cfg'"
   lines (keys 0x07D7,0x07D1,0x07D5,0x07D3,0x07D4), no refused lines
 data_tx_status | posts=4 completed=0 eapol tx=0 msg1=0; u1t0 wptr=4 rptr=0 | completed>=1,
@@ -96,8 +106,10 @@ and the first EAPOL posts (A36 section 2.6: read dp_tx_status u0t0 baseline ->
 echo 1 > dp_tx_frame -> >=200 ms -> echo 4 > dp_tx_frame -> one
 echo 1 > dp_tx_complete_poll -> final dp_tx_status/dp_rings u0t0); capture the
 read pack (data_tx_status, dp_tx_status, dp_txq_table, dp_rings, dp_mac_ext,
-full dmesg, windowed client kernel/supplicant) and the two b29 samples (after
-assoc and after the family posts, via cfg80211_status/rx_attrib).
+full dmesg, windowed client kernel/supplicant) and at least two R1 nrates samples (right
+after the association, where the family posts already happened in the handler, and after the
+client window, via cfg80211_status "ap-mlme user_cfg w"; the rx_attrib b29 number is the
++0x1D byte, not this cell).
 
 == WHAT THE PATCH DOES NOT DO ==
 - No parameter change (count stays 101), no firmware change, no F1b image change,

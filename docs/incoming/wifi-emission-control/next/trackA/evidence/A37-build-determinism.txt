@@ -1,16 +1,17 @@
-== A37 two-build determinism
+== A37 two-build determinism (REVISION R1 - corrected witness offset build)
 claim: two clean builds of the SAME tree (accepted line + A25 W1/W2 0012 + A28
 P1/P3 0013 + A30 0014 + A32 EAPOL/data-TX 0015 + A34 per-STA queue key 0016 +
-A36 corrected user_cfg family 0017) produce the SAME module and deploy bytes.
+A36 corrected user_cfg family 0017, revision R1 with the +0x29 witness fix)
+produce the SAME module and deploy bytes.
 
 -- two sequential clean builds (build.sh full clean) --
-build 1: /tmp/a37/build1-gates.out -> module 1,958,440 B
-  sha256=9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
-build 2: /tmp/a37/build2-gates.out -> module 1,958,440 B
-  sha256=9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
-saved copies: /tmp/a37/build1-module.ko vs /tmp/a37/build2-module.ko -> cmp IDENTICAL
-/tmp/a37/build1-deploy.ko vs /tmp/a37/build2-deploy.ko -> cmp IDENTICAL
-deploy sha256=7095056e7a29f9b7b8835fc4cc1fbb1cffcdc0e32b8f6df71a860801fe08a8c7 581,428 B
+build 1: /tmp/a37fix/build1-gates.out -> module 1,958,440 B
+  sha256=b5ab1feff6d94959455aaf143344203e4411c34cc345a1baac7a8a48f431d887
+build 2: /tmp/a37fix/build2-gates.out -> module 1,958,440 B
+  sha256=b5ab1feff6d94959455aaf143344203e4411c34cc345a1baac7a8a48f431d887
+saved copies: /tmp/a37fix/build1-module.ko vs /tmp/a37fix/build2-module.ko -> cmp IDENTICAL
+/tmp/a37fix/build1-deploy.ko vs /tmp/a37fix/build2-deploy.ko -> cmp IDENTICAL
+deploy sha256=3d9b0a6a1eb70a74fdbdd303dc0e224dc75104fb9c8f13525cb161551ccc2af5 581,428 B
 
 -- content pins --
 params=101 (unchanged), symtab symbols 3931 (unstripped) / 3870 (strip-debug),

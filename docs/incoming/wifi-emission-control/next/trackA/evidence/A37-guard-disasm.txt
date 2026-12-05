@@ -1,9 +1,10 @@
-== A37 default-off binary guard evidence (built module: build 2)
-module: build2-module.ko sha256 9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
+== A37 default-off binary guard evidence + b29 witness offset proof
+   (built module: build 2, REVISION R1)
+module: build2-module.ko sha256 b5ab1feff6d94959455aaf143344203e4411c34cc345a1baac7a8a48f431d887
         1,958,440 B, 101 params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
-claim: with ap_mlme_user_cfg=0 (the accepted line) hap_post_user_cfg() is never
-called: no per-user config frame is built or posted, no new parameter exists, and
-param count stays 101.  The corrected bodies live only inside that function.
+claim (unchanged): with ap_mlme_user_cfg=0 (the accepted line)
+hap_post_user_cfg() is never called: no per-user config frame is built or
+posted, no new parameter exists, and param count stays 101.
 
 -- symbols (nm) --
 0000040c b hap
@@ -32,6 +33,24 @@ param count stays 101.  The corrected bodies live only inside that function.
   The call to hap_post_user_cfg appears exactly once in the disassembly (the
   other "hap_post_user_cfg" text is its definition); the only way to reach it is
   the parameter!=0 branch above.
+
+-- b29/nrates WITNESS OFFSET PROOF (audit a37-verify M2 correction) --
+  The witness is inlined in hi5622_ap_mlme_status_line.  R1 (fixed) sequence:
+   35980:  sub  r2, r1, #1048576    ; 0x100000   (object lower-bound check)
+   35984:  cmp  r2, r3
+   35988:  bhi  359f8
+   3598c:  add  r1, r1, #40        ; 0x28   <-- word at user-object +0x28
+   35990:  mov  r0, r7
+   35994:  bl   520 <hi5622_fw_ram_read>
+   359a0:  ubfx r0, r0, #8, #8     ; byte 1 of that word = user-object +0x29
+  The 0x07D5 worker stores nrates at user+0x29 (firmware CA 0x083F84-0x083F8A:
+  ldrb [body,#128]; adds r0,#42; strb [r0,#-1]); vendor builder 0x633E8:
+  ldrb [user,#41]; strb [body,#0x80].  So the R1 read is exactly the 0x07D5
+  nrates cell; expected 0x0C for this client (assoc IE id1 len 8 + IE id50
+  len 4 = 12 rate bytes).
+  R0 (superseded) had instead  3598c: add r1, r1, #28   (0x1C = byte +0x1D,
+  the decimal +29 rx_attrib field, NOT the nrates cell) - this is the audit M2
+  MUST-FIX and why the A35 historical b29=0x00 is not a nrates baseline.
 
 -- witness paths are read-only --
   * cfg80211_status / ap_mlme status line: the b29 witness reads firmware RAM

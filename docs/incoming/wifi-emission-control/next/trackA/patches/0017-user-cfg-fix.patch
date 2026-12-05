@@ -181,7 +181,7 @@
  		if (rc) {
  			hap.last_err = rc;
  			dev_warn(&hap.ctx->pdev->dev,
-@@ -1327,6 +1418,61 @@
+@@ -1327,6 +1418,66 @@
  /* ===================================================================
   * Status
   * =================================================================== */
@@ -234,7 +234,12 @@
 +	obj = base + stride * hap.sta[i].aid;
 +	if (obj < 0x100000u || obj > 0x217fd0u)
 +		return -EFAULT;
-+	w = hi5622_fw_ram_read(ctx, obj + 0x1cu);
++	/* The 0x07D5 worker stores the nrates count at user+0x29 (firmware
++	 * CA 0x083F84-0x083F8A: ldrb [body,#128]; adds r0,#42; strb [r0,#-1]);
++	 * read the aligned word at +0x28 and take byte 1 so the byte read is
++	 * exactly user+0x29.  (The historical rx_attrib "b29" is the decimal
++	 * +29 byte at +0x1D, a different field - do not conflate the two.) */
++	w = hi5622_fw_ram_read(ctx, obj + 0x28u);
 +	*aid_out = hap.sta[i].aid;
 +	*nrates_out = (u8)((w >> 8) & 0xffu);
 +	return 0;
@@ -243,7 +248,7 @@
  int hi5622_ap_mlme_status_line(char *buf, size_t len)
  {
  	int n;
-@@ -1365,6 +1511,23 @@
+@@ -1365,6 +1516,23 @@
  		if (m > 0)
  			n += m;
  	}

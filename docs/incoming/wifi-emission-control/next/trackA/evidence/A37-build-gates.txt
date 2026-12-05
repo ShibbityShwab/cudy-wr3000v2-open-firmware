@@ -1,6 +1,12 @@
 == A37 A36 corrected per-STA user_cfg family (ap_mlme_user_cfg=1; bodies
    decoded from the firmware readers + vendor host builders) clean-build gates
    (HOST-ONLY; no device contact)
+   REVISION R1 (2026-12-05, audit a37-verify M2): the b29 witness read offset is
+   corrected from user-object +0x1C (byte +0x1D) to +0x28 (byte +0x29, the real
+   0x07D5 nrates cell).  Both builds below are the corrected tree; the earlier
+   R0 pins (module 9eab0a29..., deploy 7095056e..., patch 089be780...) are
+   superseded.  Patch 0017 was updated in place (no separate 0018).
+
 tool:  /home/shibbityshwab/stockparity/tools/build.sh
        sha256 cae473ca4bd7966e33feb2ea9a185f2bdb42ab7b43314eed22ae75419085a73d
        UNCHANGED FOR THIS PATCH: EXPECT_PARAMS stays 101 (ap_mlme_user_cfg is
@@ -9,41 +15,40 @@ tool:  /home/shibbityshwab/stockparity/tools/build.sh
 pins:  EXPECT_CC=63, EXPECT_PARAMS=101
 tree:  /home/shibbityshwab/stockparity/tree
        changed files for this patch: hi5622_ap_mlme.c (corrected
-       hap_post_user_cfg bodies + per-post fail-closed accounting + b29 witness
-       + status line) and hi5622_dp_txrx.c (per-(user,TID) TXQ count witness in
-       dp_tx_status).  No parameter, no A28/A30/A32/A34/A35 change.
-host stamp: 2026-12-05T10:3xZ (raw host clock)
-NOTE: build.sh deletes every *.o/*.ko in the tree first, then builds the whole
-module.
+       hap_post_user_cfg bodies + per-post fail-closed accounting + the +0x29
+       nrates witness + status line) and hi5622_dp_txrx.c (per-(user,TID) TXQ
+       count witness in dp_tx_status).  No parameter, no A28/A30/A32/A34/A35
+       change.
+host stamp: 2026-12-05T11:0xZ (raw host clock)
 
--- build 1 (OUT=/tmp/a37/build1) --
+-- build 1 (OUT=/tmp/a37fix/build1) --
 CC=63 warnings=0 errors=0
 artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
-  size=1958440 sha256=9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
+  size=1958440 sha256=b5ab1feff6d94959455aaf143344203e4411c34cc345a1baac7a8a48f431d887
   symtab_symbols=3931 params=101
 artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
-  size=581428 sha256=7095056e7a29f9b7b8835fc4cc1fbb1cffcdc0e32b8f6df71a860801fe08a8c7
+  size=581428 sha256=3d9b0a6a1eb70a74fdbdd303dc0e224dc75104fb9c8f13525cb161551ccc2af5
   symtab_symbols=3870 params=101
 ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
-sha256=9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac size=1958440 params=101 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+sha256=b5ab1feff6d94959455aaf143344203e4411c34cc345a1baac7a8a48f431d887 size=1958440 params=101 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
 strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
 ALL GATES PASS
 
--- build 2 (OUT=/tmp/a37/build2) --
+-- build 2 (OUT=/tmp/a37fix/build2) --
 CC=63 warnings=0 errors=0
 artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
-  size=1958440 sha256=9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
+  size=1958440 sha256=b5ab1feff6d94959455aaf143344203e4411c34cc345a1baac7a8a48f431d887
   symtab_symbols=3931 params=101
 artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
-  size=581428 sha256=7095056e7a29f9b7b8835fc4cc1fbb1cffcdc0e32b8f6df71a860801fe08a8c7
+  size=581428 sha256=3d9b0a6a1eb70a74fdbdd303dc0e224dc75104fb9c8f13525cb161551ccc2af5
   symtab_symbols=3870 params=101
 ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
-sha256=9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac size=1958440 params=101 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+sha256=b5ab1feff6d94959455aaf143344203e4411c34cc345a1baac7a8a48f431d887 size=1958440 params=101 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
 strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
 ALL GATES PASS
 
 == VERDICT: 2/2 clean builds PASS the pins; module
-   sha256 9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
+   sha256 b5ab1feff6d94959455aaf143344203e4411c34cc345a1baac7a8a48f431d887
    (1,958,440 B, 101 params) and strip-debug deploy
-   sha256 7095056e7a29f9b7b8835fc4cc1fbb1cffcdc0e32b8f6df71a860801fe08a8c7
+   sha256 3d9b0a6a1eb70a74fdbdd303dc0e224dc75104fb9c8f13525cb161551ccc2af5
    (581,428 B) identical across both builds (cmp: see determinism file).

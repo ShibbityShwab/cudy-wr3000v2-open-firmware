@@ -10330,3 +10330,29 @@ defaults; param count stays 101):
 Independent a37-verify audit is running (pins, default-off, the five frame bodies against A36, witness
 read-only safety, staging/verdict honesty). The fire runs only after GO; PASS-STEP = eapol msg1
 fetch/completion + client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED.
+
+# 334. A37 R1: THE b29 WITNESS OFFSET IS FIXED (user+0x28 word -> byte +0x29); PINS RE-BUILT; SCRIPT MUST-FIXES M1/M3/M4/M5 APPLIED; RE-AUDIT OF CHANGED BYTES
+
+a37-verify returned NO-GO with six must-fixes; all are now addressed:
+
+* **M2 (driver witness):** the b29 read was `obj + 0x1c` (byte +0x1D) instead of the 0x07D5 nrates cell
+  `obj + 0x28` (byte +0x29). Fixed in hi5622_ap_mlme.c, rebuilt twice (module `b5ab1fef...`, 1,958,440 B,
+  101 params; deploy `3d9b0a6a...`, 581,428 B), patch 0017 R1 `0e011304...` regenerated in place,
+  disassembly proof `0x3598c: add r1,r1,#40` + `ubfx r0,r0,#8,#8` = user+0x29; expected value for this
+  client `0x0C`. A36/A37 docs + evidence corrected: the historical A35 `b29=0x00` was user+0x1D, never
+  the nrates cell, so it is not a valid pre-fix baseline.
+* **M1 (rung pin):** the rung module-sha gate and the wrapper pin now both use the R1 deploy
+  `3d9b0a6a...` (581,428 B, 101 params) - the R0 line would have exited 12 before AP start.
+* **M3:** the wrapper now captures `dp_tx_frame1 rc=` and `dp_tx_frame4 rc=` separately (the rung prints
+  both) and requires both 0 (previously the A35 RESULT was always INVALID).
+* **M4 (A37 verdict):** it now uses the rung box-out `A37 B29 AFTER ASSOC` / `A37 B29 LATE` value with
+  the post-run capture as fallback; INVALID on a SKIPPED/missing witness; requires `cfg_posts==5 &&
+  cfg_refused==0` when present; requires `assoc_poll==1`; and requires the A35 user-1 witness
+  (`u1t0` rptr>0) before claiming PER-STA CONTEXT + FETCH OK (the rptr=0 case is reported as CONTEXT
+  CREATED-but-not-consumed).
+* **M5:** the rung class control is now gated on a successful association poll (SKIPPED otherwise).
+* **M6:** the A36/A37 doc/evidence corrections are done in the R1 doc revision (per-key success log
+  note, expected five frame-post lines/totals 44/44/172/32/36 B).
+
+New staged pins: wrapper `99f81019...`, rung `9a8ee30b...`; R1 module/deploy/patch as above; wave
+round292-a37. A re-audit of the changed bytes only is with a37-verify; the fire runs only after GO.
