@@ -9931,3 +9931,32 @@ patch is staged to run with parity=1:
 
 A30 staging re-audit is with a30-verify (pins, fail-closed expectations, chain/gate order, insmod
 param names on the 97-param module, fire-plan measurement). The fire runs only after its GO.
+
+# 319. A30 STAGING AUDIT: GO FOR ONE FIRE; M1-M3 APPLIED (FAIL-CLOSED INTENT GUARD, MEASUREMENT CORRECTION, STATE DOCS); FIRE ARMED
+
+a30-verify re-audited the staged A30 line and returned **GO for one attended entry-witness F1b fire**
+with the staged deploy `45958989...`/565,848 B/97 params, wrapper and rung pins, and the parity=1 line:
+
+* Verified: tree<->deploy correspondence (`strip --strip-debug(tree/hi5622_wifi.ko)` == the staged
+  artifact), 97 `__param` entries with `ap_mlme_assoc_fix`/`assoc_tx_aid` as uint 0644 sysfs params,
+  the fix/aid fail-closed gates and validity chain (no false-PASS path when the declared expectations
+  are used), rung sha/params/ctl/gap/ap_mlme/keepalive/fix/aid gates, and the parity=1 rationale from
+  round288 (parity=0 is auth-dead).
+* M1 (applied): the wrapper now hard-guards the fire intent - `AP_MLME_ASSOC_FIX=1`,
+  `MGMT_CTL_PARITY=1`, `ASSOC_TX_AID=0` are required before anything else, else `A30 GATE FAILED` and
+  exit 16; the emission banner prints fix/ctl/aid (wrapper `daa7891e...`, rung `56fba89b...`).
+* M2 (applied): A30 report section 8 corrects the measurement - `rx_ms` is jiffies at
+  `hap_handle_assoc()` entry, not request RX; the correct total = first assoc-rsp post timestamp -
+  matching D2H id13 assoc-RX event timestamp vs the 335.9 ms window; queue = rx_ms - id13_ts; internal
+  = post - rx_ms; parity=1 keeps A29 H2 (class-1 route) so an in-time post with no client RX is
+  H2-first, not a P-AS1 regression; stale text reconciled; A31 per-frame CB is the follow-up.
+* M3 (applied): STATUS/WHERE-WE-ARE refreshed to the round288 result and the staged parity=1 A30 fire
+  (wave `round289-a30`, exact run line recorded).
+* **Honest expected outcome:** auth should reproduce A28 (parity=1); the assoc response may still be
+  late (the +579 ms handler-start/queue term is untouched) or mis-routed by parity=1 (A29 H2); PASS is
+  possible but PARTIAL-H1/H2 is at least as likely and is not a P-AS1/P-AS2 defect.
+
+The fire is armed with the staged A30 deploy and the exact line: one attended entry-witness F1b cold
+boot; PASS = client `RX AssocResp from 02:00:68:69:35:01` + `wlan0: associated`/WPA 4-way; PARTIAL-H1/H2
+= post-latency or parity=1 mis-route -> A31; INVALID = the A28/A30 gates, client-log gate, sha
+mismatch, or no entry witness.

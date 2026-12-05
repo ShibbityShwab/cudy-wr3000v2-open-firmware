@@ -288,3 +288,29 @@ No assoc post -> FAIL/INVALID. At fix=1 expect the 218-B wire post (158-B frame 
 **B6 AID confound:** at fix=1 the assoc response is posted before user_add, so `assoc_tx_aid=1` may
 target a firmware user record that does not exist yet. The clean AID A/B must run with
 `ap_mlme_assoc_fix=0`; the first A30 attempt therefore keeps `assoc_tx_aid=0`.
+
+## 8. Measurement correction and reconciliation (a30-verify M2, 2026-12-05)
+
+**Measurement correction (supersedes the B5 rule in section 7).** The verbose `ASSOC req ... rx_ms=`
+value is jiffies at `hap_handle_assoc()` ENTRY (`hi5622_ap_mlme.c:759-763`), not the request RX
+arrival; therefore `post - rx_ms` excludes the +579 ms handler-start/queue term and would mislabel a
+still-late H1 run as H2. The correct analysis uses data already in the captured dmesg:
+
+* total latency = timestamp(`frame post ap_mlme_assoc_rsp`) - timestamp(matching
+  `D2H DIRECT ... len=234 hdr g=1 id=13` assoc-RX event), compared to the client window 335.9 ms;
+* queue term = `rx_ms` - matching id13 event timestamp;
+* internal chain = post timestamp - `rx_ms`.
+
+**Parity=1 disclosure.** The A30 patch does NOT change the A29 H2 routing (parity=1 routes the
+assoc-response subtype through the class-1 path). An in-time post with no client `RX AssocResp` is
+therefore H2-first, NOT a P-AS1/P-AS2 regression. A31 (per-frame CB: vendor zero-CB for AP-response
+subtypes only) is the staged follow-up (D10 / REPORT 317). Expected outcome: auth should reproduce
+A28 (parity=1); PASS is possible, PARTIAL-H1/H2 is at least as likely.
+
+**Reconciliation of stale text (superseded by this section):** section 1 note "runs MGMT_CTL_PARITY=0";
+section 4 "expected ~100-200 ms"; section 5 fire line with parity=0; section 8 "RUNG change
+(MGMT_CTL_PARITY=0)"; section 9 items 6-7 "rung-only first lever" / "no fire script edited"; the
+duplicate section-7 numbering; and `evidence/A30-readout.txt:41`. The authoritative run line is the
+one in section 7 and REPORT 318: `MGMT_CTL_PARITY=1 FRAME_GAP_MS=20 KEEPALIVE_MS=1000
+KEEPALIVE_SHAPE=0 AP_MLME_ASSOC_FIX=1 ASSOC_TX_AID=0`, F1b image, accepted stock-parity env, wave
+`round289-a30`.
