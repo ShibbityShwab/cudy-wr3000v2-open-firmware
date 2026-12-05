@@ -9907,3 +9907,27 @@ patch (A31: vendor zero-CB for AP RESPONSE subtypes only, parity fill for the re
 Plan of record update (D10): the rung-only retest is CLOSED (invalid by design conflict); stage A30
 and fire with `MGMT_CTL_PARITY=1 ap_mlme_assoc_fix=1 assoc_tx_aid=0 FRAME_GAP_MS=20 keepalive=1000/0`
 on one attended entry-witness F1b boot, after the staging B1-B7 and an independent delta audit.
+
+# 318. A30 STAGED FOR THE NEXT FIRE (WITH PARITY=1): MODULE SLOT, WRAPPER/RUNG PARAMS+GATES, REPORT CORRECTIONS - AWAITING AUDIT GO
+
+After the rung-only retest proved that `mgmt_ctl_parity=1` is load-bearing for the auth fix, the A30
+patch is staged to run with parity=1:
+
+* **Module slot:** artifacts deploy = A30 deploy `45958989...` (565,848 B, 97 params, hash-equal to
+  `build/linux-kbuild/a30/build1-deploy.ko`); tree module `72f5dc82...` (1,919,880 B, 97 params).
+* **Wrapper** `ce024b79...`: module pin/size/params switched to 45958989/565848/97; identity capture
+  adds `ap_mlme_assoc_fix`/`assoc_tx_aid`; new fail-closed expectations `A28_FIX_EXPECT`/
+  `A28_AID_EXPECT`; the A28 validity chain and GATES line include `fix=`/`aid=`.
+* **Rung** `56fba89b...`: insmod gains `ap_mlme_assoc_fix=$AP_MLME_ASSOC_FIX assoc_tx_aid=
+  $ASSOC_TX_AID`; param proof and identity gate cover both (sha 45958989, params 97, fix/aid ==
+  expectations, plus ctl/gap/ap_mlme/keepalive).
+* **Fire line:** `MGMT_CTL_PARITY=1 FRAME_GAP_MS=20 KEEPALIVE_MS=1000 KEEPALIVE_SHAPE=0
+  AP_MLME_ASSOC_FIX=1 ASSOC_TX_AID=0` + accepted stock-parity env, F1b image, one attended
+  entry-witness cold boot; wave `round289-a30`; launcher ready.
+* **A30 report section 7** now corrects the expectation (~245 ms internal chain only; the measured
+  +579 ms handler-start term remains, so still-late is likely [I]), operationalizes PARTIAL-H1/H2 from
+  the verbose `ASSOC req rx_ms` to `frame post ap_mlme_assoc_rsp` delta (<320 ms vs >=320 ms), and
+  documents the AID/user_add confound (clean AID A/B only at fix=0).
+
+A30 staging re-audit is with a30-verify (pins, fail-closed expectations, chain/gate order, insmod
+param names on the 97-param module, fire-plan measurement). The fire runs only after its GO.

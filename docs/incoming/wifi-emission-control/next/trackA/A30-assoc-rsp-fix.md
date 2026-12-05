@@ -252,3 +252,39 @@ client-kernel.log (journalctl -o short-precise -k over the client window).
 * evidence/A30-pins.txt - all pins, the param/wire tables, risks
 * local (gitignored): build/linux-kbuild/a30/
 * A29 is the decode this implements; A21/A22/A25/A26/A27/A28 were not edited.
+
+## 7. Staging after the rung-only retest (2026-12-05): parity=1 is required; fire-line B1-B7 + expectation corrections
+
+The 2026-12-05 rung-only retest (MGMT_CTL_PARITY=0) is INVALID for the assoc test: with parity=0 the
+client sent 4 auths that all timed out - the A28 auth-TX fix requires `mgmt_ctl_parity=1` (the AP still
+posted 3 auth responses and completions occurred, but the client did not receive them). Therefore the
+A30 fire keeps **`MGMT_CTL_PARITY=1`** and only adds the assoc-response-side patch:
+
+* **Staged module:** deploy `45958989e14895c41eda9e3505960baf6e111b236ad85b6e4fb88521836d1931`
+  (565,848 B, 97 params) is now in the artifacts slot (verified equal to `build/linux-kbuild/a30/
+  build1-deploy.ko`); the tree module is `72f5dc82...` (1,919,880 B, 97 params).
+* **Wrapper** `ce024b79...`: module pin 45958989 / 565848 B / 97 params; identity capture and gates
+  add `ap_mlme_assoc_fix` and `assoc_tx_aid` with expectations (`A28_FIX_EXPECT`, `A28_AID_EXPECT`);
+  the A28 validity chain and GATES line include `fix=`/`aid=`; the rung receives both params.
+* **Rung** `56fba89b...`: insmod gains `ap_mlme_assoc_fix=$AP_MLME_ASSOC_FIX assoc_tx_aid=
+  $ASSOC_TX_AID`; the param proof and the identity gate cover both (sha 45958989, params 97,
+  fix==expect, aid==expect).
+* **Run line for the fire:** `MGMT_CTL_PARITY=1 FRAME_GAP_MS=20 KEEPALIVE_MS=1000
+  KEEPALIVE_SHAPE=0 AP_MLME_ASSOC_FIX=1 ASSOC_TX_AID=0` + the accepted stock-parity env, F1b image,
+  one attended entry-witness cold boot.
+
+**B4 expectation correction:** the patch removes only the internal ordering chain (~245 ms of
+user_add/asoc_syn work before the response post). It does NOT remove the measured +579 ms
+handler-start term from A29 section 3.3 (when the AP MLME first handles the assoc request). A still-late
+response is therefore likely ([I]) and is NOT evidence that the patch failed.
+
+**B5 PARTIAL/FAIL operationalization (post-fire analysis):** from the captured dmesg, take the
+verbose `ap_mlme: ASSOC req <sa> rx_ms=<n>` line and the first `frame post ap_mlme_assoc_rsp`
+timestamp; delta = post - rx. If delta < 320 ms and the client still times out -> PARTIAL-H2 (latency
+inside the window; next look at the response frame/validation). If delta >= 320 ms -> PARTIAL-H1/
+FAIL-on-latency (the handler-start term dominates; next technique is the D2H/mgmt scheduling path).
+No assoc post -> FAIL/INVALID. At fix=1 expect the 218-B wire post (158-B frame with the RSNE).
+
+**B6 AID confound:** at fix=1 the assoc response is posted before user_add, so `assoc_tx_aid=1` may
+target a firmware user record that does not exist yet. The clean AID A/B must run with
+`ap_mlme_assoc_fix=0`; the first A30 attempt therefore keeps `assoc_tx_aid=0`.
