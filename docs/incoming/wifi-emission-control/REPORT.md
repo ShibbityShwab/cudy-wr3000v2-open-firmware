@@ -10466,3 +10466,26 @@ at defaults; params 101 -> 102):
 
 Independent a39-verify audit is running (pins, default-off, the exact kick frames/payloads/order vs
 A38/A37 decode, work-context safety, staging/verdict honesty). The fire runs only after GO.
+
+# 339. A39 ROUND-1 AUDIT: DRIVER/PATCH GO; FIVE STAGING FIXES APPLIED (PARAMS 102, RUNG PIN/PARAMS, switch_sent/notify_sent PARSE, HOST-PHYS CA); SELF-TESTED; FIRE ARMED
+
+a39-verify verified the driver/build/patch side fully (module `3de91847...`, deploy `b0f028f0...` = strip
+--strip-debug(module), default-off disassembly, kick frames/payloads/order re-decoded against the F1b
+image and the vendor module, KATs 116/87/85 + 25/25 harness) but returned NO-GO for the staged line
+with five script fixes:
+
+1. wrapper host gate still required params 101 (would exit 12 before the rung) -> now 102;
+2. rung module-sha pin still the A37 `3d9b0a6a...` -> now the 102-param deploy `b0f028f0...`;
+3. rung params still 101 -> now 102;
+4. the A38 verdict sed parsed `switch=`/`notify=` but the h2d row emits `switch_sent=`/`notify_sent=`
+   -> the INVALID-on-no-switch branch was dead; fixed, plus switch-only handshake is now INVALID
+   instead of FAIL;
+5. the rung CA read used the CA instead of the host physical address -> now `0x40860478`
+   (0x40000000 + 0x6B8000 + 0x001A8478), SKIPPED on failure.
+
+Self-tests on the extracted A38 block pass: switch=0 -> INVALID; switch=1/notify=0 -> INVALID; kick
+sent + rptr 0 -> FAIL; kick sent + rptr moved -> PER-USER QUEUE FETCHED; missing sample -> INVALID.
+
+Final staged pins: wrapper `45dfaf4d...`, rung `31fb2b1e...`; module/deploy/patch unchanged; wave
+round293-a38. The R-series docs/pins are updated (A39 section 9); a final re-audit of the changed bytes
+is with a39-verify while the fire is armed and the box pre-staged.

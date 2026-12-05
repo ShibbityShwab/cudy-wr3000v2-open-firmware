@@ -265,3 +265,25 @@ read-only.  Keep the A28/A30/A33/A35/A37 gates/verdict blocks unchanged.  Owner-
 * evidence/A39-pins.txt - all pins, witness format, risks
 * local (gitignored): build/linux-kbuild/a39/
 * A38 is the decode this implements; A25/A28/A30/A32/A34/A37 were not edited.
+
+## 9. Round-1 audit (a39-verify) staging fixes and FINAL pins (2026-12-05)
+
+Driver/build/patch side verified GO by the audit (pins reproduced, deploy == strip --strip-debug, default-off
+disassembly, the kick frames/payloads/order re-decoded against the F1b image and the vendor module, KATs
+and the 25/25 host harness). Staging fixes applied:
+
+1. wrapper host gate params 101 -> **102** (it would have exited 12 before the rung);
+2. rung module-sha pin 3d9b0a6a... -> **b0f028f0...** (the 102-param deploy);
+3. rung params 101 -> **102**;
+4. the A38 verdict now parses the real h2d row keys `switch_sent=`/`notify_sent=` (the old
+   `switch=`/`notify=` never matched, so the no-switch INVALID branch was dead); a switch-only
+   (notify_sent=0) handshake is now INVALID instead of FAIL;
+5. the rung CA read uses the host physical address **0x40860478** (0x40000000 + 0x6B8000 + CA
+   0x001A8478) and prints SKIPPED on failure.
+
+Self-tests on the extracted A38 block: switch=0 -> INVALID; switch=1/notify=0 -> INVALID; kick sent +
+rptr 0 -> FAIL; kick sent + rptr moved -> PER-USER QUEUE FETCHED; missing sample -> INVALID.
+
+**FINAL staged pins:** wrapper `45dfaf4dc8bd4585cbe3710c4f2eab08132a60e23bb6f523d6d1aa2a99896ce7`,
+rung `31fb2b1ea90129f1b59d613179e5fdc44f7c09e4fa7dfc0eaf4b856c3c8d673a`; module `3de91847...`/
+deploy `b0f028f0...`/patch 0018 `2e2736ca...` unchanged; wave `round293-a38`.
