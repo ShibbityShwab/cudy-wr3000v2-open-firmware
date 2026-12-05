@@ -1,0 +1,83 @@
+== A45 A44 witness completion: walk-user + corrected 0x0077 + log-store pins
+host stamp: 2026-12-05T17:1xZ (raw host clock)
+lane: wifi-emission-control, TrackA A45; host-only, no device contact, no fire,
+no commit/push.  WITNESS-ONLY: params stay 104; every functional lever and the
+ap_mlme_sta_vap_info=0/1/2 semantics are untouched; A28/A30/A32/A34/A37/A39/
+A41/A43 default behaviour, service.c (A25), the F1b image, the tracked firmware
+and the fire scripts are untouched.
+
+== P0 - A44 read-only witness additions (h2d_status; no functional change) ==
+a) corrected 0x0077 target: class/interface object 0 (resolved through the
+   class table CA 0x00171458 + u16 bias CA 0x00171504; FUN_000FE578(0,0) =
+   CA 0x00119758): +0x3e0 u16 AID, +0x3e2 u16 uid, +0x3e4 u8 uapsd, +0x18c u8
+   flag, plus the AID row CA 0x01064260 + 0x50*uid + 8 bits[10:0] with
+   uid = u16[user object +0x18].  (The A43 band-object vap3e0 row is kept.)
+b) class->user binding chain: band+0 (u8), band+0x12 (u8 count), device
+   CA 0x00170E28+0 (u8 compare); per candidate class: class CA, +4 type,
+   +0x0E state u16, +0xf1 byte, +0xF8 u16, +0x3E2 u16, +0x10 u16, +0x4B8 band
+   ptr; resolved uid per FUN_001028F4 (type!=1 -> +0xF8 / node +0x10,
+   type==1 -> +0x3E2) and its rate row CA 0x00167E78+0x40*uid (cnt/sn/8 words)
+   plus its user object +0x18/+0x1c/+0x20/+0x28 and class-0 +0xEC/+0xF0.
+c) in-window firmware log-store dump (A14 section 12): store CA 0x00117C00,
+   triage CA 0x001181B4/B8/BC (+0x5C8/+0x5CC/+0x000), chunk record 0x14 B
+   (msg +0, idx +4, cap +8, woff +0xA, links +0xC/+0x10), payload CA
+   0x010030B0 + 0x25C*(delta - u16[0x117CFC]), records at offset 12 with magic
+   0x017E, len +4, seq +6, log id +0x0E, arg +0x14; bounded to 2 chunks and 4
+   records, SKIPPED-gated.
+All reads are hi5622_fw_ram_read (fw RAM) / hi5622_reg_read_ca (PKTRAM), the
+same read-only, range-checked helpers as the A40/A43 witnesses; no write helper
+call exists in the code block.
+
+== PINS ==
+-- build tool (UNCHANGED - witness-only, params stay 104):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 195222a5036eeb8e5e5e0b89b23b9cc7845c2c1bcb5b75b7036bddc8ba2b29f3
+   EXPECT_CC=63, EXPECT_PARAMS=104 (same as A43)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1989840  sha256 f2b8cbe56c1b22951a6bf25b886e9f3c5bf28eabf7ad8ee003fd7dcdee99c302
+   params 104, symtab symbols 4000, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1989840  sha256 f2b8cbe56c1b22951a6bf25b886e9f3c5bf28eabf7ad8ee003fd7dcdee99c302
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 596976  sha256 3e8bb7f7a647fd72ff16eaeddcba7870d2dbac3e8253de98b797faa9217e9f8b
+   104 params, .symtab/.strtab kept, symtab symbols 3939
+-- patch 0021:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0021-walk-user-witness.patch
+   sha256 3e00e6ecd9f39348e4cc1a0ced783ab88a7109c6401479dc53e40993385b0f9a
+   size 14501 B  lines 394  hunks 3  files 1  (+371/-0 lines)
+   applies on top of the 0002-0020 chain; forward+reverse+regeneration identical;
+   git apply --check OK
+-- patch base (fresh pre-edit copy):
+   h2d_send.c 6bff0206add0e8f14ae2c8505704c5f61af77367e38f41a733a9f236d20f1f32
+-- edited source:
+   h2d_send.c 87312238bb66953af3c95abfe2b1795d9a90da7a8e49671a12daa89ebfd0e18b
+-- byte-identical to the A43 pins (witness-only proof):
+   hi5622_ap_mlme.c 8600160021c6c0f86332cd557a2677397cd5f2cc616c0273cfa5ff753851d612
+   tools/build.sh 195222a5036eeb8e5e5e0b89b23b9cc7845c2c1bcb5b75b7036bddc8ba2b29f3
+-- KAT (unchanged host logic): 116/116, 87/87, 85/85
+-- host frame/gate harness (H2D layer unchanged; regression re-run): 29/29 PASS
+   (A45-host-frames.log)
+-- artifact content check: modinfo shows 104 params (no new parameter); nm
+   shows h2d_bs_pk_read / h2d_bs_user_obj / h2d_status_show and the new witness
+   label strings.
+-- PAGE_SIZE budget: A43 text 2,298 B + worst-case new lines ~1,310 B = 3,608 B
+   < 4096 B (empty-store case adds ~130 B); scnprintf is bounded anyway.
+
+== RISKS (A44 section 5/6 + patch-specific) ==
+1. The resolved-uid rule is the A44 decode (type!=1 -> class+0xF8 / node +0x10,
+   type==1 -> class+0x3E2); if the walk takes a different FUN_001028F4 branch
+   the printed uid can differ from the walk's.  The chain fields are printed so
+   the fire can re-derive it; a wrong uid is visible (row mismatch), not silent.
+2. The log store is a streaming transport (A14 12/12.9): a flushed chunk is
+   gone; the dump can legitimately be empty (A43 read head=tail=sentinel,
+   cur=0).  It is additional evidence, not a replacement for the witnesses.
+3. The rung must accept AP_MLME_STA_VAP_INFO=2 (the A33 gate is hard-coded to 1
+   at assoc-final-fire-lineA.sh:31) and must make the UART capture fail-closed,
+   stale-safe and >= 600 s (A44 4.3.4); this patch does not edit fire scripts.
+4. The 0x07D5 HE/VHT/HT handle blocks remain zero (proven host gap); only the
+   0x07D1 bw parity sub-lever (svi=2) is exercised in this fire.  If the
+   witnesses point at the filler pre-gate, the next decode is those blocks.
+5. No on-air capture: PASS-STEP relies on the client's own EAPOL-Key RX witness.

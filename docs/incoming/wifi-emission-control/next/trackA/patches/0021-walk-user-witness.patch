@@ -1,0 +1,394 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -590,6 +590,95 @@
+ #define H2D_BS_USER_BITMAP_CPU	0x00171518u	/* +8 = allocator bitmap pointer */
+ #define H2D_BS_USER_AID		1u		/* bench AID (A37 witness user)  */
+ 
++/* A44 (2026-12-05): class->user binding, corrected 0x0077 target and log-store
++ * witness constants (A44 sections 2.1/3/5; A14 section 12 for the log store).
++ * All read-only, chip0/band0. */
++#define H2D_BS_BAND0_CPU	0x0015ca08u	/* FUN_000A4FC8(0,0) band object     */
++#define H2D_BS_DEVICE_CMP_CPU	0x00170e28u	/* +0x00 = the walk compare byte     */
++#define H2D_BS_CLASS_TABLE_CPU	0x00171458u	/* 0x170E28+0x630 class ptr table    */
++#define H2D_BS_CLASS_ADD_CPU	0x00171504u	/* 0x170E28+0x6DC u16 table bias     */
++#define H2D_BS_CLASS_3E0_OFF	0x3e0u		/* u16 AID @+0x3e0, u16 uid @+0x3e2  */
++#define H2D_BS_CLASS_3E4_OFF	0x3e4u		/* uapsd byte                        */
++#define H2D_BS_CLASS_18C_OFF	0x18cu		/* flag byte (body[3] bit0 -> bit1)  */
++#define H2D_BS_CLASS_F8_OFF	0xf8u		/* type!=1 default user (u16)        */
++#define H2D_BS_CLASS_4B8_OFF	0x4b8u		/* class object -> band object ptr   */
++#define H2D_BS_AIDROW_CPU	0x01064260u	/* PKTRAM per-user AID row           */
++#define H2D_BS_AIDROW_STRIDE	0x50u
++#define H2D_LS_BASE_CPU		0x00117c00u	/* log store object (A14 12.1)       */
++#define H2D_LS_FIELDS_CPU	0x001181b4u	/* +0 head / +4 tail / +8 current    */
++#define H2D_LS_NOFREE_CPU	0x001181c8u
++#define H2D_LS_SEQ_CPU		0x001181ccu
++#define H2D_LS_DESCBASE_CPU	0x00117cfcu	/* u16 +0 = payload base index       */
++#define H2D_LS_POOL_CPU		0x010030b0u	/* PKTRAM payload pool               */
++#define H2D_LS_STRIDE		0x25cu
++#define H2D_LS_SENT		0x001181b4u	/* empty-list sentinel               */
++#define H2D_LS_CHUNK_LO		0x001180ecu	/* chunk-pool first record           */
++#define H2D_LS_CHUNK_HI		0x00118600u
++#define H2D_LS_REC_MIN		0x19u
++#define H2D_LS_REC_MAX		0x80u
++
++/* A44: resolve a class/interface object through the 19-entry table
++ * (FUN_000961AE(idx) = u32[0x170E28+0x630+4*idx] + u16[0x170E28+0x6DC]). */
++static bool h2d_bs_class_obj(struct hi5622_pci *ctx, u8 idx, u32 *out)
++{
++	u32 entry, add, ca;
++
++	if (!out || idx > 0x12u)
++		return false;
++	entry = hi5622_fw_ram_read(ctx, H2D_BS_CLASS_TABLE_CPU + 4u * idx);
++	add = hi5622_fw_ram_read(ctx, H2D_BS_CLASS_ADD_CPU) & 0xffffu;
++	ca = entry + add;
++	if (entry < 0x100000u || entry > 0x217f00u || ca < 0x100000u ||
++	    ca > 0x217f00u)
++		return false;
++	*out = ca;
++	return true;
++}
++
++/* A44: resolve a user object through the A37 witness meta table (no bitmap
++ * check here - the caller prints the table-consistent object). */
++static bool h2d_bs_user_obj(struct hi5622_pci *ctx, u16 uid, u32 *out)
++{
++	u32 count, stride, base, ca;
++
++	if (!out)
++		return false;
++	count = hi5622_fw_ram_read(ctx, H2D_BS_USER_TABLE_CPU) & 0xffffu;
++	stride = hi5622_fw_ram_read(ctx, H2D_BS_USER_TABLE_CPU + 4u);
++	base = hi5622_fw_ram_read(ctx, H2D_BS_USER_TABLE_CPU + 0x14u);
++	if (uid >= count || stride == 0u || stride > 0x800u ||
++	    base < 0x100000u || base > 0x217ff0u)
++		return false;
++	ca = base + stride * uid;
++	if (ca < 0x100000u || ca > 0x217fd0u)
++		return false;
++	*out = ca;
++	return true;
++}
++
++/* A44/A14: byte-granular PKTRAM read (the log-store payload is byte-packed, so
++ * unaligned fields must combine two aligned dwords; read-only). */
++static u32 h2d_bs_pk_read(struct hi5622_pci *ctx, u32 ca, unsigned int bytes)
++{
++	u32 a, sh, v, mask;
++
++	if (bytes == 0u || bytes > 4u || ca < 0x01000000u ||
++	    ca > 0x011dffffu || ca + bytes - 1u > 0x011dffffu)
++		return 0u;
++	a = ca & ~3u;
++	sh = (ca & 3u) * 8u;
++	v = hi5622_reg_read_ca(ctx, a);
++	if (sh)
++		v >>= sh;
++	if (sh + bytes * 8u > 32u) {
++		u32 hi = hi5622_reg_read_ca(ctx, a + 4u);
++
++		v |= hi << (32u - sh);
++	}
++	mask = (bytes == 4u) ? 0xffffffffu : ((1u << (bytes * 8u)) - 1u);
++	return v & mask;
++}
++
+ static void h2d_bandstage_show(struct hi5622_pci *ctx,
+ 			       struct hi5622_hcc_service *h,
+ 			       char *buf, int *pp)
+@@ -738,6 +827,287 @@
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 		}
+ 	}
++
++	/* A44 (2026-12-05): corrected 0x0077 effect target.  The config-event
++	 * handler resolves the worker object from frame hdr[3] = hap.vap_id = 0
++	 * via FUN_000FE578(0,0) -> class/interface object 0 (CA 0x00119758), so
++	 * the 0x0077 worker writes class0+0x3e0/+0x3e2/+0x3e4/+0x18c and the
++	 * AID row 0x01064260+0x50*uid+8 - NOT the band object's vap3e0 row
++	 * printed above (that row cannot move for this frame; A44 sec. 2/2.1). */
++	{
++		u32 c0 = 0u, uobj = 0u, word = 0u, uid = 0u, rowbits = 0u;
++		bool cok = have && h2d_bs_class_obj(ctx, 0u, &c0);
++		bool uok = have && h2d_bs_user_obj(ctx, (u16)H2D_BS_USER_AID,
++						   &uobj);
++
++		if (cok)
++			word = hi5622_fw_ram_read(ctx, c0 +
++						  H2D_BS_CLASS_3E0_OFF);
++		if (uok) {
++			uid = hi5622_fw_ram_read(ctx, uobj + 0x18u) & 0xffffu;
++			rowbits = h2d_bs_pk_read(ctx,
++						 H2D_BS_AIDROW_CPU +
++						 H2D_BS_AIDROW_STRIDE * uid + 8u,
++						 4u);
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "bandstage svi: class0=%s0x%08x 3e0/3e2=%s0x%04x/%s0x%04x 3e4/18c=%s0x%02x/%s0x%02x | aidrow %s uid=%u bits=0x%04x\n",
++				 cok ? "" : "SKIPPED ", c0,
++				 cok ? "" : "SKIPPED ", word & 0xffffu,
++				 cok ? "" : "SKIPPED ", (word >> 16) & 0xffffu,
++				 cok ? "" : "SKIPPED ",
++				 cok ? (hi5622_fw_ram_read(ctx, c0 +
++							   H2D_BS_CLASS_3E4_OFF) &
++					0xffu) : 0u,
++				 cok ? "" : "SKIPPED ",
++				 cok ? (hi5622_fw_ram_read(ctx, c0 +
++							   H2D_BS_CLASS_18C_OFF) &
++					0xffu) : 0u,
++				 uok ? "ok" : "SKIPPED", uid,
++				 rowbits & 0x7ffu);
++	}
++
++	/* A44 section 3: the class->user binding chain the class-1 walk uses.
++	 * FUN_00102A0C iterates u8[band+0x12] entries of the class list at
++	 * band+0, skips the one equal to u8[device 0x170E28+0], resolves the
++	 * class object and derives the user id in FUN_001028F4 (type!=1 ->
++	 * class+0xf8 / list node +0x10, type==1 -> class+0x3e2).  This line
++	 * prints the chain and the uid the walk would resolve; the resolved
++	 * uid's firmware rate row follows on the walkrow line. */
++	{
++		u32 wband = 0u, w12 = 0u, devcmp = 0u;
++		u32 uid = 0xffffffffu, alt = 0xffffffffu;
++		unsigned int n = 0u, shown = 0u, i;
++		bool chain_ok = have;
++
++		if (have) {
++			wband = hi5622_fw_ram_read(ctx, H2D_BS_BAND0_CPU);
++			w12 = hi5622_fw_ram_read(ctx,
++						 H2D_BS_BAND0_CPU + 0x10u);
++			devcmp = hi5622_fw_ram_read(ctx,
++						    H2D_BS_DEVICE_CMP_CPU) &
++				 0xffu;
++			n = (w12 >> 16) & 0xffu;	/* band+0x12 count */
++			if (n > 0x12u)
++				n = 0x12u;
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "bandstage walkuser: band0=0x%02x n=0x%02x devcmp=0x%02x",
++				 wband & 0xffu, n, devcmp);
++		for (i = 0u; chain_ok && i < n; i++) {
++			u32 wcand = hi5622_fw_ram_read(ctx,
++						       H2D_BS_BAND0_CPU +
++						       4u * (i >> 2));
++			u32 ci = (wcand >> (8u * (i & 3u))) & 0xffu;
++			u32 cls = 0u, ty, st, f1, cf8, c3e2, n10, bptr, cand;
++
++			if (ci == devcmp)
++				continue;
++			if (!h2d_bs_class_obj(ctx, (u8)ci, &cls))
++				continue;
++			ty = hi5622_fw_ram_read(ctx, cls + 0x04u) & 0xffu;
++			st = (hi5622_fw_ram_read(ctx, cls + 0x0cu) >> 16) &
++			     0xffffu;
++			f1 = (hi5622_fw_ram_read(ctx, cls + 0xf0u) >> 8) &
++			     0xffu;
++			cf8 = hi5622_fw_ram_read(ctx,
++						 cls + H2D_BS_CLASS_F8_OFF) &
++			      0xffffu;
++			c3e2 = (hi5622_fw_ram_read(ctx,
++						   cls +
++						   H2D_BS_CLASS_3E0_OFF) >>
++				16) & 0xffffu;
++			n10 = hi5622_fw_ram_read(ctx, cls + 0x10u) & 0xffffu;
++			bptr = hi5622_fw_ram_read(ctx,
++						  cls + H2D_BS_CLASS_4B8_OFF);
++			if (shown < 2u) {
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " c%u=%u:0x%08x ty=%u st=0x%04x f1=0x%02x f8=0x%04x 3e2=0x%04x n10=0x%04x b=0x%08x",
++						 shown, ci, cls, ty, st, f1, cf8,
++						 c3e2, n10, bptr);
++				shown++;
++			}
++			if (uid == 0xffffffffu) {
++				cand = (ty == 1u) ? c3e2 : cf8;
++				if (cand <= 0x7fu)
++					uid = cand;
++				else if (n10 <= 0x7fu)
++					alt = n10;
++			}
++		}
++		if (uid == 0xffffffffu)
++			uid = alt;
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, " -> uid=%d\n",
++				 uid == 0xffffffffu ? -1 : (int)uid);
++		if (chain_ok && uid <= 0x7fu) {
++			u32 row = H2D_BS_ROWS_CPU + 0x40u * uid;
++			u32 cnt = hi5622_fw_ram_read(ctx, row);
++			u32 sn = hi5622_fw_ram_read(ctx, row + 0x10u);
++			u32 uo = 0u;
++			bool uok = h2d_bs_user_obj(ctx, (u16)uid, &uo);
++			unsigned int rx;
++
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "bandstage walkrow uid=%u: cnt=0x%04x sn=0x%04x r=[",
++					 uid, cnt & 0xffffu, sn & 0xffffu);
++			for (rx = 0u; rx < 8u; rx++)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "0x%08x%s",
++						 hi5622_fw_ram_read(ctx,
++								    row + 0x20u +
++								    4u * rx),
++						 rx == 7u ? "" : ",");
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "]");
++			if (uok)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " obj u18=0x%08x u1c=0x%08x u20=0x%08x u28=0x%08x c0ec=0x%08x c0f0=0x%08x",
++						 hi5622_fw_ram_read(ctx,
++								    uo + 0x18u),
++						 hi5622_fw_ram_read(ctx,
++								    uo + 0x1cu),
++						 hi5622_fw_ram_read(ctx,
++								    uo + 0x20u),
++						 hi5622_fw_ram_read(ctx,
++								    uo + 0x28u),
++						 hi5622_fw_ram_read(ctx,
++								    uo + 0xecu),
++						 hi5622_fw_ram_read(ctx,
++								    uo + 0xf0u));
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++		} else if (chain_ok) {
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "bandstage walkrow uid: SKIPPED (no user id resolved)\n");
++		}
++	}
++	*pp = pos;
++}
++
++/* A44 section 5 / A14 section 12: read-only in-window dump of the firmware
++ * log-store chunk queue.  The gate/failure records are 25/33/37-byte payload
++ * records inside the current chunk (transport-list head at L+0x5B4, current
++ * chunk at L+0x5BC, L = CA 0x00117C00) and their log ids name the firmware
++ * failure (filler 0x1099/0x109d/0x10a3/0x10aa/0x1016/0x105a/0x1077/0x1080,
++ * scheduler 0x25d/0x179/0x1135/0x113d, 0x0077 worker 0xbce/0xbd4...).  The
++ * store object fields are fw-RAM CPU addresses (hi5622_fw_ram_read); the chunk
++ * msg/payload is PKTRAM and is read through the six-region CA translator
++ * (hi5622_reg_read_ca), byte-granular.  Bounded: at most 2 chunks and 4
++ * records, SKIPPED-gated; no writes, no device state change. */
++static void h2d_logstore_show(struct hi5622_pci *ctx,
++			      struct hi5622_hcc_service *h,
++			      char *buf, int *pp)
++{
++	int pos = *pp;
++	bool have = ctx && ctx->windows_programmed && ctx->bar0 && h && h->armed;
++	const char *sk = have ? "" : "SKIPPED ";
++	u32 head = 0u, tail = 0u, cur = 0u, nofree = 0u, seq = 0u, mode = 0u;
++	const char *state = "SKIPPED";
++	u32 chunk[2];
++	unsigned int nchunk = 0u, c, total_recs = 0u;
++
++	if (have) {
++		head = hi5622_fw_ram_read(ctx, H2D_LS_FIELDS_CPU);
++		tail = hi5622_fw_ram_read(ctx, H2D_LS_FIELDS_CPU + 4u);
++		cur = hi5622_fw_ram_read(ctx, H2D_LS_FIELDS_CPU + 8u);
++		nofree = hi5622_fw_ram_read(ctx, H2D_LS_NOFREE_CPU);
++		seq = hi5622_fw_ram_read(ctx, H2D_LS_SEQ_CPU) & 0xffffu;
++		mode = hi5622_fw_ram_read(ctx, H2D_LS_BASE_CPU) & 0xffu;
++		if (head == H2D_LS_SENT && cur == 0u)
++			state = "empty";
++		else if (head != H2D_LS_SENT && cur != 0u)
++			state = "list+cur";
++		else if (head != H2D_LS_SENT)
++			state = "list";
++		else
++			state = "cur";
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "logstore: head=%s0x%08x tail=%s0x%08x cur=%s0x%08x nofree=%s0x%08x seq=%s0x%04x mode=%s0x%02x state=%s\n",
++			 sk, head, sk, tail, sk, cur, sk, nofree, sk, seq, sk,
++			 mode, state);
++	if (!have)
++		return;
++	/* queued transport list (bounded to the 2 chunk slots we can print) */
++	{
++		u32 node = head;
++		unsigned int guard = 0u;
++
++		while (node != H2D_LS_SENT && nchunk < 2u && guard++ < 4u) {
++			if (node < H2D_LS_CHUNK_LO + 0x0cu ||
++			    node > H2D_LS_CHUNK_HI)
++				break;
++			chunk[nchunk++] = node - 0x0cu;
++			node = hi5622_fw_ram_read(ctx, node);
++		}
++	}
++	if (cur && nchunk < 2u)
++		chunk[nchunk++] = cur;
++	for (c = 0u; c < nchunk; c++) {
++		u32 ch = chunk[c];
++		u32 msg, capwo, cap, woff, baseidx, delta, payload;
++		u32 b6, b7;
++		unsigned int nrec = 0u;
++		bool lok = true;
++
++		if (ch < H2D_LS_CHUNK_LO || ch > H2D_LS_CHUNK_HI) {
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "logstore chunk: ca=0x%08x invalid (outside the chunk pool)\n",
++					 ch);
++			continue;
++		}
++		msg = hi5622_fw_ram_read(ctx, ch);
++		capwo = hi5622_fw_ram_read(ctx, ch + 8u);
++		cap = capwo & 0xffffu;
++		woff = (capwo >> 16) & 0xffffu;
++		b6 = h2d_bs_pk_read(ctx, msg + 6u, 1u);
++		b7 = h2d_bs_pk_read(ctx, msg + 7u, 1u);
++		baseidx = hi5622_fw_ram_read(ctx, H2D_LS_DESCBASE_CPU) &
++			  0xffffu;
++		delta = (b7 << 4) | (b6 >> 4);
++		if (msg < 0x01000000u || msg > 0x011dffffu ||
++		    delta < baseidx || delta - baseidx > 16u ||
++		    woff < 0x0cu || woff > cap || cap > 0x258u)
++			lok = false;
++		payload = H2D_LS_POOL_CPU + H2D_LS_STRIDE *
++			  (delta - baseidx);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "logstore chunk: ca=0x%08x msg=0x%08x cap=%u woff=%u payload=0x%08x",
++				 ch, msg, cap, woff, lok ? payload : 0u);
++		if (lok) {
++			u32 off = 0x0cu;
++
++			while (off + H2D_LS_REC_MIN <= woff && nrec < 2u &&
++			       total_recs < 4u) {
++				u32 magic = h2d_bs_pk_read(ctx, payload + off,
++							   2u);
++				u32 len = h2d_bs_pk_read(ctx,
++							 payload + off + 4u, 2u);
++				u32 id, rseq, arg;
++
++				if (magic != 0x017eu || len < H2D_LS_REC_MIN ||
++				    len > H2D_LS_REC_MAX || off + len > woff)
++					break;
++				id = h2d_bs_pk_read(ctx,
++						    payload + off + 0x0eu, 2u);
++				rseq = h2d_bs_pk_read(ctx,
++						      payload + off + 6u, 2u);
++				arg = h2d_bs_pk_read(ctx,
++						     payload + off + 0x14u, 4u);
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " id=0x%03x seq=%u arg=0x%08x",
++						 id, rseq, arg);
++				off += len;
++				nrec++;
++				total_recs++;
++			}
++			if (!nrec)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " (no full record)");
++		} else {
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " invalid");
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	}
+ 	*pp = pos;
+ }
+ 
+@@ -823,6 +1193,7 @@
+ 				 have ? "" : "SKIPPED ", flag);
+ 	}
+ 	h2d_bandstage_show(ctx, h, buf, &pos);
++	h2d_logstore_show(ctx, h, buf, &pos);
+ 	if (!h->h2d_frames_sent && !h->h2d_send_refused &&
+ 	    !h->h2d_send_timeout)
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,

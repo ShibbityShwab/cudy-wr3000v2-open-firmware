@@ -1,0 +1,20 @@
+== A45 two-build determinism
+claim: two clean builds of the SAME tree (accepted line + A25 W1/W2 0012 + A28
+P1/P3 0013 + A30 0014 + A32 EAPOL/data-TX 0015 + A34 per-STA queue key 0016 +
+A36 user_cfg family 0017 R1 + A38 TX-schedule kick 0018 + A40 witness fix /
+per-push notify 0019 + A42 band-stage witnesses / 0x0077 0020 + A44
+walk-user/log-store witnesses 0021) produce the SAME module and deploy bytes.
+
+-- two sequential clean builds (build.sh full clean) --
+build 1: /tmp/a45/build1-gates.out -> module 1,989,840 B
+  sha256=f2b8cbe56c1b22951a6bf25b886e9f3c5bf28eabf7ad8ee003fd7dcdee99c302
+build 2: /tmp/a45/build2-gates.out -> module 1,989,840 B
+  sha256=f2b8cbe56c1b22951a6bf25b886e9f3c5bf28eabf7ad8ee003fd7dcdee99c302
+saved copies: /tmp/a45/build1-module.ko vs /tmp/a45/build2-module.ko -> cmp IDENTICAL
+/tmp/a45/build1-deploy.ko vs /tmp/a45/build2-deploy.ko -> cmp IDENTICAL
+deploy sha256=3e8bb7f7a647fd72ff16eaeddcba7870d2dbac3e8253de98b797faa9217e9f8b 596,976 B
+
+-- content pins --
+params=104 (UNCHANGED; no parameter added or removed), symtab symbols 4000
+(unstripped) / 3939 (strip-debug), vermagic=6.18.60 SMP mod_unload ARMv7 p2v8.
+VERDICT: byte-identical reproducibility from the tracked sources + pinned toolchain.

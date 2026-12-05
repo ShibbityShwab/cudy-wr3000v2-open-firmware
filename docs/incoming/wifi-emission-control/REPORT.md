@@ -10763,3 +10763,30 @@ cover the alternative filler branch, with a verified UART capture (stop stale ca
 not started, timeout >=600 s, cold boot <60 s). A reset makes the run INVALID and triggers the crash A/B
 (svi=0 first, then witnesses-off). The next decode target is the class->user binding (not another
 band-stage guess).
+
+# 351. A45 WITNESS-ONLY REBUILD BUILT AND STAGED (A44 walk-user/binding witnesses + in-window firmware log-store dump; params stay 104); FIRE LINE = A43 + AP_MLME_STA_VAP_INFO=2 (round296-a44) WITH FAIL-CLOSED UART CAPTURE; AUDIT RUNNING
+
+A45 (impl2) is the param-neutral witness rebuild recommended by A44 - it adds no functional lever:
+
+* **Corrected 0x0077 target witnesses** on the class/interface object 0 (CA 0x00119758+0x3e0 etc.,
+  resolved via the firmware class table) and the AID row CA 0x01064260+0x50*uid+8, since the A43 reads
+  were on the band object (the A44 mis-addressing withdrawal).
+* **Class->user binding chain witnesses:** band+0/+0x12, device 0x170E28+0, the class object fields
+  (+4 type, +0x0E state, +0xf1, +0xF8, +0x3E2, +0x10 node, +0x4B8), the resolved uid per the
+  firmware walk helper, and the resolved uid rate row (CA 0x00167E78+0x40*uid) - so the next fire
+  names the exact user the class-1 walk resolves.
+* **In-window firmware log-store chunk dump** (bounded, read-only) per the A14 layout.
+* **Pins:** module f2b8cbe5... (1,989,840 B, 104 params); deploy 3e8bb7f7... (596,976 B, 104 params);
+  patch 0021 3e00e6ec... (14,501 B, 394 lines, 3 hunks, 1 file, +371/-0 pure append); build gate
+  unchanged (104); KATs 116/87/85 + host harness 29/29; witness-only proof (only h2d_send.c changed,
+  0 write-helper calls in the status image).
+* **Fire line staged:** wrapper b951655d..., rung 77c2e415...; line = A43 + AP_MLME_STA_VAP_INFO=2,
+  wave round296-a44; the guard requires svi=2 (isolated: A45 env pass, svi=1 exit 16); the rung prints
+  the bandstage/logstore lines (3600-char window) and the wrapper adds A45 GATES/RESULT (INVALID on
+  missing/SKIPPED witnesses); the UART capture is now stale-safe and fail-closed (stop a stale
+  fire-lineA capture, start with --timeout 600, exit 17 if start fails or the log file is missing).
+
+Independent a45-verify audit is running. The fire runs only after GO; it needs one attended cold boot
+when the operator is ready. PASS-STEP remains builder submit>=1 AND u1t0 rptr>0 AND eapol msg1>=1 AND
+client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED; a reset makes the run INVALID and triggers the
+crash A/B (svi=0, then witnesses-off).

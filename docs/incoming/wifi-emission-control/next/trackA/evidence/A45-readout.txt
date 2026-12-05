@@ -1,0 +1,135 @@
+== A45 readout / observable evidence (witness-only rebuild; params stay 104)
+
+== WHY (A44 decode, fired evidence) ==
+A43 fired a valid run: 0x0077 posted (dmesg 32 B, cfg_posts=12, refused=0), but
+the HAL class-1 walk still failed both passes (state=0x20, submit=0).  A44
+re-decoded the A43 witness values: the captured zeros are the GOOD state (all
+eight per-band validity bytes 0 => pass 1 can never accept; pass 2 needs
+FUN_000EE49C(user,class) != 0), the group counters 0 pass the <2 gate,
+vap+0x144c=0 only kills pass 1, d6f=0x12 is the scheduler band-failure class
+index, and the user-1 object passes the user-stage checks.  DECISIVE: user 1's
+class-0 rate row is live (0x189/0x20c = 131 B x the 3/4 EAPOL msg1 posts) while
+user 0's row is all zero, and the filler sets the req+0x22 gate before its late
+checks - so a resolved user 1 would have submitted.  The walk must be resolving
+a different (empty-row) user, leading: user 0 via class_obj+0xF8.
+ALSO: the "0x0077 did not land" reading is WITHDRAWN - A43 read the BAND
+object (CA 0x0015CA08+0x3e0) while the 0x0077 worker writes the CLASS/INTERFACE
+object selected by hdr[3] = hap.vap_id = 0 (CA 0x00119758+0x3e0).  The frame
+was posted; its effect is unmeasured.  A45 therefore completes the witnesses
+(params stay 104; no new functional guess; the A43 P1 code and the 0/1/2
+ap_mlme_sta_vap_info semantics are untouched) and adds the in-window firmware
+log-store dump.
+
+== P0a - corrected 0x0077 target witness (class/interface object 0) ==
+New "bandstage svi:" row, read-only:
+  class0 = the 0x0077 worker object, resolved through the same class table as
+           the firmware (class_obj = u32[0x170E28+0x630+4*idx] +
+           u16[0x170E28+0x6DC]; FUN_000FE578(0,0) = CA 0x00119758);
+  class0+0x3e0 u16 = AID; +0x3e2 u16 = user id (read by the worker);
+  +0x3e4 u8 = uapsd; +0x18c u8 bit1 = body[3] bit0;
+  AID row word CA 0x01064260 + 0x50*uid + 8 bits[10:0] with uid =
+  u16[user object +0x18] (the worker's source).
+The A43 "vap3e0/3e2/3e4/18c" row is KEPT (it is the band object's field and
+remains the pass-1 evidence) but the new row is the one that measures 0x0077.
+
+== P0b - the class->user binding chain (the A44 decider) ==
+New "bandstage walkuser:" + "bandstage walkrow uid=" rows:
+  band0 = u8[band object +0] (first class-list entry), n = u8[band+0x12]
+  (count), devcmp = u8[0x170E28+0] (the walk's skip byte);
+  per candidate (first 2 printed): ci = u8[band+i], class object CA, type (+4),
+  state (+0x0E u16), f1 (+0xf1 byte), f8 (class+0xF8 u16), 3e2 (class+0x3E2
+  u16), n10 (class+0x10 u16), b (class+0x4B8 band pointer);
+  resolved uid per FUN_001028F4: type==1 -> class+0x3e2 else class+0xf8 (with
+  the class+0x10 list-node as alternate when that id is out of range);
+  then the resolved-uid firmware rate row CA 0x00167E78+0x40*uid (cnt/sn/8
+  rate words) and its user object fields (+0x18/+0x1c/+0x20/+0x28 and the
+  class-0 section +0xEC/+0xF0), all read-only.
+This is the decider: a resolved uid whose row is empty and not 1 confirms the
+A44 H2R-1-walk-user reading; a resolved uid 1 with a live row moves the decode
+to the filler pre-gate (A44 section 3).
+
+== P0c - in-window firmware log-store chunk dump ==
+New "logstore:" rows, read-only, bounded (2 chunks, 4 records, SKIPPED-gated):
+  transport triage: head CA 0x00117C00+0x5B4, tail +0x5B8, current chunk +0x5BC,
+  no-free-slot counter +0x5C8, last seq +0x5CC, flush mode +0x000; state =
+  empty | list | cur | list+cur (empty = head == sentinel CA 0x001181B4 and
+  current == 0).
+  per chunk (0x14-B record: +0 msg CA, +4 idx, +8 cap, +0xA woff, +0xC/+0x10
+  list links; chunk pool CA 0x001180EC..): the chunk msg is a PKTRAM object;
+  payload CA = 0x010030B0 + 0x25C * ((u8[msg+7]<<4)|(u8[msg+6]>>4) -
+  u16[0x117CFC]); payload records are parsed from record area offset 12: magic
+  u16 0x017E, length +4 (0x19..0x80), seq +6, LOG ID +0x0E, arg +0x14.
+  Log ids that name the failure: filler 0x1099 (user lookup), 0x109d (busy),
+  0x10a3 (class lookup), 0x10aa (band ptr), 0x1016/0x105a (rate type),
+  0x1077/0x1080 (VAP/band check); scheduler 0x25d/0x179/0x1135/0x113d;
+  0x0077 worker 0xbce/0xbd4.  The PKTRAM payload is read through the
+  six-region CA translator (hi5622_reg_read_ca), byte-granular; the store
+  object fields through hi5622_fw_ram_read.  No writes, no device state change.
+LIMIT (A14 12/12.9): the store is a streaming transport - a chunk is flushed
+by the periodic D2H/OAM service, so a post-hoc read sees only the unflushed
+tail.  The A43 fire read head=tail=sentinel, cur=0 (empty) after the run; the
+new dump is therefore either empty or shows the in-window records when the
+transport is stuck.  Host-side >=1 Hz polling remains the A44 Fire A
+recommendation (rung work, not driver); this dump adds the payload parse to
+every h2d_status read at no functional cost.
+
+== WITNESSES THE FIRE READS ==
+h2d_status: all A41 tx_kick rows, all A43 bandstage rows, plus the three A45
+  rows above; a SKIPPED decider makes the fire INVALID (never a guess).
+dmesg: existing family posts + one "frame post 'ap_mlme_sta_vap_info'" per
+  association; refusals are dev_warn lines.
+rx_attrib/data_tx_status/dp_tx_status: unchanged.
+
+== FIRE PLAN (round296-a44; owner-side) ==
+Line: the A43 line exactly (F1b image, round295 lineage) + this witness-only
+module (params 104) + ap_mlme_sta_vap_info=2 (the A43 pre-built sub-lever;
+A44 says pair it with the witness completion; value 2 adds only the 0x07D1
+body[2]/[3] bandwidth parity, family posts stay six per association) +
+h2d_send_budget=8.  One attended cold boot (uptime < 60 s preferred), one
+module load, no rmmod; recovery door armed, bench link PASS.
+RUNG STAGING (fire-script edits, owner-side, not done here): the A33 gate must
+accept AP_MLME_STA_VAP_INFO in {1,2}; the W case list must add round296-a44; the
+UART capture start must be fail-closed and stale-safe: stop any stale capture
+first, verify the new capture file is non-empty and owns the pidfile, fail the
+wrapper if the capture did not start, raise the timeout to >= 600 s, and keep
+the same pid for the whole run (A44 section 4.3.4).  Do not read the functional
+result of a run whose UART capture did not start.
+ENTRY WITNESS (mandatory): A28 valid (client authenticated+associated);
+switch_sent=1, notify_sent>=2, handler_runs>=1; cfg_posts % 6 == 0 &&
+cfg_refused==0; one 0x0077 dmesg line per association; no SKIPPED decider; no
+read fault/page alarm; the UART capture non-empty and the same pid throughout.
+PASS-STEP: submit >= 1 AND u1t0 rptr > 0 AND data_tx completed >= 1 AND
+eapol tx >= 1 AND msg1 >= 1 AND the client shows an EAPOL-Key RX line.
+PASS-FULL: CTRL-EVENT-CONNECTED.
+PARTIAL-TX: rptr/completed advance but no client EAPOL-Key RX -> next wall is
+on-air/rate/RX (record, no retry in the same boot).
+FAIL classification (witness deciders):
+  (i) resolved uid != 1 (leading: 0) AND its rate row is empty -> H2R-1-walk-
+      user confirmed; next decode = the class->user binding writer
+      (class_obj+0xf8/+0x3e2 and the 0x07D7/0x07D2/user_add path), host-only.
+  (ii) resolved uid's row nonzero AND the class/band objects valid -> the
+      filler pre-gate differs at runtime; next decode = the filler (a)-(d)
+      inputs (log ids 0x1099/0x109d/0x10a3/0x10aa/0x1016/0x105a/0x1077/0x1080
+      in the logstore rows).
+  (iii) class0+0x3e0 == AID 1 (0x0077 landed) and the walk still fails -> the
+      class-1 path is not the only reader; re-read the class selector
+      CA 0x001A6C18+4*band.
+  extra: state==0 -> silent gate skip (different class path); state & 0x4
+      builder error / & 0x8 user object / & 0x2 pool.
+  crash/reset -> unreadable functional result; switch to the A44 section 4.3
+      A/B arms (round296-a44b with ap_mlme_sta_vap_info=0, then a44c with the
+      witnesses off), all with the fixed UART capture.
+INVALID: any standard A28/A30/A33/A35/A37/A41/A43 gate failure; module
+  pin/sha/params mismatch (params must still be 104); entry witness missing;
+  any decisive witness SKIPPED; a run without a working UART capture.
+STOP: unchanged from A33/A35/A37/A39/A41/A43 (no reload; failed table read-back
+  closes the lane; page/mask drift, SError/panic, H2D refusals beyond the
+  liveness stub -> stop; one completion poll per load).
+
+== WHAT THE PATCH DOES NOT DO ==
+- No new parameter (params stay 104), no functional lever change: data_tx_kick,
+  data_tx_notify_mode, ap_mlme_user_cfg, ap_mlme_sta_vap_info 0/1/2, and the
+  A28/A30/A32/A34/A37/A39/A41/A43 behaviour are untouched (only h2d_send.c
+  changed; read-only witness code).
+- No firmware/F1b change, no new MAC register, no H5 shadow publish, no
+  HT/VHT/HE handle-block guess, no fire script edit, no commit.

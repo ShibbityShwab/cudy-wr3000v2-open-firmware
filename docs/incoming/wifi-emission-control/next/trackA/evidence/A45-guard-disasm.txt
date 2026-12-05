@@ -1,0 +1,75 @@
+== A45 witness-only rebuild: default-off / read-only binary evidence
+   (built module: build 2)
+module: build2-module.ko sha256 f2b8cbe56c1b22951a6bf25b886e9f3c5bf28eabf7ad8ee003fd7dcdee99c302
+        1,989,840 B, 104 params (UNCHANGED), vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claims (all functional levers untouched; witness-only):
+  * the parameter surface is unchanged (104 params, same build gate; no new
+    parameter);
+  * only h2d_send.c changed (hi5622_ap_mlme.c / data_tx / h2d logic are
+    byte-identical to the A43 pins);
+  * the A44 additions are read-only: inside h2d_status_show they call
+    hi5622_fw_ram_read (fw-RAM fields) and hi5622_reg_read_ca (PKTRAM payload);
+    there is no call to any write helper in the whole function image.
+
+-- symbols (nm -n) --
+0000c080 00000094 t h2d_bs_pk_read          (byte-granular PKTRAM reader)
+0000c740 000000a4 t h2d_bs_user_obj.constprop.0
+0000c7e4 00001b1c t h2d_status_show          (bandstage + logstore inlined)
+00000884 00000004 B hi5622_ap_mlme_sta_vap_info (UNCHANGED; A43 functional lever)
+00000520 0000002c T hi5622_fw_ram_read
+0000045c 000000c4 T hi5622_reg_read_ca
+0000054c 00000070 T hi5622_fw_ram_write
+params: 104 (modinfo); build gate EXPECT_PARAMS=104 unchanged.
+
+-- read-only proof (objdump -dr, h2d_status_show 0xc7e4..0xe300) --
+calls to hi5622_fw_ram_read: 80
+calls to hi5622_reg_read_ca: 0 in the status range because the PKTRAM reader is
+                            outlined: h2d_bs_pk_read at 0xc080 has exactly two
+                            hi5622_reg_read_ca calls (0xc0d0, 0xc108) and no
+                            write call; it range-checks CA 0x01000000..0x011dffff
+                            and combines aligned dwords for byte-granular reads.
+calls to hi5622_fw_ram_write / hi5622_write32 / writel: 0
+
+-- compiled-immediate proof of the corrected/added addresses (objdump -dr) --
+class/interface table base CA 0x00171458:
+  d474: movw r1, #5208  ; 0x1458   (+ movt r1,#0x17 -> CA 0x00171458)
+device object CA 0x00170E28 (walk compare byte):
+  d5b0: movw r1, #3624  ; 0x0e28   (+ movt r1,#0x17 -> CA 0x00170E28)
+log-store object base CA 0x00117C00:
+  da80: mov r1, #31744 ; 0x7c00    (+ movt 0x11 -> CA 0x00117C00)
+log-store empty-list sentinel CA 0x001181B4:
+  da18: movw r8, #33204 ; 0x81b4   (+ movt r8,#0x11)
+log-store payload pool CA 0x010030B0 / stride 0x25C:
+  e0c0: movw r8, #12464 ; 0x30b0   (+ movt r8,#0x100)
+  e0c8: mov r2, #604    ; 0x25c    (mla r2, 0x25c, delta, pool)
+AID row base CA 0x01064268 = AIDROW 0x01064260 + 8 (compiler folded the +8):
+  d9d4: movw r3, #17000 ; 0x4268   (+ movt r3,#0x106)
+  d9e0: mov r1, #80     ; 0x50     (mla r1, 0x50, uid, r3)
+user object uid source (user+0x18):
+  d9cc: add r1, r1, #24 ; 0x18     then bl hi5622_fw_ram_read ; bl h2d_bs_pk_read
+resolved-user rate row / walk chain: h2d_bs_user_obj call at 0xd9b0, the row base
+  0x00167E78 + 0x40*uid and the class table resolution are compiled in the same
+  block (the A42 rows below them are unchanged).
+
+-- new witness labels present in the module (strings) --
+"bandstage svi: class0=%s0x%08x 3e0/3e2=%s0x%04x/%s0x%04x 3e4/18c=%s0x%02x/%s0x%02x | aidrow %s uid=%u bits=0x%04x"
+"bandstage walkuser: band0=0x%02x n=0x%02x devcmp=0x%02x"
+"bandstage walkrow uid=%u: cnt=0x%04x sn=0x%04x r=["
+"bandstage walkrow uid: SKIPPED (no user id resolved)"
+"logstore: head=%s0x%08x tail=%s0x%08x cur=%s0x%08x nofree=%s0x%08x seq=%s0x%04x mode=%s0x%02x state=%s"
+=> the three A44 witness blocks and the log-store dump are compiled in.
+
+-- PAGE_SIZE budget (h2d_status is a PAGE_SIZE sysfs attribute, 4096 B) --
+A43 captured h2d_status (round295-a42/a28/h2d_status.txt): 2,376 B file incl.
+the 78-byte ssh banner -> 2,298 B attribute text.  The A45 additions are
+appended lines: svi <= ~200 B, walkuser <= ~300 B, walkrow <= ~260 B,
+logstore header <= ~150 B + at most two chunk lines <= ~400 B -> worst case
+~1,310 B.  2,298 + 1,310 = 3,608 B < 4,096 B, so even a store with records
+cannot truncate the decisive rows; with the empty store (A43 state: head=tail=
+sentinel, cur=0) the logstore row is ~130 B.  scnprintf is bounded anyway.
+
+-- default-off / witness-only conclusion --
+params stay 104 (build gate unchanged, modinfo confirms); only h2d_send.c
+changed; the whole A44 addition is read-only, SKIPPED-gated and appended after
+the existing A43 rows; every functional lever and the ap_mlme_sta_vap_info=0/1/2
+semantics are untouched (hi5622_ap_mlme.c sha unchanged 86001600...).

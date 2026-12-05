@@ -1,0 +1,57 @@
+== A45 patch verification: 0021-walk-user-witness.patch
+   (A44 P0 witness completion: corrected 0x0077 target, class->user binding
+    chain, resolved-uid rate row/object, and the firmware log-store chunk dump;
+    WITNESS-ONLY - params stay 104, no functional lever changes)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0021-walk-user-witness.patch
+sha256: 3e00e6ecd9f39348e4cc1a0ced783ab88a7109c6401479dc53e40993385b0f9a
+size: 14501 B  lines: 394  hunks: 3  files: 1
+added 371 / removed 0 source lines (diff headers excluded) - a pure append inside
+h2d_send.c: new read-only constants + two resolver helpers + a byte-granular
+PKTRAM reader, three appended witness lines inside the existing
+h2d_bandstage_show(), and the new bounded h2d_logstore_show() plus its call in
+h2d_status_show.  No existing line/behaviour is removed or changed.
+
+-- hunk map (3 hunks / 1 file) --
+  h2d_send.c @@ -590,6 +590,95 @@   A44 constants (band/device/class table,
+                                    class 0x3e0/0x3e2/0x3e4/0x18c/f8/4b8,
+                                    AID row, log-store object/pool/record
+                                    constants) after the A42 set
+  h2d_send.c @@ -738,6 +827,287 @@  helpers (class resolver, user-object
+                                    resolver, byte-granular PKTRAM read) +
+                                    the three appended bandstage witness blocks
+                                    (svi corrected target, walkuser chain,
+                                    walkrow resolved uid) inside the existing
+                                    h2d_bandstage_show()
+  h2d_send.c @@ -823,6 +1193,7 @@  h2d_logstore_show() (bounded chunk/record
+                                    dump, read-only) + the call after
+                                    h2d_bandstage_show()
+
+-- patch base (fresh pre-edit copy of the current A43 tree):
+  h2d_send.c       6bff0206add0e8f14ae2c8505704c5f61af77367e38f41a733a9f236d20f1f32
+-- edited source:
+  h2d_send.c       87312238bb66953af3c95abfe2b1795d9a90da7a8e49671a12daa89ebfd0e18b
+-- unchanged (byte-identical to the A43 pins - witness-only proof):
+  hi5622_ap_mlme.c 8600160021c6c0f86332cd557a2677397cd5f2cc616c0273cfa5ff753851d612
+  tools/build.sh   195222a5036eeb8e5e5e0b89b23b9cc7845c2c1bcb5b75b7036bddc8ba2b29f3
+  (EXPECT_PARAMS still 104; h2d_send_logic.*, h2d_send.h, h2d_frames.*,
+   hi5622_hcc.h, hi5622_data_tx.*, hi5622_dp_txrx.*, hi5622_dp.c, service.c,
+   hi5622_scan.c, hi5622_cfg80211.c all unchanged)
+
+-- forward: apply the INSTALLED patch to a fresh copy of the pre-edit base --
+$ cd /tmp/a45/fwd && patch -p1 -s < .../patches/0021-walk-user-witness.patch
+$ cmp h2d_send.c with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to a copy of the edited tree --
+$ cmp h2d_send.c with the pre-edit snapshot -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/h2d_send.c --label b/h2d_send.c <base> <edited>
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0021-walk-user-witness.patch -> OK
+
+-- witness-only scope check --
+exactly one tree source file changed; every functional lever (data_tx_kick,
+data_tx_notify_mode, ap_mlme_user_cfg, ap_mlme_sta_vap_info 0/1/2, A28/A30/A32/
+A34/A37/A39/A41/A43 code) is untouched at the source level and the built module
+reports the same 104 params; the P0 additions are read-only (hi5622_fw_ram_read
+/ hi5622_reg_read_ca only; no write helper call site) and SKIPPED-gated.  The F1b
+image / tracked firmware / fire scripts untouched; no commit.
