@@ -9960,3 +9960,22 @@ The fire is armed with the staged A30 deploy and the exact line: one attended en
 boot; PASS = client `RX AssocResp from 02:00:68:69:35:01` + `wlan0: associated`/WPA 4-way; PARTIAL-H1/H2
 = post-latency or parity=1 mis-route -> A31; INVALID = the A28/A30 gates, client-log gate, sha
 mismatch, or no entry witness.
+
+# 320. A30 FIRE ATTEMPT 1: INVALID - NO ENTRY WITNESS, AND THE AP-START LABEL FALSE-NEGATIVE WAS FIXED
+
+The first A30 fire (round289-a30) loaded and ran the patch correctly but is INVALID as an A30 test:
+
+* **The A30 patch was active:** module `45958989...` (565,848 B, 97 params); effective
+  `ap_mlme_assoc_fix=1/1`, `assoc_tx_aid=0/0`, `mgmt_ctl_parity=1/1`, `frame_gap_ms=20/20`,
+  `keepalive_ms/shape=1000/0`; `ap_mlme ie_bytes=128` (the 106-B A28 IE set + the 22-B RSNE) - the
+  P-AS2 keep-list is live.
+* **start_ap committed** at 41.33 s, the vap-array fix succeeded, and the AP existed (`iw dev`:
+  ssid cudy-ap-test, type AP; `ap_mlme up=1 fsm=1`, ch6, BSSID 02:00:68:69:35:01), but the rung
+  printed `AP_START=FAILED` because a stale auto-start REFUSED/aborted dmesg line tripped its old
+  check. The rung now accepts the driver `start_ap committed` line as AP-exists evidence.
+* **No entry witness on this boot:** client 4 auths, band0 lastauth ts=0; probe_posts=0, auth_posts=0,
+  assoc_rsp_tx=0 -> the client never reached the AP MLME (the intake lottery), so the A30 assoc
+  behaviour was not exercised. This is a boot-lottery miss, not a patch result.
+
+Retry with the same A30 line (parity=1, fix=1, aid=0, gap 20, keepalive 1000) after a fresh cold
+boot; the rung AP_START detection fix is the only script change.
