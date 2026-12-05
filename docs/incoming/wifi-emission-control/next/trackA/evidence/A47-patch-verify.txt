@@ -1,0 +1,53 @@
+== A47 patch verification: 0022-a46-walk-uid-deciders.patch
+   (A46 Stage 1: read-only resolver-decider witnesses; WITNESS-ONLY -
+    params stay 104, no functional lever changes)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0022-a46-walk-uid-deciders.patch
+sha256: 066fd255c917d76f869bac0e870ce1c01db070d8783616ec6bffd4ac325ccadb
+size: 6017 B  lines: 144  hunks: 2  files: 1
+added 128 / removed 0 source lines (diff headers excluded) - a pure append inside
+h2d_send.c: new read-only constants after the A44 set, and three appended witness
+rows inside the existing h2d_bandstage_show() decider block.  No existing
+line/behaviour is removed or changed.
+
+-- hunk map (2 hunks / 1 file) --
+  h2d_send.c @@ -604,6 +604,12 @@   A46 constants: per-band block MAC
+                                    CA 0x001A8524 (+0xAA flag at 0x001A852A)
+                                    and the selector CA 0x001A6C18
+  h2d_send.c @@ -979,6 +985,128 @@  three appended witness rows:
+                                    "bandstage decider"  (block MAC/flag vs
+                                    user0/user1 MAC+uid),
+                                    "bandstage decider2" (class0+0xF1..F6, f8,
+                                    selector bytes, 8 validity bytes) and
+                                    "bandstage bctx" (hash bucket, class0+0xFC
+                                    head, first node MAC/uid)
+
+-- patch base (fresh pre-edit copy of the current A45 tree):
+  h2d_send.c       87312238bb66953af3c95abfe2b1795d9a90da7a8e49671a12daa89ebfd0e18b
+-- edited source:
+  h2d_send.c       fc98de089fc8fff7fd3303028218df42c2df67e9d81fbb551965fd9919bf4677
+-- unchanged (byte-identical to the A45 pins - witness-only proof):
+  hi5622_ap_mlme.c 8600160021c6c0f86332cd557a2677397cd5f2cc616c0273cfa5ff753851d612
+  tools/build.sh   195222a5036eeb8e5e5e0b89b23b9cc7845c2c1bcb5b75b7036bddc8ba2b29f3
+  (EXPECT_PARAMS still 104; h2d_send_logic.*, h2d_send.h, h2d_frames.*,
+   hi5622_hcc.h, hi5622_data_tx.*, hi5622_dp_txrx.*, hi5622_dp.c, service.c,
+   hi5622_scan.c, hi5622_cfg80211.c all unchanged)
+
+-- forward: apply the INSTALLED patch to a fresh copy of the pre-edit base --
+$ cd /tmp/a47/fwd && patch -p1 -s < .../patches/0022-a46-walk-uid-deciders.patch
+$ cmp h2d_send.c with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to a copy of the edited tree --
+$ cmp h2d_send.c with the pre-edit snapshot -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/h2d_send.c --label b/h2d_send.c <base> <edited>
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0022-a46-walk-uid-deciders.patch -> OK
+
+-- witness-only scope check --
+exactly one tree source file changed; every functional lever (data_tx_kick,
+data_tx_notify_mode, ap_mlme_user_cfg, ap_mlme_sta_vap_info 0/1/2, A28/A30/A32/
+A34/A37/A39/A41/A43/A45 code) is untouched at the source level and the built
+module reports the same 104 params; the additions are read-only
+(hi5622_fw_ram_read / h2d_bs_pk_read only; no write helper call site) and
+SKIPPED-gated.  The F1b image / tracked firmware / fire scripts untouched;
+no commit.

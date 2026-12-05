@@ -1,0 +1,47 @@
+== A47 witness-only rebuild: A46 Stage 1 resolver-decider witnesses
+   clean-build gates (HOST-ONLY; no device contact)
+tool:  /home/shibbityshwab/stockparity/tools/build.sh
+       sha256 195222a5036eeb8e5e5e0b89b23b9cc7845c2c1bcb5b75b7036bddc8ba2b29f3
+       UNCHANGED for this patch: EXPECT_PARAMS stays 104 (witness-only, no new
+       parameter), EXPECT_CC stays 63.  Same build gate as A45.
+pins:  EXPECT_CC=63, EXPECT_PARAMS=104
+tree:  /home/shibbityshwab/stockparity/tree
+       changed file: h2d_send.c only (three appended read-only decider rows
+       inside the existing SKIPPED-gated h2d_bandstage_show: per-band block
+       MAC/flag/validity, user0/user1 MAC+uid, class0 cache MAC, selector
+       bytes, hash bucket/head/node).  hi5622_ap_mlme.c, data_tx/dp files,
+       h2d logic/frames files, hi5622_hcc.h and tools/build.sh are
+       byte-identical to the A45 pins.
+host stamp: 2026-12-05T17:4xZ (raw host clock)
+
+-- build 1 (OUT=/tmp/a47/build1) --
+CC=63 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+  size=1994284 sha256=6bc84b6c4395229d9931c07642c1a9b556ee3044e645e9cfdeb6a6aeb0a23986
+  symtab_symbols=4004 params=104
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+  size=599924 sha256=d776407f294c197073221ee5b99548cc86d034ba3ec5326b688513bc3e9feed4
+  symtab_symbols=3943 params=104
+ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+sha256=6bc84b6c4395229d9931c07642c1a9b556ee3044e645e9cfdeb6a6aeb0a23986 size=1994284 params=104 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS
+
+-- build 2 (OUT=/tmp/a47/build2) --
+CC=63 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+  size=1994284 sha256=6bc84b6c4395229d9931c07642c1a9b556ee3044e645e9cfdeb6a6aeb0a23986
+  symtab_symbols=4004 params=104
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+  size=599924 sha256=d776407f294c197073221ee5b99548cc86d034ba3ec5326b688513bc3e9feed4
+  symtab_symbols=3943 params=104
+ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+sha256=6bc84b6c4395229d9931c07642c1a9b556ee3044e645e9cfdeb6a6aeb0a23986 size=1994284 params=104 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS
+
+== VERDICT: 2/2 clean builds PASS the pins; module
+   sha256 6bc84b6c4395229d9931c07642c1a9b556ee3044e645e9cfdeb6a6aeb0a23986
+   (1,994,284 B, 104 params) and strip-debug deploy
+   sha256 d776407f294c197073221ee5b99548cc86d034ba3ec5326b688513bc3e9feed4
+   (599,924 B) identical across both builds (cmp: see determinism file).

@@ -1,0 +1,144 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -604,6 +604,12 @@
+ #define H2D_BS_CLASS_4B8_OFF	0x4b8u		/* class object -> band object ptr   */
+ #define H2D_BS_AIDROW_CPU	0x01064260u	/* PKTRAM per-user AID row           */
+ #define H2D_BS_AIDROW_STRIDE	0x50u
++/* A46 (2026-12-06): resolver-decider witnesses.  block6 = CA 0x001A8480 +
++ * 0x380*chip + 0x1C0*band + 0xA4 = CA 0x001A8524 (chip0/band0); its +0xAA
++ * flag lands at CA 0x001A852A; the class/interface selector bytes are
++ * u8[0x001A6C18+4*band+0..3].  Read-only, A46 sections 2.6/2.7/6. */
++#define H2D_BS_BCTX_MAC_CPU	0x001a8524u	/* 6-byte per-band MAC (+0xAA flag)  */
++#define H2D_BS_SELECTOR_CPU	0x001a6c18u	/* +4*band: 4 selector bytes        */
+ #define H2D_LS_BASE_CPU		0x00117c00u	/* log store object (A14 12.1)       */
+ #define H2D_LS_FIELDS_CPU	0x001181b4u	/* +0 head / +4 tail / +8 current    */
+ #define H2D_LS_NOFREE_CPU	0x001181c8u
+@@ -979,6 +985,128 @@
+ 					 "bandstage walkrow uid: SKIPPED (no user id resolved)\n");
+ 		}
+ 	}
++
++	/* A46 (2026-12-06): resolver-decider witnesses (Stage 1, witness-only).
++	 * FUN_001028F4 (type!=1 branch) returns class+0xF8 only when
++	 * memcmp(class+0xF1, block6, 6)==0 (fast path); otherwise it walks the
++	 * MAC-keyed hash list (bucket = sum(block6) & 0xF, heads at
++	 * class+0xFC+8*b, node+0x12 = MAC, node+0x18 = uid).  A45 printed only
++	 * class+0xF8 (the conditional cache value), so these rows measure the
++	 * actual inputs: the per-band block MAC/flag, user0/user1 MACs, the
++	 * full class0 cache MAC, the class selector bytes and the pass-1
++	 * validity bytes (the eight entry words stay in the A43 "band" row).
++	 * All reads are read-only hi5622_fw_ram_read, bounds-checked. */
++	{
++		u32 bm0 = 0u, bm1 = 0u, sel = 0u, c0r = 0u;
++		u32 u0o = 0u, u1o = 0u;
++		u32 f1w = 0u, f4w = 0u, f8 = 0u;
++		u32 val[8];
++		u32 b0, b1, b2, b3, b4, b5, flag, bkt, head = 0u;
++		u32 nm0 = 0u, nm1 = 0u, nuid = 0u;
++		u32 u0m0 = 0u, u0m1 = 0u, u1m0 = 0u, u1m1 = 0u;
++		u32 u0uid = 0u, u1uid = 0u;
++		bool u0ok = false, u1ok = false, cok = false, nok = false;
++		unsigned int vr;
++
++		for (vr = 0u; vr < 8u; vr++)
++			val[vr] = 0u;
++		if (have) {
++			bm0 = hi5622_fw_ram_read(ctx, H2D_BS_BCTX_MAC_CPU);
++			bm1 = hi5622_fw_ram_read(ctx, H2D_BS_BCTX_MAC_CPU + 4u);
++			sel = hi5622_fw_ram_read(ctx, H2D_BS_SELECTOR_CPU);
++			if (h2d_bs_class_obj(ctx, 0u, &c0r)) {
++				cok = true;
++				f1w = hi5622_fw_ram_read(ctx, c0r + 0xf0u);
++				f4w = hi5622_fw_ram_read(ctx, c0r + 0xf4u);
++				f8 = hi5622_fw_ram_read(ctx,
++							c0r +
++							H2D_BS_CLASS_F8_OFF) &
++				     0xffffu;
++			}
++			if (h2d_bs_user_obj(ctx, 0u, &u0o)) {
++				u0ok = true;
++				u0m0 = hi5622_fw_ram_read(ctx, u0o + 0x10u);
++				u0m1 = hi5622_fw_ram_read(ctx, u0o + 0x14u);
++				u0uid = hi5622_fw_ram_read(ctx, u0o + 0x18u) &
++					0xffffu;
++			}
++			if (h2d_bs_user_obj(ctx, 1u, &u1o)) {
++				u1ok = true;
++				u1m0 = hi5622_fw_ram_read(ctx, u1o + 0x10u);
++				u1m1 = hi5622_fw_ram_read(ctx, u1o + 0x14u);
++				u1uid = hi5622_fw_ram_read(ctx, u1o + 0x18u) &
++					0xffffu;
++			}
++			for (vr = 0u; vr < 8u; vr++)
++				val[vr] = (hi5622_fw_ram_read(ctx,
++							      H2D_BS_RATE_CPU +
++							      8u * vr) >> 16) &
++					  0xffu;
++		}
++		b0 = bm0 & 0xffu;
++		b1 = (bm0 >> 8) & 0xffu;
++		b2 = (bm0 >> 16) & 0xffu;
++		b3 = (bm0 >> 24) & 0xffu;
++		b4 = bm1 & 0xffu;
++		b5 = (bm1 >> 8) & 0xffu;
++		flag = (bm1 >> 16) & 0xffu;
++		bkt = (b0 + b1 + b2 + b3 + b4 + b5) & 0x0fu;
++		if (have && cok) {
++			head = hi5622_fw_ram_read(ctx,
++						  c0r + 0xfcu + 8u * bkt);
++			if (head >= 0x100000u && head <= 0x217fd0u) {
++				nok = true;
++				nm0 = hi5622_fw_ram_read(ctx, head + 0x10u);
++				nm1 = hi5622_fw_ram_read(ctx, head + 0x14u);
++				nuid = hi5622_fw_ram_read(ctx, head + 0x18u) &
++					0xffffu;
++			}
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "bandstage decider: bmac=%s%02x:%02x:%02x:%02x:%02x:%02x flag=0x%02x | umac0=%s%02x:%02x:%02x:%02x:%02x:%02x uid=0x%04x | umac1=%s%02x:%02x:%02x:%02x:%02x:%02x uid=0x%04x\n",
++				 sk, b0, b1, b2, b3, b4, b5, flag,
++				 u0ok ? "" : "SKIPPED ",
++				 u0ok ? (u32)((u0m0 >> 16) & 0xffu) : 0u,
++				 u0ok ? (u32)((u0m0 >> 24) & 0xffu) : 0u,
++				 u0ok ? (u32)(u0m1 & 0xffu) : 0u,
++				 u0ok ? (u32)((u0m1 >> 8) & 0xffu) : 0u,
++				 u0ok ? (u32)((u0m1 >> 16) & 0xffu) : 0u,
++				 u0ok ? (u32)((u0m1 >> 24) & 0xffu) : 0u, u0uid,
++				 u1ok ? "" : "SKIPPED ",
++				 u1ok ? (u32)((u1m0 >> 16) & 0xffu) : 0u,
++				 u1ok ? (u32)((u1m0 >> 24) & 0xffu) : 0u,
++				 u1ok ? (u32)(u1m1 & 0xffu) : 0u,
++				 u1ok ? (u32)((u1m1 >> 8) & 0xffu) : 0u,
++				 u1ok ? (u32)((u1m1 >> 16) & 0xffu) : 0u,
++				 u1ok ? (u32)((u1m1 >> 24) & 0xffu) : 0u, u1uid);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "bandstage decider2: cf1=%s%02x:%02x:%02x:%02x:%02x:%02x f8=0x%04x | sel=%s0x%02x/0x%02x/0x%02x/0x%02x | val=%s0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x,0x%02x\n",
++				 cok ? "" : "SKIPPED ",
++				 cok ? (u32)((f1w >> 8) & 0xffu) : 0u,
++				 cok ? (u32)((f1w >> 16) & 0xffu) : 0u,
++				 cok ? (u32)((f1w >> 24) & 0xffu) : 0u,
++				 cok ? (u32)(f4w & 0xffu) : 0u,
++				 cok ? (u32)((f4w >> 8) & 0xffu) : 0u,
++				 cok ? (u32)((f4w >> 16) & 0xffu) : 0u, f8,
++				 have ? "" : "SKIPPED ",
++				 have ? (u32)(sel & 0xffu) : 0u,
++				 have ? (u32)((sel >> 8) & 0xffu) : 0u,
++				 have ? (u32)((sel >> 16) & 0xffu) : 0u,
++				 have ? (u32)((sel >> 24) & 0xffu) : 0u,
++				 have ? "" : "SKIPPED ",
++				 val[0], val[1], val[2], val[3], val[4], val[5], val[6],
++				 val[7]);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "bandstage bctx: hash=0x%02x head=%s0x%08x node=%s%02x:%02x:%02x:%02x:%02x:%02x uid=0x%04x\n",
++				 bkt, have && cok ? "" : "SKIPPED ", head,
++				 nok ? "" : "SKIPPED ",
++				 nok ? (u32)((nm0 >> 16) & 0xffu) : 0u,
++				 nok ? (u32)((nm0 >> 24) & 0xffu) : 0u,
++				 nok ? (u32)(nm1 & 0xffu) : 0u,
++				 nok ? (u32)((nm1 >> 8) & 0xffu) : 0u,
++				 nok ? (u32)((nm1 >> 16) & 0xffu) : 0u,
++				 nok ? (u32)((nm1 >> 24) & 0xffu) : 0u, nuid);
++	}
+ 	*pp = pos;
+ }
+ 

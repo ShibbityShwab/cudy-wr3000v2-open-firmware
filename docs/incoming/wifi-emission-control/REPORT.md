@@ -10873,3 +10873,25 @@ the firmware per-band rate-context installer gets what the vendor 2.4.15 host gi
 with the lever on. PASS-STEP = submit>=1 AND u1t0 rptr>0 AND eapol msg1>=1 AND a client EAPOL-Key RX;
 PASS-FULL = CTRL-EVENT-CONNECTED. Do not write firmware RAM, do not treat the 0x0077 effect as measured,
 and decode the class user-id writer (class+0x3E2 binding) before any future svi experiment.
+
+# 355. A47 RESOLVER-DECIDER WITNESS REBUILD BUILT AND STAGED (witness-only; params stay 104); FIRE LINE = A45 line, wave round297-a46; AUDIT RUNNING
+
+A47 (impl2) implements the A46 Stage-1 witness build and is staged:
+
+* **Three read-only rows appended to h2d_status** (A43/A45 rows unchanged): `bandstage decider` (the
+  per-band block MAC CA 0x001A8524..A9 + flag, user0/user1 MAC at user+0x12..17 with +0x18 uid),
+  `bandstage decider2` (class0+0xF1..F6 cache MAC and +0xF8, the per-band selector
+  u8[CA 0x001A6C18+4*band+0..3], the eight pass-1 validity bytes CA 0x001A852E+8r) and
+  `bandstage bctx` (hash bucket/head/node for the hash path).
+* These decide A46 H1 without a blind functional change: block MAC == client/user MAC and selector == 1
+  means the per-band rate-context block is the blocker (Stage 2 IE-parity fix); a mismatch sends us to
+  the walk-execution / class user-id decode instead.
+* **Pins:** module 6bc84b6c... (1,994,284 B, 104 params); deploy d776407f... (599,924 B, 104 params);
+  patch 0022 066fd255... (6,017 B, 144 lines, 2 hunks, 1 file, +128/-0 pure append); build gate
+  unchanged (104); KATs 116/87/85 + host harness 29/29; witness-only proof (only h2d_send.c changed,
+  83 fw_read calls, 0 write-helper calls, compiled immediates, page budget < 4096).
+* **Fire line staged:** wrapper 3aa486a9..., rung bbb18023...; line = the A45 line, wave round297-a46;
+  the wrapper adds A46 GATES/RESULT with the decider table (H5 STOP / H1 CONFIRMED / H1 FALSIFIED /
+  cache match / INVALID on missing or SKIPPED witnesses); guard unchanged (svi=2 required, tested).
+
+Independent a47-verify audit is running. The fire runs only after GO and needs one attended cold boot.

@@ -1,0 +1,68 @@
+== A47 witness-only rebuild: read-only / compiled-address binary evidence
+   (built module: build 2)
+module: build2-module.ko sha256 6bc84b6c4395229d9931c07642c1a9b556ee3044e645e9cfdeb6a6aeb0a23986
+        1,994,284 B, 104 params (UNCHANGED), vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claims (all functional levers untouched; witness-only):
+  * the parameter surface is unchanged (104 params; same build gate; no new
+    parameter);
+  * only h2d_send.c changed (hi5622_ap_mlme.c / data_tx / dp / h2d logic are
+    byte-identical to the A45 pins);
+  * the A46 Stage 1 additions are read-only: they append rows inside
+    h2d_bandstage_show, which calls hi5622_fw_ram_read only; there is no call
+    to any write helper in that function image.
+
+-- symbols (nm -S) --
+0000c080 00000094 t h2d_bs_pk_read
+0000c740 000000a4 t h2d_bs_user_obj.constprop.0
+0000c7e4 0000181c t h2d_bandstage_show        (all A43/A45/A47 rows)
+0000e000 00000ac0 t h2d_status_show           (outer, calls the helpers)
+00000884 00000004 B hi5622_ap_mlme_sta_vap_info (UNCHANGED; A43 functional lever)
+params: 104 (modinfo); build gate EXPECT_PARAMS=104 unchanged.
+
+-- read-only proof (objdump -dr, h2d_bandstage_show 0xc7e4..0xdfff) --
+calls to hi5622_fw_ram_read: 83
+calls to hi5622_reg_read_ca: 0 (the PKTRAM reader h2d_bs_pk_read at 0xc080 is
+                             outlined; it has exactly two hi5622_reg_read_ca
+                             calls and no write call)
+calls to hi5622_fw_ram_write / hi5622_write32 / writel: 0
+
+-- compiled-immediate proof of the new addresses (objdump -dr) --
+per-band block MAC CA 0x001A8524 (block+0xA4; chip0/band0):
+  d9b8: movw r1, #34084 ; 0x8524   (d9bc: movt r1,#0x1a -> CA 0x001A8524)
+  d9c4: movw r1, #34088 ; 0x8528   (d9c8: movt r1,#0x1a -> CA 0x001A8528;
+                                    byte 2 = block+0xAA flag)
+  then bl hi5622_fw_ram_read (d9b8/d9c4 blocks)
+selector CA 0x001A6C18 (u8[+4*band+0..3]):
+  d9d8: movw r1, #27672 ; 0x6c18   (d9dc: movt r1,#0x1a -> CA 0x001A6C18)
+rate/validity block CA 0x001A852C (existing A43 base; reused for the new
+validity-byte row):
+  c96c: movw r7, #34092 ; 0x852c   (c970: movt r7,#0x1a)
+  (second occurrence in the same function; validity byte = entry+2)
+class0 cache MAC / f8 and user MAC reads are resolved dynamically (class table
+  CA 0x00171458 + bias CA 0x00171504 -> class0 0x00119758; user objects via the
+  A37 meta table CA 0x00171510), so they appear as register-relative reads in
+  the same function, not as fixed literals; the u0/u1/user-1 rows already in
+  the A45 witness show the same resolver path.
+
+-- new witness labels present in the module (strings) --
+"bandstage decider: bmac=%s%02x:%02x:%02x:%02x:%02x:%02x flag=0x%02x | umac0=... uid=0x%04x | umac1=... uid=0x%04x"
+"bandstage decider2: cf1=%s... f8=0x%04x | sel=%s0x%02x/0x%02x/0x%02x/0x%02x | val=%s0x%02x,...(8)"
+"bandstage bctx: hash=0x%02x head=%s0x%08x node=%s... uid=0x%04x"
+=> the three A46 decider rows are compiled in.
+
+-- PAGE_SIZE budget (h2d_status is a PAGE_SIZE sysfs attribute, 4096 B) --
+A45 fire capture (round296-a44/a28/h2d_status.txt): 2,966 B file incl. the
+78-byte ssh banner -> 2,888 B attribute text.  The A47 rows add about 335 B with
+all values present (row1 ~128 B, row2 ~132 B, row3 ~75 B; SKIPPED prefixes only
+when a section is unavailable, and then the numeric fields are short zeros, so
+the bound is unchanged).  Normal case: 2,888 + 335 = 3,223 B, far below 4,096.
+Worst case with a non-empty log-store dump (2 chunk lines + 4 records, ~400 B,
+unlikely per A43/A45 empty-store observations): ~3,935 B < 4,096 B.
+scnprintf is bounded regardless, so no overflow is possible.
+
+-- default-off / witness-only conclusion --
+params stay 104 (build gate unchanged, modinfo confirms); only h2d_send.c
+changed; the whole A46 Stage 1 addition is read-only, SKIPPED-gated and appended
+after the existing A43/A45 rows; every functional lever and the
+ap_mlme_sta_vap_info=0/1/2 semantics are untouched (hi5622_ap_mlme.c sha
+unchanged 86001600...).

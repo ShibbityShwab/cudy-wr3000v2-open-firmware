@@ -1,0 +1,80 @@
+== A47 A46 Stage 1 resolver-decider witness pins
+host stamp: 2026-12-05T17:4xZ (raw host clock)
+lane: wifi-emission-control, TrackA A47; host-only, no device contact, no fire,
+no commit/push.  WITNESS-ONLY: params stay 104; every functional lever and the
+ap_mlme_sta_vap_info=0/1/2 semantics are untouched; A28/A30/A32/A34/A37/A39/
+A41/A43/A45 default behaviour, service.c (A25), the F1b image, the tracked
+firmware and the fire scripts are untouched.
+
+== P0 - A46 Stage 1 read-only witness additions (h2d_status; no functional change) ==
+"bandstage decider":  per-band block MAC CA 0x001A8524..A9 (block+0xA4 for
+   chip0/band0 = CA 0x001A8480 + 0x380*chip + 0x1C0*band + 0xA4), block+0xAA
+   flag at CA 0x001A852A (byte 2 of CA 0x001A8528), user0/user1 MACs at
+   user+0x12..0x17 with +0x18 uid (user objects via the A37 meta table
+   CA 0x00171510).
+"bandstage decider2": class0+0xF1..F6 and +0xF8 (class0 via class table
+   CA 0x00171458 + u16 bias CA 0x00171504 = CA 0x00119758), selector bytes
+   u8[CA 0x001A6C18 + 4*band + 0..3] (selector = +2), and the eight pass-1
+   validity bytes CA 0x001A852E+8r (entry words remain in the A43 band row).
+"bandstage bctx":    hash bucket = sum(block MAC bytes) & 0xF, class0+0xFC+8*b
+   head CA and the first node (+0x12 MAC / +0x18 uid) when plausible.
+All reads are hi5622_fw_ram_read / h2d_bs_pk_read only (the same read-only,
+range-checked helpers as A40/A43/A45); no write helper call exists in the code
+path (A47-guard-disasm.txt).  Existing A43/A45 rows are kept unchanged.
+
+== PINS ==
+-- build tool (UNCHANGED - witness-only, params stay 104):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 195222a5036eeb8e5e5e0b89b23b9cc7845c2c1bcb5b75b7036bddc8ba2b29f3
+   EXPECT_CC=63, EXPECT_PARAMS=104 (same as A45)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1994284  sha256 6bc84b6c4395229d9931c07642c1a9b556ee3044e645e9cfdeb6a6aeb0a23986
+   params 104, symtab symbols 4004, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1994284  sha256 6bc84b6c4395229d9931c07642c1a9b556ee3044e645e9cfdeb6a6aeb0a23986
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 599924  sha256 d776407f294c197073221ee5b99548cc86d034ba3ec5326b688513bc3e9feed4
+   104 params, .symtab/.strtab kept, symtab symbols 3943
+-- patch 0022:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0022-a46-walk-uid-deciders.patch
+   sha256 066fd255c917d76f869bac0e870ce1c01db070d8783616ec6bffd4ac325ccadb
+   size 6017 B  lines 144  hunks 2  files 1  (+128/-0 lines)
+   applies on top of the 0002-0021 chain; forward+reverse+regeneration identical;
+   git apply --check OK
+-- patch base (fresh pre-edit copy):
+   h2d_send.c 87312238bb66953af3c95abfe2b1795d9a90da7a8e49671a12daa89ebfd0e18b
+-- edited source:
+   h2d_send.c fc98de089fc8fff7fd3303028218df42c2df67e9d81fbb551965fd9919bf4677
+-- byte-identical to the A45 pins (witness-only proof):
+   hi5622_ap_mlme.c 8600160021c6c0f86332cd557a2677397cd5f2cc616c0273cfa5ff753851d612
+   tools/build.sh 195222a5036eeb8e5e5e0b89b23b9cc7845c2c1bcb5b75b7036bddc8ba2b29f3
+-- KAT (unchanged host logic): 116/116, 87/87, 85/85
+-- host frame/gate harness (H2D layer unchanged; regression re-run): 29/29 PASS
+   (A47-host-frames.log)
+-- artifact content check: modinfo shows 104 params (no new parameter); nm
+   shows h2d_bandstage_show (0xc7e4, 0x181c), h2d_bs_pk_read, h2d_bs_user_obj
+   and the new witness label strings.
+-- PAGE_SIZE budget: A45 text 2,888 B + new rows ~335 B = 3,223 B normal,
+   ~3,935 B worst case with a non-empty log-store dump - still < 4,096 B;
+   scnprintf is bounded regardless.
+
+== RISKS (A46 section 7/8 + patch-specific) ==
+1. The block MAC is measured, not written: if it reads stale/zero the decider
+   table maps it to "H1 confirmed -> Stage 2", but a stale value could also be
+   a mid-run artifact; the fire should read h2d_status early (family window)
+   and once after the client window and compare.
+2. The user MAC rows depend on the A37 user-meta resolution; if a user object
+   cannot be resolved the row prints SKIPPED and that decider is INVALID.
+3. The hash-head path prints only the first node; the resolver may match a
+   later node.  The bctx row is corroboration, not the only decider - the
+   decider table's primary comparisons are bmac vs umac0/umac1 and cf1.
+4. The class user-id writer (class+0x3E2 binding) is still undecoded; the
+   0x0077/svi lever must not be used as a fix or a conclusion while
+   class0+0x3E2 = 0x0FFF and its effect is [U].
+5. The rung must keep the A45 staging (AP_MLME_STA_VAP_INFO=2 accepted by the
+   A33 gate) and the fail-closed UART capture; this patch does not edit fire
+   scripts.
+6. No on-air capture: PASS-STEP relies on the client's own EAPOL-Key RX witness.

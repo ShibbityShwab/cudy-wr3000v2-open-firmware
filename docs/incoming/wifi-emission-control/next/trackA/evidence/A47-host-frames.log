@@ -1,0 +1,13 @@
+== A47 host (device-free) frame/gate harness re-run
+The A46 Stage 1 change adds no h2d_msg enum member, no functional frame and no
+parameter - only read-only witness rows inside h2d_status.  The A41 29-check
+harness is unchanged and re-run as the H2D-layer regression guard.
+command: /tmp/a47/host_frames_test (compiled against the current tree
+         h2d_send_logic.c + h2d_frames.c + hcc_core.c, -Wall -Wextra -Werror
+         -pedantic; compile PASS)
+result: 29/29 checks pass.
+  switch wire = 000100001000230000005a5a01010000
+  notify direct wire = 000100001400220000005a5a0000010001000000
+  notify vendor wire = 000100001400220000005a5a0000010000000000
+A41 host frame/gate checks: 29 passed, 0 failed
+

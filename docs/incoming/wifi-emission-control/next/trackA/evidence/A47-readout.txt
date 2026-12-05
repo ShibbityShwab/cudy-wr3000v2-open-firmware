@@ -1,0 +1,105 @@
+== A47 readout / observable evidence (A46 Stage 1, witness-only; params stay 104)
+
+== WHY (A46 decode, A45 fire) ==
+A45's valid fire read class0+0xF8 = 1 and the witness printed uid=1, but A46
+decoded FUN_001028F4 (CA 0x1028F4): for a type!=1 class the uid is class+0xF8
+ONLY when memcmp(class+0xF1, block6, 6) == 0 (fast path); otherwise the
+resolver walks the class MAC-keyed hash list (bucket = sum(block6) & 0xF, heads
+at class+0xFC+8*b, node+0x12 = MAC, node+0x18 = uid).  block6 is the per-band
+rate-context MAC at CA 0x001A8480 + 0x380*chip + 0x1C0*band + 0xA4
+= CA 0x001A8524 for chip0/band0.  The A45 witness evaluated NEITHER branch; its
+uid=1 is the class+0xF8 cache value written by the g0 id7 user_add handler
+(CA 0x9832C) and is NOT a measurement of the walk.  A46 hypothesis H1
+(leading): the per-band block is never installed by our host (all eight
+validity bytes CA 0x001A852E+8r are 0; the only writer is the firmware internal
+event handler CA 0x66920 for event keys 0x321-0x328, and no host g0-id1 key maps
+to it), so the fast path cannot match and the hash path resolves a different
+(empty-row) user - all consistent with state=0x20/submit=0.  A45 also proved
+which user ids can match: user 0's row is empty, user 1's row is live.
+
+== P0 - the A47 witness rows (all read-only, SKIPPED-gated, appended) ==
+1) "bandstage decider": per-band block MAC CA 0x001A8524..A9 (b0..b5) and
+   block+0xAA flag CA 0x001A852A (byte 2 of the word at CA 0x001A8528),
+   user0/user1 MACs read from their user objects +0x12..0x17 (resolved via the
+   A37 meta table CA 0x00171510; +0x18 uid printed), so the client MAC appears
+   as umac1 and the alternate user as umac0.
+2) "bandstage decider2": full class0 cache MAC class0+0xF1..F6 (class0 resolved
+   through CA 0x00171458 + u16 bias CA 0x00171504), class0+0xF8, the per-band
+   selector bytes u8[CA 0x001A6C18 + 4*band + 0..3] (the selector is byte +2;
+   it settles A46 H5), and the eight pass-1 validity bytes CA 0x001A852E+8r
+   (the eight entry words remain in the A43 "band" row).
+3) "bandstage bctx": hash bucket = (sum(b0..b5) & 0xF), class0+0xFC+8*bucket
+   head (CA printed), and the first node's +0x12 MAC / +0x18 uid when the head
+   is a plausible fw-RAM object pointer.
+The existing A43/A45 rows (vap/d6f/grp, band entries, rows u0/u1, user aid=1
+object/blocks/classes, svi, walkuser/walkrow, logstore) are kept unchanged.
+
+== DECIDER TABLE (one capture; A46 section 7 Stage 1) ==
+Compare the printed values:
+* bmac == umac1 (the client MAC) OR (cf1 == bmac AND f8 == 1):
+  H1 FALSIFIED - the fast path must have returned class+0xF8 = 1, so the
+  resolved uid is 1 and the walk would have set the gate; the defect is in the
+  walk execution (stack out-param / selector).  Do NOT fire a functional lever;
+  re-decode CA 0xEF2A0-0xEF340 with the observed block bytes.
+* bmac == umac0 (or bmac matches no user object while cf1 != bmac):
+  H1 CONFIRMED (hash path; a no-match would have errored with 0x4, so it
+  matched an existing user, most plausibly user 0): go to A46 Stage 2 - the
+  functional IE-parity lever (new default-off param, params 104 -> 105:
+  0x07D1 protocol/bw and 0x07D5 protocol-mode/handle fields from the assoc IEs)
+  plus the class user-id writer decode.
+* bmac all zero / stale AND cf1 != bmac:
+  H1 CONFIRMED (the fast path cannot match): go to Stage 2.
+* selector byte (CA 0x001A6C18+4*band+2) != 1:
+  H5 - the failing walk is not CA 0xEF2A8; stop and re-decode the selector
+  path before any further functional work.
+* class0+0x3E0/0x3E2 (svi row) stay 0/0x0FFF: the 0x0077 effect remains
+  unmeasured (do not use it as a fix or as a conclusion).
+Additional cross-checks: if bmac == umac1 and the fire still shows state=0x20
+with submit=0, that is the "H1 falsified" branch (walk execution), not an IE
+problem.  If bmac==umac0 but the walk still returns 0, the per-user row for
+user0 is empty by construction (A45 captured u0 row all zero) - Stage 2 is the
+only host-side input left in this stage.
+
+== WITNESSES THE FIRE READS ==
+h2d_status: all A41/A43/A45 rows plus the three A47 rows above; a SKIPPED
+decider makes the fire INVALID (never a guess).
+dmesg: family posts + one 0x0077 line per association; refusals are dev_warn.
+rx_attrib/data_tx_status/dp_tx_status: unchanged.
+
+== FIRE PLAN (round297-a46; owner-side) ==
+Line: the A45 line exactly (F1b image, round296 lineage) + this witness-only
+module (params 104) + AP_MLME_STA_VAP_INFO=2 kept only to keep the line
+byte-identical (A46: its effect is [U]/inert - do not rely on it) +
+h2d_send_budget=8.  One attended cold boot, one module load, no rmmod; recovery
+door armed, bench link PASS; verified UART capture (fail-closed, stale-safe,
+>= 600 s, same pid throughout) - do not read the functional result of a run
+whose capture did not start.  W = build/linux-kbuild/waves/round297-a46.
+ENTRY WITNESS (mandatory): A28 valid (client authenticated+associated);
+switch_sent=1; notify_sent>=2; handler_runs>=1; cfg_posts % 6 == 0 &&
+cfg_refused == 0; one 0x0077 dmesg line (32 B) per association; no SKIPPED
+decider; no read fault/page alarm; working UART capture.
+PASS-STEP: submit >= 1 AND u1t0 rptr > 0 AND data_tx completed >= 1 AND
+eapol tx >= 1 AND msg1 >= 1 AND the client shows an EAPOL-Key RX line.
+PASS-FULL: CTRL-EVENT-CONNECTED.
+PARTIAL-TX: rptr/completed advance but no client EAPOL-Key RX -> next wall
+on-air/rate/RX (record, no retry in the same boot).
+FAIL classification: as the decider table above (H1 falsified -> walk
+execution re-decode, no fire; H1 confirmed -> Stage 2 IE-parity lever;
+selector != 1 -> H5 stop).  Also: state==0 -> silent gate skip; state & 0x4 ->
+builder error (chip/band or pre-builder); & 0x8 -> user object; & 0x2 -> pool.
+INVALID: any standard A28/A30/A33/A35/A37/A41/A43/A45 gate failure; module
+pin/sha/params mismatch (params must be 104); entry witness missing; any
+decisive witness SKIPPED; a run without a working UART capture.
+STOP: unchanged from A33/A35/A37/A39/A41/A43/A45 (no reload; failed table
+read-back closes the lane; page/mask drift, SError/panic, H2D refusals beyond
+the liveness stub -> stop; one completion poll per load).
+Crash/reset rule: the functional result is unreadable; run the A44 4.3 A/B arms
+with the fixed UART capture before any further decode.
+
+== WHAT THE PATCH DOES NOT DO ==
+- No new parameter (params stay 104), no functional lever change: data_tx_kick,
+  data_tx_notify_mode, ap_mlme_user_cfg, ap_mlme_sta_vap_info 0/1/2 and all
+  A28/A30/A32/A34/A37/A39/A41/A43/A45 behaviour are untouched (only h2d_send.c
+  changed; read-only witness code).
+- No firmware/F1b change, no new MAC register, no host write to the firmware
+  rate table, no H5 shadow publish, no fire script edit, no commit.
