@@ -10029,3 +10029,36 @@ DATA_TX_AP_GATE=1 DATA_TX_RECOVER=1 AP_MLME_NOTIFY_LATE=1, IPv6 disabled on wlan
 early data_tx_status/dp_tx_status snapshots. PASS-STEP = client supplicant shows EAPOL-Key RX and the
 box data-tx eapol msg1>=1 completed>=1; PASS-FULL = CTRL-EVENT-CONNECTED; PARTIAL splits into the
 data-class TX wall or the data-ring RX wall; FAIL = unchanged 10 s deauth with no post after start_ap.
+
+# 323. A33 EAPOL/DATA-TX FIX BUILT AND STAGED (P1/P2/P3 + readout, ALL DEFAULT-OFF); FIRE LINE READY; INDEPENDENT AUDIT IN FLIGHT
+
+impl2 implemented the A32 fix; it is built, patched and pinned (host-only; driver tree only; A28/A30
+behavior unchanged at defaults):
+
+* **P1 `data_tx_ap_gate`** (default 0): 1 = refuse/count (`dropped_preattach`, -EAGAIN, no ring write)
+  all data frames until `start_ap` has committed (new ap-ready flag set in the start_ap path, cleared at
+  stop); stops the ring being seeded before the MAC/band is armed.
+* **P2 `data_tx_recover`** (default 0): 1 = on the bounded completion timeout quarantine the stuck
+  in-flight slots (their DMA buffers are never reused/freed for the load; skbs returned), keep the lane
+  usable instead of latching stalled; slot selection/completion walk skip quarantined slots
+  (capacity = DEPTH - quarantined), counters + one rate-limited log. 0 = the original latch path
+  verbatim; the formerly silent stalled branch now always counts `dropped_stalled`.
+* **P3 `ap_mlme_notify_late`** (default 0): 1 = cfg80211_new_sta() after the firmware user_add +
+  asoc-state-1/3 posts (assoc response still first). 0 = the current A30 order.
+* **P4 readout:** data_tx_status/cfg80211_status now show ap_ready, dropped(preattach/stalled),
+  recovered, quarantined, eapol posts/completed/msg1/msg3.
+* **Pins:** module `db7dff6f...` (1,926,092 B, 100 params); deploy `26f35a68...` (568,600 B, 100
+  params, already in the artifacts slot); patch 0015 `07ef4915...` (16,698 B, 404 lines, 19 hunks,
+  4 files, +202/-28); build gate EXPECT_PARAMS 97 -> 100 (build.sh 7515f4ff...); KATs 116/87/85; two
+  identical clean builds; default-off guard disassembly + flow proof.
+* **Fire line staged (gitignored scripts):** wrapper `a0c44b96...`, rung `61e6d309...`; the line is
+  the A30 line + `DATA_TX_TIMEOUT_MS=2000 DATA_TX_AP_GATE=1 DATA_TX_RECOVER=1 AP_MLME_NOTIFY_LATE=1`;
+  the wrapper intent guard requires those exact values (exit 16 otherwise); identity capture, gates and
+  the A28 validity chain include the four new params; the rung insmods/proves/gates them, disables
+  IPv6 on wlan0 before netdev-up (the A32 boot-stall source), and takes early
+  data_tx_status/dp_tx_status/dmesg snapshots (pulled into $W/a33-early/). Wave `round290-a33`.
+
+Independent a33-verify audit is in flight (pins, default-off proof, P1/P2/P3 semantics and the P2
+quarantine math, fire-line staging, honest PASS/PARTIAL/FAIL definitions). The fire runs only after
+its GO; PASS-STEP = client supplicant shows EAPOL-Key RX and the box data-tx eapol msg1>=1
+completed>=1; PASS-FULL = CTRL-EVENT-CONNECTED.

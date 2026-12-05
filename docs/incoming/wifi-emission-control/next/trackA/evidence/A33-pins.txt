@@ -1,0 +1,89 @@
+== A33 A32 EAPOL/data-TX fix (P1/P2/P3/P4) pins
+host stamp: 2569-12-05T07:4xZ (raw host clock; lane doc date 2026-12-05)
+lane: wifi-emission-control, TrackA A33; host-only, no device contact, no fire,
+no commit/push.  A28/A30 default behaviour, service.c (A25), the F1b image, the
+tracked firmware and the fire scripts are untouched.
+
+== NEW PARAMETERS (97 -> 100 total; the driver-tree build gate is updated) ==
+1. data_tx_ap_gate (uint, 0644, default 0) - hi5622_data_tx.c
+   0 = accepted line (no gate) / 1 = refuse every data frame until start_ap has
+   committed the AP (counted in dropped_preattach; nothing written to the ring).
+   Flag hi5622_data_tx_ap_ready is set in hi5622_scan_op_start_ap() after the
+   committed path and cleared in hi5622_scan_op_stop_ap().
+2. data_tx_recover (uint, 0644, default 0) - hi5622_data_tx.c
+   0 = accepted line (bounded timeout latches stalled=1 for the module load) /
+   1 = quarantine the stuck in-flight slots (DMA buffers never reused/freed for the
+   load), keep the lane usable (recovered/quarantined counters, one rate-limited
+   log).  dropped_stalled counts the previously silent stalled-branch refusals
+   always (counter only).
+3. ap_mlme_notify_late (uint, 0644, default 0) - hi5622_ap_mlme.c
+   0 = current order (cfg80211_new_sta before the wire posts when
+   ap_mlme_assoc_fix=1) / 1 = notify after the firmware user_add + asoc-state-3
+   posts (hostapd's msg1 cannot precede the firmware per-STA context; A32 H8).
+(A28's mgmt_ctl_parity and A29/A30's ap_mlme_assoc_fix / assoc_tx_aid code is
+ untouched; their params are still present with the same defaults.)
+
+== NEW READOUT ROWS (read-only; A32 P4) ==
+data_tx_status (also included in cfg80211_status):
+  "data-tx: ... free=%u ap_ready=%u"
+  "data-tx tx: ... dropped(..., full=%u preattach=%u stalled=%u) timeouts=%u
+                recovered=%u quarantined=%u stray=%u ..."
+  "data-tx eapol: posts=%u tx=%u msg1=%u msg3=%u 4_4_like=%u ..."
+(all under the 4096-byte cfg80211_status buffer; no device access added)
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 97 -> 100; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 7515f4ffb30a0084c542438cbf94ecab8d166209d42f896e174946df0286c012
+   (previous A30 pin 22fdcdc8...)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1926092  sha256 db7dff6f305b04d0aca6f344316abe7f1d263208b5a56ffefaad62d82900590f
+   params 100, symtab symbols 3887, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1926092  sha256 db7dff6f305b04d0aca6f344316abe7f1d263208b5a56ffefaad62d82900590f
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 568600  sha256 26f35a680ad19ba6b2e72f37bf07711f65cfffc468683611d66905dbcfa74487
+   params 100, .symtab/.strtab kept, symtab symbols 3826
+-- patch 0015:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0015-eapol-tx-fix.patch
+   sha256 07ef49156fa6b56c7c64fbabed273ee587856a5e3f914e38f8edf841165cf236
+   size 16698 B  lines 404  hunks 19  files 4
+   applies on top of the 0002-0014 chain; forward+reverse+regeneration identical
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30 tree):
+   hi5622_ap_mlme.c  a699ff6f2c894a5e315ce8c71c133d7b4348767a116d6f018877045cd68d3bb2
+   hi5622_data_tx.c  565f346b09e0f6618436bba27e376ad9a890e648ed0af98d6e419ae873f982dd
+   hi5622_data_tx.h  e99cf6beaad81076797407b578bac6e7f69fc36de3a654536955e3346ba1743a
+   hi5622_scan.c     2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
+   (hi5622_data_tx_logic.c 06e88581..., service.c 2ba9a239..., hi5622_mgmt_logic.c
+    14799009..., hi5622_mgmt.c e00b8b3c..., hi5622_cfg80211.c b54798be... unchanged)
+-- edited sources:
+   hi5622_ap_mlme.c  31384faf092bd334354660a5edf5db0ddcdf2f858f5f60baae5fcccfdae8503d
+   hi5622_data_tx.c  f9d41b87453a102595287f6dadaf26eaa084c3242d7d569b97251495e39be372
+   hi5622_data_tx.h  e510a6c1eb994d24945f45646f09d9a1a5c21363d303de9c4ee04599d241e833
+   hi5622_scan.c     e13aad1ab1fc56831768ccbc9111a999c52253e0d1e7ef2b5a4415c075849e98
+-- KAT (unchanged sources; all three blocks): 116/116, 87/87, 85/85
+   (stock_parity d7c3ff04..., stock_setmac_once 95499e6a..., rx_attrib cc0733a4...)
+-- artifact content check: modinfo shows 100 params incl. data_tx_ap_gate:uint,
+   data_tx_recover:uint and ap_mlme_notify_late:uint (plus the A28/A30 params);
+   nm shows hi5622_data_tx_ap_ready, hi5622_data_tx_ap_gate, hi5622_data_tx_recover,
+   hi5622_ap_mlme_notify_late and the hi5622_data_tx_ap_ready_set symbol.
+
+== RISKS (independent audit before firing; see A32 sec. 10.3) ==
+1. P1 gate flag: if hi5622_data_tx_ap_ready is never set, every data frame is
+   refused (fail-closed, no device write) - diagnosed by dropped_preattach>0 and
+   ap_ready=0; fix the flag point and re-fire.
+2. P2 quarantine: quarantined DMA buffers are never reused/freed for the module
+   load; slot capacity drops by the quarantine count; a fully quarantined pool
+   fails closed via dropped_full.  Late completions of quarantined entries are
+   absorbed by the existing adv > in_flight clamp / idle baseline refresh (the
+   residue - a truly-late quarantined completion arriving after the next post and
+   being clamped onto a live slot - is [U], bounded, and the A32 report accepts it
+   for this bench; with P1/P3 the known timeout trigger should not occur).
+3. P3 notify-late: hostapd's WPA start moves about 0.5 s later; client budget is
+   10 s and the assoc response stays first (A30 P-AS1 preserved).
+4. The default parameters are inert (source + built-module guard-branch proof in
+   A33-guard-disasm.txt); A28/A30 default behaviour is unchanged and their fire
+   lines remain reproducible with the new params at 0.

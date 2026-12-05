@@ -1,0 +1,404 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -100,6 +100,17 @@
+ MODULE_PARM_DESC(assoc_tx_aid,
+ 		 "assoc-response TX-control user id (A29 P-AS3): 0 (default) = 0x0fff/no per-user context, 1 = the assigned AID (the vendor's station hmac user id in ctl[9..10])");
+ 
++/* A32 P3 (2026-12-05): default-off late station notify.  When 1, in the
++ * hap_assoc_rsp_fix path cfg80211_new_sta() moves from before the response
++ * post to after the firmware user_add + asoc-state-3 posts, so hostapd's
++ * first EAPOL-Key msg1 cannot be built before the firmware per-STA context
++ * exists (A32 H8).  0 = the current order exactly (notify before the wire
++ * posts when ap_mlme_assoc_fix=1). */
++unsigned int hi5622_ap_mlme_notify_late;
++module_param_named(ap_mlme_notify_late, hi5622_ap_mlme_notify_late, uint, 0644);
++MODULE_PARM_DESC(ap_mlme_notify_late,
++		 "assoc station-notify ordering (A32 P3): 0 (default) = current order (cfg80211_new_sta before the wire posts when ap_mlme_assoc_fix=1) / 1 = notify after the firmware user_add + asoc-state posts (hostapd's WPA start cannot precede the firmware per-STA context)");
++
+ /* ===================================================================
+  * Sizing
+  * =================================================================== */
+@@ -813,7 +824,7 @@
+ 			hap.assoc_bad++;
+ 			return;
+ 		}
+-		if (!s->host_notified) {
++		if (!hi5622_ap_mlme_notify_late && !s->host_notified) {
+ 			hap_host_station_add(req.sa, aid, req.ies, req.ies_len);
+ 			s->host_notified = true;
+ 			notified_now = true;
+@@ -900,9 +911,15 @@
+ 				 aid, rc);
+ 		}
+ 	}
+-	if (!rsp_posted && !s->host_notified) {
++	if (!s->host_notified) {
++		/* A32 P3: with ap_mlme_notify_late=1 this is the notify point
++		 * (after user_add + asoc states 1/3); with the accepted order
++		 * (param 0, ap_mlme_assoc_fix=1) the gated path already
++		 * notified before the response and this is a no-op; in the
++		 * default path it is the original notify point. */
+ 		hap_host_station_add(req.sa, aid, req.ies, req.ies_len);
+ 		s->host_notified = true;
++		notified_now = true;
+ 	}
+ 	dev_info(&hap.ctx->pdev->dev,
+ 		 "ap_mlme: STA %pM ASSOCIATED (AID %u, %u IE bytes%s): user_add g0 id7 + 0x07D2 1->3 + assoc rsp posted, cfg80211 notified (stations=%u, rx auth/assoc %u/%u)\n",
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -95,8 +95,39 @@
+ MODULE_PARM_DESC(data_tx_timeout_ms,
+ 	"bounded TX completion timeout in ms; on expiry the data-TX lane closes for this module load (no retry)");
+ 
++/* A32 P1 (2026-12-05): default-off AP gate for the data-TX lane.  When 1 the
++ * lane refuses (and counts in dropped_preattach) every data frame until
++ * hi5622_scan_op_start_ap() has committed the AP (the band is armed and the
++ * firmware VAP context is up); the flag is set there and cleared on stop_ap.
++ * 0 = the accepted line: no gate, the pre-AP frames can seed the ring. */
++unsigned int hi5622_data_tx_ap_gate;
++module_param_named(data_tx_ap_gate, hi5622_data_tx_ap_gate, uint, 0644);
++MODULE_PARM_DESC(data_tx_ap_gate,
++	"AP-gate the data-TX lane: 0 (default) = accepted line (no gate) / 1 = refuse (dropped_preattach) data frames until start_ap has committed the AP");
++
++/* A32 P2 (2026-12-05): default-off completion-timeout recovery.  When 1 a
++ * bounded completion timeout quarantines the stuck in-flight slots (their
++ * DMA buffers are never reused nor freed for this module load) and keeps the
++ * lane usable instead of latching stalled=1; dropped_stalled counts every
++ * refusal on the failed/stalled branch (unconditional, diagnostic only).
++ * 0 = the accepted line: the first timeout latches stalled=1 for the load. */
++unsigned int hi5622_data_tx_recover;
++module_param_named(data_tx_recover, hi5622_data_tx_recover, uint, 0644);
++MODULE_PARM_DESC(data_tx_recover,
++	"data-TX completion-timeout policy: 0 (default) = latch stalled for the module load (accepted line) / 1 = quarantine the stuck slots and keep the lane usable (dropped_stalled/recovered/quarantined counters)");
++
++/* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
++ * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
++bool hi5622_data_tx_ap_ready;
++
++void hi5622_data_tx_ap_ready_set(bool ready)
++{
++	hi5622_data_tx_ap_ready = ready;
++}
++
+ struct hdtx_slot {
+ 	bool		used;
++	bool		quarantined;	/* A32 P2: device-owned buffer, never reused */
+ 	u8		protect;
+ 	u8		eapol_msg;
+ 	u8		ptk_done_like;
+@@ -124,6 +155,7 @@
+ 	struct hdtx_slot	slot[HDTX_POOL_DEPTH];
+ 	u16			in_flight;
+ 	u16			head;
++	u16			tail;		/* index of the last posted slot (A32 P2) */
+ 	bool			rptr_valid;
+ 	bool			stalled;
+ 	bool			failed;
+@@ -142,9 +174,14 @@
+ 	u32	dropped_nonlinear;
+ 	u32	dropped_full;
+ 	u32	timeouts;
++	u32	dropped_preattach;	/* A32 P1: refused before the AP start committed */
++	u32	dropped_stalled;	/* A32 P2: refused on the failed/stalled branch */
++	u32	recovered;		/* A32 P2: timeout recoveries */
++	u32	quarantined;		/* A32 P2: slots quarantined (never reused) */
+ 	u32	stray_completions;
+ 	u32	poll_errors;
+ 	u32	probe_posts;
++	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
+ 	u32	eapol_tx;
+ 	u32	eapol_msg1;
+ 	u32	eapol_msg3;
+@@ -217,6 +254,22 @@
+ 		dev_kfree_skb_any(skbs[i]);
+ }
+ 
++/* A32 P2: the next pool slot in FIFO order, skipping quarantined slots.
++ * With no quarantined slots this is exactly (idx + 1) % HDTX_POOL_DEPTH, the
++ * arithmetic the accepted line uses. */
++static u16 hdtx_next_slot(struct hi5622_data_tx *d, u16 idx)
++{
++	u16 i;
++
++	for (i = 1u; i <= HDTX_POOL_DEPTH; i++) {
++		u16 n = (u16)((idx + i) % HDTX_POOL_DEPTH);
++
++		if (!d->slot[n].quarantined)
++			return n;
++	}
++	return idx;
++}
++
+ /* ------------------------------------------------------------------ */
+ /* TX: build -> decide -> pool -> proven dp post                      */
+ /* ------------------------------------------------------------------ */
+@@ -244,6 +297,16 @@
+ 		d->last_err = -EINVAL;
+ 		return -EINVAL;
+ 	}
++	/* A32 P1 (data_tx_ap_gate, default 0 = accepted line): never seed the
++	 * data MSDU ring before hi5622_scan_op_start_ap() has committed the AP
++	 * (the box's own IPv6 MLD/DAD frames arrive at netdev-up, before the
++	 * band is armed, and used to start the completion timeout that closed
++	 * the lane for the rest of the load).  Nothing is written to the ring;
++	 * the frame is counted and dropped by the caller exactly as before. */
++	if (hi5622_data_tx_ap_gate && !hi5622_data_tx_ap_ready) {
++		d->dropped_preattach++;
++		return -EAGAIN;
++	}
+ 	is_mcast = hdtx_is_multicast(eth.da);
+ 	if (!is_mcast) {
+ 		csta = hsop_sta_find_const(&c->sta_table, eth.da);
+@@ -295,15 +358,25 @@
+ 
+ 	spin_lock_irqsave(&d->lock, flags);
+ 	if (d->failed || d->stalled) {
++		/* A32 P2/P4: the stalled branch used to be silent; always count
++		 * it so a fire can see the refusals (counter only, no wire
++		 * change at the default parameters). */
++		d->dropped_stalled++;
+ 		rc = -EIO;
+ 		goto out_unlock;
+ 	}
+-	if (d->in_flight >= HDTX_POOL_DEPTH) {
++	if ((u32)d->in_flight >= HDTX_POOL_DEPTH - d->quarantined) {
+ 		d->dropped_full++;
+ 		rc = -ENOSPC;
+ 		goto out_unlock;
+ 	}
+-	slot = &d->slot[(d->head + d->in_flight) % HDTX_POOL_DEPTH];
++	if (d->in_flight == 0u) {
++		while (d->slot[d->head].quarantined)
++			d->head = hdtx_next_slot(d, d->head);
++		slot = &d->slot[d->head];
++	} else {
++		slot = &d->slot[hdtx_next_slot(d, d->tail)];
++	}
+ 	rc = hdtx_frame_write(slot->buf, HDTX_FRAME_AREA, HDTX_OWNER, mpdu,
+ 			      (u32)mpdu_len, &off);
+ 	if (rc) {
+@@ -340,6 +413,9 @@
+ 	ether_addr_copy(slot->da, eth.da);
+ 	slot->eapol_msg = is_eapol ? eapol.msg : HDTX_EAPOL_MSG_NONE;
+ 	slot->ptk_done_like = (is_eapol && eapol.ptk_done_like) ? 1u : 0u;
++	if (slot->eapol_msg != HDTX_EAPOL_MSG_NONE)
++		d->eapol_posts++;
++	d->tail = (u16)(slot - d->slot);
+ 	d->in_flight++;
+ 	d->posts++;
+ 	if (slot->protect)
+@@ -386,8 +462,12 @@
+ 	unsigned long flags;
+ 	u32 wptr = 0, rptr = 0, adv = 0;
+ 	bool rearm = false, stalled = false, poll_ok = false;
++	bool recovered = false;
++	char recover_log[512];
+ 	int rc;
+ 
++	recover_log[0] = '\0';
++
+ 	d->poll_runs++;
+ 	rc = hi5622_dp_tx_data_poll(c->ctx, 0u, &wptr, &rptr);
+ 	poll_ok = (rc == 0);
+@@ -443,8 +523,7 @@
+ 						ndone++;
+ 					}
+ 				}
+-				d->head = (u16)((d->head + 1u) %
+-						HDTX_POOL_DEPTH);
++				d->head = hdtx_next_slot(d, d->head);
+ 				d->in_flight--;
+ 				adv--;
+ 			}
+@@ -456,22 +535,78 @@
+ 			msecs_to_jiffies(hi5622_data_tx_timeout_ms);
+ 
+ 		if (time_after(jiffies, oldest->posted + limit)) {
+-			/* bounded completion timeout: return the net stack's
+-			 * skbs, keep the DMA buffers (parity), close the lane */
+-			d->stalled = true;
+-			d->timeouts++;
+-			for (i = 0; i < d->in_flight; i++) {
+-				struct hdtx_slot *s =
+-					&d->slot[(d->head + i) %
+-						 HDTX_POOL_DEPTH];
+-
+-				if (s->skb && nfreed < HDTX_POOL_DEPTH)
+-					freed[nfreed++] = s->skb;
+-				s->skb = NULL;
++			if (hi5622_data_tx_recover) {
++				/* A32 P2: quarantine every in-flight slot (its DMA
++				 * buffer stays device-owned: never reused and never
++				 * freed for this module load), return the net stack's
++				 * skbs and keep the lane usable.  The quarantine set
++				 * is constant while frames are in flight, so the
++				 * FIFO order is preserved by hdtx_next_slot(). */
++				u16 idx[HDTX_POOL_DEPTH];
++				u8 qmsg[HDTX_POOL_DEPTH];
++				u8 qda[HDTX_POOL_DEPTH][ETH_ALEN];
++				u16 qlen[HDTX_POOL_DEPTH];
++				unsigned int nq = 0, j;
++				u16 pos = d->head;
++				int off;
++
++				for (j = 0; j < d->in_flight &&
++					    nq < HDTX_POOL_DEPTH; j++) {
++					idx[nq] = pos;
++					qmsg[nq] = d->slot[pos].eapol_msg;
++					qlen[nq] = d->slot[pos].mpdu_len;
++					ether_addr_copy(qda[nq],
++							d->slot[pos].da);
++					nq++;
++					pos = hdtx_next_slot(d, pos);
++				}
++				for (j = 0; j < nq; j++) {
++					struct hdtx_slot *qs =
++						&d->slot[idx[j]];
++
++					if (qs->skb &&
++					    nfreed < HDTX_POOL_DEPTH)
++						freed[nfreed++] = qs->skb;
++					qs->skb = NULL;
++					qs->used = false;
++					qs->quarantined = true;
++				}
++				d->quarantined += nq;
++				d->recovered++;
++				d->timeouts++;
++				d->in_flight = 0;
++				d->head = 0;
++				d->tail = 0;
++				recovered = true;
++				off = scnprintf(recover_log,
++						sizeof(recover_log),
++						"data_tx: recover: %u in-flight slot(s) quarantined - DMA buffers never reused/freed this load; net-stack skbs returned; lane stays usable (recovered=%u quarantined=%u):",
++						nq, d->recovered, d->quarantined);
++				for (j = 0; j < nq && off < (int)sizeof(recover_log); j++)
++					off += scnprintf(recover_log + off,
++							 sizeof(recover_log) - (size_t)off,
++							 " slot %u eapol_msg=%u da=%pM mpdu_len=%u B",
++							 idx[j], qmsg[j], qda[j],
++							 qlen[j]);
++			} else {
++				/* bounded completion timeout: return the net
++				 * stack's skbs, keep the DMA buffers (parity),
++				 * close the lane */
++				d->stalled = true;
++				d->timeouts++;
++				for (i = 0; i < d->in_flight; i++) {
++					struct hdtx_slot *s =
++						&d->slot[(d->head + i) %
++							 HDTX_POOL_DEPTH];
++
++					if (s->skb && nfreed < HDTX_POOL_DEPTH)
++						freed[nfreed++] = s->skb;
++					s->skb = NULL;
++				}
++				d->in_flight = 0;
++				d->head = 0;
++				stalled = true;
+ 			}
+-			d->in_flight = 0;
+-			d->head = 0;
+-			stalled = true;
+ 		}
+ 	}
+ 	if (d->stalled)
+@@ -497,6 +632,8 @@
+ 		dev_err(d->dev,
+ 			"data_tx: bounded completion timeout (%u ms): device rptr did not consume the posted frame - lane CLOSED for this module load (no retry; a power-cycle/module reload is the reset; the DMA buffers stay owned by the device)\n",
+ 			hi5622_data_tx_timeout_ms);
++	if (recovered)
++		dev_info_ratelimited(d->dev, "%s\n", recover_log);
+ 	if (rearm)
+ 		queue_delayed_work(system_wq, &d->poll,
+ 				   msecs_to_jiffies(HDTX_POLL_MS));
+@@ -668,29 +805,32 @@
+ 	spin_lock_irqsave(&d->lock, flags);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx: data_tx=%u peer_required=%u protect=%u timeout_ms=%u stalled=%u failed=%u pool=%u in_flight=%u free=%u\n",
++			       "data-tx: data_tx=%u peer_required=%u protect=%u timeout_ms=%u stalled=%u failed=%u pool=%u in_flight=%u free=%u ap_ready=%u\n",
+ 			       hi5622_data_tx_enable, hi5622_data_tx_peer,
+ 			       hi5622_data_tx_protect,
+ 			       hi5622_data_tx_timeout_ms,
+ 			       d->stalled ? 1u : 0u, d->failed ? 1u : 0u,
+ 			       HDTX_POOL_DEPTH, d->in_flight,
+-			       (unsigned int)(HDTX_POOL_DEPTH - d->in_flight));
++			       (unsigned int)(HDTX_POOL_DEPTH - d->in_flight),
++			       hi5622_data_tx_ap_ready ? 1u : 0u);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx tx: posts=%u completed=%u protected=%u unprotected=%u dropped(off=%u gate=%u peer=%u unauth=%u big=%u short=%u nonlin=%u full=%u) timeouts=%u stray=%u poll_errors=%u probes=%u\n",
++			       "data-tx tx: posts=%u completed=%u protected=%u unprotected=%u dropped(off=%u gate=%u peer=%u unauth=%u big=%u short=%u nonlin=%u full=%u preattach=%u stalled=%u) timeouts=%u recovered=%u quarantined=%u stray=%u poll_errors=%u probes=%u\n",
+ 			       d->posts, d->completed, d->protected_tx,
+ 			       d->unprotected_tx, d->dropped_off,
+ 			       d->dropped_gate, d->dropped_peer,
+ 			       d->dropped_unauth, d->dropped_big,
+ 			       d->dropped_short, d->dropped_nonlinear,
+-			       d->dropped_full, d->timeouts,
++			       d->dropped_full, d->dropped_preattach,
++			       d->dropped_stalled, d->timeouts,
++			       d->recovered, d->quarantined,
+ 			       d->stray_completions, d->poll_errors,
+ 			       d->probe_posts);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx eapol: tx=%u msg1=%u msg3=%u 4_4_like=%u (vendor hmac_is_eapol_key_ptk_4_4 shape on TX completion; not used to authorize - hostapd .change_station owns AUTHORIZED)\n",
+-			       d->eapol_tx, d->eapol_msg1, d->eapol_msg3,
+-			       d->eapol_4_4_like);
++			       "data-tx eapol: posts=%u tx=%u msg1=%u msg3=%u 4_4_like=%u (posts = EAPOL frames submitted; tx/msg1/msg3 = completed; not used to authorize - hostapd .change_station owns AUTHORIZED)\n",
++			       d->eapol_posts, d->eapol_tx, d->eapol_msg1,
++			       d->eapol_msg3, d->eapol_4_4_like);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+ 			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
+--- a/hi5622_data_tx.h
++++ b/hi5622_data_tx.h
+@@ -37,6 +37,14 @@
+ extern unsigned int hi5622_data_tx_peer;	/* data_tx_peer: peer required */
+ extern unsigned int hi5622_data_tx_protect;	/* data_tx_protect: 0/1/2   */
+ extern unsigned int hi5622_data_tx_timeout_ms;	/* completion timeout      */
++extern unsigned int hi5622_data_tx_ap_gate;	/* A32 P1: AP-start gate   */
++extern unsigned int hi5622_data_tx_recover;	/* A32 P2: timeout recover */
++
++/* A32 P1: the AP-start gate state.  hi5622_scan_op_start_ap() sets it after
++ * the committed path and hi5622_scan_op_stop_ap() clears it; hdtx_send()
++ * refuses data frames while it is false iff data_tx_ap_gate=1. */
++extern bool hi5622_data_tx_ap_ready;
++void hi5622_data_tx_ap_ready_set(bool ready);
+ 
+ /* Probe the tx/rx object and allocate the in-flight pool (called from
+  * hi5622_cfg80211_init; no device access).  Returns 0 even when the pool
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -54,6 +54,7 @@
+ #include "vapstart_frames.h"
+ #include "hi5622_ap_mlme.h"
+ #include "hi5622_chan_txcali.h"
++#include "hi5622_data_tx.h"
+ 
+ /* =====================================================================
+  * helpers
+@@ -6390,6 +6391,11 @@
+ 		 hi5622_scan_vap_wait_valid(c->ctx, HI5622_STAB_VAP_WAIT_MS) ?
+ 			"nonzero" : "ZERO",
+ 		 HI5622_STAB_VAP_WAIT_MS);
++	/* A32 P1: the AP start is committed (band armed, VAP context waited) -
++	 * open the data-TX gate for this AP so host-originated data (hostapd's
++	 * EAPOL-Key msg1) is the first traffic that seeds the MSDU ring.  The
++	 * gate is inert unless data_tx_ap_gate=1; stop_ap clears it. */
++	hi5622_data_tx_ap_ready_set(true);
+ 	/* lane wifi-fw-admit D1: read-only admission-table evidence after the
+ 	 * AP start (the D1 fire's second observation point). */
+ 	if (hi5622_vap_wait_valid == 1u) {
+@@ -6429,6 +6435,9 @@
+ 	/* wifi-ap-mlme lane: no new auth/assoc is answered once a stop was
+ 	 * requested (ap_mlme=0 returns without touching anything). */
+ 	hi5622_ap_mlme_ap_down(c);
++	/* A32 P1: the AP is going down - close the data-TX gate again (inert
++	 * unless data_tx_ap_gate=1; set again by the next committed start_ap). */
++	hi5622_data_tx_ap_ready_set(false);
+ 	ops = hi5622_scan_need(wiphy, HI5622_FRAME_CAP_AP_STOP, "stop_ap");
+ 	if (!ops) {
+ 		/* Stability hardening (wifi-stability lane): no reverse-engineered

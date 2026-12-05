@@ -1,0 +1,102 @@
+== A33 readout / observable evidence (driver-only patch; rung/capture changes are owner-side)
+
+== THE THREE PARAMETERS AS IMPLEMENTED ==
+P1 data_tx_ap_gate (hi5622_data_tx.c; default 0; new param)
+  1 = hdtx_send() refuses (d->dropped_preattach++, return -EAGAIN, nothing written
+  to the MSDU ring) every AP data frame until hi5622_data_tx_ap_ready is true.  The
+  flag is set true in hi5622_scan_op_start_ap() right after the committed path
+  (post band-arm / VAP-readback wait) and cleared at the top of
+  hi5622_scan_op_stop_ap().  0 = accepted line: no gate branch at all.
+  Purpose: the box's own IPv6 MLD/DAD frames at netdev-up (before start_ap) cannot
+  seed the ring / start the completion timeout (A32 H1).
+
+P2 data_tx_recover (hi5622_data_tx.c; default 0; new param)
+  1 = on the bounded completion timeout, quarantine every in-flight slot
+  (hdtx_slot.quarantined): its DMA buffer is never reused nor freed for this module
+  load (the net stack's skbs are returned), d->recovered++, d->quarantined += N,
+  d->in_flight = 0, d->head/tail = 0, and the lane stays usable.  Slot selection
+  (hdtx_send) and the completion walk (hdtx_poll_work) skip quarantined slots via
+  hdtx_next_slot(); the send capacity check is DEPTH - quarantined, so a fully
+  quarantined pool fails closed via dropped_full.  One rate-limited dev_info lists
+  each quarantined slot's eapol_msg/da/mpdu_len.  0 = accepted line: the first
+  timeout sets stalled=1 for the module load.  Always (both param values): the
+  previously silent stalled branch counts d->dropped_stalled (diagnostic only).
+
+P3 ap_mlme_notify_late (hi5622_ap_mlme.c; default 0; new param)
+  1 = in the hap_assoc_rsp_fix path, cfg80211_new_sta() moves from before the
+  response post to after hap_post_user_add() + hap_post_asoc_syn(1) +
+  hap_post_asoc_syn(3) (the notify point just before the ASSOCIATED log), on the
+  same s->host_notified guard and with the existing failure-path rollbacks.
+  0 = accepted order: notify before the wire posts when ap_mlme_assoc_fix=1 (and
+  the original notify point in the default path).  Neutralises A32 H8 (hostapd's
+  first msg1 could otherwise precede the firmware per-STA context).
+
+P4 (readout only) data_tx_status (and cfg80211_status, which includes it) now shows:
+  line 1: ... pool in_flight free ap_ready=<flag>
+  tx line: dropped(..., full=, preattach=, stalled=) timeouts= recovered=
+           quarantined= ...
+  eapol line: posts=<new> tx= msg1= msg3= 4_4_like=
+  (read-only; no device access added; well under the 4096-byte cfg80211_status tmp)
+
+== DEFAULT-OFF PROOF (source + built-module guard branches) ==
+Source: P1's branch is guarded by hi5622_data_tx_ap_gate; P2's timeout branch is
+"if (hi5622_data_tx_recover) { recover } else { original latch body }"; P3's gated
+notify condition carries "!hi5622_ap_mlme_notify_late &&" and the tail notify is the
+original point.  All three parameters are BSS zero by default.  The only
+unconditional changes are counters and the hdtx_next_slot() walk, which with zero
+quarantined slots is exactly the accepted (idx+1) % DEPTH arithmetic.
+
+Built-module evidence (A33-guard-disasm.txt; module db7dff6f...):
+  hdtx_send 0x300f8-0x30114: r8 = .LANCHOR1 (=&hi5622_data_tx_recover, .bss 0x3f0;
+  the three vars are contiguous recover 0x3f0 / ap_gate 0x3f4 / ap_ready 0x3f8);
+  ldr r3,[r8,#4] (ap_gate); cmp 0; beq 0x30118 -> with the parameter at 0 the gate
+  is skipped; only when !=0 is [r8,#8] (ap_ready) tested and a 0 branches to the
+  drop path 0x306e0 (field 0x34c = dropped_preattach ++; mvn r7,#10 = -EAGAIN).
+  hdtx_poll_work 0x2fa90-0x2faa8: ldr r3,[.LANCHOR1] (data_tx_recover); cmp 0;
+  beq 0x2fef4 = the original latch body (timeouts++ at 0x33c; stalled byte 0x303=1).
+  hi5622_data_tx_ap_ready_set 0x306fc: strb r0,[LANCHOR1+8] = the ap_ready byte.
+
+== EXPECTED FIRE OBSERVABLES (A32 sec. 10.2) ==
+A30 (this fire):          data-tx: posts=2 completed=0 stalled=1 eapol tx=0
+                          (the data-tx stall line was evicted from the dmesg ring)
+Expected with the fix:    data-tx: posts>=3 completed>=1 stalled=0 ap_ready=1
+                          dropped(..., preattach=2-3 stalled=0) recovered>=0
+                          quarantined>=0
+                          data-tx eapol: posts>=1 tx>=1 msg1>=1
+                          dmesg early: "data_tx: dropped_preattach=N" at link-up;
+                          "data_tx: EAPOL-Key msg1/4 TX COMPLETED (peer
+                          14:ac:60:46:83:9d, ~131 B MPDU, protected=0 ...)" at
+                          association; timeout/recovery lines only if the data class
+                          itself does not complete
+                          dp_tx_status live table: wptr == device rptr for the EAPOL
+                          entry
+                          client supplicant: EAPOL-Key RX / key-handshake lines
+                          client kernel: no lone 10 s deauth before a reply (or
+                          CONNECTED)
+                          hostapd counters: key_add pairwise=1 on PASS-FULL;
+                          DEL_STATION reason 15 still on PARTIAL-RX
+
+== FIRE PLAN PARAMETERS (owner applies; this patch implements the module side only) ==
+Same A30 line plus module parameters:
+  data_tx=1 data_tx_peer=1 data_tx_protect=0
+  data_tx_timeout_ms=2000      (DATA_TX_TIMEOUT_MS=2000)
+  data_tx_ap_gate=1            (DATA_TX_AP_GATE=1)
+  data_tx_recover=1            (DATA_TX_RECOVER=1)
+  ap_mlme_notify_late=1        (AP_MLME_NOTIFY_LATE=1)
+plus the A30/A29 params as used by the accepted line (ap_mlme=1
+ap_mlme_assoc_fix=1 assoc_tx_aid=0 mgmt_ctl_parity=<A30 value> keepalive_ms=1000
+keepalive_shape=0 mgmt_filter=1 allow_frames=4096 ...).
+Rung (owner-side, not patched here; A32 sec. 9.2): disable IPv6 on wlan0 before
+"ip link set wlan0 up" (echo 1 > /proc/sys/net/ipv6/conf/wlan0/disable_ipv6), make
+data_tx_timeout_ms a wrapper variable (the current line hardcodes 200), add the two
+read-only early snapshots (dmesg/data_tx_status/dp_tx_status after AP_START=OK and
+about 15 s into the client phase), and reduce the client control-command noise;
+capture the client kernel window (already in the A30 line).
+
+== WHAT THE PATCH DOES NOT DO ==
+- No firmware change, no F1b image change, no new device write, no new H2D message,
+  no change to the mgmt carriers or the A30 assoc-response ordering.
+- The P4 group-key-state hint fix is NOT folded in (A32 sec. 9.1 says one idea per
+  fire).
+- The dedicated-workqueue idea (A29 P2f) is not part of this patch.
+- No fire script is edited.

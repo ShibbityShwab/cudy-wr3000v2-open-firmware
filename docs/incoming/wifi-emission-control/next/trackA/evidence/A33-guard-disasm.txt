@@ -1,0 +1,78 @@
+== A33 default-off binary guard evidence (built module build 2) ==
+module: build2-module.ko db7dff6f305b04d0aca6f344316abe7f1d263208b5a56ffefaad62d82900590f
+
+-- backing variables (nm, .bss; contiguous anchors) --
+00000cc4 B hi5622_ap_mlme_notify_late
+000003f4 B hi5622_data_tx_ap_gate
+000003f8 B hi5622_data_tx_ap_ready
+000306fc T hi5622_data_tx_ap_ready_set
+000003f0 B hi5622_data_tx_recover
+
+-- compiler anchor resolution (readelf relocations, .text offsets) --
+000300f8  000baa2b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR1
+000300fc  000baa2c R_ARM_MOVT_ABS    000003f0   .LANCHOR1
+000306fc  000baa2b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR1
+00030700  000baa2c R_ARM_MOVT_ABS    000003f0   .LANCHOR1
+   (symbol value 000003f0 .LANCHOR1 = &hi5622_data_tx_recover; the three P1/P2
+    variables are contiguous: recover 0x3f0, ap_gate 0x3f4, ap_ready 0x3f8)
+
+-- P1 gate in hdtx_send (0x300ec-0x30118) --
+   300ec:	ebfffffe 	bl	2f138 <hdtx_eth_parse>
+			300ec: R_ARM_CALL	hdtx_eth_parse
+   300f0:	e2505000 	subs	r5, r0, #0
+   300f4:	1a000169 	bne	306a0 <hdtx_send+0x600>
+   300f8:	e3008000 	movw	r8, #0
+			300f8: R_ARM_MOVW_ABS_NC	.LANCHOR1
+   300fc:	e3408000 	movt	r8, #0
+			300fc: R_ARM_MOVT_ABS	.LANCHOR1
+   30100:	e5983004 	ldr	r3, [r8, #4]
+   30104:	e3530000 	cmp	r3, #0
+   30108:	0a000002 	beq	30118 <hdtx_send+0x78>
+   3010c:	e5d83008 	ldrb	r3, [r8, #8]
+   30110:	e3530000 	cmp	r3, #0
+   30114:	0a000171 	beq	306e0 <hdtx_send+0x640>
+   30118:	e59d0060 	ldr	r0, [sp, #96]	; 0x60
+
+-- P1 gate drop path (0x306e0: dropped_preattach++ at struct off 0x34c and
+   return -EAGAIN = mvn #10) --
+   306e0:	e594334c 	ldr	r3, [r4, #844]	; 0x34c
+   306e4:	e3e0700a 	mvn	r7, #10
+   306e8:	e2833001 	add	r3, r3, #1
+   306ec:	e584334c 	str	r3, [r4, #844]	; 0x34c
+   306f0:	eafffebf 	b	301f4 <hdtx_send+0x154>
+
+-- P2 recover guard in hdtx_poll_work (0x2fa90: recover load + branch) --
+   2fa90:	e3003000 	movw	r3, #0
+			2fa90: R_ARM_MOVW_ABS_NC	.LANCHOR1
+   2fa94:	e3403000 	movt	r3, #0
+			2fa94: R_ARM_MOVT_ABS	.LANCHOR1
+   2fa98:	e5933000 	ldr	r3, [r3]
+   2fa9c:	e3530000 	cmp	r3, #0
+   2faa0:	e59d3010 	ldr	r3, [sp, #16]
+   2faa4:	e1d330b0 	ldrh	r3, [r3]
+   2faa8:	0a000111 	beq	2fef4 <hdtx_poll_work+0x73c>
+
+-- P2 param-0 branch target 0x2fef4 = the ORIGINAL latch path
+   (timeouts++ at struct off 0x33c; stalled=true byte at 0x303) --
+   2fef4:	e1a01003 	mov	r1, r3
+   2fef8:	e3530000 	cmp	r3, #0
+   2fefc:	e594333c 	ldr	r3, [r4, #828]	; 0x33c
+   2ff00:	e2833001 	add	r3, r3, #1
+   2ff04:	e584333c 	str	r3, [r4, #828]	; 0x33c
+   2ff08:	e3a03001 	mov	r3, #1
+   2ff0c:	e5c43303 	strb	r3, [r4, #771]	; 0x303
+   2ff10:	0a000014 	beq	2ff68 <hdtx_poll_work+0x7b0>
+
+-- P1 flag setter hi5622_data_tx_ap_ready_set (called from scan.c start/stop) --
+000306fc <hi5622_data_tx_ap_ready_set>:
+   306fc:	e3003000 	movw	r3, #0
+			306fc: R_ARM_MOVW_ABS_NC	.LANCHOR1
+   30700:	e3403000 	movt	r3, #0
+			30700: R_ARM_MOVT_ABS	.LANCHOR1
+   30704:	e5c30008 	strb	r0, [r3, #8]
+
+-- P3 note --
+  hap_handle_assoc is inlined into hap_work (no standalone symbol); the P3 gate
+  is source-level: the gated-path notify condition carries
+  "!hi5622_ap_mlme_notify_late &&", and at param 0 the gated path notifies
+  before the posts exactly as the A30 accepted order.

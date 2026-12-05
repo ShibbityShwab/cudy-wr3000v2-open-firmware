@@ -1,0 +1,65 @@
+== A33 patch verification: 0015-eapol-tx-fix.patch
+   (A32 P1 data_tx_ap_gate, P2 data_tx_recover, P3 ap_mlme_notify_late +
+    the A32 P4 readout counters; all default 0)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0015-eapol-tx-fix.patch
+sha256: 07ef49156fa6b56c7c64fbabed273ee587856a5e3f914e38f8edf841165cf236
+size: 16698 B  lines: 404  hunks: 19  files: 4
+added 202 / removed 28 source lines (diff headers excluded).  The removals are the
+rewritten hdtx_send slot-selection lines, the hdtx_poll_work timeout block (recover
+variant added, original latch body kept verbatim in the else branch), the completion
+head-advance line and the data_tx_status format lines - no accepted-line wire/device
+behaviour is removed.
+
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30 tree):
+   hi5622_ap_mlme.c  a699ff6f2c894a5e315ce8c71c133d7b4348767a116d6f018877045cd68d3bb2
+   hi5622_data_tx.c  565f346b09e0f6618436bba27e376ad9a890e648ed0af98d6e419ae873f982dd
+   hi5622_data_tx.h  e99cf6beaad81076797407b578bac6e7f69fc36de3a654536955e3346ba1743a
+   hi5622_scan.c     2e8bd9b9a8b6b3ca81ccc9506dce4707423858c3b8689a487add53a223a23186
+   (unchanged by this patch: hi5622_data_tx_logic.c 06e88581..., service.c
+    2ba9a239..., hi5622_mgmt_logic.c 14799009..., hi5622_mgmt.c e00b8b3c...,
+    hi5622_cfg80211.c b54798be...)
+-- edited sources (post-patch):
+   hi5622_ap_mlme.c  31384faf092bd334354660a5edf5db0ddcdf2f858f5f60baae5fcccfdae8503d
+   hi5622_data_tx.c  f9d41b87453a102595287f6dadaf26eaa084c3242d7d569b97251495e39be372
+   hi5622_data_tx.h  e510a6c1eb994d24945f45646f09d9a1a5c21363d303de9c4ee04599d241e833
+   hi5622_scan.c     e13aad1ab1fc56831768ccbc9111a999c52253e0d1e7ef2b5a4415c075849e98
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a33/fwd && patch -p1 -s < .../patches/0015-eapol-tx-fix.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the four files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0015-eapol-tx-fix.patch (dir holding the four base files) -> OK
+=> clean under both git apply and plain patch(1) on the pinned base.
+
+-- hunk map --
+  hi5622_ap_mlme.c  @@ -100,6 +100,17 @@    ap_mlme_notify_late param + doc
+  hi5622_ap_mlme.c  @@ -813,7 +824,7 @@    gated-path notify condition (!notify_late)
+  hi5622_ap_mlme.c  @@ -900,9 +911,15 @@   tail notify point (late / accepted order)
+  hi5622_data_tx.c  @@ -95,8 +95,39 @@     data_tx_ap_gate + data_tx_recover params,
+                                            ap_ready flag + setter
+  hi5622_data_tx.c  @@ -124,6 +155,7 @@    hdtx_slot.quarantined
+  hi5622_data_tx.c  @@ -142,9 +174,14 @@   d->tail + new counters
+  hi5622_data_tx.c  @@ -217,6 +254,22 @@   hdtx_next_slot() helper
+  hi5622_data_tx.c  @@ -244,6 +297,16 @@   hdtx_send P1 gate
+  hi5622_data_tx.c  @@ -295,15 +358,25 @@  stalled counter + quarantine-aware slot pick
+  hi5622_data_tx.c  @@ -340,6 +413,9 @@   tail + eapol_posts bookkeeping
+  hi5622_data_tx.c  @@ -386,8 +462,12 @@   completion head advance via helper
+  hi5622_data_tx.c  @@ -443,8 +523,7 @@    poll locals (recovered, recover_log)
+  hi5622_data_tx.c  @@ -456,22 +535,78 @@  recover-vs-latch timeout branch
+  hi5622_data_tx.c  @@ -497,6 +632,8 @@    recovery log after unlock
+  hi5622_data_tx.c  @@ -668,29 +805,32 @@  data_tx_status counters/rows
+  hi5622_data_tx.h  @@ -37,6 +37,14 @@     new param externs + ap_ready setter
+  hi5622_scan.c     @@ -54,6 +54,7 @@      include hi5622_data_tx.h
+  hi5622_scan.c     @@ -6390,6 +6391,11 @@  set ap_ready after start_ap committed
+  hi5622_scan.c     @@ -6429,6 +6435,9 @@   clear ap_ready on stop_ap
+
+-- scope check --
+exactly four tree source files changed; the A28/A30 paths at their defaults
+(mgmt_ctl_parity, ap_mlme_assoc_fix, assoc_tx_aid code untouched apart from the
+notify-order condition that is inert at ap_mlme_notify_late=0), the F1b firmware image
+and the tracked firmware were not touched; no fire script was touched.
