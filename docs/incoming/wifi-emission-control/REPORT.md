@@ -9881,3 +9881,29 @@ a30-verify audited the A30 assoc-response patch independently (build/audit/a30-v
 
 The armed fire is the D10 FIRST lever: the rung-only retest (MGMT_CTL_PARITY=0, FRAME_GAP_MS=20) with
 the A28 module, awaiting the operator cold boot. A30 staging happens after that result.
+
+# 317. RUNG-ONLY RETEST: INVALID FOR THE ASSOC TEST - AND THE KEY DISCOVERY: ctl PARITY=1 IS LOAD-BEARING FOR THE AUTH FIX
+
+The rung-only retest (round288-a29: `MGMT_CTL_PARITY=0`, `FRAME_GAP_MS=20`, A28 module, F1b image) ran
+on a fresh class-C entry-witness boot with every gate passing:
+
+* entry witness ts=0x00C239D9 SA=client; ctl=0/0, gap=20/20, ap_mlme=1, keepalive 1000/0;
+  keepalive_posts=127; probe posts 9; tx_completions=9; a28_valid=1.
+* **But `assoc_rsp_tx=0` and `client_past_auth=0`:** the client sent 4 auth requests and ALL timed
+  out. With parity=0 the AP still built and posted 3 auth responses (auth_posts=3) and completions
+  occurred, but the client did not receive them - i.e. the A28 auth-TX fix is conditional on
+  `mgmt_ctl_parity=1`.
+* So the client never authenticated, never sent an association request, and the AP never built an
+  assoc response (`assoc_rsp_tx=0`) -> the ASSOC RESULT is INVALID (no assoc response posted), not
+  FAIL-on-latency.
+
+**Discovery:** ctl parity=1 is load-bearing for the auth TX path (it is what made the A28 fire deliver
+the auth response to the client). A29s "vendor zero-CB for AP responses" is correct for the vendor but
+cannot be applied globally via the rung knob: it disables the auth fix. The A30 driver patch keeps
+parity=1 and adds the assoc-response-side fixes (post first, RSNE, cfg80211 order, optional AID) - that
+is the next fire. If the assoc response still does not reach the client with parity=1, a per-frame CB
+patch (A31: vendor zero-CB for AP RESPONSE subtypes only, parity fill for the rest) is the follow-up.
+
+Plan of record update (D10): the rung-only retest is CLOSED (invalid by design conflict); stage A30
+and fire with `MGMT_CTL_PARITY=1 ap_mlme_assoc_fix=1 assoc_tx_aid=0 FRAME_GAP_MS=20 keepalive=1000/0`
+on one attended entry-witness F1b boot, after the staging B1-B7 and an independent delta audit.
