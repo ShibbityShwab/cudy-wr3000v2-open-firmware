@@ -10790,3 +10790,26 @@ Independent a45-verify audit is running. The fire runs only after GO; it needs o
 when the operator is ready. PASS-STEP remains builder submit>=1 AND u1t0 rptr>0 AND eapol msg1>=1 AND
 client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED; a reset makes the run INVALID and triggers the
 crash A/B (svi=0, then witnesses-off).
+
+# 352. A45 FIRE (VALID): THE WALK RESOLVES THE RIGHT USER (uid=1) WITH A LIVE RATE ROW - THE A44 WRONG-USER HYPOTHESIS IS REFUTED; THE BAND-FAILURE IS A LATER GATE CHECK (class rate context / band entries / HT-VHT-HE blocks); THE 0x0077 AID ROW DID LAND
+
+The A45 fire (round296-a44, valid run: entry witness, svi=2/2, cfg_posts=18, cfg_refused=0, client
+authenticated+associated; the fail-closed UART capture worked, 231 KB captured) delivered the witness set:
+
+* **walkuser -> uid=1** (the class-1 walk resolves user 1, not user 0: band0=0x00 n=0x01 devcmp=0x12
+  c0=0:0x00119758 ty=2 st=0x0501 f1=0x14 f8=0x0001 3e2=0x0fff n10=0x0006 b=0x0015ca08) - so the A44
+  leading hypothesis (wrong user via class_obj+0xF8) is REFUTED.
+* **walkrow uid=1: cnt=4 sn=4 r0=0x0000020c** - the resolved user row is LIVE (the EAPOL msg1 bytes).
+* user aid=1 ok (u18=0x00020001, u28=0x04020c01, nrates 0x0C, assoc state 3); **user blocks ht/vht/he
+  are all zero**; user cls rows r0..r7 = {0x00010000..00010007, 0, 0, 0}; the band entries r0..r7 are
+  all zero; svi: class0=0x00119758, 3e0/3e2=0x0000/0x0fff, 3e4/18c=0x00/0x1d, aidrow ok uid=1
+  bits=0x0002 - **the 0x0077 AID row DID land**; logstore empty.
+* But A38 still reads submit=0, runs=7, state=0x00000020 (band), u1t0 wptr=4 rptr=0; A33 PARTIAL-TX.
+
+So the builder resolves the correct user and sees a live rate row, yet still takes the band-failure
+branch: the failing check is downstream of the user binding - the class rate context (user cls rows), the
+(zero) band entries, the zero HT/VHT/HE handle blocks, or the svi class state (3e2=0x0fff). A46 will
+decode exactly which of those gates the band-stage code tests and propose the minimal fix.
+
+Record-layer: A45 RESULT printed INVALID because the A45 block ran before A43_BS was defined; the block
+was moved after the A43 block and the A43 svi condition now accepts 1 or 2 (wrapper 3bf6f7b3...).
