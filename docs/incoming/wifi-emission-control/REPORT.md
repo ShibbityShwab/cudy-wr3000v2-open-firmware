@@ -9979,3 +9979,24 @@ The first A30 fire (round289-a30) loaded and ran the patch correctly but is INVA
 
 Retry with the same A30 line (parity=1, fix=1, aid=0, gap 20, keepalive 1000) after a fresh cold
 boot; the rung AP_START detection fix is the only script change.
+# 321. A30 FIRE ATTEMPT 2: PASS - THE CLIENT ASSOCIATED FOR THE FIRST TIME. THE LAST WALL IS NOW THE WPA2 4-WAY HANDSHAKE (EAPOL DATA PATH)
+
+The second A30 fire (round289-a30, entry-witness boot) delivered the milestone:
+
+* **Gates:** entry witness ts=0x00BCEDD4 SA=client; mgmt_ctl_parity=1/1, frame_gap_ms=20/20,
+  keepalive=1000/0, fix=1/1, aid=0/0; keepalive_posts=129, auth_posts=1, assoc_rsp_tx=2,
+  tx_completions=12, probe_posts=8, a28_valid=1.
+* **The client accepted the association response:** client kernel shows RX AssocResp from
+  02:00:68:69:35:01 (capab=0x431 status=0 aid=1) and then wlan0: associated; the wrapper verdict is
+  ASSOC RESULT: PASS. The A30 P-AS1/P-AS2/P-AS4 fixes worked (early post + 22-B RSNE;
+  ap_mlme ie_bytes=128).
+* **New last wall:** ~10 s after association the client deauthenticated (Reason 3=DEAUTH_LEAVING,
+  locally generated) because the **WPA2 4-way handshake did not complete** - the supplicant shows PAE
+  CONNECTING -> DISCONNECTED with no EAPOL-Key exchange; the AP data plane is set up
+  (dp_status setup_done=1 txq_sent=1, eapol_rx=1, data_tx=1) and the client associated, but the
+  EAPOL/data path between client and AP does not yet carry the handshake.
+
+This closes the management-plane chain the campaign chased: **probe -> auth -> assoc all work end to
+end**. The remaining work is the data plane (WPA2 4-way / EAPOL RX+TX): the next decode (A32) must
+find where the EAPOL exchange stops (AP RX data path, hostapd, or TX data path) and define the minimal
+next fix + fire plan.
