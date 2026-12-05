@@ -10300,3 +10300,33 @@ bw, protocol modes, assoc state[7]), 0x07D5 0x90 B (AID; HE/VHT/HT zero; nrates 
 (STA MAC [0..5]) - fail-closed per post; plus the b29 nrates witness and per-user TXQ cells. Fire
 (A36-F1): the A35 line + `ap_mlme_user_cfg=1` + the corrected class control moved AFTER association
 (dp_tx_frame=1 then =4 on user 0; u0t0 rptr delta interpretation per A36).
+
+# 333. A37 PER-STA USER_CFG FAMILY BUILT AND STAGED (behind ap_mlme_user_cfg, DEFAULT-OFF); FIRE LINE = A35 + AP_MLME_USER_CFG=1 (round292-a37); INDEPENDENT AUDIT RUNNING
+
+The A36 fix is implemented, built and staged (host-only; driver tree only; all prior behavior unchanged at
+defaults; param count stays 101):
+
+* **`hap_post_user_cfg()` rewritten** (hi5622_ap_mlme.c): after user_add g0 id7 + the 0x07D2 state-3
+  sync it posts the five vendor frames in A36 order with the decoded bodies - 0x07D7 16 B (cap blob
+  [0..11], AID at [12..13]), 0x07D1 16 B (AID, bw, legacy modes, assoc state 3 at [7]), 0x07D5 0x90 B
+  (AID; HE/VHT/HT handles 0; nrates at [0x80], legacy rate bytes from the assoc Supported/Extended
+  Rates IEs at [0x81..0x8C], protocol mode at [0x8D]), 0x07D3 4 B (AID + depth 0), 0x07D4 8 B
+  (STA MAC). Same g0 id1 carrier; each post fail-closed (assoc_user_cfg_refused counter + log; assoc
+  never aborted).
+* **Witnesses:** cfg80211_status now carries `ap-mlme user_cfg w: param= aid= nrates=0x.. fw|SKIPPED
+  cfg_posts/cfg_refused` (the associated firmware user +0x29 nrates, read via fw_ram_read only - the
+  A36 b29 witness); dp_tx_status A34 block adds the per-(user,TID) TXQ count cells u0t0/u1t0.
+* **Pins:** module 9eab0a29... (1,958,440 B, 101 params); deploy 7095056e... (581,428 B, 101 params,
+  already in the artifacts slot); patch 0017 089be780... (11,210 B, 314 lines, 7 hunks, 2 files,
+  +219/-20); build gate unchanged; KATs 116/87/85; two identical clean builds; default-off guard
+  disassembly proof (the single call site is behind the param cmp at 0x348dc).
+* **Fire line staged:** wrapper 8d877144..., rung 5f23da6d...; the line = A35 + AP_MLME_USER_CFG=1,
+  wave round292-a37; the 27-check guard now requires AP_MLME_USER_CFG=1 (isolated test: A37 env pass,
+  uc=0 exit 16, wrong W exit 16); the rung samples b29 early/after-assoc, waits for the client
+  association, runs the CORRECTED class control AFTER association (dp_tx_frame=1 then =4 on user 0),
+  and prints the u0t0/u1t0 cells; the wrapper prints A37 GATES/RESULT (INVALID when uc/chain/witness
+  fail, FAIL when b29 still 0x00, PER-STA CONTEXT CREATED when nonzero).
+
+Independent a37-verify audit is running (pins, default-off, the five frame bodies against A36, witness
+read-only safety, staging/verdict honesty). The fire runs only after GO; PASS-STEP = eapol msg1
+fetch/completion + client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED.

@@ -1,0 +1,43 @@
+== A37 default-off binary guard evidence (built module: build 2)
+module: build2-module.ko sha256 9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
+        1,958,440 B, 101 params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claim: with ap_mlme_user_cfg=0 (the accepted line) hap_post_user_cfg() is never
+called: no per-user config frame is built or posted, no new parameter exists, and
+param count stays 101.  The corrected bodies live only inside that function.
+
+-- symbols (nm) --
+0000040c b hap
+000335b0 t hap_post_user_cfg
+00000cd4 B hi5622_ap_mlme_user_cfg
+00035610 T hi5622_ap_mlme_status_line
+
+-- compiler anchor resolution (readelf -r): .LANCHOR1 = 0x40c (hap base), so the
+   guard load [r5 + 0x8c8] is address 0x40c + 0x8c8 = 0xcd4 =
+   hi5622_ap_mlme_user_cfg --
+000343a8  000c172b R_ARM_MOVW_ABS_NC 0000040c   .LANCHOR1
+000343ac  000c172c R_ARM_MOVT_ABS    0000040c   .LANCHOR1
+
+-- the guarded call site in hap_work (hap_handle_assoc is inlined):
+   348d4:  subs r3, r0, #0            (0x07D2 state-3 post result)
+   348d8:  bne  34d20 <hap_work+0x97c>
+   348dc:  ldr  r3, [r5, #2248]       ; 0x8c8 -> 0xcd4 = hi5622_ap_mlme_user_cfg
+   348e0:  cmp  r3, #0
+   348e4:  bne  34b80 <hap_work+0x7dc>   ; parameter != 0 -> post family
+   348e8:  (parameter == 0 -> falls through to the notify path; no call)
+   ...
+   34b80:  (family path)
+   34b8c:  bl   335b0 <hap_post_user_cfg>
+   34b90:  subs r3, r0, #0
+   34b94:  beq  348e8 <hap_work+0x544>  ; failure only logs; assoc continues
+  The call to hap_post_user_cfg appears exactly once in the disassembly (the
+  other "hap_post_user_cfg" text is its definition); the only way to reach it is
+  the parameter!=0 branch above.
+
+-- witness paths are read-only --
+  * cfg80211_status / ap_mlme status line: the b29 witness reads firmware RAM
+    through hi5622_fw_ram_read() only (table 0x171510, stride@+4, base@+0x14,
+    bitmap pointer 0x171520); no hi5622_fw_ram_write / hi5622_write32 call
+    exists in hi5622_ap_mlme.c (grep count 0 for both).
+  * dp_tx_status: the "A34 txq counts" line reads the local host-DRAM TXQ table
+    (t->txq_table) only; no device access, no write.
+  * Both rows are skipped with SKIPPED text when the window/object is not ready.

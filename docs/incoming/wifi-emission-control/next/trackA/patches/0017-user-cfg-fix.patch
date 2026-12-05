@@ -1,0 +1,314 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -178,7 +178,8 @@
+ 	u32	assoc_bad, assoc_noauth, assoc_nospace, assoc_user_add;
+ 	u32	assoc_asoc_syn, assoc_rsp_tx, assoc_tx_refused, assoc_host;
+ 	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
+-	u32	assoc_user_cfg, teardown_host, teardown_tx, teardown_unknown;
++	u32	assoc_user_cfg, assoc_user_cfg_refused;
++	u32	teardown_host, teardown_tx, teardown_unknown;
+ 	int	last_err;
+ };
+ 
+@@ -477,35 +478,76 @@
+ 				 NULL);
+ }
+ 
+-/* The per-user config family beyond the two 0x07D2 state syncs.  The bodies
+- * are only partly decoded ([U] past the leading u16 user id in the reference
+- * docs), so this only runs at ap_mlme_user_cfg=1 and posts the known user id
+- * with zeros elsewhere - the ladder decides on the bench whether the firmware
+- * needs them. */
+-static int hap_post_user_cfg(u16 aid)
++/* A36 (2026-12-05): the per-user config family the vendor sends at
++ * association.  Bodies decoded from the pinned hi5622 firmware readers and the
++ * shipped 2.4.15 vendor host builders (A36 section 3.5; layouts match the
++ * firmware readers byte for byte):
++ *   0x07D7 user_cap_syn        16 B: [0..11] cap blob, [12..13] AID
++ *   0x07D1 user_info_syn       16 B: [0..1] AID, [2]/[3] bw, [4..6] modes,
++ *                                    [7] assoc state, [10] PMF, [11] state
++ *   0x07D5 user_rate_info_syn 0x90 B: [0..1] AID, HE/VHT/HT handles 0,
++ *                                    [0x80] nrates, [0x81..0x8C] rates,
++ *                                    [0x8D] protocol mode
++ *   0x07D3 user_mpdu_info_depth 4 B: [0..1] AID, [2] depth (0 first run)
++ *   0x07D4 init_user_security_port 8 B: [0..5] STA MAC
++ * Runs only at ap_mlme_user_cfg=1 (default 0 = the accepted line: this function
++ * is never called).  Each post is fail-closed: a refusal is counted and logged
++ * and the remaining frames are still attempted - the association is not
++ * aborted.  The g0 id1 config-event carrier is unchanged. */
++static unsigned int hap_collect_rates(const u8 *ies, u32 ies_len, u8 *rates)
++{
++	unsigned int n = 0;
++	u32 off = 0;
++
++	if (!ies || !rates)
++		return 0;
++	while (off + 2u <= ies_len) {
++		u8 id = ies[off];
++		u8 len = ies[off + 1u];
++		unsigned int k;
++
++		off += 2u;
++		if (off + len > ies_len)
++			break;
++		if (id == 1u || id == 50u) {	/* Supported / Extended Rates */
++			for (k = 0; k < len && n < 12u; k++)
++				rates[n++] = ies[off + k];
++		}
++		off += len;
++	}
++	return n;
++}
++
++static int hap_post_user_cfg(u16 aid, const u8 *sta, const u8 *ies,
++			     u32 ies_len)
+ {
+ 	static const u16 keys[] = {
+-		0x07D7u,	/* user_cap_syn:  16 B */
+-		0x07D1u,	/* user_info_syn: 16 B */
+-		0x07D5u,	/* user_rate_info_syn: 0x90 B */
++		0x07D7u,	/* user_cap_syn:         16 B */
++		0x07D1u,	/* user_info_syn:        16 B */
++		0x07D5u,	/* user_rate_info_syn:  0x90 B */
+ 		0x07D3u,	/* user_mpdu_info_depth: 4 B */
+ 		0x07D4u,	/* init_user_security_port: 8 B */
+ 	};
+ 	static const u16 lens[] = { 16u, 16u, 0x90u, 4u, 8u };
++	u8 rates[12];
++	unsigned int nrates = hap_collect_rates(ies, ies_len, rates);
+ 	unsigned int k;
++	int first_err = 0;
+ 
+ 	for (k = 0; k < ARRAY_SIZE(keys); k++) {
+ 		u8 wire[HSOP_HCC_HDR_LEN + 8u + 2u + 2u + 4u + 0x90u];
+ 		u16 body_len = lens[k];
+ 		size_t total = HSOP_HCC_HDR_LEN + 8u + 2u + 2u + body_len + 4u;
+ 		u8 *b = wire;
++		u8 *body;
+ 		int rc;
+ 
+ 		if (total > sizeof(wire))
+ 			return -ENOSPC;
+ 		memset(wire, 0, total);
+-		/* The g0 id1 config-event carrier (the proven key lane shape):
+-		 * hdr[12] token[8] key[2] len[2] body[len] pad[4]. */
++		/* The g0 id1 config-event carrier (the proven key lane shape,
++		 * unchanged since A29): hdr[12] token[8] key[2] len[2]
++		 * body[len] pad[4]. */
+ 		b[0] = HSOP_HCC_GROUP_CHIP;
+ 		b[1] = HSOP_ALLOC_NIBBLE;
+ 		b[2] = 0u;
+@@ -523,17 +565,66 @@
+ 		b[21] = (u8)(keys[k] >> 8);
+ 		b[22] = (u8)(body_len & 0xffu);
+ 		b[23] = (u8)(body_len >> 8);
+-		b[24] = (u8)(aid & 0xffu);
+-		b[25] = (u8)(aid >> 8);
+-		memset(b + HSOP_HCC_HDR_LEN + 8u + 4u + body_len,
+-		       HSOP_CFG_PAD_VALUE, 4u);
++		body = b + HSOP_HCC_HDR_LEN + 8u + 2u + 2u;
++		switch (keys[k]) {
++		case 0x07D7u:
++			/* [0..11] = the 12-byte per-user cap blob (zeros for
++			 * this legacy/HT20 fixture); [12..13] = AID; [14..15] = 0.
++			 * The AID does NOT go at [0..1] for this key. */
++			body[12] = (u8)(aid & 0xffu);
++			body[13] = (u8)(aid >> 8);
++			break;
++		case 0x07D1u:
++			/* [0..1] AID; [2] cur bw (0 = 20 MHz); [3] avail bw;
++			 * [4..6] protocol modes (legacy = 0); [7] assoc state =
++			 * associated; [10] PMF off; [11]/[12] 0. */
++			body[0] = (u8)(aid & 0xffu);
++			body[1] = (u8)(aid >> 8);
++			body[7] = (u8)HSOP_ASOC_STATE_FT;
++			break;
++		case 0x07D5u:
++			/* [0..1] AID; HE/VHT/HT handles stay 0 (ht_mode=0,
++			 * vht_cap=0 line); the legacy rate set from the assoc
++			 * request at [0x81..0x8C] with the count at [0x80];
++			 * [0x8D] protocol mode = legacy (0). */
++			body[0] = (u8)(aid & 0xffu);
++			body[1] = (u8)(aid >> 8);
++			body[0x80] = (u8)nrates;
++			memcpy(body + 0x81u, rates, nrates);
++			body[0x8D] = 0u;
++			break;
++		case 0x07D3u:
++			/* [0..1] AID; [2] MPDU-info depth (0 for the first
++			 * run; the vendor value comes from its user+0x7BC). */
++			body[0] = (u8)(aid & 0xffu);
++			body[1] = (u8)(aid >> 8);
++			body[2] = 0u;
++			break;
++		case 0x07D4u:
++			/* the STA MAC resolves the firmware user object and
++			 * re-inits its security port. */
++			if (sta)
++				memcpy(body, sta, 6u);
++			break;
++		default:
++			break;
++		}
++		memset(body + body_len, HSOP_CFG_PAD_VALUE, 4u);
+ 		rc = hi5622_frame_post(hap.ctx, wire, total,
+ 				       "ap_mlme_user_cfg", NULL);
+-		if (rc)
+-			return rc;
++		if (rc) {
++			hap.assoc_user_cfg_refused++;
++			hap.last_err = rc;
++			if (!first_err)
++				first_err = rc;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ap_mlme: user_cfg key 0x%04x AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 keys[k], aid, rc);
++			continue;
++		}
+ 		hap.assoc_user_cfg++;
+ 	}
+-	return 0;
++	return first_err;
+ }
+ 
+ /* ===================================================================
+@@ -908,7 +999,7 @@
+ 			 aid, rc);
+ 	}
+ 	if (hi5622_ap_mlme_user_cfg) {
+-		rc = hap_post_user_cfg(aid);
++		rc = hap_post_user_cfg(aid, req.sa, req.ies, req.ies_len);
+ 		if (rc) {
+ 			hap.last_err = rc;
+ 			dev_warn(&hap.ctx->pdev->dev,
+@@ -1327,6 +1418,61 @@
+ /* ===================================================================
+  * Status
+  * =================================================================== */
++/* A36 H2 witness (read-only): the associated firmware user's +0x29 byte, the
++ * cell the 0x07D5 rate-info worker writes from body[0x80] (available-rate
++ * count).  The user object is resolved exactly like the rx_attrib authuser
++ * probe in hi5622_cfg80211.c: firmware user table at fw-cpu 0x171510 gives
++ * count@+0, stride@+4 and object base@+0x14 (0x171524), the allocator bitmap
++ * pointer sits at 0x171520.  All reads are hi5622_fw_ram_read (read-only, no
++ * writes, no lock, no /dev/mem); the block is bounds-checked before any read
++ * and anything unexpected reports SKIPPED instead of a value. */
++#define HAP_FW_USER_TABLE_CPU	0x171510u
++#define HAP_FW_USER_BITMAP_CPU	0x171518u
++
++static int hap_user_rate_witness(u16 *aid_out, u8 *nrates_out)
++{
++	struct hi5622_pci *ctx = hap.ctx;
++	u32 count, stride, base, bmptr = 0u, bm = 0u, obj, w;
++	unsigned int i;
++
++	if (!aid_out || !nrates_out)
++		return -EINVAL;
++	if (!ctx || !ctx->windows_programmed || !ctx->bar0)
++		return -ENODEV;
++	for (i = 0; i < HAP_MAX_STA; i++) {
++		if (hap.sta[i].used && hap.sta[i].fw_user)
++			break;
++	}
++	if (i >= HAP_MAX_STA)
++		return -ENOENT;
++	count = hi5622_fw_ram_read(ctx, HAP_FW_USER_TABLE_CPU) & 0xffffu;
++	stride = hi5622_fw_ram_read(ctx, HAP_FW_USER_TABLE_CPU + 4u);
++	base = hi5622_fw_ram_read(ctx, HAP_FW_USER_TABLE_CPU + 0x14u);
++	bmptr = hi5622_fw_ram_read(ctx, HAP_FW_USER_BITMAP_CPU + 8u);
++	if (!count || !stride || stride > 0x800u ||
++	    base < 0x100000u || base > 0x217ff0u)
++		return -EFAULT;
++	if (hap.sta[i].aid >= count)
++		return -ENOENT;
++	if (bmptr && hap.sta[i].aid < count) {
++		u32 widx = hap.sta[i].aid >> 5;
++		u32 wbit = hap.sta[i].aid & 0x1fu;
++
++		if (bmptr < 0x100000u || bmptr + 4u * widx > 0x217ff0u)
++			return -EFAULT;
++		bm = hi5622_fw_ram_read(ctx, bmptr + 4u * widx);
++		if (!(bm & (1u << wbit)))
++			return -ENOENT;
++	}
++	obj = base + stride * hap.sta[i].aid;
++	if (obj < 0x100000u || obj > 0x217fd0u)
++		return -EFAULT;
++	w = hi5622_fw_ram_read(ctx, obj + 0x1cu);
++	*aid_out = hap.sta[i].aid;
++	*nrates_out = (u8)((w >> 8) & 0xffu);
++	return 0;
++}
++
+ int hi5622_ap_mlme_status_line(char *buf, size_t len)
+ {
+ 	int n;
+@@ -1365,6 +1511,23 @@
+ 		if (m > 0)
+ 			n += m;
+ 	}
++	if (n > 0 && (size_t)n < len) {
++		u16 waid = 0;
++		u8 wnrates = 0;
++		int wrc = hap_user_rate_witness(&waid, &wnrates);
++		int m = scnprintf(buf + n, len - (size_t)n,
++				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u (fw user+0x29, A36 b29)\n",
++				  hi5622_ap_mlme_user_cfg,
++				  wrc == 0 ? (unsigned int)waid : 0u,
++				  wrc == 0 ? (unsigned int)wnrates : 0u,
++				  wrc == 0 ? "fw" :
++				  wrc == -ENOENT ? "SKIPPED-no-fw-user" :
++				  "SKIPPED-window",
++				  hap.assoc_user_cfg,
++				  hap.assoc_user_cfg_refused);
++		if (m > 0)
++			n += m;
++	}
+ 	return n;
+ }
+ 
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -805,6 +805,42 @@
+ 				 rb0 == 0 ? "ok" : "none", e0[0], e0[1],
+ 				 r1 == 0 ? "ok" : "none", e1[0], e1[1],
+ 				 ba[0], ba[1], ba[2], ba[3]);
++		/* A36: the per-(user,TID) host TXQ count cells the firmware AP
++		 * TX pump reads (0x524 + 0x40*user + 2*tid).  Read-only local
++		 * host-DRAM snapshot; user 1's cell is the one the pump needs
++		 * to have published for a fetch.  The SMAC bind window
++		 * (0x564+0x40*user, A36 H5) is one block above: the fire read
++		 * pack can see both because the counts for user+1 sit there. */
++		{
++			const u8 *tab = (const u8 *)t->txq_table;
++			u16 peer = t->tx_user_bound ? t->tx_user : 1u;
++			u16 q0 = 0u, q1 = 0u;
++			bool q0ok = false, q1ok = false;
++			u32 blk;
++
++			if (tab) {
++				blk = dp_txrx_txq_user_block(
++					DP_TXRX_TX_USER_DEFAULT);
++				if (blk + DP_TXRX_TXQ_QLEN_OFF + 2u <=
++				    DP_TXRX_TXQ_TABLE_BYTES) {
++					q0 = (u16)(tab[blk + DP_TXRX_TXQ_QLEN_OFF] |
++						   ((u16)tab[blk + DP_TXRX_TXQ_QLEN_OFF + 1u] << 8));
++					q0ok = true;
++				}
++				blk = dp_txrx_txq_user_block(peer);
++				if (blk + DP_TXRX_TXQ_QLEN_OFF + 2u <=
++				    DP_TXRX_TXQ_TABLE_BYTES) {
++					q1 = (u16)(tab[blk + DP_TXRX_TXQ_QLEN_OFF] |
++						   ((u16)tab[blk + DP_TXRX_TXQ_QLEN_OFF + 1u] << 8));
++					q1ok = true;
++				}
++			}
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "A34 txq counts: u0t0=%s%u u%ut0=%s%u (host TXQ table 0x524+0x40*user + 2*tid, read-only; firmware pump reader)\n",
++					 q0ok ? "" : "SKIPPED ", q0ok ? q0 : 0u,
++					 (unsigned int)peer,
++					 q1ok ? "" : "SKIPPED ", q1ok ? q1 : 0u);
++		}
+ 	}
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 			 "completion rule: TX done when device rptr == published wptr (dp_tx_complete_poll is the bounded, once-per-load read that settles COMPLETED vs POST-ONLY); stop if a table read-back mismatches\n");

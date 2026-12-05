@@ -1,0 +1,114 @@
+== A37 readout / observable evidence (driver-only patch; rung/capture changes are owner-side)
+
+== WRONG PLACEHOLDER -> CORRECTED FAMILY (A36 section 3.5/5) ==
+The old hap_post_user_cfg() posted all five keys with the AID at body[0..1] and
+zeros elsewhere.  The corrected function posts the vendor's per-STA context
+family with the firmware-reader-verified layouts:
+
+frame (key)                 len    body (AID = the user_add g0 id7 id; STA MAC = req.sa)
+0x07D7 user_cap_syn         16 B   [0..11] 12-byte cap blob (zeros for this
+                                   legacy/HT20 fixture), [12..13] AID, [14..15] 0
+0x07D1 user_info_syn        16 B   [0..1] AID, [2] cur bw (0 = 20 MHz),
+                                   [3] avail bw, [4..6] protocol modes (legacy=0),
+                                   [7] assoc state = 3, [10] PMF off, [11]/[12] 0
+0x07D5 user_rate_info_syn  0x90 B  [0..1] AID, HE/VHT/HT handles 0 (ht_mode=0,
+                                   vht_cap=0 line), [0x80] nrates, [0x81..0x8C]
+                                   legacy rate bytes, [0x8D] protocol mode = legacy
+0x07D3 user_mpdu_info_depth  4 B   [0..1] AID, [2] depth = 0 (first run)
+0x07D4 init_user_security_port 8 B [0..5] STA MAC, [6..7] 0
+
+Rates: parsed from the association request's Supported Rates IE (id 1) and
+Extended Supported Rates IE (id 50) in IE order, at most 12 bytes (the A36 body
+window), raw 802.11 rate codes as sent (basic bit preserved; the firmware's
+expected bit meaning is [U]).
+
+Post order: 0x07D7 -> 0x07D1 -> 0x07D5 -> 0x07D3 -> 0x07D4, from the AP MLME
+work item after the existing user_add g0 id7 + 0x07D2 state-3 sync (the vendor's
+own assoc path sends cap -> info -> rate after the user record exists; the
+mpdu-depth/security-port builders are the same family at association).
+Carrier: unchanged g0 id1 config event {hdr[12], token[8], key[2], len[2],
+body[len], pad[4]} through hi5622_frame_post(ctx, ..., "ap_mlme_user_cfg") - the
+fire sees five "frame post 'ap_mlme_user_cfg'" lines with keys 0x07D7/0x07D1/
+0x07D5/0x07D3/0x07D4.
+Fail-closed: each refused post increments ap_mlme.assoc_user_cfg_refused, logs
+"ap_mlme: user_cfg key 0x%04x AID %u NOT posted (%d) - continuing (assoc not
+aborted)", and the remaining frames are still attempted; return is the first
+error, the association is never aborted.  ap_mlme_user_cfg=0 never calls the
+function.
+
+Provenance (A36 section 3.5, read-only decode in place):
+  firmware readers: 0x07D7 worker CA 0x083EF5, 0x07D1 0x087C55, 0x07D5 0x083F4D,
+    0x07D3 0x082F51, 0x07D4 0x0A15A9 (bodies written into the fw user object;
+    0x07D5 writes +0x29 from body[0x80], +0x2A from body[0x81], +0x20 from body[0x8D])
+  vendor host builders (2.4.15, unstripped): hmac_config_user_cap_syn CA 0x63344
+    (0x07D7/16 B), hmac_config_user_rate_info_syn 0x633E8 (0x07D5/0x90 B),
+    hmac_config_user_info_syn 0x634C4 (0x07D1/16 B),
+    hmac_config_user_mpdu_info_depth 0x635CC (0x07D3/4 B),
+    hmac_init_user_security_port 0x6387C (0x07D4/8 B); vendor call order at
+    association 0x547CC cap -> 0x547E0 info -> 0x547F4 rate.
+
+== READ-ONLY WITNESSES THE FIRE READS ==
+cfg80211_status (ap_mlme line):
+  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x fw|SKIPPED-no-fw-user|
+   SKIPPED-window cfg_posts=%u cfg_refused=%u (fw user+0x29, A36 b29)"
+  - nrates = the associated firmware user's +0x29 byte (the 0x07D5 worker's
+    cell).  Read-only: table fw-cpu 0x171510 (count@+0, stride@+4, base@+0x14 =
+    0x171524), allocator bitmap pointer @ 0x171520, all via hi5622_fw_ram_read;
+    bounds-checked; SKIPPED instead of a value when window/table/bit is invalid.
+    This is the direct H2 witness: 0x00 before the family, nonzero after.
+dp_tx_status (A34 block):
+  "A34 txq counts: u0t0=%u u%ut0=%u (host TXQ table 0x524+0x40*user + 2*tid,
+   read-only; firmware pump reader)"
+  - the per-(user,TID) host TXQ count cells the firmware AP TX pump reads with
+    FUN_0008d338 (raw add.w r0,r0,user<<6; addw #0x524; ldrh [r0+tid*2]); user 1's
+    cell is the one the pump must see for a fetch.  Read from local host DRAM
+    only (no device access, no write).  The same word is the firmware SMAC bind
+    window name for user 0 (0x564+0x40*0, A36 H5) - the read pack sees both.
+(the u1t0 rptr/wptr cell and ring entry rows already exist in the A34 block.)
+
+== EXPECTED FIRE OBSERVABLES (A36 section 6.3) ==
+instrument | A35 fire (before) | expected with the corrected family
+authuser b29 / user_cfg w | 0x00 | nonzero after the 0x07D5 post (direct H2 witness)
+dmesg | no user_cfg posts (ap_mlme_user_cfg=0) | five "frame post 'ap_mlme_user_cfg'"
+  lines (keys 0x07D7,0x07D1,0x07D5,0x07D3,0x07D4), no refused lines
+data_tx_status | posts=4 completed=0 eapol tx=0 msg1=0; u1t0 wptr=4 rptr=0 | completed>=1,
+  eapol tx>=1, msg1>=1; u1t0 rptr>0
+dp_tx_status | u1t0 {0x84007000,4,0} | u1t0 {ring,4,>0}; A34 txq counts u1t0=4
+  (pending) before fetch, and the u0t0/u1t0 words readable in the same row
+class control | A35 run invalid (pre-assoc, one class) | corrected after assoc:
+  dp_tx_frame=1 then dp_tx_frame=4 on user 0; final u0t0 rptr == wptr0+2 -> class
+  not the gate (H2 lead); +1 -> mgmt fetched, data not (H3 leads); +0 -> neither
+  (H2/H4/H5)
+client | associated, 4-way timeout, no EAPOL-Key lines | EAPOL-Key RX lines;
+  CTRL-EVENT-CONNECTED on PASS-FULL
+
+== FIRE-PLAN PARAMETERS (owner applies; this patch is module-side only) ==
+The A35 line plus ap_mlme_user_cfg=1 (expected module param count still 101):
+  data_tx=1 data_tx_peer=1 data_tx_protect=0
+  data_tx_timeout_ms=2000 data_tx_ap_gate=1 data_tx_recover=1
+  ap_mlme=1 ap_mlme_assoc_fix=1 ap_mlme_notify_late=1 assoc_tx_aid=0
+  data_tx_user=1
+  ap_mlme_user_cfg=1        <- the A36 lever (pre-existing parameter)
+Owner-side rung changes (no fire script edited here): add ap_mlme_user_cfg=1 to
+insmod + the intent/param-count gate (still 101); keep the A28/A30/A33/A35
+gates/verdict blocks; move the class-control block to AFTER the STA association
+and the first EAPOL posts (A36 section 2.6: read dp_tx_status u0t0 baseline ->
+echo 1 > dp_tx_frame -> >=200 ms -> echo 4 > dp_tx_frame -> one
+echo 1 > dp_tx_complete_poll -> final dp_tx_status/dp_rings u0t0); capture the
+read pack (data_tx_status, dp_tx_status, dp_txq_table, dp_rings, dp_mac_ext,
+full dmesg, windowed client kernel/supplicant) and the two b29 samples (after
+assoc and after the family posts, via cfg80211_status/rx_attrib).
+
+== WHAT THE PATCH DOES NOT DO ==
+- No parameter change (count stays 101), no firmware change, no F1b image change,
+  no new MAC register, no change to the accepted dp_setup program, no change to
+  the data_tx_user lever (H1/H3/H5 stay as in A35; H3's header-info variant and
+  H5's shadow publish remain out - one idea per fire).
+- No fire script edit, no commit.
+
+== BUDGET NOTE (readout sizes) ==
+cfg80211_status is a 4096-byte buffer assembled from the ap_mlme/data_tx/cfg lines;
+the A35 fire capture was 3756 B.  The new "ap-mlme user_cfg w" line is about
+140 B, so the expected size is about 3900 B of 4096 - still inside, but it is the
+first thing to watch if another lane adds a line: the heavy new witness rows were
+deliberately placed in dp_tx_status/dp_rings (separate PAGE_SIZE attributes).

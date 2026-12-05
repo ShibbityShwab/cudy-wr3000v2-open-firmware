@@ -1,0 +1,87 @@
+== A37 A36 corrected per-STA user_cfg family pins
+host stamp: 2026-12-05T10:3xZ (raw host clock)
+lane: wifi-emission-control, TrackA A37; host-only, no device contact, no fire,
+no commit/push.  A28/A30/A32/A34/A35 default behaviour, service.c (A25), the F1b
+image, the tracked firmware and the fire scripts are untouched.
+
+== PARAMETER (NO CHANGE; the pre-existing A29 parameter is now implemented) ==
+ap_mlme_user_cfg (uint, 0644, default 0) - hi5622_ap_mlme.c
+  0 = accepted line exactly: hap_post_user_cfg() is never called (the call site
+      is behind "if (hi5622_ap_mlme_user_cfg)"), no per-user config frames are
+      posted, the g0 id1 carrier and the assoc flow are unchanged.
+  1 = after user_add g0 id7 + the 0x07D2 state-3 sync at association, post the
+      five vendor per-user config frames (order: 0x07D7, 0x07D1, 0x07D5,
+      0x07D3, 0x07D4) with the A36-decoded bodies; each post is fail-closed
+      (counted/logged, remaining frames still attempted, assoc never aborted).
+Parameter count unchanged (101); build gate unchanged.
+
+== NEW READ-ONLY WITNESSES ==
+cfg80211_status (via hi5622_ap_mlme_status_line):
+  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x fw|SKIPPED-... cfg_posts=%u
+   cfg_refused=%u (fw user+0x29, A36 b29)"
+  - reads the associated firmware user's +0x29 byte (nrates, the cell the 0x07D5
+    worker writes) with hi5622_fw_ram_read only: table fw-cpu 0x171510
+    (count@+0, stride@+4), object base @+0x14 (0x171524), allocator bitmap
+    pointer @ 0x171520; bounds-checked, SKIPPED instead of a value if the
+    window/table is not ready.
+  - also prints the ap_mlme_user_cfg post/refused counters.
+dp_tx_status (A34 block):
+  "A34 txq counts: u0t0=%u u%ut0=%u (host TXQ table 0x524+0x40*user + 2*tid,
+   read-only; firmware pump reader)"
+  - host-DRAM TXQ per-(user,TID) count cells the firmware AP TX pump reads; user
+    1's cell is the one the pump needs for a fetch, and the same word at
+    0x564+0x40*0 is the firmware SMAC bind window name (A36 H5 observable).
+
+== PINS ==
+-- build tool (UNCHANGED: EXPECT_PARAMS=101, EXPECT_CC=63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 cae473ca4bd7966e33feb2ea9a185f2bdb42ab7b43314eed22ae75419085a73d
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1958440  sha256 9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
+   params 101, symtab symbols 3931, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1958440  sha256 9eab0a29857780c91d2f1e66079ac77d7ce0e981688ccdf4e94773a439ad8eac
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 581428  sha256 7095056e7a29f9b7b8835fc4cc1fbb1cffcdc0e32b8f6df71a860801fe08a8c7
+   101 params, .symtab/.strtab kept, symtab symbols 3870
+-- patch 0017:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0017-user-cfg-fix.patch
+   sha256 089be7809bab71bec65543d73d2d3ea3001c10a72c4077047dbd92c84417013a
+   size 11210 B  lines 314  hunks 7  files 2  (+219/-20 lines)
+   applies on top of the 0002-0016 chain; forward+reverse+regeneration identical;
+   git apply --check OK
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30+A32+A35 tree):
+   hi5622_ap_mlme.c  88390afe8a5143cd8900cf97fe01f88ce9af1092e7404280cbbee3d2f23002ff
+   hi5622_dp_txrx.c  4686b49db016bdd2c31d8ea4fa17cf4c95f90153a89f9abb91fb43e61be9c32e
+   (unchanged by this patch: hi5622_dp.c 56b09068..., hi5622_data_tx.c ee388bb8...,
+    hi5622_data_tx.h 65edc59e..., hi5622_dp_txrx.h 306a9e6c..., service.c
+    2ba9a239..., hi5622_scan.c e13aad1a..., hi5622_cfg80211.c b54798be...)
+-- edited sources:
+   hi5622_ap_mlme.c  a3798d36aa03dcb35aa804eea116565a036a9159b44d77776a2b7594e255b2c6
+   hi5622_dp_txrx.c  f3a775189c566716fb3823ace9f83ff95c697a4e46cfcebb06141b3e2b3344bc
+-- KAT (unchanged host logic units): 116/116, 87/87, 85/85
+{kat}
+-- artifact content check: modinfo still shows 101 params (no new parameter);
+   nm shows hap_post_user_cfg (single call site in hap_work), the corrected
+   0x07D7/0x07D1/0x07D5/0x07D3/0x07D4 builders and hi5622_ap_mlme_status_line.
+
+== RISKS (independent audit before firing; A36 section 7) ==
+1. H2 is [I] as the cause even though the gap is [V]: the HAL request builder
+   behind the firmware gate was not decompiled; the fire is the discriminator.
+2. Zero/partial bodies may not be a valid install: 0x07D5 is the critical frame
+   (nrates/rates from the assoc IEs are deterministic; HE/VHT/HT handles stay 0
+   for this ht_mode=0/vht_cap=0 line).  The b29 witness tells whether the 0x07D5
+   worker applied the body (nrates 0 -> nonzero).
+3. 0x07D3/0x07D7 payload values are unknown (vendor user-object fields); posted
+   with the decoded layout and zero payload for the first run.
+4. The class-control timing in the fire must be AFTER association (A36 section
+   2.6); if the owner cannot move it, the class answer stays [U].
+5. AID == firmware user id is [I] for the body user fields (user_add builder +
+   authuser ids 0/1); the nrates 0->nonzero witness and the fetch decide.
+6. H5 (0x524 vs 0x564 SMAC bind offset) is not fixed in this fire (one idea per
+   fire); the txq-count witness lets the read pack see both words.
+7. Rate bytes are posted exactly as sent (802.11 rate codes incl. the basic
+   bit); the firmware's expected encoding is [V layout / U bit meaning].

@@ -1,0 +1,48 @@
+== A37 patch verification: 0017-user-cfg-fix.patch
+   (A36 corrected per-STA user_cfg family behind the existing ap_mlme_user_cfg
+    parameter + the read-only b29 and TXQ-count witnesses)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0017-user-cfg-fix.patch
+sha256: 089be7809bab71bec65543d73d2d3ea3001c10a72c4077047dbd92c84417013a
+size: 11210 B  lines: 314  hunks: 7  files: 2
+added 219 / removed 20 source lines (diff headers excluded).  The removals are the
+old placeholder hap_post_user_cfg comment/body and its zero-AID body writes; the
+accepted line at ap_mlme_user_cfg=0 never enters the function and its behaviour is
+unchanged.
+
+-- hunk map --
+  hi5622_ap_mlme.c @@ -178,7 +178,8 @@   hap struct: assoc_user_cfg_refused
+  hi5622_ap_mlme.c @@ -477,35 +478,76 @@  corrected hap_post_user_cfg + rate IE
+                                           collector (0x07D7/0x07D1/0x07D5/0x07D3/
+                                           0x07D4 bodies, fail-closed per post)
+  hi5622_ap_mlme.c @@ -523,17 +565,66 @@  body builders / pad / post loop
+  hi5622_ap_mlme.c @@ -908,7 +999,7 @@   call site passes AID+STA MAC+assoc IEs
+  hi5622_ap_mlme.c @@ -1327,6 +1418,61 @@ b29 witness helper (fw user+0x29)
+  hi5622_ap_mlme.c @@ -1365,6 +1511,23 @@ status line: user_cfg w line
+  hi5622_dp_txrx.c @@ -805,6 +805,42 @@  dp_tx_status: per-(user,TID) TXQ count cells
+
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30+A32+A35 tree):
+   hi5622_ap_mlme.c  88390afe8a5143cd8900cf97fe01f88ce9af1092e7404280cbbee3d2f23002ff
+   hi5622_dp_txrx.c  4686b49db016bdd2c31d8ea4fa17cf4c95f90153a89f9abb91fb43e61be9c32e
+   (unchanged by this patch: hi5622_dp.c, hi5622_data_tx.c/.h, hi5622_dp_txrx.h,
+    service.c, hi5622_scan.c, hi5622_cfg80211.c)
+-- edited sources (post-patch):
+   hi5622_ap_mlme.c  a3798d36aa03dcb35aa804eea116565a036a9159b44d77776a2b7594e255b2c6
+   hi5622_dp_txrx.c  f3a775189c566716fb3823ace9f83ff95c697a4e46cfcebb06141b3e2b3344bc
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a37/fwd && patch -p1 -s < .../patches/0017-user-cfg-fix.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the two files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0017-user-cfg-fix.patch -> OK
+=> clean under both git apply and plain patch(1) on the pinned base.
+
+-- scope check --
+exactly two tree source files changed; no parameter added or removed (param
+count stays 101), the accepted line at ap_mlme_user_cfg=0 takes the same flow
+(hap_post_user_cfg unreachable), A28/A30/A32/A34/A35 code untouched, the F1b
+image / tracked firmware / fire scripts untouched; no commit.
