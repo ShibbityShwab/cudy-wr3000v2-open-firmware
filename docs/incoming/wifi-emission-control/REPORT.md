@@ -10378,3 +10378,26 @@ cfg_posts=4/refused=1 -> INVALID. All pass. Final staged pins: wrapper `dd207604
 R1 module/deploy/patch as recorded; wave round292-a37. Doc-only M6 residuals (A37 success-log wording,
 A36 pre-correction b29 lines) are noted for the next doc pass. One attended fire armed after pre-staging
 the R1 files on the box.
+
+# 336. A37 FIRE: H2 CONFIRMED (THE PER-STA TX CONTEXT IS BUILT: b29 0x00 -> 0x0C) BUT THE FIRMWARE TX PUMP STILL NEVER CONSUMES THE USER-1 RING
+
+The A37 fire (round292-a37, entry-witness boot) delivered the key validation of the A36 hypothesis and
+narrowed the wall again:
+
+* **H2 confirmed on hardware:** `A37 B29 EARLY: 0x00` -> `AFTER ASSOC: 0x0C` -> `LATE: 0x0C`. The five
+  vendor per-STA config frames (0x07D7/0x07D1/0x07D5/0x07D3/0x07D4) are byte-correct and the firmware
+  built the real per-STA TX context (0x0C = the 12 legacy rate bytes from the client assoc IEs; the
+  pre-assoc 0x00 confirms the pre-fix baseline).
+* **A37 verdict-line bug (record-layer only):** the line printed INVALID because its `cfg_posts==5`
+  check met `cfg_posts=10` (the client re-associated, so the family posted twice) with `cfg_refused=0`;
+  the physical evidence is a success. The check will accept `cfg_posts >= 5 && cfg_refused == 0`.
+* **But the firmware TX pump still never consumes the user-1 ring:** `u1t0=ok{0x837e1000, wptr=4,
+  rptr=0}` at the end of the run, and the user-0 class control still returns POST-ONLY
+  (`pending=2`). So the wall is now downstream of the per-STA context: the pump read/bind (H5: firmware
+  SMAC bind offset 0x564+0x40*user vs the host/firmware count read 0x524+0x40*user), the class/header
+  encoding (H3), the TXQ queue state/credits, or the pump trigger/timer (H4). The class-control
+  instrument (user 0 broadcast, POST-ONLY) also remains questionable as a data-fetch probe.
+* A33 unchanged: 4 EAPOL posts, 0 completions, no client EAPOL, PARTIAL-TX.
+
+Next: A38 decode of the firmware TX pump and the queue-key bind/class encoding (with the class-control
+instrument re-validated). The per-STA context is no longer a suspect.
