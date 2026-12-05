@@ -10245,3 +10245,26 @@ broken in three ways; all fixed (driver artifact unchanged):
 Final staged pins: wrapper `8d642478...`, rung `304c870d...`; module/deploy/patch unchanged; wave
 round291-a35. A re-audit of only the A35 verdict lines (wrapper 543-558, rung 209-218) is with
 a35-verify; the fire runs only after GO.
+
+# 331. A35 FIRE: FAIL - THE QUEUE-KEY HYPOTHESIS (H1) IS REFUTED/INSUFFICIENT; THE DATA-CLASS FETCH GATE IS OPEN EVEN ON USER 0
+
+The A35 fire (round291-a35, entry-witness boot) ran the per-station-user fix and answered its question:
+
+* **Management plane still works:** client authenticated and associated; all A28 gates pass including
+  `dtu=1/1`; entry witness present; keepalive prime hot.
+* **A35 witness:** the user-1 cell WAS bound - `u1t0=ok{0x84007000, wptr=4, rptr=0}` - but the
+  firmware never consumed it (rptr=0) -> `A35 RESULT: FAIL`, i.e. **A34 H1 (queue key) is refuted or
+  at least not sufficient** as the cause of the missing completion.
+* **The decisive extra clue:** the user-0 data-class class-control (`dp_tx_frame=4`, then
+  `dp_tx_complete_poll`) came back **POST-ONLY** - `waited_ms=2000 pending=1
+  table={0x8408b000,1,0}` - so a data-class entry on **user 0** was also posted but never fetched. The
+  data-class fetch/completion gate is open for BOTH user keys, not just the per-STA user.
+* A33 unchanged: 4 EAPOL posts, 0 completions, no client EAPOL -> PARTIAL-TX; client associates then
+  deauths after the 4-way timeout.
+
+So the remaining wall is the **data-class fetch/per-user configuration family** (A34 H2/H3/H8: per-user
+TX config/role-5 tail, BA/ARING state, TXQ queue state/credits, or a vendor per-user TX init message we
+never send - while the mgmt-class entry does fetch). The class-control instrument itself may also be
+only a rough probe, so the next decode (A36) must both (a) re-derive what the data-class fetch needs by
+comparing the working mgmt-class path with the data-class entry/table/MAC state, and (b) validate the
+control instrument. No more fires until that decode produces a fix.
