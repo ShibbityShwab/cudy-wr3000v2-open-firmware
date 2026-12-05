@@ -1,0 +1,22 @@
+== A39 host (device-free) verification of the A38 TX-schedule kick frames and gates
+test: /tmp/a39/host_frames_test.c (focused 25-check harness, written for this
+      patch; compiles the SAME portable sources the kernel module compiles:
+      h2d_send_logic.c + h2d_frames.c + hcc_core.c)
+command: gcc -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Wshadow
+         -Wstrict-prototypes -Wmissing-prototypes -I<tree> ...
+         $T/h2d_send_logic.c $T/h2d_frames.c $T/hcc_core.c
+result: COMPILE_OK (0 warnings) and 25/25 checks pass.
+
+-- compile log --
+(empty: no warnings)
+-- run log --
+  switch wire = 000100001000230000005a5a01010000
+  notify wire = 000100001400220000005a5a0000010001000000
+A39 host frame/gate checks: 25 passed, 0 failed
+
+Interpretation: the two new exact frames build+validate through the inherited
+h2d_frames policy layer (H2D_F_EXACT required for the BYTE_READ/PTR_DEREF
+handlers, catalogue handler slot present), carry the A38 payload bytes verbatim,
+use dst 0, and the new gate rows behave as designed (need ctx_create + txq_addr,
+switch once per load, notify at most 2 per load, common budget/gates still
+applied).  This is host evidence only; the device fire is the wire proof.

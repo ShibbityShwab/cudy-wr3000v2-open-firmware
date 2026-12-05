@@ -1,0 +1,52 @@
+== A39 patch verification: 0018-tx-kick.patch
+   (A38 TX-schedule handshake: H2D g0 id 0x23 state + g0 id 0x22 trigger after
+    the first user-keyed ring post, behind the new default-off data_tx_kick)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0018-tx-kick.patch
+sha256: 2e2736ca16fe9d6bb4aa7c3048bb65d3d5706f588826cd5e81e7e72dd1fe38f2
+size: 21142 B  lines: 520  hunks: 31  files: 7
+added 282 / removed 2 source lines (diff headers excluded).  The removals are the
+accepted-line tail of hi5622_data_tx_status() (the A34 row now carries the kick
+counters) and one h2d_send.c line (the success-counter chain extended); no
+accepted-line behaviour is removed.
+
+-- hunk map (31 hunks / 7 files) --
+  h2d_send_logic.c: enum names, A38 payload constants, msg_name/gate_name,
+                    h2d_msg_build cases (two exact builders), gate rows
+  h2d_send_logic.h: enum members, ID/len/max constants, h2d_live fields, gate enum
+  h2d_send.c:       API functions, live-fill fields, success counters, gate errno,
+                    h2d_status read-only tx_kick witness row
+  h2d_send.h:       the two public API prototypes
+  hi5622_hcc.h:     h2d_tx_sched_switch_sent / _notify_sent service counters
+  hi5622_data_tx.c: data_tx_kick param, kick work struct/state, peer_set reset,
+                    hdtx_send arm+schedule, hdtx_kick_work, status counters,
+                    cancel on remove
+  hi5622_data_tx.h: data_tx_kick extern
+
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30+A32+A34+A37 tree):
+  h2d_send_logic.c  f4e36d503dc9aa33963126e85428314305437eab11f8c8fe106c2ea2f608c982
+  h2d_send_logic.h  ee9b209893d7618f094a3e7dbf1ea611d5da3e5f776587311d0402b5294d717d
+  h2d_send.c        3681df1a2d631e05cdfbe76bca883f5eda1133b5889e507edf8d32b53cd180ac
+  h2d_send.h        c7f59fbc4f04f145a10babb839b39533c5c9f5235dec3822329873ced8c0e632
+  hi5622_hcc.h      ce09c2f63602448294b862461d78867bb5353c640cdcff1a51a4a77cbe9300c3
+  hi5622_data_tx.c  ee388bb8b93683faf8d7e66720ea952b45308a03dc999a7cca002c1e196c7304
+  hi5622_data_tx.h  65edc59ef6f24a1a66791bdb1cdf06c859bcdd2701852370d2d3ce607fcebabd
+  (unchanged by this patch: h2d_frames.c/.h, h2d_catalogue.inc, hi5622_dp_txrx.*,
+   hi5622_dp.c, hi5622_ap_mlme.c, service.c, hi5622_scan.c, hi5622_cfg80211.c)
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a39/fwd && patch -p1 -s < .../patches/0018-tx-kick.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the seven files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0018-tx-kick.patch -> OK
+
+-- scope check --
+exactly seven tree source files changed; the accepted line at data_tx_kick=0 is
+unchanged (no kick armed, no work queued, no new H2D frame built or sent;
+parameters 101 -> 102 only for the new lever), A28/A30/A32/A34/A37 code and the
+A37 frame bodies untouched, the F1b image / tracked firmware / fire scripts
+untouched; no commit.

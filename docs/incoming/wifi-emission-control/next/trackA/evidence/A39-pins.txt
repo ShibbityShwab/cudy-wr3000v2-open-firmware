@@ -1,0 +1,82 @@
+== A39 A38 TX-schedule kick pins
+host stamp: 2026-12-05T12:0xZ (raw host clock)
+lane: wifi-emission-control, TrackA A39; host-only, no device contact, no fire,
+no commit/push.  A28/A30/A32/A34/A37 default behaviour, service.c (A25), the F1b
+image, the tracked firmware and the fire scripts are untouched.
+
+== NEW PARAMETER (101 -> 102) ==
+data_tx_kick (uint, 0644, default 0) - hi5622_data_tx.c
+  0 = accepted line exactly (no kick armed, no work queued, no H2D frame built
+      or sent; params count moves only by the inert lever)
+  1 = after the first user-keyed DP-ring post + TXQ publish, one-shot kick work
+      sends H2D g0 id 0x23 payload {01,01,00,00} then g0 id 0x22 payload
+      {00,00,01,00,01,00,00,00}; one id 0x22 retry after 500 ms iff the user-1
+      cell rptr is still 0; at most 3 frames per association, gate/budget
+      enforced, counted fail-closed, never under the TX spinlock.
+
+== NEW / EXTENDED READ-ONLY WITNESSES ==
+h2d_status: "tx_kick: switch_sent=.. notify_sent=.. (max 2) | vap+0xdf0=..
+  vap+0xdf1=.. CA 0x1a8478=.. (read-only; A38 witnesses)"
+data_tx_status: the a34 row now ends kick{param, phase, frames, retries, err}
+dmesg: "H2D tx_kick_switch" / "H2D tx_kick_notify" per-frame INFO lines (the
+  accepted h2d_status frames_sent counter also grows by the same frames)
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 101 -> 102; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 9eb207ed8f2ba4adee32c97d345b30077a551a1857bd26146248ea2f4b7f000f
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1964788  sha256 3de9184767bfc361224080a2b18ed11c7aebaef254d694a899a06c5480b803c9
+   params 102, symtab symbols 3946, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1964788  sha256 3de9184767bfc361224080a2b18ed11c7aebaef254d694a899a06c5480b803c9
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 584116  sha256 b0f028f05316a0b80c80c714fb6ab45f71261dda9409346753c86b55d6a906ab
+   102 params, .symtab/.strtab kept, symtab symbols 3885
+-- patch 0018:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0018-tx-kick.patch
+   sha256 2e2736ca16fe9d6bb4aa7c3048bb65d3d5706f588826cd5e81e7e72dd1fe38f2
+   size 21142 B  lines 520  hunks 31  files 7  (+282/-2 lines)
+   applies on top of the 0002-0017 chain; forward+reverse+regeneration identical;
+   git apply --check OK
+-- patch base (fresh pre-edit copies):
+   h2d_send_logic.c f4e36d50..., h2d_send_logic.h ee9b2098..., h2d_send.c
+   3681df1a..., h2d_send.h c7f59fbc..., hi5622_hcc.h ce09c2f6...,
+   hi5622_data_tx.c ee388bb8..., hi5622_data_tx.h 65edc59e...
+-- edited sources:
+   h2d_send_logic.c ad6bf033c972322a3c3f336dbb9f29e267088ba6016fa5ab1b0b8d6d0fb2c4ae
+   h2d_send_logic.h 6328fe67438f1b0d5a6b83eba3e62268223bef5ac005801747646574aa5e73f9
+   h2d_send.c       3608371ba07ffc5861e4628b2438e285a708709124ae7ab93ae39909d0da8110
+   h2d_send.h       2fe5073a842ce0b93e01babb3e84ce57174ec5369beae17e7c02305d1fe33a88
+   hi5622_hcc.h     01e6609fbc792e986d8049a48116ab440b3e8f8dbe7f420d32417932c875e756
+   hi5622_data_tx.c a1f63d31612899b2f5ad395b126ae318d1e556ba10b5075d8b69e15a5b163c20
+   hi5622_data_tx.h 981ed40ede78af4b76247cba122519d07291448415da9966746f193d9aa7e831
+-- KAT (unchanged host logic): 116/116, 87/87, 85/85
+-- host frame/gate harness (new, host-only): 25/25 PASS (A39-host-frames.log)
+-- artifact content check: modinfo shows 102 params incl. data_tx_kick:uint; nm
+   shows hdtx_kick_work, h2d_post_tx_sched_switch/notify and the h2d service
+   counters.
+
+== RISKS (A38 section 9 + patch-specific) ==
+1. The trigger payload values are decoded fields, not a captured vendor frame
+   ([I]); a wrong VAP index would make the scheduler build for another VAP and
+   still freeze - the fire's u1 cell is the read.
+2. The HAL builder body FUN_000B80D8 is a runtime RAM pointer ([U]); even with the
+   trigger it may reject the A37 context and the symptom looks identical (FAIL).
+   Next step would be H12 (runtime RAM dump), not another blind body change.
+3. H2D policy: these are real firmware receive handlers; the decoded handlers
+   read only fixed payload bytes and both frames go through the strict exact
+   builder/validator + gates + per-load budget; default-off keeps the accepted
+   line inert.  The standard recovery door and STOP rules stay armed.
+4. H2D budget/one-frame-per-idea: the fire must run with h2d_send_budget=8 (A37
+   used 3 of 8); liveness_used must stay 0 (the rung's 2 s probe is refused, as
+   in A37) or the gate refuses with liveness_probe_used.
+5. One id 0x22 retry only (500 ms); a second id 0x22 beyond the max-2 per-load
+   rule is refused by the gate (counted in kick_err).
+6. The dead-pump finding (FUN_00061F1C never invoked) means the periodic pump
+   path cannot rescue a failed kick - the only host-side lever is this handshake
+   (plus H5/H12 if it fails).
+7. No on-air capture: PASS-STEP relies on the client's own EAPOL-Key RX witness.

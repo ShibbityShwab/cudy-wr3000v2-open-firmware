@@ -1,0 +1,129 @@
+== A39 readout / observable evidence (driver-only patch; rung/capture changes are owner-side)
+
+== THE PARAMETER ==
+data_tx_kick (uint, 0644, default 0) - hi5622_data_tx.c
+  0 = accepted line exactly: a H2D TX-schedule kick is never armed, the kick
+      work is never queued, no H2D g0 id 0x23/0x22 frame is built or sent; no
+      change to the A28/A30/A32/A34/A37 frame bodies or ordering.
+  1 = after the FIRST user-keyed DP-ring post + TXQ publish (data_tx_user=1 lane),
+      from process context (system workqueue, never under the TX spinlock):
+        pass 0: H2D g0 id 0x23, payload {01,01,00,00} (vap+0xdf0 schedule
+                enable = 1, vap+0xdf1 request count = 1, VAP index 0), THEN
+                H2D g0 id 0x22, payload {00,00,01,00,01,00,00,00} (VAP 0,
+                force-enable, tid 0, user 1 LE);
+        pass 1 (500 ms later): one id 0x22 retry iff the user-1 cell rptr is
+                still 0.
+      At most 3 frames per association (state + trigger + one retry), all
+      through the existing H2D gates/per-load budget; refusals are counted in
+      kick_err and only the single id 0x22 retry is ever attempted again.
+      Re-armed once per association (hi5622_data_tx_peer_set resets it; the
+      teardown/AP-down disarm stops a pending retry).
+
+== WHY THESE FRAMES (A38 decode, provenance) ==
+g0 id 0x23 handler CA 0x8D4BC: payload[0]->vap+0xdf0 schedule enable,
+  payload[1]->vap+0xdf1 request count, payload[2]->VAP index (FUN_000a4fc8
+  accepts only dst 0 and index < 2).  The id 0x23 frame is MANDATORY: the
+  scheduler FUN_0008F120's loop bound is vap+0xdf1 (0 if never set).
+g0 id 0x22 handler CA 0x8F668: per-user SMAC bind (FUN_0008d19c), optional
+  direct (user,tid) request (payload[3]=tid, payload[4..5]=user LE) when the
+  firmware flag CA 0x001A8478 == 1, then FUN_0008F120 (HAL request builder
+  FUN_000B80D8 -> the A36 (req+0x22 & 0x3f80) context gate -> FUN_000b7474 +
+  FUN_000b89c4 SMAC submit).  Vendor host: hmac_cfg_tx_sched_switch 0x1B8B0 +
+  hmac_tx_schedule_notify 0x1B4CC/0x1ADC0; the A33/A35/A37 line sent neither
+  (A37 h2d_status frames_sent=3 only).
+Frame carrier: the accepted H2D path (h2d_send.c h2d_post) with the same
+  exact-builder/validator policy, SR node, coalesced announce and bounded
+  consumption poll; new gate rows: legal only after this load's ctx_create +
+  txq_addr hand-off, switch once per load, notify at most twice per load, plus
+  the common boot/release/latch/phase/lane/liveness/budget/inflight/out0 gates.
+
+== WITNESSES THE FIRE READS (read-only) ==
+dmesg: one "H2D tx_kick_switch: ..." and one/two "H2D tx_kick_notify: ..."
+  lines (the existing per-frame H2D INFO line, named for the grep marker).
+h2d_status new row:
+  "tx_kick: switch_sent=%u notify_sent=%u (max 2) | vap+0xdf0=..0x%02x
+   vap+0xdf1=..0x%02x CA 0x1a8478=..0x%08x (read-only; A38 witnesses)"
+  (fw-RAM reads via hi5622_fw_ram_read; the VAP word is at CA 0x001516B8 =
+   FUN_000a4fc8 DAT CA 0x001508CA + 0xdf0, byte 2/3; SKIPPED when the window
+   is not ready.)
+data_tx_status a34 row now ends "kick{param=%u phase=%u frames=%u retries=%u
+  err=%d}".
+Every frame also increments the accepted h2d_status frames_sent counter, so the
+  fire can check frames_sent = baseline 3 + 2 (+1 retry) directly.
+
+== DEFAULT-OFF PROOF ==
+Source: the kick is armed only inside "if (hi5622_data_tx_kick && tx_bucket == 1
+&& !kick_started)"; the work is scheduled only when armed; hdtx_kick_work's first
+statement returns when the parameter is 0 or the kick is not armed; the two H2D
+API functions are called only from that work.  Built-module evidence in
+A39-guard-disasm.txt: parameter .bss 0x3f0 = [.LANCHOR0]; hdtx_kick_work returns
+at 0x30768 when it is 0; hdtx_send's arm predicate is 0 (skip) and the post-
+unlock schedule is skipped; no other call site of the two API functions exists;
+params 101 -> 102 only adds the inert lever.  Host harness A39-host-frames.log:
+the new frames build byte-exactly and the gate rows behave as designed.
+
+== EXPECTED FIRE OBSERVABLES (A38 section 7) ==
+instrument | A37 fire (before) | expected with data_tx_kick=1
+h2d_status | frames_sent=3 | frames_sent=5 (or 6 with the retry); tx_kick
+  switch_sent=1 notify_sent=1..2; vap+0xdf0=0x01 vap+0xdf1=0x01 after the kick
+  (before: 0x00/0x00), CA 0x1a8478 read recorded.
+dmesg | no tx_kick lines | "H2D tx_kick_switch" + 1-2 "H2D tx_kick_notify"
+  lines; no gate refusals.
+data_tx_status | u1t0 wptr=4 rptr=0, completed=0, eapol tx=0 | u1t0 rptr>0,
+  completed>=1, eapol tx>=1, msg1>=1; kick{frames=2 or 3}
+client | associated, 4-way timeout, zero EAPOL-Key lines | EAPOL-Key RX lines;
+  CTRL-EVENT-CONNECTED on PASS-FULL
+dp_tx_status | u1t0 {ring,4,0} | u1t0 {ring,4,>0}
+
+== FIRE PLAN (A38 section 7; one attended entry-witness F1b fire) ==
+Line: the A37 line exactly (wrapper/rung lineage round292-a37; A37 deploy
+3d9b0a6a... succeeded by this build) + the A38 module (params 102) +
+data_tx_kick=1; keep data_tx_user=1 and ap_mlme_user_cfg=1 so the A37 context
+lever stays on; H2D_SEND_BUDGET must be 8 (A37 fire used budget=8, frames_sent=3
+- the two/three kick frames fit; with the driver default 4 they would be refused
+by the budget gate).  One cold boot, one module load, no rmmod/reload, recovery
+door armed, bench link PASS, UART read-only.  Keep the A28/A30/A33/A35/A37 gates
+and verdict blocks; the owner-side rung fixes from A38 section 7:
+  1. drop/neutralise the post-association user-0 class-control block (invalid
+     probe in A38; if kept, run after the kicks and mark informational);
+  2. fix the A37 cfg_posts rule to cfg_posts % 5 == 0 && cfg_refused == 0 (the
+     A37 fire's RESULT=INVALID was that rung-rule artifact: 10 posts = 2 x 5);
+  3. after association + the first EAPOL post sample dp_tx_status u1t0 twice
+     (>=500 ms apart) and after the retry window; grep dmesg for the tx_kick
+     lines and h2d_status frames_sent;
+  4. read CA 0x001A8478 read-only (the firmware direct-request flag) with the
+     rung's reader (SKIPPED if refused - do not guess);
+  5. post-run read pack unchanged + the two u1t0 samples + the kick lines + full
+     dmesg.
+
+ENTRY WITNESS (mandatory): user-1 cell ring != 0 and wptr >= 1 (CA
+  0x010608B0); ap_mlme_user_cfg posts multiple of 5 with cfg_refused=0 and
+  nrates=0x0C after assoc; the kick frames actually sent (h2d_status frames_sent
+  = baseline + 2 (+1) and the dmesg tx_kick lines), otherwise INVALID.
+PASS-STEP: data_tx_status completed >= 1 AND eapol tx >= 1 AND msg1 >= 1 AND the
+  client supplicant/kernel log shows an EAPOL-Key RX witness in the same window.
+PASS-FULL: CTRL-EVENT-CONNECTED (4-way completes).
+PARTIAL-TX: u1t0 rptr advances / completed >= 1 but the client shows no
+  EAPOL-Key RX -> next wall is on-air/rate/RX, not the fetch.
+FAIL: u1t0 rptr still 0 after the trigger frames and the retry -> H4 refuted as
+  sole cause; read CA 0x1A8478 first, then next decode is H5 (shadow-publish the
+  user-1 block at table+0x5A4) or H12 (runtime RAM dump of the HAL builder), and
+  re-open the 11-28 mgmt-class datum (H13).
+INVALID: any standard A28/A30/A33/A35/A37 gate failure (module sha/size/params
+  = 102, F1b identity bac39a19..., page golden 0x86807fef/7/2/0xabcd, mask CA
+  0x400008=0, staging 0), AP_START absent, entry witness missing (ring/wptr /
+  nrates / kick frames), class-control verdict used as evidence, or a non-empty
+  post-run data_tx_status missing.
+STOP: unchanged from A33/A35/A37 (no reload/reset; a failed table read-back
+  closes the lane; page/mask drift -> stop; H2D refusals beyond the liveness
+  stub, heartbeat stop, SError/panic -> stop; one completion poll per load).
+
+== WHAT THE PATCH DOES NOT DO ==
+- No firmware change, no F1b image change, no new MAC register, no change to the
+  accepted dp_setup program or the A37 frame bodies.
+- H5 shadow-publish and H12 HAL-builder RAM decode remain out (one idea per
+  fire); the dead-pump finding (FUN_00061F1C never invoked) is A38 [V] and is
+  documented, not patched.
+- The kick rides data_tx_user=1 only (it is triggered by the first user-keyed
+  post); at data_tx_user=0 with data_tx_kick=1 nothing is armed (documented).
+- No fire script edit, no commit.

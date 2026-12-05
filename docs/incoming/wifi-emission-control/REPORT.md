@@ -10435,3 +10435,34 @@ witnesses. Rung changes for the fire: drop the user-0 class control, fix the A37
 `cfg_posts % 5 == 0 && cfg_refused == 0`, sample u1t0 twice, read CA 0x001A8478 read-only. Fire: the
 A37 line + `data_tx_kick=1`; PASS-STEP = user-1 rptr/completed advance + eapol msg1 + client EAPOL-Key
 RX; PASS-FULL = CTRL-EVENT-CONNECTED; FAIL (kick confirmed, rptr 0) -> H5 shadow-publish or H12 RAM dump.
+
+# 338. A39 TX-SCHEDULE KICK FIX BUILT AND STAGED (data_tx_kick, DEFAULT-OFF); FIRE LINE = A37 + DATA_TX_KICK=1 (round293-a38); INDEPENDENT AUDIT RUNNING
+
+The A38 fix is implemented, built and staged (host-only; A28/A30/A32/A34/A35/A37 behavior unchanged
+at defaults; params 101 -> 102):
+
+* **New param `data_tx_kick`** (uint 0644, default 0): after the first user-keyed DP-ring post + TXQ
+  publish, a one-shot kick work (system workqueue, process context, never under the TX spinlock) sends
+  **H2D g0 id 0x23 payload {01,01,00,00}** (vap+0xdf0 enable=1, vap+0xdf1 count=1) then **g0 id 0x22
+  payload {00,00,01,00,01,00,00,00}** (VAP 0, force-enable, tid 0, user 1 LE), with one 500 ms id
+  0x22 retry only if the user-1 cell rptr is still 0; <=3 frames per association; re-armed per
+  association, disarmed on teardown. Frames go through the accepted h2d_send exact-builder/validator
+  path with new gates (ctx_create + txq_addr hand-off, switch once, notify <=2, plus all common
+  boot/latch/phase/lane/liveness/budget/inflight/out0 gates).
+* **Witnesses:** h2d_status new `tx_kick:` row (switch/notify counters + read-only vap+0xdf0/0xdf1 via
+  CA 0x001516B8 and CA 0x001A8478), data_tx_status a34 row `kick{param,phase,frames,retries,err}`,
+  dmesg markers `H2D tx_kick_switch` / `H2D tx_kick_notify`.
+* **Pins:** module 3de91847... (1,964,788 B, 102 params); deploy b0f028f0... (584,116 B, 102 params,
+  already in the artifacts slot); patch 0018 2e2736ca... (21,142 B, 520 lines, 31 hunks, 7 files,
+  +282/-2); build gate EXPECT_PARAMS 101->102 (build.sh 9eb207ed...); KATs 116/87/85 + a new
+  device-free frame/gate harness 25/25; two identical clean builds; default-off guard disassembly proof.
+* **Fire line staged:** wrapper 63153d5d..., rung 00b94ed3...; line = A37 + DATA_TX_KICK=1, wave
+  round293-a38; the guard now requires DATA_TX_KICK=1 (isolated: A39 env pass, kick=0 exit 16; W
+  whitelist adds round293-a38); the rung insmods/proves/gates data_tx_kick, drops the user-0 class
+  control, samples u1t0 A/B 3 s apart, reads the h2d tx_kick row and CA 0x001A8478; the wrapper prints
+  A38 GATES/RESULT (INVALID when the kick line is absent or switch=0; FAIL when the kick was sent but
+  rptr is still 0 -> H5/H12; PER-USER QUEUE FETCHED when rptr>0) and the A37 block uses the A38 rptr
+  witness with a cfg_posts%5==0 && cfg_refused==0 rule.
+
+Independent a39-verify audit is running (pins, default-off, the exact kick frames/payloads/order vs
+A38/A37 decode, work-context safety, staging/verdict honesty). The fire runs only after GO.

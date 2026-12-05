@@ -1,0 +1,77 @@
+== A39 default-off binary guard evidence (built module: build 2)
+module: build2-module.ko sha256 3de9184767bfc361224080a2b18ed11c7aebaef254d694a899a06c5480b803c9
+        1,964,788 B, 102 params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claim: with data_tx_kick=0 (the accepted line) no kick is armed, the kick work
+is never queued, and no H2D g0 id 0x23/0x22 frame is built or sent.  The only
+call sites of the two new H2D API functions are inside the kick work, whose
+entry returns immediately when the parameter is 0.  Params 101 -> 102 only adds
+the inert lever.
+
+-- symbols (nm) --
+0000ca90 T h2d_post_tx_sched_notify
+0000ca68 T h2d_post_tx_sched_switch
+00030740 t hdtx_kick_work
+000308d8 t hdtx_send
+000003f4 B hi5622_data_tx_ap_gate
+000003f0 B hi5622_data_tx_kick
+00000400 B hi5622_data_tx_user
+
+
+-- parameter anchor: hi5622_data_tx_kick is .bss 0x3f0; the compiler anchors the
+   data_tx translation unit as .LANCHOR0 = 0x3f0, so [LANCHOR0 + 0] is the
+   parameter (readelf -r from the hdtx_kick_work entry and hdtx_send) --
+00030744  000bba2b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR0
+00030748  000bba2c R_ARM_MOVT_ABS    000003f0   .LANCHOR0
+00030930  000bba2b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR0
+00030934  000bba2c R_ARM_MOVT_ABS    000003f0   .LANCHOR0
+
+-- hdtx_kick_work entry: data_tx_kick == 0 -> return before any H2D call --
+00030740 <hdtx_kick_work>:
+   30744:  movw  r3, #0        ; .LANCHOR0 = 0x3f0
+   30748:  movt  r3, #0
+   30758:  ldr   r3, [r3]      ; hi5622_data_tx_kick
+   30760:  cmp   r3, r2        ; r2 = 0
+   30768:  beq   307a8         ; == 0 -> add sp / pop -> RETURN (no frame)
+   3076c:  ldrb  r3, [r0, #45] ; kick_armed (also required before any send)
+   ...
+
+-- hdtx_send arm guard: param == 0 -> never arm (fp = 0), so the kick work is
+   never scheduled for this post --
+   30cf0:  ldr   r3, [r5]      ; hi5622_data_tx_kick (r5 = .LANCHOR0)
+   30cf4:  cmp   r3, #0
+   30cf8:  moveq fp, #0       ; param 0 -> need_kick = 0
+   30cfc:  andne fp, fp, #1   ; tx_bucket == 1 (user-keyed post)
+   30d00:  cmp   fp, #0
+   30d04:  bne   31134        ; arm path (param 1 + user-keyed only)
+   ...
+   31134:  ldrb  r3, [r4, #1130]  ; kick_started
+   31138:  cmp   r3, #0
+   3114c:  strheq r1, [r4, ...]   ; kick_user = tx_user
+   31154:  strheq r2, [r4, ...] ; 0x0101 -> kick_armed = 1, kick_started = 1
+   ...
+-- schedule guard after the TX unlock (need_kick == 0 at the default) --
+   30d90:  spin_unlock_irqrestore
+   30d94:  cmp   fp, r5        ; need_kick vs 0
+   30d98:  beq   30dbc        ; 0 -> skip the kick queue_delayed_work_on
+   30db8:  bl    queue_delayed_work_on   ; (need_kick) kick work queued
+   30dbc:  ...                  ; poll work queued as before
+   => at data_tx_kick=0 the accepted path is exactly: unlock -> poll queue.
+
+-- the new H2D API functions are called ONLY from hdtx_kick_work (3 call sites,
+   the switch frame and the notify + retry) --
+   307fc:  bl  ca90 <h2d_post_tx_sched_notify>
+   30830:  bl  ca68 <h2d_post_tx_sched_switch>
+   3084c:  bl  ca90 <h2d_post_tx_sched_notify>
+  (objdump -d shows no other call site of either symbol in the module)
+
+-- the two new exact frames are reachable only through those API functions
+   (source): H2D_MSG_TX_SCHED_SWITCH / _NOTIFY appear only in
+   h2d_send_logic.c/.h (builder/gate/name) and in the two h2d_send.c API
+   wrappers; no other caller passes them to h2d_post() --
+
+-- read-only witness rows are reads only --
+  * h2d_status "tx_kick:" row: counters + hi5622_fw_ram_read() of the VAP words
+    (CA 0x001516B8 read -> vap+0xdf0/0xdf1 bytes) and CA 0x001A8478; no write
+    helper is used.
+  * data_tx_status a34 row: kick counters from the lane state (no device access).
+  * host harness A39-host-frames.log independently proves the frame bytes/gates.

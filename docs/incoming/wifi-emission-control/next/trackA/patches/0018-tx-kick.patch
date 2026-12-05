@@ -1,0 +1,520 @@
+--- a/h2d_send_logic.c
++++ b/h2d_send_logic.c
+@@ -114,6 +114,18 @@
+ /* ------------------------------------------------------------------ */
+ /* names                                                               */
+ /* ------------------------------------------------------------------ */
++/* A38 TX-schedule handshake payloads (fixed bytes read by the firmware
++ * handlers; see the header block).  switch: [0] schedule enable -> vap+0xdf0,
++ * [1] request count -> vap+0xdf1, [2] VAP index 0.  notify: [0] VAP index 0,
++ * [2] 1 = force enable for this pass, [3] tid 0, [4..5] user 1 LE (only used by
++ * the firmware's direct-request path when CA 0x001A8478 == 1), rest 0. */
++static const u8 h2d_tx_sched_switch_payload[H2D_TX_SCHED_SWITCH_LEN] = {
++	0x01, 0x01, 0x00, 0x00
++};
++static const u8 h2d_tx_sched_notify_payload[H2D_TX_SCHED_NOTIFY_LEN] = {
++	0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00
++};
++
+ const char *h2d_msg_name(enum h2d_msg msg)
+ {
+ 	switch (msg) {
+@@ -125,6 +137,8 @@
+ 	case H2D_MSG_CTX_CREATE:	return "ctx_create";
+ 	case H2D_MSG_CTX_CREATE_T1:	return "ctx_create_t1";
+ 	case H2D_MSG_CTX_CREATE_T2:	return "ctx_create_t2";
++	case H2D_MSG_TX_SCHED_SWITCH:	return "tx_kick_switch";
++	case H2D_MSG_TX_SCHED_NOTIFY:	return "tx_kick_notify";
+ 	default:		return "?";
+ 	}
+ }
+@@ -150,6 +164,9 @@
+ 	case H2D_GATE_FRAME_INVALID:	return "frame_invalid";
+ 	case H2D_GATE_NEED_CTX:		return "ctx_create_required";
+ 	case H2D_GATE_DUP_TXQ_ADDR:	return "txq_addr_already_sent";
++	case H2D_GATE_NEED_TXQ_ADDR:	return "txq_addr_required";
++	case H2D_GATE_DUP_TX_SCHED_SWITCH:	return "tx_sched_switch_already_sent";
++	case H2D_GATE_DUP_TX_SCHED_NOTIFY:	return "tx_sched_notify_limit";
+ 	default:			return "?";
+ 	}
+ }
+@@ -275,6 +292,21 @@
+ 		      (live->phase == HCC_PHASE_ACTIVE && live->ctx_created)))
+ 			return H2D_GATE_TXQ_PHASE;
+ 	}
++	if (msg == H2D_MSG_TX_SCHED_SWITCH || msg == H2D_MSG_TX_SCHED_NOTIFY) {
++		/* A38 TX-schedule handshake: legal only after this load's
++		 * ctx_create + TXQ address hand-off (the HAL request builder
++		 * reads the per-module/per-STA context both set up); the state
++		 * frame is once per load, the trigger at most twice (first
++		 * attempt + one retry). */
++		if (!live->ctx_created || !live->txq_addr_sent)
++			return H2D_GATE_NEED_TXQ_ADDR;
++		if (msg == H2D_MSG_TX_SCHED_SWITCH &&
++		    live->tx_sched_switch_sent)
++			return H2D_GATE_DUP_TX_SCHED_SWITCH;
++		if (msg == H2D_MSG_TX_SCHED_NOTIFY &&
++		    live->tx_sched_notify_sent >= H2D_TX_SCHED_MAX_NOTIFY)
++			return H2D_GATE_DUP_TX_SCHED_NOTIFY;
++	}
+ 	return h2d_gate_check_post(live);
+ }
+ 
+@@ -478,6 +510,34 @@
+ 	case H2D_MSG_DEL_USER:
+ 		rc = h2d_build_g0_id09_del_user(f, dst, user_id, addr, &e);
+ 		break;
++	case H2D_MSG_TX_SCHED_SWITCH:
++		/* A38 vendor TX-schedule state frame: g0 id 0x23, dst 0,
++		 * 4-byte fixed payload (see h2d_tx_sched_switch_payload). */
++		if (dst != 0u) {
++			if (err)
++				*err = H2D_EPOLICY;
++			return -1;
++		}
++		rc = h2d_build_raw(f, H2D_GROUP_CHIP, H2D_TX_SCHED_SWITCH_ID,
++				   0u, 0u, 0u, 0u,
++				   h2d_tx_sched_switch_payload,
++				   (u16)sizeof(h2d_tx_sched_switch_payload),
++				   H2D_F_EXACT, &e);
++		break;
++	case H2D_MSG_TX_SCHED_NOTIFY:
++		/* A38 vendor scheduler trigger: g0 id 0x22, dst 0, 8-byte fixed
++		 * payload (VAP 0, force-enable, tid 0, user 1 LE). */
++		if (dst != 0u) {
++			if (err)
++				*err = H2D_EPOLICY;
++			return -1;
++		}
++		rc = h2d_build_raw(f, H2D_GROUP_CHIP, H2D_TX_SCHED_NOTIFY_ID,
++				   0u, 0u, 0u, 0u,
++				   h2d_tx_sched_notify_payload,
++				   (u16)sizeof(h2d_tx_sched_notify_payload),
++				   H2D_F_EXACT, &e);
++		break;
+ 	default:
+ 		if (err)
+ 			*err = H2D_EARG;
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -51,6 +51,8 @@
+ 	H2D_MSG_CTX_CREATE,	/* g0 id1 key0x64, data[0]=type 3 (the default) */
+ 	H2D_MSG_CTX_CREATE_T1,	/* same frame, data[0]=type 1 (defaults+2nd alloc) */
+ 	H2D_MSG_CTX_CREATE_T2,	/* same frame, data[0]=type 2 (defaults) */
++	H2D_MSG_TX_SCHED_SWITCH,	/* g0 id 0x23, vendor TX-schedule state */
++	H2D_MSG_TX_SCHED_NOTIFY,	/* g0 id 0x22, per-VAP scheduler trigger */
+ 	H2D_MSG_COUNT,
+ };
+ 
+@@ -97,6 +99,22 @@
+  * band object, 1 = 5 GHz; values > 1 are rejected by CA 0xA4FC8. */
+ #define H2D_CTX_BAND_OFF	0x12u
+ 
++/* A38 (2026-12-05): the vendor's TX-schedule handshake after a data ring push
++ * + TXQ publish (vendor host: hmac_cfg_tx_sched_switch CA 0x1B8B0, then
++ * hmac_tx_schedule_notify CA 0x1B4CC -> helper 0x1ADC0).  Firmware handlers:
++ *   g0 id 0x23 CA 0x8D4BC writes vap+0xdf0 = payload[0] (schedule enable) and
++ *            vap+0xdf1 = payload[1] (request count); payload[2] = VAP index;
++ *   g0 id 0x22 CA 0x8F668 runs the per-user SMAC bind, the optional direct
++ *            (user,tid) request, then FUN_0008F120 (HAL request build + gate
++ *            + submit).  Both handlers require dst == 0 (FUN_000a4fc8) and
++ *            read only fixed payload bytes; payloads below are the A38
++ *            vendor-decoded fixed bytes, not synthetic pointer fields. */
++#define H2D_TX_SCHED_SWITCH_ID	0x23u
++#define H2D_TX_SCHED_SWITCH_LEN	4u
++#define H2D_TX_SCHED_NOTIFY_ID	0x22u
++#define H2D_TX_SCHED_NOTIFY_LEN	8u
++#define H2D_TX_SCHED_MAX_NOTIFY	2u	/* first trigger + one 500 ms retry */
++
+ /* Gate refusal reasons; H2D_GATE_OK == 0 is the only allowed value. */
+ enum h2d_gate {
+ 	H2D_GATE_OK = 0,
+@@ -117,6 +135,9 @@
+ 	H2D_GATE_FRAME_INVALID,	/* the frame builder/validator refused */
+ 	H2D_GATE_NEED_CTX,	/* data-plane hand-off needs this load's ctx_create */
+ 	H2D_GATE_DUP_TXQ_ADDR,	/* the 0x0320 hand-off was already sent this load */
++	H2D_GATE_NEED_TXQ_ADDR,	/* tx_sched needs this load's ctx_create + txq_addr */
++	H2D_GATE_DUP_TX_SCHED_SWITCH,	/* the tx_sched state frame is once per load */
++	H2D_GATE_DUP_TX_SCHED_NOTIFY,	/* at most H2D_TX_SCHED_MAX_NOTIFY per load */
+ };
+ 
+ /* Live driver-state snapshot the gate needs (filled by h2d_send.c or a test
+@@ -135,6 +156,8 @@
+ 	hcc_u32		liveness_sent;	/* hcc_sr_announce frames this load */
+ 	hcc_u32		mbox_inflight;	/* core coalescing state */
+ 	hcc_u32		out0;		/* live out[0] pending word */
++	bool		tx_sched_switch_sent;	/* g0 id0x23 sent this load */
++	hcc_u32		tx_sched_notify_sent;	/* g0 id0x22 sent this load (<=2) */
+ };
+ 
+ /* Parsed strict h2d_send request (never carries a synthetic payload). */
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -72,6 +72,16 @@
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
+ 
++/* A38 read-only witnesses: the firmware VAP object the g0 id0x23/0x22 handlers
++ * resolve is FUN_000a4fc8(dst=0, payload[2]=0) = the firmware-RAM global at
++ * CA 0x001508CA (literal pool of CA 0xA4FC8) + 0*0x1B68; vap+0xdf0/0xdf1 are
++ * therefore bytes 2/3 of the aligned word at CA 0x001516B8.  The direct
++ * per-(user,tid) request flag is the firmware-RAM dword at CA 0x001A8478.
++ * All three are read-only via hi5622_fw_ram_read and only when the windows are
++ * programmed + the SR side is armed (otherwise the status prints SKIPPED). */
++#define H2D_TX_SCHED_VAP_DF_WORD_CPU	0x001516b8u
++#define H2D_TX_SCHED_DIRECT_FLAG_CPU	0x001a8478u
++
+ /* Post-ready H2D frames allowed per module load.  4 = the shipped AP image
+  * default (ctx-create + txq-sync72 + TXQ address hand-off + one spare);
+  * 0 is the negative control (compile/load path exercised but no real frame). */
+@@ -131,6 +141,8 @@
+ 	live->txq_submitted = h->h2d_txq_sync_sent > 0u;
+ 	live->ctx_created = h->h2d_ctx_create_sent > 0u;
+ 	live->txq_addr_sent = h->h2d_txq_addr_sent > 0u;
++	live->tx_sched_switch_sent = h->h2d_tx_sched_switch_sent > 0u;
++	live->tx_sched_notify_sent = h->h2d_tx_sched_notify_sent;
+ 	live->phase = core->phase;
+ 	live->frames_sent = h->h2d_frames_sent;
+ 	live->budget = h2d_budget();
+@@ -156,6 +168,7 @@
+ 	case H2D_GATE_DUP_TXQ:
+ 	case H2D_GATE_FRAME_INVALID:
+ 	case H2D_GATE_NEED_CTX:
++	case H2D_GATE_NEED_TXQ_ADDR:
+ 		return -EPERM;
+ 	case H2D_GATE_DUP_TXQ_ADDR:
+ 		return -EBUSY;
+@@ -353,6 +366,10 @@
+ 		h->h2d_txq_sync_sent++;
+ 	else if (h2d_msg_is_ctx(msg))
+ 		h->h2d_ctx_create_sent++;
++	else if (msg == H2D_MSG_TX_SCHED_SWITCH)
++		h->h2d_tx_sched_switch_sent++;
++	else if (msg == H2D_MSG_TX_SCHED_NOTIFY)
++		h->h2d_tx_sched_notify_sent++;
+ 	h->h2d_last_msg = txq_devva != 0u ? (u32)H2D_MSG_COUNT : (u32)msg;
+ 	h->h2d_last_gate = (u32)H2D_GATE_OK;
+ 	h->h2d_last_total = total;
+@@ -490,6 +507,19 @@
+ 	return h2d_post(ctx, H2D_MSG_STUB, 0u, 0u, NULL, txq_devva);
+ }
+ 
++/* A38: the two TX-schedule handshake frames.  Called only by the data lane's
++ * one-shot kick work (after the first user-keyed DP-ring post + TXQ publish);
++ * the H2D gate enforces the per-load ordering/dup/budget rules. */
++int h2d_post_tx_sched_switch(struct hi5622_pci *ctx)
++{
++	return h2d_post(ctx, H2D_MSG_TX_SCHED_SWITCH, 0u, 0u, NULL, 0u);
++}
++
++int h2d_post_tx_sched_notify(struct hi5622_pci *ctx)
++{
++	return h2d_post(ctx, H2D_MSG_TX_SCHED_NOTIFY, 0u, 0u, NULL, 0u);
++}
++
+ static ssize_t h2d_send_store(struct device *dev, struct device_attribute *attr,
+ 			      const char *buf, size_t count)
+ {
+@@ -558,6 +588,27 @@
+ 			 (unsigned long long)h->h2d_send_refused,
+ 			 h->h2d_desync, h->h2d_txq_addr_sent,
+ 			 h->h2d_send_last_out0, h->h2d_send_max_polls);
++	/* A38 read-only witnesses (no write, no device state change): the kick
++	 * frame counters and the VAP words the g0 id0x23 handler writes. */
++	{
++		bool have = ctx->windows_programmed && ctx->bar0 && h->armed;
++		u32 dfw = 0u, df0 = 0u, df1 = 0u, flag = 0u;
++
++		if (have) {
++			dfw = hi5622_fw_ram_read(ctx, H2D_TX_SCHED_VAP_DF_WORD_CPU);
++			df0 = (dfw >> 16) & 0xffu;
++			df1 = (dfw >> 24) & 0xffu;
++			flag = hi5622_fw_ram_read(ctx, H2D_TX_SCHED_DIRECT_FLAG_CPU);
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx_kick: switch_sent=%u notify_sent=%u (max %u) | vap+0xdf0=%s0x%02x vap+0xdf1=%s0x%02x CA 0x1a8478=%s0x%08x (read-only; A38 witnesses)\n",
++				 h->h2d_tx_sched_switch_sent,
++				 h->h2d_tx_sched_notify_sent,
++				 H2D_TX_SCHED_MAX_NOTIFY,
++				 have ? "" : "SKIPPED ", df0,
++				 have ? "" : "SKIPPED ", df1,
++				 have ? "" : "SKIPPED ", flag);
++	}
+ 	if (!h->h2d_frames_sent && !h->h2d_send_refused &&
+ 	    !h->h2d_send_timeout)
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+--- a/h2d_send.h
++++ b/h2d_send.h
+@@ -22,6 +22,16 @@
+  * the other post-ready messages.  Called by hi5622_dp.c only. */
+ int  h2d_post_txq_addr(struct hi5622_pci *ctx, u32 txq_devva);
+ 
++/* A38 (2026-12-05): the vendor's TX-schedule handshake after a data ring push
++ * + TXQ publish - H2D g0 id 0x23 (state) then g0 id 0x22 (trigger).  Internal
++ * to the data lane's kick work (hi5622_data_tx.c); the H2D gate only allows
++ * them after this load's ctx_create + txq_addr hand-off, once / at most twice
++ * respectively, and only within the per-load frame budget.  dst is 0 (both
++ * firmware handlers resolve the VAP through FUN_000a4fc8, which requires dst
++ * 0) and the payloads are the A38 vendor-decoded fixed bytes. */
++int  h2d_post_tx_sched_switch(struct hi5622_pci *ctx);
++int  h2d_post_tx_sched_notify(struct hi5622_pci *ctx);
++
+ int  hi5622_h2d_add_attrs(struct device *dev);
+ void hi5622_h2d_del_attrs(struct device *dev);
+ 
+--- a/hi5622_hcc.h
++++ b/hi5622_hcc.h
+@@ -62,6 +62,8 @@
+ 	u32			h2d_txq_sync_sent;
+ 	u32			h2d_ctx_create_sent;	/* ordered txq precondition */
+ 	u32			h2d_txq_addr_sent;	/* g0 id1 key 0x0320 data-plane hand-off */
++	u32			h2d_tx_sched_switch_sent;	/* A38 g0 id 0x23 (once/load) */
++	u32			h2d_tx_sched_notify_sent;	/* A38 g0 id 0x22 (<=2/load) */
+ 	u64			h2d_send_ok;		/* announce consumed */
+ 	u64			h2d_send_timeout;	/* announce not consumed */
+ 	u64			h2d_send_refused;
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -62,6 +62,7 @@
+ #include "hi5622_data_tx_logic.h"
+ #include "hi5622_driver.h"
+ #include "hi5622_dp_txrx.h"
++#include "h2d_send.h"
+ #include "hi5622_keys.h"
+ #include "hi5622_sta_ops.h"
+ #include "dp_rings.h"
+@@ -69,6 +70,10 @@
+ 
+ #define HDTX_OWNER		0x48584454u /* "HDTX" host bookkeeping word */
+ #define HDTX_POLL_MS		5u
++/* A38: one 500 ms retry of the TX-schedule trigger after the first user-keyed
++ * ring post (the vendor host notifies after every push; the bench line sends at
++ * most one retry, still inside the 8-frame H2D budget). */
++#define HDTX_KICK_RETRY_MS	500u
+ 
+ /* Documentation-example STA address (locally administered); the probe frame
+  * destination.  Never a per-unit address. */
+@@ -129,6 +134,23 @@
+ MODULE_PARM_DESC(data_tx_user,
+ 	"data-class TX queue key (A34): 0 (default) = accepted line (all posts on user 0/TID 0) / 1 = unicast to a known station uses that STA's firmware user (AID) TX ring + cells + TXQ block; multicast/unknown peers stay on user 0");
+ 
++/* A38 (2026-12-05): default-off H2D TX-schedule kick after the first
++ * user-keyed DP-ring post + TXQ publish.  A37 proved the per-STA context is
++ * installed but the firmware never builds/submits a per-(user,TID) HAL request
++ * because the host never sends the vendor's TX-schedule handshake: H2D g0
++ * id 0x23 (vap+0xdf0 schedule enable / vap+0xdf1 request count) then g0 id
++ * 0x22 (per-user SMAC bind + optional direct request + FUN_0008F120 scheduler
++ * -> HAL request builder -> the A36 (req+0x22 & 0x3f80) context gate -> SMAC
++ * submit).  At 1 a one-shot kick work sends those two frames after the first
++ * user-keyed post (one id 0x22 retry after 500 ms if the user-1 cell rptr is
++ * still 0): at most 3 frames per association, counted/fail-closed, never under
++ * the TX spinlock.  0 = accepted line exactly: no kick is armed, the work is
++ * never queued and no H2D frame is built or sent. */
++unsigned int hi5622_data_tx_kick;
++module_param_named(data_tx_kick, hi5622_data_tx_kick, uint, 0644);
++MODULE_PARM_DESC(data_tx_kick,
++	"TX-schedule kick (A38): 0 (default) = accepted line (no H2D TX-schedule frame) / 1 = after the first user-keyed data-ring post send H2D g0 id 0x23 + id 0x22 (one 500 ms id 0x22 retry if the user-1 rptr is still 0; at most 3 frames per association, counted fail-closed)");
++
+ /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
+  * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
+ bool hi5622_data_tx_ap_ready;
+@@ -225,6 +247,15 @@
+ 	u32		dropped_user_unbound;
+ 	struct hdtx_bucket	ub[2];
+ 	u16		slot_cursor;
++	/* A38: one-shot TX-schedule kick after the first user-keyed ring post */
++	struct delayed_work	kick;
++	u8			kick_phase;	/* 0 idle, 1 first pass, 2 retried, 3 done */
++	bool			kick_armed;
++	bool			kick_started;
++	u32			kick_frames;
++	u32			kick_retries;
++	int			kick_err;
++	u16			kick_user;
+ 	/* last-frame evidence */
+ 	u32	last_mpdu_len;
+ 	u32	last_fc;
+@@ -347,7 +378,19 @@
+ 		return;
+ 	if (user && d->peer_bound && d->peer_user == user)
+ 		return;		/* idempotent for the same station */
++	/* A38: a new association resets the one-shot TX-schedule kick state (a
++	 * pending kick from the previous association is cancelled first). */
++	cancel_delayed_work_sync(&d->kick);
+ 	if (user) {
++		spin_lock_irqsave(&d->lock, flags);
++		d->kick_phase = 0u;
++		d->kick_armed = false;
++		d->kick_started = false;
++		d->kick_frames = 0u;
++		d->kick_retries = 0u;
++		d->kick_err = 0;
++		d->kick_user = user;
++		spin_unlock_irqrestore(&d->lock, flags);
+ 		rc = hi5622_dp_tx_data_user_bind(ctx, user);
+ 		if (rc) {
+ 			if (rc == -EBUSY)
+@@ -362,6 +405,7 @@
+ 	if (!user) {
+ 		d->peer_user = 0;
+ 		d->peer_bound = false;
++		d->kick_armed = false;	/* stop a pending retry */
+ 		spin_unlock_irqrestore(&d->lock, flags);
+ 		return;
+ 	}
+@@ -400,6 +444,7 @@
+ 	int is_eapol = 0, group_keys;
+ 	u16 tx_user = 0;
+ 	u8 tx_bucket = 0;
++	bool need_kick = false;
+ 
+ 	rc = hdtx_eth_parse(frame, frame_len, &eth);
+ 	if (rc) {
+@@ -581,6 +626,15 @@
+ 	} else {
+ 		d->tail = (u16)(slot - d->slot);
+ 	}
++	if (hi5622_data_tx_kick && tx_bucket == 1u && !d->kick_started) {
++		/* A38: the first user-keyed post is the vendor "after ring push"
++		 * point; arm the one-shot kick and queue it after the unlock
++		 * (the work sends the H2D frames in process context). */
++		d->kick_armed = true;
++		d->kick_started = true;
++		d->kick_user = tx_user;
++		need_kick = true;
++	}
+ 	d->in_flight++;
+ 	d->posts++;
+ 	if (slot->protect)
+@@ -599,6 +653,8 @@
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	if (rc)
+ 		return rc;
++	if (need_kick)
++		schedule_delayed_work(&d->kick, 0);
+ 	queue_delayed_work(system_wq, &d->poll,
+ 			   msecs_to_jiffies(HDTX_POLL_MS));
+ 	return 0;
+@@ -1018,6 +1074,78 @@
+ 				   msecs_to_jiffies(HDTX_POLL_MS));
+ }
+ 
++/* A38: one-shot TX-schedule kick.  Runs in process context (system workqueue,
++ * never under d->lock) after the first user-keyed DP-ring post + TXQ publish:
++ *   pass 0: H2D g0 id 0x23 (schedule enable = 1, request count = 1, VAP 0)
++ *           then g0 id 0x22 (VAP 0, force-enable, tid 0, user 1 LE) -> the
++ *           firmware per-user bind + FUN_0008F120 HAL request build + the
++ *           (req+0x22 & 0x3f80) context gate + SMAC submit;
++ *   pass 1 (500 ms later): one id 0x22 retry iff the user-1 cell rptr is
++ *           still 0 (the vendor notifies after every push; one retry here).
++ * At most 3 frames per association, all through the existing H2D gates and
++ * per-load budget: a refusal is counted (kick_err) and never retried beyond
++ * the single id 0x22 retry.  Inert at data_tx_kick=0 (the work is never
++ * queued; this early return is the second guard). */
++static void hdtx_kick_work(struct work_struct *work)
++{
++	struct delayed_work *dw = to_delayed_work(work);
++	struct hi5622_data_tx *d = container_of(dw, struct hi5622_data_tx,
++						kick);
++	struct hi5622_cfg80211 *c = d->c;
++	u32 w = 0u, r = 0u;
++	int rc;
++
++	if (!hi5622_data_tx_kick || !d->kick_armed)
++		return;
++	if (!c || !c->ctx)
++		return;
++	if (d->kick_phase == 0u) {
++		d->kick_phase = 1u;
++		rc = h2d_post_tx_sched_switch(c->ctx);
++		if (rc) {
++			d->kick_err = rc;
++			dev_warn(d->dev,
++				 "data_tx: TX-schedule kick state frame (g0 id 0x23) refused (%d) - no retry of this frame\n",
++				 rc);
++		} else {
++			d->kick_frames++;
++		}
++		rc = h2d_post_tx_sched_notify(c->ctx);
++		if (rc) {
++			d->kick_err = rc;
++			dev_warn(d->dev,
++				 "data_tx: TX-schedule kick trigger (g0 id 0x22) refused (%d) - no retry of this frame\n",
++				 rc);
++		} else {
++			d->kick_frames++;
++		}
++		if (d->kick_frames)
++			schedule_delayed_work(&d->kick,
++					      msecs_to_jiffies(HDTX_KICK_RETRY_MS));
++		else
++			d->kick_phase = 3u;
++		return;
++	}
++	if (d->kick_phase == 1u) {
++		d->kick_phase = 2u;
++		if (d->kick_retries == 0u && d->peer_bound &&
++		    hi5622_dp_tx_data_poll_user(c->ctx, d->kick_user, 0u,
++						&w, &r) == 0 && r == 0u) {
++			d->kick_retries = 1u;
++			rc = h2d_post_tx_sched_notify(c->ctx);
++			if (rc) {
++				d->kick_err = rc;
++				dev_warn(d->dev,
++					 "data_tx: TX-schedule kick retry (g0 id 0x22) refused (%d)\n",
++					 rc);
++			} else {
++				d->kick_frames++;
++			}
++		}
++		d->kick_phase = 3u;
++	}
++}
++
+ /* ------------------------------------------------------------------ */
+ /* ndo_start_xmit                                                     */
+ /* ------------------------------------------------------------------ */
+@@ -1097,6 +1225,7 @@
+ 	d->dev = &c->ctx->pdev->dev;
+ 	spin_lock_init(&d->lock);
+ 	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
++	INIT_DELAYED_WORK(&d->kick, hdtx_kick_work);
+ 	atomic_set(&d->seq_ctr, 0);
+ 	d->pool = dma_alloc_coherent(d->dev, HDTX_POOL_BYTES, &d->pool_dma,
+ 				     GFP_KERNEL);
+@@ -1149,6 +1278,7 @@
+ 		return;
+ 	c->data_tx = NULL;
+ 	cancel_delayed_work_sync(&d->poll);
++	cancel_delayed_work_sync(&d->kick);
+ 	spin_lock_irqsave(&d->lock, flags);
+ 	for (i = 0; i < HDTX_POOL_DEPTH; i++) {
+ 		if (d->slot[i].skb && nfreed < HDTX_POOL_DEPTH)
+@@ -1218,12 +1348,15 @@
+ 			       d->last_rptr, d->last_wptr, d->last_err);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} (cells/entries/txba in dp_tx_status)\n",
++			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u phase=%u frames=%u retries=%u err=%d} (cells/entries/txba in dp_tx_status)\n",
+ 			       hi5622_data_tx_user, d->peer_user,
+ 			       d->peer_bound ? 1u : 0u, d->peer_binds,
+ 			       d->peer_busy, d->dropped_user_unbound,
+ 			       d->ub[0].head, d->ub[0].count,
+-			       d->ub[1].head, d->ub[1].count);
++			       d->ub[1].head, d->ub[1].count,
++			       hi5622_data_tx_kick, d->kick_phase,
++			       d->kick_frames, d->kick_retries,
++			       d->kick_err);
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
+ }
+--- a/hi5622_data_tx.h
++++ b/hi5622_data_tx.h
+@@ -41,6 +41,7 @@
+ extern unsigned int hi5622_data_tx_ap_gate;	/* A32 P1: AP-start gate   */
+ extern unsigned int hi5622_data_tx_recover;	/* A32 P2: timeout recover */
+ extern unsigned int hi5622_data_tx_user;	/* A34: per-STA user ring key */
++extern unsigned int hi5622_data_tx_kick;	/* A38: H2D TX-schedule kick */
+ 
+ /* A34 (data_tx_user=1): the AP MLME work item calls this with the station's
+  * firmware user (the AID posted by user_add g0 id7) after a successful
