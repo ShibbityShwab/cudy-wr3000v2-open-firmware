@@ -10062,3 +10062,38 @@ Independent a33-verify audit is in flight (pins, default-off proof, P1/P2/P3 sem
 quarantine math, fire-line staging, honest PASS/PARTIAL/FAIL definitions). The fire runs only after
 its GO; PASS-STEP = client supplicant shows EAPOL-Key RX and the box data-tx eapol msg1>=1
 completed>=1; PASS-FULL = CTRL-EVENT-CONNECTED.
+
+# 324. A33 STAGING AUDIT: DRIVER ARTIFACT GO; STAGING FIXES M1-M9 APPLIED (GUARD, CAPTURES, A33 VERDICT, F1B DEPLOY, NOISE, PRESERVATION); RE-AUDIT REQUESTED
+
+a33-verify returned GO for the A33 driver artifact (pins, build determinism, default-off guard
+disassembly, P1/P2/P3 semantics, quarantine math, KATs, A28/A30 defaults) but NO-GO for firing the
+staged line as-is. The staging fixes are now applied (driver tree unchanged; no rebuild needed):
+
+* **M1/M2 (intent guard):** the wrapper now refuses to run unless ALL of the audited line is set:
+  the A30 knobs plus `FRAME_GAP_MS=20`, `KEEPALIVE_MS=1000`, `KEEPALIVE_SHAPE=0`, `STOCK_PARITY=1`,
+  `VAP_TWO_CYCLE=0`, `SET_MAC_TWICE=0`, `FW_ARG=FIRMWARE.F1b.bin`, `CLIENT=1`, `CLIENT_EARLY=1`,
+  `D2H_KICK_S=2`, `EMISSION=1`, `MGMT_FILTER=1`, `ALLOW_FRAMES=4096`, `W=round290-a33` - so an
+  omitted env can no longer silently run a default (keepalive 5000, gap 100, PD4) line. The guard was
+  moved above the recovery-door arm (M9); the banner prints the values. Tested: default env -> exit 16;
+  full audited env -> pass.
+* **M3 (captures):** the rung now saves the boot data_tx_status and the REAL `dp_tx_status` attr (the
+  earlier label read `dp_status`) to box files; the wrapper pulls both into `$W/a33-early/` and adds
+  `data_tx_status`/`dp_tx_status` to the post-run attr pack.
+* **M4 (A33 verdict):** the wrapper now prints an A33 GATES line (eapol posts/completed/msg1/
+  recovered/quarantined, client EAPOL-Key RX, connected, windowed) and an A33 RESULT decision
+  (INVALID / PASS-FULL / PASS-STEP / PARTIAL-RX / PARTIAL-TX / FAIL) so a PASS on auth+assoc cannot be
+  mistaken for a 4-way success.
+* **M5 (noise):** the client window is one scan + one reassociate (the 3x loop injected ~15 s of noise
+  into the EAPOL window), then the link poll.
+* **M6 (F1b deploy):** the wrapper now scp-deploys `build/fw-staged/FIRMWARE.F1b.bin` (host pin
+  `bac39a19...`) in the deploy block; the conditional F1b gate remains.
+* **M7 (preservation):** the exact fired wrapper/rung are copied into `$W/scripts/` and their sha256
+  lines appended to fire.log before the fire.
+* **M8 (docs):** A33 report section 10 corrects the counter visibility (dropped_preattach only via
+  data_tx_status), the expected early counts with the IPv6 belt (preattach 0, posts >= 1), the strict
+  PASS-STEP form (client EAPOL-Key RX witness + valid windowed log; the "no lone deauth" alternative
+  withdrawn), and the line count; the final staged pins are recorded there.
+
+New staged pins: wrapper `cea320a1...`, rung `b53493e7...`; wave `round290-a33`. The earlier recorded
+wrapper pin (`a0c44b96...`) was a pre-edit hash and is superseded. A re-audit of the changed bytes
+only is with a33-verify; the fire runs only after its GO.

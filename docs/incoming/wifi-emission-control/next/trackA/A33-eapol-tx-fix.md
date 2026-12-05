@@ -270,3 +270,25 @@ INVALID for this test - do not read a FAIL from it.
 * evidence/A33-pins.txt - all pins, parameter table, readout rows, risks
 * local (gitignored): build/linux-kbuild/a33/
 * A32 is the decode this implements; A21/A22/A25-A30 were not edited.
+
+## 10. Audit corrections (a33-verify M8) and final staged pins (2026-12-05)
+
+* **P1 counter visibility:** `dropped_preattach` is only visible through `data_tx_status`
+  (`dropped(preattach=)`); the driver does NOT log a dmesg `data_tx: dropped_preattach=` line
+  (P1 counting is silent). Read the counter, not dmesg.
+* **Expected early counts with the IPv6 belt:** the rung disables IPv6 on wlan0 before netdev-up, so
+  the pre-AP IPv6 frames are removed -> `dropped_preattach` should be **0** (0-3 only if the belt
+  fails) and `data-tx posts` should be >= 1 (hostapd EAPOL msg1), not 2-3.
+* **PASS-STEP is the strict form:** the client must show an EAPOL-Key RX witness (supplicant
+  EAPOL-Key/4-Way lines or the kernel EAPOL line) AND the windowed client-kernel log must be valid;
+  the earlier "and/or no lone 10 s deauth" alternative is withdrawn. PARTIAL-RX is the split when
+  the box counters show msg1 posted+completed but the client RX witness is absent.
+* This report is 272 lines at commit time (the brief said 269).
+
+**Final staged fire-line pins (after the a33-verify M1-M9 staging fixes):** wrapper
+`cea320a1b67ab5bbf6594aa37fc72fa31e8afd81d74f0f7bf7698c959bd37752`, rung
+`b53493e7e103a3cb794db2205b3a7da3b65c3bef65abbe13a50c06742818b712`. The earlier recorded wrapper
+pin `a0c44b96...` was a pre-edit hash and is superseded (the staged wrapper now includes the complete
+17-value intent guard, the A33 verdict block, the dp_tx_status captures, the F1b deploy, the
+one-scan client window, the exact-fired-scripts preservation, and the guard moved above the recovery
+door).
