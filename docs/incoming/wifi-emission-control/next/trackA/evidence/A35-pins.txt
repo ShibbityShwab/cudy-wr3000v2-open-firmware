@@ -1,0 +1,97 @@
+== A35 A34 data-class TX completion fix (data_tx_user=1) pins
+host stamp: 2026-12-05T09:1xZ (raw host clock)
+lane: wifi-emission-control, TrackA A35; host-only, no device contact, no fire,
+no commit/push.  A28/A30/A32 default behaviour, service.c (A25), the F1b image,
+the tracked firmware and the fire scripts are untouched.
+
+== NEW PARAMETER (100 -> 101 total; the driver-tree build gate is updated) ==
+data_tx_user (uint, 0644, default 0) - hi5622_data_tx.c
+  0 = accepted line (all posts on user 0/TID 0; no second ring, no user-1 cell,
+      no user-1 TXQ publish; the AP MLME hook is a no-op)
+  1 = unicast to a known station posts on that station's firmware user (the AID
+      posted by user_add g0 id7) through a lazily bound second TX MSDU ring set
+      + its 8 device-RAM cells + its TXQ per-user block; multicast/unknown peers
+      stay on user 0.  Bind happens once in the AP MLME work item after a
+      successful user_add; a bind failure falls back to user 0 (counted).
+(A28 mgmt_ctl_parity, A29/A30 ap_mlme_assoc_fix / assoc_tx_aid, A32
+ data_tx_ap_gate / data_tx_recover / ap_mlme_notify_late are unchanged; their
+ code is untouched and the A34 hook is inert at the default.)
+
+== NEW / EXTENDED READ-ONLY WITNESSES ==
+data_tx_status: "data-tx a34:" line (data_tx_user, peer_user, peer_bound,
+  peer_binds, peer_busy, dropped_user_unbound, both bucket counts)
+dp_tx_status: "A34 data-tx user:" + "A34 ring/txba:" lines (u0t0 and u1t0
+  {ring,wptr,rptr}, raw last-posted ring entries, tx_ba_info[0..3])
+dp_rings: peer firmware user tid 0..7 12-byte cells (or a SKIPPED line)
+(all read-only, no device access that was not already read-only; the existing
+ cfg80211_status 4096-byte budget is not pushed - the heavy witness rows are in
+ dp_tx_status/dp_rings; data_tx_status only gained one short line)
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 100 -> 101; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 cae473ca4bd7966e33feb2ea9a185f2bdb42ab7b43314eed22ae75419085a73d
+   (A33 pin was 7515f4ff...)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1952416  sha256 522bcb304079195c6a856f20de3b07b3be397f8a40acbab2af66e16918719f74
+   params 101, symtab symbols 3924, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1952416  sha256 522bcb304079195c6a856f20de3b07b3be397f8a40acbab2af66e16918719f74
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 579240  sha256 d4db5479e176f686bee802466a4e8ff6611044c2ce211f1152b7ef38e3c7f122
+   101 params, .symtab/.strtab kept, symtab symbols 3863
+-- patch 0016:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0016-data-tx-user.patch
+   sha256 ce61a310b3a979c96b14d1ae3bda3685cdfbdd8d498187d25b596f06aad8d808
+   size 44380 B  lines 1317  hunks 32  files 6  (+948/-69 lines)
+   applies on top of the 0002-0015 chain; forward+reverse+regeneration identical;
+   git apply --check OK
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30+A32 tree):
+   hi5622_ap_mlme.c  31384faf092bd334354660a5edf5db0ddcdf2f858f5f60baae5fcccfdae8503d
+   hi5622_data_tx.c  f9d41b87453a102595287f6dadaf26eaa084c3242d7d569b97251495e39be372
+   hi5622_data_tx.h  e510a6c1eb994d24945f45646f09d9a1a5c21363d303de9c4ee04599d241e833
+   hi5622_dp.c       89e3a1518c4b129c11e7cf722cfc3e460c2f48c052f39a1872e2ee804c557eb6
+   hi5622_dp_txrx.c  1ad91a2835b8ef854b73e786ce8187e87f2b66b4a91214d75ed6baf2b25c8177
+   hi5622_dp_txrx.h  a74a993a9a89d87d92994e6cdb7a4ff258d43d1d0585d6ecb188612237279346
+   (unchanged: service.c 2ba9a239..., hi5622_scan.c e13aad1a..., hi5622_cfg80211.c
+    b54798be..., hi5622_mgmt_logic.c 14799009..., hi5622_data_tx_logic.c
+    06e88581..., hi5622_mgmt.c e00b8b3c...)
+-- edited sources:
+   hi5622_ap_mlme.c  88390afe8a5143cd8900cf97fe01f88ce9af1092e7404280cbbee3d2f23002ff
+   hi5622_data_tx.c  ee388bb8b93683faf8d7e66720ea952b45308a03dc999a7cca002c1e196c7304
+   hi5622_data_tx.h  65edc59ef6f24a1a66791bdb1cdf06c859bcdd2701852370d2d3ce607fcebabd
+   hi5622_dp.c       56b09068a486ea63c0a6295c15497337c2ad62e1c69f068d721c65d56ae9edd7
+   hi5622_dp_txrx.c  4686b49db016bdd2c31d8ea4fa17cf4c95f90153a89f9abb91fb43e61be9c32e
+   hi5622_dp_txrx.h  306a9e6c77ce211c0c9d5445b0cdf622ebbe9e605c09b11d64889a16090bfc08
+-- KAT (unchanged host logic units): 116/116, 87/87, 85/85
+-- artifact content check: modinfo shows 101 params incl. data_tx_user:uint;
+   nm shows hi5622_data_tx_peer_set, hi5622_dp_tx_data_user_bind,
+   hi5622_dp_tx_data_post_user, hi5622_dp_tx_data_poll_user,
+   hi5622_dp_tx_cell_snapshot, hi5622_dp_tx_entry_snapshot,
+   hi5622_dp_tx_ba_dump, hi5622_dp_tx_bound_user.
+
+== RISKS (independent audit before firing; A34 section 9.4) ==
+1. AID == firmware user id for the TX ring key is [I]: the fire's user-1 cell
+   readout discriminates "wrong user number" from "right user, no fetch".
+2. The second ring DMA must land in the device window; bind refuses (fail-closed)
+   and the lane falls back to user 0 with counters if not.
+3. New device writes are only the user-keyed 12-byte PKTRAM cells (same table and
+   ACP alias class as the accepted dp_setup writes, read-back verified, one
+   peer user, tid<=7).  A read-back mismatch refuses the bind, no retry.
+4. One peer user per load: a second/different AID is refused -EBUSY and counted
+   (tx_user_busy); the same AID after a re-assoc is idempotent.
+5. Runtime toggling of data_tx_user after traffic is unsupported (set it at
+   module load; a mid-flight toggle could strand the per-bucket FIFOs).
+6. TXQ block offset ambiguity (host block 0x524+0x40*user vs firmware bind offset
+   0x564+0x40*idx, documented [U] in the datapath decode): the fix publishes the
+   block the vendor host writer uses for that user; the rung read pack shows the
+   table's first 0x600 bytes so a shifted block would be visible.  Read-only.
+7. The D2H core-g0-id0 tx_ba_info completion event consumer is still missing
+   (secondary gap): if the device starts writing tx_ba_info records but the cell
+   rptr does not advance, that is the next decode - not this patch's scope.
+8. The class control must run before the WPA traffic (do not mix the sysfs
+   data-class probe with the live peer-ring EAPOL traffic); it uses user 0.
+9. No on-air capture: PASS-STEP uses the client's own EAPOL-Key RX witness.

@@ -1,0 +1,62 @@
+== A35 patch verification: 0016-data-tx-user.patch
+   (A34 data_tx_user=1: per-STA firmware-user TX ring set + cells + TXQ key,
+    per-bucket completion accounting, read-only witness rows)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0016-data-tx-user.patch
+sha256: ce61a310b3a979c96b14d1ae3bda3685cdfbdd8d498187d25b596f06aad8d808
+size: 44380 B  lines: 1317  hunks: 32  files: 6
+added 948 / removed 69 source lines (diff headers excluded).  The removals are the
+refactored dp TX data post/poll bodies (the accepted user-0 sequence is kept
+verbatim inside the shared internal function), the table-helper wrappers and the
+old data_tx_status line; no accepted-line behaviour is removed.
+
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30+A32 tree):
+   hi5622_ap_mlme.c  31384faf092bd334354660a5edf5db0ddcdf2f858f5f60baae5fcccfdae8503d
+   hi5622_data_tx.c  f9d41b87453a102595287f6dadaf26eaa084c3242d7d569b97251495e39be372
+   hi5622_data_tx.h  e510a6c1eb994d24945f45646f09d9a1a5c21363d303de9c4ee04599d241e833
+   hi5622_dp.c       89e3a1518c4b129c11e7cf722cfc3e460c2f48c052f39a1872e2ee804c557eb6
+   hi5622_dp_txrx.c  1ad91a2835b8ef854b73e786ce8187e87f2b66b4a91214d75ed6baf2b25c8177
+   hi5622_dp_txrx.h  a74a993a9a89d87d92994e6cdb7a4ff258d43d1d0585d6ecb188612237279346
+   (unchanged by this patch: hi5622_data_tx_logic.c 06e88581..., service.c
+    2ba9a239..., hi5622_scan.c e13aad1a..., hi5622_cfg80211.c b54798be...,
+    hi5622_mgmt_logic.c 14799009...)
+-- edited sources (post-patch):
+   hi5622_ap_mlme.c 88390afe8a5143cd8900cf97fe01f88ce9af1092e7404280cbbee3d2f23002ff
+   hi5622_data_tx.c ee388bb8b93683faf8d7e66720ea952b45308a03dc999a7cca002c1e196c7304
+   hi5622_data_tx.h 65edc59ef6f24a1a66791bdb1cdf06c859bcdd2701852370d2d3ce607fcebabd
+   hi5622_dp.c      56b09068a486ea63c0a6295c15497337c2ad62e1c69f068d721c65d56ae9edd7
+   hi5622_dp_txrx.c 4686b49db016bdd2c31d8ea4fa17cf4c95f90153a89f9abb91fb43e61be9c32e
+   hi5622_dp_txrx.h 306a9e6c77ce211c0c9d5445b0cdf622ebbe9e605c09b11d64889a16090bfc08
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a35/fwd && patch -p1 -s < .../patches/0016-data-tx-user.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the six files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0016-data-tx-user.patch -> OK
+=> clean under both git apply and plain patch(1) on the pinned base.
+
+-- hunk map (32 hunks / 6 files) --
+  hi5622_ap_mlme.c: include data_tx.h; A34 peer-key arm after user_add; disarm
+                    on teardown and on AP down (3 small hunks)
+  hi5622_data_tx.c: data_tx_user param; hdtx_bucket struct; slot user/bucket
+                    fields; peer setter + slot allocator; send queue-key and
+                    per-bucket post bookkeeping; hdtx_poll_user (per-ring
+                    completion/timeout); poll_work dispatch; A34 status line
+  hi5622_data_tx.h: data_tx_user extern + hi5622_data_tx_peer_set() + forward decl
+  hi5622_dp.c:      dp_rings peer-firmware-user cell witness block
+  hi5622_dp_txrx.c: user-keyed table helpers; internal post/poll; exported
+                    _user post/poll; user-bind (8 cells at CA table+12*(tid+8*user),
+                    ACP alias, read-back); cell/entry/txba witnesses; bound-user
+                    helper; dp_tx_status A34 block; release frees the peer ring
+  hi5622_dp_txrx.h: new prototypes for the above
+
+-- scope check --
+exactly six tree source files changed; the A28/A30/A32 paths at their defaults
+(mgmt_ctl_parity, ap_mlme_assoc_fix/assoc_tx_aid, data_tx_ap_gate/recover,
+ap_mlme_notify_late code untouched and their peer_set call is a documented no-op
+at data_tx_user=0); the F1b image, the tracked firmware and the fire scripts were
+not touched; no commit.

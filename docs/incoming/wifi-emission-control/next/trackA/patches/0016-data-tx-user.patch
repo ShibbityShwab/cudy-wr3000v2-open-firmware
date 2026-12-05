@@ -1,0 +1,1317 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -51,6 +51,7 @@
+ #include "hi5622_ap_mlme.h"
+ #include "hi5622_ap_mlme_logic.h"
+ #include "hi5622_cfg80211.h"
++#include "hi5622_data_tx.h"
+ #include "hi5622_driver.h"
+ #include "hi5622_frame_post.h"
+ #include "hi5622_mgmt_logic.h"
+@@ -859,6 +860,10 @@
+ 			return;
+ 		}
+ 		s->fw_user = true;
++		/* A34: arm the data-lane queue key on this station's firmware user
++		 * (the AID just posted by user_add g0 id7).  hi5622_data_tx_peer_set
++		 * is a no-op while data_tx_user=0. */
++		hi5622_data_tx_peer_set(hap.ctx, aid);
+ 	}
+ 	/* asoc state 1 = associating (vendor hmac_ap_assoc_check_chip_exist_user_proc) */
+ 	rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_ASSOC);
+@@ -942,6 +947,9 @@
+ 		hap.teardown_unknown++;
+ 		return;
+ 	}
++	/* A34: the peer queue key is per associated station; disarm it (the
++	 * second ring itself stays bound for a same-AID re-assoc). */
++	hi5622_data_tx_peer_set(hap.ctx, 0u);
+ 	/* vendor: teardown sets the user's asoc_state back to 1 */
+ 	if (s->fw_user) {
+ 		if (!hap_post_asoc_syn(s->aid, HSOP_ASOC_STATE_ASSOC))
+@@ -1301,6 +1309,9 @@
+ 		dev_info(&c->ctx->pdev->dev,
+ 			 "ap_mlme: AP VAP '%s' DOWN - FSM 0, station/auth tables dropped, no wire frame\n",
+ 			 dev->name);
++	/* A34: no associated station any more - disarm the data-lane peer key
++	 * (no-op while data_tx_user=0). */
++	hi5622_data_tx_peer_set(hap.ctx, 0u);
+ }
+ 
+ void hi5622_ap_mlme_remove(struct hi5622_pci *ctx)
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -116,6 +116,19 @@
+ MODULE_PARM_DESC(data_tx_recover,
+ 	"data-TX completion-timeout policy: 0 (default) = latch stalled for the module load (accepted line) / 1 = quarantine the stuck slots and keep the lane usable (dropped_stalled/recovered/quarantined counters)");
+ 
++/* A34 (2026-12-05): vendor queue-key parity for data-class TX.  The vendor
++ * queues an AP unicast data frame on the DESTINATION STATION's firmware user
++ * ring/cells and publishes that user's TXQ block; the accepted line hardcodes
++ * user 0/TID 0.  When 1, unicast frames to a KNOWN station are posted on the
++ * station's firmware user (AID = the user_add g0 id7 id, bound lazily by the
++ * AP MLME work item) after hi5622_dp_tx_data_user_bind(); multicast and
++ * unknown peers stay on user 0.  0 = accepted line exactly (no bind, no
++ * second ring, no cell write, every post on user 0). */
++unsigned int hi5622_data_tx_user;
++module_param_named(data_tx_user, hi5622_data_tx_user, uint, 0644);
++MODULE_PARM_DESC(data_tx_user,
++	"data-class TX queue key (A34): 0 (default) = accepted line (all posts on user 0/TID 0) / 1 = unicast to a known station uses that STA's firmware user (AID) TX ring + cells + TXQ block; multicast/unknown peers stay on user 0");
++
+ /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
+  * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
+ bool hi5622_data_tx_ap_ready;
+@@ -125,9 +138,24 @@
+ 	hi5622_data_tx_ap_ready = ready;
+ }
+ 
++/* A34 (data_tx_user=1): one completion bucket per TX ring key the lane uses
++ * (user 0 and the optional peer firmware user).  The two device rings advance
++ * independently, so each bucket keeps its own FIFO of posted slot indices and
++ * its own rptr baseline; completions free only their own bucket's slots. */
++struct hdtx_bucket {
++	u16		fifo[HDTX_POOL_DEPTH];
++	u16		head;
++	u16		count;
++	bool		rptr_valid;
++	u32		last_rptr;
++	u16		user;
++};
++
+ struct hdtx_slot {
+ 	bool		used;
+ 	bool		quarantined;	/* A32 P2: device-owned buffer, never reused */
++	u8		bucket;		/* A34: 0 = user 0, 1 = peer user ring */
++	u16		user;		/* A34: firmware user key of this frame */
+ 	u8		protect;
+ 	u8		eapol_msg;
+ 	u8		ptk_done_like;
+@@ -189,6 +217,14 @@
+ 	u32	protected_tx;
+ 	u32	unprotected_tx;
+ 	u32	poll_runs;
++	/* A34 (data_tx_user=1): peer-user queue key + per-bucket completion state */
++	u16		peer_user;
++	bool		peer_bound;
++	u32		peer_binds;
++	u32		peer_busy;
++	u32		dropped_user_unbound;
++	struct hdtx_bucket	ub[2];
++	u16		slot_cursor;
+ 	/* last-frame evidence */
+ 	u32	last_mpdu_len;
+ 	u32	last_fc;
+@@ -270,6 +306,78 @@
+ 	return idx;
+ }
+ 
++/* A34: hand out a free pool slot for the data_tx_user=1 path (that path
++ * completes per bucket and therefore cannot use the single global FIFO slot
++ * arithmetic).  Called under d->lock; skips device-owned (quarantined) slots. */
++static struct hdtx_slot *hdtx_slot_alloc(struct hi5622_data_tx *d)
++{
++	unsigned int i;
++
++	for (i = 0; i < HDTX_POOL_DEPTH; i++) {
++		u16 idx = (u16)((d->slot_cursor + i) % HDTX_POOL_DEPTH);
++		struct hdtx_slot *slot = &d->slot[idx];
++
++		if (slot->used || slot->quarantined)
++			continue;
++		d->slot_cursor = (u16)((idx + 1u) % HDTX_POOL_DEPTH);
++		return slot;
++	}
++	return NULL;
++}
++
++/* A34: arm/disarm the peer queue key from the AP MLME work item (process
++ * context; the bind may allocate and write the user's 8 table cells).  Called
++ * with the station firmware user (AID) after a successful user_add g0 id7 and
++ * with 0 on teardown / AP down.  Inert at data_tx_user=0: no allocation, no
++ * cell write, no change to the accepted lane. */
++void hi5622_data_tx_peer_set(struct hi5622_pci *ctx, u16 user)
++{
++	struct hi5622_cfg80211 *c;
++	struct hi5622_data_tx *d;
++	unsigned long flags;
++	int rc;
++
++	if (!ctx || !hi5622_data_tx_user)
++		return;
++	c = ctx->cfg;
++	if (!c)
++		return;
++	d = c->data_tx;
++	if (!d)
++		return;
++	if (user && d->peer_bound && d->peer_user == user)
++		return;		/* idempotent for the same station */
++	if (user) {
++		rc = hi5622_dp_tx_data_user_bind(ctx, user);
++		if (rc) {
++			if (rc == -EBUSY)
++				d->peer_busy++;
++			dev_warn(&ctx->pdev->dev,
++				 "data_tx: peer firmware user %u TX ring bind refused (%d) - unicast data stays on user 0 (fail closed)\n",
++				 user, rc);
++			return;
++		}
++	}
++	spin_lock_irqsave(&d->lock, flags);
++	if (!user) {
++		d->peer_user = 0;
++		d->peer_bound = false;
++		spin_unlock_irqrestore(&d->lock, flags);
++		return;
++	}
++	d->peer_user = user;
++	d->peer_bound = true;
++	d->peer_binds++;
++	d->ub[1].user = user;
++	d->ub[1].head = 0;
++	d->ub[1].count = 0;
++	d->ub[1].rptr_valid = false;
++	spin_unlock_irqrestore(&d->lock, flags);
++	dev_info(&ctx->pdev->dev,
++		 "data_tx: unicast data queue key armed on the station firmware user %u (second TX MSDU ring set bound, user 0 keeps multicast/unknown peers)\n",
++		 user);
++}
++
+ /* ------------------------------------------------------------------ */
+ /* TX: build -> decide -> pool -> proven dp post                      */
+ /* ------------------------------------------------------------------ */
+@@ -290,6 +398,8 @@
+ 	unsigned long flags;
+ 	int rc, is_mcast, peer_found = 0, peer_authorized = 0;
+ 	int is_eapol = 0, group_keys;
++	u16 tx_user = 0;
++	u8 tx_bucket = 0;
+ 
+ 	rc = hdtx_eth_parse(frame, frame_len, &eth);
+ 	if (rc) {
+@@ -336,6 +446,21 @@
+ 		d->last_err = (dec.reason == HDTX_EPEER) ? -ENOENT : -EPERM;
+ 		return d->last_err;
+ 	}
++	/* A34 (data_tx_user=1): vendor queue-key parity - an AP unicast data
++	 * frame to a KNOWN station is queued on that station's firmware user
++	 * (the AID posted by user_add g0 id7).  The peer ring is bound by the AP
++	 * MLME work item at association; if it is not bound we fall back to user
++	 * 0 and count it (never a ring write on a guess).  Multicast and unknown
++	 * peers stay on user 0, the vendor us_multi_user_idx analogue. */
++	if (hi5622_data_tx_user && !is_mcast && peer_found && csta &&
++	    csta->aid != 0u) {
++		if (d->peer_bound && d->peer_user == csta->aid) {
++			tx_user = csta->aid;
++			tx_bucket = 1u;
++		} else {
++			d->dropped_user_unbound++;
++		}
++	}
+ 
+ 	ether_addr_copy(bssid, dev->dev_addr);
+ 	seq = (u32)(atomic_inc_return(&d->seq_ctr) - 1) & HDTX_SEQ_MASK;
+@@ -365,17 +490,27 @@
+ 		rc = -EIO;
+ 		goto out_unlock;
+ 	}
+-	if ((u32)d->in_flight >= HDTX_POOL_DEPTH - d->quarantined) {
+-		d->dropped_full++;
+-		rc = -ENOSPC;
+-		goto out_unlock;
+-	}
+-	if (d->in_flight == 0u) {
+-		while (d->slot[d->head].quarantined)
+-			d->head = hdtx_next_slot(d, d->head);
+-		slot = &d->slot[d->head];
++	if (hi5622_data_tx_user) {
++		/* A34: per-bucket completion accounting - any free slot */
++		slot = hdtx_slot_alloc(d);
++		if (!slot) {
++			d->dropped_full++;
++			rc = -ENOSPC;
++			goto out_unlock;
++		}
+ 	} else {
+-		slot = &d->slot[hdtx_next_slot(d, d->tail)];
++		if ((u32)d->in_flight >= HDTX_POOL_DEPTH - d->quarantined) {
++			d->dropped_full++;
++			rc = -ENOSPC;
++			goto out_unlock;
++		}
++		if (d->in_flight == 0u) {
++			while (d->slot[d->head].quarantined)
++				d->head = hdtx_next_slot(d, d->head);
++			slot = &d->slot[d->head];
++		} else {
++			slot = &d->slot[hdtx_next_slot(d, d->tail)];
++		}
+ 	}
+ 	rc = hdtx_frame_write(slot->buf, HDTX_FRAME_AREA, HDTX_OWNER, mpdu,
+ 			      (u32)mpdu_len, &off);
+@@ -383,7 +518,19 @@
+ 		rc = -EINVAL;
+ 		goto out_unlock;
+ 	}
+-	if (d->in_flight == 0) {
++	if (hi5622_data_tx_user) {
++		/* A34: refresh the target ring's baseline while that bucket is
++		 * idle (the user-0 FIFO refresh below is the accepted path). */
++		struct hdtx_bucket *bk = &d->ub[tx_bucket];
++		u32 w_idle = 0, r_idle = 0;
++
++		if (bk->count == 0u &&
++		    hi5622_dp_tx_data_poll_user(c->ctx, tx_user, 0u,
++						&w_idle, &r_idle) == 0) {
++			bk->last_rptr = r_idle;
++			bk->rptr_valid = true;
++		}
++	} else if (d->in_flight == 0) {
+ 		/* refresh the completion baseline while the ring is idle */
+ 		u32 w_idle = 0, r_idle = 0;
+ 
+@@ -393,9 +540,15 @@
+ 			d->rptr_valid = true;
+ 		}
+ 	}
+-	rc = hi5622_dp_tx_data_post(c->ctx, slot->devva, (u16)mpdu_len,
+-				    DP_TXRX_VAP_TYPE_2, 0u, 0u,
+-				    &published, &rptr);
++	if (hi5622_data_tx_user)
++		rc = hi5622_dp_tx_data_post_user(c->ctx, tx_user,
++						 slot->devva, (u16)mpdu_len,
++						 DP_TXRX_VAP_TYPE_2, 0u, 0u,
++						 &published, &rptr);
++	else
++		rc = hi5622_dp_tx_data_post(c->ctx, slot->devva, (u16)mpdu_len,
++					    DP_TXRX_VAP_TYPE_2, 0u, 0u,
++					    &published, &rptr);
+ 	if (rc) {
+ 		d->dropped_gate++;
+ 		d->last_err = rc;
+@@ -415,7 +568,19 @@
+ 	slot->ptk_done_like = (is_eapol && eapol.ptk_done_like) ? 1u : 0u;
+ 	if (slot->eapol_msg != HDTX_EAPOL_MSG_NONE)
+ 		d->eapol_posts++;
+-	d->tail = (u16)(slot - d->slot);
++	slot->user = tx_user;
++	slot->bucket = tx_bucket;
++	if (hi5622_data_tx_user) {
++		/* A34: per-bucket FIFO - the two device rings advance
++		 * independently, so each completion frees its own oldest slot. */
++		struct hdtx_bucket *bk = &d->ub[tx_bucket];
++
++		bk->fifo[(u16)((bk->head + bk->count) % HDTX_POOL_DEPTH)] =
++			(u16)(slot - d->slot);
++		bk->count++;
++	} else {
++		d->tail = (u16)(slot - d->slot);
++	}
+ 	d->in_flight++;
+ 	d->posts++;
+ 	if (slot->protect)
+@@ -450,6 +615,214 @@
+ 	u16	mpdu_len;
+ };
+ 
++/* A34 (data_tx_user=1): completion/timeout work for the per-bucket lane.
++ * Each bucket polls its own user's device cell, converts the packed rptr
++ * advance into completions and frees that bucket's own oldest slots; a
++ * bounded timeout is shared by the whole pool (recover/quarantine or the
++ * accepted latch).  The accepted line never enters this function. */
++static void hdtx_poll_user(struct hi5622_data_tx *d)
++{
++	struct hi5622_cfg80211 *c = d->c;
++	struct sk_buff *freed[HDTX_POOL_DEPTH];
++	struct hdtx_done done[HDTX_POOL_DEPTH];
++	unsigned int nfreed = 0, ndone = 0, i, b;
++	unsigned long flags;
++	bool rearm = false, recovered = false, stalled = false;
++	char recover_log[512];
++	int rc;
++
++	recover_log[0] = '\0';
++	d->poll_runs++;
++	for (b = 0; b < 2u; b++) {
++		struct hdtx_bucket *bk = &d->ub[b];
++		u32 w = 0, r = 0, adv = 0;
++
++		if (bk->count == 0u)
++			continue;
++		rc = hi5622_dp_tx_data_poll_user(c->ctx, bk->user, 0u, &w, &r);
++		if (rc)
++			continue;
++		spin_lock_irqsave(&d->lock, flags);
++		if (!bk->rptr_valid) {
++			bk->last_rptr = r;
++			bk->rptr_valid = true;
++		} else if (hdtx_ring_advance(bk->last_rptr, r,
++					     DP_TXRX_TX_RING_DEPTH,
++					     &adv) != HDTX_OK) {
++			d->poll_errors++;
++		} else {
++			bk->last_rptr = r;
++			if (adv > bk->count) {
++				d->stray_completions += adv - bk->count;
++				adv = bk->count;
++			}
++			while (adv > 0u && bk->count > 0u) {
++				u16 idx = bk->fifo[bk->head];
++				struct hdtx_slot *slot = &d->slot[idx];
++
++				bk->head = (u16)((bk->head + 1u) %
++						 HDTX_POOL_DEPTH);
++				bk->count--;
++				if (!slot->used)
++					break;
++				slot->used = false;
++				if (slot->skb && nfreed < HDTX_POOL_DEPTH)
++					freed[nfreed++] = slot->skb;
++				slot->skb = NULL;
++				d->completed++;
++				if (slot->eapol_msg != HDTX_EAPOL_MSG_NONE) {
++					d->eapol_tx++;
++					if (slot->eapol_msg ==
++					    HDTX_EAPOL_MSG_1)
++						d->eapol_msg1++;
++					else if (slot->eapol_msg ==
++						 HDTX_EAPOL_MSG_3)
++						d->eapol_msg3++;
++					if (slot->ptk_done_like)
++						d->eapol_4_4_like++;
++					if (ndone < HDTX_POOL_DEPTH) {
++						done[ndone].eapol_msg =
++							slot->eapol_msg;
++						done[ndone].protect =
++							slot->protect;
++						done[ndone].ptk_done_like =
++							slot->ptk_done_like;
++						done[ndone].mpdu_len =
++							slot->mpdu_len;
++						ether_addr_copy(
++							done[ndone].da,
++							slot->da);
++						ndone++;
++					}
++				}
++				d->in_flight--;
++				adv--;
++			}
++		}
++		spin_unlock_irqrestore(&d->lock, flags);
++	}
++
++	spin_lock_irqsave(&d->lock, flags);
++	if (d->in_flight > 0u && !d->stalled) {
++		struct hdtx_slot *oldest = NULL;
++		unsigned long limit =
++			msecs_to_jiffies(hi5622_data_tx_timeout_ms);
++
++		for (i = 0; i < HDTX_POOL_DEPTH; i++) {
++			struct hdtx_slot *sl = &d->slot[i];
++
++			if (!sl->used)
++				continue;
++			if (!oldest || time_before(sl->posted, oldest->posted))
++				oldest = sl;
++		}
++		if (oldest &&
++		    time_after(jiffies, oldest->posted + limit)) {
++			if (hi5622_data_tx_recover) {
++				u16 idx[HDTX_POOL_DEPTH];
++				u8 qmsg[HDTX_POOL_DEPTH];
++				u8 qda[HDTX_POOL_DEPTH][ETH_ALEN];
++				u16 qlen[HDTX_POOL_DEPTH];
++				unsigned int nq = 0, j;
++				int off;
++
++				for (i = 0; i < HDTX_POOL_DEPTH; i++) {
++					struct hdtx_slot *sl = &d->slot[i];
++
++					if (!sl->used)
++						continue;
++					idx[nq] = (u16)i;
++					qmsg[nq] = sl->eapol_msg;
++					qlen[nq] = sl->mpdu_len;
++					ether_addr_copy(qda[nq], sl->da);
++					nq++;
++				}
++				for (j = 0; j < nq; j++) {
++					struct hdtx_slot *qs = &d->slot[idx[j]];
++
++					if (qs->skb &&
++					    nfreed < HDTX_POOL_DEPTH)
++						freed[nfreed++] = qs->skb;
++					qs->skb = NULL;
++					qs->used = false;
++					qs->quarantined = true;
++				}
++				d->quarantined += nq;
++				d->recovered++;
++				d->timeouts++;
++				d->in_flight = 0;
++				d->head = 0;
++				d->tail = 0;
++				for (b = 0; b < 2u; b++) {
++					d->ub[b].head = 0;
++					d->ub[b].count = 0;
++					d->ub[b].rptr_valid = false;
++				}
++				recovered = true;
++				off = scnprintf(recover_log,
++						sizeof(recover_log),
++						"data_tx: recover: %u in-flight slot(s) quarantined (user-keyed lane) - DMA buffers never reused/freed this load; recovered=%u quarantined=%u:",
++						nq, d->recovered,
++						d->quarantined);
++				for (j = 0; j < nq &&
++					    off < (int)sizeof(recover_log); j++)
++					off += scnprintf(recover_log + off,
++							 sizeof(recover_log) - (size_t)off,
++							 " slot %u eapol_msg=%u da=%pM mpdu_len=%u B",
++							 idx[j], qmsg[j], qda[j],
++							 qlen[j]);
++			} else {
++				for (i = 0; i < HDTX_POOL_DEPTH; i++) {
++					struct hdtx_slot *sl = &d->slot[i];
++
++					if (!sl->used)
++						continue;
++					if (sl->skb && nfreed < HDTX_POOL_DEPTH)
++						freed[nfreed++] = sl->skb;
++					sl->skb = NULL;
++					sl->used = false;
++				}
++				d->stalled = true;
++				d->timeouts++;
++				d->in_flight = 0;
++				d->head = 0;
++				d->tail = 0;
++				for (b = 0; b < 2u; b++) {
++					d->ub[b].head = 0;
++					d->ub[b].count = 0;
++					d->ub[b].rptr_valid = false;
++				}
++				stalled = true;
++			}
++		}
++	}
++	rearm = (!d->stalled && d->in_flight > 0u);
++	spin_unlock_irqrestore(&d->lock, flags);
++
++	hdtx_free_skbs(freed, nfreed);
++	for (i = 0; i < ndone; i++) {
++		const char *what = done[i].eapol_msg == HDTX_EAPOL_MSG_1 ?
++			"msg1/4" :
++			done[i].eapol_msg == HDTX_EAPOL_MSG_3 ? "msg3/4" :
++			"other EAPOL-Key";
++
++		dev_info(d->dev,
++			 "data_tx: EAPOL-Key %s TX COMPLETED (peer %pM, %u B MPDU, protected=%u, key-data-len-zero=%u) - vendor hmac_is_eapol_key_ptk_4_4 shape=%u (no key material logged)\n",
++			 what, done[i].da, done[i].mpdu_len,
++			 done[i].protect, done[i].ptk_done_like,
++			 done[i].ptk_done_like);
++	}
++	if (stalled)
++		dev_err(d->dev,
++			"data_tx: bounded completion timeout (%u ms): device rptr did not consume the posted frame - lane CLOSED for this module load (no retry; a power-cycle/module reload is the reset; the DMA buffers stay owned by the device)\n",
++			hi5622_data_tx_timeout_ms);
++	if (recovered)
++		dev_info_ratelimited(d->dev, "%s\n", recover_log);
++	if (rearm)
++		queue_delayed_work(system_wq, &d->poll,
++				   msecs_to_jiffies(HDTX_POLL_MS));
++}
++
+ static void hdtx_poll_work(struct work_struct *work)
+ {
+ 	struct delayed_work *dw = to_delayed_work(work);
+@@ -466,6 +839,12 @@
+ 	char recover_log[512];
+ 	int rc;
+ 
++	/* A34 (data_tx_user=1): the per-bucket completion lane is a separate
++	 * work path; the accepted line keeps the single-ring body below. */
++	if (hi5622_data_tx_user) {
++		hdtx_poll_user(d);
++		return;
++	}
+ 	recover_log[0] = '\0';
+ 
+ 	d->poll_runs++;
+@@ -837,6 +1216,14 @@
+ 			       d->last_mpdu_len, d->last_fc, d->last_seq,
+ 			       d->last_da, d->last_eapol_msg,
+ 			       d->last_rptr, d->last_wptr, d->last_err);
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
++			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} (cells/entries/txba in dp_tx_status)\n",
++			       hi5622_data_tx_user, d->peer_user,
++			       d->peer_bound ? 1u : 0u, d->peer_binds,
++			       d->peer_busy, d->dropped_user_unbound,
++			       d->ub[0].head, d->ub[0].count,
++			       d->ub[1].head, d->ub[1].count);
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
+ }
+--- a/hi5622_data_tx.h
++++ b/hi5622_data_tx.h
+@@ -31,6 +31,7 @@
+ struct device;
+ struct device_attribute;
+ struct hi5622_cfg80211;
++struct hi5622_pci;
+ 
+ /* Module parameters (defined in hi5622_data_tx.c). */
+ extern unsigned int hi5622_data_tx_enable;	/* data_tx: 0 = fail closed */
+@@ -39,6 +40,14 @@
+ extern unsigned int hi5622_data_tx_timeout_ms;	/* completion timeout      */
+ extern unsigned int hi5622_data_tx_ap_gate;	/* A32 P1: AP-start gate   */
+ extern unsigned int hi5622_data_tx_recover;	/* A32 P2: timeout recover */
++extern unsigned int hi5622_data_tx_user;	/* A34: per-STA user ring key */
++
++/* A34 (data_tx_user=1): the AP MLME work item calls this with the station's
++ * firmware user (the AID posted by user_add g0 id7) after a successful
++ * user_add, and with 0 on teardown / AP down.  It binds the second TX ring
++ * lazily (process context) and arms the unicast queue key; with the parameter
++ * at 0 it is a no-op and nothing is allocated. */
++void hi5622_data_tx_peer_set(struct hi5622_pci *ctx, u16 user);
+ 
+ /* A32 P1: the AP-start gate state.  hi5622_scan_op_start_ap() sets it after
+  * the committed path and hi5622_scan_op_stop_ap() clears it; hdtx_send()
+--- a/hi5622_dp.c
++++ b/hi5622_dp.c
+@@ -879,6 +879,34 @@
+                          tid, ca, w0, w1, w2,
+                          dp_tx_ring_devva((u32)dp->tx_msdu_rings_dma, tid));
+     }
++    /* A34 witness: the destination station's firmware-user cells (the fix
++     * lane).  Read-only; SKIPPED when no second ring is bound (data_tx_user=0
++     * or no STA on the AP has been associated yet). */
++    {
++        u16 peer_user = 0;
++
++        if (hi5622_dp_tx_bound_user(ctx, &peer_user) == 0) {
++            unsigned int u;
++
++            pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++                             "device-RAM MSDU table entries (peer firmware user %u, data_tx_user):\n",
++                             (unsigned int)peer_user);
++            for (u = 0; u < DP_TX_MSDU_RINGS; u++) {
++                u32 dcell[3] = { 0u, 0u, 0u };
++
++                if (hi5622_dp_tx_cell_snapshot(ctx, peer_user, (u8)u,
++                                               dcell) != 0)
++                    break;
++                pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++                                 "  user %u tid %u cell = {0x%08x, 0x%08x, 0x%08x}\n",
++                                 (unsigned int)peer_user, u, dcell[0],
++                                 dcell[1], dcell[2]);
++            }
++        } else {
++            pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++                             "device-RAM MSDU table entries (peer firmware user): SKIPPED (no second ring bound; data_tx_user=0 or no STA yet)\n");
++        }
++    }
+     pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+                      "ring producers: norm_wptr=0x%08x small_wptr=0x%08x cmp_rptr=0x%08x / device: cmp_wptr=0x%08x norm_rptr=0x%08x small_rptr=0x%08x\n",
+                      dp->mac_snapshot[10], dp->mac_snapshot[11],
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -149,6 +149,19 @@
+ 	u32  tx_tid_count[DP_TXRX_TABLE_TIDS];
+ 	u32  tx_tid_bytes[DP_TXRX_TABLE_TIDS];
+ 	u16  tx_tid_sn[DP_TXRX_TABLE_TIDS];
++	/* A34 (data_tx_user=1): lazily bound peer firmware-user ring set and
++	 * its per-TID producer state (allocated/bound only on demand; the
++	 * accepted line never touches these). */
++	void *tx_user_rings;
++	u64  tx_user_rings_dma;
++	u16  tx_user;
++	bool tx_user_bound;
++	u32  tx_user_wptr[DP_TXRX_TABLE_TIDS];
++	u32  tx_user_count[DP_TXRX_TABLE_TIDS];
++	u32  tx_user_bytes[DP_TXRX_TABLE_TIDS];
++	u16  tx_user_sn[DP_TXRX_TABLE_TIDS];
++	u32  tx_user_binds;
++	u32  tx_user_busy;
+ 	bool txq_published;
+ 	u32  txq_publish_count;
+ 	bool tx_complete_polled;
+@@ -381,15 +394,20 @@
+ }
+ 
+ /* ------------------------------------------------------------------ */
+-/* device-RAM MSDU-info table helpers (user 0, requested TID)         */
++/* device-RAM MSDU-info table helpers (user, requested TID)           */
+ /* ------------------------------------------------------------------ */
+-static int dptx_table_bar0(struct hi5622_dp_txrx *t, unsigned int tid,
+-			    u32 *bar0, u32 *ca)
++/* The accepted line addresses the default user (0).  The A34 data_tx_user
++ * path addresses the destination station's firmware user through the same
++ * helpers: the 12-byte cell index is tid + 8*user, written/read through the
++ * ACP alias (dp_txrx_table_entry_ca/acp semantics).  With user 0 every
++ * access below is byte-identical to the accepted line. */
++static int dptx_table_bar0_user(struct hi5622_dp_txrx *t, u16 user,
++				unsigned int tid, u32 *bar0, u32 *ca)
+ {
+ 	u32 acp;
+ 
+-	if (dp_msdu_table_entry_ca(t->msdu_table_ca, DP_TXRX_TX_USER_DEFAULT,
+-				   tid, ca, &acp) != DP_EOK)
++	if (dp_msdu_table_entry_ca(t->msdu_table_ca, user, tid, ca, &acp) !=
++	    DP_EOK)
+ 		return -EINVAL;
+ 	*bar0 = hi5622_ca_to_bar0(acp);
+ 	if (!*bar0)
+@@ -397,19 +415,26 @@
+ 	return 0;
+ }
+ 
+-static int dptx_table_snapshot_tid(struct hi5622_dp_txrx *t,
+-				   unsigned int tid, u32 d[3])
++static int dptx_table_snapshot_tid_user(struct hi5622_dp_txrx *t, u16 user,
++					unsigned int tid, u32 d[3])
+ {
+ 	u32 bar0 = 0, ca = 0;
+ 	u32 i;
+ 
+-	if (dptx_table_bar0(t, tid, &bar0, &ca) != 0)
++	if (dptx_table_bar0_user(t, user, tid, &bar0, &ca) != 0)
+ 		return -EFAULT;
+ 	for (i = 0; i < DP_TXRX_TABLE_ENTRY_DWORDS; i++)
+ 		d[i] = readl(t->ctx->bar0 + bar0 + 4u * i);
+ 	return 0;
+ }
+ 
++static int dptx_table_snapshot_tid(struct hi5622_dp_txrx *t,
++				   unsigned int tid, u32 d[3])
++{
++	return dptx_table_snapshot_tid_user(t, DP_TXRX_TX_USER_DEFAULT, tid,
++					    d);
++}
++
+ static int dptx_table_snapshot(struct hi5622_dp_txrx *t, u32 d[3])
+ {
+ 	return dptx_table_snapshot_tid(t, DP_TXRX_TX_USER_DEFAULT, d);
+@@ -417,14 +442,15 @@
+ 
+ /* Publish the packed producer index into table dword1 exactly like the vendor
+  * ring push (dmb ish before the store; the vendor then reads +8 back). */
+-static int dptx_table_publish(struct hi5622_dp_txrx *t, unsigned int tid,
+-			      u32 wptr, u32 ring_devva, u32 d[3])
++static int dptx_table_publish_user(struct hi5622_dp_txrx *t, u16 user,
++				   unsigned int tid, u32 wptr,
++				   u32 ring_devva, u32 d[3])
+ {
+ 	u32 bar0 = 0, ca = 0;
+ 	u32 i;
+ 	int rc;
+ 
+-	rc = dptx_table_bar0(t, tid, &bar0, &ca);
++	rc = dptx_table_bar0_user(t, user, tid, &bar0, &ca);
+ 	if (rc)
+ 		return rc;
+ 	dma_wmb();
+@@ -437,7 +463,15 @@
+ 	return 0;
+ }
+ 
++static int dptx_table_publish(struct hi5622_dp_txrx *t, unsigned int tid,
++			      u32 wptr, u32 ring_devva, u32 d[3])
++{
++	return dptx_table_publish_user(t, DP_TXRX_TX_USER_DEFAULT, tid, wptr,
++				       ring_devva, d);
++}
++
+ /* ------------------------------------------------------------------ */
++/* TX frame actions                                                   *//* ------------------------------------------------------------------ */
+ /* TX frame actions                                                   */
+ /* ------------------------------------------------------------------ */
+ static int dptx_build_frame(struct hi5622_dp_txrx *t, u32 type, dp_u8 *mpdu,
+@@ -647,6 +681,9 @@
+ 	return (ssize_t)count;
+ }
+ 
++static void dptx_ba_dump_locked(struct hi5622_dp_txrx *t, u32 *out,
++				unsigned int n);
++
+ ssize_t hi5622_dp_tx_status_show(struct device *dev,
+ 				 struct device_attribute *attr, char *buf)
+ {
+@@ -725,6 +762,50 @@
+ 				 t->tx_complete_table[0],
+ 				 t->tx_complete_table[1],
+ 				 t->tx_complete_table[2]);
++	/* A34 read-only witnesses: the peer user state, the user-0 and (when
++	 * bound) user-1 12-byte cells, the raw last-posted ring entries and the
++	 * first four tx_ba_info dwords.  Nothing here writes or posts. */
++	{
++		u32 cu0[3] = { 0u, 0u, 0u };
++		u32 cu1[3] = { 0u, 0u, 0u };
++		u32 e0[2] = { 0u, 0u };
++		u32 e1[2] = { 0u, 0u };
++		u32 ba[4] = { 0u, 0u, 0u, 0u };
++		int r0, r1, rb0;
++
++		r0 = dptx_table_snapshot_tid_user(t, DP_TXRX_TX_USER_DEFAULT,
++						  0u, cu0);
++		rb0 = hi5622_dp_tx_entry_snapshot(t->ctx,
++						  DP_TXRX_TX_USER_DEFAULT,
++						  0u, 1u, e0);
++		if (t->tx_user_bound) {
++			r1 = dptx_table_snapshot_tid_user(t, t->tx_user, 0u,
++							  cu1);
++			(void)hi5622_dp_tx_entry_snapshot(t->ctx, t->tx_user,
++							  0u, 1u, e1);
++		} else {
++			r1 = -ENODEV;
++		}
++		if (t->txba && t->txba_bytes >= 16u)
++			dptx_ba_dump_locked(t, ba, 4u);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "A34 data-tx user: peer_user=%u bound=%u binds=%u busy=%u | u0t0={0x%08x,0x%08x,0x%08x} u1t0=%s{0x%08x,0x%08x,0x%08x}\n",
++				 (unsigned int)t->tx_user,
++				 t->tx_user_bound ? 1u : 0u,
++				 t->tx_user_binds, t->tx_user_busy,
++				 r0 == 0 ? cu0[0] : 0u,
++				 r0 == 0 ? cu0[1] : 0u,
++				 r0 == 0 ? cu0[2] : 0u,
++				 r1 == 0 ? "ok" : "SKIPPED",
++				 r1 == 0 ? cu1[0] : 0u,
++				 r1 == 0 ? cu1[1] : 0u,
++				 r1 == 0 ? cu1[2] : 0u);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "A34 ring/txba: u0 entry[-2]=%s{0x%08x,0x%08x} u1 entry[-2]=%s{0x%08x,0x%08x} txba[0..3]=0x%08x,0x%08x,0x%08x,0x%08x\n",
++				 rb0 == 0 ? "ok" : "none", e0[0], e0[1],
++				 r1 == 0 ? "ok" : "none", e1[0], e1[1],
++				 ba[0], ba[1], ba[2], ba[3]);
++	}
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 			 "completion rule: TX done when device rptr == published wptr (dp_tx_complete_poll is the bounded, once-per-load read that settles COMPLETED vs POST-ONLY); stop if a table read-back mismatches\n");
+ 	mutex_unlock(&t->lock);
+@@ -1757,72 +1838,93 @@
+ /* ------------------------------------------------------------------ */
+ /* wifi-data-tx (task-150): peer-aware data TX through the proven ring */
+ /* ------------------------------------------------------------------ */
+-int hi5622_dp_tx_data_post(struct hi5622_pci *ctx, u32 buf_devva,
+-			   u16 frame_len, u8 vap_type, u8 tid, u8 hdr_flag,
+-			   u32 *published_wptr, u32 *dev_rptr)
+-{
+-	struct hi5622_dp_txrx *t;
+-	dp_u8 entry[DP_TXRX_TXE_BYTES];
++/* ------------------------------------------------------------------ */
++/* A34 (data_tx_user=1): second, per-firmware-user TX ring set         */
++/* ------------------------------------------------------------------ */
++#define DPTX_USER_RING_BYTES (DP_TXRX_TX_RING_BYTES * DP_TXRX_TABLE_TIDS)
++#define DPTX_USER_MAX 0x91u
++
++/* One post on the selected user's ring/cell.  user 0 is the accepted line
++ * (identical sequence); a bound peer user uses its own ring set, cells,
++ * per-TID producer state and TXQ per-user block. */
++static int dptx_data_post_user(struct hi5622_dp_txrx *t,
++			       struct hi5622_pci *ctx, u16 user,
++			       const dp_u8 *entry, u16 frame_len, u8 tid,
++			       u32 *published_wptr, u32 *dev_rptr)
++{
++	void *rings;
++	u32 rings_dma;
++	u32 *wptr_a, *count_a, *bytes_a;
++	u16 *sn_a;
+ 	u32 d[3] = { 0u, 0u, 0u };
+ 	u32 index, prev, next = 0, ring_devva = 0, entry_addr;
+ 	unsigned long txflags;
++	bool def = (user == DP_TXRX_TX_USER_DEFAULT);
+ 	int rc;
+ 
+-	if (!ctx || !published_wptr || tid >= DP_TXRX_TABLE_TIDS)
+-		return -EINVAL;
+-	t = ctx->dptx;
+-	if (!t)
+-		return -ENODEV;
+-	rc = dp_txrx_txe_encode(entry, buf_devva, frame_len, 0u, hdr_flag,
+-				tid, vap_type);
+-	if (rc != DP_TXRX_OK)
+-		return -EINVAL;
++	if (def) {
++		rings = t->tx_msdu_rings;
++		rings_dma = t->tx_msdu_rings_dma;
++		wptr_a = t->tx_tid_wptr;
++		count_a = t->tx_tid_count;
++		bytes_a = t->tx_tid_bytes;
++		sn_a = t->tx_tid_sn;
++	} else {
++		if (!t->tx_user_bound || user != t->tx_user)
++			return -EINVAL;
++		rings = t->tx_user_rings;
++		rings_dma = (u32)t->tx_user_rings_dma;
++		wptr_a = t->tx_user_wptr;
++		count_a = t->tx_user_count;
++		bytes_a = t->tx_user_bytes;
++		sn_a = t->tx_user_sn;
++	}
+ 
+ 	spin_lock_irqsave(&t->tx_post_lock, txflags);
+-	if (!t->bound || t->failed || !t->tx_msdu_rings) {
++	if (!t->bound || t->failed || !rings) {
+ 		rc = -ENODEV;
+ 		goto out;
+ 	}
+ 	rc = dptx_write_gate(ctx);
+ 	if (rc)
+ 		goto out;
+-	index = t->tx_tid_wptr[tid] & 0x7fffu;
++	index = wptr_a[tid] & 0x7fffu;
+ 	if (index >= DP_TXRX_TX_RING_DEPTH) {
+ 		t->failed = true;
+ 		rc = -EIO;
+ 		goto out;
+ 	}
+-	entry_addr = (u32)(unsigned long)t->tx_msdu_rings +
++	entry_addr = (u32)(unsigned long)rings +
+ 		     tid * DP_TXRX_TX_RING_BYTES +
+ 		     index * DP_TXRX_TXE_BYTES;
+ 	memcpy((void *)(unsigned long)entry_addr, entry, DP_TXRX_TXE_BYTES);
+ 	dma_wmb();
+-	ring_devva = dp_tx_ring_devva(t->tx_msdu_rings_dma, tid);
+-	prev = t->tx_tid_wptr[tid];
++	ring_devva = dp_tx_ring_devva(rings_dma, tid);
++	prev = wptr_a[tid];
+ 	next = dp_txrx_idx_next(prev, DP_TXRX_TX_RING_DEPTH);
+-	rc = dptx_table_publish(t, tid, next, ring_devva, d);
++	rc = dptx_table_publish_user(t, user, tid, next, ring_devva, d);
+ 	if (rc) {
+ 		dev_err(&ctx->pdev->dev,
+-			"data_tx: MSDU table write read-back FAILED (rc %d) - TX lane closed for this load, no retry\n",
+-			rc);
++			"data_tx: MSDU table write read-back FAILED (user %u tid %u, rc %d) - TX lane closed for this load, no retry\n",
++			user, tid, rc);
+ 		t->failed = true;
+ 		rc = -EIO;
+ 		goto out;
+ 	}
+-	t->tx_tid_wptr[tid] = next;
+-	t->tx_wptr = next;
+-	t->tx_completion_rptr = d[2];
+-	t->tx_tid_count[tid]++;
+-	t->tx_tid_bytes[tid] += (u32)frame_len;
+-	t->tx_tid_sn[tid] = (u16)(t->tx_tid_count[tid] & 0x0fffu);
+-	/* vendor enqueue-tail order: ring push, then the per-TID TXQ-table
+-	 * queue state (hmac_update_user_tid_txq_table) [V*] */
++	wptr_a[tid] = next;
++	if (def) {
++		t->tx_wptr = next;
++		t->tx_completion_rptr = d[2];
++	}
++	count_a[tid]++;
++	bytes_a[tid] += (u32)frame_len;
++	sn_a[tid] = (u16)(count_a[tid] & 0x0fffu);
++	/* vendor enqueue-tail order: ring push, then the per-TID TXQ-table queue
++	 * state for the SAME user (hmac_update_user_tid_txq_table). */
+ 	if (dptx_txq_publish_en && t->txq_table) {
+ 		dma_wmb();
+-		dp_txrx_txq_publish(t->txq_table, DP_TXRX_TX_USER_DEFAULT, tid,
+-				    t->tx_tid_count[tid],
+-				    (dp_u32)t->tx_tid_sn[tid], true,
+-				    t->tx_tid_bytes[tid],
++		dp_txrx_txq_publish(t->txq_table, user, tid, count_a[tid],
++				    (dp_u32)sn_a[tid], true, bytes_a[tid],
+ 				    (dp_u16)jiffies_to_msecs(jiffies));
+ 		dma_wmb();
+ 		t->txq_published = true;
+@@ -1837,25 +1939,22 @@
+ 	return rc;
+ }
+ 
+-int hi5622_dp_tx_data_poll(struct hi5622_pci *ctx, u8 tid,
+-			   u32 *published_wptr, u32 *dev_rptr)
++static int dptx_data_poll_user(struct hi5622_dp_txrx *t, u16 user, u8 tid,
++			       u32 *published_wptr, u32 *dev_rptr)
+ {
+-	struct hi5622_dp_txrx *t;
+ 	u32 d[3] = { 0u, 0u, 0u };
+ 	unsigned long txflags;
+ 	int rc;
+ 
+-	if (!ctx || !dev_rptr || tid >= DP_TXRX_TABLE_TIDS)
++	if (user != DP_TXRX_TX_USER_DEFAULT &&
++	    (!t->tx_user_bound || user != t->tx_user))
+ 		return -EINVAL;
+-	t = ctx->dptx;
+-	if (!t)
+-		return -ENODEV;
+ 	spin_lock_irqsave(&t->tx_post_lock, txflags);
+ 	if (!t->bound) {
+ 		rc = -ENODEV;
+ 		goto out;
+ 	}
+-	rc = dptx_table_snapshot_tid(t, tid, d);
++	rc = dptx_table_snapshot_tid_user(t, user, tid, d);
+ 	if (rc) {
+ 		rc = -EIO;
+ 		goto out;
+@@ -1869,6 +1968,310 @@
+ 	return rc;
+ }
+ 
++int hi5622_dp_tx_data_post(struct hi5622_pci *ctx, u32 buf_devva,
++			   u16 frame_len, u8 vap_type, u8 tid, u8 hdr_flag,
++			   u32 *published_wptr, u32 *dev_rptr)
++{
++	struct hi5622_dp_txrx *t;
++	dp_u8 entry[DP_TXRX_TXE_BYTES];
++	int rc;
++
++	if (!ctx || !published_wptr || tid >= DP_TXRX_TABLE_TIDS)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	rc = dp_txrx_txe_encode(entry, buf_devva, frame_len, 0u, hdr_flag,
++				tid, vap_type);
++	if (rc != DP_TXRX_OK)
++		return -EINVAL;
++	return dptx_data_post_user(t, ctx, DP_TXRX_TX_USER_DEFAULT, entry,
++				   frame_len, tid, published_wptr, dev_rptr);
++}
++
++int hi5622_dp_tx_data_post_user(struct hi5622_pci *ctx, u16 user,
++				u32 buf_devva, u16 frame_len, u8 vap_type,
++				u8 tid, u8 hdr_flag, u32 *published_wptr,
++				u32 *dev_rptr)
++{
++	struct hi5622_dp_txrx *t;
++	dp_u8 entry[DP_TXRX_TXE_BYTES];
++	int rc;
++
++	if (!ctx || !published_wptr || tid >= DP_TXRX_TABLE_TIDS ||
++	    user >= DP_TXRX_TABLE_USERS)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	rc = dp_txrx_txe_encode(entry, buf_devva, frame_len, 0u, hdr_flag,
++				tid, vap_type);
++	if (rc != DP_TXRX_OK)
++		return -EINVAL;
++	return dptx_data_post_user(t, ctx, user, entry, frame_len, tid,
++				   published_wptr, dev_rptr);
++}
++
++int hi5622_dp_tx_data_poll(struct hi5622_pci *ctx, u8 tid,
++			   u32 *published_wptr, u32 *dev_rptr)
++{
++	struct hi5622_dp_txrx *t;
++
++	if (!ctx || !dev_rptr || tid >= DP_TXRX_TABLE_TIDS)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	return dptx_data_poll_user(t, DP_TXRX_TX_USER_DEFAULT, tid,
++				   published_wptr, dev_rptr);
++}
++
++int hi5622_dp_tx_data_poll_user(struct hi5622_pci *ctx, u16 user, u8 tid,
++				u32 *published_wptr, u32 *dev_rptr)
++{
++	struct hi5622_dp_txrx *t;
++
++	if (!ctx || !dev_rptr || tid >= DP_TXRX_TABLE_TIDS ||
++	    user >= DP_TXRX_TABLE_USERS)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	return dptx_data_poll_user(t, user, tid, published_wptr, dev_rptr);
++}
++
++/* Bind the destination station's firmware user (its AID, already posted to
++ * the firmware by user_add g0 id7) to a second 8-TID TX MSDU ring set: write
++ * the {ring devva,0,0} cell for every TID at CA table + 12*(tid + 8*user) via
++ * the same ACP alias class dp_setup uses, verify the read-back, and keep the
++ * per-TID producer arrays in this object.  Called from the AP MLME work item
++ * (process context) on the first assoc; never from xmit.  A second different
++ * user is refused (-EBUSY); the same user is idempotent. */
++int hi5622_dp_tx_data_user_bind(struct hi5622_pci *ctx, u16 user)
++{
++	struct hi5622_dp_txrx *t;
++	struct device *dev;
++	void *rings = NULL;
++	dma_addr_t dma = 0;
++	unsigned int tid;
++	int rc = 0;
++
++	if (!ctx)
++		return -EINVAL;
++	if (user == DP_TXRX_TX_USER_DEFAULT || user > DPTX_USER_MAX ||
++	    user >= DP_TXRX_TABLE_USERS)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	dev = &ctx->pdev->dev;
++	mutex_lock(&t->lock);
++	if (!t->bound || t->failed) {
++		rc = -ENODEV;
++		goto out;
++	}
++	if (t->tx_user_bound) {
++		if (t->tx_user == user) {
++			rc = 0;
++			goto out;
++		}
++		t->tx_user_busy++;
++		rc = -EBUSY;
++		goto out;
++	}
++	rc = dptx_write_gate(ctx);
++	if (rc)
++		goto out;
++	rings = dma_alloc_coherent(dev, DPTX_USER_RING_BYTES, &dma,
++				   GFP_KERNEL);
++	if (!rings) {
++		rc = -ENOMEM;
++		goto out;
++	}
++	if ((u64)dma < (u64)DP_HOST_DMA_LO || (u64)dma > (u64)DP_HOST_DMA_HI) {
++		dev_err(dev,
++			"DP data_tx_user: peer ring DMA 0x%llx outside the device window 0x%08x..0x%08x - no write\n",
++			(unsigned long long)dma, DP_HOST_DMA_LO,
++			DP_HOST_DMA_HI);
++		rc = -ERANGE;
++		goto free;
++	}
++	for (tid = 0; tid < DP_TXRX_TABLE_TIDS; tid++) {
++		u32 bar0 = 0, ca = 0, ring_devva, rb[3];
++		unsigned int i;
++
++		rc = dptx_table_bar0_user(t, user, tid, &bar0, &ca);
++		if (rc) {
++			dev_err(dev,
++				"DP data_tx_user: MSDU table entry (user %u, tid %u) CA refused (%d) - no write\n",
++				user, tid, rc);
++			goto free;
++		}
++		ring_devva = dp_tx_ring_devva((u32)dma, tid);
++		if (ring_devva < DP_HOST_DMA_LO ||
++		    ring_devva > DP_HOST_DMA_HI) {
++			dev_err(dev,
++				"DP data_tx_user: TID %u ring devVA 0x%08x outside the host DMA window - no write\n",
++				tid, ring_devva);
++			rc = -ERANGE;
++			goto free;
++		}
++		writel(ring_devva, ctx->bar0 + bar0 + 0u);
++		writel(0u, ctx->bar0 + bar0 + 4u);
++		writel(0u, ctx->bar0 + bar0 + 8u);
++		wmb();
++		for (i = 0; i < 3u; i++)
++			rb[i] = readl(ctx->bar0 + bar0 + 4u * i);
++		if (rb[0] != ring_devva || rb[1] != 0u || rb[2] != 0u) {
++			dev_err(dev,
++				"DP data_tx_user: (user %u, tid %u) entry read-back 0x%08x/0x%08x/0x%08x != 0x%08x/0/0 - stop, no retry\n",
++				user, tid, rb[0], rb[1], rb[2], ring_devva);
++			rc = -EIO;
++			goto free;
++		}
++	}
++	memset(t->tx_user_wptr, 0, sizeof(t->tx_user_wptr));
++	memset(t->tx_user_count, 0, sizeof(t->tx_user_count));
++	memset(t->tx_user_bytes, 0, sizeof(t->tx_user_bytes));
++	memset(t->tx_user_sn, 0, sizeof(t->tx_user_sn));
++	t->tx_user_rings = rings;
++	t->tx_user_rings_dma = (u64)dma;
++	t->tx_user = user;
++	t->tx_user_bound = true;
++	t->tx_user_binds++;
++	dev_info(dev,
++		 "DP data_tx_user: station firmware user %u bound to a second TX MSDU ring set (8 TIDs x %u entries; cells CA 0x%08x + 12*(tid + 8*user), ACP alias, read-back OK)\n",
++		 user, DP_TXRX_TX_RING_DEPTH, t->msdu_table_ca);
++	rc = 0;
++	goto out;
++free:
++	dma_free_coherent(dev, DPTX_USER_RING_BYTES, rings, dma);
++out:
++	mutex_unlock(&t->lock);
++	return rc;
++}
++
++/* Read-only witnesses for the fire's read pack (never write). */
++int hi5622_dp_tx_cell_snapshot(struct hi5622_pci *ctx, u16 user, u8 tid,
++			       u32 d[3])
++{
++	struct hi5622_dp_txrx *t;
++	unsigned long txflags;
++	int rc;
++
++	if (!ctx || !d || tid >= DP_TXRX_TABLE_TIDS ||
++	    user >= DP_TXRX_TABLE_USERS)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	if (user != DP_TXRX_TX_USER_DEFAULT &&
++	    (!t->tx_user_bound || user != t->tx_user))
++		return -ENODEV;
++	spin_lock_irqsave(&t->tx_post_lock, txflags);
++	rc = dptx_table_snapshot_tid_user(t, user, tid, d);
++	spin_unlock_irqrestore(&t->tx_post_lock, txflags);
++	return rc ? -EIO : 0;
++}
++
++int hi5622_dp_tx_entry_snapshot(struct hi5622_pci *ctx, u16 user, u8 tid,
++				unsigned int back, u32 entry[2])
++{
++	struct hi5622_dp_txrx *t;
++	void *rings;
++	u32 *wptr_a, *count_a;
++	u32 idx, addr;
++	unsigned long txflags;
++
++	if (!ctx || !entry || tid >= DP_TXRX_TABLE_TIDS ||
++	    user >= DP_TXRX_TABLE_USERS)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	spin_lock_irqsave(&t->tx_post_lock, txflags);
++	if (!t->bound) {
++		spin_unlock_irqrestore(&t->tx_post_lock, txflags);
++		return -ENODEV;
++	}
++	if (user == DP_TXRX_TX_USER_DEFAULT) {
++		rings = t->tx_msdu_rings;
++		wptr_a = t->tx_tid_wptr;
++		count_a = t->tx_tid_count;
++	} else if (t->tx_user_bound && user == t->tx_user) {
++		rings = t->tx_user_rings;
++		wptr_a = t->tx_user_wptr;
++		count_a = t->tx_user_count;
++	} else {
++		spin_unlock_irqrestore(&t->tx_post_lock, txflags);
++		return -ENODEV;
++	}
++	if (count_a[tid] <= back) {
++		spin_unlock_irqrestore(&t->tx_post_lock, txflags);
++		return -ENOENT;
++	}
++	idx = wptr_a[tid] & 0x7fffu;
++	if (idx >= DP_TXRX_TX_RING_DEPTH) {
++		spin_unlock_irqrestore(&t->tx_post_lock, txflags);
++		return -EIO;
++	}
++	idx = (idx + DP_TXRX_TX_RING_DEPTH - 1u - back) %
++	      DP_TXRX_TX_RING_DEPTH;
++	addr = (u32)(unsigned long)rings + tid * DP_TXRX_TX_RING_BYTES +
++	       idx * DP_TXRX_TXE_BYTES;
++	entry[0] = dp_txrx_le32((const dp_u8 *)(unsigned long)addr);
++	entry[1] = dp_txrx_le32((const dp_u8 *)(unsigned long)(addr + 4u));
++	spin_unlock_irqrestore(&t->tx_post_lock, txflags);
++	return 0;
++}
++
++static void dptx_ba_dump_locked(struct hi5622_dp_txrx *t, u32 *out,
++				unsigned int n)
++{
++	unsigned int i;
++
++	for (i = 0; i < n; i++)
++		out[i] = dp_txrx_le32((const dp_u8 *)t->txba + 4u * i);
++}
++
++int hi5622_dp_tx_ba_dump(struct hi5622_pci *ctx, u32 *out, unsigned int n)
++{
++	struct hi5622_dp_txrx *t;
++
++	if (!ctx || !out || !n)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	if (!t->txba || !t->txba_bytes)
++		return -ENODEV;
++	if (n > 8u)
++		n = 8u;
++	if (n * 4u > t->txba_bytes)
++		n = t->txba_bytes / 4u;
++	mutex_lock(&t->lock);
++	dptx_ba_dump_locked(t, out, n);
++	mutex_unlock(&t->lock);
++	return 0;
++}
++
++/* A34: which firmware user the second TX ring set belongs to (read-only; the
++ * dp_rings witness prints that user's 8 cells). */
++int hi5622_dp_tx_bound_user(struct hi5622_pci *ctx, u16 *user)
++{
++	struct hi5622_dp_txrx *t;
++
++	if (!ctx || !user)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t)
++		return -ENODEV;
++	if (!t->tx_user_bound)
++		return -ENODEV;
++	*user = t->tx_user;
++	return 0;
++}
++
+ ssize_t hi5622_dp_mac_tail_init_store(struct device *dev,
+                                       struct device_attribute *attr,
+                                       const char *buf, size_t count)
+@@ -2045,6 +2448,17 @@
+ 		t->tx_frame = NULL;
+ 		t->tx_frame_dma = 0;
+ 	}
++	/* A34: the optional peer-user ring set is freed only at teardown (the
++	 * device-owned per-user cells refer to it for the load; the page is
++	 * gone with the module anyway, but keep the DMA bookkeeping exact). */
++	if (t->tx_user_rings) {
++		dma_free_coherent(dev, DPTX_USER_RING_BYTES,
++				  t->tx_user_rings,
++				  (dma_addr_t)t->tx_user_rings_dma);
++		t->tx_user_rings = NULL;
++		t->tx_user_rings_dma = 0;
++		t->tx_user_bound = false;
++	}
+ 	t->bound = false;
+ 	t->tx_frame_ready = false;
+ }
+--- a/hi5622_dp_txrx.h
++++ b/hi5622_dp_txrx.h
+@@ -116,4 +116,34 @@
+ int hi5622_dp_tx_data_poll(struct hi5622_pci *ctx, u8 tid,
+ 			   u32 *published_wptr, u32 *dev_rptr);
+ 
++/* A34 (data_tx_user=1): second, lazily bound per-firmware-user TX ring set.
++ * The accepted line never calls these: hi5622_data_tx.c reaches them only
++ * when the data_tx_user parameter is 1 and a destination STA's firmware user
++ * (the AID posted by user_add g0 id7) is known.  The bind writes the SAME
++ * kind of 12-byte PKTRAM MSDU-info cells the accepted dp_setup already writes
++ * ({ring devva, 0, 0}, ACP alias, read-back verified) for that user's 8 TIDs,
++ * and the post/poll address that user's cell.  One peer user per load; a
++ * second different user is refused (-EBUSY). */
++int hi5622_dp_tx_data_user_bind(struct hi5622_pci *ctx, u16 user);
++int hi5622_dp_tx_data_post_user(struct hi5622_pci *ctx, u16 user,
++				u32 buf_devva, u16 frame_len, u8 vap_type,
++				u8 tid, u8 hdr_flag, u32 *published_wptr,
++				u32 *dev_rptr);
++int hi5622_dp_tx_data_poll_user(struct hi5622_pci *ctx, u16 user, u8 tid,
++				u32 *published_wptr, u32 *dev_rptr);
++
++/* A34 read-only witnesses for the fire read pack (never write): one 12-byte
++ * device-RAM cell, one raw 8-byte host-DRAM ring entry (back=0 is the most
++ * recently posted index), and the first n dwords of the device tx_ba_info
++ * completion buffer.  Return negative errno when the object/user is not
++ * bound (the callers print SKIPPED). */
++int hi5622_dp_tx_cell_snapshot(struct hi5622_pci *ctx, u16 user, u8 tid,
++			       u32 d[3]);
++int hi5622_dp_tx_entry_snapshot(struct hi5622_pci *ctx, u16 user, u8 tid,
++				unsigned int back, u32 entry[2]);
++int hi5622_dp_tx_ba_dump(struct hi5622_pci *ctx, u32 *out, unsigned int n);
++/* A34: the firmware user the second TX ring set is bound to (read-only, one
++ * peer per load); returns 0 and sets *user when bound, -ENODEV otherwise. */
++int hi5622_dp_tx_bound_user(struct hi5622_pci *ctx, u16 *user);
++
+ #endif /* _HI5622_DP_TXRX_H */

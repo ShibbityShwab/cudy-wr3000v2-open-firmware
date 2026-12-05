@@ -1,0 +1,131 @@
+== A35 readout / observable evidence (driver-only patch; rung/capture changes are owner-side)
+
+== THE PARAMETER AS IMPLEMENTED ==
+data_tx_user (uint, 0644, default 0) - hi5622_data_tx.c
+  0 = accepted line exactly: every data frame posts on (user 0, TID 0); no second
+      ring is allocated, no user-1 cell is written, no user-1 TXQ block is
+      published; the AP MLME hook is a no-op (returns before touching anything).
+  1 = vendor queue-key parity for AP unicast data: a frame to a KNOWN station
+      (unicast, station present in the cfg80211 station table with a nonzero AID)
+      is posted on that station's firmware user ring/cell/TXQ block.  The user id
+      is the AID that the existing user_add g0 id7 posts (hi5622_sta_ops_logic
+      builder), armed from the AP MLME work item right after that user_add
+      succeeds.  Multicast and unknown peers stay on user 0 (the vendor
+      us_multi_user_idx analogue).
+
+== WHAT THE PATCH DOES (six files) ==
+1. hi5622_dp_txrx.c/.h - the per-user machinery (all of it lazy):
+   - second coherent TX MSDU ring set (8 TIDs x 64 x 8 B) allocated by
+     hi5622_dp_tx_data_user_bind(), range-checked against DP_HOST_DMA_LO..HI;
+   - for each TID it writes the {ring devva, 0, 0} 12-byte device-RAM MSDU-info
+     cell at CA msdu_table_ca + 12*(tid + 8*user) through the same ACP alias class
+     dp_setup already uses for user 0 (user 1, tid 0 = CA 0x010608B0 on this
+     boot's table base 0x01060850), then reads all three dwords back and refuses
+     on any mismatch (no retry; the data lane falls back to user 0);
+   - user-keyed post/poll/publish: the internal post/poll bodies take a user and
+     select that user's ring, producer arrays and cell; the TXQ-table publish
+     calls the existing dp_txrx_txq_publish(table, user, tid, ...) so the vendor
+     per-user block 0x524 + 0x40*user and the TID bitmap byte at
+     table+0x10+user are written for the same user the ring entry is keyed to;
+   - one peer user per load (same user idempotent, a second AID refused -EBUSY,
+     tx_user_busy counter); release frees the peer ring at teardown;
+   - read-only witnesses: cell snapshot, raw 8-byte ring-entry snapshot (last
+     posted indices), tx_ba_info first dwords, bound-user helper.
+2. hi5622_data_tx.c/.h - the data lane:
+   - param + peer state (peer_user/peer_bound/peer_binds/peer_busy/
+     dropped_user_unbound) + two completion buckets (user 0 and peer) with their
+     own FIFO of posted slot indices and their own device-rptr baseline;
+   - hdtx_send(): for a known unicast peer when data_tx_user=1 and the peer ring
+     is armed, tx_user = AID; slot from a free-slot scan (skipping quarantined
+     slots); baseline refreshed per idle bucket; post via
+     hi5622_dp_tx_data_post_user(); slot records user/bucket and is pushed on that
+     bucket's FIFO.  Unarmed peer -> counted fallback to user 0 (no guess write).
+   - hdtx_poll_user(): each bucket polls its own user's cell, converts the packed
+     rptr advance into completions for exactly that bucket's oldest slots, frees
+     that bucket's skbs and keeps the EAPOL counters/log; the bounded timeout
+     (hi5622_data_tx_timeout_ms) is shared by the pool, with the A32 recover
+     (quarantine) or stick-original latch policy;
+   - hi5622_data_tx_peer_set() called by the AP MLME work item (process context)
+     with the AID after a successful user_add and with 0 on teardown / AP down.
+3. hi5622_ap_mlme.c - three hook calls only: arm after user_add g0 id7; disarm on
+   teardown; disarm on AP down (all no-ops while data_tx_user=0).
+4. hi5622_dp.c - dp_rings now also prints the peer firmware user's 8 TID cells
+   (or a one-line SKIPPED), and hi5622_dp_txrx.c extends dp_tx_status with the
+   A34 witness block.  Pure read-only.
+
+== WITNESSES THE FIRE READS (all existing read-only sysfs attrs) ==
+data_tx_status (also inside cfg80211_status):
+  "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u
+   peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} (cells/entries/txba in
+   dp_tx_status)"
+dp_tx_status (A34 block):
+  "A34 data-tx user: peer_user=.. bound=.. binds=.. busy=.. |
+   u0t0={ring,wptr,rptr} u1t0=ok/SKIPPED{ring,wptr,rptr}"
+  "A34 ring/txba: u0 entry[-2]=ok/none{devva,ctl} u1 entry[-2]=ok/none{...}
+   txba[0..3]=0x...,..."
+dp_rings:
+  "device-RAM MSDU table entries (peer firmware user N, data_tx_user):"
+  "  user N tid 0..7 cell = {ring devva, wptr, rptr}"
+  (SKIPPED line when no second ring is bound = the default)
+dp_mac_ext: existing read-only attribute, unchanged by this patch (owner captures
+  it in the read pack; H8 evidence stays read-only, mac_tail_writes not enabled).
+tx_ba_info: the first four dwords are dumped in dp_tx_status as a read-only
+  witness only - the D2H core-g0-id0 tx-complete event consumer is NOT added in
+  this patch (A34 secondary gap; deliberately one idea per fire).
+
+== CLASS CONTROL (A34 section 9.1 item 3) - LEFT TO THE FIRE PLAN, NO CODE ==
+The existing documented instrument is used exactly as A34 says: after AP_START=OK
+and before the hostapd WPA traffic, one "echo 4 > dp_tx_frame" (32 B broadcast
+ARP = QoS data, VAP type 2 / hdr_flag 0, on user 0/TID 0) followed by one
+"echo 1 > dp_tx_complete_poll"; capture the verdict + dmesg.  This patch adds no
+new control path for it (the dp_tx_frame/dp_tx_complete_poll attributes already
+exist and their behaviour is unchanged).
+
+== DEFAULT-OFF PROOF (source + built-module guard branches) ==
+Source: every new behaviour is inside an "if (hi5622_data_tx_user)" branch or is
+reached only through hi5622_data_tx_peer_set(), whose first statement returns
+when the parameter is 0.  The accepted post path keeps its own function
+(hi5622_dp_tx_data_post -> internal body with user 0 = the same ring/cell/publish
+sequence as before).  Built-module evidence (A35-guard-disasm.txt): the parameter
+is [.LANCHOR0+12] (.bss 0x3fc); hdtx_send tests it and takes the accepted path at
+0; hdtx_poll_work branches to the accepted single-ring body at 0 (non-zero ->
+hdtx_poll_user); hi5622_data_tx_peer_set returns at 0 before even reading
+ctx->cfg/data_tx, so the only caller of hi5622_dp_tx_data_user_bind (the code that
+allocates the second ring and writes the 8 cells) is unreachable; the internal
+dptx_data_post_user selects the accepted user-0 ring when its user argument is 0,
+and the accepted wrapper passes no other value.
+
+== EXPECTED FIRE OBSERVABLES (A34 section 9.3) ==
+instrument | A33 fire (before) | expected with data_tx_user=1
+data_tx_status | posts=4 completed=0 stalled=0 eapol tx=0 msg1=0; peer absent | posts>=1 completed>=1 eapol tx>=1 msg1>=1; peer_user=1 peer_bound=1;
+dp_tx_status | user0 cell {0x8356f000,4,0} | class control: user0 cell {..,1,rptr}; fix: user1 cell {ring,1,1}
+dp_rings | user0 tids {ring,0,0} | user1 tid0 cell with ring in 0x80000000..0x8fffffff, wptr>=1
+dmesg | two data_tx recover lines, no EAPOL completion | "data_tx: EAPOL-Key msg1/4 TX COMPLETED" per completion; no recover on PASS
+client | associated, deauth reason 3 at +10.02 s, zero EAPOL-Key | EAPOL-Key RX lines; PASS-FULL = CTRL-EVENT-CONNECTED
+class control dp_tx_frame=4 | not run | COMPLETED = user-0 data-class fetch works (H3 refuted); POST-ONLY = H3 also open
+
+== FIRE-PLAN PARAMETERS (owner applies; this patch is module-side only) ==
+A33 line plus data_tx_user=1:
+  data_tx=1 data_tx_peer=1 data_tx_protect=0
+  data_tx_timeout_ms=2000 data_tx_ap_gate=1 data_tx_recover=1
+  ap_mlme=1 ap_mlme_assoc_fix=1 ap_mlme_notify_late=1 assoc_tx_aid=0
+  ap_mlme_user_cfg=0 (unchanged; H2 stays out)
+  data_tx_user=1          <- new; expected module param count 101
+Rung/capture changes (owner-side, no fire script edited here): add data_tx_user=1
+to insmod + the intent/param-count gate; keep the A33 early data_tx_status/
+dp_tx_status snapshots; run the class control after AP_START=OK and before the
+WPA traffic; capture after the client window data_tx_status, dp_tx_status,
+dp_txq_table, dp_rings, dp_mac_ext and full dmesg.  Previous gates unchanged
+(module sha/size/param count, F1b identity, page golden 86807fef/7/2/abcd,
+mask CA 0x400008=0, H2D lane, effective params).
+
+== WHAT THE PATCH DOES NOT DO ==
+- No firmware change, no F1b image change, no new MAC register writes, no change
+  to the accepted dp_setup 14-register program; the only new device writes are
+  the user-keyed 12-byte PKTRAM table cells (same table/alias class, read-back
+  verified) reached only at data_tx_user=1.
+- H2 (ap_mlme_user_cfg=1 post-assoc per-user config family) is NOT enabled.
+- H8 (mac_tail_writes / dp_mac_ext) is NOT enabled; dp_mac_ext stays a read-only
+  capture.
+- No D2H core-g0-id0 tx_ba_info event consumer (read-only 4-dword dump only).
+- No fire script edit, no commit.

@@ -1,0 +1,153 @@
+== A35 default-off binary guard evidence (built module: build 2)
+module: build2-module.ko sha256 522bcb304079195c6a856f20de3b07b3be397f8a40acbab2af66e16918719f74
+        1,952,416 B, 101 params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claim: with data_tx_user=0 the built code takes the accepted user-0 path at every
+branch, allocates nothing, writes no second-ring cells and publishes no user-1
+TXQ block.  Parameter backing variables are contiguous in .bss; the compiler
+anchors them as .LANCHOR0 (= 0x3f0) inside the data_tx translation unit, so
+[LANCHOR0+12] is hi5622_data_tx_user at .bss 0x3fc.
+
+-- backing variables (nm) --
+000003f0 B hi5622_data_tx_ap_gate
+000003f4 B hi5622_data_tx_ap_ready
+00031efc T hi5622_data_tx_ap_ready_set
+000003fc B hi5622_data_tx_user
+00012a14 T hi5622_dp_tx_data_user_bind
+
+-- compiler anchor resolution (readelf -r, .LANCHOR0 = 0x3f0) --
+00030498  000baf2b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR0
+0003049c  000baf2c R_ARM_MOVT_ABS    000003f0   .LANCHOR0
+00030e64  000baf2b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR0
+00030e68  000baf2c R_ARM_MOVT_ABS    000003f0   .LANCHOR0
+000315c0  000baf2b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR0
+000315c4  000baf2c R_ARM_MOVT_ABS    000003f0   .LANCHOR0
+00031efc  000baf2b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR0
+00031f00  000baf2c R_ARM_MOVT_ABS    000003f0   .LANCHOR0
+
+   => [.LANCHOR0 + 0]  = hi5622_data_tx_ap_gate (0x3f0)
+      [.LANCHOR0 + 4]  = hi5622_data_tx_ap_ready (0x3f4)
+      [.LANCHOR0 + 12] = hi5622_data_tx_user (0x3fc)
+      (hi5622_data_tx_recover is at 0x400 = [.LANCHOR0 + 16])
+
+-- hdtx_send A34 queue-key guard (data_tx_user load; 0 falls through to the
+   accepted path, non-zero branches to the peer-user selection) --
+   3056c:	0a00010a 	beq	3099c <hdtx_send+0x55c>
+   30570:	e595300c 	ldr	r3, [r5, #12]
+   30574:	e3530000 	cmp	r3, #0
+   30578:	1a0000e1 	bne	30904 <hdtx_send+0x4c4>
+   3057c:	e3a03000 	mov	r3, #0
+   30580:	e58d3028 	str	r3, [sp, #40]	; 0x28
+   30584:	e58d3024 	str	r3, [sp, #36]	; 0x24
+   30588:	e5982288 	ldr	r2, [r8, #648]	; 0x288
+
+...
+   30650:	1a0000c1 	bne	3095c <hdtx_send+0x51c>
+   30654:	e595300c 	ldr	r3, [r5, #12]
+   30658:	e3530000 	cmp	r3, #0
+   3065c:	1a0000e5 	bne	309f8 <hdtx_send+0x5b8>
+   30660:	e2843fd2 	add	r3, r4, #840	; 0x348
+   30664:	e1d320b0 	ldrh	r2, [r3]
+   30668:	e5943398 	ldr	r3, [r4, #920]	; 0x398
+
+
+-- hdtx_poll_work entry: data_tx_user==0 -> the accepted single-ring body
+   (the call at 0x314? to hi5622_dp_tx_data_poll); non-zero -> hdtx_poll_user --
+   315bc:	e92d4ff0 	push	{r4, r5, r6, r7, r8, r9, sl, fp, lr}
+   315c0:	e3002000 	movw	r2, #0
+			315c0: R_ARM_MOVW_ABS_NC	.LANCHOR0
+   315c4:	e3402000 	movt	r2, #0
+			315c4: R_ARM_MOVT_ABS	.LANCHOR0
+   315c8:	e24ddfff 	sub	sp, sp, #1020	; 0x3fc
+   315cc:	e3a03000 	mov	r3, #0
+   315d0:	e240b00c 	sub	fp, r0, #12
+   315d4:	e592800c 	ldr	r8, [r2, #12]
+   315d8:	e58d2020 	str	r2, [sp, #32]
+   315dc:	e58d3038 	str	r3, [sp, #56]	; 0x38
+   315e0:	e1580003 	cmp	r8, r3
+   315e4:	e58d303c 	str	r3, [sp, #60]	; 0x3c
+   315e8:	e58d3040 	str	r3, [sp, #64]	; 0x40
+   315ec:	e59f38fc 	ldr	r3, [pc, #2300]	; 31ef0 <hdtx_poll_work+0x934>
+   315f0:	e510200c 	ldr	r2, [r0, #-12]
+   315f4:	e5933000 	ldr	r3, [r3]
+   315f8:	e58d33f4 	str	r3, [sp, #1012]	; 0x3f4
+   315fc:	e3a03000 	mov	r3, #0
+   31600:	1a0000f2 	bne	319d0 <hdtx_poll_work+0x414>
+   31604:	e59033b8 	ldr	r3, [r0, #952]	; 0x3b8
+   31608:	e1a04000 	mov	r4, r0
+   3160c:	e5cd81f4 	strb	r8, [sp, #500]	; 0x1f4
+   31610:	e1a01008 	mov	r1, r8
+   31614:	e2833001 	add	r3, r3, #1
+   31618:	e58033b8 	str	r3, [r0, #952]	; 0x3b8
+   3161c:	e28d303c 	add	r3, sp, #60	; 0x3c
+
+...
+291-   319d0:	e1a0000b 	mov	r0, fp
+292:   319d4:	ebfffcba 	bl	30cc4 <hdtx_poll_user>
+
+
+-- hi5622_data_tx_peer_set entry: data_tx_user==0 returns BEFORE ctx->cfg /
+   data_tx are read -- no bind, no dma_alloc, no device write --
+   31f0c:	e92d41f0 	push	{r4, r5, r6, r7, r8, lr}
+   31f10:	e2506000 	subs	r6, r0, #0
+   31f14:	08bd81f0 	popeq	{r4, r5, r6, r7, r8, pc}
+   31f18:	e3003000 	movw	r3, #0
+			31f18: R_ARM_MOVW_ABS_NC	.LANCHOR0
+   31f1c:	e3403000 	movt	r3, #0
+			31f1c: R_ARM_MOVT_ABS	.LANCHOR0
+   31f20:	e593300c 	ldr	r3, [r3, #12]
+   31f24:	e3530000 	cmp	r3, #0
+   31f28:	08bd81f0 	popeq	{r4, r5, r6, r7, r8, pc}
+   31f2c:	e5963014 	ldr	r3, [r6, #20]
+   31f30:	e3530000 	cmp	r3, #0
+   31f34:	08bd81f0 	popeq	{r4, r5, r6, r7, r8, pc}
+   31f38:	e5935a24 	ldr	r5, [r3, #2596]	; 0xa24
+   31f3c:	e3550000 	cmp	r5, #0
+   31f40:	08bd81f0 	popeq	{r4, r5, r6, r7, r8, pc}
+   31f44:	e1a04001 	mov	r4, r1
+   31f48:	e3510000 	cmp	r1, #0
+   31f4c:	0a000023 	beq	31fe0 <hi5622_data_tx_peer_set+0xd4>
+   31f50:	e5d533ca 	ldrb	r3, [r5, #970]	; 0x3ca
+   31f54:	e3530000 	cmp	r3, #0
+   31f58:	0a000003 	beq	31f6c <hi5622_data_tx_peer_set+0x60>
+   31f5c:	e2853ff2 	add	r3, r5, #968	; 0x3c8
+   31f60:	e1d330b0 	ldrh	r3, [r3]
+   31f64:	e1530001 	cmp	r3, r1
+   31f68:	08bd81f0 	popeq	{r4, r5, r6, r7, r8, pc}
+   31f6c:	e1a01004 	mov	r1, r4
+   31f70:	e1a00006 	mov	r0, r6
+   31f74:	ebfffffe 	bl	12a14 <hi5622_dp_tx_data_user_bind>
+			31f74: R_ARM_CALL	hi5622_dp_tx_data_user_bind
+   31f78:	e2507000 	subs	r7, r0, #0
+
+   (the only call site of hi5622_dp_tx_data_user_bind in the module is inside
+    peer_set, past that guard:)
+36:   31f74:	ebfffffe 	bl	12a14 <hi5622_dp_tx_data_user_bind>
+37:			31f74: R_ARM_CALL	hi5622_dp_tx_data_user_bind
+
+
+-- dptx_data_post_user (internal): user==0 -> the accepted user-0 ring/state
+   selection; user!=0 -> the peer-ring path (0xf844).  The accepted wrapper
+   hi5622_dp_tx_data_post passes user 0 and never exposes a user argument --
+    f614:	e92d4ff0 	push	{r4, r5, r6, r7, r8, r9, sl, fp, lr}
+    f618:	e1a04000 	mov	r4, r0
+    f61c:	e24dd044 	sub	sp, sp, #68	; 0x44
+    f620:	e1ddc6b8 	ldrh	ip, [sp, #104]	; 0x68
+    f624:	e58d3020 	str	r3, [sp, #32]
+    f628:	e2523000 	subs	r3, r2, #0
+    f62c:	e5dd706c 	ldrb	r7, [sp, #108]	; 0x6c
+    f630:	e3a02000 	mov	r2, #0
+    f634:	e58d3018 	str	r3, [sp, #24]
+    f638:	e3a03000 	mov	r3, #0
+    f63c:	e58dc024 	str	ip, [sp, #36]	; 0x24
+    f640:	e58d101c 	str	r1, [sp, #28]
+    f644:	e1cd23f0 	strd	r2, [sp, #48]	; 0x30
+    f648:	1a00007d 	bne	f844 <dptx_data_post_user+0x230>
+    f64c:	e2806b01 	add	r6, r0, #1024	; 0x400
+    f650:	e590a370 	ldr	sl, [r0, #880]	; 0x370
+    f654:	e5903374 	ldr	r3, [r0, #884]	; 0x374
+
+
+-- readout behaviour at the default --
+   dp_tx_status prints "A34 data-tx user: ... bound=0 ... u1t0=SKIPPED ...",
+   dp_rings prints "peer firmware user: SKIPPED (no second ring bound; ...)";
+   both are read-only and write nothing.

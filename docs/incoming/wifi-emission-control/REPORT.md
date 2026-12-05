@@ -10173,3 +10173,32 @@ per-user block (0x524 + 0x40*user); multicast/unknown peers stay on user 0; add 
 control if needed. No firmware change; no new MAC registers. Fire: one attended entry-witness F1b boot
 with the A33 line + `data_tx_user=1`; PASS-STEP = eapol msg1 completion + client EAPOL-Key RX;
 PASS-FULL = CTRL-EVENT-CONNECTED; FAIL = user-1 cell still rptr=0.
+
+# 328. A35 PER-STATION-USER DATA-TX FIX BUILT AND STAGED (data_tx_user, DEFAULT-OFF); FIRE LINE = A33 + DATA_TX_USER=1 (round291-a35); INDEPENDENT AUDIT RUNNING
+
+The A34 fix is implemented, built and staged (host-only; driver tree only; A28/A30/A32/A33 behavior
+unchanged at defaults):
+
+* **New param `data_tx_user`** (uint 0644, default 0 = accepted line): 1 = AP unicast data to a KNOWN
+  station posts on that station firmware user (the AID from user_add g0 id7) through a second, lazily
+  bound TX MSDU ring set - coherent 8 TIDs x 64 x 8 B (device-window range-checked), 12-byte
+  {ring devva,0,0} cells at CA table+12*(tid+8*user) (user1/tid0 = 0x010608B0 on the A33 table base
+  0x01060850) with read-back verify, per-user TXQ publish (0x524+0x40*user) and bitmap
+  (table+0x10+user); multicast/unknown peers stay user 0; bind once after successful user_add, disarm
+  on teardown/AP-down, bind failure -> counted fail-closed fallback to user 0; one peer user per load.
+  Per-bucket FIFO completion accounting keeps the A32 recover/quarantine semantics. Read-only
+  witnesses: data_tx_status, dp_tx_status A34 block (u0t0/u1t0 cells, raw entries, txba[0..3]),
+  dp_rings peer-user cells, dp_mac_ext. The A34 class control was left to the fire plan.
+* **Pins:** module 522bcb30... (1,952,416 B, 101 params); deploy d4db5479... (579,240 B, 101 params);
+  patch 0016 ce61a310... (44,380 B, 1,317 lines, 32 hunks, 6 files, +948/-69); build gate 100 -> 101
+  (build.sh cae473ca...); KATs 116/87/85; two identical clean builds; default-off guard disassembly
+  proof.
+* **Fire line staged:** wrapper ef4ff546... (26-check intent guard incl. DATA_TX_USER=1 and the W
+  whitelist round290-a33/round291-a35; tested in isolation), rung b816f17c...; line = the A33 line +
+  DATA_TX_USER=1; the rung runs the A34 class control (dp_tx_frame=4, then dp_tx_complete_poll) after
+  AP_START=OK and before the client window; the wrapper captures dp_txq_table/dp_mac_ext and prints an
+  A35 EVIDENCE line (class control + u1t0 witness). Wave round291-a35.
+
+An independent a35-verify audit is running (pins, default-off proof, two-ring bookkeeping/double-free/
+leak/UAF risk, fire-line staging, verdict honesty). The fire runs only after GO; PASS-STEP = EAPOL
+msg1 completion + client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED.

@@ -1,0 +1,24 @@
+== A35 two-build determinism
+claim: two clean builds of the SAME tree (accepted line + A25 W1/W2 0012 +
+A28 P1/P3 0013 + A30 assoc-response fix 0014 + A32 EAPOL/data-TX fix 0015 +
+A34 per-STA user queue-key fix 0016) produce the SAME module and deploy bytes.
+
+-- two sequential clean builds (build.sh full clean; -j NPROC) --
+build 1: /tmp/a35/build1-gates.out -> module 1,952,416 B
+  sha256=522bcb304079195c6a856f20de3b07b3be397f8a40acbab2af66e16918719f74
+build 2: /tmp/a35/build2-gates.out -> module 1,952,416 B
+  sha256=522bcb304079195c6a856f20de3b07b3be397f8a40acbab2af66e16918719f74
+
+-- saved local copies (gitignored build/linux-kbuild/a35/) --
+build/linux-kbuild/a35/module.ko  sha256=522bcb30...
+build/linux-kbuild/a35/deploy.ko  sha256=d4db5479... 579,240 B
+/tmp/a35/build1-module.ko vs /tmp/a35/build2-module.ko -> cmp IDENTICAL
+/tmp/a35/build1-deploy.ko vs /tmp/a35/build2-deploy.ko -> cmp IDENTICAL
+
+-- content pins --
+params=101, symtab symbols 3924 (unstripped) / 3863 (strip-debug),
+vermagic=6.18.60 SMP mod_unload ARMv7 p2v8.
+modinfo shows data_tx_user:uint plus the A28/A29/A30/A32 params.
+
+VERDICT: byte-identical reproducibility from the tracked sources + the pinned
+toolchain (build.sh with EXPECT_PARAMS=101).
