@@ -10356,3 +10356,25 @@ a37-verify returned NO-GO with six must-fixes; all are now addressed:
 
 New staged pins: wrapper `99f81019...`, rung `9a8ee30b...`; R1 module/deploy/patch as above; wave
 round292-a37. A re-audit of the changed bytes only is with a37-verify; the fire runs only after GO.
+
+# 335. A37 R1 RE-AUDIT: DRIVER SIDE GOOD; THREE M4 VERDICT-LOGIC BUGS FIXED AND SELF-TESTED (POLL PARSE, B29-MISSING, RPTR EMPTY/FRAME-RC); FINAL PINS; FIRE ARMED
+
+a37-verify R1 re-audit verified the R1 driver artifact byte-exactly (module `b5ab1fef...`, deploy
+`3d9b0a6a...` = strip --strip-debug(module), the R0->R1 diff exactly one `.text` byte + build-id, the
+witness at 0x3598c `add r1,#40; ubfx r0,#8,#8` = user+0x29, expected 0x0C; patch 0017 R1 exact;
+gate/guard/default-off/KATs good) and M1/M3/M5 correct, but found the M4 A37 verdict logic broken:
+
+* **M4-A:** the `A37 ASSOC POLL:` parse produced `1 after 6s`, so the `!= 1` test was always true ->
+  A37 RESULT INVALID on every good run. Fixed to `sed -n "s/.*assoc=\([01]\).*/\1/p"`.
+* **M4-B:** the literal `missing` value was not treated as missing -> false FETCH-OK. Fixed with a
+  `case 0x*) ;; *) A37_B29="" ;; esac`.
+* **M4-C:** an empty `A35_U1_RPTR` fell into the FETCH-OK branch -> now INVALID (missing witness), with
+  rptr=0 -> CONTEXT CREATED and rptr>0 -> PER-STA CONTEXT + FETCH OK; also added a class-control
+  frame-rc gate (A37 INVALID when frame1/frame4 rc != 0).
+
+Self-test matrix on the extracted block: ok -> FETCH OK; rptr=0 -> CONTEXT CREATED; rptr empty ->
+INVALID; frame rc=1 -> INVALID; poll=0 -> INVALID; b29 missing -> INVALID; b29 0x00 -> FAIL;
+cfg_posts=4/refused=1 -> INVALID. All pass. Final staged pins: wrapper `dd207604...`, rung `9a8ee30b...`;
+R1 module/deploy/patch as recorded; wave round292-a37. Doc-only M6 residuals (A37 success-log wording,
+A36 pre-correction b29 lines) are noted for the next doc pass. One attended fire armed after pre-staging
+the R1 files on the box.
