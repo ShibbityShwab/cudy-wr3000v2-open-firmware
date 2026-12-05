@@ -290,3 +290,14 @@ Self-test matrix on the extracted block: notify=1 -> INVALID; SKIPPED cell -> IN
 **FINAL staged pins:** wrapper `9e4a00da76cf180feefff77a0164bbbf232ffeb7378b29fb81f14bf2efcf6afa`,
 rung `a009b80fda2d2daddd6343e9d5698d6de523992a437ea8d10463742cb01d3d15`; module `361f6c01...`/
 deploy `b29e4d9a...`/patch 0019 `f883802f...` unchanged; wave `round294-a40`.
+
+### 10.1 Round-1 re-audit blocker (fix 6b): FAIL-STATE branch
+
+The final `else` had no `state==0` test, so runs>=1/submit=0/rptr=0 with state bits 0x2/0x4/0x8/0x20
+printed FAIL-H2R instead of classifying the entered-but-not-submitted builder stage. Fixed by inserting
+before the H2R else: `elif [ "${A38_STATE:-0}" != "00000000" ]` -> FAIL-STATE naming the stage bits;
+FAIL-H2R is now only when state==0. Self-tested for all five state values (0/0x2/0x4/0x8/0x20).
+
+**FINAL wrapper pin (R1b):** `19fd490213315f4ea7baa6acb361bb1d5af433b99196d67fb37b71638f9d5d5d`; rung
+`a009b80f...` unchanged; module `361f6c01...`/deploy `b29e4d9a...`/patch 0019 `f883802f...` unchanged;
+wave `round294-a40`.

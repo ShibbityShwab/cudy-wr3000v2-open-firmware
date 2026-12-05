@@ -10592,3 +10592,15 @@ All six applied; self-test matrix passes (notify=1 -> INVALID; SKIPPED -> INVALI
 FAIL-H2R; submit>=1 -> FAIL-H5; rptr>0 -> FETCHED). Final staged pins: wrapper `9e4a00da...`, rung
 `a009b80f...`; module/deploy/patch unchanged; wave round294-a40. The box is being pre-staged and the fire
 armed; a final re-audit of the changed bytes is with a41-verify.
+
+# 344. A41 RE-AUDIT BLOCKER (FIX 6b): FAIL-STATE BRANCH ADDED (state==0 ONLY FOR FAIL-H2R); FINAL WRAPPER 19fd4902; FIRE RE-ARMED
+
+The A41 final re-audit found one remaining classifier gap: the final `else` had no `state==0` test, so
+handler_runs>=1/submit=0/rptr=0 with state bits 0x2/0x4/0x8/0x20 printed FAIL-H2R instead of
+classifying an entered-but-not-submitted builder stage. Fixed with a FAIL-STATE branch (`state != 0`)
+before the H2R else; FAIL-H2R is now only when state==0. Self-tested for all five state values. The
+armed wrapper was stopped before the edit, then the fire was re-armed with the new script.
+
+Final pins: wrapper `19fd490213315f4ea7baa6acb361bb1d5af433b99196d67fb37b71638f9d5d5d`, rung
+`a009b80f...` unchanged; module `361f6c01...`/deploy `b29e4d9a...`/patch 0019 `f883802f...` unchanged;
+wave round294-a40.
