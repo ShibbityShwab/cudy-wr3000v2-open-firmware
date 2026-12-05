@@ -10572,3 +10572,23 @@ Independent a41-verify audit is running (pins, default-off, the corrected witnes
 per-push semantics, verdict honesty). The fire runs only after GO: PASS-STEP = corrected vap 1/1 +
 handler_runs>=1 + submit>=1 + state&1 + u1t0 rptr>0 + eapol msg1 completed + client EAPOL-Key RX;
 PASS-FULL = CTRL-EVENT-CONNECTED.
+
+# 343. A41 ROUND-1 AUDIT: DRIVER/PATCH GO; SIX STAGING FIXES APPLIED AND SELF-TESTED (PARAMS 103, RUNG PIN/PARAMS, notify_sent>=2, u1t0=ok GATE, FAIL-H2R vs FAIL-H5 SPLIT); FIRE ARMED
+
+a41-verify verified the driver/patch/build side (module `361f6c01...`/103 params, deploy `b29e4d9a...` =
+strip --strip-debug(module), patch 0019 reverse/forward/regen exact, KATs 116/87/85 + 29/29 harness,
+representative rebuild reproduces the pinned content) and the P0 witness correctness / P1 default-off
+semantics GO, but returned NO-GO for the staged line with six fixes:
+
+1. wrapper host gate params 102 -> 103;
+2. rung sha pin -> b29e4d9a (the A39 pin would have failed the box gate after insmod);
+3. rung params 102 -> 103;
+4. A38 classifier requires notify_sent >= 2 (notify_sent=1 now INVALID);
+5. u1t0 cell must start u1t0=ok (SKIPPED cell INVALID, not FAIL);
+6. FAIL branches split: FAIL-H2R only when handler_runs>=1 && submit==0 && state==0; FAIL-H5 when
+   submit>=1 && rptr==0; FETCHED when rptr>0; state bits 0x2/0x4/0x8/0x20 named.
+
+All six applied; self-test matrix passes (notify=1 -> INVALID; SKIPPED -> INVALID; submit=0/state=0 ->
+FAIL-H2R; submit>=1 -> FAIL-H5; rptr>0 -> FETCHED). Final staged pins: wrapper `9e4a00da...`, rung
+`a009b80f...`; module/deploy/patch unchanged; wave round294-a40. The box is being pre-staged and the fire
+armed; a final re-audit of the changed bytes is with a41-verify.

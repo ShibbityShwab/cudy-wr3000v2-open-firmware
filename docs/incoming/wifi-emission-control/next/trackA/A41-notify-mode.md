@@ -270,3 +270,23 @@ read-only; keep the A28/A30/A33/A35/A37/A39 gates/verdict blocks.
 * evidence/A41-pins.txt - all pins, witness format, risks
 * local (gitignored): build/linux-kbuild/a41/
 * A40 is the decode this implements; A25/A28/A30/A32/A34/A37/A39 were not edited.
+## 10. Round-1 audit (a41-verify) staging fixes and FINAL pins (2026-12-05)
+
+The driver/patch/build side and the P0 witnesses / P1 default-off semantics were verified GO. The staged
+line had six fixes, all applied and self-tested:
+
+1. wrapper host gate params 102 -> **103** (it would have exited 12 before the rung);
+2. rung module-sha pin -> **b29e4d9a...** (the 103-param deploy);
+3. rung params 102 -> **103**;
+4. the A38 classifier now requires **notify_sent >= 2** (A40 section 7); notify_sent=1 is INVALID;
+5. the u1t0 cell must start with `u1t0=ok` (a SKIPPED cell is INVALID, not a FAIL);
+6. the FAIL branches were split: **FAIL-H2R** only when handler_runs>=1 and submit==0 and state==0;
+   **FAIL-H5** when submit>=1 and rptr==0 (SMAC/queue-state lead); FETCHED when rptr>0; the state bits
+   0x2/0x4/0x8/0x20 are named in the H2R message.
+
+Self-test matrix on the extracted block: notify=1 -> INVALID; SKIPPED cell -> INVALID; submit=0/state=0
+/rptr=0 -> FAIL-H2R; submit>=1/rptr=0 -> FAIL-H5; rptr>0 -> PER-USER QUEUE FETCHED.
+
+**FINAL staged pins:** wrapper `9e4a00da76cf180feefff77a0164bbbf232ffeb7378b29fb81f14bf2efcf6afa`,
+rung `a009b80fda2d2daddd6343e9d5698d6de523992a437ea8d10463742cb01d3d15`; module `361f6c01...`/
+deploy `b29e4d9a...`/patch 0019 `f883802f...` unchanged; wave `round294-a40`.
