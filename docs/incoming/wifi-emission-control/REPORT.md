@@ -10268,3 +10268,35 @@ never send - while the mgmt-class entry does fetch). The class-control instrumen
 only a rough probe, so the next decode (A36) must both (a) re-derive what the data-class fetch needs by
 comparing the working mgmt-class path with the data-class entry/table/MAC state, and (b) validate the
 control instrument. No more fires until that decode produces a fix.
+
+# 332. A36 DECODE: THE CLASS CONTROL WAS INVALIDLY TIMED; THE REAL WALL IS THE MISSING PER-STA TX CONTEXT (vendor family 0x07D1/0x07D3/0x07D4/0x07D5/0x07D7); A37 USER_CFG FIX DISPATCHED
+
+A36 (decoder14, next/trackA/A36-data-class-fetch-decode.md, 628 lines) re-decoded the A35 result:
+
+* **The class control was not a valid fetch test as fired:** the `dp_tx_frame=4` probe is structurally
+  the right path (same encode -> 12-byte cell -> TXQ publish as hdtx_send; 60-B broadcast ARP, vap2/
+  tid0), but the A35 invocation was back-dated to ~58.40 s - BEFORE client AUTH (58.768), user_add
+  (58.990), the user-1 bind (61.479) and ASSOCIATED (61.569) - on a user-0 broadcast queue with a
+  one-shot rptr-only poll and no same-boot mgmt-class reference. A POST-ONLY there is what a working
+  data path shows with no live peer queue; the 11-28 mgmt COMPLETED was a different module/firmware/
+  boot, not a control.
+* **The real wall:** the firmware AP TX pump `FUN_00061f1c` (callback `FUN_0006279c` at [obj+0xca4],
+  installed at CA 0x4895E) reads the host TXQ count per (user,TID) (`FUN_0008d338`, exactly the block
+  our writer fills) and submits a per-(user,TID) request via `FUN_0008db28`, gated on the HAL having
+  built a real per-STA TX context (`(req+0x22 & 0x3f80)!=0` + user/tid match; failure logs 0x664/0x649
+  and never fetches). That context comes from the vendor post-assoc family **0x07D1/0x07D3/0x07D4/
+  0x07D5/0x07D7**, which our line never sends (`ap_mlme_user_cfg=0`). The A35 pack measures the gap:
+  the associated user nrates cell (user+0x29, written by the 0x07D5 worker) is `0x00`.
+* Ranking: **H2 (missing per-STA TX context) leading**, H3 (class/header-info variant) second, H5
+  (SMAC bind offset 0x564 vs host count-read 0x524) third, H4 (pump trigger) fourth; H1 refuted
+  (user-1 bound), H6 refuted (F1b touches only the D2H deposit bytes), H7/H9 refuted, H8 refuted by
+  the dp_mac_ext capture, H10 cause-refuted, H11 = instrument invalid.
+
+**Recommended fix (A37, dispatched):** implement the vendor per-STA TX-context family behind the
+existing `ap_mlme_user_cfg` param (default 0): after user_add + 0x07D2 state 3, post the five g0 id1
+frames with the vendor-decoded bodies - 0x07D7 16 B (cap [0..11], AID at [12..13]), 0x07D1 16 B (AID,
+bw, protocol modes, assoc state[7]), 0x07D5 0x90 B (AID; HE/VHT/HT zero; nrates [0x80], legacy rates
+[0x81..0x8C], proto [0x8D] from the assoc rates IEs), 0x07D3 4 B (AID + mpdu depth 0), 0x07D4 8 B
+(STA MAC [0..5]) - fail-closed per post; plus the b29 nrates witness and per-user TXQ cells. Fire
+(A36-F1): the A35 line + `ap_mlme_user_cfg=1` + the corrected class control moved AFTER association
+(dp_tx_frame=1 then =4 on user 0; u0t0 rptr delta interpretation per A36).
