@@ -10839,3 +10839,37 @@ untouched) and found one record-layer bug plus one overclaim in the records:
 
 A46 is decoding the band-stage gate against the corrected witness set. No bench action until it lands;
 the next fix will be staged and independently audited before any fire.
+
+# 354. A46 DECODE: THE PASS-2 PER-USER RATE-CONTEXT TEST FAILS BECAUSE THE RESOLVED UID IS NOT 1 (THE A45 uid=1 IS THE class+0xF8 USER_ADD CACHE, NOT THE RESOLVER OUTPUT); LEADING ROOT CAUSE IS THE NEVER-INSTALLED PER-BAND RATE-CONTEXT BLOCK (CA 0x001A8480+0x380*chip+0x1C0*band+0xA4), WHOSE ONLY WRITER IS THE FIRMWARE 0x320-0x329 HANDLER; OUR 0x07D1/0x07D5 FIELDS ARE POSTED ZERO. TWO-STAGE FIX: A47 STAGE-1 WITNESS RUN, THEN A VENDOR-PARITY IE FIX (params 105)
+
+A46 (decoder19, next/trackA/A46-live-user-band-gate-decode.md, 546 lines) decoded the band-stage gate:
+
+* **The failing test:** the class-1 walk fails at the pass-2 per-user rate-context test
+  `FUN_000EE49C(walk_uid, class) != 0` (CA 0xEF3E8 -> 0xEF3EC; pass-1 twin 0xEF35E -> 0xEF366), after
+  which 0xEF43C-0xEF442 writes status[0]=status[1]=2 and the scheduler status==2 branch (0x8F252/
+  0x8F280) ORs 0x20 without submitting. Pass 1 is structurally dead (all eight validity bytes at
+  CA 0x001A852E+8r are 0; vap+0x144c=0 kills the fallback), so pass 2 is the only live path.
+* **The uid is not 1:** the recorded user-1 row is live (0x20C), so if the resolver returned 1 the four
+  witnessed pre-gate checks would have written the gate unconditionally and the builder would have
+  submitted. It did not, and no 0x4 error bit exists, so a uid WAS resolved - but not 1 (its row is
+  empty; user 0 is the witnessed empty one). The A45 uid=1 is the class+0xF8 user_add cache:
+  `FUN_001028F4` returns class+0xF8 only when `memcmp(class+0xF1, CA 0x001A8524, 6)==0` (the per-band
+  block at 0x1A8480+0x380*chip+0x1C0*band+0xA4), else it MAC-searches the class user-object hash list -
+  and the A45 witness evaluated neither path.
+* **Leading root cause:** the per-band block is never installed by our host (all validity bytes 0; its
+  only writer is the firmware internal 0x320-0x329 band/rate-context handler CA 0x66920). The walked
+  per-class rate words, HT/VHT/HE blocks, f1, n10, class state and 3e2=0x0FFF are non-gating (decoded
+  one by one in the report).
+
+**Recommended two-stage fix:** Stage 1 (required, witness-only, params stay 104): patch 0022 extends
+h2d_status read-only with the resolver deciders - the 6-byte per-band block MAC CA 0x001A8524..A9 plus
+block+0xAA flag and all eight rate entries/validity bytes, full class0+0xF1..F6, user0/user1 MAC at
+user+0x12..17 with +0x18 uid, and the per-band selector u8[0x001A6C18+4*band+0..3]; fire round297-a46
+on the A45 line. The decider table (block MAC vs client/user0 MAC, selector==1) confirms or falsifies
+the leading hypothesis without a blind functional change. Stage 2 (only if confirmed, params 104 -> 105):
+default-off `ap_mlme_user_rate_ie` fills the vendor-parity values our line posts as zero in 0x07D1/0x07D5
+from the association IEs (protocol modes, bw, HT/VHT/HE handles only if the IE parsers produce them), so
+the firmware per-band rate-context installer gets what the vendor 2.4.15 host gives it; fire round297-a46
+with the lever on. PASS-STEP = submit>=1 AND u1t0 rptr>0 AND eapol msg1>=1 AND a client EAPOL-Key RX;
+PASS-FULL = CTRL-EVENT-CONNECTED. Do not write firmware RAM, do not treat the 0x0077 effect as measured,
+and decode the class user-id writer (class+0x3E2 binding) before any future svi experiment.
