@@ -10511,3 +10511,34 @@ fetch. The remaining candidates are **H5** (the SMAC bind/queue-state window the
 `0x564+0x40*user` vs the `0x524+0x40*user` count we publish) and **H12** (the HAL request builder
 `FUN_000B80D8` is RAM-resident, outside the pinned FIRMWARE.bin, so its body must be recovered from the
 vendor module blob). A40 will decode both and propose the next minimal fix; no bench action until then.
+
+# 341. A40 DECODE: THE A39 WITNESS ADDRESSES WERE WRONG (VAP ARRAY 0x0015CA08; SCHEDULE BYTES CA 0x0015D7F8/9; STATE BLOCK CA 0x001675AC..B8); H12 CLOSED STATICALLY (BUILDER CA 0xEC8A8, DATA SUB-BUILDER CA 0xEF2A8; SILENT SKIP WHEN THE GATE IS 0 OR THE NOTIFY RACED THE RATE TABLES); H5 REFUTED AS A HOST GAP; A41 (PER-PUSH NOTIFY + WITNESS FIX) DISPATCHED
+
+A40 (decoder16, next/trackA/A40-txq-bind-builder-decode.md) re-derived the post-A39 wall and corrected
+two earlier errors:
+
+* **The A39 witness was mis-addressed:** the FUN_000A4FC8 VAP-array literal is **0x0015CA08**, so the
+  id-0x23 schedule bytes are at **CA 0x0015D7F8/9**; the A39 read of CA 0x1516B8/bytes[2:3] was
+  unrelated BSS - NOT evidence that the switch handler failed. The scheduler counter/state block is
+  **CA 0x001675AC** (submit count), 0x001675B0 (handler runs), 0x001675B8 (state bits: 0x1 submitted,
+  0x2 alloc, 0x4 builder, 0x8 user, 0x20 band).
+* **H12 closed statically:** CA 0xB80D8 is a thunk to [CPU0 hal_ctx 0x001747C4+0x150]; the boot init
+  CA 0x5B426 installs **CA 0xEC8A8** as the builder body - inside FIRMWARE.bin, no vendor blob or RAM
+  dump needed. The builder validates chip==0/band<=1, runs a class sub-builder, and the
+  `(req+0x22 & 0x3f80)` gate bits are filled only by the class-1 data sub-builder (CA 0xEF2A8) from
+  firmware per-STA rate tables; if those are not populated (or the notify raced them) FUN_0008F120
+  silently skips submission and sets no status bit. So the fetch stops either at dispatch (handlers
+  never ran) or at the builder gate (tables not ready / raced) - separable by the corrected read-only
+  reads.
+* **H5 refuted as a host gap:** `0x564+0x40*user` is an operand of the SMAC IPC command block built by
+  FUN_0004986C from the bind (no vendor-host writer, no CPU0 reader); the 0x524 row, cells, bitmap and
+  ring hand-off are complete (u1t0 count=4, ring+wptr 4, rptr 0). Do NOT shadow-publish H5.
+
+**Recommended fix (A41, dispatched):** P0 read-only witness corrections (true schedule bytes CA
+0x0015D7F8/9 + the 0x1675AC..B8 state block); P1 vendor-parity cadence - with `data_tx_kick=1`, id 0x23
+switch once per association, then id 0x22 notify after **every** user-keyed post+TXQ publish (payload
+bytes[3..5]=0 unless CA 0x1A8478==1, cap 8, stop when rptr>0) behind a new `data_tx_notify_mode` param
+(0=A39 one-shot default, 1=per-push; params 102->103). Fire round294-a40 = A39 line +
+`data_tx_notify_mode=1`; PASS-STEP = corrected schedule bytes 1/1, handler runs >=1, submit count >=1,
+state&1, u1t0 rptr>0, eapol msg1/completed, client EAPOL-Key RX; FAIL classifies H4b (dispatch never
+ran) vs H2R (builder gate 0 / raced tables).
