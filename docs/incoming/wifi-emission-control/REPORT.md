@@ -10000,3 +10000,32 @@ This closes the management-plane chain the campaign chased: **probe -> auth -> a
 end**. The remaining work is the data plane (WPA2 4-way / EAPOL RX+TX): the next decode (A32) must
 find where the EAPOL exchange stops (AP RX data path, hostapd, or TX data path) and define the minimal
 next fix + fire plan.
+
+# 322. A32 DECODE: THE WPA2 4-WAY STOPS ON THE AP DATA-TX LANE (STALLED AT BOOT BY THE BOX OWN IPv6 MLD/DAD FRAMES); A33 FIX BEING BUILT
+
+A32 (decoder12, next/trackA/A32-eapol-4way-decode.md, 618 lines) decoded the new last wall from the fire capture:
+
+* **The 4-way stops on the AP host-to-air DATA TX lane at hostapd first EAPOL-Key msg1,** not at the
+  client. Hostapd DOES learn of the association and starts the WPA authenticator: the driver log shows
+  the pairwise key-del posts 112 ms after the station notification and a DEL_STATION subtype=12
+  reason=15 exactly 4.62 s later, matching hostapd PTKSTART 4 attempts at 1 s (wpa_pairwise_update_count=4).
+* **The lane had already closed itself:** its first two posts were the box own IPv6 MLD/DAD frames
+  (Protected FromDS multicast to 33:33:*) emitted at "ip link set wlan0 up" BEFORE the AP band was
+  armed; the bounded 200 ms completion timeout set stalled=1, and hdtx_send() then silently refuses
+  every later frame with -EIO and no counter. Counter proof: data-tx posts=2 completed=0 stalled=1
+  eapol tx=0 with all counted drop buckets at 0. So every hostapd msg1/retry was freed inside the
+  kernel; the client saw no EAPOL at all (zero EAPOL-Key/4-Way lines in its supplicant log) and its
+  10.0 s first-EAPOL timer made it deauth reason 3; hostapd independently deauth reason 15.
+* The next link behind it (data-ring RX for msg2/msg4) is unproven, not proven broken
+  (captures=0/drained=0/rx frames=0).
+
+**Recommended fix (A33, now being built):** three new driver-only params, all default 0 (accepted line
+unchanged) - P1 data_tx_ap_gate=1 (refuse/count data xmit until start_ap has committed), P2
+data_tx_recover=1 (on the bounded timeout quarantine stuck slots and keep the lane usable instead of
+latching stalled, plus dropped_stalled counters/logging), P3 ap_mlme_notify_late=1 (cfg80211_new_sta
+after the firmware user_add/asoc-state-3 posts) - with counter additions so the fire can see whether
+hostapd msg1 actually posts after start_ap. Fire plan: the A30 line plus DATA_TX_TIMEOUT_MS=2000
+DATA_TX_AP_GATE=1 DATA_TX_RECOVER=1 AP_MLME_NOTIFY_LATE=1, IPv6 disabled on wlan0 in the rung, and
+early data_tx_status/dp_tx_status snapshots. PASS-STEP = client supplicant shows EAPOL-Key RX and the
+box data-tx eapol msg1>=1 completed>=1; PASS-FULL = CTRL-EVENT-CONNECTED; PARTIAL splits into the
+data-class TX wall or the data-ring RX wall; FAIL = unchanged 10 s deauth with no post after start_ap.
