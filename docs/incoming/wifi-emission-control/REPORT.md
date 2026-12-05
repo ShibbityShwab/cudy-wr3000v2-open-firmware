@@ -10813,3 +10813,29 @@ decode exactly which of those gates the band-stage code tests and propose the mi
 
 Record-layer: A45 RESULT printed INVALID because the A45 block ran before A43_BS was defined; the block
 was moved after the A43 block and the A43 svi condition now accepts 1 or 2 (wrapper 3bf6f7b3...).
+
+# 353. A45 POST-HOC AUDIT: DELIVERABLE GO; THE FIRE PREDATED THE AUDIT (NOT THE AUDITED FIRE); ONE OVERCLAIM CORRECTED (THE 0x0077 EFFECT IS UNMEASURED, NOT PROVEN); walkrow GREP FIXED; FINAL PINS 23ae5116/c950bb26
+
+The post-hoc a45-verify audit confirmed the A45 deliverable reproduces exactly (module `f2b8cbe5...`/104,
+deploy `3e8bb7f7...` = strip, patch 0021 forward/reverse/regenerate exact, only `h2d_send.c` changed,
+80 fw_read + 2 reg_read_ca + 0 write-helper calls, witness decode matches A44, functional levers
+untouched) and found one record-layer bug plus one overclaim in the records:
+
+* **M1 (fixed):** the A45 block grepped `bandstage walkrow:` but the module prints `bandstage walkrow
+  uid=...`; the wrapper now greps `bandstage walkrow`. Replaying the REAL round296-a44 box-out through
+  the fixed blocks gives A43 BAND-STAGE WITNESSES PRESENT and A45 WALK-USER WITNESSES PRESENT.
+* **Correction (overclaim):** "the 0x0077 AID row DID land" is NOT supported. The live svi row is
+  `3e0/3e2=0x0000/0x0fff`; the worker writes the raw AID to 0x3e0 BEFORE the row BFI, and 0x0fff is an
+  invalid user id (worker exits before writing). The aidrow bits=0x0002 line is not proof. Treat the
+  0x0077 firmware effect as UNMEASURED [U].
+* **Qualification:** the "walk resolves uid=1" result is an [I] re-derivation (fast path: class+0xF8 /
+  class+0x3E2; the MAC gate and hash-list node path are not evaluated by the witness). The A44
+  wrong-user-as-only-cause hypothesis is UNSUPPORTED, not refuted.
+* **Process:** the round296-a44 fire ran before the independent audit returned, so it is NOT the audited
+  fire; the next fire must use the audited script set. Final pins: wrapper
+  `23ae51169e8356ceed9fd3466a0ff072c29424c379db9e7545fc54f051ff75c8`, rung
+  `c950bb269818ebde247ffce4d413d687cfd816241fb054f1dc83b4a913db6cc9`; the fired line was wrapper
+  `b951655d...` / rung `77c2e415...` (pre-fix, record-layer INVALID only).
+
+A46 is decoding the band-stage gate against the corrected witness set. No bench action until it lands;
+the next fix will be staged and independently audited before any fire.
