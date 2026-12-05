@@ -10727,3 +10727,39 @@ sub-lever 2 and/or a per-STA rate/band config the vendor sends).
 
 The failed first attempt also showed the box can reboot mid-run (connection reset, module gone at
 verdict); the retry was stable. Next: A44 decode of the witnessed values, then one minimal fix + one fire.
+
+# 350. A44 DECODE: THE ZEROS ARE NOT THE CAUSE - THE CLASS-1 WALK IS RESOLVING THE WRONG USER (LEADING: USER 0 VIA THE CLASS-OBJECT DEFAULT BINDING class_obj+0xF8); THE 0x0077 FIRMWARE EFFECT IS UNMEASURED (READ ON THE WRONG OBJECT)
+
+A44 (decoder18, next/trackA/A44-bandstage-values-decode.md) re-derived the A43 witnesses and corrected
+two readings:
+
+* **The zeros are the good state, not the cause:** all eight per-band validity bytes are 0 (so walk
+  pass 1 can never accept a class; `vap+0x144c=0` removes the only pass-1 fallback), so only pass 2 can
+  succeed - and it needs just `FUN_000EE49C(user,class) != 0`. The four group counts are per-AC
+  queued-request counters: 0 passes the `<2` gate; `d6f=0x12` is the scheduler band-failure class index
+  (in range, not a walk input); the user object fields (u18/u28/u3a) satisfy the decoded user-stage
+  checks (user id 1, nrates 0x0C, assoc state 3, busy byte 0, class object 0 valid).
+* **The decisive capture:** user 1 class-0 rate row is live (`0x189`/`0x20c` = 131 B x the 3/4 EAPOL
+  msg1 posts) while **user 0 row is all zero**, and the filler sets the req+0x22 gate before its late
+  checks (the walk only tests the gate) - so if the walk had resolved user 1 it would have submitted. It
+  must be resolving a different, empty-row user: leading candidate user 0 via the class object default
+  user binding (`class_obj+0xF8`).
+* **Correction on 0x0077:** the earlier "did not land" reading is withdrawn - `vap3e0/3e2/3e4/18c` were
+  read on the BAND object (0x0015CA08+0x3e0) while the 0x0077 worker writes the CLASS/INTERFACE object
+  selected by the frame header vap_id (CA 0x00119758+0x3e0). The frame WAS posted (valid fire dmesg:
+  frame post ap_mlme_sta_vap_info 32 B, cfg_posts=12, refused=0); its firmware effect is unmeasured,
+  not negative.
+
+**Crash assessment:** the box hard-reset mid-run with no UART capture (a stale 420 s capture owned the
+label and the wrapper ignored the failed start; new capture start returns 0 bytes). Unrelated bench/box
+instability is most likely; the same-line clean re-fire ran the same witness reads and 0x0077 frame, so
+it is non-deterministic (1/2) and one clean retry is not proof of safety.
+
+**Recommended next run (A45):** a witness-corrected, param-neutral rebuild (params stay 104, no new
+functional guess): corrected 0x0077 object/AID-row addresses, the walk-user chain (band_obj+0/+0x12,
+device 0x170E28+0, class object +type/+0xf1/+0xf8/+0x3e2), the rows for the resolved user id, and the
+in-window firmware log-store chunk dump; fire with `ap_mlme_sta_vap_info=2` (0x07D1 bw sub-lever) to
+cover the alternative filler branch, with a verified UART capture (stop stale captures, fail closed if
+not started, timeout >=600 s, cold boot <60 s). A reset makes the run INVALID and triggers the crash A/B
+(svi=0 first, then witnesses-off). The next decode target is the class->user binding (not another
+band-stage guess).
