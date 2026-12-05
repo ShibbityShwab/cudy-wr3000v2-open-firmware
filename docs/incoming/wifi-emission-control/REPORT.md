@@ -10141,3 +10141,35 @@ further:
 So the last wall is now precisely **the data-class TX completion path** (the posted ring entries are
 never fetched/completed by the MAC/firmware: TXQ/ring consumer, doorbell/publish, or the data-class
 completion event). The next decode (A34) targets exactly that; one more fire after its fix.
+
+# 327. A34 DECODE: THE DATA-CLASS TX NEVER COMPLETES BECAUSE THE LANE QUEUES UNICAST DATA ON USER 0 WHILE THE VENDOR USES THE DESTINATION STATION FIRMWARE USER; A35 PER-USER RING/TXQ FIX DISPATCHED
+
+A34 (decoder13, next/trackA/A34-data-tx-completion-decode.md, 523 lines) decoded the final wall from
+the A33 fire capture:
+
+* **The four EAPOL msg1 frames are posted** into the device-visible per-(user,TID) MSDU ring and the
+  packed producer index + TXQ-table queue state are published, **but the device never consumes them**:
+  the (user 0,TID 0) 12-byte ring-descriptor cell at CA 0x01060850 ends the run at
+  `{ring 0x8356f000, wptr 4, rptr 0}` (`data_tx last` prints rptr=0x0000 wptr=0x0004); no rptr
+  writeback, no air, two recover lines.
+* **The mechanism works for a management-class entry** (VAP type 1 broadcast probe in the 2026-11-28
+  dp-tuning fire moved rptr 0->1), so the plumbing/registers/TXQ-address sync are not the wall.
+* **The decoded parity gap is the queue key:** the vendor queues every data frame on the DESTINATION
+  STATION firmware user ring and publishes that user TXQ block (vendor 2.4.15
+  hmac_update_user_tid_txq_table; family source dpe_tx_get_user_id = per-STA user for AP unicast),
+  while the clean-room lane hardcodes user 0/TID 0 and only programmed user 0 cells/TXQ. The A33 fire
+  DID create the STA firmware user (AID 1, user_add g0 id7 at 142.32 s; authuser ids 0/1) but no
+  ring/cell/TXQ block for user 1 was ever bound - the unicast entry sits in a queue the firmware does
+  not schedule for that peer.
+* Secondary downstream gap: the driver programs but never reads the authoritative tx_ba_info 256x8 B
+  completion ring, and does not handle the D2H core-g0-id0 TX-complete event.
+
+**Recommended fix (A35, dispatched):** driver-only default-off param `data_tx_user` (0 = accepted
+line; 1 = peer-user path): bind the STA firmware user (AID from the existing user_add builder) to a
+second TX MSDU ring set - write {ring devva,0,0} cells for user1/tid0 at CA 0x010608B0, read-back
+verified, same PKTRAM table/alias as dp_setup - then post/poll on that user cell and publish its TXQ
+per-user block (0x524 + 0x40*user); multicast/unknown peers stay on user 0; add read-only witnesses
+(user0+user1 cells, raw entries, tx_ba_info first records, dp_mac_ext) and a one-shot data-class
+control if needed. No firmware change; no new MAC registers. Fire: one attended entry-witness F1b boot
+with the A33 line + `data_tx_user=1`; PASS-STEP = eapol msg1 completion + client EAPOL-Key RX;
+PASS-FULL = CTRL-EVENT-CONNECTED; FAIL = user-1 cell still rptr=0.
