@@ -1,0 +1,54 @@
+== A41 patch verification: 0019-notify-mode.patch
+   (A40 P0 witness-address correction + A40 P1 vendor per-push notify cadence
+    behind the new default-off data_tx_notify_mode)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0019-notify-mode.patch
+sha256: f883802f272f9f52803c23520f9debc057396f6e3e99738df1bbf979e35e1e3e
+size: 21096 B  lines: 464  hunks: 21  files: 6
+added 233 / removed 41 source lines (diff headers excluded).  The removals are the
+old (wrong) witness comment/block in h2d_send.c, the A39 one-shot-only arm block
+and kick-work header comment in hi5622_data_tx.c (replaced by the mode-aware
+versions; the mode-0 path is preserved verbatim), and the old 2-frame notify cap
+comment; no accepted-line behaviour is removed.
+
+-- hunk map (21 hunks / 6 files) --
+  h2d_send_logic.h: vendor notify enum, A40 notify cadence comment, absolute cap 8,
+                    direct-shape cap 2, direct-flag CA macro
+  h2d_send_logic.c: vendor payload, msg name, gate rows for both notify shapes,
+                    two exact notify builders
+  h2d_send.c:       P0 witness constants (CA 0x0015D7F8 / 0x001675AC, A40
+                    provenance comment), corrected read-only status row, vendor
+                    notify API, success counter for both shapes
+  h2d_send.h:       vendor notify API prototype
+  hi5622_data_tx.c: data_tx_notify_mode param + doc, mode-aware arm block,
+                    mode-1 kick work (switch once, per-push notify, drain),
+                    A40 reset fields, extended status kick{} row
+  hi5622_data_tx.h: data_tx_notify_mode extern
+
+-- patch base (fresh pre-edit copies of the current REV2b+W1W2+A28+A30+A32+A34+A37+A39 tree):
+  h2d_send_logic.c ad6bf033..., h2d_send_logic.h 6328fe67..., h2d_send.c
+  3608371b..., h2d_send.h 2fe5073a..., hi5622_data_tx.c a1f63d31...,
+  hi5622_data_tx.h 981ed40e...   (hi5622_hcc.h 01e6609f... unchanged)
+  (unchanged: h2d_frames.c/.h, h2d_catalogue.inc, hi5622_dp_txrx.*, hi5622_dp.c,
+   hi5622_ap_mlme.c, service.c, hi5622_scan.c, hi5622_cfg80211.c)
+-- edited sources (post-patch):
+  h2d_send_logic.c e75758fe..., h2d_send_logic.h 7af05742..., h2d_send.c
+  c7d66311..., h2d_send.h 89077911..., hi5622_data_tx.c 9630a253...,
+  hi5622_data_tx.h ed57a830...
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a41/fwd && patch -p1 -s < .../patches/0019-notify-mode.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the six files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0019-notify-mode.patch -> OK
+
+-- scope check --
+exactly six tree source files changed; both new behaviours are behind their
+parameters (data_tx_kick=0 => no kick path at all; data_tx_notify_mode is only
+consulted inside the kick path and only changes mode 0/mode 1 cadence), the
+accepted line is unchanged, A28/A30/A32/A34/A37/A39 code and the A37 frame bodies
+untouched, the F1b image / tracked firmware / fire scripts untouched; no commit.

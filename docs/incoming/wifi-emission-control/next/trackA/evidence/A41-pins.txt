@@ -1,0 +1,84 @@
+== A41 A40 witness-correction + per-push notify pins
+host stamp: 2026-12-05T14:1xZ (raw host clock)
+lane: wifi-emission-control, TrackA A41; host-only, no device contact, no fire,
+no commit/push.  A28/A30/A32/A34/A37/A39 default behaviour, service.c (A25), the
+F1b image, the tracked firmware and the fire scripts are untouched.
+
+== P0 - CORRECTED READ-ONLY WITNESSES (no functional change) ==
+h2d_status "tx_kick:" row now reads (via hi5622_fw_ram_read, SKIPPED when the
+windows are not ready):
+  CA 0x0015D7F8  vap0+0xdf0 (schedule enable) / 0x0015D7F9 +0xdf1 (request
+                 count) - the real FUN_000A4FC8 VAP0 object (literal 0x0015CA08);
+  CA 0x001675AC  scheduler submit count, 0x001675B0 handler runs, 0x001675B4
+                 handler flag, 0x001675B8 state bits;
+  CA 0x001A8478  firmware direct-request flag.
+The wrong A39 addresses (0x001508CA / 0x001516B8) are removed from the code,
+comments and status row (A40 section 1 correction).
+
+== P1 - NEW PARAMETER (102 -> 103) ==
+data_tx_notify_mode (uint, 0644, default 0) - hi5622_data_tx.c
+  0 = A39 one-shot (unchanged): switch + one trigger after the first user-keyed
+      DP post, plus one 500 ms trigger retry iff the user-1 rptr is still 0.
+  1 = vendor per-push (A40 4.2): switch once per association, then one trigger
+      after EVERY user-keyed DP post; payload vendor-parity (bytes [3..5] = 0)
+      unless CA 0x001A8478 == 1 (then the A39 direct shape); cap 8 notifies per
+      association; stop when the user-1 rptr advances; refused frames stay
+      pending and drain after 20 ms (bounded).
+  Only consulted inside the data_tx_kick=1 kick path; inert at data_tx_kick=0.
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 102 -> 103; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 83c79a23db17b8bd3638a6b8aa0e99631c1e4097d4ee073ab6161d2f57de65ce
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1968084  sha256 361f6c0150e80ca57888d623b6cc6f79692766c134c9d7fe8c0c6f52ae57e13e
+   params 103, symtab symbols 3953, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1968084  sha256 361f6c0150e80ca57888d623b6cc6f79692766c134c9d7fe8c0c6f52ae57e13e
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 585640  sha256 b29e4d9ab58834d2db4e08018978ce7a32522a62cfae6f4dbe6fc11b5e74fafb
+   103 params, .symtab/.strtab kept, symtab symbols 3892
+-- patch 0019:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0019-notify-mode.patch
+   sha256 f883802f272f9f52803c23520f9debc057396f6e3e99738df1bbf979e35e1e3e
+   size 21096 B  lines 464  hunks 21  files 6  (+233/-41 lines)
+   applies on top of the 0002-0018 chain; forward+reverse+regeneration identical;
+   git apply --check OK
+-- patch base (fresh pre-edit copies):
+   h2d_send_logic.c ad6bf033..., h2d_send_logic.h 6328fe67..., h2d_send.c
+   3608371b..., h2d_send.h 2fe5073a..., hi5622_data_tx.c a1f63d31...,
+   hi5622_data_tx.h 981ed40e...  (hi5622_hcc.h unchanged)
+-- edited sources:
+   h2d_send_logic.c e75758fead85b0ffdd2d114782fd988c2b0a86cffb42f65de6b65a3e7cc3b990
+   h2d_send_logic.h 7af05742a6cb8e6050f2ab356de87432d0bb424b009f29b5be056e012b68ca77
+   h2d_send.c       c7d6631192f6bc54048e2a74af5f72213d38813c138d04d2b6303a08727416d9
+   h2d_send.h       89077911f73e76755497faaf635b6f60e7ec6f87ead2d39d6675c91a6ac6a3a1
+   hi5622_data_tx.c 9630a2534e97cacfd154d344ea7c2a190d94d57f0a3ed855c22f3ab529e2adfe
+   hi5622_data_tx.h ed57a8304db056d2e30be1a7f3dbb115777cca74aca999029e19efe9140f5db0
+-- KAT (unchanged host logic): 116/116, 87/87, 85/85
+-- host frame/gate harness (updated for the A40 shapes): 29/29 PASS
+   (A41-host-frames.log)
+-- artifact content check: modinfo shows 103 params incl. data_tx_notify_mode:uint
+   (plus data_tx_kick); nm shows the three tx_sched API functions, hdtx_kick_work
+   and the h2d scheduler counters.
+
+== RISKS (A40 section 7/8 + patch-specific) ==
+1. The notify shape/payload values are decoded fields, not a captured vendor
+   frame; if CA 0x1A8478 reads 1 the direct shape is used (decoded-safe), else
+   the zero-tail vendor shape.  The fire's corrected witness decides.
+2. H2D policy/budget: both frames go through the strict exact builder/validator +
+   gates; the fire must run h2d_send_budget=8 (A37/A39 baseline frames_sent=3;
+   switch + up to 8 notifies fit) and keep liveness_used=0; a refusal is counted
+   and drained, not retried blindly.
+3. The A40 state block read is the decisive classifier: a SKIPPED read (window
+   not ready) makes the fire INVALID - do not substitute a guess.
+4. H2R (if confirmed) is not fixed here: the next decode is the class-1
+   rate-input population (vap+0x144c, per-rate validity byte, vap+0xdfd group
+   bytes, the A37 0x07D5/0x07D1 bodies), not another H2D message hunt.
+5. H4b (if confirmed) points at the CPU0 H2D dispatch/announce for group-0
+   async messages - the same carrier that works for g0 id1 is not proven for
+   g0 id22/23.
+6. No on-air capture: PASS-STEP relies on the client's own EAPOL-Key RX witness.

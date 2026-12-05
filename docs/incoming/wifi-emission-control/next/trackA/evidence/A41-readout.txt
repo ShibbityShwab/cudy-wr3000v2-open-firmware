@@ -1,0 +1,119 @@
+== A41 readout / observable evidence (driver-only patch; rung/capture changes are owner-side)
+
+== P0 - CORRECTED READ-ONLY WITNESSES (A40 section 1/3.3; no functional change) ==
+The A39 witness read CA 0x001516B8 (a transposed literal); A40 re-derived the
+real addresses from the firmware literal pools:
+  * FUN_000A4FC8's VAP-array literal at CA 0xA4FF4 = 0x0015CA08 (bytes
+    08 ca 15 00), so VAP0 = 0x0015CA08 + 0*0x1B68 and the g0 id 0x23 schedule
+    bytes vap+0xdf0 / vap+0xdf1 are at CA 0x0015D7F8 / 0x0015D7F9:
+    enable = word & 0xff, count = (word >> 8) & 0xff.
+  * per-band scheduler state block CA 0x001675AC (base + 0x10*band, band 0):
+    submit = [0x1675AC], handler_runs = [0x1675B0], handler_flag = [0x1675B4],
+    state = [0x1675B8] with bits {0x1 submitted, 0x2 alloc fail, 0x4 builder
+    error, 0x8 user-object missing, 0x20 band/peer error}; a silent gate skip
+    leaves state = 0 (and submit 0).
+  * direct-request flag CA 0x001A8478 (valid A39 read = 0 -> vendor-parity notify
+    shape applies).
+  * the user-1 MSDU cell CA 0x010608B0 {ring,wptr,rptr} and the A37 nrates
+    user+0x29 witness stay as they are.
+h2d_status now prints (parse-friendly, SKIPPED instead of guesses):
+  "tx_kick: switch_sent=%u notify_sent=%u (max %u) | vapsched enable=.. count=..
+   | sched submit=.. handler_runs=.. handler_flag=.. state=0x.. | direct_flag=0x..
+   (read-only; A40 witnesses)"
+
+== P1 - data_tx_notify_mode (default 0 = A39 behaviour; only with data_tx_kick=1) ==
+mode 0 (default): A39 exactly - after the FIRST user-keyed DP post, switch
+  (g0 id 0x23) + one trigger (g0 id 0x22, A39/direct shape), then one 500 ms
+  trigger retry iff the user-1 rptr is still 0 (at most 3 frames).
+mode 1 (vendor per-push, A40 section 4.2):
+  * switch g0 id 0x23 once per association;
+  * one g0 id 0x22 trigger after EVERY user-keyed DP-ring post + TXQ publish;
+  * payload: vendor-parity shape {00,00,01,00,00,00,00,00} (bytes [3..5] zero)
+    unless the firmware direct-request flag CA 0x001A8478 reads as 1, in which
+    case the A39 direct shape {00,00,01,00,01,00,00,00} is used;
+  * cap 8 notifications per association; stop notifying as soon as the user-1
+    cell rptr > 0; a refused frame stays pending and is drained after 20 ms,
+    bounded (32 passes);
+  * all H2D gates/budget still apply (h2d_send_budget=8 in the fire), counted
+    in kick_err/notify counters, never under the TX spinlock.
+Both modes ride the same one-shot-per-association state; peer re-arm resets all
+counters (switch/notify/pending/attempts).
+
+== WITNESSES THE FIRE READS ==
+h2d_status: the corrected "tx_kick:" row above (switch/notify counters, VAP
+  schedule bytes, scheduler block, direct flag).
+data_tx_status a34 row: "kick{param=%u mode=%u phase=%u switch=%u frames=%u
+  notifies=%u pending=%u retries=%u err=%d}".
+dmesg: per-frame INFO lines "H2D tx_kick_switch", "H2D tx_kick_notify",
+  "H2D tx_kick_notify_vend" (grep "tx_kick"); refusals are dev_warn lines.
+A37 witness unchanged: cfg80211 user_cfg w nrates (user+0x29) = 0x0C.
+
+== DEFAULT-OFF PROOF ==
+Source: arm only inside "if (hi5622_data_tx_kick && tx_bucket == 1)"; the work is
+queued only when armed; hdtx_kick_work returns before the mode load when
+data_tx_kick is 0; the four H2D API calls exist only inside the work and only in
+the selected mode block; the params only add data_tx_notify_mode (103 total).
+Built-module evidence A41-guard-disasm.txt: parameter anchor .LANCHOR0 = 0x3f0
+(kick 0x400 = +0x10, notify_mode 0x404 = +0x14); hdtx_kick_work 0x31174 loads
+kick and returns at 0x31184 when 0; only then does 0x311b0 load notify_mode and
+select the mode-0 block at 0x312b0 or the mode-1 block at 0x311c0; hdtx_send
+0x30c3c/0x31080 makes the same two decisions; all API call sites are listed in
+the guard file.  Host harness A41-host-frames.log: 29/29 (both notify shapes,
+gate cap 8, dst refusal).
+
+== EXPECTED FIRE EVIDENCE (A40 section 7) ==
+| witness | expected if the handshake took effect |
+| vapsched enable/count (CA 0x0015D7F8) | 1 / 1 (A39's 0x00/0x00 was the wrong address and is not evidence) |
+| direct_flag (CA 0x001A8478) | recorded (0 expected -> vendor shape used) |
+| sched submit (CA 0x001675AC) | >= 1 |
+| handler_runs (CA 0x001675B0) | >= 1 |
+| handler_flag (CA 0x001675B4) | 1 |
+| state (CA 0x001675B8) | & 0x1 set (0x0 = silent gate skip -> H2R) |
+| h2d_status | frames_sent = baseline 3 + switch 1 + notifies (>=2); notify_sent >= 2; switch_sent = 1 |
+| data_tx_status | kick{mode=1, notifies>=2}, u1t0 rptr > 0, completed >= 1, eapol tx >= 1, msg1 >= 1 |
+| client | EAPOL-Key RX lines; CTRL-EVENT-CONNECTED on PASS-FULL |
+| A37 witness | nrates = 0x0C (context still installed) |
+
+== FIRE PLAN (A40 round294-a40; owner-side) ==
+Line: the A39 line exactly (F1b image, round293-a38 rung lineage) + this module
+(params 103) + data_tx_kick=1 data_tx_notify_mode=1 data_tx_user=1
+ap_mlme_user_cfg=1 h2d_send_budget=8.  One attended cold boot, one module load,
+no rmmod/reload, recovery door armed, bench link PASS, UART read-only; keep the
+A28/A30/A33/A35/A37/A39 gates/verdict blocks.
+Entry witness (mandatory): user-1 cell ring != 0 and wptr >= 1; switch_sent=1;
+the corrected vap0 words read (not SKIPPED); notify_sent >= 2 (proves per-push
+mode active; < 2 -> INVALID); h2d_status frames_sent = baseline + switch +
+notifies; the tx_kick dmesg lines present.
+PASS-STEP: vap enable/count = 1/1 AND handler_runs >= 1 AND submit >= 1 AND
+  state & 0x1 AND u1t0 rptr > 0 AND completed >= 1 AND eapol tx >= 1 AND
+  msg1 >= 1 AND the client log shows an EAPOL-Key RX witness in the same window.
+PASS-FULL: CTRL-EVENT-CONNECTED (4-way completes).
+PARTIAL-TX: rptr/completed advance but no client EAPOL-Key RX -> the next wall is
+  on-air/rate/RX, not the fetch (record, no retry in the same boot).
+FAIL classification (the deliverable of the fire):
+  * vap enable/count 0/0 AND handler_runs == 0 -> H4b: the H2D id 0x23/0x22
+    frames are not reaching the CPU0 handlers; next decode is the CPU0 H2D
+    dispatch/announce for group-0 async messages.
+  * vap 1/1 AND handler_runs == 0 -> H4b on id 0x22 only (switch handler ran,
+    trigger did not): decode the id 0x22 dispatch/bind call graph.
+  * vap 1/1 AND handler_runs >= 1 AND submit == 0 AND state == 0 -> H2R
+    confirmed (silent HAL gate skip): next decode is the class-1 rate-input
+    population (vap+0x144c, the per-rate validity byte, vap+0xdfd+0x14*group,
+    the A37 0x07D5/0x07D1 bodies), not H5.
+  * state & 0x4 -> builder error; & 0x8 -> user lookup; & 0x2 -> request pool;
+    & 0x20 -> peer/band list (each names its own next decode).
+  * submit >= 1 but rptr stays 0 -> the lead moves to the SMAC side (H5/SMAC
+    ITCM command handling of the FUN_0004986C block); no host shadow write.
+INVALID: any standard A28/A30/A33/A35/A37/A39 gate failure; module
+  pin/sha/params mismatch; entry witness missing; any decisive witness SKIPPED;
+  the A37 cfg_posts rule must be cfg_posts % 5 == 0 && cfg_refused == 0.
+STOP: unchanged from A33/A35/A37/A39 (no reload; failed table read-back closes
+  the lane; page/mask drift, SError/panic, H2D refusals beyond the liveness stub
+  -> stop; one completion poll per load).
+
+== WHAT THE PATCH DOES NOT DO ==
+- No firmware change, no F1b image change, no new MAC register, no change to the
+  accepted dp_setup program or the A37 frame bodies.
+- No H5 shadow publish (A40 refuted it as a host gap); no SMAC ITCM decode; no
+  H2R rate-input body change yet (P2 only after this fire's classification).
+- No fire script edit, no commit.

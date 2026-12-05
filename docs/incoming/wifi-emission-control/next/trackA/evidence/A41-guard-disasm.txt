@@ -1,0 +1,81 @@
+== A41 default-off binary guard evidence + corrected-witness proof (module build 2)
+module: build2-module.ko sha256 361f6c0150e80ca57888d623b6cc6f79692766c134c9d7fe8c0c6f52ae57e13e
+        1,968,084 B, 103 params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claim (both levers):
+  * data_tx_kick=0 -> no kick path at all: hdtx_send never arms, hdtx_kick_work
+    returns before consulting data_tx_notify_mode, no H2D tx-sched frame is built
+    or sent;
+  * data_tx_notify_mode is consulted only inside the kick work / arm path; it
+    selects the A39 one-shot block (mode 0, default) or the A40 per-push block
+    (mode 1) and changes nothing else;
+  * params 102 -> 103 adds only the inert second lever.
+
+-- symbols/params (nm -n) --
+000003f0 B hi5622_data_tx_ap_gate      (anchor base: .LANCHOR0)
+000003fc B hi5622_data_tx_user
+00000400 B hi5622_data_tx_kick        = [.LANCHOR0 + 0x10]
+00000404 B hi5622_data_tx_notify_mode = [.LANCHOR0 + 0x14]
+0000cb24 T h2d_post_tx_sched_switch
+0000cb4c T h2d_post_tx_sched_notify
+0000cb74 T h2d_post_tx_sched_notify_vendor
+00030824 t hdtx_send
+0003115c t hdtx_kick_work
+
+-- anchor resolution (readelf -r): .LANCHOR0 = 0x3f0 in both hdtx_send and
+   hdtx_kick_work --
+0003087c  000bb72b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR0
+00030880  000bb72c R_ARM_MOVT_ABS    000003f0   .LANCHOR0
+00031160  000bb72b R_ARM_MOVW_ABS_NC 000003f0   .LANCHOR0
+00031164  000bb72c R_ARM_MOVT_ABS    000003f0   .LANCHOR0
+
+-- hdtx_send arm guard: data_tx_kick == 0 -> need_kick = 0 (no work queued);
+   mode == 0 -> the A39 one-shot arm block, mode 1 -> the per-push arm block --
+   30c3c:  ldr   r3, [r5, #16]     ; [.LANCHOR0+0x10] = data_tx_kick
+   30c40:  cmp   r3, #0
+   30c44:  moveq fp, #0            ; kick disabled -> need_kick = 0
+   30c48:  andne fp, fp, #1        ; user-keyed bucket predicate
+   30c50:  bne   31080             ; arm path
+   ...
+   31080:  ldr   r3, [r5, #20]     ; [.LANCHOR0+0x14] = data_tx_notify_mode
+   31084:  cmp   r3, #0
+   31088:  beq   31120             ; mode 0 -> A39 one-shot arm block (verbatim)
+   3108c:  ...                     ; mode 1 -> notify_pending/cap checks
+
+-- hdtx_kick_work entry: data_tx_kick == 0 -> RETURN before the mode load;
+   data_tx_notify_mode == 0 -> A39 block at 312b0; != 0 -> A40 block at 311c0 --
+   31174:  ldr   r1, [r3, #16]     ; data_tx_kick
+   3117c:  cmp   r1, r2            ; r2 = 0
+   31184:  beq   312a8             ; == 0 -> return (no frame, no mode read)
+   ...
+   311b0:  ldr   r3, [r3, #20]     ; data_tx_notify_mode
+   311b8:  cmp   r3, #0
+   311bc:  beq   312b0             ; mode 0 -> A39 one-shot work block
+   311c0:  ...                     ; mode 1 -> phase==3 / attempts / switch /
+                                   ;          rptr-stop / notify loop
+
+-- the four H2D tx-sched API functions are called ONLY from hdtx_kick_work
+   (objdump -d grep; one switch call site per mode block, one direct notify and
+   one vendor notify in the mode-1 loop, one direct notify in the mode-0 block):
+   31230:  bl cb74 <h2d_post_tx_sched_notify_vendor>   (mode 1, default shape)
+   3130c:  bl cb4c <h2d_post_tx_sched_notify>          (mode 1, direct shape)
+   31330:  bl cb4c <h2d_post_tx_sched_notify>          (mode 1 direct branch)
+   313a4:  bl cb24 <h2d_post_tx_sched_switch>          (mode 1)
+   313c0:  bl cb4c <h2d_post_tx_sched_notify>          (mode 0 A39 block)
+   31404:  bl cb24 <h2d_post_tx_sched_switch>          (mode 0 A39 block)
+   The vendor-parity frame builder is reachable only through the new
+   h2d_post_tx_sched_notify_vendor() (single call site 31230) and that function
+   only from the mode-1 kick block; no other caller passes the new message id.
+
+-- P0 corrected-witness proof (compiled immediates in h2d_status_show) --
+   The status row reads the A40 addresses, not the A39 ones:
+   c154: movw r1, #0xd7f8 ; c158: movt r1, #0x15  -> CA 0x0015D7F8 (VAP0 df0/df1:
+                                                    byte0/byte1 of that u32)
+   c164: movw r1, #0x8478 ; c168: movt r1, #0x1a  -> CA 0x001A8478 (direct flag)
+   c17c: movw r1, #0x75ac ; c180: movt r1, #0x16  -> CA 0x001675AC (scheduler
+                                                    block; +4/+8/+12 read after)
+   (objdump -dr h2d_status_show range; no other fw-RAM literal in that block)
+
+-- witness rows are read-only --
+  * h2d_status "tx_kick:" row: hi5622_fw_ram_read() only (the four CAs above),
+    SKIPPED when the windows are not programmed/armed.
+  * data_tx_status a34 "kick{...}" row: lane counters, no device access.

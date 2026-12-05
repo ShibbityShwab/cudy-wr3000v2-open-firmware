@@ -1,0 +1,464 @@
+--- a/h2d_send_logic.c
++++ b/h2d_send_logic.c
+@@ -114,17 +114,22 @@
+ /* ------------------------------------------------------------------ */
+ /* names                                                               */
+ /* ------------------------------------------------------------------ */
+-/* A38 TX-schedule handshake payloads (fixed bytes read by the firmware
+- * handlers; see the header block).  switch: [0] schedule enable -> vap+0xdf0,
+- * [1] request count -> vap+0xdf1, [2] VAP index 0.  notify: [0] VAP index 0,
+- * [2] 1 = force enable for this pass, [3] tid 0, [4..5] user 1 LE (only used by
+- * the firmware's direct-request path when CA 0x001A8478 == 1), rest 0. */
++/* TX-schedule handshake payloads (fixed bytes read by the firmware handlers;
++ * see the header block).  switch: [0] schedule enable -> vap+0xdf0, [1]
++ * request count -> vap+0xdf1, [2] VAP index 0.  A40 section 4.1/4.2: the vendor
++ * notify payload is memset(8) with only [0]/[2] stored, so bytes [3..5] are
++ * zero (H2D_TX_SCHED_NOTIFY_VENDOR); the A39 legacy shape carries tid 0 /
++ * user 1 LE in [3..5] and is only meaningful when the firmware direct-request
++ * flag CA 0x001A8478 == 1 (the data lane picks the shape from that read). */
+ static const u8 h2d_tx_sched_switch_payload[H2D_TX_SCHED_SWITCH_LEN] = {
+ 	0x01, 0x01, 0x00, 0x00
+ };
+ static const u8 h2d_tx_sched_notify_payload[H2D_TX_SCHED_NOTIFY_LEN] = {
+ 	0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00
+ };
++static const u8 h2d_tx_sched_notify_vendor_payload[H2D_TX_SCHED_NOTIFY_LEN] = {
++	0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00
++};
+ 
+ const char *h2d_msg_name(enum h2d_msg msg)
+ {
+@@ -139,6 +144,7 @@
+ 	case H2D_MSG_CTX_CREATE_T2:	return "ctx_create_t2";
+ 	case H2D_MSG_TX_SCHED_SWITCH:	return "tx_kick_switch";
+ 	case H2D_MSG_TX_SCHED_NOTIFY:	return "tx_kick_notify";
++	case H2D_MSG_TX_SCHED_NOTIFY_VENDOR:	return "tx_kick_notify_vend";
+ 	default:		return "?";
+ 	}
+ }
+@@ -292,18 +298,23 @@
+ 		      (live->phase == HCC_PHASE_ACTIVE && live->ctx_created)))
+ 			return H2D_GATE_TXQ_PHASE;
+ 	}
+-	if (msg == H2D_MSG_TX_SCHED_SWITCH || msg == H2D_MSG_TX_SCHED_NOTIFY) {
+-		/* A38 TX-schedule handshake: legal only after this load's
++	if (msg == H2D_MSG_TX_SCHED_SWITCH ||
++	    msg == H2D_MSG_TX_SCHED_NOTIFY ||
++	    msg == H2D_MSG_TX_SCHED_NOTIFY_VENDOR) {
++		/* A38/A40 TX-schedule handshake: legal only after this load's
+ 		 * ctx_create + TXQ address hand-off (the HAL request builder
+ 		 * reads the per-module/per-STA context both set up); the state
+-		 * frame is once per load, the trigger at most twice (first
+-		 * attempt + one retry). */
++		 * frame is once per load, the trigger at most
++		 * H2D_TX_SCHED_MAX_NOTIFY times (the data lane enforces the
++		 * mode-specific cadence: 2 in the A39 one-shot mode, up to 8 in
++		 * the vendor per-push mode). */
+ 		if (!live->ctx_created || !live->txq_addr_sent)
+ 			return H2D_GATE_NEED_TXQ_ADDR;
+ 		if (msg == H2D_MSG_TX_SCHED_SWITCH &&
+ 		    live->tx_sched_switch_sent)
+ 			return H2D_GATE_DUP_TX_SCHED_SWITCH;
+-		if (msg == H2D_MSG_TX_SCHED_NOTIFY &&
++		if ((msg == H2D_MSG_TX_SCHED_NOTIFY ||
++		     msg == H2D_MSG_TX_SCHED_NOTIFY_VENDOR) &&
+ 		    live->tx_sched_notify_sent >= H2D_TX_SCHED_MAX_NOTIFY)
+ 			return H2D_GATE_DUP_TX_SCHED_NOTIFY;
+ 	}
+@@ -525,8 +536,9 @@
+ 				   H2D_F_EXACT, &e);
+ 		break;
+ 	case H2D_MSG_TX_SCHED_NOTIFY:
+-		/* A38 vendor scheduler trigger: g0 id 0x22, dst 0, 8-byte fixed
+-		 * payload (VAP 0, force-enable, tid 0, user 1 LE). */
++		/* A39 legacy scheduler trigger shape: g0 id 0x22, dst 0, 8-byte
++		 * fixed payload (VAP 0, force-enable, tid 0, user 1 LE).  Used
++		 * only when the firmware direct-request flag is read as 1. */
+ 		if (dst != 0u) {
+ 			if (err)
+ 				*err = H2D_EPOLICY;
+@@ -538,6 +550,21 @@
+ 				   (u16)sizeof(h2d_tx_sched_notify_payload),
+ 				   H2D_F_EXACT, &e);
+ 		break;
++	case H2D_MSG_TX_SCHED_NOTIFY_VENDOR:
++		/* A40 vendor-parity trigger: same g0 id 0x22 / dst 0, payload
++		 * [3..5] zero (the vendor notify builder memsets the 8-byte
++		 * payload and stores only [0]/[2]). */
++		if (dst != 0u) {
++			if (err)
++				*err = H2D_EPOLICY;
++			return -1;
++		}
++		rc = h2d_build_raw(f, H2D_GROUP_CHIP, H2D_TX_SCHED_NOTIFY_ID,
++				   0u, 0u, 0u, 0u,
++				   h2d_tx_sched_notify_vendor_payload,
++				   (u16)sizeof(h2d_tx_sched_notify_vendor_payload),
++				   H2D_F_EXACT, &e);
++		break;
+ 	default:
+ 		if (err)
+ 			*err = H2D_EARG;
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -52,7 +52,8 @@
+ 	H2D_MSG_CTX_CREATE_T1,	/* same frame, data[0]=type 1 (defaults+2nd alloc) */
+ 	H2D_MSG_CTX_CREATE_T2,	/* same frame, data[0]=type 2 (defaults) */
+ 	H2D_MSG_TX_SCHED_SWITCH,	/* g0 id 0x23, vendor TX-schedule state */
+-	H2D_MSG_TX_SCHED_NOTIFY,	/* g0 id 0x22, per-VAP scheduler trigger */
++	H2D_MSG_TX_SCHED_NOTIFY,	/* g0 id 0x22, scheduler trigger (A39 shape) */
++	H2D_MSG_TX_SCHED_NOTIFY_VENDOR,	/* g0 id 0x22, vendor parity bytes[3..5]=0 */
+ 	H2D_MSG_COUNT,
+ };
+ 
+@@ -113,7 +114,22 @@
+ #define H2D_TX_SCHED_SWITCH_LEN	4u
+ #define H2D_TX_SCHED_NOTIFY_ID	0x22u
+ #define H2D_TX_SCHED_NOTIFY_LEN	8u
+-#define H2D_TX_SCHED_MAX_NOTIFY	2u	/* first trigger + one 500 ms retry */
++/* Absolute per-load cap on id 0x22 frames.  The cadence is chosen by the data
++ * lane (data_tx_notify_mode): mode 0 = the A39 one-shot switch + one trigger (+
++ * one 500 ms retry, so at most 2); mode 1 = vendor per-push: switch once per
++ * association and one trigger after EVERY user-keyed ring post/TXQ publish,
++ * capped at 8 per association and stopped once the user-1 cell rptr advances.
++ * A40 section 4.2: the vendor notify payload is memset(8) with only [0]/[2]
++ * stored -> bytes [3..5] are zero for vendor parity; the direct (user,tid)
++ * request path is only taken by the firmware when CA 0x001A8478 == 1, so the
++ * A39 direct-shape payload is used only in that case. */
++#define H2D_TX_SCHED_MAX_NOTIFY	8u	/* absolute per-load cap (both modes) */
++#define H2D_TX_SCHED_DIRECT_MAX_NOTIFY	2u	/* mode 0: first trigger + one retry */
++/* A40: firmware direct-request flag (read-only firmware-RAM u32).  When its low
++ * byte reads as 1 the g0 id 0x22 handler also issues the direct (user,tid)
++ * request; otherwise it runs the FUN_0008F120 scheduler path and the vendor
++ * notify payload (bytes [3..5] = 0) is the correct shape. */
++#define H2D_TX_SCHED_DIRECT_FLAG_CPU	0x001a8478u
+ 
+ /* Gate refusal reasons; H2D_GATE_OK == 0 is the only allowed value. */
+ enum h2d_gate {
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -72,15 +72,26 @@
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
+ 
+-/* A38 read-only witnesses: the firmware VAP object the g0 id0x23/0x22 handlers
+- * resolve is FUN_000a4fc8(dst=0, payload[2]=0) = the firmware-RAM global at
+- * CA 0x001508CA (literal pool of CA 0xA4FC8) + 0*0x1B68; vap+0xdf0/0xdf1 are
+- * therefore bytes 2/3 of the aligned word at CA 0x001516B8.  The direct
+- * per-(user,tid) request flag is the firmware-RAM dword at CA 0x001A8478.
+- * All three are read-only via hi5622_fw_ram_read and only when the windows are
++/* A40 read-only witnesses (corrected addresses; the A39 values were an
++ * objdump halfword-column transposition, A40 section 1):
++ *  - FUN_000A4FC8's VAP-array literal at CA 0x000A4FF4 is 0x0015CA08 (bytes
++ *    08 ca 15 00), so VAP index 0 = 0x0015CA08 + 0*0x1B68 and the g0 id 0x23
++ *    schedule bytes vap+0xdf0 / vap+0xdf1 are at CA 0x0015D7F8 / 0x0015D7F9:
++ *    byte 0 and byte 1 of the aligned u32 read at CA 0x0015D7F8.
++ *  - the per-band scheduler state/counter block is CA 0x001675AC (A40 section
++ *    3.3; block = base + 0x10*band, band 0 here): +0x00 = successful submit
++ *    count, +0x04 = g0 id0x22-handler run count, +0x08 = handler-seen flag,
++ *    +0x0C = scheduler state bits {0x1 submitted, 0x2 alloc fail, 0x4 builder
++ *    error, 0x8 user-object missing, 0x20 band/peer error}.  A gate-failure
++ *    skip sets no bit, so 0x0 means "silent gate skip" (A40 section 3.3).
++ *  - the firmware direct-request flag is the u32 at CA 0x001A8478 (the A39
++ *    reading 0 made the id 0x22 handler run the scheduler path).
++ * All four are read-only via hi5622_fw_ram_read and only when the windows are
+  * programmed + the SR side is armed (otherwise the status prints SKIPPED). */
+-#define H2D_TX_SCHED_VAP_DF_WORD_CPU	0x001516b8u
+-#define H2D_TX_SCHED_DIRECT_FLAG_CPU	0x001a8478u
++#define H2D_TX_SCHED_VAP_DF_WORD_CPU	0x0015d7f8u
++#define H2D_TX_SCHED_STATE_CPU		0x001675acu
++/* H2D_TX_SCHED_DIRECT_FLAG_CPU lives in h2d_send_logic.h (shared with the
++ * data lane's notify-shape choice). */
+ 
+ /* Post-ready H2D frames allowed per module load.  4 = the shipped AP image
+  * default (ctx-create + txq-sync72 + TXQ address hand-off + one spare);
+@@ -368,7 +379,8 @@
+ 		h->h2d_ctx_create_sent++;
+ 	else if (msg == H2D_MSG_TX_SCHED_SWITCH)
+ 		h->h2d_tx_sched_switch_sent++;
+-	else if (msg == H2D_MSG_TX_SCHED_NOTIFY)
++	else if (msg == H2D_MSG_TX_SCHED_NOTIFY ||
++		 msg == H2D_MSG_TX_SCHED_NOTIFY_VENDOR)
+ 		h->h2d_tx_sched_notify_sent++;
+ 	h->h2d_last_msg = txq_devva != 0u ? (u32)H2D_MSG_COUNT : (u32)msg;
+ 	h->h2d_last_gate = (u32)H2D_GATE_OK;
+@@ -520,6 +532,14 @@
+ 	return h2d_post(ctx, H2D_MSG_TX_SCHED_NOTIFY, 0u, 0u, NULL, 0u);
+ }
+ 
++/* A40 vendor-parity trigger: same g0 id 0x22, payload bytes [3..5] zero (the
++ * vendor notify builder memsets the payload).  The data lane uses this shape
++ * unless the firmware direct-request flag CA 0x001A8478 reads as 1. */
++int h2d_post_tx_sched_notify_vendor(struct hi5622_pci *ctx)
++{
++	return h2d_post(ctx, H2D_MSG_TX_SCHED_NOTIFY_VENDOR, 0u, 0u, NULL, 0u);
++}
++
+ static ssize_t h2d_send_store(struct device *dev, struct device_attribute *attr,
+ 			      const char *buf, size_t count)
+ {
+@@ -588,25 +608,42 @@
+ 			 (unsigned long long)h->h2d_send_refused,
+ 			 h->h2d_desync, h->h2d_txq_addr_sent,
+ 			 h->h2d_send_last_out0, h->h2d_send_max_polls);
+-	/* A38 read-only witnesses (no write, no device state change): the kick
+-	 * frame counters and the VAP words the g0 id0x23 handler writes. */
++	/* A40 read-only witnesses (no write, no device state change): the kick
++	 * frame counters, the corrected VAP schedule bytes and the scheduler
++	 * state/counter block.  Parse-friendly: "vapsched enable= count=",
++	 * "sched submit= handler_runs= handler_flag= state=", "direct_flag=". */
+ 	{
+ 		bool have = ctx->windows_programmed && ctx->bar0 && h->armed;
+ 		u32 dfw = 0u, df0 = 0u, df1 = 0u, flag = 0u;
++		u32 submit = 0u, runs = 0u, hflag = 0u, state = 0u;
+ 
+ 		if (have) {
+-			dfw = hi5622_fw_ram_read(ctx, H2D_TX_SCHED_VAP_DF_WORD_CPU);
+-			df0 = (dfw >> 16) & 0xffu;
+-			df1 = (dfw >> 24) & 0xffu;
+-			flag = hi5622_fw_ram_read(ctx, H2D_TX_SCHED_DIRECT_FLAG_CPU);
++			dfw = hi5622_fw_ram_read(ctx,
++						 H2D_TX_SCHED_VAP_DF_WORD_CPU);
++			df0 = dfw & 0xffu;
++			df1 = (dfw >> 8) & 0xffu;
++			flag = hi5622_fw_ram_read(ctx,
++						  H2D_TX_SCHED_DIRECT_FLAG_CPU);
++			submit = hi5622_fw_ram_read(ctx,
++						    H2D_TX_SCHED_STATE_CPU);
++			runs = hi5622_fw_ram_read(ctx,
++						  H2D_TX_SCHED_STATE_CPU + 4u);
++			hflag = hi5622_fw_ram_read(ctx,
++						   H2D_TX_SCHED_STATE_CPU + 8u);
++			state = hi5622_fw_ram_read(ctx,
++						   H2D_TX_SCHED_STATE_CPU + 12u);
+ 		}
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx_kick: switch_sent=%u notify_sent=%u (max %u) | vap+0xdf0=%s0x%02x vap+0xdf1=%s0x%02x CA 0x1a8478=%s0x%08x (read-only; A38 witnesses)\n",
++				 "tx_kick: switch_sent=%u notify_sent=%u (max %u) | vapsched enable=%s0x%02x count=%s0x%02x | sched submit=%s%u handler_runs=%s%u handler_flag=%s%u state=%s0x%08x | direct_flag=%s0x%08x (read-only; A40 witnesses)\n",
+ 				 h->h2d_tx_sched_switch_sent,
+ 				 h->h2d_tx_sched_notify_sent,
+ 				 H2D_TX_SCHED_MAX_NOTIFY,
+ 				 have ? "" : "SKIPPED ", df0,
+ 				 have ? "" : "SKIPPED ", df1,
++				 have ? "" : "SKIPPED ", submit,
++				 have ? "" : "SKIPPED ", runs,
++				 have ? "" : "SKIPPED ", hflag,
++				 have ? "" : "SKIPPED ", state,
+ 				 have ? "" : "SKIPPED ", flag);
+ 	}
+ 	if (!h->h2d_frames_sent && !h->h2d_send_refused &&
+--- a/h2d_send.h
++++ b/h2d_send.h
+@@ -31,6 +31,10 @@
+  * 0) and the payloads are the A38 vendor-decoded fixed bytes. */
+ int  h2d_post_tx_sched_switch(struct hi5622_pci *ctx);
+ int  h2d_post_tx_sched_notify(struct hi5622_pci *ctx);
++/* A40 vendor-parity shape: same g0 id 0x22 frame with payload bytes [3..5]
++ * zero (the A39 shape carries tid 0 / user 1 LE and is used only when the
++ * firmware direct-request flag CA 0x001A8478 reads as 1). */
++int  h2d_post_tx_sched_notify_vendor(struct hi5622_pci *ctx);
+ 
+ int  hi5622_h2d_add_attrs(struct device *dev);
+ void hi5622_h2d_del_attrs(struct device *dev);
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -63,6 +63,7 @@
+ #include "hi5622_driver.h"
+ #include "hi5622_dp_txrx.h"
+ #include "h2d_send.h"
++#include "h2d_send_logic.h"
+ #include "hi5622_keys.h"
+ #include "hi5622_sta_ops.h"
+ #include "dp_rings.h"
+@@ -74,6 +75,10 @@
+  * ring post (the vendor host notifies after every push; the bench line sends at
+  * most one retry, still inside the 8-frame H2D budget). */
+ #define HDTX_KICK_RETRY_MS	500u
++/* A40 per-push mode: when a trigger was refused by the announce-inflight/budget
++ * gate, drain the pending notification after this delay (the vendor notifies
++ * after the next push; this keeps the one-pending coalescing bounded). */
++#define HDTX_KICK_DRAIN_MS	20u
+ 
+ /* Documentation-example STA address (locally administered); the probe frame
+  * destination.  Never a per-unit address. */
+@@ -151,6 +156,24 @@
+ MODULE_PARM_DESC(data_tx_kick,
+ 	"TX-schedule kick (A38): 0 (default) = accepted line (no H2D TX-schedule frame) / 1 = after the first user-keyed data-ring post send H2D g0 id 0x23 + id 0x22 (one 500 ms id 0x22 retry if the user-1 rptr is still 0; at most 3 frames per association, counted fail-closed)");
+ 
++/* A40 (2026-12-05): the notify cadence for the data_tx_kick handshake.  Only
++ * consulted inside the data_tx_kick=1 kick path (never at the accepted line).
++ *   0 = A39 one-shot default: g0 id 0x23 switch + one g0 id 0x22 trigger after
++ *       the FIRST user-keyed post (+ one 500 ms trigger retry if the user-1
++ *       cell rptr is still 0) - unchanged behaviour;
++ *   1 = vendor per-push cadence (A40 section 4.2): switch once per association,
++ *       then one g0 id 0x22 notify after EVERY user-keyed DP-ring post + TXQ
++ *       publish, capped at 8 notifications per association and stopped as soon
++ *       as the user-1 cell rptr advances.  The trigger payload is the vendor
++ *       shape (bytes [3..5] = 0) unless the firmware direct-request flag
++ *       CA 0x001A8478 reads as 1, in which case the A39 direct shape
++ *       (tid 0 / user 1 LE) is used.  Refused frames stay pending and are
++ *       drained after HDTX_KICK_DRAIN_MS, bounded. */
++unsigned int hi5622_data_tx_notify_mode;
++module_param_named(data_tx_notify_mode, hi5622_data_tx_notify_mode, uint, 0644);
++MODULE_PARM_DESC(data_tx_notify_mode,
++	"TX-schedule notify cadence (A40): 0 (default) = A39 one-shot after the first user-keyed post / 1 = vendor per-push (g0 id 0x23 switch once per association, then one g0 id 0x22 after every user-keyed ring post, max 8 per association, stops when the user-1 rptr advances); only active when data_tx_kick=1");
++
+ /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
+  * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
+ bool hi5622_data_tx_ap_ready;
+@@ -256,6 +279,10 @@
+ 	u32			kick_retries;
+ 	int			kick_err;
+ 	u16			kick_user;
++	bool			kick_switch_sent;	/* A40 mode 1: switch sent */
++	u32			kick_notifies;	/* A40 mode 1: notify frames sent */
++	u32			notify_pending;	/* A40 mode 1: posts awaiting notify */
++	u32			kick_attempts;	/* A40 mode 1: drain passes */
+ 	/* last-frame evidence */
+ 	u32	last_mpdu_len;
+ 	u32	last_fc;
+@@ -390,6 +417,10 @@
+ 		d->kick_retries = 0u;
+ 		d->kick_err = 0;
+ 		d->kick_user = user;
++		d->kick_switch_sent = false;
++		d->kick_notifies = 0u;
++		d->notify_pending = 0u;
++		d->kick_attempts = 0u;
+ 		spin_unlock_irqrestore(&d->lock, flags);
+ 		rc = hi5622_dp_tx_data_user_bind(ctx, user);
+ 		if (rc) {
+@@ -626,14 +657,28 @@
+ 	} else {
+ 		d->tail = (u16)(slot - d->slot);
+ 	}
+-	if (hi5622_data_tx_kick && tx_bucket == 1u && !d->kick_started) {
+-		/* A38: the first user-keyed post is the vendor "after ring push"
+-		 * point; arm the one-shot kick and queue it after the unlock
+-		 * (the work sends the H2D frames in process context). */
+-		d->kick_armed = true;
+-		d->kick_started = true;
+-		d->kick_user = tx_user;
+-		need_kick = true;
++	if (hi5622_data_tx_kick && tx_bucket == 1u) {
++		if (hi5622_data_tx_notify_mode) {
++			/* A40 per-push: one trigger per user-keyed post, capped
++			 * at 8 per association, stopped once the fetch advanced
++			 * (kick_phase == 3).  The work sends the switch first. */
++			if (d->kick_phase != 3u &&
++			    d->kick_notifies + d->notify_pending <
++				    H2D_TX_SCHED_MAX_NOTIFY) {
++				d->kick_armed = true;
++				d->kick_user = tx_user;
++				d->notify_pending++;
++				need_kick = true;
++			}
++		} else if (!d->kick_started) {
++			/* A39 one-shot default: the first user-keyed post is
++			 * the vendor "after ring push" point; arm the one-shot
++			 * kick and queue it after the unlock. */
++			d->kick_armed = true;
++			d->kick_started = true;
++			d->kick_user = tx_user;
++			need_kick = true;
++		}
+ 	}
+ 	d->in_flight++;
+ 	d->posts++;
+@@ -1099,6 +1144,66 @@
+ 		return;
+ 	if (!c || !c->ctx)
+ 		return;
++	if (hi5622_data_tx_notify_mode) {
++		/* A40 per-push cadence: switch once per association, then one
++		 * notify per user-keyed post (pending count), stopped when the
++		 * user-1 rptr advances or after 8 notifications.  A refused
++		 * frame stays pending and is drained after HDTX_KICK_DRAIN_MS,
++		 * bounded by kick_attempts. */
++		u32 flag = 0u;
++		unsigned int i;
++		bool direct;
++
++		if (d->kick_phase == 3u)
++			return;
++		if (d->kick_attempts++ >= 32u) {
++			d->kick_phase = 3u;
++			return;
++		}
++		if (!d->kick_switch_sent) {
++			rc = h2d_post_tx_sched_switch(c->ctx);
++			if (rc) {
++				d->kick_err = rc;
++				dev_warn(d->dev,
++					 "data_tx: TX-schedule switch (g0 id 0x23) refused (%d) - per-push notify not started\n",
++					 rc);
++				return;
++			}
++			d->kick_switch_sent = true;
++			d->kick_frames++;
++		}
++		if (d->peer_bound &&
++		    hi5622_dp_tx_data_poll_user(c->ctx, d->kick_user, 0u,
++						&w, &r) == 0 && r > 0u) {
++			d->kick_phase = 3u;
++			d->notify_pending = 0u;
++			return;
++		}
++		if (c->ctx->windows_programmed && c->ctx->bar0)
++			flag = hi5622_fw_ram_read(c->ctx,
++						  H2D_TX_SCHED_DIRECT_FLAG_CPU);
++		direct = ((flag & 0xffu) == 1u);
++		for (i = 0; i < H2D_TX_SCHED_MAX_NOTIFY &&
++			    d->notify_pending > 0u &&
++			    d->kick_notifies < H2D_TX_SCHED_MAX_NOTIFY; i++) {
++			rc = direct ? h2d_post_tx_sched_notify(c->ctx) :
++				      h2d_post_tx_sched_notify_vendor(c->ctx);
++			if (rc) {
++				d->kick_err = rc;
++				break;
++			}
++			d->kick_frames++;
++			d->kick_notifies++;
++			d->notify_pending--;
++			d->kick_phase = 1u;
++		}
++		if (d->notify_pending > 0u &&
++		    d->kick_notifies < H2D_TX_SCHED_MAX_NOTIFY &&
++		    d->kick_attempts < 32u)
++			schedule_delayed_work(&d->kick,
++					      msecs_to_jiffies(HDTX_KICK_DRAIN_MS));
++		return;
++	}
+ 	if (d->kick_phase == 0u) {
+ 		d->kick_phase = 1u;
+ 		rc = h2d_post_tx_sched_switch(c->ctx);
+@@ -1348,14 +1453,16 @@
+ 			       d->last_rptr, d->last_wptr, d->last_err);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u phase=%u frames=%u retries=%u err=%d} (cells/entries/txba in dp_tx_status)\n",
++			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u retries=%u err=%d} (cells/entries/txba in dp_tx_status)\n",
+ 			       hi5622_data_tx_user, d->peer_user,
+ 			       d->peer_bound ? 1u : 0u, d->peer_binds,
+ 			       d->peer_busy, d->dropped_user_unbound,
+ 			       d->ub[0].head, d->ub[0].count,
+ 			       d->ub[1].head, d->ub[1].count,
+-			       hi5622_data_tx_kick, d->kick_phase,
+-			       d->kick_frames, d->kick_retries,
++			       hi5622_data_tx_kick, hi5622_data_tx_notify_mode,
++			       d->kick_phase, d->kick_switch_sent ? 1u : 0u,
++			       d->kick_frames, d->kick_notifies,
++			       d->notify_pending, d->kick_retries,
+ 			       d->kick_err);
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
+--- a/hi5622_data_tx.h
++++ b/hi5622_data_tx.h
+@@ -42,6 +42,7 @@
+ extern unsigned int hi5622_data_tx_recover;	/* A32 P2: timeout recover */
+ extern unsigned int hi5622_data_tx_user;	/* A34: per-STA user ring key */
+ extern unsigned int hi5622_data_tx_kick;	/* A38: H2D TX-schedule kick */
++extern unsigned int hi5622_data_tx_notify_mode;	/* A40: 0 one-shot, 1 per-push */
+ 
+ /* A34 (data_tx_user=1): the AP MLME work item calls this with the station's
+  * firmware user (the AID posted by user_add g0 id7) after a successful

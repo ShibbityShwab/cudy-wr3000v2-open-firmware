@@ -10542,3 +10542,33 @@ bytes[3..5]=0 unless CA 0x1A8478==1, cap 8, stop when rptr>0) behind a new `data
 `data_tx_notify_mode=1`; PASS-STEP = corrected schedule bytes 1/1, handler runs >=1, submit count >=1,
 state&1, u1t0 rptr>0, eapol msg1/completed, client EAPOL-Key RX; FAIL classifies H4b (dispatch never
 ran) vs H2R (builder gate 0 / raced tables).
+
+# 342. A41 FIX BUILT AND STAGED (corrected A40 witnesses + per-push notify mode, DEFAULT-OFF); FIRE LINE = A39 + DATA_TX_NOTIFY_MODE=1 (round294-a40); INDEPENDENT AUDIT RUNNING
+
+A41 (impl2) implements the A40 plan and is staged:
+
+* **P0 witnesses corrected:** h2d_status tx_kick now reads the true A40 addresses - CA 0x0015D7F8 (the
+  VAP0 +0xdf0 schedule enable word; +0xdf1 = byte 1), the scheduler block CA 0x001675AC (submit /
+  [+4] handler_runs / [+8] handler_flag / [+12] state bits 0x1-0x20), and CA 0x001A8478 direct flag;
+  all read-only via the accepted RAM-read helper, SKIPPED when the window is not ready. The wrong A39
+  addresses (0x1508CA/0x1516B8) are removed; compiled immediates prove the correction.
+* **P1 per-push cadence:** new `data_tx_notify_mode` (uint 0644, default 0; only inside the
+  data_tx_kick=1 path): mode 0 = A39 one-shot exactly; mode 1 = vendor parity - switch id 0x23 once
+  per association, then id 0x22 notify after EVERY user-keyed post+TXQ publish with the vendor payload
+  {00,00,01,00,00,00,00,00} (bytes[3..5]=0) unless CA 0x001A8478==1, cap 8 notifies, stop when the
+  user-1 rptr advances; per-association reset; counters in data_tx_status kick{} and h2d_status. No H5
+  shadow publish.
+* **Pins:** module 361f6c01... (1,968,084 B, 103 params); deploy b29e4d9a... (585,640 B, 103 params);
+  patch 0019 f883802f... (21,096 B, 464 lines, 21 hunks, 6 files, +233/-41); build gate 102->103;
+  KATs 116/87/85 + host frame/gate harness 29/29; two identical clean builds; default-off proof for
+  both levers.
+* **Fire line staged:** wrapper 839334be..., rung 995dbd95...; line = A39 + DATA_TX_NOTIFY_MODE=1,
+  wave round294-a40; the guard requires the mode (isolated: A41 env pass, ntm=0 exit 16); the rung
+  prints the corrected witness line and the kick counters; the wrapper classifies INVALID (inactive/no
+  switch/SKIPPED) vs FAIL-H4b (handlers never ran) vs FAIL-H2R (handlers ran but builder gate 0) vs
+  PER-USER QUEUE FETCHED, with the A37 block on the A38 rptr witness.
+
+Independent a41-verify audit is running (pins, default-off, the corrected witness addresses/disassembly,
+per-push semantics, verdict honesty). The fire runs only after GO: PASS-STEP = corrected vap 1/1 +
+handler_runs>=1 + submit>=1 + state&1 + u1t0 rptr>0 + eapol msg1 completed + client EAPOL-Key RX;
+PASS-FULL = CTRL-EVENT-CONNECTED.
