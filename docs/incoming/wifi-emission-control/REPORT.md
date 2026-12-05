@@ -10688,3 +10688,22 @@ Independent a43-verify audit is running (pins, default-off, witness addresses/bo
 0x0077 body/order, staging/verdict honesty). The fire runs only after GO; PASS-STEP = builder submit>=1
 AND u1t0 rptr>0 AND eapol msg1/completed>=1 AND client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED;
 FAIL classified by the new witnesses.
+
+# 348. A43 ROUND-1 AUDIT: DELIVERABLE GO; THREE BLOCKING STALE PINS + ONE SED BUG FIXED AND SELF-TESTED; FINAL PINS 6e1f1307/34218750; FIRE RE-ARMED
+
+a43-verify verified the A43 deliverable fully (module `cff6d176...`/104, deploy `adc7786d...` = strip
+--strip-debug(module), patch 0020 reverse/forward/regenerate exact, P0 witness addresses/read-only/
+SKIPPED gating and compiled immediates, P1 default-off guards + single call site, vendor/firmware 0x0077
+provenance, KATs 116/87/85 + 29/29 harness; the A41->A43 delta is exactly patch 0020) but returned NO-GO
+for the staged line with three blocking stale pins and one diagnostic bug:
+
+1. wrapper host gate params still 103 -> 104 (it would have aborted exit 12 before the rung);
+2. rung module-sha pin still the A41 deploy -> adc7786d (box gate would fail after insmod);
+3. rung params still 103 -> 104;
+4. the A43_VAP sed had a duplicated literal that never matched -> fixed; the GATES vap field now prints
+   values instead of missing.
+
+All fixed; self-tests: BAND-STAGE WITNESSES PRESENT with a realistic line, INVALID with SKIPPED. Final
+staged pins: wrapper `6e1f1307...`, rung `34218750...`; module/deploy/patch unchanged; wave round295-a42.
+The armed fire was stopped before the edit and re-armed; a final re-audit of the changed bytes is with
+a43-verify.

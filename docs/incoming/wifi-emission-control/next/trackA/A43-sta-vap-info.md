@@ -252,3 +252,23 @@ gate/verdict block.
 * evidence/A43-pins.txt - all pins, witness format, risks
 * local (gitignored): build/linux-kbuild/a43/
 * A42 is the decode this implements; A25/A28/A30/A32/A34/A37/A39/A41 were not edited.
+
+## 9. Round-1 audit (a43-verify) staging fixes and FINAL pins (2026-12-05)
+
+The A43 deliverable itself was verified GO (module/deploy/patch, P0 witness addresses + read-only +
+SKIPPED gating + compiled immediates, P1 default-off guards 0x34880/0x3489c and single call site
+0x35c78, vendor 0x63704 + firmware 0x83E70 0x0077 provenance, KATs + 29/29 harness, A41->A43 delta is
+exactly patch 0020). The staged line had three blocking stale pins and one diagnostic sed bug, all fixed:
+
+1. wrapper host gate params 103 -> **104** (would have aborted exit 12 before the rung);
+2. rung module-sha pin -> **adc7786d...** (would have failed the box gate after insmod);
+3. rung params 103 -> **104**;
+4. A43_VAP sed had a duplicated literal that never matched -> fixed to
+   `s/.*bandstage vap: \([^|]*\).*/\1/p` (the GATES vap field now prints values).
+
+Self-tests: A43 block marks BAND-STAGE WITNESSES PRESENT with a realistic witness line and INVALID with
+any SKIPPED (14 skipped -> INVALID).
+
+**FINAL staged pins:** wrapper `6e1f1307b8f4dce0aeb926a55acebcfec066fc4da95b1615ad02af6fcdb921b5`,
+rung `34218750746c4dc0a78eb450da3ff00814da5dfe2f15b657bd1758add4feec43`; module `cff6d176...`/
+deploy `adc7786d...`/patch 0020 `2f1f2a92...` unchanged; wave `round295-a42`.
