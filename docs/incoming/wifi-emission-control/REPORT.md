@@ -10120,5 +10120,5 @@ one wrapper edit (no driver change, no rebuild):
   alternative, updates the line count, and the A33 GATES line prints eapol_posts/tx/msg1/msg3/ap_ready/
   stalled/preattach/recovered/quarantined.
 
-Final staged pins: wrapper `93da6c7b...` (46,970+ B), rung `b53493e7...` (unchanged). A re-audit of
+Final staged pins: wrapper `93da6c7b...` (48,051 B), rung `b53493e7...` (unchanged). A re-audit of
 these wrapper bytes only is with a33-verify; the fire runs only after its GO.

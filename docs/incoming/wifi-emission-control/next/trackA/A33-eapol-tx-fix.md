@@ -322,3 +322,14 @@ door).
 **FINAL staged pins for the fire:** wrapper
 `93da6c7b0d5f83e1a790c415d154b02130501c176a7be8747c0addf29902b9fc`, rung
 `b53493e7e103a3cb794db2205b3a7da3b65c3bef65abbe13a50c06742818b712` (unchanged in this round).
+
+## 12. Round-3 audit note (a33-verify) - GO with doc-only corrections
+
+* **B6 physical state:** the duplicate `## 10` headings and the section-5 PASS-STEP "and/or no lone
+  10 s deauth" alternative are NOT edited in place; they remain as history. Section 11 SUPERSEDES them
+  (this is a supersede-not-edit, matching the report style).
+* **B2 wording correction:** the `msg1>=1` and `eapol tx>=1` requirement applies to **PASS-STEP and
+  PARTIAL-UNCONFIRMED**; **PARTIAL-TX** requires `eapol posts>=1` (no msg1 requirement).
+* **Pin supersede:** `cea320a1...` (the intermediate wrapper pin) is SUPERSEDED by `93da6c7b...`;
+  `a0c44b96...` (the pre-edit pin) was already annotated superseded.
+* Wrapper size at fire time: 48,051 B.
