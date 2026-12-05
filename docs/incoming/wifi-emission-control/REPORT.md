@@ -10707,3 +10707,23 @@ All fixed; self-tests: BAND-STAGE WITNESSES PRESENT with a realistic line, INVAL
 staged pins: wrapper `6e1f1307...`, rung `34218750...`; module/deploy/patch unchanged; wave round295-a42.
 The armed fire was stopped before the edit and re-armed; a final re-audit of the changed bytes is with
 a43-verify.
+
+# 349. A43 FIRE RETRY (VALID): THE 0x0077 PARITY MESSAGE ALONE DOES NOT UNBLOCK THE BAND STAGE; THE WITNESSES SHOW ALL FOUR GROUP COUNTS AND THE RATE-FAMILY BYTE ZERO - THE RATE-CONTEXT PATH HAS NO VALID INPUT
+
+The A43 fire retried on a fresh boot (the first attempt was INVALID because the box rebooted mid-run;
+preserved as round295-a42-invalid1) and ran a valid experiment: A28 valid (entry witness, client
+authenticated+associated), `svi=1/1`, `cfg_posts=12`, `cfg_refused=0` (the six-frame family posted twice,
+incl. the 0x0077 parity frame).
+
+**Result: the band-stage stop persists** - `A38: switch_sent=1 notify_sent=4 sched_en=0x01
+sched_cnt=0x01 submit=0 runs=7 state=0x00000020`, `u1t0 wptr=4 rptr=0`; A33 PARTIAL-TX.
+
+**The A43 witnesses name the gap:** `vap144c=0x00`, `d6f=0x12`, **`grp=0x00/0x00/0x00/0x00`** (all four
+group counts zero), per-user rate row `cnt=4 sn=4 r0=0x0000020c` (only the first word), user object
+`u18=0x00020001 u1c=0 u20=0 u24=0 u28=0x04020c01 u3a=0x0003 u3b=0 u3c=0 u3d=0`. So the class-1 rate
+walk finds no valid rate-context input even with the vendor parity frame: the zeros are the missing
+input, and A44 is decoding which host->firmware message/path populates them (the 0x07D1 bandwidth parity
+sub-lever 2 and/or a per-STA rate/band config the vendor sends).
+
+The failed first attempt also showed the box can reboot mid-run (connection reset, module gone at
+verdict); the retry was stable. Next: A44 decode of the witnessed values, then one minimal fix + one fire.
