@@ -10624,3 +10624,37 @@ So the wall has moved one layer deeper: from dispatch (refuted), through the sch
 to the **builder band stage** (state 0x20, submit 0). A42 will decode exactly what the band stage reads
 and why it stops (per-STA rate tables, band config, the 0x07D5 rate fields, or a missing band/queue
 state), then propose the next minimal fix. A confirmation retry of the same line is re-armed on request.
+
+# 346. A41 RETRY CONFIRMS THE BAND-STAGE STOP IS DETERMINISTIC; A42 DECODED IT: THE CA 0x8F120 BAND FAILURE AFTER THE CLASS-1 RATE-CONTEXT WALK FAILED BOTH PASSES; PROVEN GAPS: 0x07D5 HE/VHT/HT HANDLES + 0x07D1 BW/PROTOCOL POSTED ZERO, AND 0x0077 sta_vap_info_syn NEVER POSTED; A43 DISPATCHED
+
+The A41 retry fire reproduced the previous result bit-for-bit on the decisive witnesses: `switch_sent=1
+notify_sent=4 sched_en=0x01 sched_cnt=0x01 handler_runs=4 submit=0 state=0x00000020` (band stage),
+`u1t0 rptr=0`, `b29=0x0C`, A33 PARTIAL-TX. The retry boot was weaker on the client side (auth timed
+out, no association), but the builder/scheduler state repeated exactly - the band-stage stop is
+deterministic, not a race.
+
+A42 (decoder17, next/trackA/A42-band-stage-decode.md, 548 lines) decoded the mechanism:
+
+* The 0x20 state is written only by the CA 0x8F120 **band-failure branch**, and that branch runs only
+  after the class-1 data sub-builder (CA 0xEF2A8, selected by the builder class table CA 0x11674C)
+  wrote status[0]=status[1]=2 - its 8-class rate-context walk failed on **both** passes
+  (CA 0xEF43C-0xEF442). The scheduler then does a band-stage notification, ORs 0x20, and returns
+  without submit.
+* The walk can only fill the request gate bits if, for some class, `FUN_000EE49C(user,class) != 0` -
+  required in both passes (pass 2 drops only the validity-byte test and the vap+0x144c fallback). The
+  proven host gaps in that window: the **0x07D5 HE/VHT/HT handle blocks and 0x07D1 bandwidth/protocol
+  fields are posted zeroed** (the firmware setters copy them verbatim), and the vendor
+  **0x0077 sta_vap_info_syn is never posted** by our line (it writes the VAP AID/uapsd fields, the
+  per-user AID row, and fires a notification).
+* All four trigger passes failed identically 0.2-4.3 s after the 0x07D7/0x07D1/0x07D5 family landed -
+  a deterministic missing input; the unmeasured zero candidates (per-user rate rows, band valid bytes,
+  vap+0x144c, the 4 group counts) are exactly what the next fire witnesses must name.
+
+**Recommended fix (A43, dispatched):** P0 read-only band-stage witness line (exact CAs: vap+0x144c,
+group counts, 8 rate-entry words, user-rate rows u0/u1, the AID-1 user object HT/VHT/HE blocks and
+per-class 0xec/0xf0/0xf8/0xfc fields, vap+0x3e0/0x3e4), inert/SKIPPED-gated; P1 new default-off param
+`ap_mlme_sta_vap_info` that posts the missing vendor-parity g0 id1 key **0x0077** len-4 body
+{AID, uapsd=0, txopps=0} right after the 0x07D5 (sub-lever 2 additionally sets the 0x07D1 body[2]/[3]
+bw=1 vendor parity); accepted line byte-identical at default, params 103 -> 104, no H5 shadow publish.
+Fire round295-a42: PASS-STEP = builder submit >= 1 AND u1t0 rptr > 0 AND eapol msg1/completed >= 1 AND
+client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED; FAIL classified by the new witnesses.
