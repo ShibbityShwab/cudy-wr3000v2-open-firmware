@@ -282,3 +282,29 @@ data_tx_status, dp_tx_status, dp_txq_table, dp_rings, dp_mac_ext, full dmesg.
 * evidence/A35-pins.txt - all pins, parameter table, readout rows, risks
 * local (gitignored): build/linux-kbuild/a35/
 * A34 is the decode this implements; A25/A28/A30/A32 were not edited.
+
+## 6. Round-1 audit (a35-verify) corrections and FINAL staged pins (2026-12-05)
+
+* **M1/M2 (staging pins fixed):** the wrapper module pin and the rung sha/params gate now both use the
+  STRIP-DEBUG DEPLOY `d4db5479...` (579,240 B, 101 params), not the unstripped tree module `522bcb30...`
+  (the earlier pin would have failed the gate after the fresh-boot wait).
+* **M3 (verdict integration):** the wrapper now consumes the A35 entry witness - it parses the A34
+  `A34 data-tx user:` block (`u1t0={ring,wptr,rptr}`), the class-control rc lines and the
+  `tx_complete_poll: verdict=` outcome, and emits an `A35 RESULT` (INVALID when the core chain fails or
+  the control/witness is missing; FAIL when the user-1 cell rptr is still 0; ENTRY WITNESS OK when the
+  rptr moved, with the A33 RESULT as the client-side decider).
+* **M4 (post-fire, not this fire):** the `data_tx_recover=0` latch branch of `hdtx_poll_user` walks
+  `slot[(head+i)%16]` while the two-ring lane allocates by slot_cursor and frees per bucket - bounded
+  leak (<=15 skbs) and stale `used`/`ub[]` on a stall; no double-free/UAF/DMA reuse. Unreachable with
+  `data_tx_recover=1` (this fire); fix after the fire.
+* **M5 (evidence text):** `build/linux-kbuild/a35/{module,deploy}.ko` are the SUPERSEDED intermediate
+  build (`d82ca692...` / `d96e069c...`), not the pinned artifacts; the validated pins are the
+  tree/artifacts files and `/tmp/a35/build1/2`.
+* **M6:** `dp_rings` is now in the wrapper post-run pack; the "table first 0x600 bytes" claim is
+  superseded - `dp_txq_table` prints the user-0 block/flags only, and for user 1 both candidate block
+  offsets coincide (0x564).
+
+**FINAL staged pins after M1-M3:** wrapper
+`62e04fac442966b4b78eac78477954461ffbc2d171386a20921907f825f242fa`, rung
+`20b6228f89e0c3c015c9259d5d470959d3c8e9025a521711f6d730e087d33164`; module
+`522bcb30...`/deploy `d4db5479...`/patch `ce61a310...` unchanged; wave round291-a35.

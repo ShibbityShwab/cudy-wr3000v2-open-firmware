@@ -10202,3 +10202,28 @@ unchanged at defaults):
 An independent a35-verify audit is running (pins, default-off proof, two-ring bookkeeping/double-free/
 leak/UAF risk, fire-line staging, verdict honesty). The fire runs only after GO; PASS-STEP = EAPOL
 msg1 completion + client EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED.
+
+# 329. A35 ROUND-1 AUDIT: DRIVER GO, STAGING NO-GO - M1-M6 CORRECTED (DEPLOY PIN, RUNG SHA/PARAMS, A35 VERDICT INTEGRATION, CLASS-CONTROL VERDICT, EVIDENCE CORRECTIONS); RE-AUDIT REQUESTED
+
+a35-verify returned GO for the A35 driver artifact/patch 0016 (independent rebuild reproduces the pinned
+deploy byte-for-byte except the build-id note; data_tx_user=0 inert; accepted user-0 flow equivalent;
+no double-free/UAF/DMA-reuse/out-of-window write; KATs 116/87/85) but NO-GO for the staged line due to
+staging mistakes. Fixed:
+
+* **M1:** wrapper module pin now the strip-debug deploy `d4db5479...` (it had wrongly pinned the
+  unstripped `522bcb30...`, which would have failed the gate and exited 12 after the fresh-boot wait).
+* **M2:** rung gate sha/params now `d4db5479...`/`101` (it still pinned the A33 `26f35a68...`/`100`);
+  this would have exited 12 after insmod, consuming the one attended boot.
+* **M3:** the wrapper now consumes the A35 entry witness: parses the `A34 data-tx user:` block
+  (`u1t0={ring,wptr,rptr}`), the class-control rc lines and the `tx_complete_poll: verdict=` outcome,
+  and emits `A35 RESULT` (INVALID missing chain/control/witness; FAIL when the user-1 cell rptr is
+  still 0; ENTRY WITNESS OK when the rptr moved; A33 RESULT remains the client-side decider).
+* **M4 (post-fire):** the `data_tx_recover=0` latch branch of `hdtx_poll_user` leaves <=15 skbs
+  unreturned and stale `used`/`ub[]` on a stall (bounded, no double-free/UAF/DMA reuse); unreachable
+  with `data_tx_recover=1`; fix after the fire. **M5:** the saved `build/linux-kbuild/a35/` copies are
+  the superseded intermediate build - the validated pins are the tree/artifacts files + `/tmp/a35/`.
+  **M6:** `dp_rings` added to the wrapper post-run pack; the `dp_txq_table` "0x600 bytes" claim is
+  corrected (user-0 block/flags only; user-1 candidate offsets coincide at 0x564).
+
+New staged pins: wrapper `62e04fac...`, rung `20b6228f...`; module/deploy/patch unchanged; wave
+round291-a35. A re-audit of the changed bytes only is with a35-verify; the fire runs only after GO.
