@@ -10122,3 +10122,22 @@ one wrapper edit (no driver change, no rebuild):
 
 Final staged pins: wrapper `93da6c7b...` (48,051 B), rung `b53493e7...` (unchanged). A re-audit of
 these wrapper bytes only is with a33-verify; the fire runs only after its GO.
+
+# 326. A33 FIRE: PARTIAL-TX - THE DATA-TX LANE IS HEALED AND EAPOL msg1 IS POSTED, BUT DATA-CLASS FRAMES NEVER COMPLETE (THE DEVICE-SIDE TX COMPLETION IS THE LAST WALL)
+
+The A33 fire (round290-a33, entry-witness boot) ran the new lane fixes and moved the wall one link
+further:
+
+* **Management plane still works:** client authenticated and associated (`ASSOCIATED at poll1`; auth
+  response + Associated events); A28 gates all pass; `a28_valid=1`.
+* **The data-TX lane is healed:** `stalled=0`, `ap_ready=1`, `preattach=0`, the intent guard passed all
+  25 values, and hostapd actually **posted 4 EAPOL frames** (`eapol_posts=4`; last post 131 B
+  fc=0x0208 to the client, `eapol_msg=1` - the WPA2 msg1). The IPv6 boot-stall no longer latches the
+  lane; the P1/P2 fixes work.
+* **But no completion:** `eapol_tx=0`, `msg1=0`, `msg3=0`, `completed=0`, `timeouts=2`, `recovered=2`,
+  `quarantined=4`. The device-side data-class TX never completes the posted frames, so the client sees
+  no EAPOL, times out the 4-way, and deauths (reason 3) at ~10 s. A33 RESULT = **PARTIAL-TX**.
+
+So the last wall is now precisely **the data-class TX completion path** (the posted ring entries are
+never fetched/completed by the MAC/firmware: TXQ/ring consumer, doorbell/publish, or the data-class
+completion event). The next decode (A34) targets exactly that; one more fire after its fix.
