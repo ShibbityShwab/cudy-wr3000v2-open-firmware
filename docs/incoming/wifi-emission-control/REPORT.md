@@ -11809,3 +11809,40 @@ round305-a52b/analysis/) found:
 Next: build the witness-only A53 module + the round306-a53-datatx package (fixing the A28 duration
 validator, adding W4/W5/W6 by the staging side), audit it, then one attended fire in the next bench
 window. 
+# 384. A53 = THE WITNESS-ONLY DATA-TX MODULE BUILT (params stay 107; NO functional/wire change): W1 last-MPDU 64-B hexdump, W2 tx_ba + g0-id0 completion payload + last MSDU entry/table, W3 user/VAP/per-TID cells (user+0xF1 per-TID rate-install bytes r0-r7 = the H-FMT witness, per-band validity CA 0x1A852E+8r, per-user rate row CA 0x167E78+0x40*uid, VAP +0x144c/+0xd6c/+0xd6d, +0xEC..+0xFC rows), W4 filtered log-store ids (0x1016/0x105a/0x1077/0x1080/0x1099/0x109d/0x10a3/0x10aa); MODULE sha 030ec1b9..., DEPLOY sha 7ab7f6a4..., PATCH 0028 sha 57dd9537...; round306-a53-datatx STAGING+AUDIT IN FLIGHT
+
+A53 implements the witness set from the data-tx format decode. New pins: module tree/hi5622_wifi.ko
+2,021,964 B sha256 030ec1b9dd2ad8da820307b4b71c4e5f373073e2da22840b9df64824b926ea4f (107 params,
+unchanged); strip-debug deploy 609,140 B sha256
+7ab7f6a485d2e6eda434deb0c27a3e5e34a3b598f85fa83b7b782a08493b70b6; patch 0028 sha256
+57dd95377285f09fb30ce26cf34b9a54f3fbadf35544de8e1541f51944858fc9 (10,583 B, 286 lines, 10 hunks, 3
+files, +201/-2).
+
+* W1 `tx-witness last-mpdu` (data_tx_status): 64-byte host-memory snapshot taken at hdtx_send post time
+  (last_mpdu[]/last_mpdu_snap; snap=<len> B hex=<128 hex>; graceful unavailable when data_tx disabled;
+  ring/wire untouched).
+* W2 `tx-witness txba` (dp_tx_status): first <=16 dwords of the host tx_ba_info ring + the last g0-id0
+  completion payload already in the driver (verdict/waited_ms/pending/table[3]/txba[4]) + the last MSDU
+  entry/table image.
+* W3 `tx-witness cells` (h2d_status, resolved-user section): user+0xF1+0x20*TID bytes r0-r7 (the
+  rate-install byte the firmware gate needs ==2), per-band validity bytes CA 0x1A852E+8r, per-user rate
+  row CA 0x167E78+0x40*uid (words +0x20+4r), VAP +0x144c (CA 0x15DE54)/+0xd6c/+0xd6d (CA 0x15D774
+  bytes 0/1); the existing bandstage rows keep +0xEC..+0xFC and the per-user row.
+* W4 `tx-witness logstore` (h2d_status): <=8 filtered records for the eight log-store ids through the
+  existing reader (chunk pool 0x001180EC..0x00118600, payload pool 0x010030B0, stride 0x25C, magic
+  0x017E, id +0x0E, arg +0x14).
+* Read-only proof: the witness paths call only hi5622_fw_ram_read + strnlen/scnprintf/spinlocks; no
+  fw_ram_write/reg_write/writel/hdtx_frame_write; the only functional-path edit is a host-memory memcpy
+  of 64 MPDU bytes; symbols delta only the static h2d_logstore_show + strings; .text +2,228 B; page
+  budget ~3,663 B < 4,096. KATs 116/87/85/65/47 unchanged, harness 55/55. Patch 0028 verified
+  (forward/reverse/regen).
+
+Package plan round306-a53-datatx = the frozen round305-a52b base (same lever: A49 line +
+stock_bw20_zero=1 + AP_MLME_USER_RATE_IE=2) + A53 pins + the A28 early-window duration-validator fix
+(the A52b false INVALID: bash compared decimal 94.8 with `test -ge 60`; integerize/awk + self-tests) +
+in-window data_tx counters + W4 mon0 explicit fcsfail/control otherbss + channel 6/2437 HT20 (or a
+recorded inherited fallback; fail-closed readback) + >=120 s capture + W5 client AF_PACKET EAPOL capture +
+iw RX deltas + W6 C0 broadcast-data control attempt or explicit SKIPPED + TX-WITNESS verdict rows and
+deciders D1-D5. Staging+audit in flight; one attended fire in the next bench window. Report:
+opensource/docs/incoming/wifi-emission-control/next/trackA/A53-tx-witness.md (243 lines); evidence
+next/trackA/evidence/A53-*; local build/linux-kbuild/a53/.

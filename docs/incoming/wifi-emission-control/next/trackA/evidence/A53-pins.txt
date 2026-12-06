@@ -1,0 +1,85 @@
+== A53 data-TX witness module pins (witness-only; no new parameter, params stay 107)
+host stamp: 2026-12-06T21:1xZ (raw host clock)
+lane: wifi-emission-control, TrackA A53; host-only, no device contact, no
+fire, no commit/push.  WITNESS-ONLY: no functional behavior change, no wire
+change, no new register/firmware write, no new parameter (params stay 107).
+A28/A30/A32/A34/A37/A39/A41/A43/A45/A47/A49/A51/A51b/A51c/A52 paths are
+unchanged (byte-identical source for every functional/wire file); service.c
+(A25), the F1b image, the tracked firmware and the fire scripts are untouched.
+
+== THE WITNESS ROWS ==
+W1 'tx-witness last-mpdu' (data_tx_status, hi5622_data_tx.c): 64-byte host
+   snapshot of the last posted MPDU, taken at post time; row prints
+   snap=<len> B hex=<128 hex>.  Graceful 'unavailable' on the disabled path.
+W2 'tx-witness txba' (dp_tx_status, hi5622_dp_txrx.c): first <=16 dwords of
+   the host tx_ba_info ring (dp->txba, 0x800 B = 256 x 8 B) + the last g0-id0
+   completion payload already in the driver (dp_tx_complete_poll
+   verdict/waited/pending/table[3]/txba[4]) + last MSDU entry/table image.
+W3 'tx-witness cells' (h2d_status, h2d_send.c): user+0xF1+0x20*TID bytes
+   r0..r7, per-band validity bytes at CA 0x1A852E+8r, the per-user rate row
+   CA 0x167E78+0x40*uid (words +0x20+4r), and vap+0x144c / +0xd6c / +0xd6d
+   (CA 0x15DE54 / 0x15D774 bytes 0/1); the per-TID +0xEC..+0xFC rows remain
+   the existing "bandstage user cls" row, the per-user row is "bandstage rows
+   u1" and the band entries are "bandstage band".  Graceful 'unavailable'.
+W4 'tx-witness logstore' (h2d_status, h2d_send.c): filtered in-window
+   log-store ids 0x1016/0x105a/0x1077/0x1080/0x1099/0x109d/0x10a3/0x10aa via
+   the existing reader (chunk pool 0x001180EC..0x00118600, payload pool
+   0x010030B0, stride 0x25C, magic 0x017E, id +0x0E, arg +0x14), <=8 records;
+   prints hits=none / 0xID:0xARG pairs / SKIPPED.
+
+== PINS ==
+-- build tool (UNCHANGED; params stay 107):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 9a74957c5a6db10a36e0fea6d00d58ed136355e0a006a6d40a601904b1f666ca
+-- KAT tool (UNCHANGED; no new vectors this round):
+   /home/shibbityshwab/stockparity/tools/run-kat.sh
+   sha256 64a37a87ee7561662fa569dab30717fb24243185a061edd4880fd63a2571f871
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 2021964  sha256 030ec1b9dd2ad8da820307b4b71c4e5f373073e2da22840b9df64824b926ea4f
+   params 107, symtab symbols 4058, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 2021964  sha256 030ec1b9dd2ad8da820307b4b71c4e5f373073e2da22840b9df64824b926ea4f
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 609140  sha256 7ab7f6a485d2e6eda434deb0c27a3e5e34a3b598f85fa83b7b782a08493b70b6
+   107 params, .symtab/.strtab kept, symtab symbols 3997
+-- patch 0028:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0028-a53-tx-witness.patch
+   sha256 57dd95377285f09fb30ce26cf34b9a54f3fbadf35544de8e1541f51944858fc9
+   size 10583 B  lines 286  hunks 10  files 3  (+201/-2 lines)
+   applies on top of the 0002-0027 chain; forward+reverse+regeneration
+   identical; git apply --check OK
+-- patch base (fresh pre-edit copies):
+   h2d_send.c        9a519917e966e7938604c8168bdb132a36eceb112c94851f5e57911b3511930b
+   hi5622_data_tx.c  9630a2534e97cacfd154d344ea7c2a190d94d57f0a3ed855c22f3ab529e2adfe
+   hi5622_dp_txrx.c  f3a775189c566716fb3823ace9f83ff95c697a4e46cfcebb06141b3e2b3344bc
+-- edited sources:
+   h2d_send.c        20fc5b404e5cdb20324a564787b05a6cf20b7094eabd3cf803e44aa61948c78e
+   hi5622_data_tx.c  b0819f6a567826e0865a1c7657dae64d8f0a4d01b0b887ca2b868e794d6d3380
+   hi5622_dp_txrx.c  02749f07db09629160537ed0a999e3feae32e41e20a1f65eaa02135814b80627
+-- unchanged to the A52 pins (functional/wire code, verified by sha):
+   hi5622_ap_mlme.c ec304947... / hi5622_ap_mlme_logic.c e41751b3... /
+   hi5622_stock_parity.c 8e32fcf1... / hi5622_scan.c f13a58db... /
+   h2d_frames.c bba8472b... / hi5622_frame_post.c 7734d978... /
+   hi5622_data_tx_logic.c 06e88581...
+-- KATs: 116/116, 87/87, 85/85, 65/65, 47/47 (all unchanged; no new vectors)
+-- host frame/gate harness: 55/55 PASS (unchanged)
+-- artifact content check: modinfo 107 params; strings carry the four
+   'tx-witness ...' rows; symbol delta is the static witness helper
+   h2d_logstore_show (+ strings) only; .text +2,228 B, .rodata.str1.4 +652 B.
+
+== RISKS ==
+1. The cells/logstore rows need the user object / window ready; without them
+   they print 'unavailable'/'SKIPPED' (a SKIPPED decider makes the fire
+   INVALID).  The A52b run had the user object resolved and the window armed,
+   so both should print.
+2. The logstore is a snapshot: the in-window capture timing still matters
+   (the existing h2d_status capture points are used).
+3. The tx_ba ring is host-DRAM; it shows what the host published, not the
+   firmware's internal BA state (the report explicitly asked for the host
+   ring / firmware window read).
+4. The last-MPDU hex is the host-built MPDU; it proves the header/LLC/EAPOL
+   bytes, not the radiated PHY format.
+5. No on-air claim in this deliverable; the witness rows only feed D2-D5.

@@ -1,0 +1,20 @@
+== A53 two-build determinism
+claim: two clean builds of the SAME tree (A52 state 0027 + the A53 witness-only
+patch 0028) produce the SAME module and deploy bytes.
+
+-- two sequential clean builds (build.sh full clean) --
+build 1: /tmp/a53/build1-gates.out -> module 2,021,964 B
+  sha256=030ec1b9dd2ad8da820307b4b71c4e5f373073e2da22840b9df64824b926ea4f
+build 2: /tmp/a53/build2-gates.out -> module 2,021,964 B
+  sha256=030ec1b9dd2ad8da820307b4b71c4e5f373073e2da22840b9df64824b926ea4f
+saved copies: /tmp/a53/build1-module.ko vs /tmp/a53/build2-module.ko -> cmp IDENTICAL
+/tmp/a53/build1-deploy.ko vs /tmp/a53/build2-deploy.ko -> cmp IDENTICAL
+deploy sha256=7ab7f6a485d2e6eda434deb0c27a3e5e34a3b598f85fa83b7b782a08493b70b6 609,140 B
+
+-- content pins --
+params=107 (UNCHANGED; no new parameter), symtab symbols 4058
+(unstripped) / 3997 (strip-debug), vermagic=6.18.60 SMP mod_unload ARMv7 p2v8.
+The only symbol-table delta is the static witness helper h2d_logstore_show
+(local 't'; it was inlined before) plus the new string constants; see
+A53-guard-disasm.txt.
+VERDICT: byte-identical reproducibility from the tracked sources + pinned toolchain.

@@ -1,0 +1,12 @@
+== A53 host (device-free) frame/gate harness re-run
+A53 changes only status/print code and one host-memory snapshot; it touches no
+H2D carrier, validator, builder or MPDU byte.  The A49 55-check harness is
+unchanged and re-run as the H2D-layer regression guard.
+command: /tmp/a53/host_frames_test (A49 harness, compiled against the current
+         tree h2d_send_logic.c + h2d_frames.c + hcc_core.c; compile PASS)
+result: 55/55 checks pass.
+  switch wire = 000100001000230000005a5a01010000
+  notify direct wire = 000100001400220000005a5a0000010001000000
+  notify vendor wire = 000100001400220000005a5a0000010000000000
+A49 host frame/gate checks: 55 passed, 0 failed
+

@@ -1,0 +1,55 @@
+== A53 patch verification: 0028-a53-tx-witness.patch
+   (witness-only module: W1 last-MPDU snapshot, W2 tx_ba/completion row,
+    W3 cells row, W4 filtered log-store row; NO new parameter - params stay
+    107; no functional behavior change)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0028-a53-tx-witness.patch
+sha256: 57dd95377285f09fb30ce26cf34b9a54f3fbadf35544de8e1541f51944858fc9
+size: 10583 B  lines: 286  hunks: 10  files: 3
+added 201 / removed 2 source lines (diff headers excluded; the removals are the
+one early-return line that gained the unavailable row and the logstore helper
+placement - no existing logic line is changed).
+
+-- hunk map (10 hunks / 3 files) --
+  h2d_send.c:          W3 cells row (+0xF1 bytes, per-band validity bytes,
+                       per-user rate row, vap 144c/d6c/d6d) inside the
+                       existing user-section; W4 filtered log-store ids helper
+                       + row; the vap row d6c/d6d bytes
+  hi5622_data_tx.c:    W1 HDTX_LAST_MPDU_SNAP struct fields + the post-time
+                       host-memory copy + the 'tx-witness last-mpdu' status row
+                       (and the unavailable row on the disabled path)
+  hi5622_dp_txrx.c:    W2 'tx-witness txba' row: up to 16 tx_ba dwords and the
+                       last g0-id0 completion payload (verdict/table/txba) +
+                       the last MSDU entry/table read-back
+
+-- patch base (fresh pre-edit copies of the current A52 tree):
+  h2d_send.c             9a519917e966e7938604c8168bdb132a36eceb112c94851f5e57911b3511930b
+  hi5622_data_tx.c       9630a2534e97cacfd154d344ea7c2a190d94d57f0a3ed855c22f3ab529e2adfe
+  hi5622_dp_txrx.c       f3a775189c566716fb3823ace9f83ff95c697a4e46cfcebb06141b3e2b3344bc
+-- edited sources (post-patch):
+  h2d_send.c             20fc5b404e5cdb20324a564787b05a6cf20b7094eabd3cf803e44aa61948c78e
+  hi5622_data_tx.c       b0819f6a567826e0865a1c7657dae64d8f0a4d01b0b887ca2b868e794d6d3380
+  hi5622_dp_txrx.c       02749f07db09629160537ed0a999e3feae32e41e20a1f65eaa02135814b80627
+-- unchanged to the A52 pins (all functional/wire code; verified by sha):
+  hi5622_ap_mlme.c ec304947... / hi5622_ap_mlme_logic.c e41751b3... /
+  hi5622_stock_parity.c 8e32fcf1... / hi5622_scan.c f13a58db... /
+  h2d_frames.c bba8472b... / hi5622_frame_post.c 7734d978... /
+  hi5622_data_tx_logic.c 06e88581...
+-- tooling UNCHANGED: tools/build.sh 9a74957c5a6db10a36e0fea6d00d58ed136355e0a006a6d40a601904b1f666ca; tools/run-kat.sh 64a37a87ee7561662fa569dab30717fb24243185a061edd4880fd63a2571f871
+  (no new parameter, no new KAT vectors; the five KATs stay 116/87/85/65/47)
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ cmp regenerated diff with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0028-a53-tx-witness.patch -> OK
+
+-- behavior identity --
+The patch contains no change to a wire byte, frame builder, validator, carrier,
+ring index, parameter surface or default value.  The one functional-path edit is
+the post-time host-memory copy of the first 64 MPDU bytes into struct
+hi5622_data_tx (a pure memcpy of read-only local data; the posted buffer, the
+ring entries and the wire are untouched - the hdtx_send call graph is unchanged,
+see A53-guard-disasm.txt).  Everything else is added scnprintf/read code.

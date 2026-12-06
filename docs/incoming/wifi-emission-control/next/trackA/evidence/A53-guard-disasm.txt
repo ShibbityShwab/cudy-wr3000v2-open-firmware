@@ -1,0 +1,68 @@
+== A53 witness-only binary evidence: read-only proof + symbol/size delta
+   (built module: build 2)
+module: build2-module.ko sha256 030ec1b9dd2ad8da820307b4b71c4e5f373073e2da22840b9df64824b926ea4f
+        2,021,964 B, 107 params (UNCHANGED), vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claims:
+  * the four witness rows are read/print code only: their call graphs contain
+    no device/firmware write helper;
+  * the only functional-path edit is a host-memory memcpy of the first 64 MPDU
+    bytes at post time (struct hi5622_data_tx); the posted buffer/ring/wire and
+    the hdtx_send call graph are otherwise unchanged;
+  * the symbol delta is the witness helpers/strings only; no new parameter,
+    no new exported API.
+
+-- symbol delta vs the A52 module (/tmp/a52/build2-module.ko) --
+new function symbols (T/t):  h2d_logstore_show (local 't'; previously inlined
+                              into h2d_status_show) - the only added function
+removed function symbols:    none
+new/removed local data:      only .LC string constants and the standard
+                              compiler digit tables
+size deltas: .text 238,896 -> 241,124 B (+2,228); .rodata 11,866 -> 11,890
+(+24); .rodata.str1.4 135,542 -> 136,194 (+652, the new format strings);
+.text.unlikely unchanged.
+changed function sizes:
+  h2d_bandstage_show      0x188c -> 0x1a94  (+0x208: cells row)
+  h2d_logstore_show       (inlined) -> 0xa00 (+0xa00: filtered ids helper
+                                              now out of line)
+  h2d_status_show         0xac0 -> 0x458   (shrank: logstore moved out)
+  hi5622_data_tx_status   0x350 -> 0x3f8   (+0xa8: last-mpdu row)
+  hi5622_dp_tx_status_show 0xad8 -> 0xd28  (+0x250: txba row)
+
+-- read-only call graphs (objdump relocations) --
+h2d_status_show:     h2d_gate_check x6, h2d_gate_check_txq_addr,
+                     h2d_gate_name x8, h2d_msg_name, hcc_phase_name,
+                     hi5622_fw_ram_read x6, scnprintf x7
+h2d_logstore_show:   hi5622_fw_ram_read x13, strnlen, scnprintf x15,
+                     __fortify_panic x2, __stack_chk_fail
+hi5622_data_tx_status: _raw_spin_lock_irqsave/_unlock, scnprintf x8
+hi5622_dp_tx_status_show: mutex_lock/unlock, dp_txrx_le32 x5,
+                     dp_txrx_table_entry_wptr/rptr, dp_txrx_txe_is_processed,
+                     dp_txrx_txq_user_block x3, hi5622_dp_tx_entry_snapshot x2,
+                     dp_txrx_idx_count, memset, scnprintf x24
+  => only reads (fw-RAM read helper, local DMA/table readers, scnprintf).
+  No hi5622_fw_ram_write / hi5622_reg_write / writel / hdtx_frame_write call
+  appears in any witness path.
+
+-- hdtx_send call graph vs A52 (unchanged + one memcpy) --
+hdtx_build_data_mpdu, hdtx_classify_eapol, hdtx_decide_tx, hdtx_eth_parse,
+hdtx_frame_write, hdtx_is_multicast, hdtx_mpdu_fc, hi5622_dp_tx_data_poll,
+hi5622_dp_tx_data_poll_user, hi5622_dp_tx_data_post, hi5622_dp_tx_data_post_user,
+hsop_sta_find_const, queue_delayed_work_on x2, spinlock helpers (+ the existing
+one memcpy call - now also used for the snapshot).
+The added snapshot stores target the host struct only, e.g.:
+  3369c: strb r3, [r4, #1178]   ; struct hi5622_data_tx field (host memory)
+  336a0: str  r2, [r4, #1244]   ; last_mpdu_snap (host memory)
+  336a4: bl   memcpy            ; d->last_mpdu <- MPDU local buffer (host)
+                             ; (the ring publish and wire buffer writes above
+                             ;  are the pre-existing calls, unchanged)
+  => no new device-memory store, no ring index change, no wire byte change.
+
+-- PAGE_SIZE budget (h2d_status is one PAGE_SIZE=4096 B sysfs buffer) --
+A52b in-window h2d_status.txt was 3,371 B including the 78-byte ssh banner
+(~3,293 B of attribute text).  A53 additions:
+  vap row d6c/d6d:  <= ~24 B (or +16 B more when SKIPPED)
+  cells row:        <= ~190 B (f1 16 + bandval 16 + rate row 71 + labels)
+  logstore row:     <= ~150 B (label + up to 8 "0xNNN:0xarg" hits)
+  total             <= ~370 B  ->  ~3,663 B < 4,096.  scnprintf is bounded.
+The other two witness rows live in their own PAGE_SIZE attributes
+(data_tx_status ~933 B + ~200; dp_tx_status ~1,242 B + ~320).

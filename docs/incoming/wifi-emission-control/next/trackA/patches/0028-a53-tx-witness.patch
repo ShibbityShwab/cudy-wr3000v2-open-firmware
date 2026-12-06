@@ -1,0 +1,286 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -714,8 +714,10 @@
+ 		fl = hi5622_fw_ram_read(ctx, H2D_BS_VAP_18C_CPU);
+ 	}
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-			 "bandstage vap: vap144c=%s0x%02x d6f=%s0x%02x grp=%s0x%02x/%s0x%02x/%s0x%02x/%s0x%02x | vap3e0=%s0x%04x vap3e2=%s0x%04x vap3e4=%s0x%02x vap18c=%s0x%02x\n",
++			 "bandstage vap: vap144c=%s0x%02x d6c=%s0x%02x d6d=%s0x%02x d6f=%s0x%02x grp=%s0x%02x/%s0x%02x/%s0x%02x/%s0x%02x | vap3e0=%s0x%04x vap3e2=%s0x%04x vap3e4=%s0x%02x vap18c=%s0x%02x\n",
+ 			 sk, have ? (v & 0xffu) : 0u,
++			 sk, have ? (d6fw & 0xffu) : 0u,
++			 sk, have ? ((d6fw >> 8) & 0xffu) : 0u,
+ 			 sk, have ? ((d6fw >> 24) & 0xffu) : 0u,
+ 			 sk, have ? ((g[0] >> 8) & 0xffu) : 0u,
+ 			 sk, have ? ((g[1] >> 8) & 0xffu) : 0u,
+@@ -842,6 +844,53 @@
+ 						 hi5622_fw_ram_read(ctx, b + 0x10u));
+ 			}
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++			/* A53 (2026-12-06): W3 read-only cells row.  The full
++			 * per-TID +0xEC/+0xF0/+0xF8/+0xFC rows are the
++			 * "bandstage user cls" row above; the per-user rate row
++			 * is "bandstage rows u1" and the per-band validity/rate
++			 * entries are "bandstage band".  This row adds the
++			 * missing per-TID rate-install byte (+0xF1 stride 0x20),
++			 * the per-band validity bytes and the VAP width bytes. */
++			{
++				u32 uid = hi5622_fw_ram_read(ctx, obj + 0x18u) &
++					  0xffffu;
++
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "tx-witness cells: f1=");
++				for (r = 0; r < 8u; r++)
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 "%02x",
++							 hi5622_fw_ram_read(ctx, obj + 0xf1u +
++									    0x20u * r) & 0xffu);
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " bandval=");
++				for (r = 0; r < 8u; r++) {
++					u32 rw = hi5622_fw_ram_read(ctx, H2D_BS_RATE_CPU +
++								    8u * r);
++
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 "%02x", (rw >> 16) & 0xffu);
++				}
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " rate=[");
++				for (r = 0; r < 8u; r++)
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 "%08x%s",
++							 hi5622_fw_ram_read(ctx, H2D_BS_ROWS_CPU +
++									    0x40u * uid +
++									    0x20u + 4u * r),
++							 r == 7u ? "" : ",");
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "] vap144c=0x%02x d6c=0x%02x d6d=0x%02x\n",
++						 have ? (v & 0xffu) : 0u,
++						 have ? (d6fw & 0xffu) : 0u,
++						 have ? ((d6fw >> 8) & 0xffu) : 0u);
++			}
++		} else {
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "tx-witness cells: %s\n",
++					 have ? "unavailable (user object not resolved)" :
++					 "SKIPPED (window not ready)");
+ 		}
+ 	}
+ 
+@@ -1137,6 +1186,75 @@
+  * msg/payload is PKTRAM and is read through the six-region CA translator
+  * (hi5622_reg_read_ca), byte-granular.  Bounded: at most 2 chunks and 4
+  * records, SKIPPED-gated; no writes, no device state change. */
++/* A53 (2026-12-06): W4 read-only log-store id capture.  Walks the same
++ * bounded chunk list h2d_logstore_show builds and collects up to 8 records
++ * whose log id is one of the A53 filler-stage ids; pure reads only. */
++static void h2d_ls_target_ids(struct hi5622_pci *ctx, const u32 *chunks,
++			      unsigned int nchunk, char *out, size_t out_len)
++{
++	static const u16 ids[8] = {
++		0x1016u, 0x105au, 0x1077u, 0x1080u,
++		0x1099u, 0x109du, 0x10a3u, 0x10aau,
++	};
++	unsigned int c, nhit = 0u, total = 0u;
++
++	if (!out || !out_len)
++		return;
++	out[0] = '\0';
++	for (c = 0u; c < nchunk && total < 8u; c++) {
++		u32 ch = chunks[c], msg, capwo, cap, woff, baseidx, delta;
++		u32 payload, off, b6, b7;
++
++		if (ch < H2D_LS_CHUNK_LO || ch > H2D_LS_CHUNK_HI)
++			continue;
++		msg = hi5622_fw_ram_read(ctx, ch);
++		capwo = hi5622_fw_ram_read(ctx, ch + 8u);
++		cap = capwo & 0xffffu;
++		woff = (capwo >> 16) & 0xffffu;
++		b6 = h2d_bs_pk_read(ctx, msg + 6u, 1u);
++		b7 = h2d_bs_pk_read(ctx, msg + 7u, 1u);
++		baseidx = hi5622_fw_ram_read(ctx, H2D_LS_DESCBASE_CPU) &
++			  0xffffu;
++		delta = (b7 << 4) | (b6 >> 4);
++		if (msg < 0x01000000u || msg > 0x011dffffu ||
++		    delta < baseidx || delta - baseidx > 16u ||
++		    woff < 0x0cu || woff > cap || cap > 0x258u)
++			continue;
++		payload = H2D_LS_POOL_CPU + H2D_LS_STRIDE * (delta - baseidx);
++		for (off = 0x0cu; off + H2D_LS_REC_MIN <= woff && total < 8u;) {
++			u32 magic = h2d_bs_pk_read(ctx, payload + off, 2u);
++			u32 len = h2d_bs_pk_read(ctx, payload + off + 4u, 2u);
++			u32 id, arg;
++			unsigned int j;
++
++			if (magic != 0x017eu || len < H2D_LS_REC_MIN ||
++			    len > H2D_LS_REC_MAX || off + len > woff)
++				break;
++			id = h2d_bs_pk_read(ctx, payload + off + 0x0eu, 2u);
++			arg = h2d_bs_pk_read(ctx, payload + off + 0x14u, 4u);
++			for (j = 0u; j < 8u; j++) {
++				size_t used;
++
++				if (id != ids[j])
++					continue;
++				used = strlen(out);
++				if (nhit)
++					used += (size_t)scnprintf(out + used,
++								  out_len - used,
++								  ",");
++				scnprintf(out + used, out_len - used,
++					  "0x%03x:0x%08x", id, arg);
++				nhit++;
++				break;
++			}
++			off += len;
++			total++;
++		}
++	}
++	if (!nhit)
++		scnprintf(out, out_len, "hits=none");
++}
++
+ static void h2d_logstore_show(struct hi5622_pci *ctx,
+ 			      struct hi5622_hcc_service *h,
+ 			      char *buf, int *pp)
+@@ -1253,6 +1371,17 @@
+ 		}
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 	}
++	/* A53 (2026-12-06): W4 filtered ids row (read-only, bounded). */
++	if (have) {
++		char tids[160];
++
++		h2d_ls_target_ids(ctx, chunk, nchunk, tids, sizeof(tids));
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness logstore: %s\n", tids);
++	} else {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness logstore: SKIPPED\n");
++	}
+ 	*pp = pos;
+ }
+ 
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -79,6 +79,9 @@
+  * gate, drain the pending notification after this delay (the vendor notifies
+  * after the next push; this keeps the one-pending coalescing bounded). */
+ #define HDTX_KICK_DRAIN_MS	20u
++/* A53 (2026-12-06): W1 read-only last-MPDU snapshot (first 64 bytes kept in
++ * host memory at post time; no wire/behavior change). */
++#define HDTX_LAST_MPDU_SNAP	64u
+ 
+ /* Documentation-example STA address (locally administered); the probe frame
+  * destination.  Never a per-unit address. */
+@@ -289,6 +292,10 @@
+ 	u32	last_seq;
+ 	u8	last_da[ETH_ALEN];
+ 	u8	last_eapol_msg;
++	/* A53 W1: the first HDTX_LAST_MPDU_SNAP bytes of the last posted MPDU
++	 * (host-memory snapshot taken at post time; read only by the witness). */
++	u8	last_mpdu[HDTX_LAST_MPDU_SNAP];
++	u32	last_mpdu_snap;
+ };
+ 
+ /* ------------------------------------------------------------------ */
+@@ -691,6 +698,11 @@
+ 	d->last_fc = slot->fc;
+ 	d->last_seq = seq;
+ 	d->last_eapol_msg = slot->eapol_msg;
++	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
++	 * (pure host-memory copy; the posted buffer/wire is untouched). */
++	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
++			     (u32)HDTX_LAST_MPDU_SNAP : (u32)mpdu_len;
++	memcpy(d->last_mpdu, mpdu, d->last_mpdu_snap);
+ 	d->netdev = dev;
+ 	d->last_err = 0;
+ 	rc = 0;
+@@ -1406,13 +1418,15 @@
+ 	struct hi5622_data_tx *d;
+ 	unsigned long flags;
+ 	int n = 0;
++	unsigned int i;
+ 
+ 	if (!c || !buf)
+ 		return -EINVAL;
+ 	d = c->data_tx;
+ 	if (!d)
+ 		return scnprintf(buf, len,
+-				 "data-tx: data_tx=%u disabled (no pool; fail-closed default)\n",
++				 "data-tx: data_tx=%u disabled (no pool; fail-closed default)\n"
++				 "tx-witness last-mpdu: unavailable (data_tx disabled)\n",
+ 				 hi5622_data_tx_enable);
+ 	if (len == 0)
+ 		return 0;
+@@ -1453,6 +1467,15 @@
+ 			       d->last_rptr, d->last_wptr, d->last_err);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
++			       "tx-witness last-mpdu: snap=%u B hex=",
++			       d->last_mpdu_snap);
++	for (i = 0; i < d->last_mpdu_snap && n < (int)len; i++)
++		n += scnprintf(buf + n, len - (size_t)n, "%02x",
++			       d->last_mpdu[i]);
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n, "\n");
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
+ 			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u retries=%u err=%d} (cells/entries/txba in dp_tx_status)\n",
+ 			       hi5622_data_tx_user, d->peer_user,
+ 			       d->peer_bound ? 1u : 0u, d->peer_binds,
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -842,6 +842,53 @@
+ 					 q1ok ? "" : "SKIPPED ", q1ok ? q1 : 0u);
+ 		}
+ 	}
++	/* A53 (2026-12-06): W2 read-only tx_ba ring + last g0-id0 completion
++	 * payload witness (bounded 16 dwords; no writes, no device state change). */
++	{
++		u32 ba[16] = { 0u };
++		unsigned int nb = 0u, bi;
++
++		if (t->txba && t->txba_bytes >= 16u) {
++			nb = t->txba_bytes / 4u;
++			if (nb > 16u)
++				nb = 16u;
++			dptx_ba_dump_locked(t, ba, nb);
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness txba: n=%u bytes=%u txba[0..%u]=",
++				 nb, t->txba_bytes, nb);
++		for (bi = 0; bi < nb; bi++)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "%08x", ba[bi]);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness txba: last-g0id0-completion polled=%u verdict=%s waited_ms=%u pending=%u table={0x%08x,0x%08x,0x%08x} txba={0x%08x,0x%08x,0x%08x,0x%08x}\n",
++				 t->tx_complete_polled ? 1u : 0u,
++				 t->tx_complete_verdict == 1u ? "COMPLETED" :
++				 t->tx_complete_verdict == 2u ? "POST-ONLY" :
++				 "none",
++				 t->tx_complete_waited_ms,
++				 t->tx_complete_pending,
++				 t->tx_complete_table[0],
++				 t->tx_complete_table[1],
++				 t->tx_complete_table[2],
++				 t->tx_complete_txba[0],
++				 t->tx_complete_txba[1],
++				 t->tx_complete_txba[2],
++				 t->tx_complete_txba[3]);
++		if (t->tx_posted) {
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "tx-witness txba: last-entry=");
++			for (bi = 0; bi < DP_TXRX_TXE_BYTES; bi++)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "%02x", t->tx_last_entry[bi]);
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " last-table={0x%08x,0x%08x,0x%08x}\n",
++					 dp_txrx_table_entry_wptr(t->tx_last_table),
++					 dp_txrx_table_entry_rptr(t->tx_last_table),
++					 dp_txrx_le32(t->tx_last_table));
++		}
++	}
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 			 "completion rule: TX done when device rptr == published wptr (dp_tx_complete_poll is the bounded, once-per-load read that settles COMPLETED vs POST-ONLY); stop if a table read-back mismatches\n");
+ 	mutex_unlock(&t->lock);
