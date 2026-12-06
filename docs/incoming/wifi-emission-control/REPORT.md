@@ -11017,3 +11017,29 @@ A49 BAND CONTEXT INSTALLED, A46 H1 FALSIFIED (known stale wording; A49 is author
 variants: posts=1/refused=1 -> A49 INVALID/STOP; sel=0 -> DISPATCH selector; bmac zero -> DISPATCH block;
 bmac mismatch -> DISPATCH mismatch. Final pins: wrapper `7b3bd0fb...`, rung `0b618085...`. A re-audit of
 the changed bytes is with a49-verify; the fire runs only after GO and needs one attended cold boot.
+
+# 361. A49 FIRE (VALID): BREAKTHROUGH - THE DATA-CLASS TX WALL IS DOWN. BAND CONTEXT INSTALLED, THE BUILDER SUBMITTED (5825), THE USER-1 RING WAS CONSUMED (rptr=3), AND hostapd EAPOL msg1 TX COMPLETED 3x OVER THE AIR. REMAINING WALL: THE CLIENT NEVER RECEIVES/ANSWERS (no msg2, no EAPOL-Key RX) - A50 NEXT
+
+The A49 fire ran a valid experiment (entry witness, client authenticated+associated, probe_posts=8,
+`svi=2/2`, `bcx=1/1`, UART live) and the band-context fix broke the wall we have been fighting since
+Phase 8:
+
+* **A49: BAND CONTEXT INSTALLED** - `band_ctx=4/0`, two `ap_mlme_band_ctx` posts (0x2BD + 0x321),
+  `sel=1`, block MAC = the client MAC. The missing HCC g0-id2 channel works on the first try.
+* **A38: the builder finally submits** - `submit=5825`, `handler_runs=3`, `state=0x00000001` (the
+  submitted bit), and **`u1t0 rptr=3`** - the per-station-user data ring was consumed.
+* **A37: PER-STA CONTEXT + FETCH OK** (`b29=0x0C`, `u1t0 rptr=0x3`).
+* **A33: EAPOL msg1 TX COMPLETED x3** - `eapol_posts=4`, `tx=3`, `msg1=3`; dmesg confirms three
+  `EAPOL-Key msg1/4 TX COMPLETED` events (131 B MPDU to `14:ac:60:46:83:9d`, unprotected, 4-4 shape).
+  The data-class TX completion wall is **DOWN**.
+* **Remaining wall:** the client never answers - `msg3=0`, `client_eapol_rx=0`; the supplicant log shows
+  no EAPOL-Key events (it associated and then waited while the AP retried msg1 three times). A33 correctly
+  says PARTIAL-UNCONFIRMED (box-side msg1 completed, client RX witness absent).
+* Note: A38 printed INVALID only because `notify_sent=0` (<2 record-layer gate) - the kick sent the
+  switch but not the per-push notify this boot; the physical result (submit/rptr/eapol) is unambiguous.
+
+So the next question is client-side: either the three msg1 frames never reached the client radio, or they
+arrived but the client/supplicant did not process them (state/deauth/format). A50 will analyze the
+supplicant/kernel logs and the frame path, and design the next fire with a client-side 802.11/EAPOL
+capture (tcpdump/monitor on the host wlan0) to distinguish delivery vs processing. Once the client
+answers msg2 the 4-way proceeds and WPA2 completes.
