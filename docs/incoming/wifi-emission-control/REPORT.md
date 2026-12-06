@@ -11100,3 +11100,28 @@ The A50 fire is staged (module unchanged: deploy `7d989fd6...`/105 params, patch
 Independent a50-verify audit is running (host scripts read-only/safety, wrapper integration/cleanup,
 verdict parse/no false-PASS, rung perturbation, fire validity). The fire runs only after GO and needs one
 attended cold boot.
+
+# 364. A50 CAPTURE AUDIT: NO-GO AS STAGED (FIVE CAPTURE/VERDICT DEFECTS); ALL FIXED AND SELF-TESTED; FIRE STILL ON HOLD PENDING THE TWO ADVERSARIAL CAMPAIGN AUDITS
+
+The a50-verify audit verified the module/pins/fire-line/staging unchanged and no prior-behavior impact,
+but found five defects in the host capture/verdict code, all fixed:
+
+1. **M1:** the `to_client` parse greedily matched `eapol_to_client` (unequal fields mis-classified NOT
+   RADIATED); now parsed with a leading space (`s/.* to_client=.../`), self-tested with 5 vs 3 and 0.
+2. **M2:** the pcap declared radiotap (linktype 127) but stored bare 802.11 (radiotap dropped); now the
+   full frame (radiotap+MPDU) is written with the correct record length.
+3. **M3:** the FromDS test read `m[0]` (always 0) instead of `m[1]&0x02`; fixed (validation had 53 true
+   FromDS frames vs log 0).
+4. **M4:** the QoS LLC offset used 24+4; correct is 24+2 (+4 only if QoS and m[1]&0x80); fixed.
+5. **M5:** missing capture-validity gates: INVALID is now raised when the client never associated, when
+   the managed-wlan0 summary or the client MAC is missing (an empty EAPOL count cannot be trusted), and
+   when fewer than 10 AP-BSSID beacons were captured; also archived the three host scripts into the wave.
+
+Self-tests: RADIATED-NOT-DELIVERED (to_client=5, eapol_mon=3, wlan0_eapol=0), DELIVERED (wlan0_eapol=2),
+and INVALID on a missing wlan0 summary all classify correctly. New pins: wrapper `d8a99463...`, monitor
+sniffer `2106ea5b...`, rung/other scripts unchanged.
+
+**The fire remains ON HOLD** pending the two independent adversarial campaign audits (process/strategy and
+technical), requested by the operator because the campaign has felt like endless same-shaped probes. Their
+verdicts will decide whether we fire the A50 capture at all, do a systematic static/dynamic push, or
+reframe.
