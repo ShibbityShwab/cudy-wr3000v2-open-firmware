@@ -11713,3 +11713,43 @@ window proof, >=1-beacon sample, FCS/PLCP unavailable, log-wording regex depende
 Bench window plan: fire round305-a52b (one ~7 min run; beacon HT20 already proven, this run decides the
 AP serving/VALID-AP tuple and client EAPOL-Key RX); if it is BROKEN-AP-AGAIN, restore A49 and go no-fire
 mgmt-RX decode; the audited round304-a51c value-5 remains the independent fallback.
+
+# 382. THE BANDWIDTH AXIS IS CLOSED: CORRECTED A52b FIRE = AP VALID + BEACON HT20 PASS + CLIENT ASSOCIATED BUT STILL SILENT (BANDWIDTH-FIXED-BUT-SILENT); A51c VALUE-5 FIRE = LANE-INTACT-SILENT (BODIES/u3a EXACT, USER-RATE AXIS CLOSED); THE REMAINING WALL IS THE ON-AIR DATA TX FORMAT/RATE
+
+Two fires in one bench sitting (2026-12-06 20:42-20:51):
+
+**round305-a52b (corrected A52 package, beacon HT20 lever + AP_MLME_USER_RATE_IE=2):**
+
+* The AP is VALID: client ASSOCIATED at poll1; A28 entry present (entry_ts=0x00be51ee, entry_sa=client,
+  entry_ok=1, auth_posts=35, assoc_rsp_tx=2, tx_completions=11); the new RX witness is healthy
+  (mgmt rx_events=2/delivered=2, g1-id13 events=17, ap_mlme AUTH=35, auth_rsp_tx=1, rx
+  queued/parsed/dropped=15/15/0, client auth attempts=13, authenticated=1).
+* The BEACON HT20 gates PASS: 74 own-BSSID beacons (first t=12.148 s <=15 s), EID45 H=0x19AD bit1=0,
+  EID61 info=0x08 (width/SCO bits 0 -> PASS; RIFS allowed), assoc response present H=0x002C/width 0,
+  zero client "changed bandwidth in beacon" lines. Pre-fire seven wire bytes + mctx[0x12] all 0, first
+  own HT20 beacon at 12.148 s. Value-2 bodies consumed exactly; msg1 posted+completed 4x, rptr=3.
+* **But the client is still silent: client_eapol_rx=0, no EAPOL-Key lines.** The package printed INVALID
+  only because its A28 early-window validator miscalculated the window duration (dur=94.8 s reported as
+  "<60" -> a28_valid=0 -> gate_fail); every other witness is a PASS. Effective class:
+  **BANDWIDTH-FIXED-BUT-SILENT** - the beacon/assoc bandwidth was NOT the wall. The package needs the
+  duration-validator fix before that window block is used again.
+
+**round304-a51c (value 5 = the IE-derived 0x07D1 fields + runtime HT block):**
+
+* Value-5 bodies/u3a exactly as designed: u3a=0x0101 for the first time (0x07D1 sha 69917ea6), 0x07D5
+  sha 49d5fee7, u20=0x00020202, HT captured, VHT/HE zero, u3b/u3c=01/01, uE0=0xFFFF, uE4=0, uE8=0;
+  lane intact (msg1 posted+completed 4x, rptr=3, submit=4825/runs=5); client still silent
+  (client_eapol_rx=0; A50 data_to_client=0). Decider: PARTIAL / LANE-INTACT-SILENT.
+* **The user-rate axis is CLOSED:** values 2, 3 and 5 were all consumed exactly by the firmware and none
+  yields a client EAPOL-Key RX. Do not fire more user-rate values. (Artifacts were swapped to the
+  audited A51c pins for this fire and restored to A52 after.)
+
+**Conclusion and next:** with (a) the beacon HT20 and the assoc response consistent, (b) the AP answering
+auth/assoc, (c) the firmware consuming the captured per-user rate/PHY bodies exactly, and (d) msg1
+ring/DMA-completing 4x while the client receives nothing, the remaining wall is the **on-air data TX
+format/rate** - what the MAC actually radiates for the data-class msg1 (and whether it is radiated at
+all). Next is a host-only decode of the data-class TX format/rate selection (the class-1 builder, the
+per-user rate level use, format/bandwidth in the TX descriptor, the SMAC/queue path) plus improved on-air
+verification (driver-side last-MPDU hexdump, full tx_ba ring, FCS-fail monitor flags), then one audited
+fire with the fix/witness. Evidence: build/linux-kbuild/waves/round305-a52b/ and round304-a51c/;
+/tmp/fireA52b-main.log, /tmp/fireA51c-main.log.
