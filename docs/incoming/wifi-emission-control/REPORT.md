@@ -11846,3 +11846,31 @@ iw RX deltas + W6 C0 broadcast-data control attempt or explicit SKIPPED + TX-WIT
 deciders D1-D5. Staging+audit in flight; one attended fire in the next bench window. Report:
 opensource/docs/incoming/wifi-emission-control/next/trackA/A53-tx-witness.md (243 lines); evidence
 next/trackA/evidence/A53-*; local build/linux-kbuild/a53/.
+
+# 385. round306-a53-datatx FINAL: STAGED, FROZEN, RE-FROZEN AND INDEPENDENTLY AUDITED = GO (after the NO-GO B1 fix); THE WITNESS-ONLY FIRE IS READY FOR THE NEXT BENCH WINDOW AND WILL DECIDE H-FMT vs H-40/20 vs (a)/(c)
+
+The A53 witness fire package was staged, frozen, audited NO-GO for one blocking defect (B1: rung line 31
+prose missing its leading "#", so the rung would not parse when shipped; the audit also caught that the
+manifest syntax claim was false), fixed, re-frozen and re-audited FINAL GO:
+
+* Frozen pair: wrapper 134,745 B sha256 2a4d65f1... (comment-only change for the A50_MON_VERIFIED
+  wording), rung 44,992 B sha256 5864b559..., manifest 9,828 B sha256 0fd058da... (144 lines), beacon_gate
+  bbdd00cd..., client-eapol a50769ee..., parser 2aa25d95..., launcher 1,911 B sha256 a1b3cc7d...; A53 pins
+  module 030ec1b9/2,021,964/107, deploy 7ab7f6a4/609,140/107, patch 0028 57dd9537, A53 report 77b36ef5,
+  decode 30e7a752, params 107; lever unchanged (stock_bw20_zero=1 + AP_MLME_USER_RATE_IE=2).
+* Fixes: B1 rung line 31 prefixed with "# " (sh -n/bash -n rc=0); A28 early-window duration validator
+  fixed (awk d+0>=60; 94.8->WINDOWED, 59.9/empty->not) + self-tests; W4 mon0 explicit monitor flags
+  fcsfail/control otherbss + channel 6/2437 HT20 with readback and fail-closed MON row; W5 client
+  AF_PACKET EAPOL capture + wlan0 RX deltas; W6 C0 broadcast-data control attempt or explicit SKIPPED;
+  TX-WITNESS rows W1-W4/W5/W6/MON parsed with deciders D1-D5; in-window data_tx counters; packaged
+  self-tests: duration 6/6, beacon-gate 9/9, witness-rows 19/19 (W1-W4/W6 + D2/D3/D4/PASS-STEP paths).
+* Read-only proof kept: the A53 module adds only witness reads/host-memory snapshot; no functional/wire
+  change, no new param (107), KATs unchanged.
+
+Next: one attended fire in the next bench window. Its verdict decides H-FMT (user+0xF1 rows all zero ->
+firmware class-1 rate-install path, no host-side fix; SMAC-ITCM decode next), H-40/20 (msg1 on air with a
+40 MHz signature -> the one-byte F1 value 6 fix), (a) data class not radiating, or (c) client-side drop;
+W6 SKIPPED or any missing witness -> D1 INVALID (never a false pass). F1 (rate_ie=6) is not staged; it
+would be built only if H-40/20 is confirmed. Docs: build/audit/round306-a53-verify.md (90 lines,
+including the RE-AUDIT FINAL GO), build/audit/data-tx-format-decode.md; package
+build/linux-kbuild/waves/round306-a53-datatx/.
