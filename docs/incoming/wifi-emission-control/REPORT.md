@@ -12180,3 +12180,32 @@ build.sh unchanged (EXPECT_PARAMS=108); KATs 116/87/85/65/47/40 + new A54b 35/35
 Staging + audit in flight; one attended fire in the next bench window. Report:
 opensource/docs/incoming/wifi-emission-control/next/trackA/A54b-datatx-trigger-w3b.md; evidence
 next/trackA/evidence/A54b-*; local build/linux-kbuild/a54b/.
+
+# 395. round308-a54b STAGED AND FROZEN: THE A54b DATA-TX TRIGGER + W3B RAW-DUMP WITNESS + THE TWO A54-FIRE PACKAGE FIXES (A51 PRE-CHECK DEMOTED TO A WITNESS; MON NO LONGER GATED ON THE iw FLAGS SEGFAULT); FROZEN wrapper 6333a517, rung 6ead0b19, manifest b86bfa7e; delta audit in flight
+
+The A54b fire package is staged/frozen from the frozen A54 (RE-FREEZE 3) base with:
+
+* A54b pins: module 0f088df1/2,034,732/108; deploy 727e1fe0/614,192/108; patch 0030 0c1449ba (21,706 B, 548
+  lines, 19 hunks, 7 files); build.sh unchanged; A54b report; KATs 116/87/85/65/47/40 + A54b 35/35.
+* The data-tx provocation trigger (hi5622_data_tx_peer_set: after user_add, before the first EAPOL msg1;
+  one-shot, fail-closed, vendor order 0x0A 44 B -> 0x0B 20 B; ap_mlme hook removed; msg1 never delayed) and the
+  new `tx-witness probe: sent/posts/rc/uid` row.
+* The re-derived W3B witness (aligned word reads of user+0xE0..+0x10F; row user_ca/uid/f1/ff/fc/104/103/106/
+  ctx18c + raw 12-word dump; req+0x95/req+0xB4 unavailable-by-design).
+* The two package fixes demanded by the A54 fire: the A51 in-run pre snapshot is demoted to a printed WITNESS
+  (no pre_check_failed gate - it read the in-window consumed state and failed every good run), and MON_VERIFIED
+  = mon_ok + radiotap + 2437 with flags_rc/chan_rc recorded as witnesses only (the box iw set-flags segfault
+  rc=139 no longer invalidates the run).
+* The probe-evidence collector now reads data_tx_status + a33-early/a28/in-window dmesg + the frame-post summary
+  and ordering lines (the A54 "posted=0" was a capture-window artifact - the probe did post at t=66.895/66.947).
+
+FROZEN: wrapper build/linux-kbuild/waves/round308-a54b/assoc-final-fire-lineA.sh 140,735 B sha256
+6333a517d1950e0a08021bc7c4c41ab86a4c5eb588e842cf8b6f58ba40aaa664; rung lineA-box.sh 45,917 B sha256
+6ead0b193f4f03a88e2bbaf99f499ee5de729394870bccde6a0900a0c60c58a8; beacon_gate bbdd00cd/8,428;
+a53-client-eapol a50769ee/1,943; parser 2aa25d95/4,496; launcher /tmp/launch-fireA54b.sh 1,401 B sha256
+45b719b727b9546930aed63622c84eadf29cd23220b251f96a36e26d75a7769a; selftests duration 66287075, beacon
+5d3b069e, witness bcb43db7/4,630, a54checks d936a9c7; STAGE-MANIFEST.md 123 lines sha256
+b86bfa7ef79d2fc07fdd24ceda87fe9f6a0a81d47cfbd28cc1213d7047dd8286. Wave root clean (stale fire.log moved to
+prior-smoke/). All packaged selftests green from the repo root (6/6, 9/9, 11/11, 18/18); syntax clean; stale-pin
+grep NONE. Fire line = the A53/A54 line + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2 + RATE_PROBE=1. Delta audit in
+flight; one attended fire in the next bench window.
