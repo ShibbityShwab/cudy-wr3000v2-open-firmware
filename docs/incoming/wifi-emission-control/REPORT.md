@@ -11346,3 +11346,34 @@ transform decode (no fire). Evidence: build/linux-kbuild/waves/round301-a51b/ (f
 a28/h2d_status.txt, a28/data_tx_status.txt, box-out.log, client logs); /tmp/fireA51b-main.log. Note:
 the A38 record-layer block still prints INVALID for notify_sent=0 - known and not an A51 gate (the
 A51 verdict block is authoritative).
+
+# 372. A51b VALUE-3 FIRE (round302-a51b-v3) = PARTIAL / H2-CONFIRMED: VALUE-3 BODIES/MASKS EXACTLY AS DESIGNED (HT[3]=HT[4]=0x01, VHT/HE ZERO, uE0=0x3FFF, uE4=0, uE8=0) AND THE DATA LANE HEALTHY (msg1 completed 4x, rptr=3 = A49 level), BUT THE CLIENT IS STILL SILENT - THE REMAINING WALL IS THE IE->HANDLE TRANSFORM (THE CAPTURED 40 MHz-SESSION HT BLOCK IS NOT THE RIGHT HANDLE FOR OUR HT20 FIXTURE); NEXT IS THE HOST-ONLY FE450/FE48C/FE504 + VENDOR IE->HANDLE DECODE (NO FIRE)
+
+The A51b value-3 fire (frozen round302-a51b-v3, A49 line + ap_mlme_user_rate_ie=3; module
+aed28599..., deploy 7052609b..., params 106) ran on one attended cold boot. Valid run: AP_START=OK,
+class C, client associated at poll1, A28 valid, A49 band ctx installed, cfg_posts=12/0, no SKIPPED
+decider, sched PASS (switch_sent=1, runs=1, submit=3769, state=0x1).
+
+**Value-3 bodies/masks exactly as designed [V]:** A43 `u20=0x00020202`, HT block = the value-3 44 B
+(`01011eff097f00010000ffff...`, HT[3]=HT[4]=0x01), VHT/HE zero, `u3b/u3c=0x01/0x01`, `uE0=0x00003FFF`
+(the correct H2 witness: (1<<(HT[3]+13))-1 with HT[3]=1; value 2 had 0xFFFF, A49 baseline 0x1FFF),
+`uE4=0`, `uE8=0`. The stager/auditor caught that my brief said 0x1FFF (HT[3]=0); the frozen package
+correctly expects 0x3FFF.
+
+**Data lane healthy [V]:** A33 `eapol_posts=4 eapol_tx=4 msg1=4`, A38 `submit=3769 runs=1 state=0x1
+u1t0 rptr=0x00000003` (A49 level), A37 context+fetch OK, data_tx `completed=4 timeouts=0 recovered=0
+quarantined=0`, a34 kick `err=0`. So the box-side data path now correctly consumes and completes the
+EAPOL msg1 under the captured per-user rate/PHY context.
+
+**But the client is still silent [V]:** `client_eapol_rx=0`, no EAPOL-Key lines in supplicant.log (it
+shows association and then only its own deauth reason 3 on cleanup), client-kernel.log no EAPOL lines,
+A50 monitor `data_to_client=0 msg1_131=0` (single-MT7922 monitor caveat noted). Decider prints PARTIAL /
+H2-CONFIRMED and directs the next step: the remaining wall is the IE->handle transform - the HT/VHT/HE
+handle blocks were copied from the stock session (stock AP HE 40 MHz) and are not the correct handles
+for our HT20 ch6 fixture, so the MAC may radiate a PPDU format the MT7922 cannot decode. Next: the
+host-only decode of the vendor IE->handle transform (vendor 0x214E8/0x20CE4/0x20FB8/0x222B0; firmware
+FE450/FE48C/FE504 + FUN_00098BB4/FUN_0008F77C consumers) to compute the correct 44-B HT block (and zero
+VHT/HE) from OUR assoc IEs, then one audited fire (A51c / value 5). Do NOT fire value 4 for H2 (the
+frozen decider explicitly says so). Evidence: build/linux-kbuild/waves/round302-a51b-v3/ (fire.log,
+a28/h2d_status.txt, a28/data_tx_status.txt, box-out.log, supplicant.log, client-kernel.log,
+monitor-sniff.log/pcap, a33-early/); /tmp/fireA51b-v3-main.log.
