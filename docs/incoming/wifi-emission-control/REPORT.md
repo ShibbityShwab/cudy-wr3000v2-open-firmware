@@ -10935,3 +10935,35 @@ So the next decode target is H5: what sets the per-band selector `u8[0x001A6C18+
 per-band block (CA 0x001A8480+0x380*chip+0x1C0*band+0xA4), i.e. which host/firmware path must populate
 them (the 0x320-0x329 band/rate-context handler input, or a vendor band-config message our line never
 sends). A48 will decode that and propose the minimal fix. No bench action until it lands.
+
+# 358. A48 DECODE: THE H5 WALL IS THE MISSING HCC GROUP 0 / ID 2 CHANNEL - THE SELECTOR (CFG-PARAM 0x2BD) AND THE PER-BAND BLOCK (0x321/0x322/0x323/0x324) ARE WRITTEN ONLY BY THE TYPE-0x101 HANDLERS BEHIND THAT MESSAGE; OUR LINE NEVER SENDS A g0-id2 FRAME. FIX: DEFAULT-OFF ap_mlme_band_ctx (params 105) POSTING THE TWO CFG-PARAM FRAMES (0x2BD -> selector 1; 0x321 -> block MAC = STA MAC); A49 DISPATCHED
+
+A48 (decoder20, next/trackA/A48-h5-band-select-decode.md, 397 lines) decoded the H5 STOP:
+
+* **The selector is the default sub-builder class** of the TX request builder CA 0xEC8A8 (used only when
+  `req[+2]&3==0`); its only writer is the firmware host-cfg-param handler CA 0xEC7E8, sub-key **0x2BD**
+  (body[2]=0 set, value body[0xA]); 1 = class 1 = the band/data walk FUN_000EF2A8, 0 = class 0.
+* **The per-band block writer** is handler CA 0x66920, sub-keys **0x321** (memcpy body[0xA..0xF] ->
+  block+0xA4), 0x322/0x323 (flag +0xAA + class rate entry/validity), 0x324 (clear entries).
+* **Both sit behind HCC group 0 / id 2** -> internal type 0x101 (table CA 0x106EFC, range CA 0x106D64:
+  0x2BC-0x2C0 -> 0xEC7E8; 0x320-0x329 -> 0x66920). The vendor host builds these in
+  `hmac_config_alg_send_event` (CA 0x60BB8, type 0x101 from `wal_config_alg_cfg_param_host_entry`
+  CA 0xFC284) fed by vendor user-space WAL cfg packets. **Our line sends no g0-id2 frame ever** - only
+  g0-id1 config keys, txq/ctx/notify, g0-id6 mgmt and g2-id0 WAL - so both cells stay zero-initialised.
+  A47 confirms cf1/f8 are already correct: this is a missing host input, not a walk defect.
+
+**Recommended fix (A49, dispatched):** new default-off `ap_mlme_band_ctx` (params 104 -> 105): after the
+existing user-cfg family on association, post two fail-closed HCC group 0/id 2 frames (12 B header +
+12 B payload prefix {two zero words, u16 0x0101, u16 body_len} + body + 4 B pad): (A) cfg-param 0x2BD
+body[2]=0, body[0xA]=1 -> selector byte +2 = 1 (band path); (B) cfg-param 0x321 body[0xA..0xF]=STA MAC
+-> block+0xA4 = STA MAC so the fast path memcmp(class+0xF1, block6)==0 returns uid=1. The H2D safety
+catalogue/validator gains one structural allowlist entry; any refusal is counted/logged and the assoc
+is never aborted; no firmware RAM write, no new MAC register; optional 0x322 is deliberately excluded
+from the first fire.
+
+**Fire plan round298-a48:** the A47 line + params 105 + `ap_mlme_band_ctx=1`, one attended cold boot,
+working fail-closed UART; ENTRY WITNESS = client authenticated+associated, a28_valid=1, switch_sent=1,
+notify_sent>=2, handler_runs>=1, cfg_posts%6==0, cfg_refused=0, two ap_mlme_band_ctx dmesg lines, no
+SKIPPED decider. DECIDERS: sel 0 -> 1, bmac 0 -> client MAC, state 0x20 -> submit>=1 (or a new state).
+PASS-STEP = builder submit>=1 AND u1t0 rptr>0 AND data_tx completed>=1 AND eapol tx/msg1>=1 AND client
+EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED; first H2D refusal/desync on the new g0-id2 family = STOP.
