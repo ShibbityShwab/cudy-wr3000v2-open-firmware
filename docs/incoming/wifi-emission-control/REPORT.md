@@ -12055,3 +12055,33 @@ On launch (2026-12-06 ~22:08) the A54 provenance section ran with empty MOD/LOG 
 Root cause: the frozen A54 wrapper (build/linux-kbuild/waves/round307-a54-rateprobe/assoc-final-fire-lineA.sh 34c709f2...) goes from its A54 provenance block straight to FRESH=0; it is missing the entire A53 startup/definitions section the frozen A53 wrapper has (lines ~70-245: the recovery-door --arm gate, UART-capture start, W default, SCANLOG, EMISSION/CLIENT/.../VAP_FIX_AUTO env defaults, EX, MOD, PROBE, the stale-log clears). The wrapper passed bash -n and all package selftests because the missing block is runtime structure, not syntax, and the witness/fixture harnesses extract only the decider block; the launch smoke test - the first real execution - caught it.
 
 Fix path: rebuild the A54 wrapper mechanically from the FROZEN A53 wrapper (complete, audited) and apply only the documented A54 deltas (pins/provenance value updates, params 107->108 plus the rate_probe gates/forwarding, the A54 gates/rows/decider block, the folded pre-check/MON/C0 fixes, the W3b extraction), verify structurally (all base assignments present; A53-diff only the intended hunks), run a launch smoke test proving the wrapper reaches the fresh-boot wait with PROV PASS and a non-empty A54 provenance line, re-run all selftests, update the manifest, freeze, and request a delta re-audit. The A54 module/patch/report and the rung remain as audited (the rung will be diffed against the frozen A53 rung and rebuilt the same way if it also lost blocks).
+
+# 391. A54 PACKAGE REBUILT FROM THE FROZEN A53 BASE AND RE-FROZEN 3: THE MISSING STARTUP/DEFINITIONS BLOCK IS RESTORED; THE TWO REMAINING DEFECTS (A51/A52 GATES PARAM ASSERTIONS 107->108, A STALE DUPLICATE W3B_OK OVERRIDE, THE RUNG W6 BusyBox -b) FIXED; A REAL WRAPPER SMOKE TEST NOW PASSES (PROV PASS, NON-EMPTY A54 PROVENANCE, REACHES THE FRESH-BOOT WAIT, NOTHING DEPLOYED); ALL SELFTESTS GREEN; DELTA RE-AUDIT IN FLIGHT
+
+Rebuild (RE-FREEZE 3, 2026-12-06T22:20+07:00): the A54 wrapper and rung were reconstructed from the frozen A53
+package (wrapper 2a4d65f1, rung 5864b559) with only the documented A54 deltas, restoring the A53 startup/definitions
+block (recovery --arm gate, UART-capture start, W/SCANLOG/EX/MOD/PROBE, env defaults, stale-log clears) that the
+aborted launch showed was missing. The remaining defects found by the rebuild self-test were then fixed:
+
+* the A53-inherited A51/A52 GATES param assertions required 107; corrected to 108 (no quoted 107 remains in the
+  frozen wrapper/rung);
+* a stale duplicate W3B_OK override line (from an earlier merge) marked the expected `req95/reqB4=unavailable` row as
+  missing; removed - the single corrected predicate is `case *"ff="*"106="*`;
+* the rung W6 sender is the BusyBox-compatible neighbor-ARP ping `ping -c 1 -W 1 -I $W6_IF 192.168.77.254` (no -b),
+  with data_tx posts>0 still required.
+
+SMOKE TEST (new, required before freeze): with the launcher env the wrapper armed the recovery door, started the
+UART capture, printed the full A54 provenance line with non-empty deploy sha/size/params (12d30efb, 611940 B, 108
+params) and reached "wait for a fresh cold boot"; it was then killed before any cold boot/deploy - nothing was
+deployed. Evidence: build/linux-kbuild/waves/round307-a54-rateprobe/prior-smoke/
+fire-smoke-PROV-PASS-waiting-fresh-boot.log (and fire-smoke-provenance-fail.log for the aborted launch). The wave
+root is left without a fire.log so the launcher accepts the real fire.
+
+RE-FREEZE 3 frozen pair: wrapper 138,886 B sha256 50f6f3e3bae4e60cb860ab457ae285403fca54c76dd4ad6ee1dc01cd2f6113e0;
+rung 45,935 B sha256 4233984073277252c49c5cf14a7e4a900b62f12e43db99a813f64c21040df180; manifest 166 lines sha256
+2d7eb103bf92575596a163a418b0ac9778bd87574ca17a7fcd975a8e9e6b6cfe; beacon_gate bbdd00cd/8,428; a53-client-eapol
+a50769ee/1,943; parser 2aa25d95/4,496; launcher 1e1145d4/1,418; selftests duration 66287075, beacon 5d3b069e,
+witness 19d3dcfc, a54checks d936a9c7 (18/18). A54 pins/lever unchanged (module 1fd903e4/2,028,704/108, deploy
+12d30efb/611,940/108, patch 0029 9d4d9511, STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2 + RATE_PROBE=1). All
+selftests green from the repo root (6/6, 9/9, 11/11, 18/18); syntax clean. Delta re-audit in flight; fire in the
+next bench window once GO.
