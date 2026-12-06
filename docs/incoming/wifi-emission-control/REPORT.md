@@ -11587,3 +11587,35 @@ documentation sha note.
 Bench plan (one sitting): fire round303-a52-beacon first; if the beacon gates pass and the client still
 does not answer with the lane intact, fire the audited round304-a51c value-5 as the last user-rate test;
 else stop and go host-side (TX rate/format decode).
+
+# 379. A52 BEACON FIRE (round303-a52-beacon) = INVALID: THE ZERO WIDTH CODES BROKE THE AP'S SERVING (AP_START=OK BUT CLIENT AUTH TIMEOUTS, A28 ENTRY MISSING, OWN-BSSID BEACONS 6 VS ~75) AND THE STAGED PACKAGE ALSO HAD A MODULE-SHA GATE BUG (BOX DEPLOY sha 2c24c779 COMPARED AGAINST THE TREE PIN b26a0e1d) - NO BEACON-HT VERDICT IS EMITTABLE; THE A52 ZERO-CODE LEVER IS NOT SAFE AS STAGED AND A52b DECODE IS DISPATCHED
+
+The A52 beacon fire (A49 line + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2; module b26a0e1d,
+deploy 2c24c779, params 107) ran one attended cold boot and printed INVALID:
+
+* **AP up but not serving:** AP_START=OK and the VAP came UP at t=70.6 s (UART: start_ap plan with
+  key-0x0069 body[2]=0 -> mctx[0x12]=0, key-0x0124 body[1]=0, key-0x015D body[0]=0, key-0x0065
+  body[3]=0), but the CLIENT stayed no-assoc: 3x "Authentication request sent successfully" then
+  "SME: Authentication timed out"; A28 entry_ts=0/entry_ok=0/auth_posts=0/assoc_rsp_tx=0/a28_valid=0.
+* **Beacon emission collapsed:** own-BSSID beacons=6 (previous fires ~75-84), total beacons=44; the A52
+  beacon gate (needs >=20 own-BSSID beacons) printed INVALID, so no HT20/HT40- verdict can be emitted.
+* **Package bug:** the A52 GATES block compares the box module sha (the deploy sha 2c24c779) against the
+  TREE pin b26a0e1d, so it fails on every correctly-deployed run; the deploy pin is 2c24c779 and the tree
+  pin is host-side provenance only. The 17/17 self-test did not cover this path. Fix before any A52 rerun.
+
+Interpretation: the zero width codes (0/0/0/0) are apparently not a valid firmware width configuration -
+the AP starts but its beacons/management frames are not served/decoded (the prior decode only inferred
+the "20 MHz = subchannels-1 = 0" mapping from the stock HE40/HE160 pair 2/2/1/1; the stock APs were 40/160
+MHz, never a 20 MHz AP-start capture). Also unclear is whether the beacon HT Op IE (info 0x0F) is
+derivable from these width fields at all, since the prior decode showed the beacon HT Cap H=0x19AF is the
+firmware default 0x19EF with only the SGI bits patched by the 0x0127 worker. A52b decode (host) will:
+(1) explain why 0 breaks the AP from the four firmware workers and their downstream consumers; (2) map
+the valid code space and the correct 20 MHz codes (one-change candidates); (3) determine whether the
+beacon HT Op is host-controllable (else the 0x0127+0x8E wireless-mode route or a firmware decision);
+(4) spec the next fire A52b with VALID-AP deciders; (5) give the exact package gate fix.
+
+Do NOT retry A52 blind. The audited A51c value-5 fire (round304-a51c) remains ready as the independent
+user-rate lever. Evidence: build/linux-kbuild/waves/round303-a52-beacon/ (fire.log, a52-beacon-ht.txt,
+monitor-sniff.log/pcap, client.log, supplicant.log, box-out.log, a28/, a33-early/);
+/tmp/fireA52-main.log; UART build/uart-logs/20261206T130651Z-uart-fire-lineA.log. Decode:
+build/audit/a52b-bw-code-decode.md (in flight).
