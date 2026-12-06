@@ -12209,3 +12209,33 @@ b86bfa7ef79d2fc07fdd24ceda87fe9f6a0a81d47cfbd28cc1213d7047dd8286. Wave root clea
 prior-smoke/). All packaged selftests green from the repo root (6/6, 9/9, 11/11, 18/18); syntax clean; stale-pin
 grep NONE. Fire line = the A53/A54 line + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2 + RATE_PROBE=1. Delta audit in
 flight; one attended fire in the next bench window.
+
+# 396. round308-a54b = FINAL GO AFTER THE DELTA RE-AUDIT (RE-FREEZE A54b-2): B1-B3 FIXED AND VERIFIED; THE A54b DATA-TX-TRIGGER FIRE IS READY FOR THE NEXT BENCH WINDOW
+
+The delta re-audit gave FINAL GO: the W3B availability guard now treats only an empty/literal-unavailable row as
+missing (a normal row requires user_ca=+f1=+106=) so a real fire can no longer be invalidated by the row's
+by-design req95/reqB4=unavailable suffix; both witness/a54checks selftests now default to the frozen round308 wave
+and the launcher assertion points at /tmp/launch-fireA54b.sh (they were previously validating round307 - the reason
+B1 was missed); the new H (PROBE-NOT-POSTED) and I (PASS-FULL) fixtures exist and pass, and the decider order now
+places PROBE-NOT-POSTED before the generic missing-row INVALID with PROBE removed from A54_MISSING.
+
+FROZEN (RE-FREEZE A54b-2): wrapper build/linux-kbuild/waves/round308-a54b/assoc-final-fire-lineA.sh 140,734 B
+sha256 7dcf4469089cfe699667e0a12798dce5de5cab904fe6bc71d5250957513747b5; rung lineA-box.sh 45,917 B sha256
+6ead0b193f4f03a88e2bbaf99f499ee5de729394870bccde6a0900a0c60c58a8; beacon_gate bbdd00cd/8,428; client-eapol
+a50769ee/1,943; parser 2aa25d95/4,496; launcher /tmp/launch-fireA54b.sh 1,401 B sha256
+45b719b727b9546930aed63622c84eadf29cd23220b251f96a36e26d75a7769a; selftest-duration 66287075, beacon
+5d3b069e, witness 84e75a2d/5,169, a54checks 9641e9e2/2,293; STAGE-MANIFEST.md 123 lines sha256
+f0814554075db9c091476715a4a7c2afc06d5e46b301e40c6e82cf1886ff38ed. A54b pins unchanged: module
+0f088df1/2,034,732/108, deploy 727e1fe0/614,192/108, patch 0030 0c1449ba; lever STOCK_BW20_ZERO=1 +
+AP_MLME_USER_RATE_IE=2 + RATE_PROBE=1. All packaged selftests green FROM THE REPO ROOT against the frozen round308
+wave (duration 6/6, beacon 9/9, witness 13/13, a54checks 18/18); syntax clean; wave root clean (prior A54-fire
+evidence in prior-a54/, stale fire.log in prior-smoke/); only the inherited selftest control reference to
+round305-a52b remains (control pcap).
+
+Non-blocking record nits (frozen manifest preserved intentionally): the manifest §0 still cites the round307
+manifest sha as 891cb728 (actual 2d7eb103) and §8 records witness PASS=11 (actual 13); the A54b-pins.txt deploy line
+was corrected in the evidence (614,192 B / params 108). The fire verdict must check: probe evidence from any
+source, the W3B fields + raw dump (with the +0x106=0x0040 discriminator - the A54 fire showed f1=0x02 from a
+firmware-internal writer, so H-FMT CLOSED alone is not proof the host provocation was consumed), W1/W2/W3/W4/W5/W6/
+MON, the A51 witness-only pre snapshot, then D1 -> PASS-FULL -> PASS-STEP -> PROBE-NOT-POSTED -> H-FMT CLOSED /
+(a) NEVER RADIATED -> PROBE-NOT-CONSUMED.
