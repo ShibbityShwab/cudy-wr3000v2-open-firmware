@@ -11276,3 +11276,42 @@ handle blocks for the capabilities derived from OUR assoc IEs (HT block only for
 or require the host-side IE->handle transform. Evidence: build/linux-kbuild/waves/round300-a51/
 (fire.log, a28/h2d_status.txt, a28/data_tx_status.txt, box-out.log, a33-early/); analysis
 build/audit/a51-fire-analysis.md (in progress).
+
+# 370. A51 FIRE ROOT CAUSE (host decode) = TWO CONFIRMED PER-USER CONTRADICTIONS: THE 0x07D5 WORKER IS CONTENT-BLIND AND DERIVES RATE MASKS uE0/uE4/uE8 FROM THE HANDLE BLOCK BYTES (A51 INSTALLED THE STOCK 40 MHz HE SESSION BLOCKS -> uE0=0xFFFF, uE8=0x7FFFF UNDER PROTOCOL MODE 0x02), AND THE SAME HT BLOCK OVERWRITES THE 20 MHz BANDWIDTH BYTES mac_user+0x53/+0x54 (CAPTURED 3/5 vs OUR 1/1); SMAC NEVER FETCHES THE USER-1 CELL -> rptr=0, NO msg1 COMPLETION. NEXT LEVER A51b = `ap_mlme_user_rate_ie` VALUES 2/3/4 (mode-aware blocks; +20 MHz bw; +blocks-zero control) + a read-only uE0/uE4/uE8 witness; ONE FIRE AT VALUE 2, THEN VALUE 3 IF NEEDED.
+
+The a51-analyst (host-only) decoded the A51 fire STOP:
+
+* **Every measured per-user delta is explained by the four body writes** (H3 refuted): class-1 inputs
+  unchanged (class rows, per-class records, walk to uid=1), a34 kick err=-16 is identical in the valid
+  A49, ring publish identical (posts=4, wptr=4, TXQ count 4); no SKIPPED decider, cfg_refused=0, no
+  panic/fault. The builder still submits (state=1; submit 1763->1977) but the SMAC never fetches the
+  user-1 cell -> rptr=0 and no msg1 completion: the refusal is after submit, in the only changed input.
+* **0x83F4C (the 0x07D5 worker) is content-blind [V]:** it copies body[0x8D]->user+0x20 (0x83F78), then
+  UNCONDITIONALLY installs the HT/VHT/HE blocks via FE450/FE48C/FE504 (0x83FAA/0x83FB4/0x83FBC), then
+  derives rate masks from the block bytes WITHOUT reading the mode byte (0x83FC0-0x8405F):
+  user+0xE0 = uxth(2^(13+HT[3])-1), user+0xE4 only if VHT[20]=1, user+0xE8 =
+  2^(16+((HE[5]>>3)&3))-1 only if HE[0]=1. A49 (zero blocks) gave uE0=0x1FFF and skipped the HE branch;
+  A51 installed the stock 40 MHz HE-session blocks -> uE0=0xFFFF and uE8=0x7FFFF under protocol mode
+  0x02 (HT-only). FE412/FE450/FE48C/FE504 are pure copy getters/setters - they cannot refuse a format;
+  the contradiction is created by the derived masks and consumed downstream.
+* **Second confirmed contradiction (H2) [V]:** the 0x87C54 (0x07D1) worker writes body[2]->HT[3],
+  body[3]->HT[4] (mac_user+0x53/+0x54 = the bandwidth fields, proven by vendor 0x634C4), and the
+  0x07D5 replay overwrites our 20 MHz 0x07D1 bytes 1/1 with the captured 40 MHz HT[3]=3/HT[4]=5.
+* **Ring consumption:** rptr (cell 0x01060850+12*(tid+8*user)) is written by the SMAC on fetch (A34);
+  CPU0 state 0x1675AC+0x10*band+0xC only records the CPU0 gate/submit (0x8F120), so state=1 + growing
+  submit proves CPU0 submitted and the SMAC never fetched. SMAC-side consumer/reject remains [U]; a
+  candidate CPU0 consumer reading the blocks is FUN_00098BB4 (from FUN_0008F77C at CA 0x8FD88).
+* **A51b (ranked):** value 2 = mode-aware body (keep the captured HT block; zero VHT/HE unless the
+  derived mode has 0x04/0x08 -> our HT-only fixture zeroes both); value 3 = value 2 + HT[3]/HT[4]:=01/01
+  (the 20 MHz bw bytes our own 0x07D1 body carries) to fix H2; value 4 = all blocks zero + mode 0x02
+  (control); value 1 stays the frozen A51 verbatim. Add a read-only witness of user+0xE0/+0xE4/+0xE8 to
+  the h2d_status user row (no wire change); params stay 106, EXPECT_PARAMS=106, default 0.
+  Expected value-2 witnesses: VHT/HE blocks zero, HT = captured, u20=0x00020202, u3b/u3c=01/01,
+  uE0=0xFFFF (unchanged), uE8 != 0x7FFFF; PASS-STEP = msg1 TX completion >= 1 AND client EAPOL-Key RX
+  (completion alone is not new - A49 completed 3x); completion + client silent -> value 3/(c); rptr=0/
+  completion=0 -> H1 refuted -> value 3, then value 4, then the IE->handle transform decode (c).
+
+A51 stays STOP; the A49 package remains the restore point and must not be re-fired as the next step (it
+is the measured control and would not discriminate H1/H2). Report: build/audit/a51-fire-analysis.md
+(176 lines); analysis artifacts build/linux-kbuild/waves/round300-a51/analysis/ (witness-diff-A49-A51,
+fw-decode-ca-index, a51b-bodies + verifier, firmware disassembly dumps).
