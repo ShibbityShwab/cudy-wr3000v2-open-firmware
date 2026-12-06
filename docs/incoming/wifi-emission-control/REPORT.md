@@ -10995,3 +10995,25 @@ A49 (impl2) implements the A48 fix and is staged:
 
 Independent a49-verify audit is running (pins/default-off/wire bytes/allowlist/staging honesty). The fire
 runs only after GO and needs one attended cold boot; first g0-id2 refusal/desync on the wire = STOP.
+
+# 360. A49 ROUND-2: THE DECIDER-ORDER BLOCKER FIXED AND THE CLASSIFIER HARDENED (A46 PARSE MOVED BEFORE A49; STRICT BAND-CONTEXT INSTALLED CRITERIA); FINAL WRAPPER 7b3bd0fb; RE-AUDIT REQUESTED
+
+The A49 audit gave GO on the module/artifact/wire and found one blocking wrapper evidence defect plus
+nits; all fixed (wrapper/rung only; module/pins unchanged: deploy `7d989fd6...`/601,760/105, patch 0023
+`3d5a8fc2...`):
+
+1. **blocker:** the A49 verdict block ran BEFORE the A46 parse assignments, so with `set -u` the A49
+   classification always printed DISPATCH FAILURE (selector "?") and could never report success. The A46
+   parse block was moved before the A49 block; the A46 echo/classification stays after A49.
+2. the A49 GATES/INVALID text now strips the `band_ctx=` prefix (no double prefix).
+3. the A49 classifier is hardened: INVALID when the A46 decider rows are missing/SKIPPED; DISPATCH
+   FAILURE when sel != 1, bmac all-zero, or bmac != client MAC; BAND CONTEXT INSTALLED only when
+   sel == 1 and bmac == client MAC.
+4. stale "params 105" in the A46 RESULT text -> 106;
+5. the rung line-73 leftover comment tail removed.
+
+End-to-end replay of the A43+A45+A46+A49 blocks on a synthetic valid capture: A43 PRESENT, A45 PRESENT,
+A49 BAND CONTEXT INSTALLED, A46 H1 FALSIFIED (known stale wording; A49 is authoritative). Disk-only
+variants: posts=1/refused=1 -> A49 INVALID/STOP; sel=0 -> DISPATCH selector; bmac zero -> DISPATCH block;
+bmac mismatch -> DISPATCH mismatch. Final pins: wrapper `7b3bd0fb...`, rung `0b618085...`. A re-audit of
+the changed bytes is with a49-verify; the fire runs only after GO and needs one attended cold boot.
