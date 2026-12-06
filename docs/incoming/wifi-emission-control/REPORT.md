@@ -11452,3 +11452,28 @@ completion>=1. If the lane is intact and the client is still silent after this, 
 the beacon HT40-/assoc-HT20 bandwidth inconsistency (REPORT 373) and the next work is the beacon
 bandwidth fix. Report: opensource/docs/incoming/wifi-emission-control/next/trackA/A51c-correct-0x07D1.md
 (257 lines); evidence next/trackA/evidence/A51c-*; local build/linux-kbuild/a51c/.
+
+# 375. A51c VALUE-5 FIRE PACKAGE round304-a51c STAGED AND FROZEN: THE LAST USER-RATE FIRE - CORRECTED 0x07D1 IE-DERIVED BODY (u3a 0x0103 -> 0x0101) + RUNTIME HT BLOCK; DECIDERS: PASS-STEP = CLIENT EAPOL-KEY RX>=1 AND msg1>=1; LANE-INTACT-SILENT -> NO-FIRE BEACON HT BANDWIDTH DECODE (NO MORE USER-RATE FIRES); LANE-BROKEN -> BACK OUT TO VALUE 2
+
+The A51c value-5 fire package is staged and frozen (host-only): wrapper
+build/linux-kbuild/waves/round304-a51c/assoc-final-fire-lineA.sh 101,769 B sha256 c47b5c73... (1,131 lines);
+rung lineA-box.sh 41,285 B sha256 455834a8... (519 lines); manifest 25,039 B sha256 3da137f6... (319 lines);
+launcher /tmp/launch-fireA51c.sh 2,073 B sha256 8f4e3082.... Base = the frozen A51b-v3 package (byte-identical
+untouched); diff 15 hunks / 416 diff lines. Pins: module e88159e9.../2,010,112/106; deploy
+e66ba96a.../604,636/106; patch 0026 f00834b6...; A51c report 9a776d40.../17,400 B/257 lines; F1b
+bac39a19; build.sh 722226d1 EXPECT_PARAMS=106. Fire line = the A49 line + AP_MLME_USER_RATE_IE=5; A51 GATES
+prints effective=5/5 value=5 params=106.
+
+New/frozen decider rows: 0x07D1 u3a is a NEW consumed gate, expected 0x0101 (value-3 saw 0x0103, A49
+0x0000; mismatch -> INVALID); bodies: HT = the captured 44-B block (0x07D5 sha 49d5fee7), VHT/HE zero,
+u20=0x00020202, u3b/u3c=01/01; masks uE0=0xFFFF, uE4=0, uE8=0 are witnesses. Classes: PASS-FULL;
+PASS-STEP (client EAPOL-Key RX>=1 AND msg1 completion>=1); PARTIAL / LANE-INTACT-SILENT (rptr>0, msg1>=1,
+correct value-5 bodies/u3a, client silent -> remaining wall is the on-air format/bandwidth: beacon HT40- vs
+assoc HT20; next is the NO-FIRE beacon HT-op / 0x0127 decode, no more user-rate fires); FAIL / LANE-BROKEN
+(rptr=0 or msg1=0 -> 0x07D1 change unsafe, back out to value 2); INVALID fail-closed; STOP unchanged. F1
+semantics retained. Self-test 38/38 against the exact frozen block (including the real value-3 fire
+evidence -> INVALID against value-5 expectations; synthetic value-5 -> LANE-INTACT-SILENT / PASS-STEP /
+PASS-FULL; rptr/completion zero -> LANE-BROKEN; u3a/body/mask failures -> INVALID; witnesses not gates).
+Freeze stamp 2026-12-06T19:16:19+07:00 (12:16Z). The frozen wrapper/rung pair is the only pair to fire;
+value 5 is the LAST user-rate fire. A49 restore point remains round298-a48; device rollback is the
+unchanged physical recovery. Audit (a51c-verify) in flight. Evidence: build/linux-kbuild/waves/round304-a51c/.
