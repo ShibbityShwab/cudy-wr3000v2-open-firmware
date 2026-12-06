@@ -11125,3 +11125,47 @@ sniffer `2106ea5b...`, rung/other scripts unchanged.
 technical), requested by the operator because the campaign has felt like endless same-shaped probes. Their
 verdicts will decide whether we fire the A50 capture at all, do a systematic static/dynamic push, or
 reframe.
+
+# 365. PROCESS CORRECTION + ADVERSARIAL STRATEGY AUDIT (2026-12-06): CLAIMS ABOUT msg1 "OVER THE AIR" WERE NOT PROVEN; THE CAMPAIGN IS CONVERGING BUT THE WORKING STOCK REFERENCE HAS NEVER BEEN USED FOR THE DATA PATH. DECISION REQUESTED: (A) EMPIRICAL LOOP (CAPPED), (B) SHORT SYSTEMATIC STOCK-REFERENCE PUSH (RECOMMENDED), (C) REFRAME
+
+Following the operator concern that the campaign felt like endless same-shaped probes, two independent
+adversarial audits were commissioned. The strategy audit (build/audit/adversarial-strategy-audit.md,
+239 lines) reports:
+
+* **Claims were promoted to the one-page truth without post-fire verification.** STATUS/WHERE-WE-ARE and
+  REPORT #361 said EAPOL msg1 "TX COMPLETED 3x over the air"; the completion is a device-rptr read
+  (`hdtx_poll_user`), the A49 wave has no on-air capture (`scan.log` 0 B) and the client saw zero
+  EAPOL RX. A50 corrected this the same day. The one-page truth is corrected in this commit. Root cause:
+  every `aXX-verify` is a pre-fire staging audit; there is no post-result verifier.
+* **Two fires were procedurally wrong:** A45 ran before its audit and on a model A46 refuted within 2 h
+  (the "uid=1" was the class+0xF8 cache); A35 spent a boot on a control A36 found invalidly timed.
+* **The campaign is converging, not random:** 17 boots (11 valid/6 invalid) since A28, ~10 confirmed
+  mechanism changes, ~6 refuted hypotheses, each lane following the previous decode (data-TX lane ->
+  queue key refuted -> per-STA context -> pump dead -> band stage -> band block -> submit/ring
+  consumption). The operator premise is confirmed where it matters: on 2026-11-28 the same box/silicon/
+  FIRMWARE.bin and the same laptop client completed a FULL WPA2 client session under the vendor 5.10
+  stack with live data (mem-entries 2026-11-28 23:15: wpa_state=COMPLETED, RX 11,935 B / TX 7,147 B).
+* **The highest-leverage analysis NOT yet done:** a stock-boot, real-client-session DUAL REFERENCE
+  capture - boot the stock stack, put the laptop on it as the WPA2 client (proven 2026-11-28), and run
+  the existing S08 `omo_h2dsampler` aid to capture (a) the vendor complete H2D message stream from boot
+  through AP start, client auth/assoc/4-way and live data, and (b) the live firmware per-STA/band/
+  rate-context objects at the same moments (the same objects A43/A45/A47 read on the failing boot); then
+  diff (a) against our A49-line H2D post list and (b) against our witness reads. One session yields the
+  complete message set of a working WPA2 data path - including the 0x322/0x323 rate context whose rate
+  word semantics remain [U] - ending the per-family guessing. All mechanisms exist in the repo; cost
+  one attended session (~2-3 h) + ~0.5 day host diff. Kill: if the stock client cannot complete the
+  4-way on stock, the premise is falsified and the bench must be re-baselined first.
+* **Process fixes requested by the audit:** freeze new A-lane decodes until the reference or the A50
+  decision; add a post-result verifier to the fire protocol; one strategy decision instead of another
+  "continue" (DECISIONS D8-D30 were 23 continuation approvals).
+
+DECISION REQUESTED FROM THE OPERATOR: (A) continue the empirical loop - re-audit/fire the A50 capture,
+then A51 `ap_mlme_band_rate` with an unvalidated zero rate word; cap at 3 fires. (B) **RECOMMENDED** - a
+short systematic push: (1) host-only decode of the vendor rate-context sender chain to the rate-word
+source; (2) one attended stock session for the dual reference capture; (3) host-only diff -> parity gap
+table (message id, body, required for assoc/data, does our line send it); (4) one attended fire
+implementing the gap family(ies) behind one default-off param, audited; PASS-STEP = client EAPOL-Key RX/
+msg2, PASS-FULL = CTRL-EVENT-CONNECTED. (C) reframe - not warranted. The A50 capture fire remains ON HOLD
+until this decision; its staged fixes are applied (wrapper `d8a99463...`, monitor sniffer `2106ea5b...`)
+but a re-audit of the changed lines is still owed, and the monitor route was only validated on ch40
+(ap_beacons=0) not on ch6/the DUT.
