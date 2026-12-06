@@ -11477,3 +11477,48 @@ PASS-FULL; rptr/completion zero -> LANE-BROKEN; u3a/body/mask failures -> INVALI
 Freeze stamp 2026-12-06T19:16:19+07:00 (12:16Z). The frozen wrapper/rung pair is the only pair to fire;
 value 5 is the LAST user-rate fire. A49 restore point remains round298-a48; device rollback is the
 unchanged physical recovery. Audit (a51c-verify) in flight. Evidence: build/linux-kbuild/waves/round304-a51c/.
+
+# 376. BEACON HT BANDWIDTH DECODE = THE LIKELY REMAINING SILENCE CAUSE: THE FIRMWARE-BUILT BEACON CAN NEVER RECEIVE HOSTAPD'S HT20 IE (THE 0x0127 WORKER CARRIES NO BANDWIDTH BYTE), AND OUR STOCK-PARITY AP-START FRAMES FEED IT THE STOCK HE40 SESSION'S "1" BW CODE (MISLABELLED AS 20 MHz) - SO THE BEACON ADVERTISES HT40- WHILE THE ASSOC RESPONSE IS HT20 AND THE CLIENT FOLLOWS THE BEACON TO 40 MHz; MINIMAL FIX = NEW DEFAULT-OFF `stock_bw20_zero` (params 106 -> 107) ZEROING THE AP-START BW CODES; A52 BUILD DISPATCHED; FIRE round303-a52-beacon IS NOW THE PRIMARY NEXT FIRE (VALUE-5 REMAINS THE SECONDARY LEVER)
+
+The beacon HT bandwidth decode (build/audit/beacon-ht-bandwidth-decode.md, 180 lines; artifacts
+build/linux-kbuild/waves/round302-a51b-v3/analysis/beacon/) found:
+
+* **The assoc response is host-built HT20** (EID45 H=0x002C, EID61 info 0x00); **the beacon is
+  firmware-built** and the 0x0127 worker CA 0x84DA4 only patches two SGI bits (body+0x8A -> VAP+0x34C
+  bit3 at 0x84E52/0x84E60; +0x8B -> CA 0xFDDF8) and the wireless-mode enum (+0x8E -> CA 0xD4048 ->
+  ctx+0xF at 0xD4074) - **it carries no bandwidth byte and no HT-op IE**, so hostapd's HT20 IE can never
+  reach the firmware beacon template. The observed beacon H=0x19AF is exactly the firmware default
+  0x19EF with the SGI bits replaced (`0x19EF & ~0x60 | 0x20 = 0x19AF`; bit1 = 40 MHz is the default).
+* **The width the firmware sees comes from the AP-start frames:** 0x0069 body[2] -> ctx+0x12 (CA
+  0x839B4, stores 0x839E0/6/EA/EE), 0x0124 body[1] -> ctx+0x12 (CA 0x841B8, 0x84212/16/18/0E; also the
+  RF width descriptor via CA 0x101890), 0x015D body[0] -> ctx+0x52C (CA 0xB2410), and 0x0065 body[3] ->
+  ctx+0x12 (CA 0x46394, the LAST writer). Our stock-parity rung feeds them the stock capture values
+  2 / 2 / 1 / 1, but the stock session that produced them was 2.4 GHz **HE40** and 5 GHz **HE160**
+  (stock UART: hostapd_setup channel=6 htmode=HE40; channel=36 htmode=HE160) - the channel-enum pair
+  fits "20 MHz subchannels - 1" (40 -> 1, 160 -> 7), so **1 is the 40 MHz code and the parity lane's
+  "=20 MHz" label is unsupported**. The firmware is told 40 MHz while hostapd/assoc are 20 MHz; the
+  client follows the beacon to 2427/40-below and stops decoding our 20 MHz PPDUs - the likely silence
+  cause (consistent with the A50 signature: box-side msg1 4x/msg1 completions, no client RX errors,
+  monitor zero on the same MT7922 phy that inherited the 40-below context; not proof - the fcsfail /
+  second-window gates decide).
+* **Minimal fix (one lever, host messages only, no firmware write) [I]:** new default-off
+  `stock_bw20_zero=1`: in the stock-parity plan add bw20_zero and in the NL80211_CHAN_WIDTH_20 branch
+  set mode_bw=0 and chan_bw=0; the two stock-parity builders accept 0 as a code. Wire deltas: 0x0124
+  {00,01,06,00}->{00,00,06,00} (early+late), 0x015D {01,0,0,0}->{00,0,0,0}, 0x0069
+  {0A,00,02,00}->{0A,00,00,00}, 0x0065 {00,05,00,02,...}->{00,05,00,00,...}; params 106 -> 107.
+  Expected beacon after fix [I]: EID45 `2d 1a ad 19 ...` (H=0x19AD = 0x19EF with bit1 cleared + SGI
+  patch), EID61 `3d 16 06 00 00 ...` (info 0x00); assoc response unchanged `2c 00 03 ff ...`. Gate on
+  bit1==0 AND HT-op info==0x00, NOT on 0x002C (the firmware template cannot produce the host IE value).
+* **Fire plan round303-a52-beacon:** A49 line + the A52 module + `stock_bw20_zero=1`, keeping
+  AP_MLME_USER_RATE_IE=2 (do NOT mix A51c value 5). PASS-STEP = client EAPOL-Key RX>=1 AND msg1
+  completion>=1; PASS-FULL = CTRL-EVENT-CONNECTED. On-air gates: own-BSSID beacon EID45 bit1=0 and EID61
+  info 0x00; no "changed bandwidth in beacon" line in a28/client-kernel.log; assoc response unchanged;
+  A50 monitor with fcsfail control otherbss, pinned 2437 MHz/20 MHz window, >=10 s. Deciders: HT20+client
+  RX = format wall real; HT20+silent = stop beacon fires, next TX rate/format; still HT40- = beacon builder
+  does not consume ctx+0x12/0x52C, fallback default-off 0x0127 +0x8E mode change; HT20+A50 sees the 131 B
+  FromDS msg1 but client silent = radiated-but-undecodable.
+
+ORDERING: A52 beacon-bandwidth fix is now the PRIMARY next fire (it directly targets the leading silence
+cause); the audited A51c value-5 fire (round304-a51c) remains the SECONDARY lever for the same bench
+window if the beacon fix leaves the lane intact and the client silent. A52 build dispatched. Report:
+build/audit/beacon-ht-bandwidth-decode.md (180 lines).
