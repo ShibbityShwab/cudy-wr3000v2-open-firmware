@@ -1,0 +1,57 @@
+== A49 patch verification: 0023-band-ctx.patch
+   (A48 default-off functional fix: HCC group 0 / id 2 cfg-param channel -
+    per-band selector 0x2BD and per-band block MAC 0x321; params 104 -> 105)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0023-band-ctx.patch
+sha256: 3d5a8fc2f0f15d8d22ecff5881b1f724a01dd80dd6b3f896577924bc97a0c8d6
+size: 15695 B  lines: 348  hunks: 16  files: 4
+added 224 / removed 4 source lines (diff headers excluded; the 4 removals are
+the grep-able status-line/handler-log format lines that gained the band_ctx
+counters and the ALG_G0_CFG label - no behaviour is removed).
+
+-- hunk map (16 hunks / 4 files) --
+  h2d_frames.h:    H2D_ALG_* family constants (id 2, type 0x0101, prefix 12,
+                   pad 4, cfg-param 0x2BD/0x321, body 16), H2D_EALG error and
+                   the h2d_frame_is_alg_cfg() declaration
+  h2d_frames.c:    h2d_check_alg_cfg() structural shape allowlist +
+                   h2d_frame_is_alg_cfg() predicate, H2D_EALG message, the
+                   h2d_check_semantics() hook for group 0 / id 2
+  hi5622_frame_post.c: alg_cfg flag (predicate call) and the ALG_G0_CFG risk
+                   label; the allowlist row keeps the generic handler gate and
+                   documents the provider-frame budget (2 frames/association,
+                   hi5622_allow_frames, NOT the h2d_send budget lane)
+  hi5622_ap_mlme.c: the ap_mlme_band_ctx parameter + doc, the
+                   hap_post_band_ctx() builder (12+12+16+4 B g0-id2 wire), the
+                   two posts at the end of hap_post_user_cfg() (0x2BD then
+                   0x321, fail-closed counters), the status row band_ctx=posts/
+                   refused counters
+
+-- patch base (fresh pre-edit copies of the current A47 tree):
+  h2d_frames.h       643a556a1a9afeea00607f28f870663479925d08afaf62bf2d6ff801a12b63fa
+  h2d_frames.c       f6b6da912445c8827cf5202263b581831b8e3389acf5c72d7df2e0c3db748b49
+  hi5622_frame_post.c b69d6806eb3a1554609a46c5181855ff7bd2e10addc66ebd1c7bd32023ec1ae9
+  hi5622_ap_mlme.c   8600160021c6c0f86332cd557a2677397cd5f2cc616c0273cfa5ff753851d612
+-- edited sources (post-patch):
+  h2d_frames.h       19dc2f1b827e054caf2af13457bda82a9f2ba0367330a37d9adb2a8e2c4bcbdd
+  h2d_frames.c       bba8472ba7bb583201a73c8a7dd5caedb1eeb7360423f1ea782b61ec1d610a91
+  hi5622_frame_post.c 7734d97830582b0694f33271be3243d52230540f910b30f5ce6974838a2268f9
+  hi5622_ap_mlme.c   d2e95e67c66aba46350a39c5039b45a8f1e14d5802fbac379b6dfa2323902754
+-- external (not in the patch series): tools/build.sh EXPECT_PARAMS 104 -> 105,
+   sha256 f620f2e11c92e767c59412ddfa0e8be287009df0b20f115624f8976934557493
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a49/fwd && patch -p1 -s < .../patches/0023-band-ctx.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the four files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0023-band-ctx.patch -> OK
+
+-- default-off scope check --
+at ap_mlme_band_ctx=0 the two g0-id2 posts are skipped before any wire write
+(disassembly guard below) and the accepted line is byte-identical; the only
+new default-path behaviour is the read-only h2d_frame_is_alg_cfg() predicate
+call and shape validation for a (group, id) pair the accepted line never sends.
+No accepted-line frame changes, no new MAC register, no firmware RAM write.

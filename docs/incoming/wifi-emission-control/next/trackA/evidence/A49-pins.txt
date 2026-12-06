@@ -1,0 +1,91 @@
+== A49 A48 band-context fix pins (params 104 -> 105)
+host stamp: 2026-12-06T11:0xZ (raw host clock)
+lane: wifi-emission-control, TrackA A49; host-only, no device contact, no fire,
+no commit/push.  Default-off: at ap_mlme_band_ctx=0 the accepted line is
+byte-identical; the new param is consulted only inside hap_post_user_cfg()
+(ap_mlme_user_cfg=1).  A28/A30/A32/A34/A37/A39/A41/A43/A45/A47 behavior is
+untouched at its defaults; service.c (A25), the F1b image, the tracked firmware
+and the fire scripts are untouched.
+
+== P1 - NEW PARAMETER (104 -> 105) ==
+ap_mlme_band_ctx (unsigned int, 0644, default 0) - hi5622_ap_mlme.c
+  0 = accepted line byte-identical: no HCC group 0 / id 2 frame is built or
+      posted; the new validator only affects a (group,id) pair the accepted
+      line never sends.
+  1 = after the user-cfg family (after the 0x07D5/0x0077 posts) post TWO
+      HCC group 0 / id 2 type-0x101 frames, once per association, fail-closed:
+      (A) cfg-param 0x2BD: body[2]=0 (set), body[0xA]=1 ->
+          per-band selector u8[0x1A6C18+4*idx+2] = 1 (band/data default class);
+      (B) cfg-param 0x321: body[0xA..0xF] = STA MAC ->
+          per-band block CA 0x1A8480+... +0xA4 = STA MAC.
+      Wire: 12 B HCC header (group 0, alloc 1/dst 0, vap_id 0, id 2, tag
+      0x5A5A) + 12 B prefix (caller words 0, internal type 0x0101, body_len 16)
+      + 16 B body + 4 B 0xff inherited tail; total 44 B.
+      No 0x322 frame (its rate-word semantics are [U]; pass 2 does not need the
+      pass-1 validity byte).
+      Success -> assoc_band_ctx, refusal -> assoc_band_ctx_refused + dev_warn
+      with the key; the association is never aborted; two dmesg lines
+      "frame post 'ap_mlme_band_ctx 0x2BD/0x321'" per association.
+H2D safety layer: structural allowlist h2d_check_alg_cfg()/H2D_EALG/
+h2d_frame_is_alg_cfg() in h2d_frames.[ch] (shape/id/length/set-direction
+fail-closed), applied in h2d_check_semantics() for group 0 / id 2; the frame
+post path gains the ALG_G0_CFG risk label and keeps the generic handler gate.
+Budget: two posts per association consume hi5622_allow_frames (default 16, fire
+line 4096) and FRAME_GAP_MS; the h2d_send h2d_send_budget=8 lane is unchanged.
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 104 -> 105; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 f620f2e11c92e767c59412ddfa0e8be287009df0b20f115624f8976934557493
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 1999612  sha256 d050a7f8dcc59b68df3d1263525e74060d7ee5ede7704c46e1350b5e6770a357
+   params 105, symtab symbols 4018, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 1999612  sha256 d050a7f8dcc59b68df3d1263525e74060d7ee5ede7704c46e1350b5e6770a357
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 601760  sha256 7d989fd6f8effc94f5de0bd8199f5ceba373bf4259b80e63919823f976a81138
+   105 params, .symtab/.strtab kept, symtab symbols 3957
+-- patch 0023:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0023-band-ctx.patch
+   sha256 3d5a8fc2f0f15d8d22ecff5881b1f724a01dd80dd6b3f896577924bc97a0c8d6
+   size 15695 B  lines 348  hunks 16  files 4  (+224/-4 lines)
+   applies on top of the 0002-0022 chain; forward+reverse+regeneration identical;
+   git apply --check OK
+-- patch base (fresh pre-edit copies):
+   h2d_frames.h       643a556a1a9afeea00607f28f870663479925d08afaf62bf2d6ff801a12b63fa
+   h2d_frames.c       f6b6da912445c8827cf5202263b581831b8e3389acf5c72d7df2e0c3db748b49
+   hi5622_frame_post.c b69d6806eb3a1554609a46c5181855ff7bd2e10addc66ebd1c7bd32023ec1ae9
+   hi5622_ap_mlme.c   8600160021c6c0f86332cd557a2677397cd5f2cc616c0273cfa5ff753851d612
+-- edited sources:
+   h2d_frames.h       19dc2f1b827e054caf2af13457bda82a9f2ba0367330a37d9adb2a8e2c4bcbdd
+   h2d_frames.c       bba8472ba7bb583201a73c8a7dd5caedb1eeb7360423f1ea782b61ec1d610a91
+   hi5622_frame_post.c 7734d97830582b0694f33271be3243d52230540f910b30f5ce6974838a2268f9
+   hi5622_ap_mlme.c   d2e95e67c66aba46350a39c5039b45a8f1e14d5802fbac379b6dfa2323902754
+-- KATs (unchanged host logic): 116/116, 87/87, 85/85
+-- host frame/gate harness: 55/55 PASS (29 A41 + 26 A49 g0-id2 shape cases;
+   compile PASS with -Wall -Wextra -Werror -pedantic)
+-- artifact content check: modinfo shows 105 params incl. ap_mlme_band_ctx;
+   nm shows hap_post_band_ctx / hap_post_band_ctx.constprop.0, h2d_check_alg_cfg,
+   h2d_frame_is_alg_cfg; strings show the keys, the ALG_G0_CFG label and the
+   H2D_EALG message.
+
+== RISKS (A48 section 7/8/9 + patch-specific) ==
+1. The g0-id2 handler's context lookup by hdr[3] (CA 0xBC5D6) is [U]: we mirror
+   the proven g0-id1 frames (hdr[3] = hap.vap_id = 0).  A garbage selector /
+   refusal would overturn it; the fail-closed counters + dmesg make that
+   visible and the first refusal/desync is a STOP.
+2. That the vendor runtime actually pushes 0x2BD/0x321 per STA association is
+   [I] high (the writers and consumers are [V]); the value 1 is the decoded
+   band default class.
+3. The 4-byte pad value on a g0-id2 frame is [U]; the builder uses the proven
+   g0-id1 inherited-tail value 0xff.
+4. Only 0x2BD + 0x321 are sent (no 0x322): pass-1 validity bytes stay 0, which
+   is fine for pass 2; do not add 0x322 before its rate-word semantics are
+   decoded.
+5. The two posts ride the provider-frame allowance (hi5622_allow_frames), not
+   the h2d_send budget lane; keep allow_frames >= 8 (fire line 4096) and do not
+   lower FRAME_GAP_MS below the decoded spacing.
+6. No on-air capture: PASS-STEP relies on the client's own EAPOL-Key RX witness.

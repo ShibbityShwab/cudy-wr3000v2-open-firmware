@@ -1,0 +1,89 @@
+== A49 default-off guard + g0-id2 builder/wire binary evidence
+   (built module: build 2)
+module: build2-module.ko sha256 d050a7f8dcc59b68df3d1263525e74060d7ee5ede7704c46e1350b5e6770a357
+        1,999,612 B, 105 params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claims:
+  * ap_mlme_band_ctx=0 -> the accepted line is byte-identical: the two g0-id2
+    posts are skipped before any wire write, and no other default-path
+    behaviour changes;
+  * ap_mlme_band_ctx is consulted only inside hap_post_user_cfg(), which is
+    itself called only under the existing ap_mlme_user_cfg=1 gate;
+  * the two frames are built by a new builder and posted through the same
+    hi5622_frame_post() wire path (fail-closed);
+  * the H2D validator gained the structural g0-id2 shape allowlist
+    (h2d_check_alg_cfg / H2D_EALG / h2d_frame_is_alg_cfg) and the frame-post
+    path only gains the ALG_G0_CFG risk label.
+
+-- symbols (nm -n) --
+00000890 B hi5622_ap_mlme_band_ctx     (hap+0x47c; hap base .LANCHOR0=0x414)
+000096cc t h2d_check_alg_cfg            (structural shape allowlist)
+00009d04 T h2d_frame_is_alg_cfg
+0001ded4 T hi5622_frame_post
+00036580 t hap_post_band_ctx.constprop.0
+00036674 t hap_post_user_cfg
+strings: "ap_mlme_band_ctx 0x2BD", "ap_mlme_band_ctx 0x321",
+         "HCC g0 id2 cfg-param shape not in the decoded allowlist",
+         "ALG_G0_CFG", "hi5622_ap_mlme_band_ctx", "__param_ap_mlme_band_ctx"
+params: 105 (modinfo); build gate EXPECT_PARAMS=105.
+
+-- default-off guard (disassembly of hap_post_user_cfg, 0x36674..0x36ab0) --
+  367e4: ldr  r3, [r4, #1148]   ; [.LANCHOR0 + 0x47c] = CA(0x414+0x47c)=0x890
+                                ;   = hi5622_ap_mlme_band_ctx
+  367e8: cmp  r3, #0
+  367ec: bne  36940             ; != 0 -> the two-post block
+  367f0: ...                    ; == 0 -> stack-canary check and RETURN
+  => at 0 no g0-id2 wire is built and no frame is posted.
+
+-- the post block (entered only when the param is nonzero) --
+  36940: movw r1, #701        ; 0x2bd = cfg-param id (body[0..1])
+  36948: movw r0, .LC13       ; what = "ap_mlme_band_ctx 0x2BD"
+  36954: strh r1, [sp, #44]   ; body[0..1] = 0x2BD (LE)
+  3695c: str  r3, [sp, #46]   ; body[2] = 0 (action = set)
+  36968: mov  r3, #1
+  3696c: strb r3, [sp, #54]   ; body[0xA] = 1 (selector class 1)
+  36970: bl   36580 <hap_post_band_ctx.constprop.0>
+  36974: cmp  r0, #0          ; fail-closed: refusal path logs/counts, then
+  36978: ldreq r3, [r4,#0x460] ;  success -> assoc_band_ctx++ (hap+0x460)
+  ...
+  36990: movw r1, #801        ; 0x321 = cfg-param id
+  369a8: movw r3, #801
+  369b0: strh r3, [sp, #44]   ; body[0..1] = 0x321
+  369ac: ldrne r0, [r2]       ; STA MAC bytes 0..3 (sta pointer, if non-NULL)
+  369b4: strne r0, [sp, #54]  ; body[0xA..0xD] = MAC[0..3]
+  369c0: ldrhne r3, [r2, #4]  ; MAC bytes 4..5
+  369c8: strhne r3, [sp, #58] ; body[0xE..0xF] = MAC[4..5]
+  369cc: bl   36580 <hap_post_band_ctx.constprop.0>
+  => two independent posts, each counted (assoc_band_ctx @ hap+0x460,
+     assoc_band_ctx_refused @ hap+0x464); a refusal falls through to the warn
+     path and never aborts the association.
+
+-- builder hap_post_band_ctx.constprop.0 (0x36580) --
+  365e8: strb r3, [sp, #9]    ; hdr[1] = 1 (H2D_ALLOC_NIBBLE, dst 0)
+  36614: mov  r2, #44         ; total = 12 + 12 + 16 + 4
+  3661c: strb r2, [sp, #12]   ; hdr[4] = total low byte (hdr[4..5] = 44)
+  36620: mov  ip, #2
+  36624: strb ip, [sp, #14]   ; hdr[6] = id 2 (hdr[6..7] = 0x0002)
+  36628: movw ip, #23130      ; 0x5a5a
+  3662c: strh ip, [sp, #18]   ; hdr[10..11] = tag
+  36630: movw ip, #257        ; 0x0101
+  36634: strh ip, [sp, #28]   ; payload prefix[8..9] = internal type 0x0101
+  36638: mov  ip, #16
+  3663c: strb ip, [sp, #30]   ; prefix[0x0A] = body_len 16
+  36640: bl   1ded4 <hi5622_frame_post>
+  => the exact A48 section-7 wire is built and posted through the single
+     fail-closed wire path.
+
+-- validator / gate rows --
+  h2d_frame_decode(TS|FIRMWARE|HANDLER) -> h2d_check_alg_cfg (0x96cc):
+    payload_len >= 12+16, payload[8..9] == 0x0101,
+    payload[0x0A..0x0B] == 16, payload_len == 12+16+4,
+    body[0..1] in {0x2BD (body[2]==0 set, body[0xA]<=7), 0x321}; anything else
+    -> H2D_EALG ("HCC g0 id2 cfg-param shape not in the decoded allowlist").
+  hi5622_frame_post: wal/alg predicate call, the generic firmware-handler gate
+    is kept (g0/id2 has handler CA 0xD6069), and the log line gains
+    "handler risk=ALG_G0_CFG".
+  Budget: the two g0-id2 frames per association consume the provider-frame
+    allowance (hi5622_allow_frames: default 16, fire line 4096) and the
+    FRAME_GAP_MS spacing; they do NOT consume the h2d_send h2d_send_budget=8
+    lane (that lane's frames_sent counter is unchanged).  Two associations ->
+    four posts, well inside both the default and fire budgets.

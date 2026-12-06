@@ -10967,3 +10967,31 @@ notify_sent>=2, handler_runs>=1, cfg_posts%6==0, cfg_refused=0, two ap_mlme_band
 SKIPPED decider. DECIDERS: sel 0 -> 1, bmac 0 -> client MAC, state 0x20 -> submit>=1 (or a new state).
 PASS-STEP = builder submit>=1 AND u1t0 rptr>0 AND data_tx completed>=1 AND eapol tx/msg1>=1 AND client
 EAPOL-Key RX; PASS-FULL = CTRL-EVENT-CONNECTED; first H2D refusal/desync on the new g0-id2 family = STOP.
+
+# 359. A49 BAND-CONTEXT FIX BUILT AND STAGED (the first HCC g0-id2 channel; default-off ap_mlme_band_ctx, params 105); FIRE LINE = A47 + AP_MLME_BAND_CTX=1 (round298-a48); AUDIT RUNNING
+
+A49 (impl2) implements the A48 fix and is staged:
+
+* **New param `ap_mlme_band_ctx`** (u32 0644, default 0; only inside hap_post_user_cfg, i.e. with
+  ap_mlme_user_cfg=1): at 1, after the family it posts the two decoded HCC group 0 / id 2 type-0x101
+  frames once per association, fail-closed: **0x2BD** body[2]=0 set, body[0xA]=1 -> selector
+  u8[0x1A6C18+4*idx+2]=1 (band/data class); **0x321** body[0xA..0xF]=STA MAC -> per-band block+0xA4=MAC
+  (walk fast-path match). Exact 44-B wire (12-B header + 12-B prefix incl. type 0x0101/body_len 16 +
+  16-B body + 4-B inherited 0xFF tail); no 0x322. Counters assoc_band_ctx/refused + per-key dev_warn;
+  association never aborted.
+* **H2D safety allowlist** (same pattern as the WAL validator): H2D_ALG_* constants, h2d_check_alg_cfg()
+  structural checks applied for group 0/id 2 in addition to the static handler slot; h2d_frame_is_alg_cfg()
+  predicate and an ALG_G0_CFG risk label; no h2d_send/validator regressions. Two frames per association
+  consume hi5622_allow_frames (4096 on the fire line), not the h2d_send_budget=8 lane.
+* **Pins:** module d050a7f8... (1,999,612 B, 105 params); deploy 7d989fd6... (601,760 B, 105 params);
+  patch 0023 3d5a8fc2... (15,695 B, 348 lines, 16 hunks, 4 files, +224/-4); build gate 104->105; KATs
+  116/87/85 + host harness 55/55 (29 A41 + 26 new g0-id2 cases); two identical clean builds;
+  default-off proof.
+* **Fire line staged:** wrapper 8bb39681..., rung b7ca708d...; line = A47 + AP_MLME_BAND_CTX=1, wave
+  round298-a48; the guard requires band_ctx=1 (isolated: env pass, bcx=0 exit 16, wrong W exit 16); the
+  wrapper adds A49 GATES/RESULT (INVALID when line inactive/posts<2/refused != 0 - a refusal is STOP;
+  DISPATCH FAILURE when selector still != 1 or bmac still zero, re-decode and do NOT retry; BAND CONTEXT
+  INSTALLED when sel=1 and bmac set, deferring to A38/A33).
+
+Independent a49-verify audit is running (pins/default-off/wire bytes/allowlist/staging honesty). The fire
+runs only after GO and needs one attended cold boot; first g0-id2 refusal/desync on the wire = STOP.

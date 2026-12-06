@@ -1,0 +1,116 @@
+== A49 readout / observable evidence (A48 fix; default off; params 104 -> 105)
+
+== WHY (A48 decode, A47 fire) ==
+A47's valid fire showed sel=0x00/0x00/0x00/0x02 (selector byte +2 = 0), bmac all
+zero and cf1 = the client MAC with f8=1.  A48 decoded the two missing writes:
+  * the per-band selector u8[CA 0x1A6C18 + 4*idx + 2] is the default sub-builder
+    class of the TX request builder CA 0xEC8A8; value 1 selects the class-1
+    band/data sub-builder FUN_000EF2A8 (the A42/A46 walk).  Its only writer is
+    the firmware host-cfg-param handler CA 0xEC7E8, sub-key 0x2BD (body[2]!=0 =
+    get, body[2]==0 = set, body[0xA] = new value).
+  * the per-band 6-byte MAC block CA 0x1A8480 + 0x380*chip + 0x1C0*band + 0xA4
+    (CA 0x1A8524 for this fire) is installed by host-cfg-param handler
+    CA 0x66920, sub-key 0x321 (body[0xA..0xF] -> block+0xA4).
+Both handlers are reached only through the firmware HCC group 0 / id 2 message
+handler CA 0xD6068: it reads the internal type u16 at hdr+0x14 (payload+8),
+dispatches type 0x0101 via table CA 0x106EFC to CA 0xD5FA6, whose 12-byte range
+table CA 0x106D64 maps 0x2BC-0x2C0 -> 0xEC7E8 and 0x320-0x329 -> 0x66920.  The
+vendor host builds these frames in hmac_config_alg_send_event (CA 0x60BB8:
+payload prefix 8 caller bytes + type + body_len + body).  Our line sent no
+g0-id2 frame at all, so both cells stayed zero-initialised - the A47 sel=0 /
+bmac=0 is the missing host input, not a walk defect.
+
+== P1 - THE NEW DEFAULT-OFF CHANNEL (ap_mlme_band_ctx, params 104 -> 105) ==
+ap_mlme_band_ctx (uint, 0644, default 0), consulted only inside
+hap_post_user_cfg() (i.e. only when ap_mlme_user_cfg=1):
+  0 = accepted line byte-identical (no g0-id2 frame; the new validator only
+      affects a (group,id) pair the accepted line never sends).
+  1 = after the user-cfg family (after the 0x07D5/0x0077 posts), post two HCC
+      group 0 / id 2 type-0x101 frames, once per association, fail-closed:
+      (A) cfg-param 0x2BD: body[2]=0 (set), body[0xA]=1 -> selector byte = 1
+          (default class = the band/data sub-builder);
+      (B) cfg-param 0x321: body[0xA..0xF] = STA MAC -> per-band block+0xA4 = MAC
+          so the A46 fast path memcmp(class+0xF1, block6,6) can match and the
+          walk resolves class+0xF8 = 1.
+The exact wire (44 B) and its provenance:
+  hdr[0]=0 (group 0), hdr[1]=H2D_ALLOC_NIBBLE (alloc 1, dst 0), hdr[2]=0,
+  hdr[3]=hap.vap_id (0), hdr[4..5]=44, hdr[6..7]=2, hdr[8..9]=0,
+  hdr[10..11]=0x5A5A;
+  prefix[0..7]=0 (two caller words the type-0x101 path ignores [V]),
+  prefix[8..9]=0x0101 (type, read at hdr+0x14), prefix[10..11]=16 (body_len,
+  read at hdr+0x16); body at hdr+0x18 (0x12B: 4 B cfg-param id + action/value;
+  0x321: MAC at body[0xA..0xF]); 4 B 0xff inherited tail [I: the proven g0-id1
+  pad value; the g0-id2 pad value is [U]).
+No 0x322 frame is sent (known-fields-only policy; its rate-word semantics are
+[U], and pass 2 does not need the pass-1 validity byte).
+Safety/accounting: success -> assoc_band_ctx (status row band_ctx=posts/refused
+in cfg80211_status), refusal -> assoc_band_ctx_refused + dev_warn with the key
+and last_err; the association is never aborted; dmesg gets one
+"frame post 'ap_mlme_band_ctx 0x2BD'" / "'... 0x321'" line per frame.
+
+== ALLOWLIST / GATE ROWS (H2D safety layer) ==
+h2d_frames.[ch] gained the decoded structural allowlist for the family:
+  H2D_ALG_ID 2, H2D_ALG_TYPE 0x0101, H2D_ALG_PREFIX_LEN 12, H2D_ALG_PAD_LEN 4,
+  H2D_ALG_CFG_SEL 0x02BD, H2D_ALG_CFG_MAC 0x0321, H2D_ALG_BODY_LEN 16, H2D_EALG.
+h2d_check_alg_cfg() validates: payload >= 28 B, prefix type 0x0101, body_len 16,
+payload_len == 12 + 16 + 4, body cfg-param id in the two keys, 0x2BD only in the
+set direction with selector 0..7; everything else -> H2D_EALG before the wire.
+h2d_frame_is_alg_cfg() is the public predicate; h2d_check_semantics() applies
+the allowlist for group 0 / id 2 (in addition to the existing static handler
+slot, which is kept - unlike the WAL family this id has a handler).
+hi5622_frame_post() gains the ALG_G0_CFG risk label; the generic handler gate,
+budget (hi5622_allow_frames) and FRAME_GAP_MS logic are unchanged.
+Budget interaction: two frames per association -> 2 posts; fire line
+allow_frames=4096 (default 16), gap_ms=20, frame post waits for the coalesced
+announce; the h2d_send h2d_send_budget=8 lane is not involved (frames_sent
+unchanged).
+
+== EXPECTED FIRE EVIDENCE (round298-a48) ==
+| witness | expected if H-BANDCTX is right |
+| dmesg | two "frame post 'ap_mlme_band_ctx 0x2BD/0x321'" lines per association, g0 id2 total 44 B, handler risk=ALG_G0_CFG |
+| ap_mlme status | band_ctx=2/0 (posts/refused) per association, cfg_posts stays 6/association |
+| decider2 sel (0x1A6C18+4*idx+2) | 0x01 |
+| decider bmac | 14:ac:60:46:83:9d (the STA MAC) |
+| decider flag (block+0xAA) | 0x00 (no 0x322 sent) |
+| bctx hash | 0x06 (= sum(MAC) & 0xF), corroboration only |
+| cf1/f8 | unchanged (client MAC / 1) |
+| tx_kick state/submit | no 0x20 -> submit >= 1 or a new state code |
+| A33/data lane | u1t0 rptr > 0, completed >= 1, eapol tx >= 1, msg1 >= 1 |
+| client | EAPOL-Key RX lines; CTRL-EVENT-CONNECTED on PASS-FULL |
+
+== FIRE PLAN (round298-a48; owner-side) ==
+Line: the A47 line byte-for-byte (module d776407f line: ap_mlme=1 user_cfg=1
+verbose=1 assoc_fix=1 notify_late=1 svi=2, kick=1 ntm=1 dtm=2000, uc=1,
+allow_frames=4096, gap_ms=20, h2d budget 8) + this module (params 105) with
+ap_mlme_band_ctx=1.  One attended cold boot, one module load, no rmmod; recovery
+door armed, bench link PASS, working fail-closed UART capture; W =
+build/linux-kbuild/waves/round298-a48.
+ENTRY WITNESS (mandatory): A28 valid (client authenticated+associated);
+switch_sent=1; notify_sent>=2; handler_runs>=1; cfg_posts % 6 == 0 &&
+cfg_refused == 0 (the two band_ctx posts are counted separately, so the family
+rule is unchanged); two ap_mlme_band_ctx dmesg lines per association;
+band_ctx=2/0; no SKIPPED decider; no read fault; working UART capture.
+PASS-STEP: builder submit >= 1 AND u1t0 rptr > 0 AND data_tx completed >= 1
+AND eapol tx >= 1 AND msg1 >= 1 AND the client shows an EAPOL-Key RX witness.
+PASS-FULL: CTRL-EVENT-CONNECTED.
+DECIDER TABLE (A48 section 8):
+  sel 0x01, bmac = STA MAC, state not 0x20 -> H-BANDCTX confirmed (proceed /
+  PASS-STEP evaluation).
+  sel stays 0 and bmac stays 0 -> the g0-id2 type-0x101 frame did not dispatch:
+  re-decode the header byte 3 context lookup (CA 0xBC5D6) and the type field;
+  no functional retry, no second probe.
+  sel=1/bmac=MAC but state still 0x20 -> the walk ran and failed in its own
+  pass-2/uid path; next lever = A46 Stage-2 IE parity (0x07D1/0x07D5
+  HE/VHT/HT handles), do not retry in the same boot.
+  state 0 -> silent gate skip; state & 0x4 -> builder error; & 0x8 -> user
+  error; & 0x2 -> request pool; classify as before.
+  unexpected nonzero block+0xAA flag -> a 0x322-like frame landed; stop and
+  re-decode.
+FAIL/INVALID/STOP: unchanged A28/A30/A33/A35/A37/A41/A43/A45/A47 gates; module
+pin/params mismatch (must be 105), any decisive SKIPPED witness, no working
+UART capture = INVALID.  FIRST g0-id2 H2D refusal/desync = STOP (new message
+family, one observation per load - do not send the probe twice).  Crash/reset
+-> functional result unreadable; re-run the A44 4.3 A/B arms before further
+decode.
+Stage 2 (IE parity, params 105 -> 106) is conditional and NOT part of this
+deliverable: only "sel=1/bmac=MAC but walk still fails" authorises it.

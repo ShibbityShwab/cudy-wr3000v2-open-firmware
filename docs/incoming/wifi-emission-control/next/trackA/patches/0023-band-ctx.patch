@@ -1,0 +1,348 @@
+--- a/h2d_frames.h
++++ b/h2d_frames.h
+@@ -110,6 +110,25 @@
+  * historic record; no builder in this tree posts it. */
+ #define H2D_WAL_CMD_MGMT_TX	0x01F2u	/* body 12 [V, host-internal] */
+ 
++/* HCC group 0 / id 2 host cfg-param family (A48, 2026-12-06) [V].
++ * The firmware's group-0 id-2 receive handler (CA 0xD6068) reads the internal
++ * type u16 at payload+8, dispatches type 0x0101 through table CA 0x106EFC and
++ * the 12-byte range table CA 0x106D64 to the per-feature host cfg-param
++ * handlers (0x2BC-0x2C0 -> CA 0xEC7E8, 0x320-0x329 -> CA 0x66920).  Envelope:
++ * payload = 12-byte prefix {u64 caller words (ignored by the type-0x101 path),
++ * u16 internal type = 0x0101, u16 body_len} + body + 4-byte inherited tail;
++ * wire total = 12 + 12 + body_len + 4.  A static handler slot exists (id 2 ->
++ * CA 0xD6069), so this family entry is a fail-closed SHAPE allowlist (not a
++ * missing-slot workaround); unknown cfg-param ids / wrong lengths are refused
++ * before the wire. */
++#define H2D_ALG_ID		2u	/* HCC group 0 id [V] */
++#define H2D_ALG_TYPE		0x0101u	/* u16 at payload+8 [V] */
++#define H2D_ALG_PREFIX_LEN	12u	/* caller words + type + body_len [V] */
++#define H2D_ALG_PAD_LEN		4u	/* inherited tail after the body [I] */
++#define H2D_ALG_CFG_SEL		0x02bdu	/* per-band selector cfg-param [V] */
++#define H2D_ALG_CFG_MAC		0x0321u	/* per-band block MAC cfg-param [V] */
++#define H2D_ALG_BODY_LEN	16u	/* both decoded bodies are 16 B [V] */
++
+ /* Mailbox layer (wifi-hcc-re sec 3, host-replica sec 4) */
+ #define H2D_CA_MBOX_PENDING	0x40039010u	/* out[0]: H2D pending bitmap [V] */
+ #define H2D_CA_MBOX_DOORBELL	0x400392d4u	/* out[2]: host ORs bit0 [V] */
+@@ -168,6 +187,7 @@
+ 	H2D_EBUFFER,	/* caller buffer too small */
+ 	H2D_ENOHANDLER,	/* firmware receive slot exists but handler is NULL */
+ 	H2D_EWALCMD,	/* WAL cfg-event family: unknown command or bad envelope */
++	H2D_EALG,	/* HCC g0 id2 cfg-param family: shape/id not in the allowlist */
+ 	H2D_EPOLICY,	/* lane safety policy refused the frame */
+ 	H2D_ESTATE,	/* mailbox/ring state precondition not met (no retry) */
+ 	H2D_EWIRE,	/* SR node word1 malformed */
+@@ -239,6 +259,15 @@
+  * earlier by h2d_frame_decode(). */
+ int h2d_frame_is_wal_cfg(const struct h2d_frame *f);
+ 
++/* A48: public predicate for the HCC group-0 / id-2 host cfg-param family
++ * (internal type 0x0101, A48 sections 3/7).  True only for a frame that
++ * h2d_check_alg_cfg() accepted (exact prefix, body length, pad length and a
++ * decoded cfg-param id 0x2BD / 0x321); a mutated envelope is refused earlier
++ * by h2d_frame_decode().  Unlike the WAL family the id has a static firmware
++ * handler, so this predicate is used for the frame-post risk label, not to
++ * bypass the handler gate. */
++int h2d_frame_is_alg_cfg(const struct h2d_frame *f);
++
+ /* Validation levels; TRANSPORT is always applied by h2d_frame_decode(). */
+ #define H2D_VF_TRANSPORT	0x01u	/* header/len/tag/dst/alloc/LE structure */
+ #define H2D_VF_FIRMWARE		0x02u	/* + group tables, class field, id range */
+--- a/h2d_frames.c
++++ b/h2d_frames.c
+@@ -70,6 +70,7 @@
+ 	case H2D_EBUFFER:	return "caller buffer too small";
+ 	case H2D_ENOHANDLER:	return "firmware receive slot has no handler";
+ 	case H2D_EWALCMD:	return "WAL cfg-event command/envelope not in the decoded allowlist";
++	case H2D_EALG:		return "HCC g0 id2 cfg-param shape not in the decoded allowlist";
+ 	case H2D_EPOLICY:	return "lane safety policy refused";
+ 	case H2D_ESTATE:	return "mailbox/ring state precondition not met";
+ 	case H2D_EWIRE:		return "malformed SR node";
+@@ -190,6 +191,61 @@
+ 	return h2d_check_wal_cfg(f) == H2D_OK;
+ }
+ 
++/* HCC group-0 / id-2 host cfg-param family validation (A48, 2026-12-06).
++ *
++ * WHY: the vendor host's hmac_config_alg_send_event (CA 0x60BB8) posts the
++ * firmware host-cfg-param blobs as HCC group 0 / id 2 frames: a 12-byte
++ * payload prefix (two ignored caller words, internal type u16 at payload+8,
++ * body_len u16 at payload+0xA), the body, and a 4-byte inherited tail.  The
++ * firmware group-0 id-2 handler (CA 0xD6068) dispatches type 0x0101 through
++ * table CA 0x106EFC and the 12-byte range table CA 0x106D64 to the selector
++ * writer (CA 0xEC7E8) and the per-band block installer (CA 0x66920).  The
++ * static handler slot exists, so this check is a fail-closed SHAPE allowlist:
++ * only the two decoded cfg-param bodies of the A48 fix are accepted (0x2BD
++ * set-selector with class 0..7, 0x321 block MAC); a mutated type/length/pad,
++ * an unknown cfg-param id or a get-direction 0x2BD is refused before the wire
++ * - the same pattern as h2d_check_wal_cfg, with the handler slot kept. */
++static enum h2d_err h2d_check_alg_cfg(const struct h2d_frame *f)
++{
++	u32 body_len;
++	u16 key;
++
++	if (!f)
++		return H2D_EARG;
++	if (f->payload_len < H2D_ALG_PREFIX_LEN + H2D_ALG_BODY_LEN)
++		return H2D_ESHORT;
++	if (h2d_get16(f->payload + 8) != H2D_ALG_TYPE)
++		return H2D_EALG;
++	body_len = h2d_get16(f->payload + 0x0au);
++	if (body_len != H2D_ALG_BODY_LEN)
++		return H2D_EALG;
++	if ((u32)f->payload_len != (u32)H2D_ALG_PREFIX_LEN + body_len +
++				    (u32)H2D_ALG_PAD_LEN)
++		return H2D_ELEN;
++	key = h2d_get16(f->payload + H2D_ALG_PREFIX_LEN);
++	if (key == H2D_ALG_CFG_SEL) {
++		/* 0x2BD: body[2] = action (0 = set; a get would only read the
++		 * selector), body[0xA] = new selector class (0..7). */
++		if (f->payload[H2D_ALG_PREFIX_LEN + 2u] != 0u)
++			return H2D_EALG;
++		if (f->payload[H2D_ALG_PREFIX_LEN + 0x0au] > 7u)
++			return H2D_EALG;
++		return H2D_OK;
++	}
++	if (key == H2D_ALG_CFG_MAC) {
++		/* 0x321: body[0xA..0xF] = the 6-byte per-band block MAC. */
++		return H2D_OK;
++	}
++	return H2D_EALG;
++}
++
++int h2d_frame_is_alg_cfg(const struct h2d_frame *f)
++{
++	if (!f || f->group != H2D_GROUP_CHIP || f->id != H2D_ALG_ID)
++		return 0;
++	return h2d_check_alg_cfg(f) == H2D_OK;
++}
++
+ /* ------------------------------------------------------------------ */
+ /* semantic validation (the frame struct is already well-formed)       */
+ /* ------------------------------------------------------------------ */
+@@ -237,6 +293,12 @@
+ 	if (f->group == H2D_GROUP_CORE && f->id == H2D_WAL_ID)
+ 		return h2d_check_wal_cfg(f);
+ 
++	/* A48: the group-0 id-2 host cfg-param family is vetted by its decoded
++	 * envelope/shape (the static handler slot exists, so this is stricter
++	 * than the generic handler rule; see h2d_check_alg_cfg). */
++	if (f->group == H2D_GROUP_CHIP && f->id == H2D_ALG_ID)
++		return h2d_check_alg_cfg(f);
++
+ 	h = h2d_fw_handler_lookup(f->group, f->id);
+ 	if (!h || h->handler_ca == 0)
+ 		return H2D_ENOHANDLER;
+--- a/hi5622_frame_post.c
++++ b/hi5622_frame_post.c
+@@ -123,7 +123,7 @@
+ 	struct hi5622_ete_node *nodes;
+ 	struct h2d_frame *f = NULL;
+ 	const struct h2d_fw_handler *handler;
+-	bool wal_cfg;
++	bool wal_cfg, alg_cfg;
+ 	enum h2d_err herr = H2D_OK;
+ 	u32 producer = 0, slot = 0, devva = 0, out0 = 0;
+ 	u32 poll;
+@@ -176,6 +176,14 @@
+ 	 * fail-closed h2d_check_wal_cfg() envelope/command allowlist - so the WAL
+ 	 * family is handled by the WAL module without weakening any other id. */
+ 	wal_cfg = h2d_frame_is_wal_cfg(f) != 0;
++	/* A48: the HCC group-0 / id-2 host cfg-param family (internal type
++	 * 0x0101) HAS a static handler slot, so it keeps the generic handler
++	 * gate; the predicate only adds the fail-closed shape allowlist to the
++	 * validator above and the ALG_G0_CFG risk label below.  The two frames
++	 * per association consume this provider-frame allowance
++	 * (hi5622_allow_frames; 4096 on the fire line, default 16) and the
++	 * inter-frame gap - not the h2d_send h2d_send_budget lane. */
++	alg_cfg = h2d_frame_is_alg_cfg(f) != 0;
+ 	handler = wal_cfg ? NULL : h2d_fw_handler_lookup(f->group, f->id);
+ 	if (!wal_cfg && (!handler || !handler->handler_ca)) {
+ 		atomic_inc(&hi5622_frames_bad);
+@@ -327,7 +335,8 @@
+ 		 "frame post '%s': g%u id%u total %zu B in SR0 slot %u devva 0x%08x producer 0x%08x -> 0x%08x, coalesced announce consumed after %u polls; handler risk=%s; posted %d/%u\n",
+ 		 what, f->group, f->id, len, slot, devva, producer,
+ 		 hcc_idx_plus(producer, r->depth), poll,
+-		 wal_cfg ? "WAL_G2_CFG" : h2d_risk_name(handler->risk),
++		 wal_cfg ? "WAL_G2_CFG" :
++		 alg_cfg ? "ALG_G0_CFG" : h2d_risk_name(handler->risk),
+ 		 atomic_read(&hi5622_frames_posted), hi5622_allow_frames);
+ out:
+ 	kfree(f);
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -54,6 +54,7 @@
+ #include "hi5622_data_tx.h"
+ #include "hi5622_driver.h"
+ #include "hi5622_frame_post.h"
++#include "h2d_frames.h"
+ #include "hi5622_mgmt_logic.h"
+ #include "hi5622_rx_parse_logic.h"
+ #include "hi5622_sta_ops.h"
+@@ -89,6 +90,26 @@
+ MODULE_PARM_DESC(ap_mlme_sta_vap_info,
+ 	"vendor-parity sta_vap_info_syn (A42): 0 (default) = accepted line (no 0x0077 frame, 0x07D1 bw fields 0) / 1 = post g0 id1 key 0x0077 len 4 {AID,uapsd=0,txopps=0} after the 0x07D5 inside the ap_mlme_user_cfg family / 2 = the same plus the 0x07D1 body[2]/[3] bandwidth parity (bw=1)");
+ 
++/* A48 (2026-12-06): the missing HCC group 0 / id 2 host cfg-param channel
++ * (internal type 0x0101).  The per-band selector u8[CA 0x1A6C18+4*idx+2] and
++ * the per-band block MAC (CA 0x1A8480+0x1C0*band+0xA4) are written ONLY by
++ * the firmware host-cfg-param handlers CA 0xEC7E8 (cfg-param 0x2BD) and
++ * CA 0x66920 (cfg-param 0x321), reached only through the group-0 / id-2
++ * message; our line never sent one (A48 sections 3/4).  Only consulted
++ * inside hap_post_user_cfg(), i.e. only when ap_mlme_user_cfg=1:
++ *   0 (default) = accepted line byte-identical (no g0-id2 frame);
++ *   1 = after the user-cfg family (after the 0x07D5/0x0077 posts) post the
++ *       two decoded type-0x101 frames: 0x2BD (action=set, value 1 -> the
++ *       default request class becomes 1 = the band/data sub-builder) and
++ *       0x321 (STA MAC -> the per-band block's 6-byte MAC so the walk's
++ *       fast-path memcmp(class+0xF1, block6) can match).
++ * Fail-closed per frame (counted/logged, association never aborted); no
++ * firmware RAM write, no new MAC register. */
++unsigned int hi5622_ap_mlme_band_ctx;
++module_param_named(ap_mlme_band_ctx, hi5622_ap_mlme_band_ctx, uint, 0644);
++MODULE_PARM_DESC(ap_mlme_band_ctx,
++	"HCc g0-id2 band-context channel (A48): 0 (default) = accepted line (no g0-id2 frame) / 1 = after the user-cfg family post cfg-param 0x2BD (selector=1) and 0x321 (per-band block MAC = STA MAC) as HCC group 0 id 2 type 0x101 frames; fail-closed");
++
+ unsigned int hi5622_ap_mlme_verbose;
+ module_param_named(ap_mlme_verbose, hi5622_ap_mlme_verbose, uint, 0644);
+ MODULE_PARM_DESC(ap_mlme_verbose,
+@@ -196,6 +217,7 @@
+ 	u32	assoc_asoc_syn, assoc_rsp_tx, assoc_tx_refused, assoc_host;
+ 	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
+ 	u32	assoc_user_cfg, assoc_user_cfg_refused;
++	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
+ 	u32	teardown_host, teardown_tx, teardown_unknown;
+ 	int	last_err;
+ };
+@@ -495,6 +517,57 @@
+ 				 NULL);
+ }
+ 
++/* A48 (2026-12-06): post one HCC group 0 / id 2 host cfg-param frame
++ * (internal type 0x101).  Wire = 12 B HCC header + 12 B payload prefix +
++ * body + 4 B inherited tail:
++ *   hdr[0]=0 (group 0), hdr[1]=HSOP_ALLOC_NIBBLE (alloc 1, dst 0),
++ *   hdr[2]=0, hdr[3]=vap_id, hdr[4..5]=total u16, hdr[6..7]=id 2,
++ *   hdr[8..9]=0, hdr[10..11]=0x5A5A tag;
++ *   prefix[0..7]=0 (two caller words; the type-0x101 path ignores them [V]),
++ *   prefix[8..9]=0x0101 (the firmware reads the internal type at hdr+0x14),
++ *   prefix[10..11]=body_len (read at hdr+0x16), body at hdr+0x18;
++ *   4 B 0xff inherited tail (the proven g0-id1 carrier pad value; the
++ *   g0-id2 pad value itself is [U]).
++ * Provenance: A48 sections 3/7 - firmware handler CA 0xD6068 -> type 0x101
++ * -> range table CA 0x106D64; vendor builder hmac_config_alg_send_event
++ * CA 0x60BB8.  The body is the only caller-owned part; no firmware RAM
++ * write is performed (the firmware handlers do the two stores). */
++static int hap_post_band_ctx(const char *what, u16 key, const u8 *body,
++			     u16 body_len)
++{
++	u8 wire[H2D_HDR_LEN + H2D_ALG_PREFIX_LEN + H2D_ALG_BODY_LEN +
++		 H2D_ALG_PAD_LEN];
++	size_t total = sizeof(wire);
++	u8 *b = wire;
++	int rc;
++
++	if (!what || !body || body_len != H2D_ALG_BODY_LEN ||
++	    (u16)((u16)body[0] | ((u16)body[1] << 8)) != key)
++		return -EINVAL;
++	memset(wire, 0, total);
++	b[0] = HSOP_HCC_GROUP_CHIP;
++	b[1] = HSOP_ALLOC_NIBBLE;
++	b[2] = 0u;
++	b[3] = (u8)(hap.vap_id & 0x0fu);
++	b[4] = (u8)(total & 0xffu);
++	b[5] = (u8)((total >> 8) & 0xffu);
++	b[6] = (u8)(H2D_ALG_ID & 0xffu);
++	b[7] = 0u;
++	b[8] = 0u;
++	b[9] = 0u;
++	b[10] = (u8)(HSOP_HCC_TAG & 0xffu);
++	b[11] = (u8)(HSOP_HCC_TAG >> 8);
++	b[H2D_HDR_LEN + 8u] = (u8)(H2D_ALG_TYPE & 0xffu);
++	b[H2D_HDR_LEN + 9u] = (u8)(H2D_ALG_TYPE >> 8);
++	b[H2D_HDR_LEN + 0x0au] = (u8)(body_len & 0xffu);
++	b[H2D_HDR_LEN + 0x0bu] = (u8)(body_len >> 8);
++	memcpy(b + H2D_HDR_LEN + H2D_ALG_PREFIX_LEN, body, body_len);
++	memset(b + H2D_HDR_LEN + H2D_ALG_PREFIX_LEN + body_len,
++	       HSOP_CFG_PAD_VALUE, H2D_ALG_PAD_LEN);
++	rc = hi5622_frame_post(hap.ctx, wire, total, what, NULL);
++	return rc;
++}
++
+ /* A36 (2026-12-05): the per-user config family the vendor sends at
+  * association.  Bodies decoded from the pinned hi5622 firmware readers and the
+  * shipped 2.4.15 vendor host builders (A36 section 3.5; layouts match the
+@@ -692,6 +765,51 @@
+ 			}
+ 		}
+ 	}
++	/* A48: the two decoded HCC group 0 / id 2 host cfg-param frames, once
++	 * per association, after the user-cfg family (the 0x07D5/0x0077 posts
++	 * are inside the loop above).  Fail-closed per frame: a refusal is
++	 * counted and logged, the association continues, and the second frame
++	 * is still attempted (independent cfg-param ids). */
++	if (hi5622_ap_mlme_band_ctx) {
++		u8 body[H2D_ALG_BODY_LEN];
++		int brc;
++
++		memset(body, 0, sizeof(body));
++		body[0] = (u8)(H2D_ALG_CFG_SEL & 0xffu);
++		body[1] = (u8)(H2D_ALG_CFG_SEL >> 8);
++		body[2] = 0u;		/* action = set */
++		body[0x0a] = 1u;	/* selector = class 1 (band/data path) */
++		brc = hap_post_band_ctx("ap_mlme_band_ctx 0x2BD",
++					H2D_ALG_CFG_SEL, body,
++					H2D_ALG_BODY_LEN);
++		if (brc) {
++			hap.assoc_band_ctx_refused++;
++			hap.last_err = brc;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ap_mlme: band_ctx cfg-param 0x2BD AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 aid, brc);
++		} else {
++			hap.assoc_band_ctx++;
++		}
++
++		memset(body, 0, sizeof(body));
++		body[0] = (u8)(H2D_ALG_CFG_MAC & 0xffu);
++		body[1] = (u8)(H2D_ALG_CFG_MAC >> 8);
++		if (sta)
++			memcpy(body + 0x0a, sta, 6u);
++		brc = hap_post_band_ctx("ap_mlme_band_ctx 0x321",
++					H2D_ALG_CFG_MAC, body,
++					H2D_ALG_BODY_LEN);
++		if (brc) {
++			hap.assoc_band_ctx_refused++;
++			hap.last_err = brc;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ap_mlme: band_ctx cfg-param 0x321 AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 aid, brc);
++		} else {
++			hap.assoc_band_ctx++;
++		}
++	}
+ 	return first_err;
+ }
+ 
+@@ -1589,7 +1707,7 @@
+ 		u8 wnrates = 0;
+ 		int wrc = hap_user_rate_witness(&waid, &wnrates);
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u (fw user+0x29, A36 b29)\n",
++				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u band_ctx=%u/%u (fw user+0x29, A36 b29)\n",
+ 				  hi5622_ap_mlme_user_cfg,
+ 				  wrc == 0 ? (unsigned int)waid : 0u,
+ 				  wrc == 0 ? (unsigned int)wnrates : 0u,
+@@ -1597,7 +1715,9 @@
+ 				  wrc == -ENOENT ? "SKIPPED-no-fw-user" :
+ 				  "SKIPPED-window",
+ 				  hap.assoc_user_cfg,
+-				  hap.assoc_user_cfg_refused);
++				  hap.assoc_user_cfg_refused,
++				  hap.assoc_band_ctx,
++				  hap.assoc_band_ctx_refused);
+ 		if (m > 0)
+ 			n += m;
+ 	}
