@@ -11552,3 +11552,38 @@ Report: opensource/docs/incoming/wifi-emission-control/next/trackA/A52-beacon-bw
 evidence next/trackA/evidence/A52-*; local build/linux-kbuild/a52/. A52 staging+audit in flight. The
 bench window will fire the beacon fix first, then the audited A51c value-5 fire if the client remains
 silent with the lane intact.
+
+# 378. A52 BEACON-BANDWIDTH FIRE PACKAGE round303-a52-beacon STAGED, FROZEN AND INDEPENDENTLY AUDITED = GO; THE TWO-LEVER BENCH WINDOW IS READY: (1) A52 BEACON FIX (STOCK_BW20_ZERO=1, AP_MLME_USER_RATE_IE=2), (2) THE ALREADY-AUDITED A51c VALUE-5 FALLBACK
+
+The A52 package is staged and frozen: wrapper build/linux-kbuild/waves/round303-a52-beacon/assoc-final-fire-lineA.sh
+108,001 B sha256 4db4dd69... (1,182 lines); rung lineA-box.sh 41,731 B sha256 a51b422b... (522 lines);
+manifest 23,830 B sha256 0a30f001... (314 lines); beacon_gate.py 4,562 B sha256 cc674455...;
+parse_beacon_ht.py 4,496 B sha256 2aa25d95...; launcher /tmp/launch-fireA52.sh 2,139 B sha256 7ba0a0e0....
+Base = the frozen A51b value-2 package (byte-identical); diff 21 hunks / 408 diff lines; the A50 capture code
+is unchanged (the beacon parse is a host step after the run). Pins: module b26a0e1d.../2,010,796/107,
+deploy 2c24c779.../604,948/107, patch 0027 1b489dfc..., A52 report fdcd97ea..., build.sh 9a74957c
+EXPECT_PARAMS=107.
+
+Fire line: the A49 line + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2 (one lever; never value 5 here).
+A28 gates: module sha 2c24c779 host+box, params 107, stock_bw20_zero effective 1/1, rate_ie 2/2; A52 GATES
+row prints lever=stock_bw20_zero effective=1/1 rate_ie=2/2 params=107 module_sha=b26a0e1d.... The new A52
+host gate (beacon_gate.py) parses the wave monitor-sniff.pcap for our BSSID and requires EID45 HT Cap
+bit1==0, EID61 HT-op info==0x00, the assoc response unchanged (H=0x002C/bit1=0/info 0), zero client
+"changed bandwidth in beacon" lines, and >=20 own-BSSID beacons (else INVALID). Pre-fix control on the
+frozen round301/302 pcaps: H=0x19AF, bit1=1, info=0x0F, 1 client line -> FAIL (sensitivity proven).
+Deciders: PASS-STEP = client EAPOL-Key RX>=1 AND msg1 completion>=1; PASS-BEACON; PASS-FULL;
+PARTIAL/BANDWIDTH-FIXED-BUT-SILENT (beacon HT20 + lane intact + client silent -> stop beacon fires, next
+TX rate/format); FAIL/BEACON-STILL-HT40- (fallback default-off 0x0127+0x8E, not this fire); LANE-BROKEN
+(rptr=0/msg1=0 -> A49 restore point); INVALID fail-closed. Self-test 17/17. Freeze stamp
+2026-12-06T19:32:45+07:00. Independent audit build/audit/a52-verify.md (100 lines): VERDICT GO - pins,
+patch and the four wire deltas independently verified (plan 0x2BBd4, builders validate {0,1,7}, consumer
+map confirms 0x0124 body[1]/0x015D body[0]/0x0069 body[2]=mode_bw/0x0065 body[3]=chan_bw, carriers/keys/
+lengths/tails unchanged), default-off value 0 keeps the frozen 0x0102/0x0707 pair, KATs 116/87/85/65/47 +
+harness 55/55 reproduced, frozen package self-consistent and fail-closed. Non-blocking notes: the 0x0124
+zero byte is the chan_bw?vap_id fallback (0 because vap_add_index=0; add an explicit assertion as cheap
+insurance), beacon_gate reads the first beacon/assoc response only, build-identity wording, one
+documentation sha note.
+
+Bench plan (one sitting): fire round303-a52-beacon first; if the beacon gates pass and the client still
+does not answer with the lane intact, fire the audited round304-a51c value-5 as the last user-rate test;
+else stop and go host-side (TX rate/format decode).
