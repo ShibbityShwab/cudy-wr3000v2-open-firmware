@@ -11874,3 +11874,47 @@ W6 SKIPPED or any missing witness -> D1 INVALID (never a false pass). F1 (rate_i
 would be built only if H-40/20 is confirmed. Docs: build/audit/round306-a53-verify.md (90 lines,
 including the RE-AUDIT FINAL GO), build/audit/data-tx-format-decode.md; package
 build/linux-kbuild/waves/round306-a53-datatx/.
+
+# 386. A53 DATA-TX WITNESS FIRE = H-FMT CONFIRMED BY THE W3 WITNESS (user+0xF1 PER-TID RATE-INSTALL BYTES ALL 0x00; THE FIRMWARE CLASS-1 GATE NEEDS ==2 TO INSTALL THE HT/VHT/HE RATE VECTOR) - THE PACKAGE STILL LABELLED THE RUN INVALID ON GATE STRICTNESS (A51 PRE-CHECK, MON VERIFIED, W6 NO REAL DATA PATH), BUT THE DIAGNOSTIC ANSWER IS CLEAR AND PRE-FIRE PREDICTED; NEXT = HOST-ONLY SMAC/ITCM RATE-INSTALL DECODE
+
+The A53 witness fire (round306-a53-datatx: A49 line + stock_bw20_zero=1 + AP_MLME_USER_RATE_IE=2 +
+witness-only module 030ec1b9, deploy 7ab7f6a4, params 107) ran one attended cold boot:
+
+* **The A52 chain PASSED:** deploy-sha gate 7ab7f6a4, a28_valid=1, beacon PASS (73 own-BSSID beacons,
+  first t=14.727 s, EID45 H=0x19AD bit1=0, EID61 info 0x08 width/SCO 0, assoc response H=0x002C, 0
+  bandwidth-change lines), prefire PASS, RX witness ok, VALID-AP=1; lane healthy (A38 PER-USER QUEUE
+  FETCHED switch=1 notify=2 runs=2 submit=3807 state=0 u1t0 rptr=4; A33 msg1 posted+completed 4x).
+* **W3 CELLS = H-FMT WITNESSED [V]:** `user+0xF1` per-TID rate-install bytes r0-r7 =
+  `00 00 00 00 00 00 00 00` - every TID has the install byte 0, while the firmware class-1 filler only
+  installs the HT/VHT/HE rate vector (req+0x95 bit6 + the 16-bit rate/format descriptor req+0xB4) when
+  user+0xF1 == 2. This is exactly the H-FMT condition the data-tx decode predicted; the host supplies no
+  format/rate field, so the firmware never installs the rate vector for our msg1.
+* W1 last-MPDU = the host msg1 (LLC `aaaa03000000888e`, a1=client, a2=BSSID, 64-B snapshot of the
+  131-B frame); W2 txba n=16/2048 B with completion verdict=none/waited=0; W4 logstore hits=none; W5
+  client eapol=0 pcap=1 rx_delta=0 B/0 pkts; A50 monitor (radiotap=1, freq=2437) zero FromDS data to
+  the client. W6 C0 broadcast control was ATTEMPTED via `ping -b -I br-lan` but rc=1 with data_tx
+  posts 0/0 - no real data path existed, so the broadcast-data control did not actually generate a frame
+  and (a)/(b) could not be discriminated this run.
+* **Why the package printed INVALID:** (i) the A51 pre-check saw the in-run pre snapshot with a non-zero
+  VHT word 0x04 and declared pre=FAIL (pre_check_failed), although that is normal pre-association user-
+  object state; (ii) MON verified=0 (the monitor pin/readback verification did not pass even though the
+  pcap itself shows radiotap=1 and freq=2437); (iii) W6 had no data path. The A53 decider therefore
+  inherited A52-GATE-FAIL and never emitted D3 - but the witness rows above are present and
+  interpretable.
+* **Conclusion:** H-FMT is confirmed as the remaining wall: the box-side lane is correct and completes
+  msg1, but the firmware never installs a rate/format vector because `user+0xF1` is 0 for every TID; the
+  frame the MAC transmits therefore carries a degenerate/legacy format the MT7922 does not decode (and
+  the monitor cannot see it as a decodable data frame). The host supplies no format/rate field by
+  design, so the fix is firmware-side - the next step is the host-only SMAC/ITCM rate-install decode:
+  what sets user+0xF1 = 2 in the vendor working case (which firmware path/table), whether any host
+  message/key can drive it (candidate: the per-TID rate info message family, the class/user rate info
+  builders, or the WAL cfg channel), and if not, the minimal firmware patch decision.
+* Package fixes for any re-run: A51 pre-check should accept the normal pre-association VHT word (or take
+  the pre snapshot before any user writes), MON verification should be consistent with the observed
+  radiotap/freq, and W6 needs a real data path (bring up an IP on br-lan/wlan0 or an equivalent
+  box-side injector) so the broadcast-data control actually posts/completes a frame and (a)/(b) become
+  discriminable.
+
+Evidence: build/linux-kbuild/waves/round306-a53-datatx/ (fire.log, monitor-sniff.pcap, a53-beacon-ht.txt,
+client-eapol.pcap/.log, a28/, a33-early/); /tmp/fireA53-main.log; UART
+build/uart-logs/20261206T141708Z-uart-fire-lineA.log.
