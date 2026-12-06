@@ -12085,3 +12085,28 @@ witness 19d3dcfc, a54checks d936a9c7 (18/18). A54 pins/lever unchanged (module 1
 12d30efb/611,940/108, patch 0029 9d4d9511, STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2 + RATE_PROBE=1). All
 selftests green from the repo root (6/6, 9/9, 11/11, 18/18); syntax clean. Delta re-audit in flight; fire in the
 next bench window once GO.
+
+# 392. round307-a54-rateprobe = FINAL GO AFTER THE REBUILD (RE-FREEZE 3): SMOKE-TESTED WRAPPER + DELTA RE-AUDIT CLEAN; THE A54 PROVOCATION FIRE IS READY FOR THE NEXT BENCH WINDOW
+
+The rebuilt package passed the delta re-audit FINAL GO: the A53 startup/definitions block is restored, the
+provenance/A51/A52 GATES all require 108 params, the stale duplicate W3B_OK override is gone (single
+`case *"ff="*"106="*` predicate), the rung W6 sender is the BusyBox-compatible neighbor-ARP ping
+(`ping -c 1 -W 1 -I $W6_IF 192.168.77.254`, no -b) with data_tx posts>0 and SKIPPED-NOPOST -> D1, and
+A50_MON_VERIFIED is the strict AND flags_rc==0 && chan_rc==0 + channel readback (FromDS decoupled). The diff vs
+the frozen A53 pair contains only the intended A54 deltas (no dropped blocks); the wrapper SMOKE TEST is genuine
+(PROV PASS, full A54 provenance with deploy 12d30efb/611940/108, reaches the fresh-boot wait, no deploy/insmod/
+rscp lines); the wave root is clean for the launcher.
+
+FINAL frozen pair (RE-FREEZE 3 + the manifest doc nit): wrapper 138,886 B sha256
+50f6f3e3bae4e60cb860ab457ae285403fca54c76dd4ad6ee1dc01cd2f6113e0; rung 45,935 B sha256
+4233984073277252c49c5cf14a7e4a900b62f12e43db99a813f64c21040df180; manifest 167 lines sha256
+891cb728bb485873ef7aadd482ca2ab063223a29e08ffb8af0fe3ef3161e1885; beacon_gate bbdd00cd/8,428; client-eapol
+a50769ee/1,943; parser 2aa25d95/4,496; launcher 1e1145d4/1,418; selftests duration 66287075, beacon 5d3b069e,
+witness 19d3dcfc, a54checks d936a9c7 (18/18). A54 pins/lever unchanged: module 1fd903e4/2,028,704/108,
+deploy 12d30efb/611,940/108, patch 0029 9d4d9511, STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2 + RATE_PROBE=1.
+All selftests green from the repo root; syntax clean; the only stale-grep hit is the inherited selftest control
+reference to round305-a52b (a control pcap fixture, not a runtime wave).
+
+Fire day-of: swap the tree+artifacts to the A54 pins (module 1fd903e4, deploy 12d30efb), launch
+/tmp/launch-fireA54.sh, fresh cold boot; verdict per manifest §5 (D1 fail-closed -> PASS-FULL -> PASS-STEP ->
+PROBE-NOT-POSTED -> H-FMT CLOSED / (a) NEVER RADIATED -> PROBE-NOT-CONSUMED) with the (a)/(b)/(c) info rows.
