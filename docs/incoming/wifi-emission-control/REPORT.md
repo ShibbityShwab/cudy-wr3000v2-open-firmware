@@ -11377,3 +11377,48 @@ VHT/HE) from OUR assoc IEs, then one audited fire (A51c / value 5). Do NOT fire 
 frozen decider explicitly says so). Evidence: build/linux-kbuild/waves/round302-a51b-v3/ (fire.log,
 a28/h2d_status.txt, a28/data_tx_status.txt, box-out.log, supplicant.log, client-kernel.log,
 monitor-sniff.log/pcap, a33-early/); /tmp/fireA51b-v3-main.log.
+
+# 373. A51c IE->HANDLE DECODE: H2 IS REFUTED - THE CAPTURED HT BLOCK IS ALREADY THE CORRECT ONE FOR OUR FIXTURE (THE VENDOR HOST AP-ROLE IE->HANDLE TRANSFORM APPLIED TO THE CLIENT'S REAL ASSOC HT CAP IE REPRODUCES IT BYTE-FOR-BYTE); VALUE 3's HT[3]=HT[4]=0x01 WAS A MISINTERPRETATION (THOSE ARE THE CLIENT AMPDU LENGTH-EXPONENT / MIN-MPDU-SPACING FIELDS, NOT BANDWIDTH); THE ONLY REAL DECODE DISCREPANCY LEFT IS 0x07D1 [2]/[3]/[7] (A51c value 5); AND THE NEW ON-AIR FINDING IS THAT OUR AP BEACON ADVERTISES HT40- WHILE THE ASSOC RESPONSE SAYS HT20 - THE LIKELY REMAINING CAUSE OF THE CLIENT SILENCE
+
+The a51c-decode (host-only) decoded the vendor 2.4.15 host AP-role IE->handle transform (hmac_ap_up_update_sta_user CA 0x4BC50 -> hmac_vap_check_ht_capabilities_ap CA 0x909FC -> hmac_search_ht_cap_ie_ap CA 0x90528 + helpers CA 0x90440/0x904B4/0x90414/0x2170C/0x20850/0x2A014) and applied it to the client's actual on-air HT Cap IE (the MT7922 assoc request captured in round302 monitor-sniff.pcap; IE block stored as analysis/fixture-assoc-ies.txt):
+
+* **H2 REFUTED [V]:** the transform reproduces the stock-captured block BYTE-FOR-BYTE: 44-B HT =
+  `ff1e010305007f09ffff` + 34x00, VHT 24 B zero, HE 58 B zero, mode 0x02; the resulting 0x07D5 body
+  sha256 = 49d5fee74d4a24b85fad80812230528d93a0f442ac447828796f276855f8d89a = the A51b value-2 body
+  (already consumed in round301). Expected masks uE0=0xFFFF, uE4=0, uE8=0; u3b/u3c=01/01; u20=0x00020202.
+* **HT[3]/HT[4] are NOT bandwidth [V]:** CA 0x90528 sets HT[3]=p[2]&3 (client HT Cap AMPDU params byte,
+  A-MPDU length exponent=3) and HT[4]=max((p[2]>>2)&7,5) (min MPDU start spacing clamped >=5) via
+  CA 0x2A014; the stock 0x07D1 body `0000 03 05 0a 0a 0a 01 01 01 00 01 ...` confirms it. So A51b
+  value 3's HT[3]=HT[4]=1 is a misdecode and must be reverted (value 2 is the correct 0x07D5 body).
+* **Firmware consumer [V]:** the 0x07D5 worker CA 0x83F4C copies via FE450/FE48C/FE504 and derives
+  uE0/uE4/uE8 without reading the mode (CA 0x83FC0-0x84024); FUN_00098BB4 (from CA 0x8FD88 via
+  0x8F77C) rebuilds the blocks from sub-TLVs (0x3d->HT, 0xc0->VHT) and derives the user rate level
+  (FUN_000FDD2C/FUN_000FD5B8/FUN_000616EC/FUN_000BCD1C) gated by mode and the VHT[20]/HE[0] flags;
+  the HT branch uses HT[2] and HT[19]. No 0x07D5 block byte selects the operating bandwidth.
+* **Only remaining user-config decode discrepancy -> A51c value 5:** 0x07D1 body[2]/[3] (our line sends
+  1/1; the vendor transform = 3/5) and [7] (our line sends 3 = HSOP_ASOC_STATE_FT; the vendor sends 1
+  = the IE-derived user bandwidth cap from the CA 0x29940 HT branch, (HT[6]>>1)&1 = 1; the same
+  client's stock capture also shows 1). Corrected 0x07D1 body = `01000305020202010101000100000000`
+  (sha256 69917ea692dfb360a96c8e2c36d757ea8f5afd60c365b0dc6fe5569ec539e430). Minimal change: a pure
+  host-KATed `hap_rate_ie_user_cfg(ies,len,&ht44,&ampdu_exp,&mpdu_spacing,&bw_cap)` used only at value 5;
+  0x07D5 keeps the value-2 semantics with the runtime block; params stay 106.
+* **NEW ON-AIR FINDING [V] (likely the silence cause):** our AP's BEACON advertises HT40- while the
+  ASSOC RESPONSE says HT20 - beacon EID45 `af1903ffff...` (H=0x19AF, 40 MHz bit) and EID61 `060f00...`
+  (info 0x0F) vs assoc-response EID45 `2c0003ff...` (H=0x002C, HT20) and EID61 `0600...` (20 MHz). The
+  client beacon-triggered log in a28/client-kernel.log says "AP ... changed bandwidth in beacon ...
+  width 2 (2427.000/0 MHz)" while it associated at width 1 - in rounds 298/300/301/302. This is AP-side
+  (0x0127 +0x8e wireless mode / 0x0069/0x0124/0x015D), not 0x07D5, and is now the leading hypothesis
+  for the client silence.
+* **Client side:** pure silence after association (no EAPOL-Key/4-Way lines in supplicant.log;
+  client-kernel.log shows the association and two bandwidth-change lines, no AP deauth, no RX/FCS
+  errors). The MT7922 does not log per-frame CRC errors, so this cannot by itself distinguish "nothing
+  received" from "received but undecodable"; a same-phy mon0 with FCS-fail flags plus a client-side
+  AF_PACKET capture can (A50p plan).
+
+Next: (1) the new beacon-HT-bandwidth decode (why the firmware beacon gets HT40- while the AP is HT20
+and the minimal host message/field fix) is the primary next lever - it is now the leading silence
+candidate and needs no user-config guess; (2) A51c value 5 (0x07D1 IE-derived fields) remains a small
+secondary lever if the lane is intact and the client still silent after the bandwidth fix. Do NOT fire
+value 3 again (misdecoded) or value 4 for H2. Report: build/audit/a51c-ie-handle-decode.md (188 lines);
+artifacts build/linux-kbuild/waves/round302-a51b-v3/analysis/{a51c-bodies.txt,fixture-assoc-ies.txt,
+derive_corrected_handle.py,vendor-keyfuncs.txt,...}.
