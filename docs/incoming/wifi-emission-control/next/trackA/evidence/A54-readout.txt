@@ -1,0 +1,128 @@
+== A54 readout / observable evidence (BA/rate-install PROVOCATION lever + W3b; params 108)
+
+== CONTEXT (SMAC rate-install decode, build/audit/smac-rate-install-decode.md) ==
+1. user+0xF1 = 2 has exactly one firmware writer FUN_00095188; it is reached by
+   exactly two host messages, both g0 DIRECT-ID BA/aggregation-lifecycle
+   messages (not config keys, not assoc):
+   - direct id 0x0A: vendor builder hmac_mgmt_rx_addba_rsp (2.5.24 CA 0x45A94),
+     handler CA 0x5FF64; payload[0]=3/payload[1]=1 install: writes user+0x104,
+     +0x106=max(1,BAW), +0xFC=min(existing,BAW), +0x103, +0xFF=2 then calls the
+     setter -> +0xF1 = ((ctx[0x18C]&0x20)?1:2) = 2 for our ctx;
+   - direct id 0x0B: vendor hmac_mgmt_tx_ampdu_start CA 0x4627C / _end
+     CA 0x46444; handler CA 0x5E2F4: cmd0 calls the setter, cmd1 clears
+     +0x106/+0xF1.
+2. The filler gate CA 0xEE4D4 sets req+0x95 bit6 iff DAT_000EE84C[class]!=0 AND
+   user+0xF1==2 (0xEE710-0xEE724), and req+0xB4 is installed via FUN_000ED394
+   only then; CA 0x10BB5E = 00 00 00 00 00 01 02 01 02 01 03 01 02... so
+   classes 0-4 produce no rate word and only 5-12 map to HT/VHT/HE.
+3. DECISIVE NEGATIVE: both stock H2D captures contain ZERO direct-id 0x0A/0x0B
+   frames while the session completed the WPA2 4-way -> the vendor working case
+   also ran with +0xF1=0 at msg1; the rate-install branch is BA-only plumbing,
+   not an assoc requirement.  H-FMT is demoted from leading cause.
+4. Our A53 line ran ba_enable=1 but the vendor-exact BA core (hi5622_ba.c) was
+   dead code (no non-ba caller) -> no 0x0A/0x0B was ever sent -> W3 f1=0.
+
+== THE LEVER (default-off; new param rate_probe; params 107 -> 108) ==
+module param rate_probe (unsigned int, 0444, default 0):
+  0 = no frame, no message; the association-tail call site is skipped and the
+      accepted line is byte-identical (the public BA builders keep their
+      unchanged ba_enable gate);
+  1 = at the end of the association handler (user_add + user-cfg already
+      posted, host notify fired, hostapd EAPOL msg1 not yet sent) post, once
+      per module load, the two vendor-shape direct-id frames in the vendor
+      order: g0 0x0A then g0 0x0B;
+  >1 invalid (EINVAL, logged, nothing sent).
+The pair is fail-closed: any post error is logged and the association/EAPOL
+path continues; a failed first post stops the pair.  No firmware RAM/register
+write beyond the existing H2D message path; no carrier/validator change.
+
+== EXACT FRAMES (vendor-shape, CA provenance) ==
+g0 direct-id 0x0A: 44 B = 12-B HCC header + 32-B payload (vendor builder
+  hmac_mgmt_rx_addba_rsp CA 0x45A94 + handler CA 0x5FF64):
+  header: group/dst 0, alloc nibble 1 (driver), dev1/dev2/chip 0, u16 total=44
+          at +4, u16 id=0x0A at +6, tag 0x5a5a at +0x0A (h2d_frames.h);
+  payload: [0]=03 [1]=01 subtype [2..3]=uid16 LE (our AID=1 -> 01 00)
+           [7]=tid (0) [9]=status (0) [0x0C..0x0D]=BAW16 LE (64 -> 40 00)
+           [0x10..0x11]=timeout16 LE (0) [0x12]=amsdu 0 [0x14]=dialog 0
+           [0x15]=policy 0; all other bytes 0.
+  expected payload bytes: 03 01 01 00 00 00 00 00 00 00 00 00 40 00 00 00
+                          00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+g0 direct-id 0x0B: 20 B = 12-B HCC header + 8-B payload (vendor builder
+  hmac_mgmt_tx_ampdu_start CA 0x4627C + handler CA 0x5E2F4):
+  header id 0x0B; payload [0]=cmd 0 (start) [1]=tid 0 [2..3]=value16/seq 0
+  [4..5]=uid16 LE (01 00) [6]=flag 0.
+  expected payload bytes: 00 00 00 00 01 00 00 00
+The transport tag/length/alloc nibble are filled by the driver callback
+(h2d_frames.h: H2D_TAG 0x5a5a, H2D_LEN_OFF 4, H2D_ID_OFF 6, H2D_TAG_OFF 0x0A)
+so the frames pass the existing h2d_frames validator (the firmware handler
+table already lists group0 id 0x0A -> CA 0x5ff65 and id 0x0B -> 0x5e2f5 in
+h2d_catalogue.inc; no validator change).
+Our AID/firmware user = 1, TID = 0, BAW = 64, timeout = 0 (the vendor
+ADDBA-response install values for the msg1 lane).
+
+== W3b WITNESS (read-only) ==
+'tx-witness w3b' in h2d_status (h2d_send.c), TID0:
+  user+0xFF (the flag-0 store 2), +0x106 (max(1,BAW)), +0xFC (clamped),
+  +0x104 (status/limit), +0x103, and ctx[0x18C] at CA 0x001198E4
+  (FUN_000961AE(0) = class-0 object CA 0x00119758 (A44) + 0x18C; the setter
+  reads bit5 for its mode 1 vs 2).  The existing +0xF1 rows (A53 W3) stay
+  unchanged.  req+0x95/req+0xB4 are printed "unavailable" (the hardware
+  request object address is not decoded - never a guessed SKIPPED).
+  Graceful 'unavailable (user object not resolved)' / 'SKIPPED (window not
+  ready)' when the cells are absent.
+
+== DEFAULT-OFF PROOF ==
+rate_probe is a BSS-zero uint (default 0).  The association-tail call site is
+skipped at 0 (built-module disasm: movw/movt hi5622_rate_probe, ldr, cmp #0,
+beq), the probe function itself returns -EOPNOTSUPP when != 1, and the pair is
+built/posted only inside that gate.  ba_enable semantics are unchanged
+(0 = EOPNOTSUPP/no frame, 1 = ok, >1 = EINVAL) and the public BA builders stay
+ba_enable-gated.  Every other tree file and default-0 wire byte is identical to
+the A53 pins (params 108; build gate EXPECT_PARAMS=108).
+
+== EXPECTED FIRE WITNESSES (round307-a54-rateprobe) ==
+- user+0xF1[TID0] = 0x02 (the provocation was consumed); +0xFF = 0x02;
+  +0x106 = 0x0040 (BAW 64); +0xFC <= 64 (clamped); +0x104/+0x103 set;
+  ctx18c bit5 = 0 -> mode 2 (if bit5=1 the setter writes mode 1: record it).
+- req+0x95 bit6 / req+0xB4: unavailable in this build (request object address
+  not decoded); D2 uses the +0xF1 + class state instead.
+- class table: even with +0xF1=2 the class DAT_000EE84C[FUN_000E5820(uid,
+  u8[user+0xEC])] must resolve >=5 for req+0xB4; record the class/rate words
+  via the existing witness rows.
+- dmesg: "ap_mlme: rate_probe BA/rate-install provocation AID 1 posted
+  (g0 0x0A ADDBA-rsp relay uid 1 tid 0 BAW 64, then g0 0x0B ampdu start)".
+- W1 msg1 still 131 B FromDS fc=0x0208; client EAPOL-Key RX (PASS-STEP pair
+  with msg1 completion).
+
+== FIRE PLAN (round307-a54-rateprobe; owner-side) ==
+Line: the A53 line (frozen A49 lineage + stock_bw20_zero=1 +
+AP_MLME_USER_RATE_IE=2 + the A53 witness module) + THIS A54 module
+(params 108) + rate_probe=1.  A51/A52/A53 package fixes folded in by the
+stager (not this driver patch): (1) A51 pre-check accepts the legitimate
+pre-association VHT word 0x04 or takes the snapshot earlier; (2) MON_VERIFIED =
+pin rc==0 + readback + radiotap + freq==2437 only (fromds/bcast/eapol are
+separate witnesses); (3) real C0 broadcast-data path (IPv4 on br-lan + directed
+broadcast ARP, assert dtx posts>0; if the image has no IP path, W6 SKIPPED gates
+only the C0 deciders D2/D4, not the run).  Carry the frozen A52/A53 fixes:
+deploy-sha gate via A28_MOD_PIN; A28 duration awk validator; monitor explicit
+channel+flags; W1 131 B fc=0x0802 checks; strict missing/SKIPPED -> D1.
+Gates: A28 valid/windowed; client associated at poll1; params 108 + deploy sha
+pinned; provocation consumed (W3b +0xF1=2) else D4; monitor pinned+verified;
+UART same-pid non-empty; no SKIPPED W1/W2/W3/W3b/W4/MON; recovery door armed,
+bench link PASS, one attended cold boot, one module load, no rmmod.
+PASS-STEP (unchanged): client EAPOL-Key RX >= 1 AND msg1 completion >= 1.
+PASS-FULL: CTRL-EVENT-CONNECTED (+ARP).
+Deciders (per the SMAC decode):
+  D1 any gate/witness missing -> INVALID (refire once after an instrument fix).
+  D2 +0xF1=2 and req (if readable) still not installed -> the gate also needs
+     the class/table state; next is class/rate-word decode (no fire), H-FMT
+     dead.
+  D3 +0xF1=2 + bit6/req+0xB4 installed + msg1 still absent/bad on air + client
+     EAPOL 0 -> H-FMT refuted by the BA probe; next decode = class/rate word +
+     SMAC request consumer; no further host rate lever.
+  D4 +0xF1 remains 0 -> the synthetic message was not consumed (chip/uid/
+     order/length); fix bytes, no functional claim.
+  D5 on-air changes but client silent -> BA install IS a lever; hand
+     format/width to the PPDU decode.
+  INVALID: monitor not pinned/verified; client not associated; A28 invalid;
+  params/deploy mismatch; any SKIPPED witness; UART missing; crash/reset.

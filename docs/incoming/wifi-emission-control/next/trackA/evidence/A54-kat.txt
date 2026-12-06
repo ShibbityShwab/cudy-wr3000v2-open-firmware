@@ -1,0 +1,30 @@
+== wifi-stock-parity KAT (2569-12-06T14:38:35Z)
+== tree: /home/shibbityshwab/stockparity/tree
+== KAT compile
+KAT compile: PASS (0 warnings)
+== wifi-stock-parity host KAT ==
+stockparity host KAT: 116 passed, 0 failed, 116 total
+KAT: PASS
+default identity: PASS (stock_parity is uninitialised -> 0; the rung is off by default)
+== TrackA-5 stock_setmac_once KAT compile
+TrackA-5 KAT compile: PASS (0 warnings)
+== TrackA-5 stock_setmac_once host KAT ==
+stock_setmac_once host KAT: 87 passed, 0 failed, 87 total
+TrackA-5 KAT: PASS (the pinned 86 core checks + the count assertion)
+== PHASE2 rx-attrib KAT compile
+PHASE2 rx-attrib KAT compile: PASS (0 warnings)
+== PHASE2 rx-attrib host KAT ==
+PHASE2 rx-attrib host KAT: 85 passed, 0 failed, 85 total
+PHASE2 rx-attrib KAT: PASS (pure module device-access free)
+== A51 user-rate-ie mode KAT compile
+A51 user-rate-ie mode KAT compile: PASS (0 warnings)
+A51 user-rate-ie mode KAT: 65 passed, 0 failed
+A51 user-rate-ie mode KAT: PASS
+== A52 stock_bw20_zero KAT compile
+A52 stock_bw20_zero KAT compile: PASS (0 warnings)
+A52 stock_bw20_zero KAT: 47 passed, 0 failed
+A52 stock_bw20_zero KAT: PASS
+== A54 rate-probe KAT compile
+A54 rate-probe KAT compile: PASS (0 warnings)
+A54 rate-probe KAT: 40 passed, 0 failed
+A54 rate-probe KAT: PASS

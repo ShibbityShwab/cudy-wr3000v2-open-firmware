@@ -1,0 +1,92 @@
+== A54 BA/rate-install provocation lever pins (new param, params 107 -> 108)
+host stamp: 2026-12-06T21:4xZ (raw host clock)
+lane: wifi-emission-control, TrackA A54; host-only, no device contact, no
+fire, no commit/push.  NEW default-off module parameter rate_probe (0 = the
+accepted A53 line byte-identical: the association-tail call site is skipped and
+no frame is built/posted; 1 = at the end of the association handler, before the
+EAPOL msg1, post the two vendor-shape direct-id frames g0 0x0A then 0x0B once
+per load; >1 invalid).  All existing params keep their default-0 behavior;
+ba_enable semantics and the public BA builders are unchanged; the W3b row is
+read-only.  A28/A30/A32/A34/A37/A39/A41/A43/A45/A47/A49/A51/A51b/A51c/A52/A53
+paths are untouched; service.c (A25), the F1b image, the tracked firmware and
+the fire scripts are untouched.
+
+== FRAMES (vendor-exact; see A54-readout.txt for the CA provenance) ==
+g0 0x0A (44 B): 0x0A ADDBA-response relay install, 32-B payload
+  03 01 uid16 LE tid ... status0 ... BAW16 LE(64) timeout16 LE(0) amsdu
+  dialog policy; for uid=1/tid=0: 03 01 01 00 00 00 00 00 00 00 00 00 40 00
+  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00.
+g0 0x0B (20 B): ampdu start, 8-B payload 00 00 00 00 01 00 00 00
+  (cmd=0, tid=0, value16=0, uid16 LE=1, flag=0).
+Order: 0x0A then 0x0B; fail-closed (a failed first post stops the pair); the
+transport fields (tag 0x5a5a, total, alloc nibble) are filled by the driver
+callback so the frames pass the unchanged h2d_frames validator.
+
+== W3b ROW (read-only) ==
+h2d_status: user+0xFF, +0x106, +0xFC, +0x104, +0x103 TID0 and ctx[0x18C] at
+CA 0x001198E4 (class-0 0x00119758 + 0x18C); existing +0xF1 W3 rows unchanged;
+req+0x95/req+0xB4 marked unavailable (address not decoded).
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 107 -> 108; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 617c31e7e65bf3f569374bef623dc43912413b61cf29e5339cf66c3927bb9ce9
+-- KAT tool (CHANGED: new 6th block, the A54 rate-probe KAT):
+   /home/shibbityshwab/stockparity/tools/run-kat.sh
+   sha256 7fff02567dd3aea4fc7b9400bd298b8e0eeb12a6b1f705ce75fbc4377132449f
+-- new tracked A54 KAT source:
+   next/trackA/tools/stockparity_kat_rate_probe.c
+   sha256 e36c3d3c8c7f7bb4acbe5aa331c2cdd8f6f99874c6cac48994957cdb553f1c3e
+   (40 checks; the first five KATs stay 116/87/85/65/47)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 2028704  sha256 1fd903e471afa2afe5058025f76fbbfb74b17dbff80cadea950130b52318788d
+   params 108, symtab symbols 4079, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 2028704  sha256 1fd903e471afa2afe5058025f76fbbfb74b17dbff80cadea950130b52318788d
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 611940  sha256 12d30efbe9f436112a3d7be5fcfd3bce162dd753a5bc401d5107558a8dcd08fb
+   108 params, .symtab/.strtab kept, symtab symbols 4018
+-- patch 0029:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0029-a54-ba-rate-probe.patch
+   sha256 9d4d95119420e1208ad69c70f6e265d10a42a9911e3fd528366672765d44b15e
+   size 11925 B  lines 299  hunks 13  files 4  (+181/-8 lines)
+   applies on top of the 0002-0028 chain; forward+reverse+regeneration
+   identical; git apply --check OK
+-- patch base (fresh pre-edit copies):
+   hi5622_ba.h      1e6f6431e4bc4cb760cf58e6a3f2725f687af31728323dc94ec73a3e155e7892
+   hi5622_ba.c      ae51aa12dae45252bac774c8d7a86cf039ccfd59bdf3ffc3ed9f62388936c777
+   hi5622_ap_mlme.c ec304947f5890e2d9777b6ea4fb976734ea094acd50aa9fd4b22b47e19220f46
+   h2d_send.c       20fc5b404e5cdb20324a564787b05a6cf20b7094eabd3cf803e44aa61948c78e
+-- edited sources:
+   hi5622_ba.h      a66c686279dc195fe9dfa968d8acce14fddfea4eebf621e302c97949f60a7726
+   hi5622_ba.c      4049b3cb01236a9c1fd9f1cecadf154e2435252f846f5f0efce5275922620656
+   hi5622_ap_mlme.c c2adf946dc45a1f0f3e6863d6c8c431ffafdd782deace99627cc30ba80aa4873
+   h2d_send.c       519c507209ba8892e39a1728501ec6fa74fee70008ba76fa084074c96ee5400f
+-- unchanged: every other tree file, incl. h2d_frames.c / hi5622_frame_post.c
+   and all A49-A53 functional code (byte-identical to the A53 pins).
+-- KATs: 116/116, 87/87, 85/85, 65/65, 47/47 + the new A54 KAT 40/40
+-- host frame/gate harness: 55/55 PASS (unchanged)
+-- artifact content check: modinfo 108 params incl. rate_probe; nm shows
+   hi5622_rate_probe (BSS 0x45fc), hap_rate_probe_post (0x36fa8),
+   hi5622_ba_rate_probe (0x3aacc), ba_fill_* helpers; the gated public BA
+   builders keep their ba_enable gate.
+
+== RISKS ==
+1. Honest expectation from the decode: the vendor working session sent no BA
+   messages, so the provocation most likely changes no on-air behaviour; it is
+   a controlled H-FMT test (D2-D5 either way), not a known fix.
+2. +0xF1=2 is necessary but not sufficient: the class table at CA 0x10BB5E
+   must also resolve >=5; the fire records the class/rate words with the
+   existing witnesses and D2 covers the gate-still-installed case.
+3. The 0x0A/0x0B catalogue risk labels are PTR_DEREF / BYTE_READ; the frames
+   are the vendor builder shapes with value fields (uid/tid/BAW/timeout/status)
+   and the handler reads payload fields, not host pointers.  The frame_post
+   validator (unchanged) admits them because the firmware handler table lists
+   both ids.
+4. ctx[0x18C] bit5 is [U]; if set, the setter writes mode 1 instead of 2 - the
+   W3b row records it (value 2 expected for our context).
+5. rate_probe=1 must not be mixed with a second lever; the fire keeps the A53
+   line otherwise unchanged.

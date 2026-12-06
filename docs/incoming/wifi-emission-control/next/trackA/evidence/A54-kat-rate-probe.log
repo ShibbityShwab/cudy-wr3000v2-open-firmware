@@ -1,0 +1,26 @@
+== A54 rate-probe host KAT (run-kat.sh 6th block)
+source: opensource/docs/incoming/wifi-emission-control/next/trackA/tools/stockparity_kat_rate_probe.c
+        sha256 e36c3d3c8c7f7bb4acbe5aa331c2cdd8f6f99874c6cac48994957cdb553f1c3e
+        compiled with -DHI5622_BA_HOST_TEST against the SAME portable source
+        the kernel module compiles: hi5622_ba.c
+tooling: /home/shibbityshwab/stockparity/tools/run-kat.sh sha256 7fff02567dd3aea4fc7b9400bd298b8e0eeb12a6b1f705ce75fbc4377132449f
+        (NEW 6th block; the first five KATs stay 116/87/85/65/47)
+A54 rate-probe KAT: 40 passed, 0 failed
+
+The 40 checks cover:
+  * the g0 0x0A 32-B relay payload byte-exact for uid=1/tid=0/BAW=64/
+    timeout=0/status=0: 03 01 01 00 00 00 00 00 00 00 00 00 40 00 00 00
+    00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00;
+  * the uid/BAW/timeout LE encodings at +2/+0x0C/+0x10 and type/subtype 3/1,
+    status 0 at +9;
+  * the g0 0x0B 8-B ampdu-start payload byte-exact: 00 00 00 00 01 00 00 00
+    (cmd=0, tid=0, value16=0, uid16 LE, flag=0) and the tid/seq/uid encodings;
+  * the 12-B HCC header the BA core wraps: id at +6 (0x0A/0x0B), total length
+    44/20, tag/length left to the driver per hi5622_ba.c;
+  * the new rate_probe param semantics: 0 -> -EOPNOTSUPP and no frame
+    (accepted-line identity), >1 -> -EINVAL, 1 -> the pair is built/sent;
+  * the vendor ORDER (0x0A first, then 0x0B) and fail-closed behavior: a failed
+    first post stops the pair (only 1 attempt), a failed second post returns
+    the error after both attempts;
+  * unchanged ba_enable semantics: 0 -> -EOPNOTSUPP, 1 -> ok, >1 -> -EINVAL,
+    and the public builders stay ba_enable-gated.

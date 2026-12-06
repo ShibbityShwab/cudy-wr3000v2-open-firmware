@@ -11968,3 +11968,43 @@ build/linux-kbuild/waves/round306-a53-datatx/analysis/) found:
   discriminate (a) never radiated vs (b) radiated-undecodable, while also closing H-FMT.
 
 A54 build dispatched (params 108, patch 0029); then round307 staging+audit, one attended fire next window.
+
+# 388. A54 = THE BA/RATE-INSTALL PROVOCATION LEVER `rate_probe` (params 107 -> 108) + THE W3b WITNESS: AT VALUE 1 THE DRIVER POSTS THE VENDOR-SHAPE g0 DIRECT-ID 0x0A 44-B ADDBA-RSP INSTALL + 0x0B 20-B AMPDU-START ONE-SHOT AFTER ASSOCIATION BEFORE THE EAPOL msg1 (FAIL-CLOSED; >1 EINVAL); MODULE sha 1fd903e4..., DEPLOY sha 12d30efb..., PATCH 0029 sha 9d4d9511...; round307-a54-rateprobe STAGING+AUDIT IN FLIGHT
+
+A54 implements the provocation from the SMAC rate-install decode (REPORT 387): at default (0) the A53 line
+is byte-identical; at 1, one-shot at the end of the association handler (after user_add + user-cfg, before
+hostapd's EAPOL msg1), the driver posts the two vendor-shape direct-id frames in vendor order:
+
+* g0 direct-id 0x0A, 44 B = 12-B HCC header + 32-B ADDBA-rsp relay payload `03 01 <uid16 LE> ... tid @7,
+  status0 @9, BAW16 LE @0x0C (64 = 40 00), timeout16 LE @0x10 (0), amsdu/dialog/policy`; for uid=1/tid0:
+  `03 01 01 00 00 00 00 00 00 00 00 00 40 00 00 00` + zeros.
+* g0 direct-id 0x0B, 20 B = 12-B header + 8-B ampdu-start payload `00 00 00 00 01 00 00 00` (cmd=0,
+  tid=0, value16=0, uid16 LE=1, flag=0).
+* Header transport (alloc nibble, total, tag 0x5a5a) filled by the existing driver callback; the unchanged
+  validator already accepts both ids (firmware handler table: 0x0A -> CA 0x5ff65, 0x0B -> CA 0x5e2f5).
+  Fail-closed: any post error is logged and association/EAPOL continues; a failed first post stops the
+  pair; only new write path is the existing hi5622_frame_post message commit.
+
+W3b read-only witness (`tx-witness w3b` in h2d_status): TID0 user+0xFF, +0x106, +0xFC, +0x104, +0x103
+and ctx[0x18C] at CA 0x001198E4 (class-0 CA 0x119758 + 0x18C); the existing +0xF1 rows unchanged;
+req+0x95/req+0xB4 printed unavailable-by-design (never a guessed SKIPPED). Page budget ~3,813 B < 4,096.
+
+Pins: module tree/hi5622_wifi.ko 2,028,704 B sha256
+1fd903e471afa2afe5058025f76fbbfb74b17dbff80cadea950130b52318788d (108 params); strip-debug deploy
+611,940 B sha256 12d30efbe9f436112a3d7be5fcfd3bce162dd753a5bc401d5107558a8dcd08fb; patch 0029 sha256
+9d4d95119420e1208ad69c70f6e265d10a42a9911e3fd528366672765d44b15e (11,925 B, 299 lines, 13 hunks, 4
+files, +181/-8); build.sh sha 617c31e7 (EXPECT_PARAMS=108); KATs 116/87/85/65/47 + the new A54 KAT 40/40;
+harness 55/55; two clean builds identical; patch verified forward/reverse/regen.
+
+Next fire round307-a54-rateprobe = the A53 line + RATE_PROBE=1 + the three folded A53 package fixes (A51
+pre-check accepts the legitimate pre-association VHT word 0x04 or earlier snapshot; MON_VERIFIED =
+pin+readback+radiotap+2437 only; a REAL C0 broadcast-data path with data_tx posts>0 or explicit SKIPPED)
++ the new W3b/A54 PROBE rows. Expected after the provocation: user+0xF1[TID0]=2, +0xFF=2, +0x106=0x40,
++0xFC clamped, +0x104/+0x103 set, ctx18c recorded, one dmesg probe line. Deciders: if the provocation
+sets +0xF1=2/+0xFF=2 but there is still no on-air data/client RX -> H-FMT CLOSED (rate-install is not the
+wall; next is the (a)/(b) discriminator with the fixed monitor and real C0 control); if the setter is
+blocked (ctx[0x18C] bit5 forces mode 1) that is recorded and the firmware-patch decision remains; the
+FCS-visible monitor + real C0 control finally distinguish (a) never radiated vs (b) radiated-undecodable
+vs (c) client drop vs PASS-STEP. Staging+audit in flight. Report:
+opensource/docs/incoming/wifi-emission-control/next/trackA/A54-ba-rate-probe.md (249 lines); evidence
+next/trackA/evidence/A54-*; local build/linux-kbuild/a54/.

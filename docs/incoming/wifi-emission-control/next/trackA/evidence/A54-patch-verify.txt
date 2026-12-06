@@ -1,0 +1,62 @@
+== A54 patch verification: 0029-a54-ba-rate-probe.patch
+   (the BA/rate-install provocation lever behind the new default-off
+    rate_probe param + the W3b witness; params 107 -> 108; ba_enable and every
+    existing default-0 path unchanged)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0029-a54-ba-rate-probe.patch
+sha256: 9d4d95119420e1208ad69c70f6e265d10a42a9911e3fd528366672765d44b15e
+size: 11925 B  lines: 299  hunks: 13  files: 4
+added 181 / removed 8 source lines (diff headers excluded; the removals are the
+old builder bodies replaced by the extracted ungated payload helpers plus the
+one hap-struct line that gained the A54 counters - the gated builder behavior
+is unchanged).
+
+-- hunk map (13 hunks / 4 files) --
+  hi5622_ba.h:  the rate_probe parameter declaration/documentation and the
+                hi5622_ba_rate_probe() prototype
+  hi5622_ba.c:  the rate_probe param; the ungated ba_fill_relay_addba_rsp()/
+                ba_fill_ampdu_start() payload helpers (public builders keep
+                the unchanged ba_enable gate) and the one-shot vendor-order
+                probe pair with fail-closed stop;
+  hi5622_ap_mlme.c: the association-tail hook (conditional on rate_probe), the
+                transport-header fill + hi5622_frame_post callback, the
+                one-shot state and counters/log lines;
+  h2d_send.c:   the read-only W3b witness row + the ctx[0x18C] CA constant.
+
+-- patch base (fresh pre-edit copies of the current A53 tree):
+  hi5622_ba.h     1e6f6431e4bc4cb760cf58e6a3f2725f687af31728323dc94ec73a3e155e7892
+  hi5622_ba.c     ae51aa12dae45252bac774c8d7a86cf039ccfd59bdf3ffc3ed9f62388936c777
+  hi5622_ap_mlme.c ec304947f5890e2d9777b6ea4fb976734ea094acd50aa9fd4b22b47e19220f46
+  h2d_send.c      20fc5b404e5cdb20324a564787b05a6cf20b7094eabd3cf803e44aa61948c78e
+-- edited sources (post-patch):
+  hi5622_ba.h     a66c686279dc195fe9dfa968d8acce14fddfea4eebf621e302c97949f60a7726
+  hi5622_ba.c     4049b3cb01236a9c1fd9f1cecadf154e2435252f846f5f0efce5275922620656
+  hi5622_ap_mlme.c c2adf946dc45a1f0f3e6863d6c8c431ffafdd782deace99627cc30ba80aa4873
+  h2d_send.c      519c507209ba8892e39a1728501ec6fa74fee70008ba76fa084074c96ee5400f
+-- unchanged to the A53 pins (all other tree files incl. h2d_frames.c /
+  hi5622_frame_post.c / the A49-A52 functional code): no validator/carrier/
+  wire change.
+
+-- tooling (outside the tree patch):
+  tools/build.sh        617c31e7e65bf3f569374bef623dc43912413b61cf29e5339cf66c3927bb9ce9  (EXPECT_PARAMS 107 -> 108)
+  tools/run-kat.sh      7fff02567dd3aea4fc7b9400bd298b8e0eeb12a6b1f705ce75fbc4377132449f  (new 6th A54 KAT block)
+  next/trackA/tools/stockparity_kat_rate_probe.c e36c3d3c8c7f7bb4acbe5aa331c2cdd8f6f99874c6cac48994957cdb553f1c3e (new, 40 checks)
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ cmp regenerated diff with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0029-a54-ba-rate-probe.patch -> OK
+
+-- default-off scope check --
+rate_probe is a BSS-zero (default 0) uint.  The association-tail call site is
+skipped when it is 0 (disassembly: movw/movt hi5622_rate_probe, ldr, cmp #0,
+beq skip), the probe function itself also returns -EOPNOTSUPP when != 1, and
+the two direct-id frames are built/posted only inside that gate.  ba_enable
+semantics are unchanged (0/1 as before, >1 invalid) and the public BA builders
+stay gated.  No other existing parameter or wire path changes; the W3b row is
+read-only.  The probe uses the existing hi5622_frame_post message path (the
+device write is the proven H2D SR/mailbox commit), with no register, firmware
+RAM or carrier/validator change.

@@ -1,0 +1,299 @@
+--- a/hi5622_ba.h
++++ b/hi5622_ba.h
+@@ -148,6 +148,22 @@
+ extern unsigned int hi5622_ba_enable;
+ int hi5622_ba_check_enabled(void);	/* 0, -EOPNOTSUPP or -EINVAL */
+ 
++/* A54 (2026-12-06): the BA/rate-install PROVOCATION lever.  Default 0 = no
++ * frame, no message (accepted line, byte-identical).  1 = on the station
++ * association (before the first EAPOL msg1 is posted) send the two
++ * vendor-shape direct-id messages in the vendor order:
++ *   g0 id 0x0A subtype 1 (32-B ADDBA-response relay payload: type=3,
++ *     subtype=1, uid16, tid, status=0, BAW16=64, timeout16=0, ...), then
++ *   g0 id 0x0B (8-B ampdu-start payload: cmd=0, tid, value16=0, uid16,
++ *     flag=0).
++ * These are the only firmware messages that call the rate-install setter
++ * FUN_00095188 (A54 decode); the payloads are built by the vendor-exact
++ * builders.  >1 is invalid.  Fail-closed: any post error stops the pair, the
++ * association/EAPOL path is never aborted. */
++extern unsigned int hi5622_rate_probe;
++int hi5622_ba_rate_probe(const struct hi5622_ba_ops *ops, u16 uid, u8 tid,
++			 u16 baw, u16 timeout_tu);
++
+ /* ---- core -------------------------------------------------------------- */
+ 
+ void hi5622_ba_core_init(struct hi5622_ba_core *core);
+--- a/hi5622_ba.c
++++ b/hi5622_ba.c
+@@ -31,10 +31,16 @@
+ #endif
+ 
+ unsigned int hi5622_ba_enable;
++/* A54 (2026-12-06): the rate-install PROVOCATION lever; see hi5622_ba.h.
++ * Defined unguarded so the host KAT can set it (like hi5622_ba_enable). */
++unsigned int hi5622_rate_probe;
+ #ifndef HI5622_BA_HOST_TEST
+ module_param_named(ba_enable, hi5622_ba_enable, uint, 0444);
+ MODULE_PARM_DESC(ba_enable,
+ 	"fail-closed BA core: 0=off (default; no frame, no message), 1=armed, >1=invalid");
++module_param_named(rate_probe, hi5622_rate_probe, uint, 0444);
++MODULE_PARM_DESC(rate_probe,
++	"BA/rate-install provocation: 0=off (default; no frame/message, accepted line byte-identical), 1=on association, before the first EAPOL msg1, post the two vendor-shape direct-id BA messages (g0 0x0A ADDBA-rsp relay then g0 0x0B ampdu start) for the station's firmware user TID0 (BAW=64, timeout=0), >1 invalid. Fail-closed; never aborts association/EAPOL");
+ MODULE_LICENSE("GPL");
+ MODULE_DESCRIPTION("Hi5622V100 fail-closed block-ack core (skeleton)");
+ #endif
+@@ -193,11 +199,11 @@
+ 	return HI5622_BA_FRAME_DELBA_LEN;
+ }
+ 
+-size_t hi5622_ba_build_relay_addba_rsp(u8 *payload, size_t cap, u16 uid,
+-				       const struct hi5622_ba_params *p)
++/* A54: the ungated payload body (the public builder keeps the ba_enable
++ * gate; the rate-probe lever is gated by its own param instead). */
++static size_t ba_fill_relay_addba_rsp(u8 *payload, size_t cap, u16 uid,
++				     const struct hi5622_ba_params *p)
+ {
+-	if (hi5622_ba_check_enabled())
+-		return 0;
+ 	if (!payload || !p || cap < HI5622_BA_RELAY_PAYLOAD_LEN)
+ 		return 0;
+ 	if (p->tid >= HI5622_BA_MAX_TID)
+@@ -217,6 +223,14 @@
+ 	return HI5622_BA_RELAY_PAYLOAD_LEN;
+ }
+ 
++size_t hi5622_ba_build_relay_addba_rsp(u8 *payload, size_t cap, u16 uid,
++				       const struct hi5622_ba_params *p)
++{
++	if (hi5622_ba_check_enabled())
++		return 0;
++	return ba_fill_relay_addba_rsp(payload, cap, uid, p);
++}
++
+ size_t hi5622_ba_build_relay_delba(u8 *payload, size_t cap, u16 uid, u8 tid,
+ 				   u8 initiator)
+ {
+@@ -236,11 +250,9 @@
+ 	return HI5622_BA_RELAY_PAYLOAD_LEN;
+ }
+ 
+-size_t hi5622_ba_build_ampdu_start(u8 *payload, size_t cap, u8 tid, u16 seq,
+-				   u16 uid, u8 flag)
++static size_t ba_fill_ampdu_start(u8 *payload, size_t cap, u8 tid,
++				 u16 seq, u16 uid, u8 flag)
+ {
+-	if (hi5622_ba_check_enabled())
+-		return 0;
+ 	if (!payload || cap < HI5622_BA_AMPDU_PAYLOAD_LEN)
+ 		return 0;
+ 	if (tid >= HI5622_BA_MAX_TID)
+@@ -254,6 +266,14 @@
+ 	return HI5622_BA_AMPDU_PAYLOAD_LEN;
+ }
+ 
++size_t hi5622_ba_build_ampdu_start(u8 *payload, size_t cap, u8 tid, u16 seq,
++				   u16 uid, u8 flag)
++{
++	if (hi5622_ba_check_enabled())
++		return 0;
++	return ba_fill_ampdu_start(payload, cap, tid, seq, uid, flag);
++}
++
+ size_t hi5622_ba_build_ampdu_end(u8 *payload, size_t cap, u8 tid, u16 uid)
+ {
+ 	if (hi5622_ba_check_enabled())
+@@ -441,6 +461,42 @@
+ 	return ops->post_h2d(ops->ctx, msg, HI5622_BA_HDR_LEN + len);
+ }
+ 
++int hi5622_ba_rate_probe(const struct hi5622_ba_ops *ops, u16 uid, u8 tid,
++			 u16 baw, u16 timeout_tu)
++{
++	struct hi5622_ba_params p;
++	u8 payload[HI5622_BA_RELAY_PAYLOAD_LEN];
++	int ret;
++
++	if (hi5622_rate_probe >> 1)
++		return HI5622_BA_EINVAL;
++	if (hi5622_rate_probe != 1u)
++		return HI5622_BA_EOPNOTSUPP;
++	if (!ops || !ops->post_h2d || tid >= HI5622_BA_MAX_TID)
++		return HI5622_BA_EINVAL;
++	if (baw < HI5622_BA_BAW_MIN || baw > HI5622_BA_BAW_MAX)
++		return HI5622_BA_EINVAL;
++	/* vendor order: the 0x0A ADDBA-response relay (installs +0xF1=2) is
++	 * first; a failed post stops the pair (fail-closed). */
++	ba_memset(&p, 0, sizeof(p));
++	p.tid = tid;
++	p.baw = baw;
++	p.timeout_tu = timeout_tu;
++	if (ba_fill_relay_addba_rsp(payload, sizeof(payload), uid, &p) !=
++	    HI5622_BA_RELAY_PAYLOAD_LEN)
++		return HI5622_BA_EINVAL;
++	ret = ba_post_h2d(ops, HI5622_BA_H2D_BA_RELAY, 0, 0, 0, payload,
++			  HI5622_BA_RELAY_PAYLOAD_LEN);
++	if (ret)
++		return ret;
++	/* then the 0x0B ampdu-start (cmd 0 = start) for the same uid/TID */
++	if (ba_fill_ampdu_start(payload, sizeof(payload), tid, 0, uid, 0) !=
++	    HI5622_BA_AMPDU_PAYLOAD_LEN)
++		return HI5622_BA_EINVAL;
++	return ba_post_h2d(ops, HI5622_BA_H2D_AMPDU_TX, 0, 0, 0, payload,
++			  HI5622_BA_AMPDU_PAYLOAD_LEN);
++}
++
+ static int ba_post_relay_addba_rsp(const struct hi5622_ba_ops *ops,
+ 				   const struct hi5622_ba_peer *peer,
+ 				   const struct hi5622_ba_params *p)
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -49,6 +49,7 @@
+ #include <net/cfg80211.h>
+ 
+ #include "hi5622_ap_mlme.h"
++#include "hi5622_ba.h"
+ #include "hi5622_ap_mlme_logic.h"
+ #include "hi5622_cfg80211.h"
+ #include "hi5622_data_tx.h"
+@@ -252,6 +253,9 @@
+ 	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
+ 	u32	assoc_user_cfg, assoc_user_cfg_refused;
+ 	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
++	/* A54 (2026-12-06): the BA/rate-install provocation (rate_probe=1) */
++	u32	assoc_rate_probe, assoc_rate_probe_ok, assoc_rate_probe_err;
++	bool	rate_probe_sent;	/* one-shot per module load */
+ 	u32	teardown_host, teardown_tx, teardown_unknown;
+ 	int	last_err;
+ };
+@@ -1138,6 +1142,73 @@
+ 			 sa, len, hap.probe_rsp_tx);
+ }
+ 
++/* A54 (2026-12-06): the BA/rate-install PROVOCATION (hi5622_rate_probe=1).
++ * The A54 decode found exactly two host messages that call the firmware
++ * rate-install setter FUN_00095188 - the g0 direct-id 0x0A ADDBA-response
++ * relay and the g0 id 0x0B ampdu-start/end - and the existing vendor-exact
++ * BA core builders were dead code.  At rate_probe=1 this posts the two
++ * vendor-shape frames once per module load, from the association handler
++ * (workqueue context), after user_add + the user-cfg family and before
++ * hostapd's EAPOL msg1; any post error is logged and never aborts the
++ * association.  At the default 0 nothing is built or sent. */
++static void hap_wr16(u8 *p, u16 v)
++{
++	p[0] = (u8)(v & 0xffu);
++	p[1] = (u8)(v >> 8);
++}
++
++static int hap_rate_probe_post(void *pctx, const u8 *msg, size_t len)
++{
++	struct hi5622_pci *ctx = pctx;
++	u8 wire[HI5622_BA_RELAY_TOTAL_LEN];
++	u16 total = (u16)len;
++
++	if (!ctx || !msg || len < HI5622_BA_HDR_LEN || len > sizeof(wire))
++		return -EINVAL;
++	memcpy(wire, msg, len);
++	/* the transport fields the BA core leaves to the driver (h2d_frames.h):
++	 * alloc nibble 1, dst nibble, u16 total at +4, 0x5a5a tag at +0x0A. */
++	wire[H2D_BID_OFF] = (u8)((wire[H2D_BID_OFF] & 0xf0u) |
++				 H2D_ALLOC_NIBBLE);
++	wire[H2D_DST_OFF] = (u8)(wire[H2D_BID_OFF] >> 4);
++	hap_wr16(wire + H2D_LEN_OFF, total);
++	hap_wr16(wire + H2D_TAG_OFF, H2D_TAG);
++	return hi5622_frame_post(ctx, wire, len, "rate_probe", NULL);
++}
++
++static void hap_rate_probe_fire(u16 aid)
++{
++	struct hi5622_ba_ops ops;
++	int rc;
++
++	if (hi5622_rate_probe == 0u || hap.rate_probe_sent)
++		return;
++	hap.rate_probe_sent = true;
++	hap.assoc_rate_probe++;
++	if (hi5622_rate_probe > 1u) {
++		hap.assoc_rate_probe_err++;
++		dev_warn(&hap.ctx->pdev->dev,
++			 "ap_mlme: rate_probe=%u invalid (>1) - no BA/rate-install provocation sent\n",
++			 hi5622_rate_probe);
++		return;
++	}
++	memset(&ops, 0, sizeof(ops));
++	ops.ctx = hap.ctx;
++	ops.post_h2d = hap_rate_probe_post;
++	rc = hi5622_ba_rate_probe(&ops, aid, 0u, HI5622_BA_BAW_DEFAULT, 0u);
++	if (rc) {
++		hap.assoc_rate_probe_err++;
++		dev_warn(&hap.ctx->pdev->dev,
++			 "ap_mlme: rate_probe BA/rate-install provocation AID %u NOT posted (%d) - association continues\n",
++			 aid, rc);
++		return;
++	}
++	hap.assoc_rate_probe_ok++;
++	dev_info(&hap.ctx->pdev->dev,
++		 "ap_mlme: rate_probe BA/rate-install provocation AID %u posted (g0 0x0A ADDBA-rsp relay uid %u tid 0 BAW %u, then g0 0x0B ampdu start)\n",
++		 aid, aid, HI5622_BA_BAW_DEFAULT);
++}
++
+ static void hap_handle_assoc(struct himg2_rx_frame *f)
+ {
+ 	struct hap_assoc_req req;
+@@ -1326,6 +1397,12 @@
+ 		s->host_notified = true;
+ 		notified_now = true;
+ 	}
++	/* A54: the BA/rate-install provocation goes out here - the user is
++	 * added and the per-user config family is posted, the host notify has
++	 * fired, and hostapd's EAPOL msg1 has not been sent yet.  At the
++	 * default rate_probe=0 the call site is skipped entirely. */
++	if (hi5622_rate_probe)
++		hap_rate_probe_fire(aid);
+ 	dev_info(&hap.ctx->pdev->dev,
+ 		 "ap_mlme: STA %pM ASSOCIATED (AID %u, %u IE bytes%s): user_add g0 id7 + 0x07D2 1->3 + assoc rsp posted, cfg80211 notified (stations=%u, rx auth/assoc %u/%u)\n",
+ 		 req.sa, aid, ie_len, newly ? ", new admission" : ", re-assoc",
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -616,6 +616,11 @@
+ #define H2D_BS_USER_UE0_OFF	0xe0u
+ #define H2D_BS_USER_UE4_OFF	0xe4u
+ #define H2D_BS_USER_UE8_OFF	0xe8u
++/* A54 (2026-12-06): W3b - the per-chip/class context byte ctx[0x18C] the
++ * rate-install setter FUN_00095188 reads for its mode (bit 5: mode 1 else 2).
++ * ctx = FUN_000961AE(u8[msg+3]) = the class-0 object CA 0x00119758 (A44
++ * witness class0) for chip selector 0, so ctx+0x18C = CA 0x001198E4. */
++#define H2D_BS_CTX18C_CPU	0x001198e4u
+ #define H2D_BS_BCTX_MAC_CPU	0x001a8524u	/* 6-byte per-band MAC (+0xAA flag)  */
+ #define H2D_BS_SELECTOR_CPU	0x001a6c18u	/* +4*band: 4 selector bytes        */
+ #define H2D_LS_BASE_CPU		0x00117c00u	/* log store object (A14 12.1)       */
+@@ -886,11 +891,30 @@
+ 						 have ? (d6fw & 0xffu) : 0u,
+ 						 have ? ((d6fw >> 8) & 0xffu) : 0u);
+ 			}
++			/* A54 (2026-12-06): W3b - the BA/rate-install fields the
++			 * FUN_00095188 setter writes: user+0xFF (flag-0 store
++			 * 2), +0x106 (max(1,BAW)), +0xFC (clamped), +0x104
++			 * (status/limit), +0x103, and the context bit the
++			 * setter reads for its mode.  TID0 is the msg1 lane.
++			 * req+0x95/req+0xB4 live in the hardware request
++			 * object whose address is not decoded -> unavailable. */
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "tx-witness w3b: tid0 ff=%s0x%02x 106=%s0x%04x fc=%s0x%04x 104=%s0x%04x 103=%s0x%02x ctx18c=%s0x%02x req95=unavailable reqB4=unavailable\n",
++					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0xffu) & 0xffu) : 0u,
++					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0x106u) & 0xffffu) : 0u,
++					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0xfcu) & 0xffffu) : 0u,
++					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0x104u) & 0xffffu) : 0u,
++					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0x103u) & 0xffu) : 0u,
++					 sk, have ? (hi5622_fw_ram_read(ctx, H2D_BS_CTX18C_CPU) & 0xffu) : 0u);
+ 		} else {
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 					 "tx-witness cells: %s\n",
+ 					 have ? "unavailable (user object not resolved)" :
+ 					 "SKIPPED (window not ready)");
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "tx-witness w3b: %s\n",
++					 have ? "unavailable (user object not resolved)" :
++					 "SKIPPED (window not ready)");
+ 		}
+ 	}
+ 

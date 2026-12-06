@@ -1,0 +1,12 @@
+== A54 host (device-free) frame/gate harness re-run
+A54 adds only the rate_probe-gated provocation (no frame at the default) and a
+read-only witness row; it changes no carrier, validator, builder shape or
+default-0 wire byte.  The A49 55-check harness is unchanged and re-run.
+command: /tmp/a54/host_frames_test (A49 harness, compiled against the current
+         tree h2d_send_logic.c + h2d_frames.c + hcc_core.c; compile PASS)
+result: 55/55 checks pass.
+  switch wire = 000100001000230000005a5a01010000
+  notify direct wire = 000100001400220000005a5a0000010001000000
+  notify vendor wire = 000100001400220000005a5a0000010000000000
+A49 host frame/gate checks: 55 passed, 0 failed
+

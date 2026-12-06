@@ -1,0 +1,71 @@
+== A54 default-off guard + provocation binary evidence
+   (built module: build 2)
+module: build2-module.ko sha256 1fd903e471afa2afe5058025f76fbbfb74b17dbff80cadea950130b52318788d
+        2,028,704 B, 108 params (the new rate_probe), vermagic
+        6.18.60 SMP mod_unload ARMv7 p2v8
+claims:
+  * rate_probe is a BSS-zero uint; at the default 0 the association-tail call
+    site is skipped and no frame is built or posted;
+  * the provocation uses the existing hi5622_frame_post message path only (no
+    register/firmware-RAM/carrier change);
+  * ba_enable and the existing gated BA builders are unchanged;
+  * the W3b row is read-only (fw-RAM reads + scnprintf).
+
+-- new/changed symbols (nm -n) --
+00000848 r __param_rate_probe
+00002e68 r __param_str_rate_probe
+00036fa8 t hap_rate_probe_post        (transport fill + frame_post)
+00039a84 t ba_fill_relay_addba_rsp    (extracted ungated payload body)
+00039b58 t ba_fill_ampdu_start        (extracted ungated payload body)
+0003aacc T hi5622_ba_rate_probe       (one-shot pair, fail-closed)
+000045f8 00000004 B hi5622_ba_enable  (unchanged, BSS zero)
+000045fc 00000004 B hi5622_rate_probe (NEW, BSS zero = default 0)
+hap_rate_probe_fire is inlined into hap_handle_assoc (which grew to 0x7bc).
+strings: "rate_probe", "hi5622_ba_rate_probe", "assoc_rate_probe".
+
+-- association-tail call-site guard (hap_handle_assoc @0x38100) --
+  3857c: movw r3, #0        ; R_ARM_MOVW_ABS_NC hi5622_rate_probe
+  38580: movt r3, #0        ; R_ARM_MOVT_ABS    hi5622_rate_probe
+  38588: ldr  r2, [r3]      ; load the parameter
+  3858c: cmp  r2, #0
+  38590: beq  3861c         ; default 0 -> skip the whole provocation
+  38594: ldrb r3, [r4, #1140] ; hap.rate_probe_sent (one-shot per load)
+  38598: cmp  r3, #0
+  3859c: bne  3861c         ; already fired -> skip
+  385a0: ... (aid, ops {ctx, post_h2d=hap_rate_probe_post})
+  385e0: mov  r3, #64       ; BAW = 64 (HI5622_BA_BAW_DEFAULT)
+  385e8: bl   3aacc <hi5622_ba_rate_probe>
+  => at rate_probe=0 the probe function is never called (beq), no frame is
+     built, no message is posted.
+
+-- hi5622_ba_rate_probe (0x3aacc..0x3ac70) --
+  loads hi5622_rate_probe; default 0 -> -EOPNOTSUPP (HI5622_BA_EOPNOTSUPP),
+  >1 -> -EINVAL; validates ops->post_h2d, tid <= 7, BAW 1..256;
+  builds the 0x0A payload via ba_fill_relay_addba_rsp (0x39a84), wraps the
+  12-B HCC header (hi5622_ba_wrap_h2d) and posts; only on success builds the
+  0x0B 8-B payload via ba_fill_ampdu_start (0x39b58) and posts (vendor order,
+  fail-closed: a failed first post returns before the second).
+
+-- hap_rate_probe_post (0x36fa8..0x37068) --
+  memcpy the 44/20-B BA message, fill the transport fields (alloc nibble,
+  dst nibble, u16 total at +4, 0x5a5a tag at +0x0A), then ONE call:
+  37034: bl 1e864 <hi5622_frame_post>   ; the existing proven H2D message path
+  No hi5622_fw_ram_write / hi5622_reg_write / writel call exists in it.
+
+-- W3b row (h2d_status, h2d_send.c) --
+  reads user+0xFF, +0x106, +0xFC, +0x104, +0x103 (TID0) through the existing
+  read-only hi5622_fw_ram_read helper and ctx[0x18C] at CA 0x001198E4
+  (FUN_000961AE(0) = class-0 object CA 0x00119758 (A44) + 0x18C);
+  req+0x95/req+0xB4 are printed "unavailable" (the hardware request object
+  address is not decoded - never guessed).  No writes.
+
+-- PAGE_SIZE budget (h2d_status is one PAGE_SIZE=4096 B sysfs buffer) --
+A53 package: ~3,663 B estimated after the W3 witness rows (A52b base 3,293 +
+A53 ~370).  A54 adds the W3b row (~150 B) -> ~3,813 B < 4,096; the trailing
+"last attempt" row still fits (~120 B -> ~3,933 B).  scnprintf is bounded.
+
+-- unchanged-image proof --
+  h2d_frames.c / hi5622_frame_post.c / all A49-A53 functional files are
+  byte-identical to the A53 pins (sha list in A54-patch-verify.txt); the only
+  wire-relevant change is the new rate_probe-gated pair, and the only new
+  device write path is the existing hi5622_frame_post commit.
