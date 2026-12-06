@@ -11619,3 +11619,60 @@ user-rate lever. Evidence: build/linux-kbuild/waves/round303-a52-beacon/ (fire.l
 monitor-sniff.log/pcap, client.log, supplicant.log, box-out.log, a28/, a33-early/);
 /tmp/fireA52-main.log; UART build/uart-logs/20261206T130651Z-uart-fire-lineA.log. Decode:
 build/audit/a52b-bw-code-decode.md (in flight).
+
+# 380. A52b DECODE = THE A52 FIRE ACTUALLY MADE THE BEACON HT20 ON AIR [V] - THE INVALID WAS CAUSED BY PACKAGE/TEST DEFECTS, NOT THE CODES: (1) THE A52 GATES COMPARED THE BOX DEPLOY SHA AGAINST THE TREE PIN (GUARANTEED FAIL), (2) THE A28 CHAIN WAS BROKEN (H2D GREP SHELL-MANGLED, CAPTURED ~3 MIN AFTER THE CLIENT GAVE UP), (3) beacon_gate.py RETURNED INVALID AT <20 BEACONS BEFORE PARSING HT (MONITOR DUTY-CYCLE ARTIFACT; 6 BEACONS BUT H=0x19AD bit1=0 AND EID61 06 08 00 = width 0!) - THE REAL SERVING FAILURE IS BOX-SIDE MGMT RX (CLIENT AUTH BURSTS NEVER REACHED ap_mlme; CAUSE [U], POSSIBLY THE KNOWN BENCH NO-ACK LOTTERY); ALSO THE WIRE DELTA IS 7 FRAMES (NOT 4: 0x01cf[1], 0x03e4[1], 0x003c[0] ALSO FLIP) AND THE BEACON HT OP IS HOST-CONTROLLABLE VIA THE FOUR ctx+0x12 WRITERS; NEXT = RE-FIRE THE A52 LINE UNCHANGED WITH THE PACKAGE/GATE/A28/RX-WITNESS FIXES (round305-a52b)
+
+The A52b decode (build/audit/a52b-bw-code-decode.md, 160 lines; artifacts build/linux-kbuild/waves/
+round303-a52-beacon/analysis/) corrects the A52 INVALID interpretation:
+
+* **0 is the firmware's canonical 20 MHz code [V]:** the beacon/probe-resp HT IEs are synthesized from
+  VAP ctx+0x12 - CA 0x100304 (EID45) sets HT-cap bit1 = (ctx+0x12 != 0) at 0x100378-86; CA 0x95dbc
+  (EID61) derives the primary channel/SCO/op-info width bit from ctx+0x12 and the RIFS bit from
+  VAP+0x234; CA 0xfdb0c maps 0=20 MHz, 1-2=40, 3-6=80, 7-14=160. The vendor host matches:
+  mac_vap_bw_mode_to_bw .rodata+0xa1c = 00 01 01 02 02 02 02 03x8 01 02 03; the named builders
+  (hmac_set_mode_event 0x0069, hmac_config_start_vap_event 0x0065, hmac_40M_intol_sync_data 0x015D)
+  write the same vap+0x12 field; 0x015d[0] is the current bandwidth (0x12 = leave-unchanged sentinel),
+  not a "40 MHz intolerance" flag.
+* **The A52 beacon DID become HT20 on air [V]:** the 6 own-BSSID beacons in the frozen pcap are EID45
+  H=0x19AD (bit1=0) and EID61 `06 08 00 ...` (SCO=0, width=0, RIFS=1) - exactly the A52 report's [I]
+  prediction 0x19AD; probe responses identical. The zero-code lever worked at the firmware beacon level.
+* **Why the run printed INVALID:** (a) the A52 GATES block compares the box deploy sha 2c24c779 against
+  the TREE pin b26a0e1d (wrapper line 1124) - guaranteed gate_fail; the deploy pin is 2c24c779 and the
+  tree pin belongs to the host-side provenance gate only; (b) the A28 chain was broken (the H2D grep is
+  shell-mangled - box-out shows `grep: AUTH": No such file` - and A28 was captured ~3 min after the
+  client gave up); (c) beacon_gate.py returns INVALID at <20 own-BSSID beacons BEFORE parsing HT, and
+  the "6 vs ~75" beacon count is a monitor duty-cycle artifact (mon0 shares the client MT7922 phy; prior
+  fires captured dense trains because the client associated and parked on ch6, whereas the A52 client
+  never associated and kept scanning; the last own beacon is t=38.198, 5 ms before the third auth burst,
+  so the AP was beaconing then).
+* **The real serving failure is box-side mgmt RX:** the client sent 3 auth bursts x 3 frames (captured as
+  13-B-radiotap local TX copies, so radiation is [U]), but ap_mlme never logged AUTH (rx queued=12 all
+  <= t=73.0, auth_rsp_tx=0, entry_ts=0, P8 producer static). No decoded path maps bw=0 to broken RX; the
+  cause is [U] - the known bench no-ACK lottery or a changed intermediate/bandcfg state.
+* **New finding:** the wire delta is 7 frames, not 4 - stock-parity bandcfg also threads plan chan_bw
+  into 0x01cf[1], 0x03e4[1], 0x003c[0]; the A51b-vs-A52 UART logs show them flipping 1->0.
+* **Beacon HT Op IS host-controllable:** via the four ctx+0x12 writers (0x0069[2], 0x0124[1],
+  0x0065[3]; last writer 0x0065; CA 0x100304/0x95dbc read it). The 0x0127+0x8E wireless-mode route
+  writes ctx+0xF, which no HT-IE builder reads → it cannot fix HT width. The observed EID61 info is
+  0x08 (RIFS), not 0x00: gate on (opinfo & 0x04)==0 && (opinfo & 0x03)==0, not on 0x00.
+* **A52b spec:** the only internally consistent 20 MHz set is (0,0,0,0) - any nonzero ctx+0x12 sets the
+  beacon HT-cap bit1, so (1,1,1,1)/(1,0,1,0)/(2,1,1,1) cannot meet the goal. Recommended: re-fire the
+  A52 line UNCHANGED with the package fixes (deploy-sha gate; A28/entry captured concurrently with the
+  client first-auth window and the H2D grep repaired; beacon gate >=1 own beacon with a recorded count
+  and the EID61 width/SCO-bit gate; RX witnesses - per-subtype mgmt RX counts, g1-id13 CRX events,
+  FCS/PLCP - to separate "client never radiated" from "AP deaf"). Pre-fire: assert the SEVEN bytes
+  (0x0124[1], 0x015d[0], 0x0069[2], 0x0065[3], 0x01cf[1], 0x03e4[1], 0x003c[0] = 0), mctx[0x12]==0,
+  and a first own beacon EID45 bit1=0 within 15 s. Deciders: VALID AP = ap_mlme AUTH + auth_rsp_tx>=1
+  + client authenticated/associated + entry_ts != 0 + a28_valid=1; PASS-STEP = client EAPOL-Key RX>=1
+  AND msg1>=1; PASS-FULL = CTRL-EVENT-CONNECTED; BROKEN-AP-AGAIN = auth no-ACK + entry_ts=0 -> A49
+  restore, then no-fire mgmt-RX decode/firmware decision; INVALID = package/gate fail, A28 outside the
+  client window, or <1 own beacon. If a code-change fire is insisted on, the only safe discriminator is
+  zeroing ONLY the last writer 0x0065[3] 2->0 (intermediate states identical to the last working fire).
+* **Package fixes:** wrapper line 1124/1126 must compare A28_MOD_SHA against A28_MOD_PIN (the deploy sha
+  2c24c779), with the tree pin kept only in the provenance gate; add a self-test that the A52 gate passes
+  with the deploy sha and fails with the tree sha; beacon_gate.py: replace the hard <20 floor with ">=1
+  own beacon, record count" and gate EID61 on width/SCO bits, not op_info==0.
+
+Next: stage the corrected round305-a52b (same wire lever, fixed gates/witnesses), audit, and re-fire in
+the next bench window; the audited A51c value-5 fire remains the independent fallback. Report:
+build/audit/a52b-bw-code-decode.md (160 lines).
