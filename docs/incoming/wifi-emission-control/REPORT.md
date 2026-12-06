@@ -11169,3 +11169,49 @@ msg2, PASS-FULL = CTRL-EVENT-CONNECTED. (C) reframe - not warranted. The A50 cap
 until this decision; its staged fixes are applied (wrapper `d8a99463...`, monitor sniffer `2106ea5b...`)
 but a re-audit of the changed lines is still owed, and the monitor route was only validated on ch40
 (ap_beacons=0) not on ch6/the DUT.
+
+# 366. STRATEGY B STEP 2 = SUCCESS: THE FIRST STOCK-BOOT WPA2-CLIENT-SESSION DUAL-REFERENCE CAPTURE (working vendor reference: client COMPLETED + live data; 1,913 H2D frames, sha256 017b7773...); A47-style v1 sampler failed for the known pread defect, the v2 mmap sampler captured correctly
+
+After the adversarial audits the operator chose Strategy B (systematic stock-reference push). The attended
+stock session (2026-12-06 15:30-15:40) succeeded:
+
+* Booted stock pair A (vendor 5.10 stack; same box, same FIRMWARE.bin) and brought the host laptop up as a
+  real WPA2-PSK client of the stock AP (SSID Cudy-1C73, 2417 MHz): `wpa_state=COMPLETED /
+  CTRL-EVENT-CONNECTED` at 08:36:16 UTC, 4-way done, ARP data stimulus both ways (client rx=1389 B /
+  tx=5875 B; the 2026-11-28 reference was RX 11,935 / TX 7,147).
+* The existing v1 sampler failed exactly as the RX-H2D-window lane documented (`pread()` on /dev/mem
+  cannot reach MMIO below PHYS_OFFSET -> "ring not seen"); the v2 mmap sampler (build/stock-session/bin,
+  54,364 B sha e71c6e79...) worked: window 0x583f2000, -t 180 -r 10.
+* CAPTURE: 1,913 H2D frames (plus 540 ring-state and 184 event lines), 591,777 bytes, sha256
+  `017b7773eb072d1fd89c28e80d902693ab32ca9090f90474528c661e410c5e10`, verified on-box and host
+  (TFTP pull with sha256 match). Families: g2/id29 706, g0/id29 528, g0/id1 247, g2/id0 125, g4/id0 99,
+  g4/id4 74, g2/id9 42, g3/id5 33, g12/id1 26, g1/id3 8, g0/id34 7, g0/id6 5, g0/id14 3, g0/id22 2,
+  g4/id25657 2, g1/id37 2, g12/id29 1, g0/id8 1, g0/id43 1, g9/id1 1.
+* Evidence: build/stock-session/capture/ (README, h2d-trace2.log, analysis/) and ../run2/ (supplicant-dd.log,
+  byte counters); the stock side was cleaned up (aid/sampler/telnet channel removed) and the box returned to
+  our pair B via the vendor MQTT root channel (`fw_setenv bootflag b` + `boot_reg 0x11` + reboot); pair B
+  verified (uname 6.18.60).
+
+# 367. STRATEGY B STEP 3 (PARITY DECODE): THE MESSAGE-LEVEL "MISSING DATA-PATH MESSAGE" HYPOTHESIS IS REFUTED - THE WORKING REFERENCE POSTS NO EXTRA PER-STA TXQ/BA/CREDIT MESSAGE AND ZERO g0-id2 FRAMES; THE WALL IS THE CONTENT OF THE KEYS WE ALREADY SEND (0x07D5/0x07D1 RATE/PHY BODIES). A51 FIX DISPATCHED
+
+The parity decode (build/audit/B-step3-stock-session-parity.md, 193 lines; artifacts under
+build/stock-session/capture/analysis/) says:
+
+* **No missing data-path message.** The successful reference 4-way used only the message families our line
+  already sends; the g0/id29, g2/id29, g4/id0, g4/id4 classes are EDCA/OAM/timer/heartbeat residue, and
+  there is no per-STA TXQ/BA/credit host message to add. The A48/A49 assumption that the vendor pushes
+  g0-id2 0x2BD/0x321 per association is refuted: **zero g0-id2 frames** in the whole 180 s.
+* **The wall is the content of keys we already send.** The vendor 0x07D5 (172-B wire / 0x90-B body)
+  carries the per-user rate/PHY context: HE 58 B / VHT 24 B / HT 44 B handle blocks, nrates 0x0c, legacy
+  rates 02 04 0b 0c 12 16 18 24 30 48 60 6c, protocol mode [0x8D]=0x0a (capability bitmask HT 0x02 /
+  VHT 0x04 / HE 0x08). Our A49 line posts the same frame with all handles zero and mode 0.
+  The 0x07D1 body also differs (vendor: uid uid | 01 01 | mode mode mode | 03 | 01 01 00 01 | trailer),
+  0x07D3 [2]=5, and the 0x07D7 12-B cap blob is zero in ours.
+* **Fix (A51, dispatched):** new default-off `ap_mlme_user_rate_ie` (params 105 -> 106), consulted only
+  inside hap_post_user_cfg with ap_mlme_user_cfg=1: 0x07D5 = captured vendor body verbatim with uid and
+  mode (mode from the assoc IEs: 0x02*HT | 0x04*VHT | 0x08*HE -> expected 0x02 for the A49 fixture);
+  0x07D1 = uid uid | 01 01 | mode mode mode | 03 | 01 01 00 01 | zeros; 0x07D3 = {uid,5}; 0x07D7 = the
+  captured 12-B cap blob. No validator change. Fire round300-a51 = the A49 line + the lever; deciders:
+  u20 becomes 0x02 and HT blocks non-zero; builder submit + ring rptr + msg1 TX completion + client
+  EAPOL-Key RX; cells zero -> body not consumed (A51b); msg1 TX stops completing -> STOP; client silent
+  with correct cells -> FE450/FE48C/FE504 IE->handle decode (no fire).
