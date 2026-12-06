@@ -11676,3 +11676,40 @@ round303-a52-beacon/analysis/) corrects the A52 INVALID interpretation:
 Next: stage the corrected round305-a52b (same wire lever, fixed gates/witnesses), audit, and re-fire in
 the next bench window; the audited A51c value-5 fire remains the independent fallback. Report:
 build/audit/a52b-bw-code-decode.md (160 lines).
+
+# 381. CORRECTED A52b FIRE PACKAGE round305-a52b STAGED, FROZEN AND INDEPENDENTLY AUDITED = GO: SAME A52 WIRE LEVER (STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2) WITH THE SIX FIX GROUPS (DEPLOY-SHA GATE, CONCURRENT A28 WINDOW + MANGLED-GREP FIX, BOUNDED BEACON GATE ON EID45 BIT1/EID61 WIDTH-SCO, RX WITNESSES, SEVEN-BYTE + mctx PREFIRE WITNESSES, VALID-AP/STEP/FULL/BROKEN-AP DECIDERS); READY FOR THE NEXT BENCH WINDOW
+
+The corrected package is staged and frozen: wrapper build/linux-kbuild/waves/round305-a52b/assoc-final-fire-lineA.sh
+124,139 B sha256 de9ed808... (1,332 lines); rung lineA-box.sh 44,130 B sha256 d9641c9b... (562 lines);
+beacon_gate.py 7,342 B sha256 fe77e2c9... (181 lines); parser 4,496 B sha256 2aa25d95...; manifest
+23,462 B sha256 f63f6cdd...; launcher /tmp/launch-fireA52b.sh 2,064 B sha256 05707012.... Base = the frozen
+round303-a52-beacon package (byte-identical); pins unchanged (module b26a0e1d/2,010,796/107, deploy
+2c24c779/604,948/107, patch 0027 1b489dfc, A52 report fdcd97ea); fire line = the A49 line +
+STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2 (no value 5).
+
+The six fix groups (from the a52b decode): (1) the A52 GATES module check now compares A28_MOD_SHA to
+A28_MOD_PIN (deploy 2c24c779), with self-tests proving the old tree-pin bug is caught; (2) a concurrent
+host A28 early window (42 snapshots ~84 s) plus the rung /root/a28-early pack - valid only if >=20 polls,
+>=60 s, start_ap committed, >=1 client auth attempt (else INVALID); (3) the mangled H2D grep is fixed
+(values computed first, no nested-quote greps); (4) an RX WITNESS row: mgmt classes (rx_events/delivered/
+id13/auth30/probe191), ap-mlme wire counters (auth_rsp_tx/assoc_rsp_tx/rx queued/parsed/dropped), g1-id13
+CRX, lastauth, client auth attempts, delivered subtypes (FCS/PLCP recorded unavailable - no driver
+counter; missing witness -> INVALID); (5) prefire checks: the SEVEN wire bytes ==0 (0x0124[1], 0x015D[0],
+0x0069[2], 0x0065[3], 0x01CF[1], 0x03E4[1], 0x003C[0]), mctx[0x12] readbacks ==0, first own HT20 beacon
+<=15 s; missing -> INVALID, measured-wrong -> PREFIRE-WITNESS-FAIL; (6) deciders: VALID AP = ap_mlme AUTH
+logged + auth_rsp_tx>=1 + client authenticated/associated + entry_ts != 0 + a28_valid=1; PASS-STEP =
+client EAPOL-Key RX>=1 AND msg1 completion>=1; PASS-FULL = CTRL-EVENT-CONNECTED; BROKEN-AP-AGAIN = auth
+no-ACK + entry_ts=0 -> A49 restore + no-fire mgmt-RX decode; BEACON-STILL-HT40- -> no-fire beacon-build
+decode; BANDWIDTH-FIXED-BUT-SILENT -> TX rate/format; INVALID fail-closed.
+
+Independent audit build/audit/round305-a52b-verify.md (90 lines): VERDICT GO - all six fix groups
+correctly implemented and fail-closed; the wire lever is byte-for-byte the A52 one; the beacon gate was
+regression-tested on the real pcaps (round303 -> PASS: 6 own beacons, first t=13.620 s, H=0x19AD bit1=0,
+EID61 opinfo 0x08 -> width/SCO PASS, assoc ABSENT/SKIP, bwchange 0; round302 value-3 pre-fix -> FAIL:
+H=0x19AF bit1=1, opinfo 0x0F, bwchange 1); self-tests 26/26 + prefire 3/3; freeze stamp
+2026-12-06T20:35:17+07:00. Residual risks all fail-closed/documented (host SSH polling window, real-auth
+window proof, >=1-beacon sample, FCS/PLCP unavailable, log-wording regex dependency).
+
+Bench window plan: fire round305-a52b (one ~7 min run; beacon HT20 already proven, this run decides the
+AP serving/VALID-AP tuple and client EAPOL-Key RX); if it is BROKEN-AP-AGAIN, restore A49 and go no-fire
+mgmt-RX decode; the audited round304-a51c value-5 remains the independent fallback.
