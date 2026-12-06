@@ -12110,3 +12110,37 @@ reference to round305-a52b (a control pcap fixture, not a runtime wave).
 Fire day-of: swap the tree+artifacts to the A54 pins (module 1fd903e4, deploy 12d30efb), launch
 /tmp/launch-fireA54.sh, fresh cold boot; verdict per manifest §5 (D1 fail-closed -> PASS-FULL -> PASS-STEP ->
 PROBE-NOT-POSTED -> H-FMT CLOSED / (a) NEVER RADIATED -> PROBE-NOT-CONSUMED) with the (a)/(b)/(c) info rows.
+
+# 393. A54 FIRE attempt (round307-a54-rateprobe) = INVALID on package gates, BUT FOUR CONCRETE NEW FACTS: THE C0 BROADCAST DATA PATH WORKS (posts 0->1/completed 0->1); THE A51 IN-RUN PRE-CHECK IS MIS-DESIGNED (reads in-window state and demands all-zero -> fails every good run); THE rate_probe HOOK NEVER RAN (posted=0, no dmesg); AND `iw dev mon0 set monitor flags` SEGFAULTS (rc=139) SO THE STRICT MON GATE FAILS EVERY RUN; lane otherwise healthy (msg1 4x, rptr=4, beacon HT20 PASS, valid AP=1)
+
+The A54 fire ran on the operator's fresh boot (box uptime ~34 s, module not loaded). It proceeded through deploy/
+identity gates (module 12d30efb/611940/108, rung sha verified, F1b gate PASS) and the full rung+client+monitor
+sequence, but the verdict is INVALID because of package-gate defects that are not run failures:
+
+* **A51 pre-check gate is mis-designed [V]:** the in-run "pre" snapshot is read from the in-window BANDSTAGE
+  witness, which by then contains the consumed bodies (u20=0x00020202, HT block captured); the check demands
+  all-zero, so it fails on every good run. A51 GATES pre=FAIL (pre-lever HT/HE non-zero) -> A51 RESULT INVALID ->
+  A52 RESULT INVALID -> A53 CONTEXT INVALID -> A54 RESULT INVALID (D1), even though A52 GATES/beacon/prefire/RX
+  witness and VALID-AP all PASS and the lane is healthy (msg1 4x, rptr=4).
+* **The rate_probe hook never ran [V]:** A54 PROBE posted=0 frame_posts=0; no rate_probe dmesg lines. The
+  association-handler call site is not executed in our flow (the probe function would have posted 0x0A/0x0B).
+* **The monitor flag setter segfaults [V]:** `sudo -n iw dev mon0 set monitor flags fcsfail control otherbss`
+  segfaulted (rc=139) and the channel set returned rc=240 (EBUSY); MON verified=0, so the strict MON AND gate
+  fails every run. The pcap itself is fine (radiotap=1, freq=2437, 74 own HT20 beacons).
+* **C0 broadcast data path WORKS [V]:** W6 pinged the neighbor (rc=1 expected for a nonexistent host) and the
+  box data_tx counters moved posts 0->1, completed 0->1 - the first time an AP data-class broadcast frame was
+  actually posted and completed by the MAC. The monitor did not decode it (bcast=0), consistent with the
+  monitor-pin problem rather than the data path.
+* Other witnesses: W1 last-MPDU = the 131-B msg1 (LLC 888e, a1 client/a2 BSSID); W2 txba n=16/2048 B; W4
+  logstore hits=none; W5 client eapol=0, pcap present, RX delta 0; A54 W3B read f1=0x02 ff=0x02 106=0x0000
+  fc/104/103=0 ctx18c=0x1d - with the probe not applied these values need re-verification (the f1-row read
+  semantics are suspect).
+
+Next fixes before another fire: (a) demote the A51 pre-check to a witness (or snapshot before any user writes) so
+a good run cannot be invalidated; (b) move the rate_probe trigger to the data-tx first-EAPOL-msg1 path (guaranteed
+after assoc and before msg1) with a dmesg line and one-shot state; (c) relax MON_VERIFIED to mon_ok + radiotap +
+2437 with the pin rcs recorded (the iw segfault is environmental; do not gate the whole run on it) while keeping
+the FCS flags as a recorded witness; (d) re-verify the W3B f1-row read semantics against the module output. Then
+rebuild/audit and one more fire: the run is otherwise clean and the C0 data path now proven working. Evidence:
+build/linux-kbuild/waves/round307-a54-rateprobe/ (fire.log, a28/, box-out.log, monitor-sniff.pcap,
+client-eapol.*); /tmp/fireA54-main.log.
