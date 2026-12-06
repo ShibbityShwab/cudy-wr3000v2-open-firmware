@@ -1,0 +1,548 @@
+--- a/hi5622_ba.h
++++ b/hi5622_ba.h
+@@ -78,6 +78,7 @@
+ #define HI5622_BA_EINVAL		(-22)
+ #define HI5622_BA_ENOSPC		(-28)
+ #define HI5622_BA_EOPNOTSUPP		(-95)
++#define HI5622_BA_EALREADY		(-114)	/* one-shot probe already fired */
+ 
+ /* ---- wire structures --------------------------------------------------- */
+ 
+@@ -164,6 +165,14 @@
+ int hi5622_ba_rate_probe(const struct hi5622_ba_ops *ops, u16 uid, u8 tid,
+ 			 u16 baw, u16 timeout_tu);
+ 
++/* A54b (2026-12-06): the one-shot form used by the data-tx trigger.  Sets
++ * *one_shot BEFORE posting, so a failed pair is never retried in the same
++ * module load; a second call returns HI5622_BA_EALREADY without any post.
++ * Fail-closed: the caller logs the error and the msg1/frame path continues. */
++int hi5622_ba_rate_probe_once(unsigned int *one_shot,
++			      const struct hi5622_ba_ops *ops, u16 uid, u8 tid,
++			      u16 baw, u16 timeout_tu);
++
+ /* ---- core -------------------------------------------------------------- */
+ 
+ void hi5622_ba_core_init(struct hi5622_ba_core *core);
+--- a/hi5622_ba.c
++++ b/hi5622_ba.c
+@@ -461,6 +461,25 @@
+ 	return ops->post_h2d(ops->ctx, msg, HI5622_BA_HDR_LEN + len);
+ }
+ 
++int hi5622_ba_rate_probe_once(unsigned int *one_shot,
++			      const struct hi5622_ba_ops *ops, u16 uid, u8 tid,
++			      u16 baw, u16 timeout_tu)
++{
++	if (!one_shot)
++		return HI5622_BA_EINVAL;
++	if (*one_shot)
++		return HI5622_BA_EALREADY;
++	/* the param gate is checked before arming the one-shot so a disabled
++	 * lever never consumes the trigger */
++	if (hi5622_rate_probe == 0u)
++		return HI5622_BA_EOPNOTSUPP;
++	if (hi5622_rate_probe > 1u)
++		return HI5622_BA_EINVAL;
++	/* set before posting: a failed pair is never retried this load */
++	*one_shot = 1u;
++	return hi5622_ba_rate_probe(ops, uid, tid, baw, timeout_tu);
++}
++
+ int hi5622_ba_rate_probe(const struct hi5622_ba_ops *ops, u16 uid, u8 tid,
+ 			 u16 baw, u16 timeout_tu)
+ {
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -60,6 +60,9 @@
+ #include "hi5622_cfg80211.h"
+ #include "hi5622_data_tx.h"
+ #include "hi5622_data_tx_logic.h"
++#include "hi5622_ba.h"
++#include "hi5622_frame_post.h"
++#include "h2d_frames.h"
+ #include "hi5622_driver.h"
+ #include "hi5622_dp_txrx.h"
+ #include "h2d_send.h"
+@@ -296,6 +299,15 @@
+ 	 * (host-memory snapshot taken at post time; read only by the witness). */
+ 	u8	last_mpdu[HDTX_LAST_MPDU_SNAP];
+ 	u32	last_mpdu_snap;
++	/* A54b (2026-12-06): the BA/rate-install provocation, moved into the
++	 * data-tx module (peer-binding trigger after user_add, before the
++	 * cfg80211 station notify/msg1; first-msg1 fallback + witness). */
++	struct work_struct	rate_probe_work;
++	unsigned int	rate_probe_sent;	/* one-shot (set by the BA core) */
++	bool			rate_probe_reported;	/* msg1 witness emitted */
++	u32			rate_probe_posts;	/* 0x0A/0x0B posts attempted */
++	int			rate_probe_rc;
++	u16			rate_probe_uid;
+ };
+ 
+ /* ------------------------------------------------------------------ */
+@@ -395,6 +407,11 @@
+  * with the station firmware user (AID) after a successful user_add g0 id7 and
+  * with 0 on teardown / AP down.  Inert at data_tx_user=0: no allocation, no
+  * cell write, no change to the accepted lane. */
++/* A54b forward declarations (the peer-binding trigger below runs before
++ * the helper definitions that follow the sysfs section). */
++static void hdtx_rate_probe_do(struct hi5622_data_tx *d, u16 uid);
++static void hdtx_rate_probe_workfn(struct work_struct *work);
++
+ void hi5622_data_tx_peer_set(struct hi5622_pci *ctx, u16 user)
+ {
+ 	struct hi5622_cfg80211 *c;
+@@ -458,11 +475,133 @@
+ 	dev_info(&ctx->pdev->dev,
+ 		 "data_tx: unicast data queue key armed on the station firmware user %u (second TX MSDU ring set bound, user 0 keeps multicast/unknown peers)\n",
+ 		 user);
++	/* A54b: the guaranteed pre-msg1 provocation point - user_add has been
++	 * posted and the cfg80211 station notify (which lets hostapd send the
++	 * first EAPOL msg1) has not fired yet; process context, so the H2D
++	 * frame posts are legal. */
++	if (hi5622_rate_probe == 1u)
++		hdtx_rate_probe_do(d, user);
+ }
+ 
+ /* ------------------------------------------------------------------ */
+ /* TX: build -> decide -> pool -> proven dp post                      */
+ /* ------------------------------------------------------------------ */
++/* A54b (2026-12-06): the BA/rate-install provocation in the data-tx module.
++ * The A54 fire proved the frames themselves are accepted (a33-early dmesg:
++ * "frame post 'rate_probe': g0 id10 ... / g0 id11" and the posted log line),
++ * but the event was reported as missing because the wrapper only searched the
++ * a28 dmesg; and the association-handler tail can race hostapd's msg1.
++ * A54b therefore posts from the DATA-TX peer-binding path (called after
++ * user_add and before the cfg80211 station notify, i.e. guaranteed before the
++ * first EAPOL msg1 and in process context), and the first-msg1 path carries
++ * the in-window witness + a scheduled fallback.  The pair is one-shot (set
++ * before posting), fail-closed (errors are logged; the msg1/frame path is
++ * never aborted or delayed). */
++struct hdtx_rate_probe_ctx {
++	struct hi5622_pci	*pci;
++	struct hi5622_data_tx	*d;
++};
++
++static int hdtx_rate_probe_post(void *pctx, const u8 *msg, size_t len)
++{
++	struct hdtx_rate_probe_ctx *pc = pctx;
++	u8 wire[HI5622_BA_RELAY_TOTAL_LEN];
++	u16 total = (u16)len;
++
++	if (!pc || !pc->pci || !pc->d || !msg || len < HI5622_BA_HDR_LEN ||
++	    len > sizeof(wire))
++		return -EINVAL;
++	memcpy(wire, msg, len);
++	/* transport fields the BA core leaves to the driver (h2d_frames.h) */
++	wire[H2D_BID_OFF] = (u8)((wire[H2D_BID_OFF] & 0xf0u) |
++				 H2D_ALLOC_NIBBLE);
++	wire[H2D_DST_OFF] = (u8)(wire[H2D_BID_OFF] >> 4);
++	wire[H2D_LEN_OFF] = (u8)(total & 0xffu);
++	wire[H2D_LEN_OFF + 1u] = (u8)(total >> 8);
++	wire[H2D_TAG_OFF] = (u8)(H2D_TAG & 0xffu);
++	wire[H2D_TAG_OFF + 1u] = (u8)(H2D_TAG >> 8);
++	pc->d->rate_probe_posts++;
++	return hi5622_frame_post(pc->pci, wire, len, "rate_probe", NULL);
++}
++
++static void hdtx_rate_probe_do(struct hi5622_data_tx *d, u16 uid)
++{
++	struct hdtx_rate_probe_ctx pc;
++	struct hi5622_ba_ops ops;
++	int rc;
++
++	if (!d || !d->c || !d->c->ctx || hi5622_rate_probe != 1u)
++		return;
++	if (d->rate_probe_sent && !d->rate_probe_reported) {
++		/* already posted by an earlier path: emit the witness */
++		d->rate_probe_reported = true;
++		dev_info(&d->c->ctx->pdev->dev,
++			 "rate_probe BA/rate-install provocation AID %u posted (data-tx msg1 witness; one-shot already fired)\n",
++			 d->rate_probe_uid);
++		dev_info(&d->c->ctx->pdev->dev,
++			 "frame post 'rate_probe' summary: g0 0x0A 44 B then g0 0x0B 20 B posted (data-tx trigger, uid %u tid 0 BAW %u)\n",
++			 d->rate_probe_uid, HI5622_BA_BAW_DEFAULT);
++		return;
++	}
++	if (d->rate_probe_sent)
++		return;
++	pc.pci = d->c->ctx;
++	pc.d = d;
++	memset(&ops, 0, sizeof(ops));
++	ops.ctx = &pc;
++	ops.post_h2d = hdtx_rate_probe_post;
++	d->rate_probe_uid = uid;
++	rc = hi5622_ba_rate_probe_once(&d->rate_probe_sent, &ops, uid, 0u,
++				       HI5622_BA_BAW_DEFAULT, 0u);
++	d->rate_probe_rc = rc;
++	if (rc == 0) {
++		d->rate_probe_reported = true;
++		dev_info(&d->c->ctx->pdev->dev,
++			 "rate_probe BA/rate-install provocation AID %u posted (data-tx trigger, one-shot; posts=%u)\n",
++			 uid, d->rate_probe_posts);
++		dev_info(&d->c->ctx->pdev->dev,
++			 "frame post 'rate_probe' summary: g0 0x0A 44 B then g0 0x0B 20 B posted (data-tx trigger, uid %u tid 0 BAW %u)\n",
++			 uid, HI5622_BA_BAW_DEFAULT);
++	} else if (rc == HI5622_BA_EALREADY) {
++		d->rate_probe_reported = true;
++		dev_info(&d->c->ctx->pdev->dev,
++			 "rate_probe BA/rate-install provocation AID %u posted (data-tx witness; one-shot already fired)\n",
++			 d->rate_probe_uid);
++	} else {
++		d->rate_probe_reported = true;
++		dev_warn(&d->c->ctx->pdev->dev,
++			 "rate_probe BA/rate-install provocation AID %u NOT posted (%d) - msg1/data path continues (fail-closed)\n",
++			 uid, rc);
++	}
++}
++
++static void hdtx_rate_probe_workfn(struct work_struct *work)
++{
++	struct hi5622_data_tx *d = container_of(work, struct hi5622_data_tx,
++						rate_probe_work);
++
++	if (d)
++		hdtx_rate_probe_do(d, d->rate_probe_uid);
++}
++
++/* first EAPOL msg1 in the data-tx send path: witness + late fallback.  The
++ * frame post is not executed here because ndo_start_xmit is atomic; the
++ * guaranteed pre-msg1 posting happened at the data-tx peer binding (above). */
++static void hdtx_rate_probe_msg1(struct hi5622_data_tx *d, u16 uid)
++{
++	if (!d || hi5622_rate_probe != 1u || d->rate_probe_reported)
++		return;
++	if (!d->rate_probe_sent) {
++		d->rate_probe_uid = uid;
++		schedule_work(&d->rate_probe_work);
++		dev_warn(&d->c->ctx->pdev->dev,
++			 "rate_probe AID %u was not posted before msg1 - scheduling the one-shot pair now (ordering violated, evidence kept)\n",
++			 uid);
++		return;
++	}
++	hdtx_rate_probe_do(d, d->rate_probe_uid);
++}
++
+ static int hdtx_send(struct hi5622_cfg80211 *c, struct hi5622_data_tx *d,
+ 		     struct net_device *dev, const u8 *frame, u32 frame_len,
+ 		     struct sk_buff *skb, int diagnostic)
+@@ -529,6 +668,11 @@
+ 		d->last_err = (dec.reason == HDTX_EPEER) ? -ENOENT : -EPERM;
+ 		return d->last_err;
+ 	}
++	/* A54b: the data-tx trigger/witness for the BA/rate-install provocation
++	 * (one-shot; the msg1 frame itself is never delayed or aborted). */
++	if (hi5622_rate_probe == 1u && is_eapol &&
++	    eapol.msg == HDTX_EAPOL_MSG_1)
++		hdtx_rate_probe_msg1(d, peer_found && csta ? csta->aid : 0u);
+ 	/* A34 (data_tx_user=1): vendor queue-key parity - an AP unicast data
+ 	 * frame to a KNOWN station is queued on that station's firmware user
+ 	 * (the AID posted by user_add g0 id7).  The peer ring is bound by the AP
+@@ -1341,6 +1485,7 @@
+ 	 * set_wiphy_dev(), so root the device at the PCI endpoint directly. */
+ 	d->dev = &c->ctx->pdev->dev;
+ 	spin_lock_init(&d->lock);
++	INIT_WORK(&d->rate_probe_work, hdtx_rate_probe_workfn);
+ 	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
+ 	INIT_DELAYED_WORK(&d->kick, hdtx_kick_work);
+ 	atomic_set(&d->seq_ctr, 0);
+@@ -1476,6 +1621,12 @@
+ 		n += scnprintf(buf + n, len - (size_t)n, "\n");
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
++			       "tx-witness probe: sent=%u posts=%u rc=%d uid=%u reported=%u\n",
++			       d->rate_probe_sent, d->rate_probe_posts,
++			       d->rate_probe_rc, (unsigned int)d->rate_probe_uid,
++			       d->rate_probe_reported ? 1u : 0u);
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
+ 			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u retries=%u err=%d} (cells/entries/txba in dp_tx_status)\n",
+ 			       hi5622_data_tx_user, d->peer_user,
+ 			       d->peer_bound ? 1u : 0u, d->peer_binds,
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -49,7 +49,6 @@
+ #include <net/cfg80211.h>
+ 
+ #include "hi5622_ap_mlme.h"
+-#include "hi5622_ba.h"
+ #include "hi5622_ap_mlme_logic.h"
+ #include "hi5622_cfg80211.h"
+ #include "hi5622_data_tx.h"
+@@ -253,9 +252,6 @@
+ 	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
+ 	u32	assoc_user_cfg, assoc_user_cfg_refused;
+ 	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
+-	/* A54 (2026-12-06): the BA/rate-install provocation (rate_probe=1) */
+-	u32	assoc_rate_probe, assoc_rate_probe_ok, assoc_rate_probe_err;
+-	bool	rate_probe_sent;	/* one-shot per module load */
+ 	u32	teardown_host, teardown_tx, teardown_unknown;
+ 	int	last_err;
+ };
+@@ -1142,73 +1138,6 @@
+ 			 sa, len, hap.probe_rsp_tx);
+ }
+ 
+-/* A54 (2026-12-06): the BA/rate-install PROVOCATION (hi5622_rate_probe=1).
+- * The A54 decode found exactly two host messages that call the firmware
+- * rate-install setter FUN_00095188 - the g0 direct-id 0x0A ADDBA-response
+- * relay and the g0 id 0x0B ampdu-start/end - and the existing vendor-exact
+- * BA core builders were dead code.  At rate_probe=1 this posts the two
+- * vendor-shape frames once per module load, from the association handler
+- * (workqueue context), after user_add + the user-cfg family and before
+- * hostapd's EAPOL msg1; any post error is logged and never aborts the
+- * association.  At the default 0 nothing is built or sent. */
+-static void hap_wr16(u8 *p, u16 v)
+-{
+-	p[0] = (u8)(v & 0xffu);
+-	p[1] = (u8)(v >> 8);
+-}
+-
+-static int hap_rate_probe_post(void *pctx, const u8 *msg, size_t len)
+-{
+-	struct hi5622_pci *ctx = pctx;
+-	u8 wire[HI5622_BA_RELAY_TOTAL_LEN];
+-	u16 total = (u16)len;
+-
+-	if (!ctx || !msg || len < HI5622_BA_HDR_LEN || len > sizeof(wire))
+-		return -EINVAL;
+-	memcpy(wire, msg, len);
+-	/* the transport fields the BA core leaves to the driver (h2d_frames.h):
+-	 * alloc nibble 1, dst nibble, u16 total at +4, 0x5a5a tag at +0x0A. */
+-	wire[H2D_BID_OFF] = (u8)((wire[H2D_BID_OFF] & 0xf0u) |
+-				 H2D_ALLOC_NIBBLE);
+-	wire[H2D_DST_OFF] = (u8)(wire[H2D_BID_OFF] >> 4);
+-	hap_wr16(wire + H2D_LEN_OFF, total);
+-	hap_wr16(wire + H2D_TAG_OFF, H2D_TAG);
+-	return hi5622_frame_post(ctx, wire, len, "rate_probe", NULL);
+-}
+-
+-static void hap_rate_probe_fire(u16 aid)
+-{
+-	struct hi5622_ba_ops ops;
+-	int rc;
+-
+-	if (hi5622_rate_probe == 0u || hap.rate_probe_sent)
+-		return;
+-	hap.rate_probe_sent = true;
+-	hap.assoc_rate_probe++;
+-	if (hi5622_rate_probe > 1u) {
+-		hap.assoc_rate_probe_err++;
+-		dev_warn(&hap.ctx->pdev->dev,
+-			 "ap_mlme: rate_probe=%u invalid (>1) - no BA/rate-install provocation sent\n",
+-			 hi5622_rate_probe);
+-		return;
+-	}
+-	memset(&ops, 0, sizeof(ops));
+-	ops.ctx = hap.ctx;
+-	ops.post_h2d = hap_rate_probe_post;
+-	rc = hi5622_ba_rate_probe(&ops, aid, 0u, HI5622_BA_BAW_DEFAULT, 0u);
+-	if (rc) {
+-		hap.assoc_rate_probe_err++;
+-		dev_warn(&hap.ctx->pdev->dev,
+-			 "ap_mlme: rate_probe BA/rate-install provocation AID %u NOT posted (%d) - association continues\n",
+-			 aid, rc);
+-		return;
+-	}
+-	hap.assoc_rate_probe_ok++;
+-	dev_info(&hap.ctx->pdev->dev,
+-		 "ap_mlme: rate_probe BA/rate-install provocation AID %u posted (g0 0x0A ADDBA-rsp relay uid %u tid 0 BAW %u, then g0 0x0B ampdu start)\n",
+-		 aid, aid, HI5622_BA_BAW_DEFAULT);
+-}
+-
+ static void hap_handle_assoc(struct himg2_rx_frame *f)
+ {
+ 	struct hap_assoc_req req;
+@@ -1397,12 +1326,6 @@
+ 		s->host_notified = true;
+ 		notified_now = true;
+ 	}
+-	/* A54: the BA/rate-install provocation goes out here - the user is
+-	 * added and the per-user config family is posted, the host notify has
+-	 * fired, and hostapd's EAPOL msg1 has not been sent yet.  At the
+-	 * default rate_probe=0 the call site is skipped entirely. */
+-	if (hi5622_rate_probe)
+-		hap_rate_probe_fire(aid);
+ 	dev_info(&hap.ctx->pdev->dev,
+ 		 "ap_mlme: STA %pM ASSOCIATED (AID %u, %u IE bytes%s): user_add g0 id7 + 0x07D2 1->3 + assoc rsp posted, cfg80211 notified (stations=%u, rx auth/assoc %u/%u)\n",
+ 		 req.sa, aid, ie_len, newly ? ", new admission" : ", re-assoc",
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -862,11 +862,16 @@
+ 
+ 				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 						 "tx-witness cells: f1=");
+-				for (r = 0; r < 8u; r++)
++				for (r = 0; r < 8u; r++) {
++					/* A54b: ALIGNED word read + shift (the
++					 * A54 unaligned byte read is replaced). */
++					u32 fw = hi5622_fw_ram_read(ctx,
++								   obj + 0xf0u +
++								   0x20u * r);
++
+ 					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-							 "%02x",
+-							 hi5622_fw_ram_read(ctx, obj + 0xf1u +
+-									    0x20u * r) & 0xffu);
++							 "%02x", (fw >> 8) & 0xffu);
++				}
+ 				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 						 " bandval=");
+ 				for (r = 0; r < 8u; r++) {
+@@ -891,21 +896,39 @@
+ 						 have ? (d6fw & 0xffu) : 0u,
+ 						 have ? ((d6fw >> 8) & 0xffu) : 0u);
+ 			}
+-			/* A54 (2026-12-06): W3b - the BA/rate-install fields the
+-			 * FUN_00095188 setter writes: user+0xFF (flag-0 store
+-			 * 2), +0x106 (max(1,BAW)), +0xFC (clamped), +0x104
+-			 * (status/limit), +0x103, and the context bit the
+-			 * setter reads for its mode.  TID0 is the msg1 lane.
+-			 * req+0x95/req+0xB4 live in the hardware request
+-			 * object whose address is not decoded -> unavailable. */
+-			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-					 "tx-witness w3b: tid0 ff=%s0x%02x 106=%s0x%04x fc=%s0x%04x 104=%s0x%04x 103=%s0x%02x ctx18c=%s0x%02x req95=unavailable reqB4=unavailable\n",
+-					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0xffu) & 0xffu) : 0u,
+-					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0x106u) & 0xffffu) : 0u,
+-					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0xfcu) & 0xffffu) : 0u,
+-					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0x104u) & 0xffffu) : 0u,
+-					 sk, have ? (hi5622_fw_ram_read(ctx, obj + 0x103u) & 0xffu) : 0u,
+-					 sk, have ? (hi5622_fw_ram_read(ctx, H2D_BS_CTX18C_CPU) & 0xffu) : 0u);
++			/* A54b (2026-12-06): W3B re-derived and made
++			 * unambiguous.  The install fields live in the per-user
++			 * object at user + TID*0x20: +0xF1 (the mode setter
++			 * FUN_00095188 writes), +0xFC (clamped A-MPDU size),
++			 * +0xFF (install flag 2), +0x103, +0x104/+0x106 (u16
++			 * status / max(1,BAW)) [fw disasm 0x5FF64/0x95188].
++			 * Read the ALIGNED words of the bounded +0xE0..+0x10F
++			 * region and print the computed user CA/uid plus the raw
++			 * dump so no byte-lane assumption remains.  The old
++			 * unaligned byte reads are gone.  req+0x95/req+0xB4 stay
++			 * unavailable (hardware request object not decoded). */
++			{
++				u32 raw[HI5622_W3B_WORDS] = { 0u };
++				u32 uid = hi5622_fw_ram_read(ctx, obj + 0x18u) &
++					  0xffffu;
++				u32 ctxw = have ?
++					   hi5622_fw_ram_read(ctx,
++							      H2D_BS_CTX18C_CPU) : 0u;
++				struct hi5622_w3b wb;
++				char w3b_buf[400];
++
++				for (i = 0; i < HI5622_W3B_WORDS; i++)
++					raw[i] = hi5622_fw_ram_read(ctx,
++								    obj +
++								    HI5622_W3B_BASE_OFF +
++								    4u * i);
++				hi5622_w3b_extract(&wb, raw, obj, uid,
++						   (u8)(ctxw & 0xffu));
++				if (hi5622_w3b_format(&wb, w3b_buf,
++						      sizeof(w3b_buf)) > 0)
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 "%s", w3b_buf);
++			}
+ 		} else {
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 					 "tx-witness cells: %s\n",
+--- a/h2d_send_logic.c
++++ b/h2d_send_logic.c
+@@ -15,8 +15,11 @@
+ /* -EINVAL / -ERANGE: kernel and host both provide these. */
+ #ifdef __KERNEL__
+ #include <linux/errno.h>
++#include <linux/kernel.h>
+ #else
+ #include <errno.h>
++#include <stdio.h>
++#define scnprintf snprintf
+ #endif
+ 
+ /* ------------------------------------------------------------------ */
+@@ -773,4 +776,51 @@
+ 	     h2d_msg_is_ctx(msg)) && req->dst != 0u)
+ 		return -EINVAL;
+ 	return 0;
+-}
+\ No newline at end of file
++}
++/* A54b (2026-12-06): W3B witness extraction/formatting; see the header. */
++void hi5622_w3b_extract(struct hi5622_w3b *out, const u32 *raw,
++			u32 user_ca, u32 uid, u8 ctx18c)
++{
++	unsigned int i;
++
++	if (!out)
++		return;
++	memset(out, 0, sizeof(*out));
++	out->user_ca = user_ca;
++	out->uid = uid & 0xffffu;
++	out->ctx18c = ctx18c;
++	if (!raw)
++		return;
++	for (i = 0; i < HI5622_W3B_WORDS; i++)
++		out->raw[i] = raw[i];
++	out->f1 = (u8)((raw[4] >> 8) & 0xffu);
++	out->fc = (u16)(raw[7] & 0xffffu);
++	out->ff = (u8)((raw[7] >> 24) & 0xffu);
++	out->f103 = (u8)((raw[8] >> 24) & 0xffu);
++	out->f104 = (u16)(raw[9] & 0xffffu);
++	out->f106 = (u16)((raw[9] >> 16) & 0xffffu);
++}
++
++int hi5622_w3b_format(const struct hi5622_w3b *w, char *buf, unsigned int len)
++{
++#ifdef __KERNEL__
++#else
++#endif
++	unsigned int i;
++	int n = 0;
++
++	if (!w || !buf || !len)
++		return 0;
++#define W3B_APP(...) 	do { 		int r = scnprintf(buf + n, len - (unsigned int)n, __VA_ARGS__); 		if (r < 0) 			return n; 		n += r; 		if ((unsigned int)n >= len) 			return (int)len; 	} while (0)
++	W3B_APP("tx-witness w3b: user_ca=0x%08x uid=%u f1=0x%02x ff=0x%02x fc=0x%04x 104=0x%04x 103=0x%02x 106=0x%04x ctx18c=0x%02x req95=unavailable reqB4=unavailable\n",
++		w->user_ca, (unsigned int)w->uid, (unsigned int)w->f1,
++		(unsigned int)w->ff, (unsigned int)w->fc,
++		(unsigned int)w->f104, (unsigned int)w->f103,
++		(unsigned int)w->f106, (unsigned int)w->ctx18c);
++	W3B_APP("tx-witness w3b-raw:");
++	for (i = 0; i < HI5622_W3B_WORDS; i++)
++		W3B_APP(" %08x", w->raw[i]);
++	W3B_APP("\n");
++#undef W3B_APP
++	return n;
++}
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -260,4 +260,31 @@
+  * Returns 0, -EINVAL (grammar) or -ERANGE (field overflow). */
+ int h2d_req_parse(const char *buf, struct h2d_req *req);
+ 
++/* A54b (2026-12-06): portable W3B witness extraction/formatting.  The A54
++ * fire read the per-TID rate-install cells at UNALIGNED byte offsets through
++ * 4-byte reads; the fields live in the per-user object at user + TID*0x20
++ * (+0xF1 mode, +0xFC clamped A-MPDU, +0xFF flag, +0x103, +0x104/+0x106 u16
++ * status/BAW).  This unit takes the ALIGNED 32-bit words of the bounded
++ * +0xE0..+0x10F region and extracts/prints the fields + the raw dump. */
++#define HI5622_W3B_BASE_OFF	0xe0u	/* first word printed (user+0xE0) */
++#define HI5622_W3B_WORDS	12u	/* +0xE0 .. +0x10F inclusive       */
++#define HI5622_W3B_ROW_STRIDE	0x20u	/* per-TID row stride              */
++
++struct hi5622_w3b {
++	u32 user_ca;
++	u32 uid;
++	u8  f1;			/* user+0xF1 (setter mode)          */
++	u8  ff;			/* user+0xFF (install flag, 2)      */
++	u16 fc;			/* user+0xFC (clamped A-MPDU size)  */
++	u16 f104;		/* user+0x104 (status/limit u16)    */
++	u8  f103;		/* user+0x103                       */
++	u16 f106;		/* user+0x106 (max(1,BAW) u16)      */
++	u8  ctx18c;		/* class-0/ctx +0x18C               */
++	u32 raw[HI5622_W3B_WORDS];
++};
++
++void hi5622_w3b_extract(struct hi5622_w3b *out, const u32 *raw,
++			u32 user_ca, u32 uid, u8 ctx18c);
++int hi5622_w3b_format(const struct hi5622_w3b *w, char *buf, unsigned int len);
++
+ #endif /* H2D_SEND_LOGIC_H */
+\ No newline at end of file

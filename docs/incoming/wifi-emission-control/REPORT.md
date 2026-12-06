@@ -12144,3 +12144,39 @@ the FCS flags as a recorded witness; (d) re-verify the W3B f1-row read semantics
 rebuild/audit and one more fire: the run is otherwise clean and the C0 data path now proven working. Evidence:
 build/linux-kbuild/waves/round307-a54-rateprobe/ (fire.log, a28/, box-out.log, monitor-sniff.pcap,
 client-eapol.*); /tmp/fireA54-main.log.
+
+# 394. A54b = DATA-TX PROVOCATION TRIGGER + W3B RE-DERIVATION BUILT (params stay 108): THE A54 "posted=0" WAS AN EVIDENCE-CAPTURE ARTIFACT (THE PROBE DID POST - frame post rate_probe g0 id10/id11 at 66.895/66.947 in a33-early/dmesg.txt); THE TRIGGER NOW RUNS IN THE DATA-TX PEER_SET PATH GUARANTEED BEFORE THE FIRST msg1 (ONE-SHOT, FAIL-CLOSED, VENDOR ORDER 0x0A->0x0B); THE W3B F1=0x02 WAS CORRECT (THE OBJECT CARRIED THE MODE/FLAG BYTES WITHOUT THE FULL INSTALL FINGERPRINT; THE WRITER IS FIRMWARE-INTERNAL [U]) AND THE NEW WITNESS PRINTS user_ca/uid/f1/ff/fc/104/103/106/ctx18c + A RAW 12-WORD DUMP VIA ALIGNED READS; MODULE 0f088df1..., DEPLOY 727e1fe0..., PATCH 0030 0c1449ba...; round308-a54b STAGING IN FLIGHT
+
+A54b addresses the two driver-side defects revealed by the A54 fire. Pins: module tree/hi5622_wifi.ko 2,034,732 B
+sha256 0f088df12993b9ec6b716b24b7291aa6ed4d2cdffda7cd6523f30be5a553d4cd (108 params); strip-debug deploy
+614,192 B sha256 727e1fe0ffeb90057c255a6b6aa8619b28265bc0115f1d319912277ee3dd7ed2; patch 0030 sha256
+0c1449ba5aecc054ea03fe2c4f926c9e0d6893b634588d4d4ae4e460b94a3bfb (21,706 B, 548 lines, 19 hunks, 7 files);
+build.sh unchanged (EXPECT_PARAMS=108); KATs 116/87/85/65/47/40 + new A54b 35/35; harness 55/55.
+
+* **Defect 1 (probe trigger):** the A54 posted=0 was an evidence-capture artifact - the A54 hook DID post
+  (`frame post 'rate_probe': g0 id10 ... / g0 id11 ...` at 66.895/66.947 in a33-early/dmesg.txt) but the wrapper
+  only greps a28/window-all logs that start later; the association tail can also race hostapd's msg1 on
+  re-assoc. A54b moves the trigger to `hi5622_data_tx_peer_set()` after user_add and before the cfg80211 station
+  notify -> before the first EAPOL msg1 (process context, one-shot flag set before posting, fail-closed logging,
+  vendor order 0x0A 44 B -> 0x0B 20 B unchanged payloads); the ap_mlme hook/helpers are removed; msg1 is never
+  delayed/aborted; the first-msg1 path carries the in-window witness plus a scheduled late fallback with an
+  ordering-violation log; new data_tx_status row `tx-witness probe: sent= posts= rc= uid=`.
+* **Defect 2 (W3B):** the A54 bytes were correct - the same fire's aligned `bandstage user cls` row gives
+  W(user+0xF0)=0x00000200 -> +0xF1=0x02 and W(user+0xFC)=0x02000000 -> +0xFF=0x02 while +0x106/+0xFC/+0x104/+0x103=0,
+  i.e. the object carried the mode/flag bytes without the full install fingerprint (the writer is
+  firmware-internal, not the host setter [U]); the "f1=0 until BA install" premise does not hold for that run.
+  Offsets re-verified from the firmware (handler 0x5FF64, setter 0x95188; fields at user+TID*0x20: +0xF1 mode,
+  +0xFC clamped A-MPDU, +0xFF flag 2, +0x103, +0x104/+0x106 u16 status/max(1,BAW)). New unambiguous witness:
+  aligned word reads of the bounded user+0xE0..+0x10F region via portable hi5622_w3b_extract/format in
+  h2d_send_logic.c/h; the row prints user_ca, uid, f1/ff/fc/104/103/106, ctx18c (CA 0x001198E4) plus a raw
+  12-word dump; req+0x95/req+0xB4 stay unavailable (never guessed); the cells-row f1 bytes now use the aligned
+  word+shift too.
+* **Fire plan round308-a54b:** the A53/A54 line + rate_probe=1; expected: data-tx trigger dmesg +
+  `frame post 'rate_probe' summary` lines (in-window), the new W3B with user_ca/raw dump; if the 0x0A is
+  consumed, +0x106 becomes 0x0040 and +0xFF stays 2 - if unchanged, the raw dump names which field/object failed.
+  PASS-STEP unchanged (client EAPOL-Key RX>=1 AND msg1 completion>=1); the A51 pre-check goes from gate to
+  witness, and MON no longer gates on the iw flags segfault (both fixed by the stager in the round308 package).
+
+Staging + audit in flight; one attended fire in the next bench window. Report:
+opensource/docs/incoming/wifi-emission-control/next/trackA/A54b-datatx-trigger-w3b.md; evidence
+next/trackA/evidence/A54b-*; local build/linux-kbuild/a54b/.

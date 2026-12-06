@@ -1,0 +1,3 @@
+== A54b data-tx provocation trigger + W3B re-derivation (params stay 108; no new param)
+module 0f088df12993b9ec6b716b24b7291aa6ed4d2cdffda7cd6523f30be5a553d4cd 2,034,732 B params=108; strip-debug deploy 727e1fe0ffeb90057c255a6b6aa8619b28265bc0115f1d319912277ee3dd7ed2
+two clean builds identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged 617c31e7e65bf3f569374bef623dc43912413b61cf29e5339cf66c3927bb9ce9 (EXPECT_PARAMS=108)

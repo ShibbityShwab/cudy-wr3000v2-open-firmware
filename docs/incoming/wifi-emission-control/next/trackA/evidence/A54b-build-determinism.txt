@@ -1,0 +1,2 @@
+== A54b two-build determinism
+build1 == build2: module 0f088df12993b9ec6b716b24b7291aa6ed4d2cdffda7cd6523f30be5a553d4cd / deploy 727e1fe0ffeb90057c255a6b6aa8619b28265bc0115f1d319912277ee3dd7ed2 (cmp IDENTICAL), params=108.

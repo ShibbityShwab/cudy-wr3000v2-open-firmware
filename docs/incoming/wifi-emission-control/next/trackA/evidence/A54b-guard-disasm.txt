@@ -1,0 +1,5 @@
+== A54b binary evidence
+- hi5622_rate_probe BSS default 0; data-tx trigger #1: hi5622_data_tx_peer_set() calls hdtx_rate_probe_do only when rate_probe==1 (process context, after user_add and before the cfg80211 station notify -> guaranteed before the first EAPOL msg1).
+- data-tx msg1 path: hdtx_rate_probe_msg1() is one-shot; if the pair was already posted it emits the in-window witness lines (wrapper patterns 'rate_probe BA/rate-install provocation AID .. posted' and "frame post 'rate_probe' ...") so the a28/window capture cannot miss it again; if not posted it schedules the one-shot work (late, logged) - the msg1 frame itself is never delayed or aborted.
+- hi5622_ba_rate_probe_once(): param gate before arming; one_shot set before posting (fail-closed, no retry); vendor order 0x0A->0x0B.
+- W3B: aligned word reads only (the A54 unaligned byte reads are gone); hi5622_fw_ram_read at 4-byte offsets user+0xE0..+0x10F + ctx CA 0x001198E4; fields extracted by hi5622_w3b_extract (offsets verified against fw disasm 0x5FF64/0x95188: +0xF1/+0xFC/+0xFF/+0x103/+0x104/+0x106 of user+TID*0x20).

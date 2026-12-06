@@ -1,0 +1,5 @@
+== A54b patch 0030 verification
+file patches/0030-a54b-datatx-trigger-w3b.patch sha256 0c1449ba5aecc054ea03fe2c4f926c9e0d6893b634588d4d4ae4e460b94a3bfb size 21706 B lines 548 hunks 19 files 7
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+tooling: run-kat.sh 1012a7b9dcb2d3e707d362fc69fce482fd56c0748e05f135d41910052233b65f (new 7th block); new KAT tools/stockparity_kat_rate_probe_w3b.c e694bc0f05b847df070e9a4e011441cab1c1ac3fde5007b284eaaeb6a2207817 (35 checks); build.sh unchanged (108).
+scope: hi5622_ba.h/.c (rate_probe_once one-shot + param gate), hi5622_data_tx.c (peer-binding trigger before cfg80211 notify/msg1, first-msg1 witness + scheduled fallback, status row), hi5622_ap_mlme.c (A54 hook removed - no double post), h2d_send.c (W3B aligned extraction + raw dump + aligned cells f1), h2d_send_logic.c/h (portable W3B helpers). Wire/params/other files unchanged.
