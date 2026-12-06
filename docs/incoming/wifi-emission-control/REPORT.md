@@ -11246,3 +11246,33 @@ is the FE450/FE48C/FE504 IE->handle transform (decode, no fire); (ii) cells stay
 gates. The A51 fire is staged in build/linux-kbuild/waves/round300-a51/ and independently audited before
 the attended fire. Report: opensource/docs/incoming/wifi-emission-control/next/trackA/A51-user-rate-ie.md
 (253 lines); evidence next/trackA/evidence/A51-*; local build/linux-kbuild/a51/.
+
+# 369. A51 FIRE (round300-a51) = PARTIAL-CONSUMED + STOP: THE CAPTURED RATE/PHY BODIES WERE CONSUMED BY THE FIRMWARE (u20 NONZERO, HT/VHT/HE BLOCKS AS CAPTURED, 0x07D1 WITNESS u3b/u3c=0x01/0x01), BUT THE DATA-CLASS TX COMPLETION REGRESSED (rptr=0, msg1 completed=0 vs A49 rptr=3/completions=3) - THE STAGED VERDICT IS STOP; THE CONTENT PATH IS NOW PROVEN AT THE RECIPE LEVEL AND THE NEXT LEVER IS THE SESSION-MISMATCHED HANDLE BLOCKS (A51b)
+
+The A51 fire ran the frozen round300-a51 package (A49 line + ap_mlme_user_rate_ie=1; module
+0962d1d3..., deploy a369a022..., params 106) on one attended cold boot. The run was valid up to the
+data-class TX: AP_START=OK, class C, client associated at poll1, A28 valid (auth+assoc response TX),
+A49 band ctx installed (sel=1, bmac=client), A45/A46/A43 witnesses present, cfg_posts=18/refused=0,
+no fatal, UART PASS.
+
+**The A51 lever worked at the recipe level [V]:** A43 `u20=0x00020202` (nonzero -> body consumed),
+the HT/VHT/HE handle blocks equal the captured bytes (all three deciders PASS), and the free 0x07D1
+witness `u3b/u3c=0x01/0x01` (A49: 0x00/0x00). So the firmware consumed the captured per-user
+rate/PHY bodies - the "content" half of the parity gap is now proven reachable.
+
+**But the TX completion regressed [V]:** A38 switch_sent=1 notify_sent=4 handler_runs=4 submit=1763
+state=0x00000001 with u1t0 rptr=0x00000000 (A49: submit=5825/runs=3/state=1/rptr=3); A33
+eapol_posts=4 eapol_tx=0 msg1=0 recovered=2 quarantined=4; A50 data_to_client=0 msg1_131=0; client
+EAPOL RX=0; data_tx last mpdu=131 B fc=0x0208 da=client eapol_msg=1 rptr/wptr=0 last_err=0; a34 kick
+err=-16. The staged verdict prints **STOP - the msg1 TX completion regressed vs A49**, and per the
+one-lever-per-fire rule the A49 package remains the restore point.
+
+**Root-cause candidate (being confirmed host-side, a51-analyst):** the captured HE/VHT handle blocks
+are from the STOCK 40 MHz HE session while our AP is HT20 ch6 and our derived mode is 0x02 (HT only);
+the firmware rate/format installers (FE450/FE48C/FE504) may build an invalid/contradictory per-user
+context, so the MAC queues but never consumes the ring entry (rptr=0) - whereas A49's all-zero
+handles took a path that completed (but was not decodable by the client). A51b would install only the
+handle blocks for the capabilities derived from OUR assoc IEs (HT block only for the HT20 fixture),
+or require the host-side IE->handle transform. Evidence: build/linux-kbuild/waves/round300-a51/
+(fire.log, a28/h2d_status.txt, a28/data_tx_status.txt, box-out.log, a33-early/); analysis
+build/audit/a51-fire-analysis.md (in progress).

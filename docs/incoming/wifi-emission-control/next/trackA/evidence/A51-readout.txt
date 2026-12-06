@@ -1,6 +1,6 @@
 == A51 readout / observable evidence (captured user rate/PHY bodies; default off; params 105 -> 106)
 
-== WHY (A50 fire + Strategy-B stock reference capture, B-step3) ==
+== WHY (A49 fire + Strategy-B stock reference capture, B-step3) ==
 A49 (round298-a48) was valid and confirmed the A48 lever: band_ctx installed
 (sel 0->1, bmac = STA MAC), the class-1 builder submitted (state leaves 0x20),
 the DP ring rptr advanced (rptr=3), the EAPOL msg1 TX was ring/DMA-completed x3
@@ -35,7 +35,9 @@ Capture: build/stock-session/capture/analysis/vendor_bodies.tsv (ts 186616-
   01 01 00 01 | 00 00 40 c4).  A51 body = AID | 01 01 | mode x3 | 03 |
   01 01 00 01 | 00 00 00 00 (bw=1 kept for our 20 MHz HT20 fixture; [7]=3 is
   our existing assoc-state value; the vendor's [2]/[3]=3/5 are the 40 MHz
-  session and its trailer residue 40 c4 is not decoded -> zero).
+  session and its trailer residue 40 c4 is not decoded -> zero; audit F4: the
+  trailer varies (40 c4 / 82 9d 39 c3 = stale memory) and the 0x07D7 [14..15]=58 c3
+  is dropped [U]).
 0x07D3 wire=32 B, body=4 B: vendor 00 00 05 00 -> A51 body = AID + [2]=5.
 0x07D7 wire=44 B, body=16 B: vendor cap blob 02 14 40 00 00 00 00 00 00 00 00
   00 at [0..11], uid at [12..13] (vendor 00 00; ours AID).  A51 copies the blob.
@@ -81,15 +83,18 @@ sta_vap_info=2 band_ctx=1 assoc_fix=1 notify_late=1 kick=1 data_tx=1
 data_tx_user=1 allow_frames=4096 gap_ms=20 keepalive_ms=1000; W =
 build/linux-kbuild/waves/round300-a51; one attended cold boot, one module load,
 no rmmod; recovery door armed, bench link PASS, verified UART capture.
-ENTRY GATES: as A49 (A28 valid, switch_sent=1, notify_sent>=2,
-handler_runs>=1, cfg_posts % 6 == 0, cfg_refused == 0, no SKIPPED decider, no
+ENTRY GATES (A49 post-fire precedent; audit F1/F2): as A49 (A28 valid, switch_sent=1,
+handler_runs>=1, submit>=1, cfg_posts % 6 == 0, cfg_refused == 0, no SKIPPED decider, no
 read fault, working UART capture; modinfo shows 106 params; the pre-load
 h2d_status captures the A49 zero cells: user+0x20 = 0x00, HT blocks zero).
+notify_sent is RECORDED, not a gate (the valid A49 run had notify_sent=0 with
+submit=5825/handler_runs=3). Free witness: u3b/u3c 0x00/0x00 -> 0x01/0x01.
 PASS-STEP: client EAPOL-Key RX of msg1 and msg2 sent (supplicant.log /
 client-kernel.log) + one msg1 TX completion box-side.
 PASS-FULL: CTRL-EVENT-CONNECTED + ARP reply.
 FAIL-INTERPRETABLE (read-only post pack):
-  (i) h2d_status u20=0x02 and HT blocks non-zero, client still silent -> the
+  (i) any NONZERO u20 (0x02 expected; PARTIAL if different - audit F1) and HT
+      blocks non-zero, client still silent -> the
       rate/format installer needs IE-derived handles; next decode FE450 /
       FE48C / FE504 (CA 0xFE450/0xFE48C/0xFE504) - no fire.
   (ii) cells still zero (u20=0x00, HT blocks zero) -> the firmware did not

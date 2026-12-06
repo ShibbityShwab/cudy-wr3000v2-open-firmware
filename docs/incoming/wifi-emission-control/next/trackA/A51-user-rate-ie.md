@@ -23,7 +23,7 @@ Pins (full detail in evidence/A51-pins.txt):
 - tools/run-kat.sh sha256 fb2917ae... (4th KAT block); new KAT source
   next/trackA/tools/stockparity_kat_user_rate_ie.c sha256 6c95d935...
 
-## 0. Why this build (A50 fire + Strategy-B stock reference, B-step3)
+## 0. Why this build (A49 fire + Strategy-B stock reference, B-step3)
 
 A49 (round298-a48) was valid and confirmed the A48 lever at the message/cell level: band_ctx
 installed (sel 0->1, bmac = STA MAC), the class-1 builder submitted (state leaves 0x20), the DP
@@ -73,6 +73,8 @@ the accepted A49 line's carrier, the vendor's own tail bytes are not part of thi
 00 00 40 c4.  A51 body = AID | 01 01 | mode x3 | 03 | 01 01 00 01 | 00 00 00 00: bw=1 is kept for
 our 20 MHz HT20 fixture (vendor 3/5 is its 40 MHz HE session), [7]=3 is our existing assoc-state
 value (vendor 1 is a second variable), the trailer residue 40 c4 is not decoded and stays zero.
+Audit F4: the 0x07D1 trailer VARIES across captured frames (40 c4, 82 9d 39 c3) -> stale memory; the
+0x07D7 [14..15]=58 c3 is likewise dropped (both [U], disclosed here).
 
 0x07D3 (wire 32 B, body 4 B): vendor 00 00 05 00 -> A51 AID + body[2]=5.
 
@@ -124,16 +126,20 @@ A49 line: ap_mlme=1 user_cfg=1 sta_vap_info=2 band_ctx=1 assoc_fix=1 notify_late
 data_tx_user=1 allow_frames=4096 gap_ms=20 keepalive_ms=1000; W =
 build/linux-kbuild/waves/round300-a51; one attended cold boot, one module load, no rmmod;
 recovery door armed, bench link PASS, verified UART capture.
-ENTRY GATES (as A49): A28 valid (client authenticated+associated); switch_sent=1;
-notify_sent>=2; handler_runs>=1; cfg_posts % 6 == 0 && cfg_refused == 0; no SKIPPED decider; no
-read fault/page alarm; working UART capture; modinfo 106 params; the pre-load h2d_status captures
-the A49 zero cells (user+0x20=0x00, HT blocks zero).
+ENTRY GATES (A49 post-fire precedent; audit F1/F2): A28 valid (client authenticated+associated);
+switch_sent=1; handler_runs>=1; submit>=1; cfg_posts % 6 == 0 && cfg_refused == 0; no SKIPPED
+decider; no read fault/page alarm; working UART capture; modinfo 106 params; the pre-load
+h2d_status captures the A49 zero cells (user+0x20=0x00, HT blocks zero). notify_sent is RECORDED,
+not a gate: the valid A49 run had notify_sent=0 with submit=5825/handler_runs=3 (BENCH-LOG row 30).
+Free 0x07D1-consumed witness: u3b/u3c expected 0x01/0x01 (A49 was 0x00/0x00; firmware
+0x87C54 -> FE4B4 -> user+0x3B/0x3C; audit F3).
 PASS-STEP: client EAPOL-Key RX of msg1 and msg2 sent (supplicant.log/client-kernel.log) + one msg1
 TX completion box-side.
 PASS-FULL: CTRL-EVENT-CONNECTED + ARP reply.
 FAIL-INTERPRETABLE (read-only post pack):
-  (i) h2d_status u20=0x02 and HT blocks non-zero, client still silent -> the rate/format installer
-      needs IE-derived handles; next decode FE450/FE48C/FE504 (CA 0xFE450/0xFE48C/0xFE504) - no
+  (i) any NONZERO u20 (0x02 expected; PARTIAL-INTERPRETABLE when it differs - audit F1) and HT
+      blocks non-zero, client still silent -> the rate/format installer needs IE-derived handles;
+      next decode FE450/FE48C/FE504 (CA 0xFE450/0xFE48C/0xFE504) - no
       fire.
   (ii) cells still zero (u20=0x00, HT blocks zero) -> the firmware did not consume our bodies
       (length/order/direction); A51b adjusts only that.
@@ -225,7 +231,8 @@ decode.
 2. The mode 0x02 expectation for the A49 HT20 fixture is [I]; the fire's user+0x20 witness decides.
 3. The captured 0x07D5 [0x80..0x8C] are overwritten with our IE-derived nrates/rates (they already
    match the capture); no other byte is touched.
-4. The 0x07D1 trailer residue (vendor 40 c4) is not decoded and stays zero; [7]=3 keeps our
+4. The 0x07D1 trailer residue (vendor 40 c4 / 82 9d 39 c3 across frames = stale memory) is not
+decoded and stays zero; the 0x07D7 [14..15]=58 c3 is dropped ([U]); [7]=3 keeps our
    existing assoc-state value.
 5. The A49 band_ctx lever stays in the line (its g0-id2 vendor-push assumption is refuted but the
    writes are valid and A50 confirmed them); it must not be cited as parity evidence.
