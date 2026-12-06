@@ -1,0 +1,60 @@
+== A51 default-off guard + captured-body binary evidence
+   (built module: build 2)
+module: build2-module.ko sha256 0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0
+        2,003,040 B, 106 params, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claims:
+  * ap_mlme_user_rate_ie=0 -> accepted line byte-identical: no mode derivation
+    and no captured-body copy; every one of the four body cases takes its
+    pre-A51 path;
+  * the param is consulted only inside hap_post_user_cfg() (ap_mlme_user_cfg
+    gate unchanged);
+  * the captured 0x90 body is a read-only .rodata constant;
+  * h2d_frames.c / h2d_send.c are byte-identical to the A49 pins (no
+    validator/carrier/total change).
+
+-- symbols (nm -S / nm -n) --
+0000088c B hi5622_ap_mlme_user_rate_ie   (hap+0x478; hap base .LANCHOR0=0x414)
+00035e5c T hap_rate_ie_mode              (17-instruction pure IE walk)
+00036708 t hap_post_user_cfg             (size 0x534)
+strings: "ap_mlme_user_rate_ie", "__param_str_ap_mlme_user_rate_ie",
+         "parmtype=ap_mlme_user_rate_ie:uint"
+params: 106 (modinfo); build gate EXPECT_PARAMS=106.
+
+-- the five param load sites (all inside hap_post_user_cfg) --
+  367e0: ldr r3, [r4, #1144]   ; [.LANCHOR0+0x478] = CA(0x414+0x478)=0x88c
+                                ;   = hi5622_ap_mlme_user_rate_ie
+  367e4: cmp r3, #0
+  367e8: moveq r2, r3          ; 0 -> rate_mode = 0 (no derivation)
+  367ec: bne 36ab8             ; != 0 -> bl hap_rate_ie_mode (36ab8)
+  ...
+  36ab8: bl   35e5c <hap_rate_ie_mode>
+  => at 0 the helper is never called; the mode byte stays 0.
+
+-- per-body guards (identical ldr/cmp pattern at each case) --
+  368e4 (0x07D7): if !=0 fill body[0..11] with the captured cap blob
+    (368f0-36904: word 0x00401402 = bytes 02 14 40 00, rest zero), then the
+    common AID store; if 0 skip to the AID-only accepted path.
+  36914 (0x07D5): if !=0 memcpy 0x90 from .rodata (literal -> array at
+    .rodata+0x2cc0) then overwrite AID/nrates/rates/mode; if 0 branch to
+    36a7c (the legacy path: zero handles, mode 0, IE-derived nrates/rates).
+  36978 (0x07D3): moveq r3,#0 / movne r3,#5 -> strb body[2];
+  36998 (0x07D1): if !=0 build the captured shape (AID at 369a4/AID+1,
+    mode bytes at sp+64..66, strh 0x0101 at body[2..3] (369c0), strh 0x0103
+    at body[7..8] (369c8), 1 at body[9]/[11]); if 0 branch to 36a60 (the
+    accepted body: AID, bw per ap_mlme_sta_vap_info, assoc state 3).
+
+-- the captured 0x90 body in .rodata (read-only) --
+  .rodata + 0x2cc0: 00000100 0108001e 00000230 4e096dc0 ...   (uid 00 00,
+    HE handle block 01 00 01 08 00 1e 00 00 02 30 4e 09 6d c0 ...)
+  .rodata + 0x2d14: ff1e0103 05007f09 ffff0000 ...            (HT handle)
+  .rodata + 0x2d40: 0c02040b 0c121618 24304860 6c0a0000 ...   (nrates 0x0c,
+    legacy rates 02 04 0b 0c 12 16 18 24 30 48 60 6c, captured mode 0x0a,
+    spare 00 00) - the runtime overrides [0x8D] with the IE-derived mode.
+  The array is referenced by the 0x07D5 memcpy literal (R_ARM_ABS32 .rodata);
+  12-B cap blob first word 0x00401402 = 02 14 40 00 at 368fc/36900.
+
+-- unchanged-image proof --
+  h2d_frames.c sha bba8472b... (A49 pin), h2d_send.c sha fc98de08... (A47 pin),
+  h2d_frames.h / h2d_send.h / h2d_send_logic.* / hi5622_frame_post.c all
+  unchanged - no validator, carrier, key, total or pad change (the A51 task's
+  section 6.6 requirement).

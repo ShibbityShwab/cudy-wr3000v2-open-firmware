@@ -11215,3 +11215,34 @@ build/stock-session/capture/analysis/) says:
   u20 becomes 0x02 and HT blocks non-zero; builder submit + ring rptr + msg1 TX completion + client
   EAPOL-Key RX; cells zero -> body not consumed (A51b); msg1 TX stops completing -> STOP; client silent
   with correct cells -> FE450/FE48C/FE504 IE->handle decode (no fire).
+
+# 368. A51 = THE CAPTURED VENDOR PER-USER RATE/PHY BODIES BEHIND A NEW DEFAULT-OFF LEVER `ap_mlme_user_rate_ie` (params 105 -> 106); MODULE sha 0962d1d3..., DEPLOY sha a369a022..., PATCH 0024 sha 119fbcf1...; FIRE round300-a51 STAGED; BUILT TWICE + KATs 116/87/85 + MODE-BIT KAT 27/27 + HARNESS 55/55
+
+Following the Strategy B parity decode (REPORT 367), A51 implements the highest-value gap: the CONTENT
+of the per-user rate/PHY context frames our line already sends. New default-off param
+`ap_mlme_user_rate_ie` (uint 0644, default 0; only consulted inside hap_post_user_cfg with
+ap_mlme_user_cfg=1). At 1 it replaces four body CONTENTS in the same carrier/keys/totals/pad:
+
+* 0x07D5 (0x90-B body) = the captured vendor body verbatim (HE 58 B / VHT 24 B / HT 44 B handle
+  blocks) with [0..1]=AID, IE-derived nrates/rates (already matching), and [0x8D]=IE-derived mode;
+* 0x07D1 (16-B body) = AID | 01 01 | mode x3 | 03 | 01 01 00 01 | zero trailer (bw=1 kept for the
+  HT20 fixture; the vendor 40 MHz HE session used 3/5);
+* 0x07D3 body[2]=5; 0x07D7 [0..11] = the captured 12-B cap blob, [12..13]=AID.
+
+Mode derivation in the portable host-KATed `hap_rate_ie_mode()`: HT Cap EID45 -> 0x02, VHT 191 -> 0x04,
+HE 255/ext35 -> 0x08, OR-combined, bounds-safe; the A49 HT20 fixture derives 0x02. At 0 the module is
+byte-identical to the A49 line on the wire (default-off proof: one guarded call site + four per-body
+guards; h2d_frames.c/frame_post.c unchanged -> no validator/carrier edit).
+
+PINS: module tree/hi5622_wifi.ko 2,003,040 B sha256 0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0 (106 params); strip-debug deploy 602,588 B sha256 a369a022bc9d8df7a52c0e715c6d96171bb74618cd732ea48a604e5d1493387c;
+patch 0024 sha256 119fbcf1c24658b18e032e301cc38cb60091a61d76ecb59bd1711cd47e9e0aab (10,886 B, 247 lines, 7 hunks, 3 files, +161/-16). Build gate EXPECT_PARAMS 105->106; build.sh sha256 722226d1...; KATs 116/116, 87/87, 85/85 + A51 mode-bit KAT 27/27; host frame/gate harness 55/55; two clean builds identical (CC=63 warnings=0 errors=0).
+Patch verified forward->edited identical, reverse->base identical, regen same sha, git apply --check OK.
+
+FIRE PLAN round300-a51 = the valid A49 line (round298-a48) + ap_mlme_user_rate_ie=1: PASS-STEP = client
+EAPOL-Key RX of msg1 / msg2 sent + one msg1 TX completion; PASS-FULL = CTRL-EVENT-CONNECTED + ARP.
+FAIL-INTERPRETABLE: (i) user cells non-zero (u20=0x02, HT blocks non-zero) but client silent -> the wall
+is the FE450/FE48C/FE504 IE->handle transform (decode, no fire); (ii) cells stay zero -> body not consumed
+(A51b body-consumption adjust); (iii) msg1 TX stops completing -> STOP. INVALID/STOP including missing
+gates. The A51 fire is staged in build/linux-kbuild/waves/round300-a51/ and independently audited before
+the attended fire. Report: opensource/docs/incoming/wifi-emission-control/next/trackA/A51-user-rate-ie.md
+(253 lines); evidence next/trackA/evidence/A51-*; local build/linux-kbuild/a51/.

@@ -1,0 +1,247 @@
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -319,6 +319,18 @@
+ int hap_build_ap_ies(u8 *out, u32 cap, const u8 *beacon_ies, u32 beacon_len,
+ 		     u16 *out_len);
+ 
++/* A51 (2026-12-06): the per-user rate/PHY protocol-mode byte the vendor's
++ * 0x07D1 body[4..6] and 0x07D5 body[0x8D] carry, derived from the
++ * association-request IE chain the driver already holds:
++ *   0x02 = HT Capabilities present (EID 45)
++ *   0x04 = VHT Capabilities present (EID 191)
++ *   0x08 = HE Capabilities present (EID 255, extension element ext-ID 35)
++ * The bits OR together (0x00 = legacy-only); a truncated/unknown element ends
++ * the walk (bounds-safe, no reads past ies_len).  The capture ground truth
++ * (B-step3, stock WPA2 session) is the vendor's own byte 0x0a for its 40 MHz
++ * HE client; our HT20 fixture derives 0x02.  Pure function (host-KATed). */
++u8 hap_rate_ie_mode(const u8 *ies, u32 ies_len);
++
+ /* ===================================================================
+  * 8. Small state helpers (pure; shared with the kernel glue)
+  * =================================================================== */
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -491,6 +491,39 @@
+ 	return 0;
+ }
+ 
++/* A51 (2026-12-06): see the header.  Walks the assoc-request IE chain and
++ * ORs the presence bits of the HT/VHT/HE capability elements.  The walk is
++ * bounds-safe: a truncated element (header or body past ies_len) ends it, so
++ * a malformed assoc request can only lose mode bits, never read OOB. */
++u8 hap_rate_ie_mode(const u8 *ies, u32 ies_len)
++{
++	u8 mode = 0u;
++	u32 off = 0u;
++
++	if (!ies)
++		return 0u;
++	while (off + 2u <= ies_len) {
++		u8 id = ies[off];
++		u8 len = ies[off + 1u];
++
++		off += 2u;
++		if ((u32)len > ies_len - off)
++			break;
++		if (id == 45u) {
++			/* HT Capabilities */
++			mode |= 0x02u;
++		} else if (id == 191u) {
++			/* VHT Capabilities */
++			mode |= 0x04u;
++		} else if (id == 255u && len >= 1u && ies[off] == 35u) {
++			/* HE Capabilities: element ID extension 35 */
++			mode |= 0x08u;
++		}
++		off += (u32)len;
++	}
++	return mode;
++}
++
+ /* ===================================================================
+  * State helpers
+  * =================================================================== */
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -110,6 +110,29 @@
+ MODULE_PARM_DESC(ap_mlme_band_ctx,
+ 	"HCc g0-id2 band-context channel (A48): 0 (default) = accepted line (no g0-id2 frame) / 1 = after the user-cfg family post cfg-param 0x2BD (selector=1) and 0x321 (per-band block MAC = STA MAC) as HCC group 0 id 2 type 0x101 frames; fail-closed");
+ 
++/* A51 (2026-12-06): the captured vendor per-user RATE/PHY bodies for the
++ * user-cfg family, behind a default-off lever.  The operator's stock-boot
++ * WPA2-session reference capture (build/stock-session/capture, B-step3) is the
++ * first ground truth for the 0x07D5 body: the vendor posts real HE/VHT/HT
++ * handle blocks plus a protocol-mode byte (0x0a for its 40 MHz HE client),
++ * while our accepted line posts zero handles and mode 0 (legacy) - the A46
++ * Stage-2 "IE parity" gap.  Only consulted inside hap_post_user_cfg(), i.e.
++ * only at ap_mlme_user_cfg=1:
++ *   0 (default) = accepted line byte-identical (zero handles, mode 0, 0x07D1
++ *       bw fields 0, 0x07D3 [2]=0, 0x07D7 cap blob zero);
++ *   1 = replace the four body CONTENTS (same carrier/keys/totals/pad, no
++ *       validator change): 0x07D5 = the captured vendor body verbatim with
++ *       [0..1]=AID, [0x80..0x8C]=IE-derived nrates/rates and [0x8D]=mode;
++ *       0x07D1 = AID + bw 1/1 + mode x3 + 0x03 + 01 01 00 01 + zero trailer;
++ *       0x07D3 [2]=5; 0x07D7 [0..11]=the captured 12-B cap blob, [12..13]=AID.
++ * The mode byte is derived from the association-request IEs (HT EID 45,
++ * VHT EID 191, HE ext 35 -> 0x02/0x04/0x08).  Fail-closed per post; the
++ * association is never aborted. */
++unsigned int hi5622_ap_mlme_user_rate_ie;
++module_param_named(ap_mlme_user_rate_ie, hi5622_ap_mlme_user_rate_ie, uint, 0644);
++MODULE_PARM_DESC(ap_mlme_user_rate_ie,
++	"captured vendor per-user rate/PHY bodies (A51): 0 (default) = accepted line byte-identical (zero handles, mode 0) / 1 = 0x07D5/0x07D1/0x07D3/0x07D7 carry the captured vendor content with the per-user uid and the IE-derived HT/VHT/HE protocol mode (same carrier/keys/totals); only active with ap_mlme_user_cfg=1");
++
+ unsigned int hi5622_ap_mlme_verbose;
+ module_param_named(ap_mlme_verbose, hi5622_ap_mlme_verbose, uint, 0644);
+ MODULE_PARM_DESC(ap_mlme_verbose,
+@@ -568,6 +591,40 @@
+ 	return rc;
+ }
+ 
++/* A51 (2026-12-06): the captured vendor 0x07D5 body (0x90 B) from the
++ * operator's stock WPA2-session reference capture
++ * (build/stock-session/capture/analysis/vendor_bodies.tsv ts=186619, firmware
++ * handler CA 0x83F4D; layout in vendor_07d5_layout.txt):
++ *   [0x00..0x02) uid (overridden with our AID at post time)
++ *   [0x02..0x3c) HE handle block 58 B (FE504 input)
++ *   [0x3c..0x54) VHT handle block 24 B (FE48C input)
++ *   [0x54..0x80) HT handle block 44 B (FE450 input)
++ *   [0x80] nrates, [0x81..0x8d) legacy rates (both kept IE-derived)
++ *   [0x8d] protocol mode (overridden with the IE-derived mode)
++ *   [0x8e..0x90) spare.
++ * This is the same MT7922 client's capability-handle block; A46 Stage 2 / the
++ * B-step3 parity report name it as the ground truth for the zero-handle gap. */
++static const u8 hap_vendor_07d5[0x90] = {
++	0x00, 0x00, 0x01, 0x00, 0x01, 0x08, 0x00, 0x1e, 0x00, 0x00, 0x02, 0x30,
++	0x4e, 0x09, 0x6d, 0xc0, 0xb3, 0x06, 0x0e, 0x3f, 0x00, 0xfa, 0xff, 0xfa,
++	0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x19, 0x1c, 0xc7,
++	0x71, 0xff, 0x02, 0x89, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0xff, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0xff, 0x1e, 0x01, 0x03, 0x05, 0x00, 0x7f, 0x09, 0xff, 0xff, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x02, 0x04, 0x0b,
++	0x0c, 0x12, 0x16, 0x18, 0x24, 0x30, 0x48, 0x60, 0x6c, 0x0a, 0x00, 0x00,
++};
++
++/* A51: the captured 0x07D7 12-byte cap blob (vendor_bodies.tsv ts=186616,
++ * key 0x07D7 body[0..11]); our accepted line posts zeros there. */
++static const u8 hap_vendor_07d7_cap[12] = {
++	0x02, 0x14, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++};
++
+ /* A36 (2026-12-05): the per-user config family the vendor sends at
+  * association.  Bodies decoded from the pinned hi5622 firmware readers and the
+  * shipped 2.4.15 vendor host builders (A36 section 3.5; layouts match the
+@@ -665,9 +722,15 @@
+ 	static const u16 lens[] = { 16u, 16u, 0x90u, 4u, 8u };
+ 	u8 rates[12];
+ 	unsigned int nrates = hap_collect_rates(ies, ies_len, rates);
++	u8 rate_mode = 0u;
+ 	unsigned int k;
+ 	int first_err = 0;
+ 
++	/* A51: only the default-off lever derives/uses the mode byte, so the
++	 * accepted line's body construction is unchanged at 0. */
++	if (hi5622_ap_mlme_user_rate_ie)
++		rate_mode = hap_rate_ie_mode(ies, ies_len);
++
+ 	for (k = 0; k < ARRAY_SIZE(keys); k++) {
+ 		u8 body[0x90];
+ 		u16 body_len = lens[k];
+@@ -677,8 +740,12 @@
+ 		switch (keys[k]) {
+ 		case 0x07D7u:
+ 			/* [0..11] = the 12-byte per-user cap blob (zeros for
+-			 * this legacy/HT20 fixture); [12..13] = AID; [14..15] = 0.
++			 * this legacy/HT20 fixture; A51 replaces it with the
++			 * captured vendor blob); [12..13] = AID; [14..15] = 0.
+ 			 * The AID does NOT go at [0..1] for this key. */
++			if (hi5622_ap_mlme_user_rate_ie)
++				memcpy(body, hap_vendor_07d7_cap,
++				       sizeof(hap_vendor_07d7_cap));
+ 			body[12] = (u8)(aid & 0xffu);
+ 			body[13] = (u8)(aid >> 8);
+ 			break;
+@@ -689,32 +756,65 @@
+ 			 * A42 sub-lever (ap_mlme_sta_vap_info>=2): vendor
+ 			 * parity bw fields = 1 for the 20 MHz AP (the vendor
+ 			 * builder CA 0x634C4 sources them from user+0x53/0x54;
+-			 * the stock band-config bodies use bw=1). */
++			 * the stock band-config bodies use bw=1).
++			 * A51 (ap_mlme_user_rate_ie=1): the captured vendor
++			 * shape - AID | bw 1/1 | mode x3 | 0x03 |
++			 * 01 01 00 01 | zero trailer (the vendor's own capture
++			 * has 40 MHz bw 3/5 and a 40 c4 residue in the trailer;
++			 * our fixture is 20 MHz HT20 and the residue is not
++			 * decoded, so those stay 1/1 and zero). */
+ 			body[0] = (u8)(aid & 0xffu);
+ 			body[1] = (u8)(aid >> 8);
+-			if (hi5622_ap_mlme_sta_vap_info >= 2u) {
++			if (hi5622_ap_mlme_user_rate_ie) {
+ 				body[2] = 1u;
+ 				body[3] = 1u;
++				body[4] = rate_mode;
++				body[5] = rate_mode;
++				body[6] = rate_mode;
++				body[7] = (u8)HSOP_ASOC_STATE_FT;
++				body[8] = 1u;
++				body[9] = 1u;
++				body[10] = 0u;
++				body[11] = 1u;
++			} else {
++				if (hi5622_ap_mlme_sta_vap_info >= 2u) {
++					body[2] = 1u;
++					body[3] = 1u;
++				}
++				body[7] = (u8)HSOP_ASOC_STATE_FT;
+ 			}
+-			body[7] = (u8)HSOP_ASOC_STATE_FT;
+ 			break;
+ 		case 0x07D5u:
+-			/* [0..1] AID; HE/VHT/HT handles stay 0 (ht_mode=0,
+-			 * vht_cap=0 line); the legacy rate set from the assoc
+-			 * request at [0x81..0x8C] with the count at [0x80];
+-			 * [0x8D] protocol mode = legacy (0). */
+-			body[0] = (u8)(aid & 0xffu);
+-			body[1] = (u8)(aid >> 8);
+-			body[0x80] = (u8)nrates;
+-			memcpy(body + 0x81u, rates, nrates);
+-			body[0x8D] = 0u;
++			/* [0..1] AID; HE/VHT/HT handles (0 in the accepted
++			 * line); the legacy rate set from the assoc request at
++			 * [0x81..0x8C] with the count at [0x80]; [0x8D]
++			 * protocol mode (0 = legacy in the accepted line).
++			 * A51 (ap_mlme_user_rate_ie=1): the captured vendor body
++			 * verbatim (HE 58 B / VHT 24 B / HT 44 B handle blocks)
++			 * with our AID, the IE-derived nrates/rates (already
++			 * equal to the capture) and the IE-derived mode byte. */
++			if (hi5622_ap_mlme_user_rate_ie) {
++				memcpy(body, hap_vendor_07d5,
++				       sizeof(hap_vendor_07d5));
++				body[0] = (u8)(aid & 0xffu);
++				body[1] = (u8)(aid >> 8);
++				body[0x80] = (u8)nrates;
++				memcpy(body + 0x81u, rates, nrates);
++				body[0x8D] = rate_mode;
++			} else {
++				body[0] = (u8)(aid & 0xffu);
++				body[1] = (u8)(aid >> 8);
++				body[0x80] = (u8)nrates;
++				memcpy(body + 0x81u, rates, nrates);
++				body[0x8D] = 0u;
++			}
+ 			break;
+ 		case 0x07D3u:
+-			/* [0..1] AID; [2] MPDU-info depth (0 for the first
+-			 * run; the vendor value comes from its user+0x7BC). */
++			/* [0..1] AID; [2] MPDU-info depth (0 in the accepted
++			 * line; A51 posts the captured vendor value 5). */
+ 			body[0] = (u8)(aid & 0xffu);
+ 			body[1] = (u8)(aid >> 8);
+-			body[2] = 0u;
++			body[2] = hi5622_ap_mlme_user_rate_ie ? 5u : 0u;
+ 			break;
+ 		case 0x07D4u:
+ 			/* the STA MAC resolves the firmware user object and

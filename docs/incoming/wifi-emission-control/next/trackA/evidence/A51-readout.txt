@@ -1,0 +1,110 @@
+== A51 readout / observable evidence (captured user rate/PHY bodies; default off; params 105 -> 106)
+
+== WHY (A50 fire + Strategy-B stock reference capture, B-step3) ==
+A49 (round298-a48) was valid and confirmed the A48 lever: band_ctx installed
+(sel 0->1, bmac = STA MAC), the class-1 builder submitted (state leaves 0x20),
+the DP ring rptr advanced (rptr=3), the EAPOL msg1 TX was ring/DMA-completed x3
+- but the client still sent no EAPOL-Key RX (no 4-way).  The operator's
+Strategy-B step-2 produced the first stock-boot WPA2-client-session H2D
+reference capture of a working session (wpa_state=COMPLETED, live data,
+build/stock-session/capture, sampler sha256 017b7773...).  B-step3 decodes it
+and refutes the "missing data-path message" hypothesis: the working reference
+posts NO extra per-STA TXQ/BA/credit host message in the assoc window and ZERO
+g0-id2 frames (so the A48/A49 vendor-push assumption for 0x2BD/0x321 is
+refuted as vendor behaviour; the A49 writes stay valid firmware writes and stay
+in the line).  The remaining host-side parity gap is the CONTENT of keys we
+already send: the vendor's 0x07D5 per-user rate/PHY body carries real HE/VHT/HT
+handle blocks and a protocol-mode byte, 0x07D1 differs, 0x07D3 [2]=5 and
+0x07D7 carries a 12-B cap blob - ours posts zero handles and mode 0.
+
+== THE CAPTURED BODIES (ground truth; capture provenance) ==
+Capture: build/stock-session/capture/analysis/vendor_bodies.tsv (ts 186616-
+186619), layout decoded in vendor_07d5_layout.txt; parity diff in parity.tsv.
+0x07D5 wire=172 B, body=0x90 B:
+  [0x00..0x02) uid (vendor 00 00; A51 writes our AID)
+  [0x02..0x3c) HE handle block 58 B  = 01000108001e000002304e096dc0b3060e3f00fafffaff0000000000000000191cc771ff02890f0000000000000000000000ff0e000000000000
+  [0x3c..0x54) VHT handle block 24 B = 000000000000000004000000000000000000000000000000
+  [0x54..0x80) HT handle block 44 B  = ff1e010305007f09ffff00000000000000000000000000000000000000000000000000000000000000000000
+  [0x80] nrates 0x0c; [0x81..0x8d) legacy rates 02 04 0b 0c 12 16 18 24 30
+  48 60 6c; [0x8d] protocol mode (vendor 0x0a for its 40 MHz HE client);
+  [0x8e..0x90) spare 00 00.
+  A51 rule: copy the captured body verbatim, then override [0..1] = AID,
+  [0x80..0x8C] = the IE-derived nrates/rates (already equal to the capture for
+  this client), [0x8D] = the IE-derived mode.
+0x07D1 wire=44 B, body=16 B (vendor: uid 00 00 | 03 05 | 0a 0a 0a | 01 |
+  01 01 00 01 | 00 00 40 c4).  A51 body = AID | 01 01 | mode x3 | 03 |
+  01 01 00 01 | 00 00 00 00 (bw=1 kept for our 20 MHz HT20 fixture; [7]=3 is
+  our existing assoc-state value; the vendor's [2]/[3]=3/5 are the 40 MHz
+  session and its trailer residue 40 c4 is not decoded -> zero).
+0x07D3 wire=32 B, body=4 B: vendor 00 00 05 00 -> A51 body = AID + [2]=5.
+0x07D7 wire=44 B, body=16 B: vendor cap blob 02 14 40 00 00 00 00 00 00 00 00
+  00 at [0..11], uid at [12..13] (vendor 00 00; ours AID).  A51 copies the blob.
+
+== THE MODE BYTE (new, host-KATed) ==
+hap_rate_ie_mode(ies, ies_len) in hi5622_ap_mlme_logic.c walks the
+association-request IE chain the driver already receives:
+  0x02 = HT Capabilities (EID 45)
+  0x04 = VHT Capabilities (EID 191)
+  0x08 = HE Capabilities (EID 255, extension element ext-ID 35)
+OR-combined, bounds-safe (a truncated element ends the walk).  The A49 fixture
+(hostapd-wpa2-ht20, he_caps=0) derives 0x02; the vendor's own 0x0a byte is the
+vendor encoding for its 40 MHz HE session, not this mapping.  The same byte is
+written to 0x07D1 [4..6] and 0x07D5 [0x8D].
+
+== DEFAULT-OFF PROOF ==
+ap_mlme_user_rate_ie (unsigned int, 0644, default 0), consulted only inside
+hap_post_user_cfg() (which runs only at ap_mlme_user_cfg=1).  At 0: the mode
+helper is never called (guard 0x367e0 ldr/cmp/moveq/bne -> bl at 0x36ab8 only
+when nonzero) and all four body cases take their pre-A51 else/if paths
+(0x368e4/0x36914/0x36978/0x36998 ldr/cmp guards).  The only default-path
+effects are the parameter load/branch and the read-only .rodata arrays; no
+carrier/key/length/pad/validator change (h2d_frames.c and h2d_send.c are
+byte-identical to the A49 pins), no new MAC register, no firmware RAM write.
+params 105 -> 106 via the build gate; two clean builds byte-identical.
+
+== EXPECTED FIRE EVIDENCE (round300-a51) ==
+| witness | expected if the captured bodies are the missing input |
+| dmesg | the same A49 family lines (six keys + 0x0077) with the A51 bodies; band_ctx lines unchanged |
+| h2d_status user object (+0x20 mode) | 0x02 (was 0x00) - the 0x07D5 worker copies body[0x8D] to user+0x20 |
+| h2d_status user blocks (HT/VHT/HE) | HT block non-zero / captured bytes (was all zero) |
+| tx_kick sched | builder submit >= 1 (state no longer 0x20 - the A49 result) |
+| dp ring | rptr > 0 and still advancing (A49: rptr=3) |
+| data_tx_status | eapol msg1 TX completion continues (A49: ring/DMA-completed x3) |
+| client | EAPOL-Key RX of msg1 -> msg2 sent; PASS-FULL = CTRL-EVENT-CONNECTED |
+| pre-check | the A49 zero cells are captured before the load (h2d_status at boot) |
+
+== FIRE PLAN (round300-a51; owner-side) ==
+Line: the A49 line (module lineage 7d989f... + A49 patch 0023) + this module
+(params 106) + ap_mlme_user_rate_ie=1; FW F1b, ch6 HT20 fixture, client MT7922
+14:ac:60:46:83:9d; params as the A49 line: ap_mlme=1 user_cfg=1
+sta_vap_info=2 band_ctx=1 assoc_fix=1 notify_late=1 kick=1 data_tx=1
+data_tx_user=1 allow_frames=4096 gap_ms=20 keepalive_ms=1000; W =
+build/linux-kbuild/waves/round300-a51; one attended cold boot, one module load,
+no rmmod; recovery door armed, bench link PASS, verified UART capture.
+ENTRY GATES: as A49 (A28 valid, switch_sent=1, notify_sent>=2,
+handler_runs>=1, cfg_posts % 6 == 0, cfg_refused == 0, no SKIPPED decider, no
+read fault, working UART capture; modinfo shows 106 params; the pre-load
+h2d_status captures the A49 zero cells: user+0x20 = 0x00, HT blocks zero).
+PASS-STEP: client EAPOL-Key RX of msg1 and msg2 sent (supplicant.log /
+client-kernel.log) + one msg1 TX completion box-side.
+PASS-FULL: CTRL-EVENT-CONNECTED + ARP reply.
+FAIL-INTERPRETABLE (read-only post pack):
+  (i) h2d_status u20=0x02 and HT blocks non-zero, client still silent -> the
+      rate/format installer needs IE-derived handles; next decode FE450 /
+      FE48C / FE504 (CA 0xFE450/0xFE48C/0xFE504) - no fire.
+  (ii) cells still zero (u20=0x00, HT blocks zero) -> the firmware did not
+      consume our bodies (length/order/direction); A51b adjusts only that.
+  (iii) msg1 TX stops completing -> regression outside the lever; STOP and
+      compare with the A49 a28 cells.
+INVALID: params != 106 or the family refused; any standard A28/A30/A33/A35/
+A37/A41/A43/A45/A47/A49 gate failure; a SKIPPED decider; no working UART
+capture.
+STOP: unchanged A33/A35/A37/A39/A41/A43/A45/A49 rules (no reload; page/mask
+drift, SError/panic, H2D refusals beyond the liveness stub -> stop).
+Crash/reset -> functional result unreadable; re-run the A44 4.3 A/B arms.
+
+== WHAT THE PATCH DOES NOT DO ==
+No new message/key, no g0-id2 change (the A49 band_ctx lever is kept, its
+vendor-push assumption refuted but the writes harmless), no 0x322/0x323, no
+0x020C/0x01FE/0x015C/0x0072/0x0140/g0 id14/id22, no h2d_frames.c validator
+change, no fire-script edit, no commit.

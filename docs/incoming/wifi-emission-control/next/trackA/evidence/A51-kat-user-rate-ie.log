@@ -1,0 +1,16 @@
+== A51 new mode-bit KAT (run-kat.sh 4th block)
+source: opensource/docs/incoming/wifi-emission-control/next/trackA/tools/stockparity_kat_user_rate_ie.c
+        sha256 6c95d9352734e435b7c63fe792ca6d1be4b18f8284e4d710c21893aec694006e
+build:  gcc -std=c99 -Wall -Wextra -Werror -O2 -I<tree>
+        kat + <tree>/hi5622_ap_mlme_logic.c
+tooling change: /home/shibbityshwab/stockparity/tools/run-kat.sh
+        sha256 fb2917aee2d18b263679877d81766459b40b305ee4116fce0213c64339f69c53
+        (new 4th KAT block; the three existing KATs are unchanged)
+A51 user-rate-ie mode KAT: 27 passed, 0 failed
+
+Asserted mapping (the A51 task / B-step3 decision): HT Capabilities (EID 45)
+-> 0x02, VHT Capabilities (EID 191) -> 0x04, HE Capabilities (EID 255 +
+extension ID 35) -> 0x08, OR-combined (0x00/0x02/0x04/0x08/0x06/0x0a/0x0c/0x0e);
+bounds-safe on truncated bodies/headers and on HE-operation ext 36 (no HE
+bit); the realistic A49 HT20 association fixture derives 0x02 and a
+HT+VHT+HE HE-like fixture derives 0x0e.

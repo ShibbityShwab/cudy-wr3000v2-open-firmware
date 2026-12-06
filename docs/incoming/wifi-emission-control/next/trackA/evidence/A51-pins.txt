@@ -1,0 +1,88 @@
+== A51 captured user rate/PHY body lever pins (params 105 -> 106)
+host stamp: 2026-12-06T16:5xZ (raw host clock)
+lane: wifi-emission-control, TrackA A51; host-only, no device contact, no fire,
+no commit/push.  Default-off: at ap_mlme_user_rate_ie=0 the accepted line is
+byte-identical; the param is consulted only inside hap_post_user_cfg()
+(ap_mlme_user_cfg=1).  A28/A30/A32/A34/A37/A39/A41/A43/A45/A47/A49 behavior is
+untouched at defaults; service.c (A25), the F1b image, the tracked firmware and
+the fire scripts are untouched.
+
+== P1 - NEW PARAMETER (105 -> 106) ==
+ap_mlme_user_rate_ie (unsigned int, 0644, default 0) - hi5622_ap_mlme.c
+  0 = accepted line byte-identical: zero HE/VHT/HT handles, mode 0, 0x07D1 bw
+      fields per ap_mlme_sta_vap_info, 0x07D3 [2]=0, 0x07D7 cap blob zero; no
+      mode derivation.
+  1 = the four body CONTENTS are replaced (same carrier/keys/totals/pad):
+      0x07D5 = captured vendor body verbatim (HE 58 B / VHT 24 B / HT 44 B
+               handle blocks) with [0..1]=AID, [0x80..0x8C]=IE-derived
+               nrates/rates, [0x8D]=mode;
+      0x07D1 = AID | 01 01 | mode x3 | 03 | 01 01 00 01 | 00 00 00 00;
+      0x07D3 [2] = 5;
+      0x07D7 [0..11] = captured cap blob 02 14 40 00 00 00 00 00 00 00 00 00,
+                       [12..13]=AID.
+  mode = hap_rate_ie_mode(assoc-request IEs): 0x02 HT (EID 45) | 0x04 VHT
+  (191) | 0x08 HE (255+ext 35); the A49 HT20 fixture derives 0x02.
+  Fail-closed per post (existing family accounting; association never aborted).
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 105 -> 106; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 722226d1c1803866fed97a32779e329ae208e252d6a00817358faf9a5aedcbc2
+-- KAT tool (CHANGED: new 4th block, the A51 mode-bit KAT):
+   /home/shibbityshwab/stockparity/tools/run-kat.sh
+   sha256 fb2917aee2d18b263679877d81766459b40b305ee4116fce0213c64339f69c53
+-- new tracked KAT source:
+   next/trackA/tools/stockparity_kat_user_rate_ie.c
+   sha256 6c95d9352734e435b7c63fe792ca6d1be4b18f8284e4d710c21893aec694006e
+   (27/27 checks; the three existing KATs remain 116/87/85)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 2003040  sha256 0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0
+   params 106, symtab symbols 4023, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 2003040  sha256 0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 602588  sha256 a369a022bc9d8df7a52c0e715c6d96171bb74618cd732ea48a604e5d1493387c
+   106 params, .symtab/.strtab kept, symtab symbols 3962
+-- patch 0024:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0024-user-rate-ie.patch
+   sha256 119fbcf1c24658b18e032e301cc38cb60091a61d76ecb59bd1711cd47e9e0aab
+   size 10886 B  lines 247  hunks 7  files 3  (+161/-16 lines)
+   applies on top of the 0002-0023 chain; forward+reverse+regeneration
+   identical; git apply --check OK
+-- patch base (fresh pre-edit copies):
+   hi5622_ap_mlme_logic.h 23646d8279e1265ba221da23f34332359abbc796f375335aead7cc729cd7a34f
+   hi5622_ap_mlme_logic.c 66f2be0831e0514431587620b66df427193cf35abb3f483e5449789a6957a251
+   hi5622_ap_mlme.c       d2e95e67c66aba46350a39c5039b45a8f1e14d5802fbac379b6dfa2323902754
+-- edited sources:
+   hi5622_ap_mlme_logic.h 5e1f7e5896b23aa8950a5d684a283c7ed2392756f2f359b7c2e2336c87cf090e
+   hi5622_ap_mlme_logic.c 78d991495014c53f12e10b3e3554136b67924cfb48e9ad41143034c31f65cf44
+   hi5622_ap_mlme.c       d33bacf6f9ff843be5c55a2aee8e35fa1f0bcb882b07ccbe9e7be041e1d36386
+-- unchanged to the A49 pins (no validator/carrier/total change):
+   h2d_frames.c bba8472ba7bb583201a73c8a7dd5caedb1eeb7360423f1ea782b61ec1d610a91
+   h2d_send.c   fc98de089fc8fff7fd3303028218df42c2df67e9d81fbb551965fd9919bf4677
+-- KATs: 116/116, 87/87, 85/85 + the new mode-bit KAT 27/27
+-- host frame/gate harness: 55/55 PASS (unchanged A49 harness)
+-- artifact content check: modinfo shows 106 params incl. ap_mlme_user_rate_ie;
+   nm shows hap_rate_ie_mode (0x35e5c) and hi5622_ap_mlme_user_rate_ie
+   (0x88c); .rodata+0x2cc0 holds the captured 0x90 body.
+
+== RISKS (B-step3 section 7 + patch-specific) ==
+1. The captured handle blocks are the same MT7922 client's 40 MHz HE session;
+   our fixture is 20 MHz HT20, so the bw/protocol adaptation inside the blocks
+   is [I].  If the installer rejects them, the FE450/FE48C/FE504 IE->handle
+   transform decode is the next host-only step (no fire).
+2. The mode 0x02 expectation for the A49 HT20 fixture is [I] (hostapd-wpa2-
+   ht20.conf) - the fire's user+0x20 witness decides.
+3. The captured 0x07D5 body's [0x80..0x8C] are overwritten with our IE-derived
+   nrates/rates (they already match the capture); no other byte is touched.
+4. The 0x07D1 [12..15] trailer residue (vendor 40 c4) is not decoded and is
+   kept zero; [7]=3 keeps our existing assoc-state value.
+5. The A49 band_ctx lever stays in the line (its g0-id2 vendor-push assumption
+   is refuted but the writes are valid and A50 confirmed them); they are not
+   parity evidence.
+6. If the client stays silent while u20=0x02 and the HT blocks are non-zero,
+   the next hypothesis is the IE->handle transform (FE450/FE48C/FE504), not a
+   new message - do not fire a "missing message" guess.

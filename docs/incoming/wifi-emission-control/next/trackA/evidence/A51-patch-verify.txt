@@ -1,0 +1,64 @@
+== A51 patch verification: 0024-user-rate-ie.patch
+   (A51 default-off functional lever: the captured vendor per-user 0x07D5 /
+    0x07D1 / 0x07D3 / 0x07D7 body contents + the IE-derived protocol mode;
+    params 105 -> 106)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0024-user-rate-ie.patch
+sha256: 119fbcf1c24658b18e032e301cc38cb60091a61d76ecb59bd1711cd47e9e0aab
+size: 10886 B  lines: 247  hunks: 7  files: 3
+added 161 / removed 16 source lines (diff headers excluded; the removals are
+the four switch-case body lines that gained the default-off A51 branch - the
+accepted-line paths are kept verbatim in the else/if-0 branches).
+
+-- hunk map (7 hunks / 3 files) --
+  hi5622_ap_mlme_logic.h: the hap_rate_ie_mode() declaration + A51 provenance
+  hi5622_ap_mlme_logic.c: the hap_rate_ie_mode() implementation (bounds-safe
+                         IE walk, HT EID 45 -> 0x02, VHT EID 191 -> 0x04,
+                         HE EID 255 + ext-ID 35 -> 0x08)
+  hi5622_ap_mlme.c:      the ap_mlme_user_rate_ie parameter + doc; the
+                         captured hap_vendor_07d5[0x90] body and
+                         hap_vendor_07d7_cap[12] blob; the mode derivation
+                         before the family loop; the four body replacements
+                         (0x07D7 cap blob, 0x07D1 vendor shape, 0x07D5 vendor
+                         body, 0x07D3 [2]=5) each behind the new param.
+
+-- patch base (fresh pre-edit copies of the current A49 tree):
+  hi5622_ap_mlme_logic.h 23646d8279e1265ba221da23f34332359abbc796f375335aead7cc729cd7a34f
+  hi5622_ap_mlme_logic.c 66f2be0831e0514431587620b66df427193cf35abb3f483e5449789a6957a251
+  hi5622_ap_mlme.c       d2e95e67c66aba46350a39c5039b45a8f1e14d5802fbac379b6dfa2323902754
+-- edited sources (post-patch):
+  hi5622_ap_mlme_logic.h 5e1f7e5896b23aa8950a5d684a283c7ed2392756f2f359b7c2e2336c87cf090e
+  hi5622_ap_mlme_logic.c 78d991495014c53f12e10b3e3554136b67924cfb48e9ad41143034c31f65cf44
+  hi5622_ap_mlme.c       d33bacf6f9ff843be5c55a2aee8e35fa1f0bcb882b07ccbe9e7be041e1d36386
+-- unchanged (accepted-line / validator / carrier proof):
+  h2d_frames.c  bba8472ba7bb583201a73c8a7dd5caedb1eeb7360423f1ea782b61ec1d610a91
+  h2d_send.c    fc98de089fc8fff7fd3303028218df42c2df67e9d81fbb551965fd9919bf4677
+  (h2d_frames.h, h2d_send.h, h2d_send_logic.*, hi5622_frame_post.c, the A49
+   band_ctx code, hi5622_hcc.h and all data_tx/dp files unchanged)
+-- external tooling (not in the patch series):
+  tools/build.sh EXPECT_PARAMS 105 -> 106
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a51/fwd && patch -p1 -s < .../patches/0024-user-rate-ie.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ diff -u --label a/<f> --label b/<f> <base> <edited> for the three files
+$ cmp with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0024-user-rate-ie.patch -> OK
+
+-- tooling deliverables (outside the tree patch, same as the build gate):
+  tools/build.sh  sha256 722226d1c1803866fed97a32779e329ae208e252d6a00817358faf9a5aedcbc2
+  tools/run-kat.sh sha256 fb2917aee2d18b263679877d81766459b40b305ee4116fce0213c64339f69c53
+  next/trackA/tools/stockparity_kat_user_rate_ie.c
+                  sha256 6c95d9352734e435b7c63fe792ca6d1be4b18f8284e4d710c21893aec694006e
+                  (new 4th run-kat.sh KAT: 27/27 mode-bit checks; the three
+                   existing KATs are unchanged at 116/87/85)
+
+-- default-off scope check --
+at ap_mlme_user_rate_ie=0 the mode helper is never called and every body case
+takes its pre-A51 path; the only new default-path effects are the parameter
+load/branch in hap_post_user_cfg.  The captured arrays are read-only .rodata.
+No carrier/key/length/pad/validator change, no new MAC register, no firmware
+RAM write.

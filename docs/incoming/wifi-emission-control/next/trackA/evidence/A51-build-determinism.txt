@@ -1,0 +1,22 @@
+== A51 two-build determinism
+claim: two clean builds of the SAME tree (accepted line + A25 W1/W2 0012 +
+A28 P1/P3 0013 + A30 0014 + A32 EAPOL/data-TX 0015 + A34 per-STA queue key 0016
++ A36 user_cfg family 0017 R1 + A38 TX-schedule kick 0018 + A40 witness fix /
+per-push notify 0019 + A42 band-stage witnesses / 0x0077 0020 + A44
+walk-user/log-store witnesses 0021 + A46 resolver-decider witnesses 0022 + A48
+band-context g0-id2 channel 0023 + A51 captured user rate/PHY bodies 0024)
+produce the SAME module and deploy bytes.
+
+-- two sequential clean builds (build.sh full clean) --
+build 1: /tmp/a51/build1-gates.out -> module 2,003,040 B
+  sha256=0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0
+build 2: /tmp/a51/build2-gates.out -> module 2,003,040 B
+  sha256=0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0
+saved copies: /tmp/a51/build1-module.ko vs /tmp/a51/build2-module.ko -> cmp IDENTICAL
+/tmp/a51/build1-deploy.ko vs /tmp/a51/build2-deploy.ko -> cmp IDENTICAL
+deploy sha256=a369a022bc9d8df7a52c0e715c6d96171bb74618cd732ea48a604e5d1493387c 602,588 B
+
+-- content pins --
+params=106 (was 105; the new ap_mlme_user_rate_ie), symtab symbols 4023
+(unstripped) / 3962 (strip-debug), vermagic=6.18.60 SMP mod_unload ARMv7 p2v8.
+VERDICT: byte-identical reproducibility from the tracked sources + pinned toolchain.

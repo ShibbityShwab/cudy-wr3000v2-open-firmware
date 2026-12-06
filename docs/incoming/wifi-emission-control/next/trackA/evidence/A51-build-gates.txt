@@ -1,0 +1,53 @@
+== A51 default-off functional fix: the captured vendor per-user RATE/PHY
+   context bodies (ap_mlme_user_rate_ie; params 105 -> 106)
+   clean-build gates (HOST-ONLY; no device contact)
+tool:  /home/shibbityshwab/stockparity/tools/build.sh
+       sha256 722226d1c1803866fed97a32779e329ae208e252d6a00817358faf9a5aedcbc2
+       CHANGED FOR THIS PATCH: EXPECT_PARAMS 105 -> 106 (the new
+       ap_mlme_user_rate_ie parameter); EXPECT_CC stays 63; all earlier
+       parameters unchanged.
+pins:  EXPECT_CC=63, EXPECT_PARAMS=106
+tree:  /home/shibbityshwab/stockparity/tree
+       changed files for this patch (3):
+         hi5622_ap_mlme_logic.h/.c - the host-KATed mode helper
+                                     hap_rate_ie_mode() (HT EID 45 / VHT EID
+                                     191 / HE ext 35 -> 0x02/0x04/0x08);
+         hi5622_ap_mlme.c          - param ap_mlme_user_rate_ie, the captured
+                                     0x07D5 body + 0x07D7 cap-blob constants,
+                                     the mode derivation and the four body
+                                     replacements inside hap_post_user_cfg().
+       h2d_frames.c / h2d_send.c / the A49 band_ctx and all other files are
+       byte-identical to the A49 pins: no validator/carrier/total change.
+host stamp: 2026-12-06T16:5xZ (raw host clock)
+
+-- build 1 (OUT=/tmp/a51/build1) --
+CC=63 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+  size=2003040 sha256=0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0
+  symtab_symbols=4023 params=106
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+  size=602588 sha256=a369a022bc9d8df7a52c0e715c6d96171bb74618cd732ea48a604e5d1493387c
+  symtab_symbols=3962 params=106
+ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+sha256=0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0 size=2003040 params=106 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS
+
+-- build 2 (OUT=/tmp/a51/build2) --
+CC=63 warnings=0 errors=0
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+  size=2003040 sha256=0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0
+  symtab_symbols=4023 params=106
+artifact: /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+  size=602588 sha256=a369a022bc9d8df7a52c0e715c6d96171bb74618cd732ea48a604e5d1493387c
+  symtab_symbols=3962 params=106
+ko=/home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+sha256=0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0 size=2003040 params=106 vermagic=6.18.60 SMP mod_unload ARMv7 p2v8 
+strip fix: --strip-debug ONLY (keeps .symtab); never a plain strip
+ALL GATES PASS
+
+== VERDICT: 2/2 clean builds PASS the pins; module
+   sha256 0962d1d34a9694c187bcf1e74902fc6bb9ee75ea4e0b1c3ac4f3ef91030745e0
+   (2,003,040 B, 106 params) and strip-debug deploy
+   sha256 a369a022bc9d8df7a52c0e715c6d96171bb74618cd732ea48a604e5d1493387c
+   (602,588 B) identical across both builds (cmp: see determinism file).
