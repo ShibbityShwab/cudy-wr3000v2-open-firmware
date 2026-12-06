@@ -11918,3 +11918,53 @@ witness-only module 030ec1b9, deploy 7ab7f6a4, params 107) ran one attended cold
 Evidence: build/linux-kbuild/waves/round306-a53-datatx/ (fire.log, monitor-sniff.pcap, a53-beacon-ht.txt,
 client-eapol.pcap/.log, a28/, a33-early/); /tmp/fireA53-main.log; UART
 build/uart-logs/20261206T141708Z-uart-fire-lineA.log.
+
+# 387. SMAC RATE-INSTALL DECODE: THE ONLY WRITER OF user+0xF1=2 IS THE g0 DIRECT-ID BA/AGGREGATION LIFECYCLE (0x0A ADDBA-response / 0x0B ampdu-start) - AND THE STOCK WORKING H2D CAPTURES CONTAIN ZERO 0x0A/0x0B FRAMES WHILE THE 4-WAY COMPLETED, SO THE VENDOR RAN WITH +0xF1=0 TOO AND H-FMT IS DEMOTED FROM LEADING CAUSE TO AN UNPROVEN VARIABLE; OUR BA CORE IS DEAD CODE; NEXT = A54 PROVOCATION BUILD (ba_enable=2) + round307 package with the three A53 fixes
+
+The SMAC/ITCM rate-install decode (build/audit/smac-rate-install-decode.md, 198 lines; artifacts
+build/linux-kbuild/waves/round306-a53-datatx/analysis/) found:
+
+* **Exactly one firmware writer of user+0xF1=2** - FUN_00095188 (CA 0x95188): mode = (ctx[0x18C] &
+  0x20) ? 1 : 2, stored at user + TID*0x20 + 0xF1 (0x95208-0x9521C), plus +0x106 = payload[2..3],
+  +0xFC clamp and a +0xFF==2 precondition when payload[6]==0 (0x951DA-0x95206). A whole-firmware BL
+  census shows exactly two callers: 0x5E338 and 0x60112.
+* **Both callers are g0 direct-id BA/aggregation-lifecycle messages, not config keys and not assoc:**
+  direct id 0x0A -> handler CA 0x5FF64 (g0 dispatch table CA 0x10CCFC; vendor builder hmac_mgmt_rx_addba_rsp
+  2.5.24 CA 0x45A94; 32-B payload `03 01 <uid16> ... <tid> ... <baw16> ... <timeout16> ...`; install
+  writes user+0xFF=2, +0x106=max(1,baw), +0xFC, +0x104, +0x103 (0x6008E-0x600C0) then calls the setter
+  at 0x60112 -> +0xF1=2; subtype 2 = DELBA clear). direct id 0x0B -> handler CA 0x5E2F4 (table id 0xB ->
+  0x5E2F5; vendor builders hmac_mgmt_tx_ampdu_start CA 0x4627C payload {cmd,tid,value,uid,flag} / _end
+  CA 0x46444; cmd0 -> setter, cmd1 clears +0x106/+0xF1).
+* **The gate re-derived:** filler CA 0xEE4D4 sets req+0x95 bit6 iff DAT_000EE84C[class]!=0 &&
+  user+0xF1==2 (0xEE710-0xEE724), and req+0xB4 is installed via FUN_000ED394 only then (0xEE7F8-0xEE824).
+  New: the literal 0xEE84C is the table at CA 0x10BB5E = 00 00 00 00 00 01 02 01 02 01 03 01 02... -
+  classes 0-4 -> no rate word; 5-12 -> HT/VHT/HE - so +0xF1=2 alone is not sufficient without class >=5.
+* **DECISIVE NEGATIVE [V] (corrects H-FMT):** both stock H2D captures contain ZERO direct-id 0x0A/0x0B
+  frames (the 1,913-frame 180 s client session: g0 ids only 1,6,8,0xE,0x16,0x1D,0x22,0x2B; the
+  1,129-frame boot census: 1,2,0xC,0x16,0x1D,0x20,0x24), while that session completed the WPA2 4-way.
+  So the vendor working case also ran with per-TID +0xF1 = 0 at msg1: the rate-install branch is BA-only
+  plumbing, NOT an assoc requirement. H-FMT is demoted from leading cause to an unproven variable. No
+  hidden TID/rate-install field exists in messages we already send (hmac_config_user_rate_info_syn
+  0x07D5 CA 0x633E8/0x634A4 and 0x07D1 carry only the user rate/PHY handles - A51c parity), so there is
+  no host message containing the missing field.
+* **Our BA core is dead code [V]:** the A53 line ran ba_enable=1 but the vendor-exact BA core
+  (hi5622_ba.c, Kbuild line 49) has no non-ba caller, so no 0x0A/0x0B was ever sent (the W3 f1=0 in the
+  A53 fire).
+* **Fix path ranking:** (a) host-reachable, recommended - wire the BA core behind default-off
+  ba_enable=2 (or a new rate_probe param; params 107 -> 108) and, after assoc and before the first msg1,
+  send the 44-B direct-0x0A install (`03 01 uid16 ... tid=0 ... BAW=64 ... timeout ...`) + 20-B direct-0x0B
+  start (`{cmd=0,tid=0,value16,uid16,flag=0}`) in the vendor order, fail-closed; expected witnesses:
+  +0xF1=2, +0xFF=2, +0x106/+0xFC set, req+0x95 bit6/req+0xB4 if readable, msg1 FromDS 131 B, client
+  EAPOL-Key RX - but given the stock evidence, expect no on-air change (the fire closes H-FMT either way).
+  (b) firmware-internal: none - no non-host path writes +0xF1. (c) firmware patch: not needed for +0xF1;
+  do not blind-force bit6 (it feeds a host-state-derived rate descriptor; risks an undecodable PPDU).
+* **Next fire round307-a54-rateprobe:** A53 lineage (params 107, deploy 7ab7f6a4) + the A54 provocation +
+  W3b witnesses (+0xFF/+0x106/+0xFC/ctx[0x18C], request fields if readable) + the three A53 package fixes:
+  (1) the A51 pre-check must accept the legitimate pre-association VHT word 0x04 (or snapshot earlier) -
+  its all-zero demand caused pre_check_failed -> whole-run INVALID; (2) MON_VERIFIED = pin+readback+
+  radiotap+2437 only, not requiring FromDS data (A53 verified=0 despite radiotap=1/2437); (3) a real C0
+  data path (real IPv4 on br-lan/AP netdev + directed broadcast ARP; the A53 ping rc=1 / dtx posts=0 meant
+  no control frame was generated). With the monitor fixed and a real C0 control, the fire can finally
+  discriminate (a) never radiated vs (b) radiated-undecodable, while also closing H-FMT.
+
+A54 build dispatched (params 108, patch 0029); then round307 staging+audit, one attended fire next window.
