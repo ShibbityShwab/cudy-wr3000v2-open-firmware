@@ -12008,3 +12008,42 @@ FCS-visible monitor + real C0 control finally distinguish (a) never radiated vs 
 vs (c) client drop vs PASS-STEP. Staging+audit in flight. Report:
 opensource/docs/incoming/wifi-emission-control/next/trackA/A54-ba-rate-probe.md (249 lines); evidence
 next/trackA/evidence/A54-*; local build/linux-kbuild/a54/.
+
+# 389. round307-a54-rateprobe FINAL: STAGED, FIXED THROUGH THREE AUDIT CYCLES, RE-FROZEN 2 AND INDEPENDENTLY AUDITED = GO; THE A54 PROVOCATION FIRE IS READY FOR THE NEXT BENCH WINDOW (closes H-FMT either way; with the fixed monitor + real C0 broadcast control it discriminates never-radiated vs radiated-undecodable)
+
+The final audit round found four real blockers (B0-B3) that would each have invalidated the fire; all were
+fixed, the package re-frozen (RE-FREEZE 2) and the delta re-audited FINAL GO:
+
+* **B0 - stale provenance param count:** the host provenance gates and the A52 GATES still required 107 params while
+  the A54 module/deploy have **108** -> `exit 18` before the cold-boot wait. Fixed (three checks 107->108) and added
+  to the static selftest so it cannot regress.
+* **B1 - W6 broadcast control could never run:** the rung used BusyBox-unsupported `ping -b 192.168.77.255` (proven
+  rejected by the round-306 evidence) -> W6 would be missing on every fire -> A54 INVALID by D1. Fixed: ping the
+  same-subnet neighbor `192.168.77.254` to force a broadcast ARP through the AP data path; data_tx posts>0 still
+  required; SKIPPED-NOPOST -> D1 INVALID.
+* **B2 - stale evidence blocks the launcher:** 17 round306 evidence files (including fire.log) were moved to
+  `stale-round306/`; the frozen files were not changed by the move.
+* **B3 - monitor verification weakened:** A50_MON_VERIFIED had been relaxed to OR of the flags/channel pins; restored
+  to the strict AND (flags_rc==0 && chan_rc==0 plus the channel readback) while keeping the FromDS decoupling.
+
+RE-FREEZE 2 frozen pair: wrapper 126,725 B sha256
+34c709f29a1f6691ccdee814291e44cd6cb5ac623690e2a9ea1a568b90f692e3; rung 46,375 B sha256
+f6563d4e7a238507bf64ff400a1d82257361bac40552c914c5d1025ba220ce55; beacon_gate bbdd00cd/8,428;
+a53-client-eapol a50769ee/1,943; parser 2aa25d95/4,496; launcher /tmp/launch-fireA54.sh 1e1145d4/1,418;
+selftests duration 66287075, beacon 5d3b069e, witness 19d3dcfc, a54-checks d936a9c7/2,301;
+STAGE-MANIFEST.md 149 lines sha256 6648117663f47a2006bbbccc567989b89ba0eab37abe6ff1ce5d87bc2f25054a. A54 pins
+unchanged: module 1fd903e4/2,028,704/108, deploy 12d30efb/611,940/108, patch 0029 9d4d9511; lever
+STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=2 + RATE_PROBE=1. Packaged selftests green from the repo root
+(duration 6/6, beacon 9/9, witness rows 11/11, A54 static checks 18/18); syntax clean; only the inherited
+selftest control reference to round305-a52b (a control pcap fixture) remains by design. The final audit also
+verified the A54 module/patch/report (fwd/rev/regen/git-apply identical; default-off proof; the two vendor-shape
+frames byte-exact with handler-table acceptance 0x0A->CA 0x5FF65 / 0x0B->CA 0x5E2F5; KAT 40/40 + prior KATs/harness)
+and the W3b offsets/ctx CA 0x001198E4 read-only rows. Doc nits fixed in the manifest text; the frozen wrapper header
+keeps one stale comment string intentionally so the audited sha is preserved (no code impact).
+
+Fire day-of prep: swap the tree+artifacts binaries to the A54 pins (module 1fd903e4, deploy 12d30efb) before the
+launch (the current artifacts are the A53 ones from the last fire), then fresh cold boot; verdict checks A28
+valid/windowed + params 108 + deploy/rate_probe gates, the provocation posts (1 dmesg AID line + 2 g0 frame posts),
+W3b f1=0x02/ff=0x02/106=0x0040/fc/104/103/ctx18c, W1/W2/W3/W4/W5, W6 ATTEMPTED posts>0, MON pins+radiotap+2437,
+then D1 fail-closed -> PASS-FULL -> PASS-STEP -> PROBE-NOT-POSTED -> H-FMT CLOSED / (a) NEVER RADIATED ->
+PROBE-NOT-CONSUMED with the (a)/(b)/(c) info rows.
