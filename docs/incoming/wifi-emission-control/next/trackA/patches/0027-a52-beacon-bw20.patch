@@ -1,0 +1,122 @@
+--- a/hi5622_stock_parity.h
++++ b/hi5622_stock_parity.h
+@@ -118,6 +118,18 @@
+ #define HI5622_SP_CHAN_BW_20	1u	/* stock 2.4 GHz 20 MHz */
+ #define HI5622_SP_CHAN_BW_80	7u	/* stock 5 GHz 80 MHz */
+ 
++/* A52 (2026-12-06): the zero code for a real 20 MHz channel.  The stock
++ * capture has no 20 MHz AP: its width samples fit "subchannels - 1" (0 for
++ * 20 MHz, 1 for 40, 7 for 160).  The firmware beacon then advertises the
++ * firmware-default HT40- (EID45 bit1 set) because the AP-start width is the
++ * firmware's only width source.  With stock_bw20_zero=1 the plan uses these
++ * zero codes for the 20 MHz branch: 0x0069 body[2] = 0x0065 body[3] = 0
++ * (mctx+0x12) and 0x0124 body[1] = 0x015D body[0] = 0 (the HAL
++ * channel-assemble 20M index / clear path).  Only the plan can produce them;
++ * the two stock-parity builders accept 0 as a validated code. */
++#define HI5622_SP_MODE_BW_20_ZERO	0u	/* A52: HAL channel-assemble 20M */
++#define HI5622_SP_CHAN_BW_20_ZERO	0u	/* A52: 0x0124/0x015D clear */
++
+ /* ---- the stock's VAP-FSM states (wifi-stock-diff TABLES T2 phase 2/2b) - */
+ #define HI5622_SP_EARLY_STATE	3u	/* hmac_config_start_vap_ap top */
+ #define HI5622_SP_AP_UP_STATE	1u	/* the state-1 AP-UP branch */
+@@ -190,6 +202,7 @@
+  *    stock-observed widths (20 -> 2/1, 80 -> 7/7) - fail closed, never a
+  *    guessed byte.  Pure. */
+ int hi5622_stock_parity_plan(unsigned int stock_parity, unsigned int width,
++			     unsigned int bw20_zero,
+ 			     unsigned int beacon_static,
+ 			     unsigned int vap_start_g0,
+ 			     unsigned int set_mode_event,
+--- a/hi5622_stock_parity.c
++++ b/hi5622_stock_parity.c
+@@ -70,6 +70,7 @@
+ }
+ 
+ int hi5622_stock_parity_plan(unsigned int stock_parity, unsigned int width,
++			     unsigned int bw20_zero,
+ 			     unsigned int beacon_static,
+ 			     unsigned int vap_start_g0,
+ 			     unsigned int set_mode_event,
+@@ -94,13 +95,27 @@
+ 		return rc;
+ 	if (stock_parity == 0u)
+ 		return 0;	/* enabled = false, every byte zero */
++	/* A52 (2026-12-06): the stock capture has no 20 MHz AP (its 2.4 GHz
++	 * session was HE40; the width samples fit "subchannels - 1"), so the
++	 * captured 20 MHz pair (2/1) actually told the firmware 40 MHz and the
++	 * firmware beacon advertised HT40-.  With bw20_zero=1 the 20 MHz branch
++	 * uses the zero codes (HAL channel-assemble 20M / 0x015D clear); the
++	 * other widths and the default (0) stay byte-identical to the frozen
++	 * stock-parity package. */
++	if (bw20_zero > 1u)
++		return -EINVAL;
+ 	/* The REAL cfg80211 chandef width maps to the stock's two bytes.  Only
+ 	 * the two captured pairs are known; any other width is refused rather
+ 	 * than guessed. */
+ 	switch (width) {
+ 	case HI5622_SP_WIDTH_20:
+-		out->mode_bw = HI5622_SP_MODE_BW_20;
+-		out->chan_bw = HI5622_SP_CHAN_BW_20;
++		if (bw20_zero) {
++			out->mode_bw = HI5622_SP_MODE_BW_20_ZERO;
++			out->chan_bw = HI5622_SP_CHAN_BW_20_ZERO;
++		} else {
++			out->mode_bw = HI5622_SP_MODE_BW_20;
++			out->chan_bw = HI5622_SP_CHAN_BW_20;
++		}
+ 		break;
+ 	case HI5622_SP_WIDTH_80:
+ 		out->mode_bw = HI5622_SP_MODE_BW_80;
+@@ -154,9 +169,11 @@
+ 		return -EINVAL;
+ 	if (module > HI5622_SP_MODULE_MAX)
+ 		return -EINVAL;
+-	/* Only the two stock-observed channel-width enums are accepted; the
+-	 * body byte is a value the firmware worker consumes, never a guess. */
+-	if (chan_bw != HI5622_SP_CHAN_BW_20 && chan_bw != HI5622_SP_CHAN_BW_80)
++	/* Only the stock-observed channel-width enums are accepted; the body
++	 * byte is a value the firmware worker consumes, never a guess.  A52
++	 * adds the plan-produced zero code (the real 20 MHz width). */
++	if (chan_bw != HI5622_SP_CHAN_BW_20 && chan_bw != HI5622_SP_CHAN_BW_80 &&
++	    chan_bw != HI5622_SP_CHAN_BW_20_ZERO)
+ 		return -EINVAL;
+ 	if (cap < HI5622_SP_40M_WIRE_LEN)
+ 		return -ENOSPC;
+@@ -204,7 +221,8 @@
+ 		return -EINVAL;
+ 	if (band > 1u)
+ 		return -EINVAL;
+-	if (chan_bw != HI5622_SP_CHAN_BW_20 && chan_bw != HI5622_SP_CHAN_BW_80)
++	if (chan_bw != HI5622_SP_CHAN_BW_20 && chan_bw != HI5622_SP_CHAN_BW_80 &&
++	    chan_bw != HI5622_SP_CHAN_BW_20_ZERO)
+ 		return -EINVAL;
+ 	if (channel == 0u)
+ 		return -EINVAL;
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -468,6 +468,17 @@
+ MODULE_PARM_DESC(stock_parity,
+ 		 "AP start: the stock's own setup parity rung (0=off default = byte-identical to the apmlme artifact, 1=thread the real cfg80211 width into key-0x0069 body[2]/key-0x0065 body[3] (2 @ 20 MHz, 7 @ 80 MHz) and key-0x0124 body[1], and drive the stock VAP-FSM 0x0073 {3} -> late {1} with the key-0x0124 re-post + key-0x015D before the 0x0065; needs beacon_static=1, vap_start_g0=1, set_mode_event!=0, vap_start_fsm_mode!=0, state4_post_start=0, vap_order_fix=0, vap_two_cycle=0, vap_state_syn in {0,1,3} and a 20/80 MHz chandef, other values refused)");
+ /* Read-only outcome for the sysfs status line (never a wire input). */
++/* A52 (2026-12-06): the real-20 MHz zero-code lever.  0 (default) = every
++ * stock-parity byte is the frozen A49 line (the plan's captured 20 MHz pair
++ * 2/1, which the firmware beacon turns into HT40-); 1 = the plan's 20 MHz
++ * branch uses the zero codes (0x0069[2]/0x0065[3]=0 and 0x0124[1]/0x015D[0]=0,
++ * the HAL channel-assemble 20M index) so the firmware beacon can advertise
++ * HT20.  Only consulted when stock_parity=1; >1 is refused by the plan. */
++static unsigned int hi5622_stock_bw20_zero;
++module_param_named(stock_bw20_zero, hi5622_stock_bw20_zero, uint, 0644);
++MODULE_PARM_DESC(stock_bw20_zero,
++	"AP-start 20 MHz bandwidth zero code (A52): 0 (default) = frozen stock-parity bytes (the captured 40 MHz-session pair 2/1, byte-identical accepted line) / 1 = the real 20 MHz channel uses the zero codes (0x0069 body[2]=0x0065 body[3]=0, 0x0124 body[1]=0x015D body[0]=0) so the firmware beacon advertises HT20; requires stock_parity=1, other values refused");
++
+ static unsigned int hi5622_stock_parity_posts;
+ static unsigned int hi5622_stock_parity_refusals;
+ /* lane wifi-emission-control TrackA-5 (2026-12-02), FAIL-CLOSED default 0.
+@@ -5214,6 +5225,7 @@
+ 	memset(&spp, 0, sizeof(spp));
+ 	sprc = hi5622_stock_parity_plan(hi5622_stock_parity,
+ 					(unsigned int)p->width,
++					hi5622_stock_bw20_zero,
+ 					hi5622_beacon_static,
+ 					hi5622_vap_start_g0,
+ 					hi5622_vap_set_mode,

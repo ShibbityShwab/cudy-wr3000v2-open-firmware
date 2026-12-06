@@ -1,0 +1,24 @@
+== A52 stock_bw20_zero host KAT (run-kat.sh 5th block)
+source: opensource/docs/incoming/wifi-emission-control/next/trackA/tools/stockparity_kat_bw20_zero.c
+        sha256 91dc04e190abcafe362c87426b80c0bf377377c2e240ecee86697359276144c3
+tooling: /home/shibbityshwab/stockparity/tools/run-kat.sh sha256 64a37a87ee7561662fa569dab30717fb24243185a061edd4880fd63a2571f871
+        (NEW 5th block; the first four KATs stay 116/87/85/65)
+supporting tracked KAT updated for the new plan argument (bw20_zero=0 keeps
+its accepted-line identity): opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c
+        sha256 6b008fd3db4aeffec9bc3af7b30ca560708429bd3afb657f5c8e80522246d321
+A52 stock_bw20_zero KAT: 47 passed, 0 failed
+
+The 47 checks cover:
+  * plan identity: stock_bw20_zero=0 -> the frozen captured pair (mode_bw=2,
+    chan_bw=1 for NL80211_CHAN_WIDTH_20; 7/7 for width 80) and the FSM states;
+    stock_bw20_zero=1 -> the zero codes (0/0); width 80 unchanged at 1;
+  * fail-closed plan paths: unobserved widths (0,2,4,5,6,7) -> -EOPNOTSUPP,
+    stock_bw20_zero=2 -> -EINVAL, NULL out -> -EINVAL, and the stock_parity=0
+    off identity (all-zero plan for every width);
+  * the four A52 wire deltas, all else byte-identical:
+      0x0124 body {00,01,06,00} -> {00,00,06,00}   (key/len unchanged)
+      0x015D body {01,00,00,00} -> {00,00,00,00}   (key/len/tail unchanged)
+      0x0069 body {0A,00,02,00} -> {0A,00,00,00}   (mode HE=10, key unchanged)
+      0x0065 body {00,05,00,02,..} -> {00,05,00,00,..} (state 5, key unchanged)
+  * the 0 code accepted by the two builders only as 0/1/7; codes 2/3 refused;
+    80 MHz stays 7/7.

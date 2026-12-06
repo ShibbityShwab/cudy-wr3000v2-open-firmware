@@ -1,0 +1,17 @@
+== A52 two-build determinism
+claim: two clean builds of the SAME tree (accepted line + ... + A51c value-5
+0026 + A52 stock_bw20_zero 0027) produce the SAME module and deploy bytes.
+
+-- two sequential clean builds (build.sh full clean) --
+build 1: /tmp/a52/build1-gates.out -> module 2,010,796 B
+  sha256=b26a0e1deb241d265ec0056bffe53a38212c37fb3aaa4bbe2817e474e1176b67
+build 2: /tmp/a52/build2-gates.out -> module 2,010,796 B
+  sha256=b26a0e1deb241d265ec0056bffe53a38212c37fb3aaa4bbe2817e474e1176b67
+saved copies: /tmp/a52/build1-module.ko vs /tmp/a52/build2-module.ko -> cmp IDENTICAL
+/tmp/a52/build1-deploy.ko vs /tmp/a52/build2-deploy.ko -> cmp IDENTICAL
+deploy sha256=2c24c779bfa7ce9cceeaa7742a09f5fd0664ff00a623c0710cae47a348a00e4b 604,948 B
+
+-- content pins --
+params=107 (the A52 stock_bw20_zero parameter), symtab symbols 4033
+(unstripped) / 3972 (strip-debug), vermagic=6.18.60 SMP mod_unload ARMv7 p2v8.
+VERDICT: byte-identical reproducibility from the tracked sources + pinned toolchain.

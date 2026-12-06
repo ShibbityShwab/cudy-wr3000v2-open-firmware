@@ -1,0 +1,81 @@
+== A52 beacon-bandwidth zero-code lever pins (new param, params 106 -> 107)
+host stamp: 2026-12-06T19:3xZ (raw host clock)
+lane: wifi-emission-control, TrackA A52; host-only, no device contact, no
+fire, no commit/push.  New module parameter stock_bw20_zero (default 0 = the
+accepted line byte-identical at the wire; single guarded plan call site, no
+new register/firmware write).  All existing params keep their default-0
+behavior; the A49/A51/A51b/A51c value paths are untouched.  service.c (A25),
+the F1b image, the tracked firmware and the fire scripts are untouched.
+
+== PARAMETER ==
+stock_bw20_zero (unsigned int, 0644, default 0) - hi5622_scan.c
+  0 = frozen stock-parity bytes: the plan's 20 MHz pair (mode_bw=2,
+      chan_bw=1) and 7/7 for width 80; every wire byte identical to the A49
+      accepted line; the rung is off when stock_parity=0.
+  1 = the real 20 MHz channel uses the zero codes (mode_bw=0, chan_bw=0):
+      0x0069 body[2] = 0x0065 body[3] = 0 (ctx+0x12) and
+      0x0124 body[1] = 0x015D body[0] = 0 (ctx+0x52C / HAL 20M index), so the
+      firmware beacon can advertise HT20.
+  >1 refused (-EINVAL); only consulted when stock_parity=1.
+
+== PINS ==
+-- build tool (CHANGED: EXPECT_PARAMS 106 -> 107; EXPECT_CC stays 63):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 9a74957c5a6db10a36e0fea6d00d58ed136355e0a006a6d40a601904b1f666ca
+-- KAT tool (CHANGED: new 5th block, the A52 KAT):
+   /home/shibbityshwab/stockparity/tools/run-kat.sh
+   sha256 64a37a87ee7561662fa569dab30717fb24243185a061edd4880fd63a2571f871
+-- new tracked A52 KAT source:
+   next/trackA/tools/stockparity_kat_bw20_zero.c
+   sha256 91dc04e190abcafe362c87426b80c0bf377377c2e240ecee86697359276144c3
+   (47 checks; the first four KATs stay 116/87/85/65)
+-- tracked stock-parity KAT updated for the plan's new argument (identity
+  checks kept):
+   opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c
+   sha256 6b008fd3db4aeffec9bc3af7b30ca560708429bd3afb657f5c8e80522246d321
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 2010796  sha256 b26a0e1deb241d265ec0056bffe53a38212c37fb3aaa4bbe2817e474e1176b67
+   params 107, symtab symbols 4033, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 2010796  sha256 b26a0e1deb241d265ec0056bffe53a38212c37fb3aaa4bbe2817e474e1176b67
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 604948  sha256 2c24c779bfa7ce9cceeaa7742a09f5fd0664ff00a623c0710cae47a348a00e4b
+   107 params, .symtab/.strtab kept, symtab symbols 3972
+-- patch 0027:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0027-a52-beacon-bw20.patch
+   sha256 1b489dfcf57caab711e665438f2e545f2452785ef0dc9c4ea9463e65008af0db
+   size 6245 B  lines 122  hunks 8  files 3  (+49/-6 lines)
+   applies on top of the 0002-0026 chain; forward+reverse+regeneration
+   identical; git apply --check OK
+-- patch base (fresh pre-edit copies):
+   hi5622_stock_parity.h 72a345d193d0cc43dcb13dec7aac98455be21307fd5f792584fc9f7f051f537c
+   hi5622_stock_parity.c 2accc7f71ac92a72a1cf16ab579aab682d4bda1986fe7331913edba49a65d4cf
+   hi5622_scan.c         e13aad1ab1fc56831768ccbc9111a999c52253e0d1e7ef2b5a4415c075849e98
+-- edited sources:
+   hi5622_stock_parity.h 7a266ac1c31ef764df220d2aa741b16dec3d6ec5a8cead34e3ce8fca3a1b78d0
+   hi5622_stock_parity.c 8e32fcf190cb09ab60c0ee3201727487800b9166b02a371566df330d5633f6dc
+   hi5622_scan.c         f13a58db94163ffde3ef26be81e7fd1883bd832b1f5f30e3907e25a5d0bfcba2
+-- unchanged: every other tree file (incl. h2d_frames.c/h2d_send.c and the
+   A51c value-5 code) is byte-identical to the A51c pins.
+-- KATs: 116/116, 87/87, 85/85, 65/65 + the new A52 KAT 47/47
+-- host frame/gate harness: 55/55 PASS (unchanged)
+-- artifact content check: modinfo shows 107 params incl. stock_bw20_zero;
+   nm shows hi5622_stock_bw20_zero (0x294) and the plan/builder symbols.
+
+== RISKS ==
+1. Expected beacon H=0x19AD is [I]: the decode proves the firmware default is
+   0x19EF and only the SGI/mode patch is known; the AP-side gate is bit1==0 +
+   EID61 info 0x00, not the literal word.
+2. The width samples are 2 points (HE40->1, HE160->7) fitting
+   "subchannels - 1" [I]; a wrong zero code would be caught by the same
+   on-air gate (beacon stays HT40- => next no-fire decode).
+3. The beacon fire must not mix A51c value 5: keep AP_MLME_USER_RATE_IE=2
+   explicitly (one lever); the A52 module still carries values 0-5.
+4. A zero A50 count on the single MT7922 phy is not proof of no radiation
+   (the monitor inherits the client's channel context); use the fcsfail/PLCP
+   counters and a second sniffer if available.
+5. stock_bw20_zero only affects stock_parity=1; on other rungs it is inert
+   (the plan is not called).

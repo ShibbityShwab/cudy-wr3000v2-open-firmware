@@ -11522,3 +11522,33 @@ ORDERING: A52 beacon-bandwidth fix is now the PRIMARY next fire (it directly tar
 cause); the audited A51c value-5 fire (round304-a51c) remains the SECONDARY lever for the same bench
 window if the beacon fix leaves the lane intact and the client silent. A52 build dispatched. Report:
 build/audit/beacon-ht-bandwidth-decode.md (180 lines).
+
+# 377. A52 = THE AP BEACON BANDWIDTH FIX BUILT: NEW DEFAULT-OFF `stock_bw20_zero` (params 106 -> 107) ZEROES THE FOUR AP-START BW CODES SO THE FIRMWARE BEACON CAN ADVERTISE HT20 (EID45 H 0x19AF -> 0x19AD, EID61 info 0x0F -> 0x00); MODULE sha b26a0e1d..., DEPLOY sha 2c24c779..., PATCH 0027 sha 1b489dfc...; BUILT TWICE, KATs 116/87/85/65 + A52 47/47, HARNESS 55/55; FIRE round303-a52-beacon STAGED (A49 line + stock_bw20_zero=1 + AP_MLME_USER_RATE_IE=2, one lever)
+
+A52 implements the minimal beacon-bandwidth fix from the decode (REPORT 376). New pins: module
+tree/hi5622_wifi.ko 2,010,796 B sha256 b26a0e1deb241d265ec0056bffe53a38212c37fb3aaa4bbe2817e474e1176b67
+(107 params); strip-debug deploy 604,948 B sha256
+2c24c779bfa7ce9cceeaa7742a09f5fd0664ff00a623c0710cae47a348a00e4b; patch 0027 sha256
+1b489dfcf57caab711e665438f2e545f2452785ef0dc9c4ea9463e65008af0db (6,245 B, 122 lines, 8 hunks, 3 files,
++49/-6); build.sh sha 9a74957c (EXPECT_PARAMS=107).
+
+* `stock_bw20_zero` (uint 0644 default 0) in hi5622_scan.c passed to the single stock-parity plan call:
+  0 = accepted line byte-identical (plan 0x0102/0x0707, builders/wire unchanged); 1 = the
+  NL80211_CHAN_WIDTH_20 branch uses mode_bw=0/chan_bw=0 so the firmware beacon can advertise HT20;
+  other widths unchanged; unobserved widths -EOPNOTSUPP; values >1 -EINVAL; the two builders accept 0 as
+  a validated code (only the plan produces it); pure plan, no register/firmware write.
+* KAT-asserted wire deltas: 0x0124 {00,01,06,00}->{00,00,06,00}; 0x015D {01,..}->{00,..}; 0x0069
+  {0A,00,02,00}->{0A,00,00,00}; 0x0065 {00,05,00,02,..}->{00,05,00,00,..}. Expected beacon: EID45
+  H=0x19AD (0x19EF with bit1 cleared + SGI patch), EID61 info 0x00; assoc response unchanged
+  (0x002C/info 0). Gate on bit1==0 and info==0x00, not on the host IE value 0x002C.
+* Fire plan round303-a52-beacon: A49 line + stock_bw20_zero=1 + AP_MLME_USER_RATE_IE=2 (one lever; do
+  NOT mix A51c value 5). PASS-STEP = client EAPOL-Key RX>=1 AND msg1 completion>=1; PASS-FULL =
+  CTRL-EVENT-CONNECTED; beacon gates own-BSSID EID45 bit1=0 + EID61 info 0x00, no client
+  bandwidth-change line, assoc unchanged. Deciders: HT20+client RX -> the format wall was real;
+  HT20+silent -> stop beacon fires, next TX rate/format; still HT40- -> beacon builder ignores ctx
+  (fallback default-off 0x0127 +0x8E mode change); lane broken -> A49 restore point.
+
+Report: opensource/docs/incoming/wifi-emission-control/next/trackA/A52-beacon-bw20.md (235 lines);
+evidence next/trackA/evidence/A52-*; local build/linux-kbuild/a52/. A52 staging+audit in flight. The
+bench window will fire the beacon fix first, then the audited A51c value-5 fire if the client remains
+silent with the lane intact.

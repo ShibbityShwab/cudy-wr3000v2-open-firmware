@@ -1,0 +1,100 @@
+== A52 readout / observable evidence (the real-20 MHz zero-code lever; new param stock_bw20_zero, default 0; params 106 -> 107)
+
+== ROOT CAUSE [V decode] ==
+The beacon HT bandwidth decode (build/audit/beacon-ht-bandwidth-decode.md) found:
+- the assoc response is host-built from hostapd IEs (HT20: EID45 H=0x002C,
+  EID61 info 0x00) but the BEACON is firmware-built;
+- the firmware 0x0127 worker CA 0x84DA4 only patches the SGI bits and the
+  wireless-mode enum - it carries no bandwidth byte and no HT-op IE, so
+  hostapd's HT20 can never reach the firmware beacon;
+- the observed beacon is exactly the firmware default: EID45 H=0x19AF =
+  0x19EF with the SGI bits replaced (0x19EF & ~0x60 | 0x20 = 0x19AF; bit1 =
+  40 MHz is the default) and EID61 info 0x0F;
+- the width the firmware sees comes from the AP-start frames:
+    0x0069 body[2] -> ctx+0x12 (worker CA 0x839B4)
+    0x0124 body[1] -> ctx+0x12 (worker CA 0x841B8)
+    0x015D body[0] -> ctx+0x52C (worker CA 0xB2410)
+    0x0065 body[3] -> ctx+0x12 (worker CA 0x46394, the LAST writer)
+- our stock-parity rung fed them the stock capture values 2/2/1/1, but the
+  stock session was 2.4 GHz HE40 / 5 GHz HE160 (stock UART: hostapd_setup
+  channel=6 htmode=HE40; channel=36 htmode=HE160).  The channel-enum samples
+  fit "20 MHz subchannels - 1" (40->1, 160->7), so 1 is the 40 MHz code and
+  the parity lane's "=20 MHz" label is unsupported [I, 2 points].
+- consequence: the firmware is told 40 MHz while hostapd/assoc are 20; the
+  client follows the beacon to 2427/40-below and stops decoding our 20 MHz
+  PPDUs (a28/client-kernel.log: "changed bandwidth in beacon ... width 2
+  (2427.000/0 MHz)").
+
+== THE LEVER (default-off, host messages only) ==
+New module parameter stock_bw20_zero (unsigned int, 0644, default 0):
+  0 = accepted line byte-identical (the frozen captured pair 2/1 for
+      NL80211_CHAN_WIDTH_20; 7/7 for 80; the builders and every wire byte
+      unchanged; single plan call site);
+  1 = the plan's NL80211_CHAN_WIDTH_20 branch uses the zero codes
+      (mode_bw=0, chan_bw=0 = the HAL channel-assemble 20M index and the
+      0x015D clear path).  All other widths unchanged; unobserved widths stay
+      -EOPNOTSUPP; values >1 are refused (-EINVAL).
+The two stock-parity builders accept 0 as a validated code (only the plan can
+produce it); other callers keep the stock constants.
+
+== EXACT WIRE DELTAS (20 MHz fixture; all else byte-identical) [KAT-asserted] ==
+- 0x0124 body {00,01,06,00} -> {00,00,06,00}   (early and late re-post)
+- 0x015D body {01,00,00,00} -> {00,00,00,00}
+- 0x0069 body {0A,00,02,00} -> {0A,00,00,00}
+- 0x0065 body {00,05,00,02,..} -> {00,05,00,00,..}
+(the 0x0069/0x0065 vectors use the fire line's mode words: set_mode HE=10 and
+vap_start_fsm_mode=5; only the bandwidth byte changes.)
+
+== EXPECTED BEACON (AP-side, [I]) ==
+- EID45 before [V]: 2d 1a af 19 03 ff ff ... (H=0x19AF)
+- EID45 after [I]:  2d 1a ad 19 03 ff ff ... (H=0x19AD = 0x19EF with bit1
+  cleared and the SGI patch applied)
+- EID61 before [V]: 3d 16 06 0f 00 ...; after [I]: 3d 16 06 00 00 ...
+- assoc response unchanged [V]: 2c 00 03 ff ... (H=0x002C) and 06 00 ...
+GATE ON "EID45 bit1 == 0 AND EID61 op info == 0x00", NOT on the literal
+0x002C (that is the host IE; the firmware beacon template cannot produce it).
+
+== DEFAULT-OFF PROOF ==
+stock_bw20_zero=0: the plan stores the same 0x0102/0x0707 words, builders
+unchanged, every wire byte identical; the KAT asserts the accepted-line
+identity in the built frames (0x0124 {00,01,06,00}, 0x015D {01,0,0,0},
+0x0069 {0A,00,02,00}, 0x0065 {00,05,00,02,..}).  The zero-code path is a
+no-store path over the zeroed plan struct; the parameter is read once at the
+single plan call.  No new register/firmware write (plan pure, builders pure);
+all other params keep their default-0 behavior.
+
+== FIRE PLAN (round303-a52-beacon; owner-side) ==
+Line: the A49 fire line (round298/300/301/302 lineage) + the A52 module
+(params 107) + stock_bw20_zero=1; keep AP_MLME_USER_RATE_IE=2 explicitly (the
+accepted-line value - do NOT mix A51c value 5 into this beacon fire; one
+lever).  W = build/linux-kbuild/waves/round303-a52-beacon.  One attended cold
+boot, one module load, no rmmod; recovery door armed; bench link PASS;
+read-only UART capture; A28 valid.
+RUNG: the GATES row must show effective stock_bw20_zero=1 and params=107;
+otherwise INVALID.
+ON-AIR GATES (all must hold):
+1. own-BSSID beacon: EID45 H bit1 == 0 AND EID61 op info == 0x00 (primary
+   ch 6); record the literal H word for the ledger.
+2. a28/client-kernel.log: NO "changed bandwidth in beacon" line (the
+   assoc-response width-1 line may remain); assoc response stays H=0x002C /
+   op info 0x00.
+3. PASS-STEP = client EAPOL-Key RX >= 1 AND msg1 TX completion >= 1;
+   PASS-FULL = CTRL-EVENT-CONNECTED (+ARP).
+4. A50 monitor with the caveats fixed (monitor flags fcsfail control otherbss;
+   pin 2437 MHz / 20 MHz; >=10 s; parse ap_beacons not the colliding total;
+   record fromds/to_client/eapol_to_client/msg1_131).
+DECIDERS:
+- beacon HT20 + client EAPOL RX >= 1 -> the format/bandwidth wall was real;
+  continue to PASS-FULL.
+- beacon HT20 + client silent (no bandwidth-change line) -> the beacon width
+  was not the wall; stop beacon fires; next is the TX rate/format context
+  (fcsfail/PLCP counters, second sniffer, box-side SMAC TX status).
+- beacon still HT40- -> the beacon builder does not consume ctx+0x12/
+  ctx+0x52C; next no-fire decode is the beacon-build function/table; fallback
+  lever = default-off mode change (0x0127 +0x8E legacy/HT-only), not this
+  fire.
+- beacon HT20 + A50 sees the 131 B FromDS msg1 but the client does not ->
+  radiated but undecodable (client RX width/format), not a beacon problem.
+- INVALID: effective stock_bw20_zero != 1; params != 107; ap_cfg not posted;
+  no own-BSSID beacons (<20); UART missing; A28/A33/A38/A43/A45/A49 gate
+  failure; non-stock width refused.

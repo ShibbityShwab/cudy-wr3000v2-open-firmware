@@ -1,0 +1,54 @@
+== A52 patch verification: 0027-a52-beacon-bw20.patch
+   (the real-20 MHz zero-code lever: stock_bw20_zero default-off; params
+    106 -> 107; the four AP-start wire deltas; builders accept the 0 code)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0027-a52-beacon-bw20.patch
+sha256: 1b489dfcf57caab711e665438f2e545f2452785ef0dc9c4ea9463e65008af0db
+size: 6245 B  lines: 122  hunks: 8  files: 3
+added 49 / removed 6 source lines (diff headers excluded; the removals are the
+old plan/builder lines whose behavior is preserved on the default path).
+
+-- hunk map (8 hunks / 3 files) --
+  hi5622_stock_parity.h: the A52 zero-code constants + plan signature
+  hi5622_stock_parity.c: the plan bw20_zero argument/branch (zero codes only
+                        on the 20 MHz branch) and the two builders' validators
+                        accepting the 0 code
+  hi5622_scan.c:         module_param_named(stock_bw20_zero) + the single plan
+                        call site
+
+-- patch base (fresh pre-edit copies of the current A51c tree):
+  hi5622_stock_parity.h 72a345d193d0cc43dcb13dec7aac98455be21307fd5f792584fc9f7f051f537c
+  hi5622_stock_parity.c 2accc7f71ac92a72a1cf16ab579aab682d4bda1986fe7331913edba49a65d4cf
+  hi5622_scan.c         e13aad1ab1fc56831768ccbc9111a999c52253e0d1e7ef2b5a4415c075849e98
+-- edited sources (post-patch):
+  hi5622_stock_parity.h 7a266ac1c31ef764df220d2aa741b16dec3d6ec5a8cead34e3ce8fca3a1b78d0
+  hi5622_stock_parity.c 8e32fcf190cb09ab60c0ee3201727487800b9166b02a371566df330d5633f6dc
+  hi5622_scan.c         f13a58db94163ffde3ef26be81e7fd1883bd832b1f5f30e3907e25a5d0bfcba2
+-- unchanged to the A51c pins (all other tree files, including h2d_frames.c/
+  h2d_send.c and the A51c value-5 code):
+  no carrier/validator/key changes.
+-- tooling (outside the tree patch):
+  tools/build.sh        9a74957c5a6db10a36e0fea6d00d58ed136355e0a006a6d40a601904b1f666ca  (EXPECT_PARAMS 106 -> 107)
+  tools/run-kat.sh      64a37a87ee7561662fa569dab30717fb24243185a061edd4880fd63a2571f871  (new 5th A52 KAT block)
+  next/trackA/tools/stockparity_kat_bw20_zero.c 91dc04e190abcafe362c87426b80c0bf377377c2e240ecee86697359276144c3 (new, 47 checks)
+  opensource/docs/incoming/wifi-stock-parity/tools/stockparity_kat.c 6b008fd3db4aeffec9bc3af7b30ca560708429bd3afb657f5c8e80522246d321
+                        (updated for the plan's new bw20_zero argument; its
+                         116 checks and the accepted-line identity are kept)
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ cmp regenerated diff with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0027-a52-beacon-bw20.patch -> OK
+
+-- default-off scope check --
+at stock_bw20_zero=0 (and stock_parity=0) the plan returns exactly the prior
+values (mode_bw/chan_bw 2/1 for width 20, 7/7 for width 80), the builders and
+every wire byte are unchanged, and the KAT asserts the accepted-line identity
+in the built frames.  The only new code paths are plan-produced 0 codes
+(stock_bw20_zero=1) and the builders' acceptance of 0.  The new parameter is
+consulted only at the single plan call site inside the stock-parity start_ap
+path; no new register/firmware write is added (the plan and both builders are
+pure; the wire deltas are the four existing host AP-start messages).

@@ -1,0 +1,79 @@
+== A52 default-off guard + zero-code branch binary evidence
+   (built module: build 2)
+module: build2-module.ko sha256 b26a0e1deb241d265ec0056bffe53a38212c37fb3aaa4bbe2817e474e1176b67
+        2,010,796 B, 107 params (the new stock_bw20_zero), vermagic
+        6.18.60 SMP mod_unload ARMv7 p2v8
+claims:
+  * stock_bw20_zero=0 -> the plan returns exactly the frozen accepted-line
+    bytes (mode_bw/chan_bw = 2/1 on width 20, 7/7 on width 80), no wire change;
+  * stock_bw20_zero=1 -> the plan's 20 MHz branch leaves the two bytes at 0
+    (the plan struct is zeroed first; only the FSM states are stored), i.e.
+    the four A52 wire deltas;
+  * stock_bw20_zero > 1 -> -EINVAL; unobserved widths -> -EOPNOTSUPP;
+  * the plan is pure (no external calls, no device access), and the two
+    builders only gained 0 in their validator - no new register or firmware
+    write.
+
+-- symbols (nm -n) --
+00000294 b hi5622_stock_bw20_zero        (the new module parameter storage)
+000003ac r __param_stock_bw20_zero
+0000242c r __param_str_stock_bw20_zero
+0002bbd4 T hi5622_stock_parity_plan
+0002bd18 T hi5622_stock_parity_40m_build
+0002bdd0 T hi5622_stock_parity_bandcfg_build
+params: 107 (modinfo); build gate EXPECT_PARAMS=107.
+strings: "stock_bw20_zero", "parmtype=stock_bw20_zero:uint".
+
+-- plan hi5622_stock_parity_plan (0x2bbd4..) --
+  argument registers: r0=stock_parity, r1=width, r2=bw20_zero, r3=beacon_static,
+  stack: vap_start_g0/set_mode/vap_start_fsm_mode/vap_state_syn/state4/order/
+         two_cycle/out
+  2bbd4: push {r4, lr}
+  2bbec: cmp r0, #1              ; stock_parity > 1 -> -EINVAL (later mvn #21)
+  2bc50..: the frozen flow gate (beacon_static/vap_start_g0/set_mode/...)
+  2bc60: cmp r2, #1
+  2bc64: orrhi lr, lr, #1        ; bw20_zero > 1 -> reject (-EINVAL)
+  2bc70: cmp r1, #1              ; width == NL80211_CHAN_WIDTH_20
+  2bc74: beq 2bc88
+  2bc78: cmp r1, #3              ; width == NL80211_CHAN_WIDTH_80
+  2bc7c: beq 2bca8
+  2bc80: mvn r0, #94             ; -EOPNOTSUPP for unobserved widths
+  ...
+  2bc88: cmp r2, #0              ; width 20: bw20_zero == 0 ?
+  2bc8c: beq 2bcb4               ;   yes -> the accepted-line pair
+  2bc90: movw r2, #0x0103        ;   no  -> FSM states early=3/late=1
+  2bc98: strh r2, [ip, #3]       ;        (mode_bw/chan_bw stay 0: the struct
+  2bc9c: strb r3, [ip]           ;         was zeroed at 2bbec/2bbf4 - the A52
+                                 ;         zero codes are the memset zeros)
+  2bca8: movw r3, #0x0707        ; width 80 -> mode_bw=7, chan_bw=7
+  2bcac: strh r3, [ip, #1]
+  2bcb4: movw r3, #0x0102        ; width 20, bw20_zero=0 -> mode_bw=2, chan_bw=1
+  2bcb8: strh r3, [ip, #1]       ;   (the frozen accepted-line pair)
+  => the zero-code path is a no-store path over the zeroed struct; the default
+     path stores the same 0x0102/0x0707 words as before.  The plan has ZERO
+     external calls (grep 'bl ' plan.dis = 0): pure arithmetic, no device or
+     firmware access.
+
+-- builders' validators accept {0,1,7} --
+  hi5622_stock_parity_40m_build (0x2bd18):
+    2bd44: cmp r5, #7
+    2bd48: cmpne r5, #1
+    2bd4c: movhi r7, #1        ; reject flag when >7 or (>1 and !=7)
+    2bd54: bhi 2bdc0           ; -> -EINVAL
+    => accepted set {0,1,7}; codes 2/3 refused (also asserted by the host KAT).
+  hi5622_stock_parity_bandcfg_build (0x2bdd0):
+    2be1c: cmp r3, #7
+    2be20: cmpne r3, #1
+    2be24: movhi ip, #1
+    2be2c: bhi 2bf10           ; -> -EINVAL
+    => same accepted set {0,1,7}.
+  Both builders remain pure frame builders (only memset/memcpy calls; no
+  fw_ram_write/reg_write/writel reference).
+
+-- default-off / single guarded call site --
+The new parameter is read once in hi5622_scan.c and passed to the single
+hi5622_stock_parity_plan() call (the start_ap stock-parity rung).  At 0 the
+plan output is the accepted line (0x0102/0x0707 stores); at 1 the 20 MHz
+branch leaves the zeroed bytes (the four wire deltas).  No other caller of the
+two builders changes (they keep the stock constants and now also accept the
+plan-produced 0).

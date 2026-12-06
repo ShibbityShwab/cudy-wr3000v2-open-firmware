@@ -94,7 +94,8 @@ static unsigned int wire_get16(const u8 *w, unsigned int off)
  * ===================================================================*/
 static int plan_ok(unsigned int width, struct hi5622_stock_parity_plan *out)
 {
-	return hi5622_stock_parity_plan(1u, width, 1u, 1u, 1u, 1u, 1u, 0u,
+	/* A52: bw20_zero=0 keeps the accepted-line 20 MHz pair (2/1). */
+	return hi5622_stock_parity_plan(1u, width, 0u, 1u, 1u, 1u, 1u, 1u, 0u,
 					0u, 0u, out);
 }
 
@@ -140,7 +141,7 @@ static void kat_width_map(void)
 		struct hi5622_stock_parity_plan d;
 
 		memset(&d, 0xff, sizeof(d));
-		rc = hi5622_stock_parity_plan(0u, 2u /*40 MHz*/, 0u, 0u, 0u,
+		rc = hi5622_stock_parity_plan(0u, 2u /*40 MHz*/, 0u, 0u, 0u, 0u,
 					      0u, 0u, 0u, 0u, 0u, &d);
 		check_i32(rc, 0, "stock_parity=0: plan returns 0 for any width");
 		check(!d.enabled, "stock_parity=0: rung disabled");
@@ -150,7 +151,7 @@ static void kat_width_map(void)
 		check_u32(d.late_state, 0u, "stock_parity=0: no late state");
 	}
 	/* NULL out is refused. */
-	check_i32(hi5622_stock_parity_plan(0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u,
+	check_i32(hi5622_stock_parity_plan(0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
 					   0u, 0u, NULL),
 		  -EINVAL, "NULL plan refused");
 }
