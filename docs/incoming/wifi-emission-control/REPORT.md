@@ -11315,3 +11315,34 @@ A51 stays STOP; the A49 package remains the restore point and must not be re-fir
 is the measured control and would not discriminate H1/H2). Report: build/audit/a51-fire-analysis.md
 (176 lines); analysis artifacts build/linux-kbuild/waves/round300-a51/analysis/ (witness-diff-A49-A51,
 fw-decode-ca-index, a51b-bodies + verifier, firmware disassembly dumps).
+
+# 371. A51b VALUE-2 FIRE (round301-a51b) = PARTIAL / H1-CONFIRMED: THE MODE-AWARE BODIES WERE CONSUMED EXACTLY (HT CAPTURED, VHT/HE ZERO, uE0=0xFFFF, uE8=0 - THE A51 HE MASK IS GONE) AND THE DATA LANE WAS RESTORED (eapol_tx=4, msg1=4, rptr=1 vs A51 value1 tx=0); THE CLIENT IS STILL SILENT, SO THE REMAINING WALL IS THE CLIENT-DECODABLE FORMAT (H2: THE CAPTURED HT[3]/HT[4]=3/5 = 40 MHz BANDWIDTH BYTES OVERWRITE OUR 20 MHz 1/1) - NEXT FIRE VALUE 3
+
+The A51b value-2 fire (frozen round301-a51b, A49 line + ap_mlme_user_rate_ie=2; module aed28599...,
+deploy 7052609b..., params 106) ran on one attended cold boot. Valid run: AP_START=OK, class C, client
+associated at poll1, A28 valid, A49 band ctx installed, cfg_posts=12/0.
+
+**Bodies consumed exactly as designed [V]:** A43 `u20=0x00020202`, HT block = the captured 44 B
+(AS-CAPTURED), VHT and HE blocks all zero (the mode-aware gating worked), 0x07D1 witness
+`u3b/u3c=0x01/0x01`, `uE0=0xFFFF`, `uE4=0x00000000`, `uE8=0x00000000` - the A51 value-1 HE mask
+`0x7FFFF` is gone, and the A51 value-1 completion regression is fixed.
+
+**Data lane RESTORED [V]:** A33 `eapol_posts=4 eapol_tx=4 msg1=4` (A51 value-1: tx=0 msg1=0; A49:
+tx=3 msg1=3), A38 `submit=3556 runs=1 state=0x1 u1t0 rptr=0x00000001` (A51 value-1: rptr=0), A37
+`PER-STA CONTEXT + FETCH OK (b29=0x0c, rptr=1)`. The eapol msg1 ring/DMA-completed four times.
+
+**But the client is still silent [V]:** `client_eapol_rx=0`, no `CTRL-EVENT-CONNECTED`, A50
+`mon_ok=1 beacons=84 ap_beacons=75 data_to_client=0 msg1_131=0`. So the box-side lane now works; the
+remaining wall is that the client does not decode/receive the msg1 - consistent with the H2
+contradiction: the captured HT block carries HT[3]=3 and HT[4]=5 (the stock 40 MHz bandwidth bytes,
+which the firmware copies to mac_user+0x53/+0x54) overriding our 20 MHz 1/1, so `uE0=0xFFFF` instead
+of `0x1FFF`. Value 3 sets HT[3]=HT[4]=0x01 in the 0x07D5 body (same module, lever value 3).
+
+Decider output: PARTIAL / H1-CONFIRMED (rptr>0 and msg1 completion=4 but client silent; mode_decider
+PASS; context=PASS; masks uE0/uE4/uE8 all as expected for value 2). Per the frozen decider the next
+fire is VALUE 3 (H2); if value 3 restores client EAPOL-Key RX the 4-way starts; if the client stays
+silent with correct value-3 cells, the next step is the host-only FE450/FE48C/FE504 IE->handle
+transform decode (no fire). Evidence: build/linux-kbuild/waves/round301-a51b/ (fire.log,
+a28/h2d_status.txt, a28/data_tx_status.txt, box-out.log, client logs); /tmp/fireA51b-main.log. Note:
+the A38 record-layer block still prints INVALID for notify_sent=0 - known and not an A51 gate (the
+A51 verdict block is authoritative).

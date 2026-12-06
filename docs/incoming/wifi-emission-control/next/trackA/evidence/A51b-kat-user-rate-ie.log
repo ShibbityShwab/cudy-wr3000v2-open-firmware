@@ -1,0 +1,19 @@
+== A51b extended mode+body KAT (run-kat.sh 4th block)
+source: opensource/docs/incoming/wifi-emission-control/next/trackA/tools/stockparity_kat_user_rate_ie.c
+        sha256 a15a802ec74c4d6c2f9b65474d7579d149fae506386d6f0258d0dbabbd6f8d9b
+        (extended: the A51 27 mode-bit checks + 23 A51b body-construction checks)
+tooling: /home/shibbityshwab/stockparity/tools/run-kat.sh sha256 fb2917aee2d18b263679877d81766459b40b305ee4116fce0213c64339f69c53
+        UNCHANGED (the same 4th KAT block now compiles the extended file);
+        the three earlier KATs are unchanged at 116/87/85.
+A51 user-rate-ie mode KAT: 50 passed, 0 failed
+
+Body-construction coverage (sha256/memcmp against the independently verified
+A51b bodies; see A51b-patch-verify.txt for the independent reconstruction):
+  value 0 = A49 accepted-line control  sha 7ee1ac48...
+  value 1 = frozen A51 verbatim         sha 6f3c2c5b...  (HE/VHT/HT captured)
+  value 2 = mode-aware                  sha 49d5fee7...  (HE/VHT zero @mode 0x02)
+  value 3 = value2 + HT[3]=HT[4]=0x01   sha 2ac73af2...
+  value 4 = blocks-zero + mode 0x02     sha e8217cfa...
+Plus: mode 0x06 keeps VHT/zeroes HE; mode 0x0e keeps both; mode 0x0a keeps
+HE/zeroes VHT; v3 HT head bytes; v4 forced mode byte; unknown value >4 behaves
+as value 2; AID/nrates/rates written in every value.

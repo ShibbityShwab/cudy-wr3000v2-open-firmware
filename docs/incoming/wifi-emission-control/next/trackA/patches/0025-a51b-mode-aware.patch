@@ -1,0 +1,271 @@
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -331,6 +331,22 @@
+  * HE client; our HT20 fixture derives 0x02.  Pure function (host-KATed). */
+ u8 hap_rate_ie_mode(const u8 *ies, u32 ies_len);
+ 
++/* A51b (2026-12-06): the exact 0x90-B 0x07D5 user-rate body for the
++ * ap_mlme_user_rate_ie lever, built from the captured vendor constants.
++ *   value 0 = accepted-line control (no handle bytes, protocol mode 0);
++ *   value 1 = frozen A51 verbatim (captured HE/VHT/HT blocks, mode as given);
++ *   value 2 = A51b mode-aware (same but the VHT block is zeroed unless mode
++ *             has 0x04 and the HE block unless mode has 0x08; HT kept);
++ *   value 3 = value 2 + HT[3]=HT[4]=0x01 (the 20 MHz up to +0x53/+0x54
++ *             bandwidth bytes our 0x07D1 body already carries);
++ *   value 4 = mode-alone control (all three blocks zero, mode byte 0x02);
++ * values > 4 build the value-2 body (safe default).  The AID, the IE-derived
++ * nrates/rates and the mode byte are written in every case; the body is
++ * always HAP_RATE_IE_BODY_LEN (0x90) bytes.  Pure function (host-KATed). */
++#define HAP_RATE_IE_BODY_LEN	0x90u
++void hap_rate_ie_07d5_body(u8 *body, u16 aid, u8 nrates, const u8 *rates,
++			   u8 mode, unsigned int value);
++
+ /* ===================================================================
+  * 8. Small state helpers (pure; shared with the kernel glue)
+  * =================================================================== */
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -524,6 +524,97 @@
+ 	return mode;
+ }
+ 
++/* A51b (2026-12-06): the captured vendor per-user rate/PHY handle blocks
++ * (stock WPA2-session reference capture, build/stock-session/capture/
++ * analysis/vendor_bodies.tsv ts 186619, layout vendor_07d5_layout.txt;
++ * independently re-verified against the A51 fire witness strings and the
++ * capture wire body before hardcoding).  The 0x07D5 worker CA 0x83F4C copies
++ * these blocks unconditionally through FE450/FE48C/FE504 and derives the
++ * rate-mask words user+0xE0/+0xE4/+0xE8 from their bytes, so a mode-aware
++ * body (value 2) must zero the blocks the derived mode does not advertise:
++ * the captured blocks are the same MT7922 client's 40 MHz HE session. */
++static const u8 hap_rate_ie_he[58] = {
++	0x01, 0x00, 0x01, 0x08, 0x00, 0x1e, 0x00, 0x00, 0x02, 0x30, 0x4e, 0x09,
++	0x6d, 0xc0, 0xb3, 0x06, 0x0e, 0x3f, 0x00, 0xfa, 0xff, 0xfa, 0xff, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x19, 0x1c, 0xc7, 0x71, 0xff,
++	0x02, 0x89, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0xff, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++};
++
++static const u8 hap_rate_ie_vht[24] = {
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++};
++
++static const u8 hap_rate_ie_ht[44] = {
++	0xff, 0x1e, 0x01, 0x03, 0x05, 0x00, 0x7f, 0x09, 0xff, 0xff, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++};
++
++/* A51b: see the header.  The value-1 path reproduces the frozen A51 body
++ * byte-for-byte (sha256 6f3c2c5b...), the value-0 path the accepted-line
++ * control (sha256 7ee1ac48...), value 2 49d5fee7..., value 3 2ac73af2...,
++ * value 4 e8217cfa... (the A51b analysis artifact a51b-bodies.txt). */
++void hap_rate_ie_07d5_body(u8 *body, u16 aid, u8 nrates, const u8 *rates,
++			   u8 mode, unsigned int value)
++{
++	const u8 *he = NULL;
++	const u8 *vht = NULL;
++	const u8 *ht = NULL;
++	u8 eff_mode = mode;
++	u8 n;
++
++	if (!body)
++		return;
++	memset(body, 0, HAP_RATE_IE_BODY_LEN);
++	body[0] = (u8)(aid & 0xffu);
++	body[1] = (u8)(aid >> 8u);
++
++	switch (value) {
++	case 0u:
++		/* accepted-line control: no handle bytes, protocol mode 0 */
++		eff_mode = 0u;
++		break;
++	case 1u:
++		/* frozen A51 verbatim: all captured blocks, mode as derived */
++		he = hap_rate_ie_he;
++		vht = hap_rate_ie_vht;
++		ht = hap_rate_ie_ht;
++		break;
++	case 4u:
++		/* mode-alone control: no handle bytes, mode 0x02 */
++		eff_mode = 0x02u;
++		break;
++	case 2u:
++	case 3u:
++	default:
++		/* mode-aware: keep only the blocks the derived mode advertises */
++		he = (mode & 0x08u) ? hap_rate_ie_he : NULL;
++		vht = (mode & 0x04u) ? hap_rate_ie_vht : NULL;
++		ht = hap_rate_ie_ht;
++		break;
++	}
++	if (he)
++		memcpy(body + 0x02u, he, 58u);
++	if (vht)
++		memcpy(body + 0x3cu, vht, 24u);
++	if (ht) {
++		memcpy(body + 0x54u, ht, 44u);
++		if (value == 3u) {
++			/* HT[3]/HT[4] = the 20 MHz bandwidth bytes */
++			body[0x57u] = 0x01u;
++			body[0x58u] = 0x01u;
++		}
++	}
++	n = (nrates > 12u) ? 12u : nrates;
++	body[0x80u] = n;
++	if (n && rates)
++		memcpy(body + 0x81u, rates, n);
++	body[0x8Du] = eff_mode;
++}
++
+ /* ===================================================================
+  * State helpers
+  * =================================================================== */
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -125,13 +125,21 @@
+  *       [0..1]=AID, [0x80..0x8C]=IE-derived nrates/rates and [0x8D]=mode;
+  *       0x07D1 = AID + bw 1/1 + mode x3 + 0x03 + 01 01 00 01 + zero trailer;
+  *       0x07D3 [2]=5; 0x07D7 [0..11]=the captured 12-B cap blob, [12..13]=AID.
++ *   2..4 (A51b) = the same 0x07D1/0x07D3/0x07D7 bodies with the 0x07D5 body
++ *       built mode-aware from the captured constants: 2 = zero the VHT block
++ *       unless the derived mode has 0x04 and the HE block unless 0x08 (HT
++ *       kept), 3 = value 2 + HT[3]/HT[4]=1 (the 20 MHz bandwidth bytes),
++ *       4 = all blocks zero + mode 0x02 (mode-alone control); value 1 stays
++ *       the frozen A51 verbatim body.  The firmware 0x07D5 worker CA 0x83F4C
++ *       is content-blind and derives user+0xE0/+0xE4/+0xE8 from the block
++ *       bytes, which is why the mode-aware split exists (A51b analysis).
+  * The mode byte is derived from the association-request IEs (HT EID 45,
+  * VHT EID 191, HE ext 35 -> 0x02/0x04/0x08).  Fail-closed per post; the
+  * association is never aborted. */
+ unsigned int hi5622_ap_mlme_user_rate_ie;
+ module_param_named(ap_mlme_user_rate_ie, hi5622_ap_mlme_user_rate_ie, uint, 0644);
+ MODULE_PARM_DESC(ap_mlme_user_rate_ie,
+-	"captured vendor per-user rate/PHY bodies (A51): 0 (default) = accepted line byte-identical (zero handles, mode 0) / 1 = 0x07D5/0x07D1/0x07D3/0x07D7 carry the captured vendor content with the per-user uid and the IE-derived HT/VHT/HE protocol mode (same carrier/keys/totals); only active with ap_mlme_user_cfg=1");
++	"captured vendor per-user rate/PHY bodies (A51/A51b): 0 (default) = accepted line byte-identical (zero handles, mode 0) / 1 = frozen A51 verbatim (captured HE/VHT/HT blocks) / 2 = A51b mode-aware (VHT block zeroed unless mode has 0x04, HE block unless 0x08, HT kept) / 3 = value 2 + HT bandwidth bytes HT[3]=HT[4]=1 (20 MHz) / 4 = mode-alone control (all blocks zero, mode 0x02); values >4 behave as 2. The 0x07D1/0x07D3/0x07D7 bodies are the A51 content for every nonzero value; only active with ap_mlme_user_cfg=1");
+ 
+ unsigned int hi5622_ap_mlme_verbose;
+ module_param_named(ap_mlme_verbose, hi5622_ap_mlme_verbose, uint, 0644);
+@@ -591,33 +599,10 @@
+ 	return rc;
+ }
+ 
+-/* A51 (2026-12-06): the captured vendor 0x07D5 body (0x90 B) from the
+- * operator's stock WPA2-session reference capture
+- * (build/stock-session/capture/analysis/vendor_bodies.tsv ts=186619, firmware
+- * handler CA 0x83F4D; layout in vendor_07d5_layout.txt):
+- *   [0x00..0x02) uid (overridden with our AID at post time)
+- *   [0x02..0x3c) HE handle block 58 B (FE504 input)
+- *   [0x3c..0x54) VHT handle block 24 B (FE48C input)
+- *   [0x54..0x80) HT handle block 44 B (FE450 input)
+- *   [0x80] nrates, [0x81..0x8d) legacy rates (both kept IE-derived)
+- *   [0x8d] protocol mode (overridden with the IE-derived mode)
+- *   [0x8e..0x90) spare.
+- * This is the same MT7922 client's capability-handle block; A46 Stage 2 / the
+- * B-step3 parity report name it as the ground truth for the zero-handle gap. */
+-static const u8 hap_vendor_07d5[0x90] = {
+-	0x00, 0x00, 0x01, 0x00, 0x01, 0x08, 0x00, 0x1e, 0x00, 0x00, 0x02, 0x30,
+-	0x4e, 0x09, 0x6d, 0xc0, 0xb3, 0x06, 0x0e, 0x3f, 0x00, 0xfa, 0xff, 0xfa,
+-	0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x19, 0x1c, 0xc7,
+-	0x71, 0xff, 0x02, 0x89, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-	0x00, 0x00, 0x00, 0x00, 0xff, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
+-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-	0xff, 0x1e, 0x01, 0x03, 0x05, 0x00, 0x7f, 0x09, 0xff, 0xff, 0x00, 0x00,
+-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+-	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x02, 0x04, 0x0b,
+-	0x0c, 0x12, 0x16, 0x18, 0x24, 0x30, 0x48, 0x60, 0x6c, 0x0a, 0x00, 0x00,
+-};
++/* A51b (2026-12-06): the captured 0x07D5 body moved to hi5622_ap_mlme_logic.c
++ * as the host-KATed hap_rate_ie_07d5_body() builder so the mode-aware
++ * A51b values 2/3/4 can be host-tested; value 1 reproduces the frozen A51
++ * body byte-for-byte. */
+ 
+ /* A51: the captured 0x07D7 12-byte cap blob (vendor_bodies.tsv ts=186616,
+  * key 0x07D7 body[0..11]); our accepted line posts zeros there. */
+@@ -794,13 +779,13 @@
+ 			 * with our AID, the IE-derived nrates/rates (already
+ 			 * equal to the capture) and the IE-derived mode byte. */
+ 			if (hi5622_ap_mlme_user_rate_ie) {
+-				memcpy(body, hap_vendor_07d5,
+-				       sizeof(hap_vendor_07d5));
+-				body[0] = (u8)(aid & 0xffu);
+-				body[1] = (u8)(aid >> 8);
+-				body[0x80] = (u8)nrates;
+-				memcpy(body + 0x81u, rates, nrates);
+-				body[0x8D] = rate_mode;
++				/* A51b: the host-KATed builder selects the frozen
++				 * A51 body (value 1), the mode-aware body
++				 * (value 2), the +HT bw bytes variant (value 3)
++				 * or the blocks-zero control (value 4). */
++				hap_rate_ie_07d5_body(body, aid, (u8)nrates,
++						      rates, rate_mode,
++						      hi5622_ap_mlme_user_rate_ie);
+ 			} else {
+ 				body[0] = (u8)(aid & 0xffu);
+ 				body[1] = (u8)(aid >> 8);
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -608,6 +608,14 @@
+  * 0x380*chip + 0x1C0*band + 0xA4 = CA 0x001A8524 (chip0/band0); its +0xAA
+  * flag lands at CA 0x001A852A; the class/interface selector bytes are
+  * u8[0x001A6C18+4*band+0..3].  Read-only, A46 sections 2.6/2.7/6. */
++/* A51b (2026-12-06): the user object's derived rate-mask words user+0xE0/
++ * +0xE4/+0xE8 are printed with the existing user rows (read-only, same read
++ * pack): the firmware 0x07D5 worker CA 0x83F4C derives them from the
++ * HE/VHT/HT handle block bytes without consulting the protocol mode, which
++ * is the A51 regression's decisive blind spot. */
++#define H2D_BS_USER_UE0_OFF	0xe0u
++#define H2D_BS_USER_UE4_OFF	0xe4u
++#define H2D_BS_USER_UE8_OFF	0xe8u
+ #define H2D_BS_BCTX_MAC_CPU	0x001a8524u	/* 6-byte per-band MAC (+0xAA flag)  */
+ #define H2D_BS_SELECTOR_CPU	0x001a6c18u	/* +4*band: 4 selector bytes        */
+ #define H2D_LS_BASE_CPU		0x00117c00u	/* log store object (A14 12.1)       */
+@@ -785,7 +793,7 @@
+ 			}
+ 		}
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "bandstage user aid=%u: %s u18=0x%08x u1c=0x%08x u20=0x%08x u24=0x%08x u28=0x%08x u3a=0x%04x u3b=0x%02x u3c=0x%02x u3d=0x%02x\n",
++				 "bandstage user aid=%u: %s u18=0x%08x u1c=0x%08x u20=0x%08x u24=0x%08x u28=0x%08x u3a=0x%04x u3b=0x%02x u3c=0x%02x u3d=0x%02x uE0=0x%08x uE4=0x%08x uE8=0x%08x\n",
+ 				 H2D_BS_USER_AID, uok ? "ok" : "SKIPPED",
+ 				 uok ? hi5622_fw_ram_read(ctx, obj + 0x18u) : 0u,
+ 				 uok ? hi5622_fw_ram_read(ctx, obj + 0x1cu) : 0u,
+@@ -795,7 +803,10 @@
+ 				 uok ? (hi5622_fw_ram_read(ctx, obj + 0x38u) >> 16) : 0u,
+ 				 uok ? (hi5622_fw_ram_read(ctx, obj + 0x38u) >> 24) : 0u,
+ 				 uok ? (hi5622_fw_ram_read(ctx, obj + 0x3cu) & 0xffu) : 0u,
+-				 uok ? ((hi5622_fw_ram_read(ctx, obj + 0x3cu) >> 8) & 0xffu) : 0u);
++				 uok ? ((hi5622_fw_ram_read(ctx, obj + 0x3cu) >> 8) & 0xffu) : 0u,
++				 uok ? hi5622_fw_ram_read(ctx, obj + H2D_BS_USER_UE0_OFF) : 0u,
++				 uok ? hi5622_fw_ram_read(ctx, obj + H2D_BS_USER_UE4_OFF) : 0u,
++				 uok ? hi5622_fw_ram_read(ctx, obj + H2D_BS_USER_UE8_OFF) : 0u);
+ 		if (uok) {
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 					 "bandstage user blocks: ht=");
+@@ -966,7 +977,7 @@
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "]");
+ 			if (uok)
+ 				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-						 " obj u18=0x%08x u1c=0x%08x u20=0x%08x u28=0x%08x c0ec=0x%08x c0f0=0x%08x",
++						 " obj u18=0x%08x u1c=0x%08x u20=0x%08x u28=0x%08x c0ec=0x%08x c0f0=0x%08x uE0=0x%08x uE4=0x%08x uE8=0x%08x",
+ 						 hi5622_fw_ram_read(ctx,
+ 								    uo + 0x18u),
+ 						 hi5622_fw_ram_read(ctx,
+@@ -978,7 +989,13 @@
+ 						 hi5622_fw_ram_read(ctx,
+ 								    uo + 0xecu),
+ 						 hi5622_fw_ram_read(ctx,
+-								    uo + 0xf0u));
++								    uo + 0xf0u),
++						 hi5622_fw_ram_read(ctx,
++								    uo + H2D_BS_USER_UE0_OFF),
++						 hi5622_fw_ram_read(ctx,
++								    uo + H2D_BS_USER_UE4_OFF),
++						 hi5622_fw_ram_read(ctx,
++								    uo + H2D_BS_USER_UE8_OFF));
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 		} else if (chain_ok) {
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,

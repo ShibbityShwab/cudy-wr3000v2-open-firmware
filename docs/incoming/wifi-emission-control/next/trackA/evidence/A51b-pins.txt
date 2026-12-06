@@ -1,0 +1,91 @@
+== A51b mode-aware rate/PHY bodies + uE0/uE4/uE8 witness pins (params stay 106)
+host stamp: 2026-12-06T18:0xZ (raw host clock)
+lane: wifi-emission-control, TrackA A51b; host-only, no device contact, no
+fire, no commit/push.  NO new parameter: params stay 106 (build gate
+EXPECT_PARAMS=106 unchanged, modinfo unchanged).  Default value 0 = the A49
+accepted wire byte-identical; value 1 = the frozen A51 bodies; values 2/3/4 are
+the new mode-aware/bandwidth/control variants.  A28/A30/A32/A34/A37/A39/A41/
+A43/A45/A47/A49/A51-value-1 behavior is untouched; service.c (A25), the F1b
+image, the tracked firmware and the fire scripts are untouched.
+
+== PARAMETER (unchanged name, extended values) ==
+ap_mlme_user_rate_ie (unsigned int, 0644, default 0) - hi5622_ap_mlme.c
+  0 = accepted line byte-identical (A49 wire; body sha 7ee1ac48...)
+  1 = frozen A51 verbatim (captured HE/VHT/HT blocks, body sha 6f3c2c5b...)
+  2 = A51b mode-aware: VHT block zeroed unless mode has 0x04, HE block zeroed
+      unless mode has 0x08, HT block kept; AID/nrates/rates/mode as before
+      (body sha 49d5fee7...)
+  3 = value 2 + HT[3]=HT[4]=0x01 (the 20 MHz mac_user+0x53/+0x54 bandwidth
+      bytes; body sha 2ac73af2...)
+  4 = mode-alone control: all three blocks zero, mode byte forced 0x02
+      (body sha e8217cfa...)
+  values >4 behave as value 2 (documented).  The 0x07D1/0x07D3/0x07D7 bodies
+  are the A51 content for every nonzero value; 0x07D4/0x0077 unchanged.
+
+== PINS ==
+-- build tool (UNCHANGED; params stay 106):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 722226d1c1803866fed97a32779e329ae208e252d6a00817358faf9a5aedcbc2
+-- KAT tool (UNCHANGED; the same 4th block compiles the extended file):
+   /home/shibbityshwab/stockparity/tools/run-kat.sh
+   sha256 fb2917aee2d18b263679877d81766459b40b305ee4116fce0213c64339f69c53
+-- extended KAT source:
+   next/trackA/tools/stockparity_kat_user_rate_ie.c
+   sha256 a15a802ec74c4d6c2f9b65474d7579d149fae506386d6f0258d0dbabbd6f8d9b
+   (27 A51 mode checks + 23 A51b body checks = 50/50; the three earlier KATs
+    stay 116/87/85)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 2005356  sha256 aed285993f868d0d83daaccdfa1e48147eadb24e64849375b8dc57587d78f069
+   params 106, symtab symbols 4026, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 2005356  sha256 aed285993f868d0d83daaccdfa1e48147eadb24e64849375b8dc57587d78f069
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 603352  sha256 7052609b68801682cc0ab994dcf3e090ce9c5609588de9b8b293ece8bb2a58bb
+   106 params, .symtab/.strtab kept, symtab symbols 3965
+-- patch 0025:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0025-a51b-mode-aware.patch
+   sha256 052ac8bcb778b3f889e63a0a46ec8710af9289e4d7d3cc8f46f8c225cee1f7fa
+   size 13356 B  lines 271  hunks 10  files 4  (+148/-39 lines)
+   applies on top of the 0002-0024 chain; forward+reverse+regeneration
+   identical; git apply --check OK
+-- patch base (fresh pre-edit copies):
+   hi5622_ap_mlme_logic.h 5e1f7e5896b23aa8950a5d684a283c7ed2392756f2f359b7c2e2336c87cf090e
+   hi5622_ap_mlme_logic.c 78d991495014c53f12e10b3e3554136b67924cfb48e9ad41143034c31f65cf44
+   hi5622_ap_mlme.c       d33bacf6f9ff843be5c55a2aee8e35fa1f0bcb882b07ccbe9e7be041e1d36386
+   h2d_send.c             fc98de089fc8fff7fd3303028218df42c2df67e9d81fbb551965fd9919bf4677
+-- edited sources:
+   hi5622_ap_mlme_logic.h 9e09af4e635f010edb2ab91cf8090551870ca9f38f368cbe4caf998786df78db
+   hi5622_ap_mlme_logic.c bfe49fc99c75e9e5ea7793e27b431b15a17218577551d8d951ba8b3514a51f38
+   hi5622_ap_mlme.c       e04b470b98f46078bb7a1fe8a99f6c8897c9862dc292394f27622276ecda0e36
+   h2d_send.c             9a519917e966e7938604c8168bdb132a36eceb112c94851f5e57911b3511930b
+-- unchanged to the A51 pins:
+   h2d_frames.c bba8472b... / hi5622_frame_post.c 7734d978... / build.sh
+   722226d1... / run-kat.sh fb2917ae...
+-- KATs: 116/116, 87/87, 85/85 + the extended mode/body KAT 50/50
+-- host frame/gate harness: 55/55 PASS (unchanged)
+-- artifact content check: modinfo shows 106 params (no delta); nm shows
+   hap_rate_ie_07d5_body (0x35f60); the .rodata captured blocks verified by
+   the KAT and the independent sha reconstruction.
+
+== VERIFIED BODY SHAS (independent reconstruction, matches a51b-bodies.txt) ==
+  value 0 (A49 control)  7ee1ac48ff2361eb3344998b2fdf9eac65f41980db14a8949b823ffc6a25ee77
+  value 1 (frozen A51)   6f3c2c5bdac038d797e370bfb9800dd94264f521c5ac648a2e7cd6ecdef9725c
+  value 2 (mode-aware)   49d5fee74d4a24b85fad80812230528d93a0f442ac447828796f276855f8d89a
+  value 3 (v2+HT bw)     2ac73af2ca0521b0c39662a98456f60f58a12049981a5a3239dabba2fe408446
+  value 4 (control)      e8217cfa6a10a0a6c31a418abd615c737753c8e8b7241bf4d6678aa3758f0fb0
+
+== RISKS (A51 fire analysis section 3 + patch-specific) ==
+1. The SMAC-side reject is undecoded [U]; value 2 is the minimal body change
+   that removes both confirmed contradictions, not a proven cause.
+2. The captured blocks are the same MT7922 client's 40 MHz HE session; value 2
+   keeps the HT block, so H2 (bandwidth bytes) is only isolated by value 3.
+3. uE4 is expected unchanged in every A51b value because VHT[20]=0; a written
+   uE4 would mean the VHT path woke up - record it.
+4. uE8's pre-load value is not in the A49 baseline; the decider is "value 2
+   post-run uE8 != 0x7FFFF" (HE branch skipped), not a specific number.
+5. a34 kick err=-16 is present in the valid A49 run too and is not a gate.
+6. Value 2 tests the mode contradiction and value 3 the bandwidth one; do not
+   combine them: one fire per value, value 3 only after a value-2 FAIL.

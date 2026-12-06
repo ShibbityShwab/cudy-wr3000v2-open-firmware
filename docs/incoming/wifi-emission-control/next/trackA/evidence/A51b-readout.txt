@@ -1,0 +1,113 @@
+== A51b readout / observable evidence (mode-aware bodies + uE0/uE4/uE8 witness; NO new param, params stay 106)
+
+== WHY (A51 fire round300-a51, STOP) ==
+The A51 fire was valid but the lever regressed the data-class TX completion
+below A49 (u1t0 rptr 0 vs 3, msg1 completed 0 vs 3 -> STOP).  The host analysis
+(build/audit/a51-fire-analysis.md) confirmed the bodies were consumed exactly
+(u20=0x00020202, HT/VHT/HE blocks = captured bytes, u3b/u3c=0x01/0x01) and
+found two real contradictions in the new per-user context:
+  H1 (leading): the 0x07D5 worker CA 0x83F4C is CONTENT-BLIND - it copies the
+     HT/VHT/HE blocks unconditionally through FE450/FE48C/FE504 (raw copy
+     setters, no rate/format validation) and then derives
+       u+0xE0 = uxth((1 << (user+0x53 + 13)) - 1)            ; user+0x53 = HT[3]
+       u+0xE4 = (1 << (((u16@u+0x82>>7)&7) + 13)) - 1        ; only if VHT[20]==1
+       u+0xE8 = (1 << (16 + ((HE[5]>>3)&3))) - 1             ; only if HE[0]==1
+     without ever reading the mode byte (user+0x20).  The captured 40 MHz HE
+     blocks under our HT-only mode 0x02 therefore produced uE0=0xFFFF and
+     uE8=0x7FFFF (A49 zero blocks: uE0=0x1FFF, HE branch skipped).
+  H2 (confirmed, co-leading): the same HT block overwrites the 20 MHz bandwidth
+     bytes mac_user+0x53/+0x54 with the captured 40 MHz session values
+     HT[3]=3/HT[4]=5, after our 0x07D1 body[2]/[3]=1/1 correction was written
+     (family order 0x07D1 then 0x07D5; 0x07D1 worker CA 0x87C54 uses FE412/
+     FE450, vendor builder CA 0x634C4 confirms body[2]/[3] = user+0x53/+0x54).
+FE412/FE450/FE48C/FE4B4/FE504 are pure copy getters/setters (cannot refuse);
+the SMAC never fetched the user-1 cell (submit advanced, rptr stayed 0), so
+the stored rate/PHY context is the only changed input.
+A51b therefore keeps the lever message-minimal: value 2 removes only the
+mode-contradictory block bytes, value 3 isolates the bandwidth bytes, value 4
+isolates the mode byte; and the uE0/uE4/uE8 masks become visible.
+
+== THE BODIES (0x07D5, 0x90 B; carrier/key/length/pad unchanged) ==
+Reconstructed from the raw capture (vendor_07d5_layout.txt; the blocks are
+byte-equal to vendor_bodies.tsv ts 186619) and independently sha-verified:
+  value 0 (accepted line / A49 control)
+    01000000... (zero HE/VHT/HT, mode 00) sha 7ee1ac48ff2361eb3344998b2fdf9eac65f41980db14a8949b823ffc6a25ee77
+  value 1 (frozen A51 verbatim; NOT re-fired)
+    captured HE/VHT/HT + mode 02            sha 6f3c2c5bdac038d797e370bfb9800dd94264f521c5ac648a2e7cd6ecdef9725c
+  value 2 (A51b mode-aware)
+    HE zero (mode&0x08=0), VHT zero (mode&0x04=0), HT captured, mode 02
+                                            sha 49d5fee74d4a24b85fad80812230528d93a0f442ac447828796f276855f8d89a
+  value 3 (value 2 + the 20 MHz bandwidth bytes)
+    HT[3]=HT[4]=0x01 (body[0x57]/[0x58]), everything else = value 2
+                                            sha 2ac73af2ca0521b0c39662a98456f60f58a12049981a5a3239dabba2fe408446
+  value 4 (mode-alone control)
+    all three blocks zero + mode byte forced 0x02
+                                            sha e8217cfa6a10a0a6c31a418abd615c737753c8e8b7241bf4d6678aa3758f0fb0
+The 0x07D1/0x07D3/0x07D7 bodies are the A51 content for every nonzero value
+(0x07D1 01000101020202030101000100000000, 0x07D3 01000500, 0x07D7
+02144000000000000000000001000000); 0x07D4/0x0077 unchanged.  Derived firmware
+state: v2 uE0=0xFFFF, uE4 not written, uE8 not 0x7FFFF (HE branch skipped);
+v3 uE0=0x3FFF; v4 uE0=0x1FFF.
+The independent reconstruction (from the capture files, not the analysis
+script) matches the A51b artifact shas exactly; no divergence, the verified
+bytes are hardcoded in the portable builder and asserted by the KAT.
+
+== THE NEW WITNESS ==
+The existing h2d_status rows now print user+0xE0/+0xE4/+0xE8:
+"bandstage user aid=1: ... uE0=0x... uE4=0x... uE8=0x..." and the walkrow obj
+row for the resolved uid.  Read-only, same read pack, no wire change; inert at
+default 0.
+
+== DEFAULT-OFF PROOF ==
+value 0: the 0x07D5 case never calls the builder (guard 36b78 ldr/cmp/beq
+legacy) and every body path is the accepted line; the builder's value-0 output
+equals the A49 body sha 7ee1ac48... so the value-0 wire is byte-identical both
+by construction and by the guard.  Value 1 reproduces the frozen A51 body sha
+6f3c2c5b... with no re-fire needed.  The new witness fields are read-only.  No
+new parameter (modinfo stays 106); h2d_frames.c/frame_post.c unchanged.
+
+== EXPECTED FIRE WITNESSES (round301-a51b) ==
+value 2:
+  user aid=1: u20=0x00020202 (0x07D1 writes it), u3b/u3c=0x01/0x01, HT block =
+  captured 44 B, VHT block all zero, HE block all zero, uE0=0x0000FFFF,
+  uE4 unchanged (VHT[20]=0, not written), uE8 != 0x0007FFFF (HE branch skipped;
+  compare pre/post - the A51 0x7FFFF must be gone).
+  A38: submit>=1, runs>=1, state=0x1; u1t0 rptr > 0 target (A49: 3-4).
+  A33/data_tx: eapol_posts=4, completed>=1, eapol tx>=1, msg1>=1 (a34 err=-16
+  may persist - valid A49 had it; not a gate).  Client: EAPOL-Key RX lines.
+value 3 (only if value 2 fails):
+  same but uE0=0x00003FFF (HT[3]=1) and the user HT block's bytes 0x53/0x54
+  = 1/1; expected completion restoration if H2 is the cause.
+
+== FIRE PLAN (round301-a51b; owner-side) ==
+Same A49 line as round300-a51 (same wrapper/rung/scripts, ch6 HT20 fixture,
+client MT7922, A49 band_ctx, data_tx/kick/notify params) + the A51b module
+(params 106) + AP_MLME_USER_RATE_IE=2 first; value 3 only if value 2 fails.
+One attended cold boot, one module load, no rmmod; recovery door armed, bench
+link PASS, verified UART capture; W = build/linux-kbuild/waves/round301-a51b.
+RUNG: the A28 gate must expect AP_MLME_USER_RATE_IE=2 (currently 1/1) and the
+A51 GATES row must print effective=2/2, params=106; otherwise INVALID.
+ENTRY GATES: A28 valid; switch_sent=1; handler_runs>=1; submit>=1;
+cfg_posts % 6 == 0 && refused=0; pre snapshot (or documented A49 baseline) of
+uE0/uE4/uE8; no SKIPPED decider; modinfo 106 params; working UART capture.
+PASS-STEP: msg1 TX completion >= 1 AND client EAPOL-Key RX >= 1 (the pair is
+the target - completion alone already happened in A49).
+PASS-FULL: CTRL-EVENT-CONNECTED (+ ARP).
+DECIDERS:
+- PARTIAL / H1-confirmed: rptr>0 and completion>=1 but client still silent ->
+  the HE/VHT contradiction caused the completion regression; the HT20 rate
+  content is still wrong -> next value 3 (H2) and/or the FE450/FE48C/FE504
+  IE->handle decode (no fire).
+- FAIL / H1-refuted: rptr=0 and completion=0 again -> value 3; if value 3
+  fails too -> value 4 (mode-alone control), then the (c) decode.
+- INVALID: module/params/effective-value mismatch; cfg_refused != 0; any
+  standard A28/A37/A38/A43/A45/A49 gate failure; a SKIPPED decider; bodies not
+  consumed (u20 low byte != 0x02, HT block zero, u3b/u3c != 0x01/0x01); no
+  working UART capture.
+- STOP (unchanged): no reload; panic/SError/page alarm; H2D refusals beyond the
+  liveness stub.
+If value 2 PASSes, values 3/4 are not fired.
+
+== WHAT THE PATCH DOES NOT DO ==
+No new parameter/message/key/validator change; A49 band_ctx untouched; value 1
+frozen; no fire-script edit; no commit.

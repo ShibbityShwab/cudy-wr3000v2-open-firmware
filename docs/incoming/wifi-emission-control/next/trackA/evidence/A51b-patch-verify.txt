@@ -1,0 +1,76 @@
+== A51b patch verification: 0025-a51b-mode-aware.patch
+   (A51b default-off extension: ap_mlme_user_rate_ie values 2/3/4 body
+    construction + the user+0xE0/+0xE4/+0xE8 read-only witness; NO new
+    parameter, params stay 106)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0025-a51b-mode-aware.patch
+sha256: 052ac8bcb778b3f889e63a0a46ec8710af9289e4d7d3cc8f46f8c225cee1f7fa
+size: 13356 B  lines: 271  hunks: 10  files: 4
+added 148 / removed 39 source lines (diff headers excluded).  The removals are
+the captured 0x90-B array and the inline A51 fallback in hi5622_ap_mlme.c
+(moved into the portable builder) plus the four witness format lines that were
+extended; no accepted-line behaviour is removed.
+
+-- hunk map (10 hunks / 4 files) --
+  hi5622_ap_mlme_logic.h  builder declaration + HAP_RATE_IE_BODY_LEN + the
+                          value 0..4 semantics
+  hi5622_ap_mlme_logic.c  the captured HE/VHT/HT block constants moved here +
+                          the host-KATed hap_rate_ie_07d5_body() builder
+  hi5622_ap_mlme.c        the 0x07D5 case calls the builder for any nonzero
+                          value (frozen value 1 included); param doc 0..4;
+                          comment update
+  h2d_send.c              the read-only uE0/uE4/uE8 fields on the existing
+                          "bandstage user aid=1" and "walkrow obj" rows
+                          (+ the H2D_BS_USER_UE*_OFF constants and comment)
+
+-- patch base (fresh pre-edit copies of the current A51 tree):
+  hi5622_ap_mlme_logic.h 5e1f7e5896b23aa8950a5d684a283c7ed2392756f2f359b7c2e2336c87cf090e
+  hi5622_ap_mlme_logic.c 78d991495014c53f12e10b3e3554136b67924cfb48e9ad41143034c31f65cf44
+  hi5622_ap_mlme.c       d33bacf6f9ff843be5c55a2aee8e35fa1f0bcb882b07ccbe9e7be041e1d36386
+  h2d_send.c             fc98de089fc8fff7fd3303028218df42c2df67e9d81fbb551965fd9919bf4677
+-- edited sources (post-patch):
+  hi5622_ap_mlme_logic.h 9e09af4e635f010edb2ab91cf8090551870ca9f38f368cbe4caf998786df78db
+  hi5622_ap_mlme_logic.c bfe49fc99c75e9e5ea7793e27b431b15a17218577551d8d951ba8b3514a51f38
+  hi5622_ap_mlme.c       e04b470b98f46078bb7a1fe8a99f6c8897c9862dc292394f27622276ecda0e36
+  h2d_send.c             9a519917e966e7938604c8168bdb132a36eceb112c94851f5e57911b3511930b
+-- unchanged to the A51 pins (no validator/carrier/validator change):
+  h2d_frames.c bba8472ba7bb583201a73c8a7dd5caedb1eeb7360423f1ea782b61ec1d610a91
+  hi5622_frame_post.c 7734d97830582b0694f33271be3243d52230540f910b30f5ce6974838a2268f9
+  tools/build.sh 722226d1c1803866fed97a32779e329ae208e252d6a00817358faf9a5aedcbc2
+  tools/run-kat.sh fb2917aee2d18b263679877d81766459b40b305ee4116fce0213c64339f69c53
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cd /tmp/a51b/fwd && patch -p1 -s < .../patches/0025-a51b-mode-aware.patch
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ cmp regenerated diff with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0025-a51b-mode-aware.patch -> OK
+
+-- independent verification of the A51b bodies (not trusting gen-bodies.py) --
+Reconstructed from the raw capture sources only:
+  * build/stock-session/capture/analysis/vendor_07d5_layout.txt: parsed the
+    HE 58-B / VHT 24-B / HT 44-B / rates 12-B hex runs (and confirmed the same
+    blocks are byte-equal to the 0x07D5 wire body in vendor_bodies.tsv ts
+    186619);
+  * body = AID(2) || HE(58) || VHT(24) || HT(44) || nrates(1)=0x0c ||
+    rates(12) || mode(1) || pad(2);
+  * computed sha256 with an independent tool:
+      A49 control (blocks 0, mode 0)     7ee1ac48ff2361eb3344998b2fdf9eac65f41980db14a8949b823ffc6a25ee77
+      value 1 (captured blocks, mode 02) 6f3c2c5bdac038d797e370bfb9800dd94264f521c5ac648a2e7cd6ecdef9725c
+      value 2 (HE/VHT zero, HT captured) 49d5fee74d4a24b85fad80812230528d93a0f442ac447828796f276855f8d89a
+      value 3 (v2 + HT[3]=HT[4]=01)      2ac73af2ca0521b0c39662a98456f60f58a12049981a5a3239dabba2fe408446
+      value 4 (blocks zero, mode 02)     e8217cfa6a10a0a6c31a418abd615c737753c8e8b7241bf4d6678aa3758f0fb0
+  All five MATCH the A51b analysis artifact (analysis/a51b-bodies.txt) and are
+  asserted by the extended host KAT; no divergence was found, so the verified
+  bytes are used verbatim.
+
+-- default-off scope check --
+at ap_mlme_user_rate_ie=0 the 0x07D5 case never calls the builder (family
+guard 36b78: ldr param/cmp/beq legacy path) and every other body case is
+unchanged; the builder value-0 output equals the A49 accepted-line body sha
+7ee1ac48..., so the value-0 wire is byte-identical by construction AND by the
+guard.  Value 1 reproduces the frozen A51 body sha 6f3c2c5b... (no re-fire
+needed to trust it).  The new witness fields are read-only additions to the
+existing status rows.

@@ -1,0 +1,71 @@
+== A51b default-off guard + builder/witness binary evidence
+   (built module: build 2)
+module: build2-module.ko sha256 aed285993f868d0d83daaccdfa1e48147eadb24e64849375b8dc57587d78f069
+        2,005,356 B, 106 params (UNCHANGED), vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claims:
+  * ap_mlme_user_rate_ie=0 -> the 0x07D5 case never calls the builder; every
+    body case keeps its pre-A51b path and the value-0 body equals the A49
+    accepted-line body (sha 7ee1ac48...);
+  * value 1 reproduces the frozen A51 body byte-for-byte (sha 6f3c2c5b...);
+  * values 2/3/4 differ only in the 0x07D5 body construction (same carrier/
+    keys/totals/pad; no validator change);
+  * the uE0/uE4/uE8 witness is read-only and adds no wire effect.
+
+-- symbols (nm -S) --
+0000c8f4 t h2d_bandstage_show            (the witness rows)
+00035ecc T hap_rate_ie_mode
+00035f60 T hap_rate_ie_07d5_body         (size 0x1f8; portable, host-KATed)
+00036970 t hap_post_user_cfg
+params: 106 (modinfo); build gate EXPECT_PARAMS=106 unchanged.
+
+-- builder hap_rate_ie_07d5_body (0x35f60..0x36158) --
+  35f90: strb r5, [r4]           ; body[0] = aid low
+  35f94: cmp  r9, #1             ; value == 1 (frozen A51: all blocks)
+  35f9c: strb r5, [r4, #1]       ; body[1] = aid high
+  35fa4: cmp  r9, #4             ; value == 4 (blocks-zero control)
+  35fa8: moveq r8, #2            ;   -> effective mode = 0x02
+  35fbc: tst  r8, #8             ; HE block kept only if mode & 0x08
+  35fc0: and  r3, r8, #4         ; VHT block kept only if mode & 0x04
+  36028: cmp  r9, #3             ; value == 3 -> HT[3]/HT[4] = 1
+  36058: strb r2, [r4, #128]     ; body[0x80] = nrates
+  36068: bl   memcpy             ; body[0x81..] = IE rates
+  3606c: strb r8, [r4, #141]     ; body[0x8D] = effective mode
+  => the value-2/3/4 branches are the mode-bit tests above; no other code
+     differs.
+
+-- default-off guard in hap_post_user_cfg (0x36970..) --
+  five param load sites (one per body case plus the mode derivation):
+  36a44: ldr r3, [r5, #1144]  ; [hap+0x478] = CA 0x88c = hi5622_ap_mlme_user_rate_ie
+  36b48: ldr ... (0x07D7 cap blob guard)
+  36b78: ldr r3, [r5, #1144]  ; 0x07D5 case
+  36b80: cmp r3, #0
+  36b84: bne 36db0            ; != 0 -> builder block
+  36b88: ...                  ; == 0 -> legacy path (nrates/rates, mode 0)
+  36bc8: ldr ... (0x07D3 [2]=5/0)
+  36be8: ldr ... (0x07D1 A51 shape guard)
+  builder call:
+  36db0: (stack args) ; 36dc8: bl 35f60 <hap_rate_ie_07d5_body>
+  => at value 0 the 0x07D5 body is built by the untouched legacy path; the
+     builder is never called.
+
+-- witness read-only proof (h2d_bandstage_show) --
+  calls to hi5622_fw_ram_read: 89 (83 before this patch: +3 fields x 2 rows)
+  calls to hi5622_fw_ram_write / writel: 0
+  new read sites (r1 = user object + offset):
+    da20: bl hi5622_fw_ram_read ; da30: add r1, r6, #0xe0  -> uE0
+    da40: bl hi5622_fw_ram_read ; da44: add r1, r6, #0xe4  -> uE4
+    da50: bl hi5622_fw_ram_read ; da54: add r1, r6, #0xe8  -> uE8
+    (the resolved-uid walkrow row has the same three reads with its own base)
+  => same read pack, new fields only; no write, no wire change.
+
+-- PAGE_SIZE budget (h2d_status = PAGE_SIZE sysfs attribute, 4096 B) --
+A51 fire (round300-a51/a28/h2d_status.txt): 3,295 B file incl. the 78-byte ssh
+banner -> ~3,217 B attribute text.  New fields: 42 B on the user row + 42 B on
+the walkrow obj row = ~84 B -> ~3,301 B, well below 4,096.  scnprintf is
+bounded regardless.
+
+-- unchanged-image proof --
+  h2d_frames.c sha bba8472b... and hi5622_frame_post.c sha 7734d978... (A49/
+  A51 pins) unchanged: no validator/carrier/key/total/pad change; build.sh
+  722226d1... and run-kat.sh fb2917ae... unchanged (the extended KAT reuses the
+  existing 4th block and file path); params stay 106.
