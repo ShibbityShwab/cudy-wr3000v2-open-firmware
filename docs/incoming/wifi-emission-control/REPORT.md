@@ -11753,3 +11753,59 @@ per-user rate level use, format/bandwidth in the TX descriptor, the SMAC/queue p
 verification (driver-side last-MPDU hexdump, full tx_ba ring, FCS-fail monitor flags), then one audited
 fire with the fix/witness. Evidence: build/linux-kbuild/waves/round305-a52b/ and round304-a51c/;
 /tmp/fireA52b-main.log, /tmp/fireA51c-main.log.
+
+# 383. DATA-TX FORMAT DECODE: H-FMT IS THE LEADING REMAINING WALL - THE HOST SUPPLIES NO PHY FORMAT/BW/MCS FIELD AT ALL, AND FOR OUR FIXTURE THE CLASS-1 CHAIN FALLS BACK TO PASS-2 WITH THE PER-TID RATE-INSTALL BYTE user+0xF1 = 0x00 (NOT 2), SO NO HT/VHT/HE RATE VECTOR IS INSTALLED; uE0/uE4/uE8 ARE A-MPDU BYTE CAPS (AIR TIME CALC), NOT FORMAT SELECTORS (REFUTING THE A51 READING); CLIENT SILENCE IS (a) NEVER RADIATED OR (b) RADIATED UNDECODABLE, NOT (c); NEXT = ONE WITNESS-ONLY FIRE round306-a53-datatx (W1 last-MPDU hexdump, W2 tx_ba + g0-id0 payload, W3 user/VAP/per-TID cells incl +0xF1, W4 mon0 explicit channel 6/HT20 + fcsfail flags, W5 client AF_PACKET, W6 C0 broadcast data control); ONLY IF H-40/20: F1 = value 6 (0x07D1[7]=user+0x3A=0); if H-FMT confirmed, NO host-side fix is identified (SMAC-ITCM decode next)
+
+The data-tx format decode (build/audit/data-tx-format-decode.md, 101 lines; artifacts build/linux-kbuild/waves/
+round305-a52b/analysis/) found:
+
+* **The host supplies no PHY format/bw/MCS/GI/STBC/aggregation field at all [V]:** the 8-byte ring entry
+  carries only len[11:0], path-class[14:12], hdr-flag[15], TID[19:16], vap-type[21:20]; the MPDU is
+  host-built (last A52b snapshot mpdu=131 B fc=0x0208). All format/rate state is firmware-assembled by
+  the class-1 chain CA 0xEC8A8 -> 0xEF2A8 -> filler 0xEE4D4.
+* **H-FMT (most likely wall) [V fields / I consequence]:** for our fixture the request is built by the
+  pass-2 fallback for TID0 only - measured user+0xEC+0x20*r = {0x0001000r,...}, so the per-TID
+  rate-install byte user+0xF1 = 0x00 != 2. The filler sets the submit gate req+0x22 before any rate
+  call (CA 0xEE5E2) and only sets req+0x95 bit6 + installs the 16-bit rate/format descriptor req+0xB4
+  (FUN_000ED394, store 0xEE814) when DAT_000EE84C[uVar7]!=0 && user+0xF1==2 - so no HT/VHT/HE rate
+  vector is installed. The remaining rate word req+0xA0 (HT[0..1] -> 0x0EFF, FUN_000AE1A8/FUN_000D6326,
+  store 0xEE7AA) is 0 unless the CPU0-RAM table DAT_000EE84C[FUN_000E5820(1,0)] resolves to format class
+  1 (value [U]).
+* **uE0/uE4/uE8 REFUTED as format selectors [V]:** they are A-MPDU byte caps used only by the airtime
+  calculation FUN_000ED5C0 - the A51 reading was wrong. Everything host-writable is already vendor
+  parity (A51c value 5: 0x07D5 sha 49d5fee7, 0x07D1 sha 69917ea6, 0x07D3 depth=5, 0x07D7 cap blob, all
+  consumed exactly) - which is why value 5 changed nothing.
+* **Secondary H-40/20 [I]:** per-user 40-capable user+0x3A=1 (from HT[6] bit1) vs AP 20 MHz VAP+0x12=0;
+  FUN_00098BB4/FUN_000616EC decode shows HT level = FUN_000FDDCA(HT[19]&3)=0 and no RF-width change
+  (74 HT20 own beacons [V pcap]), so this ranks second.
+* **Client silence is (a) or (b), (c) disfavoured [V]:** the A52b pcap re-parsed (genuine radiotap,
+  linktype 127) shows 74 own-BSSID beacons at 2437 with EID45 0x19AD bit1=0 and EID61 06 08; the client
+  auth+assoc exchange is decoded both ways; ZERO FromDS data frames to the client (the 9 FromDS frames
+  are foreign BSSs on other channels) - same in round304-a51c and round302. Client: no EAPOL, no RX
+  errors; the iw-sampler RX grows only at beacon rate (+2420 B/s = 10x242 B), so a decodable 131-B MPDU
+  was not delivered (c unlikely). (a) vs (b) is unresolved because the wrapper never sets
+  `iw dev mon0 set monitor flags fcsfail control otherbss` and never pins the channel, so bad-FCS frames
+  are dropped pre-pcap and a wrong-width PPDU is invisible.
+* **Next fire round306-a53-datatx (witness-only, no functional change; module base = the A52 state,
+  params 107):** W1 driver-side last-MPDU hexdump; W2 full tx_ba ring + g0-id0 completion payload;
+  W3 user/VAP/per-TID cells incl. +0xF1 install byte, +0xEC..0xFC rows, per-user row CA
+  0x167E78+0x40*uid, per-band CA 0x1A852C+8r, VAP+0x144c/0xd6c/0xd6d + in-window log-store ids
+  (0x1016/0x105a/0x1077/0x1080/0x1099/0x109d/0x10a3/0x10aa); W4 mon0 explicit channel 6 2437 HT20 +
+  monitor flags fcsfail control otherbss >=120 s; W5 client AF_PACKET EAPOL + iw RX deltas; W6
+  owner-approved C0 broadcast ARP data control. Deciders: D1 any gate/witness missing -> INVALID;
+  D2 C0 on-air + msg1 on-air decodable + client silent -> (c); D3 C0 on-air + msg1 absent/bad-FCS +
+  W3 +0xF1 rows 0 -> H-FMT (no host fix; SMAC-ITCM decode next) OR msg1 with 40 MHz signature ->
+  H-40/20 -> fire F1 (ap_mlme_user_rate_ie value 6 = single byte 0x07D1[7]=user+0x3A=0, default-off,
+  params stay 107); D4 C0 absent despite box completion + proven monitor -> data class not radiating
+  (a)-class, no fix fire; D5 msg1 on-air + client RX -> PASS-STEP. If H-FMT is confirmed no host-side
+  fix is identified and one must not guess user+0xF1.
+* **A52 package validator fix [V]:** the A52b INVALID was a validator artifact - wrapper line 618
+  compares decimal A28E_DUR=94.8 with `test -ge 60`, which bash treats as an integer error -> "<60"
+  (fire.log:76 shows duration=94.8s(<60), windowed=0, a28_valid=0 while every other A28 value matched and
+  the client was ASSOCIATED at poll1 - the run was a VALID AP). Fix: integerize/awk-compare plus
+  self-tests (94.8 s -> WINDOWED, 59.9 s -> not); keep the A52b deploy-sha/beacon-gate/RX-witness/prefire
+  fixes and add in-window data_tx counters + mon0 channel/flags assertions for any reuse.
+
+Next: build the witness-only A53 module + the round306-a53-datatx package (fixing the A28 duration
+validator, adding W4/W5/W6 by the staging side), audit it, then one attended fire in the next bench
+window. 
