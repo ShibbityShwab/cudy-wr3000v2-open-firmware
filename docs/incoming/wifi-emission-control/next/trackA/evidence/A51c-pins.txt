@@ -1,0 +1,88 @@
+== A51c value-5 IE->handle parity pins (no new param, params stay 106)
+host stamp: 2026-12-06T19:0xZ (raw host clock)
+lane: wifi-emission-control, TrackA A51c; host-only, no device contact, no
+fire, no commit/push.  NO new parameter: params stay 106 (EXPECT_PARAMS=106
+unchanged, modinfo unchanged).  Values 0..4 are byte-identical to the A51b
+package; value 5 is the new branch.  A28/A30/A32/A34/A37/A39/A41/A43/A45/A47/
+A49/A51/A51b behavior is untouched at its defaults; service.c (A25), the F1b
+image, the tracked firmware and the fire scripts are untouched.
+
+== PARAMETER (unchanged name, value 5 added) ==
+ap_mlme_user_rate_ie (unsigned int, 0644, default 0) - hi5622_ap_mlme.c
+  0..4 = unchanged from A51/A51b (A49 wire / frozen A51 / mode-aware /
+         v2+HT bw bytes (documented misdecode) / blocks-zero control)
+  5 = A51c vendor IE->handle parity:
+      0x07D5 = A51b value-2 semantics with the RUNTIME transformed 44-B HT
+      block (HE/VHT zero, mode IE-derived; fallback = frozen value-2 constant);
+      0x07D1 = vendor-parity fields [2]=ampdu_exp, [3]=mpdu_spacing,
+      [7]=bw_cap; 0x07D3/0x07D7 as A51b.
+  values 6+ behave as 2 (documented).
+
+== PINS ==
+-- build tool (UNCHANGED; params stay 106):
+   /home/shibbityshwab/stockparity/tools/build.sh
+   sha256 722226d1c1803866fed97a32779e329ae208e252d6a00817358faf9a5aedcbc2
+-- KAT tool (UNCHANGED; the same 4th block compiles the extended file):
+   /home/shibbityshwab/stockparity/tools/run-kat.sh
+   sha256 fb2917aee2d18b263679877d81766459b40b305ee4116fce0213c64339f69c53
+-- extended KAT source:
+   next/trackA/tools/stockparity_kat_user_rate_ie.c
+   sha256 29f2280d91418f919227927a2595f5ca359f5e95b50350fd2848143e70f5fa9c
+   (27 mode + 23 body + 15 transform/value-5 = 65/65; the three earlier KATs
+    stay 116/87/85)
+-- tree module (both builds identical):
+   /home/shibbityshwab/stockparity/tree/hi5622_wifi.ko
+   size 2010112  sha256 e88159e9dd64d4276d16adfc58e7c92ee6288da202d5c2cf3e08e8f1e53bae42
+   params 106, symtab symbols 4029, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+-- unstripped deploy artifact (same bytes):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.ko
+   size 2010112  sha256 e88159e9dd64d4276d16adfc58e7c92ee6288da202d5c2cf3e08e8f1e53bae42
+-- strip-debug deploy artifact (the fire wrapper deploys this one):
+   /home/shibbityshwab/stockparity/artifacts/hi5622_wifi.stockparity.strip-debug.ko
+   size 604636  sha256 e66ba96a7f6033e74108988a14041912b26c3318a9fd6e19c1af96b080b62f26
+   106 params, .symtab/.strtab kept, symtab symbols 3968
+-- patch 0026:
+   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0026-a51c-value5.patch
+   sha256 f00834b669768789812e36f47a9edb81b9894214497cbff940a74252d6b1a40d
+   size 10841 B  lines 262  hunks 7  files 3  (+196/-4 lines)
+   applies on top of the 0002-0025 chain; forward+reverse+regeneration
+   identical; git apply --check OK
+-- patch base (fresh pre-edit copies):
+   hi5622_ap_mlme_logic.h 9e09af4e635f010edb2ab91cf8090551870ca9f38f368cbe4caf998786df78db
+   hi5622_ap_mlme_logic.c bfe49fc99c75e9e5ea7793e27b431b15a17218577551d8d951ba8b3514a51f38
+   hi5622_ap_mlme.c       e04b470b98f46078bb7a1fe8a99f6c8897c9862dc292394f27622276ecda0e36
+-- edited sources:
+   hi5622_ap_mlme_logic.h de0334b2b1c48cab5bdfdf08bc6323c28e8f4cfd1a63232fcc9d02d398904792
+   hi5622_ap_mlme_logic.c e41751b31bfd878b3ecf11cd72808d833ffed1e26e52c8328fabd0d4fe04cfb4
+   hi5622_ap_mlme.c       ec304947f5890e2d9777b6ea4fb976734ea094acd50aa9fd4b22b47e19220f46
+-- unchanged to the A51b pins:
+   h2d_send.c fc98de08... / h2d_frames.c bba8472b... /
+   hi5622_frame_post.c 7734d978... / build.sh 722226d1... /
+   run-kat.sh fb2917ae...
+-- KATs: 116/116, 87/87, 85/85 + the extended mode/body/transform KAT 65/65
+-- host frame/gate harness: 55/55 PASS (unchanged)
+-- verified value-5 vectors (independently reconstructed and matching
+   analysis/a51c-bodies.txt):
+   ht44 sha256 dc02a852f93d1e5d2918d1500be7bf34ea0ecf2594a96bdcc3dc05b2ef9a0095
+   0x07D5 value-5 sha256 49d5fee74d4a24b85fad80812230528d93a0f442ac447828796f276855f8d89a
+   0x07D1 value-5 sha256 69917ea692dfb360a96c8e2c36d757ea8f5afd60c365b0dc6fe5569ec539e430
+   ampdu_exp=3, mpdu_spacing=5, bw_cap=1, mode=0x02
+
+== RISKS (A51c report sections 5/6/9 + patch-specific) ==
+1. The client silence may be on-air format/bandwidth (report section 6: our
+   beacon advertises HT40- while hostapd/assoc response are HT20).  Value 5
+   only fixes the remaining IE->user-config divergence; a lane-intact fire
+   with a still-silent client means the next step is a NO-FIRE beacon HT-op /
+   0x0127 wireless-mode decode, not another user-cfg value.
+2. HT[18..37]/[42..43] are the vendor's preserved-zero fields for a fresh user
+   and the TxBF bytes implement the decoded fresh-user path; a non-fresh user
+   would inherit runtime bytes this pure function does not model.
+3. VHT/HE blocks stay zero by design in value 5 (the fixture has no VHT/HE
+   capability IE); a client with those IEs would need the VHT/HE transform.
+4. The value-5 0x07D1 [7]=bw_cap=1 is the IE-derived user bandwidth cap; our
+   previous 3 was HSOP_ASOC_STATE_FT, so the fire should see u3a 0x0101 for the
+   first time.  A u3a != 0x0101 makes the run INVALID.
+5. Value 3 remains the documented A51b misdecode for reproducibility; do not
+   cite it as bandwidth.
+6. No on-air capture in this deliverable; PASS-STEP relies on the client
+   EAPOL-Key RX.

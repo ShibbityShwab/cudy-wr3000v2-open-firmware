@@ -1,0 +1,65 @@
+== A51c patch verification: 0026-a51c-value5.patch
+   (A51c default-off extension: ap_mlme_user_rate_ie VALUE 5 = the vendor
+    IE->handle transform + vendor-parity 0x07D1 fields; values 0..4
+    byte-identical; NO new parameter, params stay 106)
+file:  opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0026-a51c-value5.patch
+sha256: f00834b669768789812e36f47a9edb81b9894214497cbff940a74252d6b1a40d
+size: 10841 B  lines: 262  hunks: 7  files: 3
+added 196 / removed 4 source lines (diff headers excluded; the 4 removals are
+the two switch-case body lines that gained the value-5 branch and the two
+comment/param-doc lines; values 0-4 paths are kept verbatim).
+
+-- hunk map (7 hunks / 3 files) --
+  hi5622_ap_mlme_logic.h: HAP_RATE_IE_HT_LEN + hap_rate_ie_user_cfg() and the
+                         value-5 body builders
+  hi5622_ap_mlme_logic.c: the vendor AP-role IE->handle transform (section-1
+                         field map) + hap_rate_ie_07d5_body_ie() +
+                         hap_rate_ie_07d1_body()
+  hi5622_ap_mlme.c:      value-5 user-cfg computation + the 0x07D5 (runtime HT
+                         block, value-2 fallback) and 0x07D1 (parity fields)
+                         branches + param doc/comment
+
+-- patch base (fresh pre-edit copies of the current A51b tree):
+  hi5622_ap_mlme_logic.h 9e09af4e635f010edb2ab91cf8090551870ca9f38f368cbe4caf998786df78db
+  hi5622_ap_mlme_logic.c bfe49fc99c75e9e5ea7793e27b431b15a17218577551d8d951ba8b3514a51f38
+  hi5622_ap_mlme.c       e04b470b98f46078bb7a1fe8a99f6c8897c9862dc292394f27622276ecda0e36
+-- edited sources (post-patch):
+  hi5622_ap_mlme_logic.h de0334b2b1c48cab5bdfdf08bc6323c28e8f4cfd1a63232fcc9d02d398904792
+  hi5622_ap_mlme_logic.c e41751b31bfd878b3ecf11cd72808d833ffed1e26e52c8328fabd0d4fe04cfb4
+  hi5622_ap_mlme.c       ec304947f5890e2d9777b6ea4fb976734ea094acd50aa9fd4b22b47e19220f46
+-- unchanged to the A51b pins (no validator/carrier/witness change):
+  h2d_send.c fc98de08... / h2d_frames.c bba8472b... /
+  hi5622_frame_post.c 7734d978... / tools/build.sh 722226d1c1803866fed97a32779e329ae208e252d6a00817358faf9a5aedcbc2 /
+  tools/run-kat.sh fb2917aee2d18b263679877d81766459b40b305ee4116fce0213c64339f69c53
+
+-- forward: apply the INSTALLED patch to fresh copies of the pre-edit bases --
+$ cmp each file with the edited tree -> FWD_IDENTICAL
+-- reverse: apply -R to copies of the edited tree --
+$ cmp each file with the pre-edit snapshots -> REV_IDENTICAL
+-- regeneration identity --
+$ cmp regenerated diff with the installed patch -> PATCH_REGEN_IDENTICAL
+-- apply compatibility --
+$ git apply --check -p1 0026-a51c-value5.patch -> OK
+
+-- independent verification of the A51c transform and bodies (not trusting the
+   analysis script) --
+Reconstructed from the raw sources only:
+  * on-air fixture assoc-request IE blob:
+    build/linux-kbuild/waves/round302-a51b-v3/analysis/fixture-assoc-ies.txt
+    (146 B); its EID 45 payload = ff0903ffff0000...0000 (26 B);
+  * applied the a51c-ie-handle-decode.md section-1 field map with an
+    independent computation: ht44 = ff1e010305007f09ffff + 34x00 (sha
+    dc02a852...), ampdu_exp=3, mpdu_spacing=5, bw_cap=1, mode=0x02;
+  * built the value-5 0x07D5 body (HE/VHT zero, runtime HT, nrates/rates/mode)
+    -> sha 49d5fee7... and the value-5 0x07D1 body -> sha 69917ea6...;
+  * all three MATCH build/linux-kbuild/waves/round302-a51b-v3/analysis/
+    a51c-bodies.txt exactly.  No divergence, so the verified numbers are used.
+  * the fixture HT Cap transform also reproduces the stock-captured 44-B block
+    byte-for-byte (vendor_bodies.tsv ts 186619), which is the H2 refutation.
+
+-- default-off scope check --
+at value 0/1/2/3/4 the new code is not reached: the value-5 branch sites are
+behind cmp #5 tests that only run inside the already-guarded nonzero lever
+paths, and the 0x07D5/0x07D1 values 0-4 keep their prior builders/paths
+verbatim.  The KAT re-asserts the five prior body shas.  At value 0 the
+accepted wire is byte-identical (unchanged legacy paths).

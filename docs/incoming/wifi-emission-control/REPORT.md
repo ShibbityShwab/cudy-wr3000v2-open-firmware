@@ -11422,3 +11422,33 @@ secondary lever if the lane is intact and the client still silent after the band
 value 3 again (misdecoded) or value 4 for H2. Report: build/audit/a51c-ie-handle-decode.md (188 lines);
 artifacts build/linux-kbuild/waves/round302-a51b-v3/analysis/{a51c-bodies.txt,fixture-assoc-ies.txt,
 derive_corrected_handle.py,vendor-keyfuncs.txt,...}.
+
+# 374. A51c = VALUE 5 OF `ap_mlme_user_rate_ie` BUILT (NO NEW PARAM, params stay 106): THE VENDOR IE->HANDLE PARITY - 0x07D1 [2]/[3]/[7] CORRECTED (ampdu_exp/mpdu_spacing/bw_cap from the assoc HT Cap IE, u3a 0x0103 -> 0x0101) AND 0x07D5 WITH THE RUNTIME TRANSFORMED HT BLOCK; MODULE sha e88159e9..., DEPLOY sha e66ba96a..., PATCH 0026 sha f00834b6...; VALUES 0-4 UNTOUCHED (value 3 kept as the documented misdecode); BUILT TWICE, KATs 116/87/85 + 65/65, HARNESS 55/55
+
+A51c implements the only remaining decoded user-config discrepancy from the IE->handle decode (REPORT
+373): the 0x07D1 body fields and the runtime HT handle. New pins: module tree/hi5622_wifi.ko 2,010,112 B
+sha256 e88159e9dd64d4276d16adfc58e7c92ee6288da202d5c2cf3e08e8f1e53bae42 (106 params); strip-debug
+deploy 604,636 B sha256 e66ba96a7f6033e74108988a14041912b26c3318a9fd6e19c1af96b080b62f26; patch 0026
+sha256 f00834b669768789812e36f47a9edb81b9894214497cbff940a74252d6b1a40d (10,841 B, 262 lines, 7
+hunks, 3 files, +196/-4).
+
+* **Pure host-KATed `hap_rate_ie_user_cfg(ies, len, ht44, &ampdu_exp, &mpdu_spacing, &bw_cap)`** = the
+  vendor AP-role transform (EID45 len>=26): ht[3]=p[2]&3 (A-MPDU length exponent),
+  ht[4]=max((p[2]>>2)&7,5) (min MPDU spacing), LDPC/40M/SMPS/GF/SGI bits, Max-AMSDU rows, Rx-STBC,
+  TxBF from p[21..24]; missing/truncated HT Cap -> -ENOENT (zeroed outputs).
+* **Value 5:** 0x07D5 = A51b value-2 semantics with the runtime HT block (fixture result byte-identical
+  to the captured 44 B, 0x07D5 body sha 49d5fee7...); 0x07D1 = vendor parity
+  `AID | ampdu_exp | mpdu_spacing | mode x3 | bw_cap | 01 01 00 01 | 0` (body 01000305020202010101000100000000,
+  sha 69917ea6...); 0x07D3/0x07D7 as A51b; carriers/validators untouched; values 0-4 byte-identical;
+  default 0 = accepted line; params stay 106.
+* KAT vectors from the on-air fixture IE blob: HT payload ff0903ffff0000...; transformed ht44 sha
+  dc02a852...; ampdu_exp=3, mpdu_spacing=5, bw_cap=1, mode 0x02; previous value-0..4 body shas still
+  asserted (7ee1ac48/6f3c2c5b/49d5fee7/2ac73af2/e8217cfa).
+
+Expected fire witnesses (round304-a51c = A49 line + AP_MLME_USER_RATE_IE=5): 0x07D1 consumed -> **u3a
+word 0x0103 -> 0x0101**, u3b/u3c=01/01, u20=0x00020202; 0x07D5 back to the captured HT block,
+uE0=0xFFFF, uE4=uE8=0; lane rptr>0/messages completion>=1. PASS-STEP = client EAPOL-Key RX>=1 AND msg1
+completion>=1. If the lane is intact and the client is still silent after this, the remaining wall is
+the beacon HT40-/assoc-HT20 bandwidth inconsistency (REPORT 373) and the next work is the beacon
+bandwidth fix. Report: opensource/docs/incoming/wifi-emission-control/next/trackA/A51c-correct-0x07D1.md
+(257 lines); evidence next/trackA/evidence/A51c-*; local build/linux-kbuild/a51c/.

@@ -1,0 +1,100 @@
+== A51c readout / observable evidence (value 5 = vendor IE->handle parity; no new param, params stay 106)
+
+== WHY (A51b fire round302-a51b-v3 STOP + the A51c decode) ==
+A51b value 2 restored the lane compared with A51 (rptr/msg1 completion came
+back) but the client still stayed silent after the assoc response: the lane
+completes TX, the client decodes nothing.  The A51c host decode
+(build/audit/a51c-ie-handle-decode.md) refutes the A51b H2 hypothesis and finds
+the remaining IE->user divergence:
+  H2 REFUTED: applying the vendor host AP-role IE->handle transform
+  (hi5622v100_wifi.ko hmac_search_ht_cap_ie_ap CA 0x90528 + helpers) to the
+  client's real on-air HT Capabilities IE (fixture assoc request,
+  ff0903ffff0000...0000) reproduces the stock-captured 44-B HT block
+  ff1e010305007f09ffff+34x00 BYTE-FOR-BYTE.  HT[3]=p[2]&3 is the A-MPDU length
+  exponent (3) and HT[4]=max((p[2]>>2)&7,5) the min MPDU start spacing (5) -
+  not bandwidth.  A51b value 3 (HT[3]=HT[4]=1) was therefore a misdecode and is
+  kept only for reproducibility.
+  Remaining divergence: the 0x07D1 body [2]/[3] (our 1/1 vs vendor-derived
+  ampdu_exp/mpdu_spacing = 3/5) and [7] (our 3 = HSOP_ASOC_STATE_FT vs the
+  IE-derived user bandwidth cap 1).  The vendor 0x07D1 builder CA 0x634C4
+  sources those bytes from user+0x53/+0x54/+0x3A; the stock capture shows
+  03 05 ... 01 for the same client.
+
+== A51c VALUE 5 (existing param, no new parameter) ==
+0x07D5 body = the A51b value-2 semantics (HE/VHT blocks zero, mode as derived,
+AID/nrates/rates) but with the RUNTIME transformed 44-B HT block instead of the
+frozen constant.  For our fixture the transform reproduces the captured block,
+so the body is sha256 49d5fee74d4a24b85fad80812230528d93a0f442ac447828796f276855f8d89a
+(= the A51b value-2 body); the HT block = ff1e010305007f09ffff + 34x00, ht44
+sha256 dc02a852f93d1e5d2918d1500be7bf34ea0ecf2594a96bdcc3dc05b2ef9a0095.
+0x07D1 body = 01000305020202010101000100000000 (16 B): [0..1]=AID, [2]=
+ampdu_exp=3, [3]=mpdu_spacing=5, [4..6]=mode x3=02 02 02, [7]=bw_cap=1,
+[8]=[9]=1, [10]=0, [11]=1, trailer 0 -> sha256
+69917ea692dfb360a96c8e2c36d757ea8f5afd60c365b0dc6fe5569ec539e430.
+0x07D3/0x07D7 bodies as A51b (0x07D3 [2]=5, 0x07D7 captured cap blob); all
+other frames/carriers/totals/pads unchanged.
+The transform is a pure function hap_rate_ie_user_cfg(ies, len, &ht44,
+&ampdu_exp, &mpdu_spacing, &bw_cap) in hi5622_ap_mlme_logic.c:
+  find EID 45 (len >= 26); p = payload; H = p[0]|p[1]<<8;
+  ht[0..1] = 0x1EFF if H bit11 else 0x0EFF; ht[2]=1;
+  ht[3]=p[2]&3; ht[4]=max((p[2]>>2)&7,5); ht[5]=(p[20]>>2)&1;
+  ht[6] = LDPC | 40MHz<<1 | smps_map(H bits2-3)<<2 | GF<<4 | SGI20<<5 | SGI40<<6;
+  ht[7] = RX-STBC | Max-AMSDU<<3 | H bit12<<4 | H bit14<<6;
+  ht[8..17] = p[3..12] (ht[17]&=0x1F);
+  ht[38..41] = TxBF word from p[21..24] split at bit 15/bit 14;
+  ht[18..37]/[42..43] = 0 (fresh-user preserved fields);
+  ampdu_exp=p[2]&3; mpdu_spacing=max((p[2]>>2)&7,5); bw_cap=(H>>1)&1.
+Missing/truncated HT Cap -> -ENOENT (outputs zeroed); the 0x07D5 path then
+falls back to the frozen value-2 constant and the 0x07D1 fields stay 0.
+Independently verified against the raw on-air fixture IE blob and the analysis
+artifact (all three match; see A51c-patch-verify.txt).
+
+== DEFAULT-OFF PROOF ==
+Values 0..4 are unchanged: the value-5 branch sites are behind cmp #5 tests
+inside the already-guarded nonzero lever paths, and the prior builders/paths
+are retained verbatim; the KAT re-asserts the five prior 0x07D5 body shas
+(7ee1ac48/6f3c2c5b/49d5fee7/2ac73af2/e8217cfa) and the A51/A51b mode checks.
+At value 0 the accepted wire is byte-identical (legacy paths untouched); no new
+parameter (modinfo 106); no carrier/validator/witness change.
+
+== NEW KAT VECTORS ==
+From the fixture assoc-request IE blob (146 B, analysis/fixture-assoc-ies.txt):
+ht44 bytes+sha (dc02a852...), ampdu_exp=3, mpdu_spacing=5, bw_cap=1, mode 0x02,
+0x07D5 value-5 sha 49d5fee7..., 0x07D1 value-5 sha 69917ea6...; negatives:
+no IE, HT-operation-only (EID 61), VHT-only (EID 191) and a truncated HT Cap
+(len 25) all return -ENOENT with zeroed outputs.  KAT total 65/65 (27 A51 mode
++ 23 A51b body + 15 A51c transform/value-5).
+
+== EXPECTED FIRE WITNESSES (round304-a51c, value 5) ==
+- 0x07D1 consumed: u3a word 0x0103 -> 0x0101 (the first fire with user+0x3A=1),
+  u3b/u3c=0x01/0x01, u20=0x00020202.
+- 0x07D5 consumed: HT block = captured/transformed 44 B (word-swapped witness
+  ht=03011eff097f00050000ffff...), VHT/HE zero, uE0=0x0000FFFF,
+  uE4=uE8=0x00000000 (HE/VHT presence flags 0).
+- Lane: A38 submit>=1, u1t0 rptr>0, msg1 TX completion>=1; A33 eapol posts=4,
+  eapol tx>=1, msg1>=1.
+- Client: EAPOL-Key RX>=1 (the pair with msg1 completion is PASS-STEP);
+  PASS-FULL = CTRL-EVENT-CONNECTED (+ARP).
+
+== FIRE PLAN (round304-a51c; owner-side) ==
+Same A49 line as round300/301/302 (same wrapper/rung/scripts, ch6 HT20
+fixture, client MT7922, A49 band_ctx, data_tx/kick/notify params) + the A51c
+module (params 106) + AP_MLME_USER_RATE_IE=5.  One attended cold boot, one
+module load, no rmmod; recovery door armed, bench link PASS, verified UART
+capture; W = build/linux-kbuild/waves/round304-a51c.
+RUNG: expect effective 5/5 and params=106 in the A51 GATES row; otherwise
+INVALID.
+ENTRY GATES: A28 valid; switch_sent=1; handler_runs>=1; submit>=1;
+cfg_posts % 6 == 0 && refused=0; pre snapshot of uE0/uE4/uE8; no SKIPPED
+decider; modinfo 106 params; working UART capture.
+PASS-STEP: client EAPOL-Key RX >= 1 AND msg1 TX completion >= 1.
+PASS-FULL: CTRL-EVENT-CONNECTED (+ARP).
+DECIDERS: lane intact (rptr>0, msg1>=1) + client silent -> the remaining wall
+is on-air format/bandwidth (the A51c report section 6: our beacon advertises
+HT40- while hostapd/assoc response are HT20); next is a NO-FIRE beacon HT-op /
+0x0127 wireless-mode decode, not another user-cfg value.  Lane broken (rptr=0
+or msg1=0) -> back out to value 2 (the 0x07D1 change is not safe); no further
+user-cfg fires.  INVALID: effective value != 5; u3a != 0x0101; blocks/masks not
+as above; cfg_refused; any standard A28/A37/A38/A43/A45/A49 gate failure;
+SKIPPED decider; no working UART capture.  STOP: unchanged rules (no reload;
+panic/SError/page alarm; H2D refusals beyond the liveness stub).

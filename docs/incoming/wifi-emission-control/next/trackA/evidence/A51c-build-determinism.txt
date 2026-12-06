@@ -1,0 +1,18 @@
+== A51c two-build determinism
+claim: two clean builds of the SAME tree (accepted line + ... + A51b mode-aware
+bodies/witness 0025 + A51c value-5 IE->handle parity 0026) produce the SAME
+module and deploy bytes.
+
+-- two sequential clean builds (build.sh full clean) --
+build 1: /tmp/a51c/build1-gates.out -> module 2,010,112 B
+  sha256=e88159e9dd64d4276d16adfc58e7c92ee6288da202d5c2cf3e08e8f1e53bae42
+build 2: /tmp/a51c/build2-gates.out -> module 2,010,112 B
+  sha256=e88159e9dd64d4276d16adfc58e7c92ee6288da202d5c2cf3e08e8f1e53bae42
+saved copies: /tmp/a51c/build1-module.ko vs /tmp/a51c/build2-module.ko -> cmp IDENTICAL
+/tmp/a51c/build1-deploy.ko vs /tmp/a51c/build2-deploy.ko -> cmp IDENTICAL
+deploy sha256=e66ba96a7f6033e74108988a14041912b26c3318a9fd6e19c1af96b080b62f26 604,636 B
+
+-- content pins --
+params=106 (UNCHANGED; no new parameter), symtab symbols 4029 (unstripped) /
+3968 (strip-debug), vermagic=6.18.60 SMP mod_unload ARMv7 p2v8.
+VERDICT: byte-identical reproducibility from the tracked sources + pinned toolchain.

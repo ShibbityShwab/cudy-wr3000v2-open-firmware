@@ -1,0 +1,262 @@
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -347,6 +347,32 @@
+ void hap_rate_ie_07d5_body(u8 *body, u16 aid, u8 nrates, const u8 *rates,
+ 			   u8 mode, unsigned int value);
+ 
++/* A51c (2026-12-06): the vendor AP-role IE->user handle transform.  From the
++ * association-request IE chain (HT Capabilities EID 45, len >= 26) build the
++ * 44-byte user HT block exactly like the vendor host AP path
++ * (hi5622v100_wifi.ko hmac_search_ht_cap_ie_ap CA 0x90528 + helpers; map in
++ * build/audit/a51c-ie-handle-decode.md section 1) and derive the three
++ * 0x07D1 fields: ampdu_exp = p[2]&3 (A-MPDU length exponent),
++ * mpdu_spacing = max((p[2]>>2)&7, 5) (min MPDU start spacing clamp),
++ * bw_cap = (HT capability word >> 1) & 1 (40 MHz capable).  VHT/HE presence is
++ * not part of this value (A51c targets the HT20 fixture; those blocks stay
++ * zero).  Returns 0, or -ENOENT when no usable HT Capabilities element is
++ * present (outputs are zeroed); pure and host-KATed. */
++#define HAP_RATE_IE_HT_LEN	44u
++int hap_rate_ie_user_cfg(const u8 *ies, u32 ies_len,
++			 u8 ht44[HAP_RATE_IE_HT_LEN], u8 *ampdu_exp,
++			 u8 *mpdu_spacing, u8 *bw_cap);
++
++/* A51c value-5 body builders: 0x07D5 = A51b value-2 semantics but with the
++ * RUNTIME transformed HT block (HE/VHT zero, mode as given); 0x07D1 = the
++ * vendor-parity 16-byte body AID | ampdu_exp | mpdu_spacing | mode x3 |
++ * bw_cap | 01 01 00 01 | zero trailer.  Both always write their fixed
++ * lengths. */
++void hap_rate_ie_07d5_body_ie(u8 *body, u16 aid, u8 nrates, const u8 *rates,
++			      u8 mode, const u8 *ht44);
++void hap_rate_ie_07d1_body(u8 *body, u16 aid, u8 ampdu_exp, u8 mpdu_spacing,
++			   u8 mode, u8 bw_cap);
++
+ /* ===================================================================
+  * 8. Small state helpers (pure; shared with the kernel glue)
+  * =================================================================== */
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -615,6 +615,134 @@
+ 	body[0x8Du] = eff_mode;
+ }
+ 
++/* A51c (2026-12-06): the vendor AP-role IE->user handle transform; see the
++ * header.  The field map mirrors the vendor host AP path
++ * hmac_search_ht_cap_ie_ap CA 0x90528 and its helpers (CA 0x2170C/0x90650/
++ * 0x907B4/0x2A014/0x90440/0x904B4/0x90714/0x20850/0x90414) as decoded in
++ * build/audit/a51c-ie-handle-decode.md section 1; the fixture HT Cap payload
++ * (ff0903ffff0000...0000) reproduces the stock-captured 44-B block
++ * ff1e010305007f09ffff... byte-for-byte.  TxBF bytes [38..41] implement the
++ * decoded fresh-user path (p[21..24] split at bit 15/bit 14), bytes
++ * [18..37]/[42..43] are the vendor's preserved-zero fields for a fresh user. */
++int hap_rate_ie_user_cfg(const u8 *ies, u32 ies_len,
++			 u8 ht44[HAP_RATE_IE_HT_LEN], u8 *ampdu_exp,
++			 u8 *mpdu_spacing, u8 *bw_cap)
++{
++	const u8 *p = NULL;
++	u32 off = 0u;
++	u16 hcap;
++	u8 ampdu, smps;
++	u32 bf, spacing;
++	unsigned int i;
++
++	if (!ht44 || !ampdu_exp || !mpdu_spacing || !bw_cap)
++		return -EINVAL;
++	memset(ht44, 0, HAP_RATE_IE_HT_LEN);
++	*ampdu_exp = 0u;
++	*mpdu_spacing = 0u;
++	*bw_cap = 0u;
++	if (!ies)
++		return -ENOENT;
++	while (off + 2u <= ies_len) {
++		u8 id = ies[off];
++		u8 len = ies[off + 1u];
++
++		off += 2u;
++		if ((u32)len > ies_len - off)
++			break;
++		if (id == 45u && len >= 26u) {
++			p = ies + off;
++			break;
++		}
++		off += (u32)len;
++	}
++	if (!p)
++		return -ENOENT;
++	hcap = (u16)p[0] | ((u16)p[1] << 8);
++	ampdu = p[2];
++	*ampdu_exp = (u8)(ampdu & 3u);
++	spacing = (u32)((ampdu >> 2) & 7u);
++	if (spacing < 5u)
++		spacing = 5u;
++	*mpdu_spacing = (u8)spacing;
++	*bw_cap = (u8)((hcap >> 1) & 1u);
++	/* [0..1] Max A-MSDU supported: 0x1EFF / 0x0EFF */
++	if ((hcap >> 11) & 1u) {
++		ht44[0] = 0xffu;
++		ht44[1] = 0x1eu;
++	} else {
++		ht44[0] = 0xffu;
++		ht44[1] = 0x0eu;
++	}
++	ht44[2] = 0x01u;
++	ht44[3] = (u8)(ampdu & 3u);
++	ht44[4] = (u8)spacing;
++	ht44[5] = (u8)((p[20] >> 2) & 1u);
++	smps = (u8)((hcap >> 2) & 3u);
++	if (smps == 0u)
++		smps = 1u;
++	else if (smps == 1u)
++		smps = 2u;
++	else
++		smps = 3u;
++	ht44[6] = (u8)(((hcap & 1u) | (((hcap >> 1) & 1u) << 1) |
++			((u32)smps << 2) | (((hcap >> 4) & 1u) << 4) |
++			(((hcap >> 5) & 1u) << 5) |
++			(((hcap >> 6) & 1u) << 6)) & 0xffu);
++	ht44[7] = (u8)((((hcap >> 8) & 3u) | (((hcap >> 11) & 1u) << 3) |
++			(((hcap >> 12) & 1u) << 4) |
++			(((hcap >> 14) & 1u) << 6)) & 0xffu);
++	for (i = 0u; i < 10u; i++)
++		ht44[8u + i] = p[3u + i];
++	ht44[17] &= 0x1fu;
++	bf = (u32)p[21] | ((u32)p[22] << 8) | ((u32)p[23] << 16) |
++	     ((u32)p[24] << 24);
++	ht44[38] = (u8)(bf & 0xffu);
++	ht44[39] = (u8)((bf >> 8) & 0x7fu);
++	ht44[40] = (u8)((bf >> 15) & 0xffu);
++	ht44[41] = (u8)((bf >> 23) & 0x3fu);
++	return 0;
++}
++
++void hap_rate_ie_07d5_body_ie(u8 *body, u16 aid, u8 nrates, const u8 *rates,
++			      u8 mode, const u8 *ht44)
++{
++	u8 n;
++
++	if (!body)
++		return;
++	memset(body, 0, HAP_RATE_IE_BODY_LEN);
++	body[0] = (u8)(aid & 0xffu);
++	body[1] = (u8)(aid >> 8u);
++	if (ht44)
++		memcpy(body + 0x54u, ht44, HAP_RATE_IE_HT_LEN);
++	n = (nrates > 12u) ? 12u : nrates;
++	body[0x80u] = n;
++	if (n && rates)
++		memcpy(body + 0x81u, rates, n);
++	body[0x8Du] = mode;
++}
++
++void hap_rate_ie_07d1_body(u8 *body, u16 aid, u8 ampdu_exp, u8 mpdu_spacing,
++			   u8 mode, u8 bw_cap)
++{
++	if (!body)
++		return;
++	memset(body, 0, 16u);
++	body[0] = (u8)(aid & 0xffu);
++	body[1] = (u8)(aid >> 8u);
++	body[2] = ampdu_exp;
++	body[3] = mpdu_spacing;
++	body[4] = mode;
++	body[5] = mode;
++	body[6] = mode;
++	body[7] = bw_cap;
++	body[8] = 0x01u;
++	body[9] = 0x01u;
++	body[10] = 0x00u;
++	body[11] = 0x01u;
++}
++
+ /* ===================================================================
+  * State helpers
+  * =================================================================== */
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -130,7 +130,10 @@
+  *       unless the derived mode has 0x04 and the HE block unless 0x08 (HT
+  *       kept), 3 = value 2 + HT[3]/HT[4]=1 (the 20 MHz bandwidth bytes),
+  *       4 = all blocks zero + mode 0x02 (mode-alone control); value 1 stays
+- *       the frozen A51 verbatim body.  The firmware 0x07D5 worker CA 0x83F4C
++ *       the frozen A51 verbatim body.  A51c value 5 keeps the value-2 0x07D5
++ *       body but replaces the HT block with the RUNTIME vendor IE->handle
++ *       transform (hap_rate_ie_user_cfg) and sends the vendor-parity 0x07D1
++ *       fields [2]/[3]/[7] (ampdu exponent / min MPDU spacing / bw cap).  The firmware 0x07D5 worker CA 0x83F4C
+  *       is content-blind and derives user+0xE0/+0xE4/+0xE8 from the block
+  *       bytes, which is why the mode-aware split exists (A51b analysis).
+  * The mode byte is derived from the association-request IEs (HT EID 45,
+@@ -139,7 +142,7 @@
+ unsigned int hi5622_ap_mlme_user_rate_ie;
+ module_param_named(ap_mlme_user_rate_ie, hi5622_ap_mlme_user_rate_ie, uint, 0644);
+ MODULE_PARM_DESC(ap_mlme_user_rate_ie,
+-	"captured vendor per-user rate/PHY bodies (A51/A51b): 0 (default) = accepted line byte-identical (zero handles, mode 0) / 1 = frozen A51 verbatim (captured HE/VHT/HT blocks) / 2 = A51b mode-aware (VHT block zeroed unless mode has 0x04, HE block unless 0x08, HT kept) / 3 = value 2 + HT bandwidth bytes HT[3]=HT[4]=1 (20 MHz) / 4 = mode-alone control (all blocks zero, mode 0x02); values >4 behave as 2. The 0x07D1/0x07D3/0x07D7 bodies are the A51 content for every nonzero value; only active with ap_mlme_user_cfg=1");
++	"captured vendor per-user rate/PHY bodies (A51/A51b/A51c): 0 (default) = accepted line byte-identical (zero handles, mode 0) / 1 = frozen A51 verbatim (captured HE/VHT/HT blocks) / 2 = A51b mode-aware (VHT block zeroed unless mode has 0x04, HE block unless 0x08, HT kept) / 3 = value 2 + HT bandwidth bytes HT[3]=HT[4]=1 (20 MHz; a documented A51b misdecode, kept for reproducibility) / 4 = mode-alone control (all blocks zero, mode 0x02) / 5 = A51c vendor IE->handle parity (0x07D5 = value-2 semantics with the RUNTIME IE-derived HT block, fallback value 2; 0x07D1 [2]=ampdu_exp, [3]=mpdu spacing, [7]=bw_cap); values 6+ behave as 2. The 0x07D3/0x07D7 bodies are the A51 content for every nonzero value; only active with ap_mlme_user_cfg=1");
+ 
+ unsigned int hi5622_ap_mlme_verbose;
+ module_param_named(ap_mlme_verbose, hi5622_ap_mlme_verbose, uint, 0644);
+@@ -708,13 +711,25 @@
+ 	u8 rates[12];
+ 	unsigned int nrates = hap_collect_rates(ies, ies_len, rates);
+ 	u8 rate_mode = 0u;
++	u8 rate_ht44[HAP_RATE_IE_HT_LEN];
++	u8 rate_exp = 0u, rate_spacing = 0u, rate_bw = 0u;
++	bool rate_cfg_ok = false;
+ 	unsigned int k;
+ 	int first_err = 0;
+ 
++	memset(rate_ht44, 0, sizeof(rate_ht44));
+ 	/* A51: only the default-off lever derives/uses the mode byte, so the
+ 	 * accepted line's body construction is unchanged at 0. */
+ 	if (hi5622_ap_mlme_user_rate_ie)
+ 		rate_mode = hap_rate_ie_mode(ies, ies_len);
++	/* A51c: value 5 uses the runtime vendor IE->handle transform for the
++	 * 0x07D5 HT block and the 0x07D1 [2]/[3]/[7] fields.  A missing or
++	 * truncated HT Capabilities element falls back to the frozen value-2
++	 * handle constant (the 0x07D1 fields then stay 0). */
++	if (hi5622_ap_mlme_user_rate_ie == 5u)
++		rate_cfg_ok = hap_rate_ie_user_cfg(ies, ies_len, rate_ht44,
++						   &rate_exp, &rate_spacing,
++						   &rate_bw) == 0;
+ 
+ 	for (k = 0; k < ARRAY_SIZE(keys); k++) {
+ 		u8 body[0x90];
+@@ -750,7 +765,14 @@
+ 			 * decoded, so those stay 1/1 and zero). */
+ 			body[0] = (u8)(aid & 0xffu);
+ 			body[1] = (u8)(aid >> 8);
+-			if (hi5622_ap_mlme_user_rate_ie) {
++			if (hi5622_ap_mlme_user_rate_ie == 5u) {
++				/* A51c: vendor-parity fields from the runtime
++				 * IE transform - [2]=ampdu_exp, [3]=mpdu
++				 * spacing, [4..6]=mode x3, [7]=bw_cap. */
++				hap_rate_ie_07d1_body(body, aid, rate_exp,
++						      rate_spacing, rate_mode,
++						      rate_bw);
++			} else if (hi5622_ap_mlme_user_rate_ie) {
+ 				body[2] = 1u;
+ 				body[3] = 1u;
+ 				body[4] = rate_mode;
+@@ -778,7 +800,23 @@
+ 			 * verbatim (HE 58 B / VHT 24 B / HT 44 B handle blocks)
+ 			 * with our AID, the IE-derived nrates/rates (already
+ 			 * equal to the capture) and the IE-derived mode byte. */
+-			if (hi5622_ap_mlme_user_rate_ie) {
++			if (hi5622_ap_mlme_user_rate_ie == 5u) {
++				/* A51c: value-2 semantics but with the RUNTIME
++				 * IE-derived 44-B HT block (HE/VHT zero, mode as
++				 * derived); fallback to the frozen value-2
++				 * constant when the HT Cap IE is unusable. */
++				if (rate_cfg_ok)
++					hap_rate_ie_07d5_body_ie(body, aid,
++								 (u8)nrates,
++								 rates,
++								 rate_mode,
++								 rate_ht44);
++				else
++					hap_rate_ie_07d5_body(body, aid,
++							      (u8)nrates,
++							      rates, rate_mode,
++							      2u);
++			} else if (hi5622_ap_mlme_user_rate_ie) {
+ 				/* A51b: the host-KATed builder selects the frozen
+ 				 * A51 body (value 1), the mode-aware body
+ 				 * (value 2), the +HT bw bytes variant (value 3)

@@ -1,0 +1,65 @@
+== A51c default-off guard + value-5 branch binary evidence
+   (built module: build 2)
+module: build2-module.ko sha256 e88159e9dd64d4276d16adfc58e7c92ee6288da202d5c2cf3e08e8f1e53bae42
+        2,010,112 B, 106 params (UNCHANGED), vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+claims:
+  * value 5 is reached only through cmp #5 tests inside the already-guarded
+    nonzero lever paths; values 0..4 keep their prior code paths verbatim;
+  * the runtime IE transform and the value-5 builders are called only for
+    value 5;
+  * no carrier/validator/witness change (h2d files byte-identical to A51b).
+
+-- symbols (nm -n) --
+00035f60 T hap_rate_ie_07d5_body        (A51b, values 0..4 - unchanged)
+00036158 T hap_rate_ie_user_cfg         (A51c IE->handle transform)
+00036348 T hap_rate_ie_07d5_body_ie     (A51c value-5 0x07D5 body)
+00036410 T hap_rate_ie_07d1_body        (A51c value-5 0x07D1 body)
+00036c8c t hap_post_user_cfg
+params: 106 (modinfo, unchanged); build gate EXPECT_PARAMS=106.
+
+-- value-5 branch sites in hap_post_user_cfg --
+  user-cfg computation (after the mode derivation, inside the lever block):
+  36ebc: ldr  r3, [r5, #1144]   ; [hap+0x478] = hi5622_ap_mlme_user_rate_ie
+  36ec4: cmp  r3, #5
+  36ec8: beq  37148             ; == 5 -> compute the IE transform
+  36ecc: cmp  r3, #0
+  36ed0: bne  37178             ; != 0 (1..4) -> mode helper only
+  ...
+  37028: bl   hap_rate_ie_mode
+  37034: cmp  r3, #5
+  37038: movne r1, r8
+  3703c: bne  36d94             ; != 5 -> prior path (values 0..4)
+  37060: bl   36158 <hap_rate_ie_user_cfg>   ; value 5 only
+
+  0x07D5 case:
+  36f34: ldr  r3, [r5, #1144]
+  36f38: cmp  r3, #5
+  36f3c: beq  371bc             ; == 5 -> value-5 branch
+  36f40: cmp  r3, #0
+  36f44: beq  37004             ; == 0 -> legacy path
+  ...                            ; 1..4 -> hap_rate_ie_07d5_body calls
+  37170: bl   36348 <hap_rate_ie_07d5_body_ie>   ; value 5, runtime HT block
+  37190/371b4: bl 35f60 <hap_rate_ie_07d5_body>  ; 1..4 and the value-5
+                                                 ; HT-Cap-unusable fallback
+
+  0x07D1 case:
+  37034 area: cmp #5 -> beq to the value-5 builder block
+  371dc: bl   36410 <hap_rate_ie_07d1_body>      ; value 5 parity fields
+  (values 1..4 keep the inline A51 shape; value 0 the legacy body.)
+
+-- values 0..4 unchanged proof --
+  * the prior 0x07D5/0x07D1 branches and guards are retained verbatim (only
+    the new cmp #5 branch was inserted);
+  * the KAT still asserts the five prior 0x07D5 body shas
+    7ee1ac48 / 6f3c2c5b / 49d5fee7 / 2ac73af2 / e8217cfa unchanged;
+  * no witness/carrier code changed: h2d_send.c / h2d_frames.c /
+    hi5622_frame_post.c are byte-identical to the A51b pins.
+
+-- transform correctness (binary + KAT) --
+  hap_rate_ie_user_cfg (0x36158) is called with the assoc IEs and fills the
+  44-B block + the three 0x07D1 fields; the host KAT reproduces the on-air
+  fixture transform exactly: ht44 ff1e010305007f09ffff+34x00 (sha dc02a852...),
+  ampdu_exp=3, mpdu_spacing=5, bw_cap=1, mode 0x02, value-5 0x07D5 sha
+  49d5fee7..., value-5 0x07D1 sha 69917ea6..., and all four negatives return
+  -ENOENT with zeroed outputs.
+  No PAGE_SIZE impact: the h2d_status witness rows are unchanged by A51c.
