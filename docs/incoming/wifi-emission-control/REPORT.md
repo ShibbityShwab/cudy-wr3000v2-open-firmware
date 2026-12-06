@@ -11043,3 +11043,60 @@ arrived but the client/supplicant did not process them (state/deauth/format). A5
 supplicant/kernel logs and the frame path, and design the next fire with a client-side 802.11/EAPOL
 capture (tcpdump/monitor on the host wlan0) to distinguish delivery vs processing. Once the client
 answers msg2 the 4-way proceeds and WPA2 completes.
+
+# 362. A50 DECODE: THE EAPOL msg1 "TX COMPLETED" EVENTS ARE RING/DMA COMPLETIONS, NOT AIR DELIVERY; THE CLIENT ASSOCIATED AND HIT ITS 10 s 4-WAY TIMEOUT (no EAPOL-Key RX). The likely cause is the missing data-class RATE/PHY CONTEXT (per-band rate/validity entries zero, 0x322/0x323 never sent, HT/VHT/HE handles zero): msg1 is not radiated in a client-decodable form. NEXT: A50 FIRE WITH A HOST-SIDE SAME-PHY MONITOR CAPTURE (beacons + data MPDU + wlan0 802.1X + iw link RX counters, during-window box snapshots) to distinguish not-radiated vs radiated-undecodable vs delivered-but-dropped; CONDITIONAL FIX: ap_mlme_band_rate (params 106) posting 0x322/0x323
+
+A50 (decoder21, next/trackA/A50-client-eapol-rx-decode.md, 767 lines) re-derived the A49 result:
+
+* **The client-side is not the cause:** the client associated, armed the wpa_supplicant post-association
+  10 s authentication/4-way timeout (supplicant.log:1412) and logged zero EAPOL-Key RX for 10.003 s;
+  the reason-3 deauth is that timer firing - a consequence, not a cause.
+* **The box-side "msg1 TX COMPLETED" is only ring/DMA consumption:** the three events (box t=56.645/
+  57.665/58.655, assoc+1.95/+2.97/+3.96 s) are device rptr completions, corroborated by the first
+  device-written tx_ba_info records (2 valid {user=1,tid=0}; boot snapshot all zero) - but that record
+  carries only {user,tid,valid} and gives no air/ACK proof. round298 had NO on-air capture (scan.log 0 B).
+* **The remaining host-side gap is the data-class rate/PHY context:** A49 installed only the selector
+  (sel+2=1) and block MAC (bmac=client MAC) cells; the per-band rate entries/validity are still all zero
+  (0x322/0x323 never sent), the per-user HT/VHT/HE handle blocks are zero, and the walk pass-2 gate that
+  produced the submit does not test those fields (A46 2.3/2.4). The "radiated correctly but dropped"
+  alternative is unsupported: addr2 = AP netdev MAC = BSSID, fc=0x0208, LLC 0x888e, 131-B msg1 shape, no
+  PMF.
+* A38 notify_sent=0/kick err=-16 is one fail-closed H2D announce-gate refusal then a late switch with
+  zero notifies (benign; the "stop on first rptr advance" latch is a secondary vendor-parity gap). A34
+  peer_user=0/bound=0 is the post-run DEAUTH teardown; the during-window read shows peer_user=1 bound=1
+  binds=1 and all 4 posts on the user-1 ring.
+
+**Recommended A50 fire:** same line/module pin + a host-side same-phy software monitor vif mon0 on
+ch6/2437 (single PCIe MT7922; no second radio, tcpdump absent) capturing radiotap for the whole client
+window via a dependency-free python3 AF_PACKET sniffer (pcap + decoded log), in parallel an AF_PACKET
+capture on managed wlan0 for 0x888e and a 1 Hz `iw link` RX-counter sampler; validate the capture with
+>=20 beacons and the client auth/assoc exchange (else INVALID); optional data-leg control via
+`echo 4 > dp_tx_frame`; add box-side during-window (pre-deauth) snapshots of data_tx_status/dp_tx_status/
+h2d_status, AP MAC, station dump, early full dmesg. DISCRIMINATOR: beacons but no FromDS data MPDU to the
+client = not radiated (-> rate-context lever); msg1 present with retry/bad rate = radiated-undecodable;
+msg1 clean + wlan0 0x888e = delivered to the client stack; msg1 clean but no stack frame = mac80211 drop;
+zero beacons = INVALID. CONDITIONAL fix (A51): `ap_mlme_band_rate` (params 105 -> 106, default off)
+posting vendor cfg-param 0x322 (mode 1: class 0, zero rate word) then optionally 0x323; rate-word
+semantics are [U] so the A50p read-only witness (tx_ba_info scan/last-MPDU header/rate input) comes first
+if needed.
+
+# 363. A50 CAPTURE FIRE STAGED (host-side same-phy monitor + managed-wlan0 AF_PACKET + iw sampler, during-window box snapshots) TO DISCRIMINATE NOT-RADIATED vs RADIATED-UNDECODABLE vs DELIVERED-DROPPED; FIRE LINE = A49 line, wave round299-a50; AUDIT RUNNING
+
+The A50 fire is staged (module unchanged: deploy `7d989fd6...`/105 params, patch 0023):
+
+* **Host capture (read-only):** `build/a50-monitor-sniff.py` on a same-phy monitor vif `mon0` (validated
+  live on this host: 191 beacons in 4 s) captures radiotap for the whole client window, counting beacons,
+  FromDS data frames to the client, EAPOL-to-client and 131-B msg1 frames, and writes a pcap;
+  `build/a50-wlan0-sniff.py` captures managed wlan0 AF_PACKET for 0x888e; `build/a50-iw-sampler.sh`
+  samples `iw dev wlan0 link` + station dump at 1 Hz. Started before the client, stopped after the window,
+  mon0 deleted; logs in the wave.
+* **Verdict:** A50 GATES/RESULT classifies INVALID (chain failed, mon_ok=0, beacons<20), DELIVERED TO THE
+  CLIENT STACK (wlan0 EAPOL>=1), RADIATED BUT NOT DELIVERED (FromDS data to the client>=1, wlan0 EAPOL=0),
+  or NOT RADIATED (beacons OK, to_client=0). Self-tested against all four cases; beacons-parse fixed.
+* **Rung during-window snapshots:** data_tx eapol/tx/a34 + EAPOL dmesg tail at the pre-deauth point.
+* **Staged pins:** wrapper `e3097566...`, rung `844f67b8...`; scripts pinned; line = A49 line, wave
+  `round299-a50`; guard W whitelist adds round299-a50.
+
+Independent a50-verify audit is running (host scripts read-only/safety, wrapper integration/cleanup,
+verdict parse/no false-PASS, rung perturbation, fire validity). The fire runs only after GO and needs one
+attended cold boot.
