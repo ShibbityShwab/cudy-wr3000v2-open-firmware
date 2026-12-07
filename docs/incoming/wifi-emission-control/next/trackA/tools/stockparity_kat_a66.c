@@ -69,7 +69,7 @@ int main(void)
 	check("sta-ops wire row extension",
 	      strstr(so, "data_eth=%u last_et=0x%04x last_len=%u") != NULL);
 	check("mirror witness row extension",
-	      strstr(hd, "non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u mic=8 last_len=%u last_et=0x%04x") != NULL);
+	      strstr(hd, "non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 last_len=%u last_et=0x%04x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(dp, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(so, "hi5622_fw_ram_write(") == NULL);

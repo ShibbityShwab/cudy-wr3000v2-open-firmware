@@ -1,0 +1,105 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -83,7 +83,7 @@
+ 				   u8 dst[6], u32 *reason, u32 *non_eapol,
+ 				   u16 *last_etype, u32 *protected_count,
+ 				   u32 *ccmp_tx, u32 *ccmp_fail, u32 *ccmp_pn,
+-				   u32 *ccmp_keyid, u8 last_hdr[40]);
++				   u32 *ccmp_keyid, u16 *user, u8 last_hdr[40]);
+ #include "hi5622_dp_txrx.h"
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
+@@ -355,6 +355,7 @@
+ 	u16			eapol_mirror_len;
+ 	bool			eapol_mirror_pending;
+ 	bool			eapol_mirror_protected;
++	u16			eapol_mirror_user;	/* A70: STA fw user for HW-encrypted mirror */
+ };
+ 
+ /* ------------------------------------------------------------------ */
+@@ -698,6 +699,7 @@
+ 	u32 reason;
+ 	u16 last_len;
+ 	u16 last_etype;
++	u16 last_user;
+ 	u8 last_dst[ETH_ALEN];
+ } hdtx_mirror;
+ 
+@@ -706,7 +708,7 @@
+ 				   u32 *non_eapol, u16 *last_etype,
+ 				   u32 *protected_count, u32 *ccmp_tx,
+ 				   u32 *ccmp_fail, u32 *ccmp_pn,
+-				   u32 *ccmp_keyid, u8 last_hdr[40])
++				   u32 *ccmp_keyid, u16 *user, u8 last_hdr[40])
+ {
+ 	if (state) *state = hdtx_mirror.mirrored ? 1u :
+ 			    (hdtx_mirror.dup || hdtx_mirror.fail) ? 2u : 0u;
+@@ -716,6 +718,7 @@
+ 	if (reason) *reason = hdtx_mirror.reason;
+ 	if (non_eapol) *non_eapol = hdtx_mirror.mirrored_non_eapol;
+ 	if (last_etype) *last_etype = hdtx_mirror.last_etype;
++	if (user) *user = hdtx_mirror.last_user;
+ 	if (protected_count) *protected_count = hdtx_mirror.mirrored_protected;
+ 	if (ccmp_tx) *ccmp_tx = hdtx_mirror.ccmp_tx;
+ 	if (ccmp_fail) *ccmp_fail = hdtx_mirror.ccmp_fail;
+@@ -868,7 +871,9 @@
+ 	p.dst = 0u;
+ 	p.frame = frame;
+ 	p.frame_len = len;
+-	p.user_id = 0u;
++	/* A70: plaintext Protected-bit MPDU through the STA firmware user so the
++	 * SMAC encrypts with the user key context (data_tx_ccmp=1 keeps CCMP SW). */
++	p.user_id = (hi5622_data_tx_ccmp == 0u) ? d->eapol_mirror_user : 0u;
+ 	rc = himg_build_hcc_mgmt_tx_data(wire, HI5622_HCC_FRAME_MAX_TOTAL,
+ 					 &wire_len, &p);
+ 	if (!rc)
+@@ -892,6 +897,7 @@
+ 		else if (etype != 0x888eu)
+ 			hdtx_mirror.mirrored_non_eapol++;
+ 		hdtx_mirror.last_etype = etype;
++		hdtx_mirror.last_user = d->eapol_mirror_user;
+ 		hdtx_mirror.last_len = len;
+ 		memcpy(hdtx_mirror.last_dst, d->eapol_mirror_mpdu + 4u,
+ 		       ETH_ALEN);
+@@ -1090,6 +1096,10 @@
+ 		memcpy(d->eapol_mirror_mpdu, mpdu, mpdu_len);
+ 		d->eapol_mirror_len = (u16)mpdu_len;
+ 		d->eapol_mirror_protected = dec.protect ? true : false;
++		d->eapol_mirror_user = (hi5622_data_tx_user && d->peer_bound &&
++				       d->eapol_mirror_protected &&
++				       !is_multicast_ether_addr(mpdu + 4u)) ?
++				      d->peer_user : 0u;
+ 		d->eapol_mirror_pending = true;
+ 		schedule_work(&d->eapol_mirror_work);
+ 	}
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -82,7 +82,7 @@
+ 					  u32 *non_eapol, u16 *last_etype,
+ 					  u32 *protected_count, u32 *ccmp_tx,
+ 					  u32 *ccmp_fail, u32 *ccmp_pn,
+-					  u32 *ccmp_keyid, u8 last_hdr[40]);
++					  u32 *ccmp_keyid, u16 *user, u8 last_hdr[40]);
+ 
+ /* A40 read-only witnesses (corrected addresses; the A39 values were an
+  * objdump halfword-column transposition, A40 section 1):
+@@ -1954,15 +1954,16 @@
+ 		    mct = 0u, mcf = 0u, mpn = 0u, mkid = 0u;
+ 		u16 mlen = 0u, met = 0u;
+ 		u8 mdst[6] = { 0u }, mhdr[40] = { 0u };
++		u16 muser = 0u;
+ 
+ 		hi5622_data_tx_mirror_witness(&mstate, &mcount, &mlen, mdst,
+ 					      &mreason, &mnon, &met, &mprot,
+-					      &mct, &mcf, &mpn, &mkid, mhdr);
++					      &mct, &mcf, &mpn, &mkid, &muser, mhdr);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u mic=8 last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1)\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1)\n",
+ 				 mstate == 1u ? "mirrored" :
+ 				 mstate == 2u ? "skipped" : "none",
+-				 mcount, mprot, mnon, mct, mcf, mpn, mkid, mlen,
++				 mcount, mprot, mnon, mct, mcf, mpn, mkid, muser, mlen,
+ 				 met, mdst, mreason, 40, mhdr);
+ 	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
