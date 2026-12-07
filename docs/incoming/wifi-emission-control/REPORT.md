@@ -13227,3 +13227,28 @@ waves/round321-stockwrite/analysis/) resolved U1 as far as host-only evidence al
 **Decision required from the owner before any fire: authorize the 8-frame 0x014D rate-context-init lever (host-side,
 default-off, allowlisted, prechecked, one fire) - or choose the firmware patch P-A - or defer to the stock-runtime
 witness. Implementation can proceed (default-off) while the decision is made; the fire will not happen without it.**
+
+# 426. A56 AUDIT = FINAL GO CONDITIONAL ON EXPLICIT OWNER AUTHORIZATION: THE 8 FRAMES ARE BYTE-EXACT AND THE SAFETY REVIEW PASSED (ALLOWLISTED, READ-ONLY PRECHECK ALL-OR-NOTHING, ONE BATCH/LOAD, DEFAULT-0 BYTE-IDENTICAL, NO GENERIC WRITE API); THE 0x014D WRITE PRIMITIVE IS UNPRECEDENTED IN STOCK SO THE FIRE IS HELD UNTIL THE OWNER SAYS YES. Residual risks to accept: partial state on a mid-batch post failure (no rollback/retry), the 8th frame value is runtime-resolved and only range-checked, no lock against concurrent firmware init writes, and within-load irreversibility (physical recovery door is the only undo).
+
+The A56 package (round322-a56) is audited and fire-ready, but the fire is gated: the manifest states NOT AUTHORIZED
+and the auditor confirmed no fire without the owner explicit yes. Verified:
+
+* Pins exact (module 49d8e285/2,079,796 B/109 params; deploy d8f63a21/635,784 B/109; patch 0041 454857e9/377 lines/
+  11 hunks/5 files; build.sh ebcd363f unchanged); patch forward/reverse/apply-check OK; KATs through A56 24/24;
+  harness 55/55.
+* **The 8 frames are byte-exact:** the auditor compared the artifact wire hex (round321-stockwrite/
+  analysis/ctx-init-frames.txt) against the A56 KAT expected hex - all 8 match exactly, and the KAT independently
+  rebuilds each 54-B frame via the production builder.
+* Safety PASS: no generic address/value parameter (no new module_param/sysfs/debugfs/write API); only the 8 hardcoded
+  entries; read-only precheck of all 8 targets must read 0 else state=3 precheck-failed and the whole batch is skipped;
+  live user CA resolved read-only and range-checked else state=2; ctx_init_attempted set BEFORE resolve/precheck/send
+  (one batch per load, never retried); mid-batch post failure -> state=4 fail-closed; default rate_vector_cfg=0
+  returns before any read/frame (byte-identical); placement after the 0x00E3 post, before notify/msg1; params 109.
+* Frozen package verified (wrapper e93e6233, rung db6cab44, witness f6ba697f, a55checks e22179d3, launcher 02d98218;
+  manifest corrected size column, A56-2 sha 0864fd52; selftests 6/6, 9/9, 12/12, 50/50; smoke genuine).
+
+**Awaiting the owner explicit authorization to fire round322-a56 (the 0x014D rate-context-init lever).** On yes: fire,
+read D-INIT (state=sent posted=8 + readback), W-DESC2 (rate=0x0EFF/fmt nonzero), then D-AIR (own-BSSID FromDS 131-B /
+client EAPOL RX -> PASS-STEP, then 4-way PASS-FULL). On no: fall back to firmware patch P-A (owner approval). If the
+fire shows rate still 0 (D3): decode only, no blind retries; if AP down/exception (D4): stop and use the armed recovery
+door.

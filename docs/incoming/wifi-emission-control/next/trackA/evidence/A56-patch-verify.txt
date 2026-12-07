@@ -1,0 +1,4 @@
+== A56 patch 0041 verification
+0041-a56-rate-ctx-init.patch sha256 454857e9a009395a36de6af2967ba03ab632519a13094bc3005ef012867e652d size 13,084 B lines 377 hunks 11 files 5
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_ap_mlme.c (hardcoded 8-entry 0x014D allowlist, read-only precheck, one-shot/fail-closed batch after the 0x00E3 post, readback witness getter), hi5622_ap_mlme_logic.c/h (carrier ex-builder with explicit fb/pad + 26-B ctx-init body builder), hi5622_driver.h (witness prototype), h2d_send.c (critical-block tx-witness ctx-init readback row). No new param (rate_vector_cfg stays the only gate), no generic write API, no H2D frame at default 0, no register/firmware write at default 0.

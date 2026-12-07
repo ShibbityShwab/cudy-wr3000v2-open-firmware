@@ -1,0 +1,4 @@
+== A56 frames + gates
+All eight frames are the exact 54-B artifact bytes from build/linux-kbuild/waves/round321-stockwrite/analysis/ctx-init-frames.txt (g0/id1 fb=4 total=0x36 tag 5a5a, key 4d01, len 1a00, body "mac 0x<addr8> 0x<val8>"+NUL, 4-B zero tail); KAT rebuilds them with hap_build_cfg_event_ex(key=0x014D, fb=4, pad=0) + hap_build_ctx_init_body and compares byte-for-byte: 24/24 PASS.
+Targets/values: 0x0014BF2C=0x0C000000; 0x0018B37C=0x01000000; 0x0018B854=0x0018B80C; 0x0018B6AC/6C0/6D4/6E8=0x00002000; 0x0018B858=<live uid1 user CA, resolved read-only from user table 0x00171510 (+4 stride, +0x14 base), artifact 0x001270A0>.
+Gates: rate_vector_cfg==1 only; attempted once per load (ctx_init_attempted); live user CA must resolve (else skipped); read-only precheck of ALL eight targets must read 0 (else precheck-failed, no frames sent); posts stop on first failure (no retry); precheck-fail/one-shot state is witnessed in the critical block.

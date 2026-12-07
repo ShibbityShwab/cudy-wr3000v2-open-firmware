@@ -1,0 +1,377 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -265,6 +265,14 @@
+ 	/* A55f: the default-off 0x00E3 rate-vector config-key post */
+ 	u32	assoc_rate_cfg, assoc_rate_cfg_refused;
+ 	u32	rate_cfg_oneshot;
++	/* A56: allowlisted 0x014D rate-context-init lever (default off via
++	 * rate_vector_cfg=1) - at most one batch per load, never retried. */
++	u32	ctx_init_attempted;
++	u32	ctx_init_state;	/* 0 none, 1 sent, 2 skipped, 3 precheck-fail, 4 post-fail */
++	u32	ctx_init_posted;
++	u32	ctx_init_prefail_addr;
++	u32	ctx_init_prefail_val;
++	u32	ctx_init_vals[10];
+ 	u32	teardown_host, teardown_tx, teardown_unknown;
+ 	int	last_err;
+ };
+@@ -650,30 +658,29 @@
+  * the A37 family used).  Factored out so the vendor-parity sta_vap_info_syn
+  * (key 0x0077) can be posted from the same family loop with its own dmesg
+  * marker ("ap_mlme_sta_vap_info"). */
+-static int hap_post_cfg_frame(const char *what, u16 key, const u8 *body,
+-			      u16 body_len)
++static int hap_post_cfg_frame_ex(const char *what, u16 key, const u8 *body,
++				 u16 body_len, u8 fb, u8 pad)
+ {
+ 	u8 wire[HSOP_HCC_HDR_LEN + 8u + 2u + 2u + 4u + 0x90u];
+ 	size_t total;
+-	u8 *b = wire;
+ 
+ 	if (!what || !body || body_len == 0u || body_len > 0x90u)
+ 		return -ENOSPC;
+-	/* A55f: the exact proven carrier (group0/alloc1/id1/tag0x5a5a + 8-B cfg
+-	 * header token + key/len + body + 4-B 0xff trailer) is the pure,
+-	 * host-KATed hap_build_cfg_event(); bytes are unchanged for the whole
+-	 * accepted family. */
+-	total = hap_build_cfg_event(wire, sizeof(wire), key, body, body_len,
+-				    (u8)(hap.vap_id & 0x0fu));
++	total = hap_build_cfg_event_ex(wire, sizeof(wire), key, body, body_len,
++				       fb, pad);
+ 	if (!total)
+ 		return -ENOSPC;
+-	/* The g0 id1 config-event carrier (the proven key lane shape,
+-	 * unchanged since A29): hdr[12] token[8] key[2] len[2] body[len]
+-	 * pad[4]. */
+-	(void)b;
+ 	return hi5622_frame_post(hap.ctx, wire, total, what, NULL);
+ }
+ 
++static int hap_post_cfg_frame(const char *what, u16 key, const u8 *body,
++			      u16 body_len)
++{
++	/* the accepted family: hap.vap_id / 0xff trailer (bytes unchanged) */
++	return hap_post_cfg_frame_ex(what, key, body, body_len,
++				     (u8)(hap.vap_id & 0x0fu), 0xffu);
++}
++
+ static unsigned int hap_collect_rates(const u8 *ies, u32 ies_len, u8 *rates)
+ {
+ 	unsigned int n = 0;
+@@ -1144,6 +1151,148 @@
+  * notify/msg1); one-shot and fail-closed - any error is logged and the
+  * association path continues.  At rate_vector_cfg=0 nothing is built or
+  * posted (accepted line byte-identical). */
++/* A56 (2026-12-07): the allowlisted 0x014D rate-context-init lever.
++ * Runs only with the existing default-off rate_vector_cfg=1, once per load,
++ * after the 0x00E3 config post and after the association/user is established.
++ * The eight hardcoded 32-bit CPU writes are the ONLY targets; the whole batch
++ * is refused (never partial, never retried) if a read-only precheck shows any
++ * target non-zero or the live user CA cannot be resolved. */
++#define HAP_CTX_INIT_N 8u
++static const u32 hap_ctx_init_addr[HAP_CTX_INIT_N] = {
++	0x0014bf2cu,	/* uid1 slot record: rec[2]=idx, rec[3]=0x0C */
++	0x0018b37cu,	/* ctx[0]+0x30 word: byte +0x33 = 1 (E106C gate) */
++	0x0018b854u,	/* ctx[0]+0x508 fake band object */
++	0x0018b6acu,	/* ctx[0]+0x360 entry ac0 */
++	0x0018b6c0u,	/* ctx[0]+0x360 entry ac1 */
++	0x0018b6d4u,	/* ctx[0]+0x360 entry ac2 */
++	0x0018b6e8u,	/* ctx[0]+0x360 entry ac3 */
++	0x0018b858u,	/* ctx[0]+0x50C live user CA (value resolved at run time) */
++};
++static const u32 hap_ctx_init_val[HAP_CTX_INIT_N - 1u] = {
++	0x0c000000u, 0x01000000u, 0x0018b80cu,
++	0x00002000u, 0x00002000u, 0x00002000u, 0x00002000u,
++};
++
++static bool hap_resolve_user_ca(struct hi5622_pci *ctx, u32 *out)
++{
++	u32 count, stride, base, ca;
++
++	if (!ctx || !out)
++		return false;
++	count = hi5622_fw_ram_read(ctx, 0x00171510u) & 0xffffu;
++	stride = hi5622_fw_ram_read(ctx, 0x00171510u + 4u);
++	base = hi5622_fw_ram_read(ctx, 0x00171510u + 0x14u);
++	if (count <= 1u || stride == 0u || stride > 0x800u ||
++	    base < 0x100000u || base > 0x217ff0u)
++		return false;
++	ca = base + stride;	/* uid 1 */
++	if (ca < 0x100000u || ca > 0x217ff0u)
++		return false;
++	*out = ca;
++	return true;
++}
++
++static void hap_witness_ctx_init(void)
++{
++	struct hi5622_pci *ctx = hap.ctx;
++	u32 *v = hap.ctx_init_vals;
++	unsigned int i;
++
++	if (!ctx)
++		return;
++	for (i = 0; i < 10u; i++)
++		v[i] = 0u;
++	v[0] = hi5622_fw_ram_read(ctx, 0x0014bf2cu);
++	v[1] = hi5622_fw_ram_read(ctx, 0x0018b37cu);
++	for (i = 0; i < 4u; i++)
++		v[2u + i] = hi5622_fw_ram_read(ctx, 0x0018b6acu + 0x14u * i);
++	v[6] = hi5622_fw_ram_read(ctx, 0x0018b854u);
++	v[7] = hi5622_fw_ram_read(ctx, 0x0018b858u);
++	{
++		u32 uca = 0u;
++
++		if (hap_resolve_user_ca(ctx, &uca))
++			v[8] = hi5622_fw_ram_read(ctx, uca + 0x328u) & 0xffffu;
++	}
++	v[9] = (u32)hap.ctx_init_posted;
++}
++
++static void hap_post_rate_ctx_init(void)
++{
++	u8 body[26];
++	u32 live_user_ca = 0u, val;
++	unsigned int i;
++	int rc;
++
++	if (hi5622_ap_mlme_rate_vector_cfg != 1u)
++		return;
++	if (hap.ctx_init_attempted)
++		return;
++	hap.ctx_init_attempted = 1u;
++	/* resolve the live uid1 user CA before any write; refuse if not sane */
++	if (!hap_resolve_user_ca(hap.ctx, &live_user_ca)) {
++		hap.ctx_init_state = 2u;
++		dev_warn(&hap.ctx->pdev->dev,
++			 "ctx-init: skipped reason=user-ca-unresolved (no frames sent)\n");
++		return;
++	}
++	/* read-only precheck: every target must currently read 0 */
++	for (i = 0; i < HAP_CTX_INIT_N; i++) {
++		u32 v = hi5622_fw_ram_read(hap.ctx, hap_ctx_init_addr[i]);
++
++		if (v != 0u) {
++			hap.ctx_init_state = 3u;
++			hap.ctx_init_prefail_addr = hap_ctx_init_addr[i];
++			hap.ctx_init_prefail_val = v;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ctx-init: precheck-failed target=0x%08x val=0x%08x (no frames sent)\n",
++				 hap_ctx_init_addr[i], v);
++			return;
++		}
++	}
++	/* post the eight hardcoded frames, one shot, fail-closed */
++	for (i = 0; i < HAP_CTX_INIT_N; i++) {
++		val = (i + 1u == HAP_CTX_INIT_N) ?
++		      live_user_ca : hap_ctx_init_val[i];
++
++		if (hap_build_ctx_init_body((char *)body, hap_ctx_init_addr[i],
++					    val) != 26u)
++			break;
++		rc = hap_post_cfg_frame_ex("ap_mlme_ctx_init",
++					   0x014du, body, 26u, 4u, 0x00u);
++		if (rc) {
++			hap.ctx_init_state = 4u;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ctx-init: post-failed frame=%u addr=0x%08x rc=%d (no retry)\n",
++				 i, hap_ctx_init_addr[i], rc);
++			hap_witness_ctx_init();
++			return;
++		}
++		hap.ctx_init_posted++;
++	}
++	hap.ctx_init_state = 1u;
++	hap_witness_ctx_init();
++	dev_info(&hap.ctx->pdev->dev,
++		 "ctx-init: sent=1 posted=%u slot=0x%08x c33=0x%08x rate=0x%08x,0x%08x,0x%08x,0x%08x b508=0x%08x b50c=0x%08x u328=0x%04x (0x014D batch, one-shot)\n",
++		 hap.ctx_init_posted, hap.ctx_init_vals[0], hap.ctx_init_vals[1],
++		 hap.ctx_init_vals[2], hap.ctx_init_vals[3],
++		 hap.ctx_init_vals[4], hap.ctx_init_vals[5],
++		 hap.ctx_init_vals[6], hap.ctx_init_vals[7],
++		 hap.ctx_init_vals[8]);
++}
++
++void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state, u32 *posted)
++{
++	unsigned int i;
++
++	if (!out || !state || !posted)
++		return;
++	for (i = 0; i < 10u; i++)
++		out[i] = hap.ctx_init_vals[i];
++	*state = hap.ctx_init_state;
++	*posted = hap.ctx_init_posted;
++}
++
+ static void hap_post_rate_vector_cfg(const u8 *sta)
+ {
+ 	u8 body[20];
+@@ -1358,6 +1507,10 @@
+ 	}
+ 	/* A55f: after the user-cfg family, before the cfg80211 notify/msg1. */
+ 	hap_post_rate_vector_cfg(req.sa);
++	/* A56: after the 0x00E3 config post and the established user: the
++	 * allowlisted 0x014D rate-context-init batch (only with rate_vector_cfg=1,
++	 * once per load). */
++	hap_post_rate_ctx_init();
+ 	if (!s->host_notified) {
+ 		/* A32 P3: with ap_mlme_notify_late=1 this is the notify point
+ 		 * (after user_add + asoc states 1/3); with the accepted order
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -11,6 +11,13 @@
+  */
+ #include "hi5622_ap_mlme_logic.h"
+ 
++#ifdef __KERNEL__
++#include <linux/kernel.h>
++#else
++#include <stdio.h>
++#define scnprintf snprintf
++#endif
++
+ /* A29 P-AS2 (2026-12-04): default-off gate for keeping the RSNE (EID 48) in
+  * the AP's beacon IE store -> assoc-response pick.  The module parameter is
+  * ap_mlme_assoc_fix (registered in hi5622_ap_mlme.c); 0 = accepted line
+@@ -753,8 +760,8 @@
+ }
+ 
+ /* A55f (2026-12-07): see the header. */
+-size_t hap_build_cfg_event(u8 *wire, size_t cap, u16 key, const u8 *body,
+-			   u16 body_len, u8 b3)
++size_t hap_build_cfg_event_ex(u8 *wire, size_t cap, u16 key, const u8 *body,
++			      u16 body_len, u8 fb, u8 pad)
+ {
+ 	size_t total = 12u + 8u + 2u + 2u + (size_t)body_len + 4u;
+ 
+@@ -762,28 +769,55 @@
+ 	    total > cap)
+ 		return 0u;
+ 	memset(wire, 0, total);
+-	wire[0] = 0u;			/* group 0 */
+-	wire[1] = 0x01u;		/* alloc nibble 1 */
++	wire[0] = 0u;
++	wire[1] = 0x01u;
+ 	wire[2] = 0u;
+-	wire[3] = (u8)(b3 & 0x0fu);
++	wire[3] = (u8)(fb & 0x0fu);
+ 	wire[4] = (u8)(total & 0xffu);
+ 	wire[5] = (u8)((total >> 8) & 0xffu);
+-	wire[6] = 0x01u;		/* id 1 = config event */
++	wire[6] = 0x01u;
+ 	wire[7] = 0u;
+ 	wire[8] = 0u;
+ 	wire[9] = 0u;
+-	wire[10] = 0x5au;		/* tag 0x5a5a */
++	wire[10] = 0x5au;
+ 	wire[11] = 0x5au;
+-	wire[12u + 4u] = 0x01u;		/* token[8] byte 4 = 1 (proven carrier) */
++	wire[16] = 0x01u;		/* 8-B cfg header token byte 4 */
+ 	wire[20] = (u8)(key & 0xffu);
+ 	wire[21] = (u8)(key >> 8);
+ 	wire[22] = (u8)(body_len & 0xffu);
+ 	wire[23] = (u8)(body_len >> 8);
+ 	memcpy(wire + 24u, body, body_len);
+-	memset(wire + 24u + body_len, 0xff, 4u);	/* fixed pad trailer */
++	memset(wire + 24u + body_len, pad, 4u);
+ 	return total;
+ }
+ 
++size_t hap_build_ctx_init_body(char body[26], u32 addr, u32 val)
++{
++	int n;
++
++	if (!body)
++		return 0u;
++	memset(body, 0, 26u);
++	n = scnprintf(body, 26u, "mac 0x%08x 0x%08x", addr, val);
++	if (n < 0 || n >= 26)
++		return 0u;
++	return 26u;	/* 25 chars + NUL */
++}
++
++size_t hap_build_cfg_event(u8 *wire, size_t cap, u16 key, const u8 *body,
++			   u16 body_len, u8 b3)
++{
++	size_t total = 12u + 8u + 2u + 2u + (size_t)body_len + 4u;
++
++
++	if (!wire || !body || body_len == 0u || body_len > 0x90u ||
++	    total > cap)
++		return 0u;
++	(void)total;
++	return hap_build_cfg_event_ex(wire, cap, key, body, body_len, b3,
++				      0xffu);
++}
++
+ void hap_build_rate_vector_body(u8 body[20], const u8 mac[6])
+ {
+ 	if (!body)
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -393,6 +393,15 @@
+ size_t hap_build_cfg_event(u8 *wire, size_t cap, u16 key, const u8 *body,
+ 			   u16 body_len, u8 b3);
+ 
++/* A56: the same proven g0-id1 carrier with an explicit hdr[3] (fb) and
++ * trailer pad byte.  key 0x014D uses fb=4 and a 0x00 tail (the stock write
++ * frames artifact); the accepted family uses hap.vap_id / 0xff. */
++size_t hap_build_cfg_event_ex(u8 *wire, size_t cap, u16 key, const u8 *body,
++			      u16 body_len, u8 fb, u8 pad);
++
++/* A56: the allowlisted 0x014D body: "mac 0x<addr8> 0x<val8>" + NUL = 26 B. */
++size_t hap_build_ctx_init_body(char body[26], u32 addr, u32 val);
++
+ /* body = 00*4 | MAC(6) | 0*5 | 0x0F=01 | 0x10..0x11=FF 0E | 0x12=01 | 0
+  * (the decoded 0x00E3 field map: user+0x32A bit2/bit0, u16 user+0x328). */
+ void hap_build_rate_vector_body(u8 body[20], const u8 mac[6]);
+--- a/hi5622_driver.h
++++ b/hi5622_driver.h
+@@ -218,6 +218,7 @@
+ u32  hi5622_transport_page(struct hi5622_pci *ctx, u32 off);
+ u32  hi5622_reg_read_ca(struct hi5622_pci *ctx, u32 ca);
+ u32  hi5622_fw_ram_read(struct hi5622_pci *ctx, u32 cpu);
++void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state, u32 *posted);
+ /* lane wifi-double-setmac (2026-11-30): the one gated firmware-RAM u32 write
+  * helper (the NEVER-WRITE gate of transport.c's hi5622_write32 applies).  The
+  * only caller is the host-mode-byte route of the set_mac step; range-checked
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -73,6 +73,10 @@
+ #include "h2d_send_logic.h"
+ #include "hi5622_dp_txrx.h"
+ 
++/* A56: 0x014D rate-context-init readback witness (implemented in ap_mlme.c). */
++extern void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state,
++					     u32 *posted);
++
+ /* A40 read-only witnesses (corrected addresses; the A39 values were an
+  * objdump halfword-column transposition, A40 section 1):
+  *  - FUN_000A4FC8's VAP-array literal at CA 0x000A4FF4 is 0x0015CA08 (bytes
+@@ -1887,6 +1891,25 @@
+ 				 "] vap144c=0x%02x d6c=0x%02x d6d=0x%02x\n",
+ 				 v & 0xffu, d6fw & 0xffu, (d6fw >> 8) & 0xffu);
+ 	}
++	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
++	{
++		u32 cw[10] = { 0u }, cstate = 0u, cposted = 0u;
++		const char *cst = "none";
++
++		hi5622_ap_mlme_ctx_init_witness(cw, &cstate, &cposted);
++		if (cstate == 1u)
++			cst = "sent";
++		else if (cstate == 2u)
++			cst = "skipped";
++		else if (cstate == 3u)
++			cst = "precheck-failed";
++		else if (cstate == 4u)
++			cst = "post-failed";
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness ctx-init: state=%s posted=%u slot=%08x c33=%08x rate=%08x,%08x,%08x,%08x b508=%08x b50c=%08x u328=%04x\n",
++				 cst, cposted, cw[0], cw[1], cw[2], cw[3], cw[4],
++				 cw[5], cw[6], cw[7], cw[8] & 0xffffu);
++	}
+ 	*pp = pos;
+ }
+ 
