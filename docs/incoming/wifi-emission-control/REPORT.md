@@ -13686,3 +13686,12 @@ next decode is the class-5 protected-MPDU/firmware path, not the AAD.
 `rx_dropped`, `/sys/class/net/wlan0/statistics/*` deltas, full `iw dev wlan0 station dump`, host dmesg wlan0/mac80211 lines) plus AP-side mirror-post counts before/after the pings.
 That distinguishes: (a) PHY RX delta > 0 with netdev delta 0 => frames radiate and the client MAC drops them (MIC/PN/class-5 header) -> decode the protected MPDU acceptance;
 (b) PHY RX delta 0 => the class-5 path does not radiate protected data frames at all -> decode the firmware mgmt-TX lane acceptance of Protected data MPDUs / find a radiating path for protected data.
+
+# 449. ROUND339 DECIDER FIRE: THE MIRROR COUNTER DID NOT MOVE DURING THE STATIC-ARP PINGS AND THE CLIENT SHOWS HEAVY TX RETRIES, SO THE BOX-SIDE PATH DID NOT GENERATE/DELIVER THE TEST TRAFFIC AS EXPECTED. Raw rows: `A53 W7B DIAG rx_pkts_delta=0 rx_bytes_delta=0 ap_ccmp_delta=0 dot11fcs_delta=0`; client station dump: `rx bytes 4604 rx packets 42 tx bytes 4366 tx packets 42 tx retries 168 tx failed 12 rx drop misc 2 signal -32 last ack -31 tx bitrate 65.0 MBit/s MCS 7 rx bitrate 1.0 MBit/s`; client connected (`Key negotiation completed`, CTRL-EVENT-CONNECTED) and the user-space UFW log shows the client actively emitting mDNS from its 192.168.99.2 address. The mirror row total was `mirrored=13 prot=11 ccmp=11 fail=0 pn=0x9 keyid=2` (the 11 encryptions happened before the ping window). Two readings: (a) the box-side h2d_status read/parse returned empty (the audit N3 risk) and the delta is not a measurement, or (b) the box did not emit ICMP toward the client during the window. The client-side 168 tx retries / 12 tx failed additionally suggest the AP is not ACKing the client data frames as expected - a reverse-direction issue worth checking with box link counters and client retry deltas.
+
+* Static ARP both ways was installed (round337 mechanism); pings still 100% loss.
+* This run also A33 INVALID via A28 (tx_completions=0) and A52 INVALID (beacon witness) - decider rows INVALID, evidence rows intact.
+
+**Next (round340, package-only):** log the RAW direct-eapol row before/after (both h2d_status and data_tx_status) instead of only a parsed value, plus
+box `ip -s link show wlan0` before/after (did the AP netdev transmit at all), box ping rc/output, and client station-dump retry/failed deltas around the pings.
+That distinguishes "counter read failed" from "box never transmitted" and shows whether the client frames are being ACKed.
