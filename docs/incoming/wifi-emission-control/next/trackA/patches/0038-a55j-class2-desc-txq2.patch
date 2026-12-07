@@ -1,0 +1,222 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -1598,7 +1598,24 @@
+ 	u8  ls_state;
+ 	u32 ls_ok;
+ 	char ls_hits[H2D_WITNESS_HITS_LEN];
++	/* A55j: per-uid slot record + live rate-context (W-CLASS2) */
++	u32 slot_rec, c2_idx, c2_st, c2_scan_hits;
++	u32 c2_sel[4], c2_gate[3], c2_bind[3], c2_rate3;
++	u32 c2_b2b8, c2_b2cc, c2_b2fc, c2_b328;
++	u32 c2_ac;
++	/* A55j: per-AC list tails + live descriptor (W-DESC2) */
++	u32 desc_first[5], desc_last[5];
++	u32 desc_cls, desc_cnt, desc_rate, desc_fmt, desc_pl, desc_b60, desc_b61, desc_b64;
++	u32 desc_ok[5];
++	/* A55j: TXQ ctrl objects (W-TXQ2); ctl words 0..5 for AC0..3,5 */
++	u32 txq2_bptr;
++	u32 txq2_ctl[5][6];
++	u32 txq2_head[5], txq2_tail[5], txq2_cnt[5];
++	u32 txq2_db[5], txq2_cs[5];
+ };
++
++/* A55j: fixed AC order for the descriptor/TXQ witnesses */
++static const u8 h2d_w_ac_order[5] = { 0u, 1u, 2u, 3u, 5u };
+ static struct {
+ 	u32 n;
+ 	struct h2d_witness_sample s[H2D_WITNESS_MAX_SAMPLES];
+@@ -1676,6 +1693,101 @@
+ 			chunk[nchunk++] = cur;
+ 		h2d_ls_target_ids(ctx, chunk, nchunk, s->ls_hits, sizeof(s->ls_hits));
+ 	}
++	/* A55j W-CLASS2: per-uid slot record + live rate context */
++	s->slot_rec = hi5622_fw_ram_read(ctx, 0x0014bf2cu);
++	s->c2_idx = (s->slot_rec >> 16) & 0xffu;
++	for (ci = 0; ci < 64u; ci++) {
++		u32 stw = hi5622_fw_ram_read(ctx,
++					     0x0018b34cu + 0x514u * ci + 0x30u);
++
++		if (((stw >> 24) & 0xffu) == 1u) {
++			s->c2_scan_hits++;
++			if (s->c2_scan_hits <= 8u)
++				s->c2_sel[0] = (s->c2_sel[0] & 0x00ffffffu) |
++					       (ci << 24); /* first hit in top byte */
++		}
++	}
++	{
++		u32 cb = 0x0018b34cu + 0x514u * s->c2_idx;
++		u32 w33, w7c, w2b8, w2fc;
++
++		w33 = hi5622_fw_ram_read(ctx, cb + 0x30u);
++		s->c2_st = (w33 >> 24) & 0xffu;
++		s->c2_sel[1] = hi5622_fw_ram_read(ctx, cb + 0x3cu);
++		s->c2_sel[2] = hi5622_fw_ram_read(ctx, cb + 0x108u);
++		s->c2_sel[3] = hi5622_fw_ram_read(ctx, cb + 0x140u);
++		s->c2_sel[0] = hi5622_fw_ram_read(ctx, cb + 0x7cu);
++		s->c2_gate[0] = hi5622_fw_ram_read(ctx, cb + 0x508u);
++		s->c2_gate[1] = hi5622_fw_ram_read(ctx, cb + 0x50cu);
++		s->c2_gate[2] = hi5622_fw_ram_read(ctx, cb + 0x510u);
++		w2b8 = hi5622_fw_ram_read(ctx, cb + 0x2b8u);
++		w7c = 0u;
++		(void)w7c;
++		s->c2_b2b8 = w2b8;
++		s->c2_b2cc = hi5622_fw_ram_read(ctx, cb + 0x2ccu);
++		w2fc = hi5622_fw_ram_read(ctx, cb + 0x2fcu);
++		s->c2_b2fc = w2fc;
++		s->c2_b328 = hi5622_fw_ram_read(ctx, cb + 0x328u);
++		(void)w33;
++	}
++	s->c2_ac = hi5622_fw_ram_read(ctx, 0x0010650cu) & 0x3fu;
++	if (s->c2_ac < 5u)
++		s->c2_rate3 = hi5622_fw_ram_read(ctx, 0x0018b34cu +
++						0x514u * s->c2_idx + 0x360u +
++						0x14u * s->c2_ac) & 0xffffffu;
++	/* A55j W-DESC2: per-AC list head/tail + live descriptor (PKTRAM CA) */
++	for (ci = 0; ci < 5u; ci++) {
++		u32 ac = h2d_w_ac_order[ci];
++		u32 A = H2D_BS_BAND0_CPU + 0xdf4u + 0x14u * ac;
++		u32 first = hi5622_fw_ram_read(ctx, A);
++		u32 last = hi5622_fw_ram_read(ctx, A + 4u);
++		u32 w0, w1, w2;
++
++		s->desc_first[ci] = first;
++		s->desc_last[ci] = last;
++		if (last < 0x01000000u || last > 0x011dffffu)
++			continue;
++		w0 = hi5622_reg_read_ca(ctx, last + 0x5cu);
++		w1 = hi5622_reg_read_ca(ctx, last + 0x60u);
++		w2 = hi5622_reg_read_ca(ctx, last + 0x64u);
++		s->desc_cls = (hi5622_reg_read_ca(ctx, last + 0x0cu) >> 16) & 0xffu;
++		s->desc_cnt = (hi5622_reg_read_ca(ctx, last + 0x62u) >> 7) & 0x7fu;
++		s->desc_rate = hi5622_reg_read_ca(ctx, last + 0xccu) & 0xffffu;
++		s->desc_fmt = hi5622_reg_read_ca(ctx, last + 0xe4u) & 0xffffu;
++		s->desc_pl = w0;
++		s->desc_b60 = w1 & 0xffu;
++		s->desc_b61 = (w1 >> 8) & 0xffu;
++		s->desc_b64 = w2 & 0xffu;
++		s->desc_ok[ci] = 1u;
++	}
++	/* A55j W-TXQ2: band object pointer -> ctrl objects (r0 bug fixed) */
++	s->txq2_bptr = hi5622_fw_ram_read(ctx, 0x0015e408u);
++	if (s->txq2_bptr >= 0x00100000u && s->txq2_bptr <= 0x002fffffu) {
++		for (ci = 0; ci < 5u; ci++) {
++			u32 ac = h2d_w_ac_order[ci];
++			u32 ctrl = s->txq2_bptr + 0x410u + 0x28u * ac;
++			unsigned int k;
++
++			for (k = 0; k < 6u; k++)
++				s->txq2_ctl[ci][k] = hi5622_fw_ram_read(ctx, ctrl + 4u * k);
++			{
++				u32 A = H2D_BS_BAND0_CPU + 0xdf4u + 0x14u * ac;
++
++				s->txq2_head[ci] = hi5622_fw_ram_read(ctx, A);
++				s->txq2_tail[ci] = hi5622_fw_ram_read(ctx, A + 4u);
++				s->txq2_cnt[ci] = (hi5622_fw_ram_read(ctx, H2D_BS_BAND0_CPU + 0xdfcu + 0x14u * ac) >> 8) & 0xffu;
++			}
++			{
++				u32 db = s->txq2_ctl[ci][4];
++				u32 cs = s->txq2_ctl[ci][5];
++
++				if (db >= 0x40000000u && db <= 0x4fffffffU)
++					s->txq2_db[ci] = hi5622_reg_read_ca(ctx, db);
++				if (cs >= 0x40000000u && cs <= 0x4fffffffU)
++					s->txq2_cs[ci] = hi5622_reg_read_ca(ctx, cs);
++			}
++		}
++	}
+ 	h2d_wsnap.n++;
+ }
+ 
+@@ -1752,6 +1864,92 @@
+ 	}
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 			 " desc=unavailable (rate_ctx descriptor layout not decoded)\n");
++	/* A55j W-CLASS2: per-uid slot record + live rate context. */
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "tx-witness class2: source=%s n=%u ", src, n);
++	if (s) {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "slot@BF2C=%08x idx=%u alloc=%u scan_st1=%u live[st=%02x 3c=%08x 7c=%08x 108=%08x 140=%08x 2b9=%02x 2ba=%02x 2ff=%02x 32a=%02x rate3=%06x ac=%u bind=%08x/%08x/%08x]",
++				 s->slot_rec, s->c2_idx,
++				 (s->slot_rec >> 24) & 8u, s->c2_scan_hits,
++				 s->c2_st, s->c2_sel[1], s->c2_sel[0], s->c2_sel[2],
++				 s->c2_sel[3], (s->c2_b2b8 >> 8) & 0xffu,
++				 (s->c2_b2b8 >> 16) & 0xffu,
++				 (s->c2_b2fc >> 24) & 0xffu,
++				 (s->c2_b328 >> 16) & 0xffu, s->c2_rate3,
++				 s->c2_ac, s->c2_gate[0], s->c2_gate[1], s->c2_gate[2]);
++		if (s->slot_rec == 0u)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " reason=slot-record-zero (BF2C=0)");
++		if (s->c2_scan_hits == 0u)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " reason=ctx-init-never-ran (no st==1 in idx 0..63)");
++		if (s->c2_st != 1u)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " reason=live-idx-st=%02x", s->c2_st);
++	} else {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "reason=no-inwindow-sample");
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	/* A55j W-DESC2: per-AC list first/last + live descriptor words. */
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "tx-witness desc: source=%s n=%u ", src, n);
++	if (s) {
++		for (ci = 0; ci < 5u; ci++) {
++			u8 ac = h2d_w_ac_order[ci];
++
++			if (s->desc_ok[ci])
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " ac%u{h=%08x t=%08x cls=%u cnt=%u rate=%04x fmt=%04x pl=%08x 60/61/64=%02x/%02x/%02x}",
++						 ac, s->desc_first[ci], s->desc_last[ci],
++						 s->desc_cls, s->desc_cnt, s->desc_rate,
++						 s->desc_fmt, s->desc_pl, s->desc_b60,
++						 s->desc_b61, s->desc_b64);
++			else
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 " ac%u{h=%08x t=%08x reason=no-tail-or-not-pktram}",
++						 ac, s->desc_first[ci], s->desc_last[ci]);
++		}
++	} else {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "reason=no-inwindow-sample");
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	/* A55j W-TXQ2: band obj -> ctrl objects; all samples, fixed order. */
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "tx-witness txq2: source=%s n=%u B=%08x ", src, n,
++			 s ? s->txq2_bptr : 0u);
++	if (!s) {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "reason=no-inwindow-sample\n");
++	} else if (s->txq2_bptr < 0x00100000u || s->txq2_bptr > 0x002fffffu) {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "reason=band-obj-unresolved (u32[0x0015E408] out of range)\n");
++	} else {
++		u32 i;
++
++		for (i = 0; i < n; i++) {
++			const struct h2d_witness_sample *ss = &h2d_wsnap.s[i];
++			unsigned int ai;
++
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "s%u=", i);
++			for (ai = 0; ai < 5u; ai++)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "ac%u/%08x/%08x/%u/", h2d_w_ac_order[ai],
++						 ss->txq2_head[ai], ss->txq2_tail[ai],
++						 ss->txq2_cnt[ai]);
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "ctl=%08x,%08x,%08x,%08x hp=%02x dc=%02x db=%08x cs=%08x ",
++					 ss->txq2_ctl[0][0], ss->txq2_ctl[0][1],
++					 ss->txq2_ctl[0][2], ss->txq2_ctl[0][3],
++					 (ss->txq2_ctl[0][2] >> 16) & 0xffu,
++					 ss->txq2_ctl[0][2] & 0xffu,
++					 ss->txq2_db[0], ss->txq2_cs[0]);
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	}
++
+ 	/* W-TXQ window: first/last in-window samples + movement. */
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 			 "tx-witness txq-window: source=%s samples=%u ", src, n);

@@ -13029,3 +13029,42 @@ never ran -> architecture/MLME decode, no lever) / D-CLASS0 (H1 confirmed live: 
 D-CLASSN (H1 refuted -> decode PHY/TX-FIFO consumer); plus D-TXQ2 producer-vs-consumer (H2/H3). No host lever is
 fired. Artifacts: build/audit/class-rate-object-decode.md; waves/round317-a55i/analysis/class-rate-object-extracts.txt;
 decode_rate_desc.py.
+
+# 420. A55j FIRE = INVALID ON PACKAGE GATES (A51 witness missing/body capture + A55 CFG rows truncated by the unbudgeted witness block) BUT THE MECHANISM IS NOW PROVEN: H1 CONFIRMED - THE LIVE DATA-CLASS DESCRIPTOR CARRIES rate=0x0000 AND fmt=0x0000 (cls=0, cnt=0, pl=0x010ebec6) BECAUSE THE PER-USER BAND RATE-CONTEXT WAS NEVER INITIALISED (D-NOCTX: slot record @0x0014BF2C=0, scan_st1=0 across idx 0..63, reason=ctx-init-never-ran); THE HARDWARE DID FETCH AND CONSUME THE DESCRIPTOR (W-TXQ2: producer doorbell/consumer index advanced to 0x8003, head/tail moved, count 2->1) SO H2 IS REFUTED - THE FRAME IS LOST BECAUSE ITS RATE/FORMAT VECTOR IS ZERO, NOT BECAUSE THE HW IGNORED IT
+
+The A55j fire (round318-a55j) produced the decisive raw evidence; the verdict line is INVALID only because two
+package-level gates failed for unrelated read/emission reasons:
+
+* **H1 CONFIRMED [V] - the live descriptor is built with a zero vector:** W-DESC2 raw row from
+  build/linux-kbuild/waves/round318-a55j/a28/h2d_status.txt: `tx-witness desc: source=in-window n=5
+  ac0{h=0101cf48 t=0101d068 cls=0 cnt=0 rate=0000 fmt=0000 pl=010ebec6 60/61/64=80/40/20} ...` - the data-class
+  descriptor in the live per-AC list has **rate word 0x0000 and format descriptor 0x0000** (class 0, count field 0 =
+  one frame). A PPDU cannot be built from a zero rate/format vector. (Mgmt-direct nodes normally carry
+  desc+0xCC=0x0040, which is why management radiates.)
+* **D-NOCTX CONFIRMED [V] - the per-user band rate-context was never initialised:** W-CLASS2 raw row
+  `tx-witness class2: source=in-window n=5 slot@BF2C=00000000 idx=0 alloc=0 scan_st1=0 live[st=00 3c=00000000
+  7c=00000000 108=00000000 140=00000000 2b9=00 2ba=00 2ff=00 32a=00 rate3=000000 ac=0
+  bind=00000000/00000000/00000000] reason=slot-record-zero (BF2C=0) reason=ctx-init-never-ran (no st==1 in idx
+  0..63) reason=live-idx-st=00`. The firmware rate-context initializer (body CA 0xE1694, reached via data pointer
+  0x000E1695 at CA 0x5BDAC, stored to [obj+0x1A0] by FUN_0005B3F0) is called from firmware RX mgmt/BA handlers with
+  the uid from the RX descriptor - and in our clean-room host-MLME path those handlers never see the assoc/BA, so
+  no ctx is ever created (slot record word is zero, no st==1 slot in the whole array).
+* **H2 REFUTED [V] - the hardware did fetch and consume the descriptor:** W-TXQ2 raw row shows the band object
+  B=0x00174bf0 (resolved), ctrl words ctl=00000001,00040004,... (mode=1, capacity/entry=0x0004/0x0004), and across
+  the five in-window samples the producer doorbell/consumer index advanced: s2 db=00000000 cs=00008002, s3
+  dc=03/cs=00008003, s4 hp=03 db=00008003 cs=00008002; head/tail moved (0101cf48/0101d068) and the count went
+  2 -> 1. The descriptor was pushed to the HW ring, fetched, and processed - it died because the vector is zero.
+
+**Package-level INVALID causes (fix in the next build):** (a) A51 witness=MISSING / bodies=FAIL
+(`ht=INVALID u3b=0x? u3c=0x?`) and A55 W3B/w3b-ext/CFG rows came back EMPTY - the auditor N1 warning realised: the
+A55j witness block is not page-budgeted, so the extra class2/desc/txq2 payload pushed the later W3B/CFG/A51 witness
+rows past PAGE_SIZE (W-TXQ2 prints ~190 B per sample x 5). (b) A55 CFG then read unavailable -> CFG_OK=0. Neither
+affects the raw H1/D-NOCTX/TXQ2 evidence above.
+
+**Next step (host-only):** (1) find the host-side trigger that makes the firmware initialise the per-user band
+rate-context - prime candidate: the stock-vs-ours H2D parity of the AP-start user_cfg family (the class decode flagged
+the 0x07D5 user-rate-info body: vendor mode 0x0A / HT handles vs ours 0x02, worker CA 0x83F4C); decode the stock
+capture around client assoc for any per-STA rate/context message our line does not send; (2) design (not fire) the
+firmware-patch fallback that forces a valid rate/format into the data request (owner approval required); (3) fix the
+page-budget/emission so W3B/CFG/A51 rows survive next to the big witness rows; (4) implement the parity fix behind a
+default-off param, rebuild/stage/audit, one fire. PASS-STEP/PASS-FULL unchanged.

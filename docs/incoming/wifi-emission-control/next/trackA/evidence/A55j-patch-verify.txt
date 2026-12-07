@@ -1,0 +1,4 @@
+== A55j patch 0038 verification
+0038-a55j-class2-desc-txq2.patch sha256 5f583729846bc36c78a6b3cb81c5025c526363563ac2b885394b0ff31b69d5e2 size 8,422 B lines 222 hunks 3 files 1 (h2d_send.c)
+forward apply on fresh pre-edit copy == tree (FWD_IDENTICAL); reverse == pre-edit base (REV_IDENTICAL); git apply --check OK.
+scope: witness-only additions to the A55h/A55i in-window snapshot path (W-CLASS2 per-uid slot/idx scan/live ctx/rate3/binding words; W-DESC2 per-AC list head/tail + PKTRAM descriptor fields; W-TXQ2 band-object pointer r0-fix + ctrl objects/doorbell/consumer; txq-window row prints all samples; log ids already carry the required set). No lever, no new param, no wire/register/firmware write, no timers; default byte-identical.

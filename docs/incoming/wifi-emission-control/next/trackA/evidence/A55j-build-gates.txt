@@ -1,0 +1,4 @@
+== A55j class2/desc/txq2 witnesses (params stay 109; READ-ONLY; default byte-identical)
+- module 70eaca2c5afbf11359778579e6a2ba42da30148efb41a05d79b5a2de6b983099 size 2,069,836 B params=109; strip-debug deploy b67c75725a6fb6c8a11c2892c4324f002596834fc4b453458b1b3c938bdf6e9b size 631,316 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 263a84cddf3f14b49f855c1730e6afb4bdf5b31fe797022c2c0c6ef12aae4ef5 (new A55j block); KAT tools/stockparity_kat_a55j.c 7f8bb47a6a2c84f948dad9e7a4b2428823bedf14957dc15094fbe8296b505e9c (12 checks)
