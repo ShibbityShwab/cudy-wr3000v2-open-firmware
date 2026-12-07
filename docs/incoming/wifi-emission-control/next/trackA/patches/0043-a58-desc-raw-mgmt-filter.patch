@@ -1,0 +1,260 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -1223,64 +1223,89 @@
+ 	v[9] = (u32)hap.ctx_init_posted;
+ }
+ 
+-/* A57 (2026-12-07): bounded, read-only capture of a RADIATING mgmt node.
++/* A58 (2026-12-07): bounded, read-only capture of a RADIATING mgmt node.
+  * After a successful g0-id6 mgmt post (process context) poll the band0 AC0
+- * anchor head/tail for up to 64 x ~20 us (~1.3 ms); when the tail (or head)
+- * is a sane PKTRAM CA, snapshot the descriptor raw words.  Never blocks
+- * longer, never retries, keeps the LAST capture. */
+-#define HAP_MGMT_DESC_OFFS_N 14u
++ * anchor head/tail up to 64 x ~20 us (~1.3 ms); accept a node only if it has
++ * the mgmt signature (frame len 90..251, desc+0xCC==0, desc+0xE4==0) AND is
++ * not the current data tail.  Keep the LAST qualifying node; also remember
++ * the last non-data node seen (lastother fallback).  Never blocks longer,
++ * never retries. */
++#define HAP_MGMT_DESC_OFFS_N 15u
+ static const u16 hap_mgmt_desc_off[HAP_MGMT_DESC_OFFS_N] = {
+ 	0x000u, 0x004u, 0x008u, 0x00cu, 0x010u, 0x01cu, 0x040u,
+ 	0x05cu, 0x060u, 0x064u, 0x074u, 0x084u, 0x088u, 0x08cu,
++	0x090u,
+ };
+ static struct {
+ 	u32 captured;
+ 	u32 posts;
++	u32 qual;
+ 	u32 node;
+-	u32 cls;
++	u32 len;
+ 	u32 cc;
+ 	u32 e4;
+ 	u32 raw[HAP_MGMT_DESC_OFFS_N];
++	u32 other_node;
++	u32 other_len;
++	u32 other_cc;
++	u32 other_e4;
++	u32 other_valid;
+ } hap_mgmt_desc;
+ 
+ static void hap_mgmt_desc_sample(void)
+ {
+ 	struct hi5622_pci *ctx = hap.ctx;
+-	u32 node = 0u;
++	u32 node = 0u, datalast;
+ 	unsigned int i, k;
+ 
+ 	if (!ctx)
+ 		return;
+ 	hap_mgmt_desc.posts++;
++	datalast = hi5622_fw_ram_read(ctx, 0x0015d800u);
+ 	for (i = 0; i < 64u; i++) {
+ 		u32 head = hi5622_fw_ram_read(ctx, 0x0015d7fcu);
+ 		u32 tail = hi5622_fw_ram_read(ctx, 0x0015d800u);
+ 
+-		if (tail >= 0x01000000u && tail <= 0x011dffffu) {
++		node = 0u;
++		if (tail >= 0x01000000u && tail <= 0x011dffffu)
+ 			node = tail;
+-			break;
+-		}
+-		if (head >= 0x01000000u && head <= 0x011dffffu) {
++		else if (head >= 0x01000000u && head <= 0x011dffffu)
+ 			node = head;
+-			break;
++		if (node) {
++			u32 w64 = hi5622_reg_read_ca(ctx, node + 0x64u);
++			u32 len = (w64 >> 16) & 0xffffu;
++			u32 cc = hi5622_reg_read_ca(ctx, node + 0xccu) & 0xffffu;
++			u32 e4 = hi5622_reg_read_ca(ctx, node + 0xe4u) & 0xffffu;
++
++			if (node != datalast) {
++				hap_mgmt_desc.other_node = node;
++				hap_mgmt_desc.other_len = len;
++				hap_mgmt_desc.other_cc = cc;
++				hap_mgmt_desc.other_e4 = e4;
++				hap_mgmt_desc.other_valid = 1u;
++			}
++			if (node != datalast && hap_mgmt_desc_ok(len, cc, e4)) {
++				hap_mgmt_desc.qual++;
++				hap_mgmt_desc.node = node;
++				hap_mgmt_desc.len = len;
++				hap_mgmt_desc.cc = cc;
++				hap_mgmt_desc.e4 = e4;
++				for (k = 0; k < HAP_MGMT_DESC_OFFS_N; k++)
++					hap_mgmt_desc.raw[k] =
++						hi5622_reg_read_ca(ctx, node + hap_mgmt_desc_off[k]);
++				hap_mgmt_desc.captured = 1u;
++				break;
++			}
+ 		}
+ 		udelay(20u);
+ 	}
+-	if (!node)
+-		return;
+-	for (k = 0; k < HAP_MGMT_DESC_OFFS_N; k++)
+-		hap_mgmt_desc.raw[k] =
+-			hi5622_reg_read_ca(ctx, node + hap_mgmt_desc_off[k]);
+-	hap_mgmt_desc.node = node;
+-	hap_mgmt_desc.cls = (hi5622_reg_read_ca(ctx, node + 0x0cu) >> 16) & 0xffu;
+-	hap_mgmt_desc.cc = hi5622_reg_read_ca(ctx, node + 0xccu) & 0xffffu;
+-	hap_mgmt_desc.e4 = hi5622_reg_read_ca(ctx, node + 0xe4u) & 0xffffu;
+-	hap_mgmt_desc.captured = 1u;
+ }
+ 
+-void hi5622_ap_mlme_mgmt_desc_witness(u32 out[HAP_MGMT_DESC_OFFS_N], u32 *captured,
+-				      u32 *posts, u32 *node, u32 *cls, u32 *cc,
+-				      u32 *e4)
++void hi5622_ap_mlme_mgmt_desc_witness(u32 out[HAP_MGMT_DESC_OFFS_N],
++				      u32 *captured, u32 *posts, u32 *qual,
++				      u32 *node, u32 *len, u32 *cc, u32 *e4,
++				      u32 *o_node, u32 *o_len, u32 *o_cc,
++				      u32 *o_e4, u32 *o_valid)
+ {
+ 	unsigned int i;
+ 
+@@ -1289,10 +1314,16 @@
+ 			out[i] = hap_mgmt_desc.raw[i];
+ 	if (captured) *captured = hap_mgmt_desc.captured;
+ 	if (posts) *posts = hap_mgmt_desc.posts;
++	if (qual) *qual = hap_mgmt_desc.qual;
+ 	if (node) *node = hap_mgmt_desc.node;
+-	if (cls) *cls = hap_mgmt_desc.cls;
++	if (len) *len = hap_mgmt_desc.len;
+ 	if (cc) *cc = hap_mgmt_desc.cc;
+ 	if (e4) *e4 = hap_mgmt_desc.e4;
++	if (o_node) *o_node = hap_mgmt_desc.other_node;
++	if (o_len) *o_len = hap_mgmt_desc.other_len;
++	if (o_cc) *o_cc = hap_mgmt_desc.other_cc;
++	if (o_e4) *o_e4 = hap_mgmt_desc.other_e4;
++	if (o_valid) *o_valid = hap_mgmt_desc.other_valid;
+ }
+ 
+ static void hap_post_rate_ctx_init(void)
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -844,3 +844,14 @@
+ 	*sent = 1u;
+ 	return 0;
+ }
++
++/* A58: mgmt-descriptor identity: mgmt frame length 90..251, desc+0xCC=0 and
++ * desc+0xE4=0 (the radiating mgmt signature; data nodes carry 0x0EFF/0x0004). */
++int hap_mgmt_desc_ok(u32 frame_len, u32 cc, u32 e4)
++{
++	if (frame_len < 90u || frame_len > 251u)
++		return 0;
++	if (cc != 0u || e4 != 0u)
++		return 0;
++	return 1;
++}
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -382,6 +382,12 @@
+ /* 802.11 header sanity: protocol 0, given type, sane length. */
+ int hap_frame_ok(const u8 *mpdu, u32 len, u8 type);
+ 
++/* A58: the mgmt-descriptor identity filter used by the radiating-mgmt
++ * capture: accept only a plausible management descriptor, never a data node
++ * (data nodes carry desc+0xCC=rate and desc+0xE4=fmt non-zero and/or a
++ * non-mgmt frame length). */
++int hap_mgmt_desc_ok(u32 frame_len, u32 cc, u32 e4);
++
+ /* A55f (2026-12-07): pure builders/gates for the default-off F1 rate-vector
+  * config-key post (key 0x00E3, handler CA 0x84354).  The container is the
+  * PROVEN g0-id1 config-event carrier the accepted 0x07D1/0x07D5 family
+--- a/hi5622_driver.h
++++ b/hi5622_driver.h
+@@ -219,8 +219,11 @@
+ u32  hi5622_reg_read_ca(struct hi5622_pci *ctx, u32 ca);
+ u32  hi5622_fw_ram_read(struct hi5622_pci *ctx, u32 cpu);
+ void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state, u32 *posted);
+-void hi5622_ap_mlme_mgmt_desc_witness(u32 out[14], u32 *captured, u32 *posts,
+-				      u32 *node, u32 *cls, u32 *cc, u32 *e4);
++void hi5622_ap_mlme_mgmt_desc_witness(u32 out[15], u32 *captured, u32 *posts,
++				      u32 *qual, u32 *node, u32 *len,
++				      u32 *cc, u32 *e4, u32 *o_node,
++				      u32 *o_len, u32 *o_cc, u32 *o_e4,
++				      u32 *o_valid);
+ /* lane wifi-double-setmac (2026-11-30): the one gated firmware-RAM u32 write
+  * helper (the NEVER-WRITE gate of transport.c's hi5622_write32 applies).  The
+  * only caller is the host-mode-byte route of the set_mac step; range-checked
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -1913,6 +1913,34 @@
+ 				 "] vap144c=0x%02x d6c=0x%02x d6d=0x%02x\n",
+ 				 v & 0xffu, d6fw & 0xffu, (d6fw >> 8) & 0xffu);
+ 	}
++	/* A58: the AC0 data-node raw words - dedicated critical row, guaranteed. */
++	{
++		u32 dnode = hi5622_fw_ram_read(ctx, 0x0015d800u);
++
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "tx-witness desc-raw: ac0 ");
++		if (dnode >= 0x01000000u && dnode <= 0x011dffffu) {
++			u32 w60 = hi5622_reg_read_ca(ctx, dnode + 0x60u);
++			u32 w64 = hi5622_reg_read_ca(ctx, dnode + 0x64u);
++
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "g2=0c:%08x,1c:%08x g1=84:%08x,88:%08x,8c:%08x,90:%08x cc:%04x e4:%04x len66:%04x cnt62:%02x aux5c:%08x",
++					 hi5622_reg_read_ca(ctx, dnode + 0x0cu),
++					 hi5622_reg_read_ca(ctx, dnode + 0x1cu),
++					 hi5622_reg_read_ca(ctx, dnode + 0x84u),
++					 hi5622_reg_read_ca(ctx, dnode + 0x88u),
++					 hi5622_reg_read_ca(ctx, dnode + 0x8cu),
++					 hi5622_reg_read_ca(ctx, dnode + 0x90u),
++					 hi5622_reg_read_ca(ctx, dnode + 0xccu) & 0xffffu,
++					 hi5622_reg_read_ca(ctx, dnode + 0xe4u) & 0xffffu,
++					 (w64 >> 16) & 0xffffu,
++					 (w60 >> 7) & 0x7fu,
++					 hi5622_reg_read_ca(ctx, dnode + 0x5cu));
++		} else {
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "reason=no-tail (AC0 tail not a PKTRAM node)");
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{
+ 		u32 cw[10] = { 0u }, cstate = 0u, cposted = 0u;
+@@ -2045,21 +2073,26 @@
+ 	}
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 	{
+-		u32 mw[14] = { 0u }, mcap = 0u, mposts = 0u, mnode = 0u,
+-		    mcls = 0u, mcc = 0u, me4 = 0u;
++		u32 mw[15] = { 0u }, mcap = 0u, mposts = 0u, mqual = 0u,
++		    mnode = 0u, mlen = 0u, mcc = 0u, me4 = 0u,
++		    mon = 0u, monl = 0u, monc = 0u, mone = 0u, monv = 0u;
+ 
+-		hi5622_ap_mlme_mgmt_desc_witness(mw, &mcap, &mposts, &mnode,
+-						 &mcls, &mcc, &me4);
++		hi5622_ap_mlme_mgmt_desc_witness(mw, &mcap, &mposts, &mqual,
++						 &mnode, &mlen, &mcc, &me4,
++						 &mon, &monl, &monc, &mone,
++						 &monv);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness desc-mgmt: captured=%u posts=%u node=%08x cls=%u cc=%04x e4=%04x raw=",
+-				 mcap, mposts, mnode, mcls, mcc, me4);
+-		if (mcap) {
+-			for (ci = 0; ci < 14u; ci++)
+-				pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%08x", mw[ci]);
+-		} else {
+-			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "nil (reason=no-node-in-window)");
+-		}
+-		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++				 "tx-witness desc-mgmt: captured=%u posts=%u qual=%u node=%08x len=%u cc=%04x e4=%04x g2=0c:%08x,1c:%08x g1=84:%08x,88:%08x,8c:%08x,90:%08x ",
++				 mcap, mposts, mqual, mnode, mlen, mcc, me4,
++				 mw[3], mw[5], mw[11], mw[12], mw[13], mw[14]);
++		if (monv)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "lastother=%08x/%u/%04x/%04x\n",
++					 mon, monl, monc & 0xffffu, mone & 0xffffu);
++		else
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "lastother=none%s\n",
++					 mcap ? "" : " reason=no-mgmt-node");
+ 	}
+ 	/* A57 txq2: ALL samples (<=8) in fixed order, AC0 ctl+db/cs (budget). */
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "tx-witness txq2: src=%s n=%u B=%08x ",

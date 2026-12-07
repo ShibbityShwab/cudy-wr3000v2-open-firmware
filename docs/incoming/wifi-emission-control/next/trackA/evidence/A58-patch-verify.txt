@@ -1,0 +1,4 @@
+== A58 patch 0043 verification
+0043-a58-desc-raw-mgmt-filter.patch sha256 d240db7f44c19fc500f4120b8a9f6c6e084cc30c6dcc5b589ef787fa55d9acfe size 9,759 B lines 260 hunks 7 files 5
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: read-only witnesses - dedicated critical-block tx-witness desc-raw row (AC0 data tail raw words), identity-filtered mgmt capture (len/cc/e4/data-tail filter, qual counter, lastother fallback), new desc-mgmt row; hap_mgmt_desc_ok pure filter. No lever, no param, no wire/register/firmware write; every existing witness and the 3800 B total cap retained.

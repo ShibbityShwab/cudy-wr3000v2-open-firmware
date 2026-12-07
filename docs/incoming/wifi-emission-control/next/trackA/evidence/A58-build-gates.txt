@@ -1,0 +1,4 @@
+== A58 guaranteed desc-raw + mgmt identity filter (params stay 109; READ-ONLY; default byte-identical)
+- module 41a76edb0aa1431600a40a9bece101daba8c16583ff8537a1ae260c968334972 size 2,087,572 B params=109; strip-debug deploy 09242f8a303aeb5565e0806e088a5c9dae85e9215bc1633c7c3d423eeb8b8f2a size 639,476 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh ee6000f6bd9dcb21c6a85cc891a07f95c58c2f050f2f6aa4500c1200f3c5d96f (new A58 block); KAT tools/stockparity_kat_a58.c 322a648a94d84790f639193da001a747d94b9822c6c0a1c9cbce547e22e57fe6 (15 checks)

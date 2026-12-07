@@ -39,7 +39,7 @@ int main(void)
 	check("mgmt sampler hooked after mgmt post", strstr(a, "hap_mgmt_desc_sample();") != NULL &&
 	      strstr(a, "hap_mgmt_desc.captured = 1u") != NULL);
 	check("mgmt row with reason", strstr(h, "tx-witness desc-mgmt:") != NULL &&
-	      strstr(h, "nil (reason=no-node-in-window)") != NULL);
+	      strstr(h, "reason=no-mgmt-node") != NULL);
 	/* TXQ2 all samples */
 	check("txq2 all samples <=8", strstr(h, "u32 lim = n < 8u ? n : 8u") != NULL &&
 	      strstr(h, "s%u:h=%08x/t=%08x/n%u") != NULL);

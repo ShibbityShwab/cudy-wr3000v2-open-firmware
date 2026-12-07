@@ -13335,3 +13335,22 @@ radiating mgmt node after the g0-id6 post, and all <=8 TXQ2 samples; then one wi
 **Next: A58 (dispatched)** - dedicated critical-block `tx-witness desc-raw:` row for the AC0 data node (g2/g1/cc/e4/
 len/cnt/aux) + strictly-qualified mgmt capture (len 90..251, cc==0, e4==0, node != data tail; count qual vs posts;
 lastother fallback). Then one witness fire (round324) gives the G1/G2 delta that selects the final fix.
+
+# 430. A58 WITNESS FIRE (round324-a58, attempt 1 client dud, attempt 2 valid): THE DATA-NODE G1/G2 RAW WORDS ARE NOW CAPTURED (`g2=0c:02000000,1c:00000000 g1=84:30000001,88:0,8c:0,90:30000001 cc:0eff e4:0004 len66:0022 cnt62:01 aux5c:0e12d194`), `ctx-init state=sent posted=8` reproduces, and the mgmt sampler ran (posts=15) - but it still captured NO qualifying mgmt node (`qual=0`, `lastother=0101cf48/34/0eff/0004` = the data node itself). The `len66=0x22 (34)` read on a 131-B msg1 node shows the length-field interpretation is wrong, so the identity filter can never qualify a real mgmt node. No air again (D-NOAIR INSTALL-CONFIRMED).
+
+* Attempt 1 was a client-auth dud (assoc_rsp_tx=0, A37 SKIPPED, cfg_posts=0) -> INVALID; re-fired once.
+* Attempt 2: `A55 DESC-RAW: ac0 g2=0c:02000000,1c:00000000 g1=84:30000001,88:00000000,8c:00000000,90:30000001
+  cc:0eff e4:0004 len66:0022 cnt62:01 aux5c:0e12d194` - the data node descriptor is readable and its G1 block is
+  non-zero (+0x84=0x30000001, +0x90=0x30000001).
+* `A55 DESC-MGMT: captured=0 posts=15 qual=0 ... lastother=0101cf48/34/0eff/0004 reason=no-mgmt-node` - the sampler
+  ran but the length/identity filter reads len=0x22 (34) even on the captured data node, so the 90..251 gate rejects
+  every node; the correct length field (or node layout) is wrong. No radiating-mgmt node was captured, so the G1/G2
+  delta is still not available.
+* `A55 CTX-INIT: state=sent posted=8 ...` (lever reproducible); `A55 RESULT: D-NOAIR INSTALL-CONFIRMED`.
+
+**Next:** (1) fix the node-layout/length-field reading and the mgmt capture identity (a focused decoder pass on the
+0x118 node layout: where length/class really are, and how to distinguish mgmt vs data nodes); and (2) in parallel, spec
+a direct experiment that may bypass the descriptor-field question entirely: post one EAPOL-Key msg1 through the
+**radiating mgmt direct-frame path** (the g0-id6/descriptor+DR node that auth/assoc responses use) - if msg1 radiates
+and the client answers, the remaining wall is proven to be the data-path descriptor fields and PASS-STEP could arrive
+without another field decode. Then implement the cheaper of the two and fire.
