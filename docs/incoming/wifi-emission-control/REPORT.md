@@ -12407,3 +12407,41 @@ rate_ie effective 5/5 + RATE_PROBE=2; provocation posted (dts + logs + frame pos
 probe-2 fingerprint f1=0x02/ff=0x02/+0x103=0x01 with +0x106=0x0040/+0xFC=0; W3B/W3B-EXT/RAW + txq rows; W1/W2
 witnesses only; MON 3-state; then the decider chain; 131-B FromDS msg1 to 14:ac:60:46:83:9d at 2437 on air. A49
 restore point unchanged.
+
+# 402. A55 FIRE (round309-a55) - ATTEMPT 1 A TIMING DUD, ATTEMPT 2 A VALID-AP RUN THAT EXPOSED TWO CONCRETE DEFECTS: (P) THE PACKAGE A51/A52 GATES HARDCODE THE EXPECTED LEVER VALUE 2 WHILE THE LINE FIRES AP_MLME_USER_RATE_IE=5 -> INVALID; (M) THE A55 MODULE DATA-TX TRIGGER NEVER ARMS WITH rate_probe=2 BECAUSE hdtx_rate_probe_do() AND hdtx_rate_probe_msg1() BOTH GATE ON `hi5622_rate_probe != 1u` - A55 KAT ONLY TESTED THE BA-CORE SEMANTICS, NOT THE CALLER GATES. A55b FIX DISPATCHED; PACKAGE GATE FIX NEXT; THEN ONE MORE FIRE
+
+Attempt 1 (12:02-12:05): the AP came up late (first own HT20 beacon 23.0 s > the 15 s prefire gate) and the host client
+never authenticated (A28 auth_posts=0, 8 attempts, stuck "Not connected") -> no user object, probe unarmed, all A55
+rows empty -> INVALID (D-PKG). A timing race on the boot/AP-start, no functional claim; refired.
+
+Attempt 2 (12:08-12:12) was a GOOD run for the first time in this sequence: A28 valid=1; the client AUTHENTICATED and
+ASSOCIATED (ap_mlme_AUTH=35, auth_rsp_tx=3, assoc_ok=1); the beacon was HT20 PASS; prefire PASS (first own beacon
+12.07 s); VALID-AP=1; the lane posted/completed msg1 4x. It was still INVALID, because of two concrete defects:
+
+* **[V] Package defect:** the A51/A52 gates hardcode `A28_URIE_EXPECT = "2"` (fixture for the old value-2 line) while
+  this fire line is AP_MLME_USER_RATE_IE=5 -> A52 GATES fail (rate_ie_expect=5 printed but the equality check is
+  against 2) -> A52 RESULT INVALID -> A53 CONTEXT INVALID -> A55 INVALID (D-PKG). The A51 gate has the same
+  hardcoded check. Fix: the gates must expect the fired lever value 5 (or be derived from the fire env) before the
+  package is re-frozen.
+* **[V] A55 module defect:** the data-tx rate_probe trigger NEVER ARMED with rate_probe=2 - `tx-witness probe:
+  sent=0 posts=0 rc=0 uid=0 reported=0`, no rate_probe dmesg lines, even though the lane msg1 posted 4x and the peer
+  bind ran ("data_tx: unicast data queue key armed on the station firmware user 1"). Root cause found in the driver
+  tree: `hdtx_rate_probe_do()` has `if (!d || !d->c || !d->c->ctx || hi5622_rate_probe != 1u) return;` and
+  `hdtx_rate_probe_msg1()` has `if (!d || hi5622_rate_probe != 1u || d->rate_probe_reported) return;` - both accept
+  only value 1, so value 2 (install-only) can never arm. The A55 KAT tested `hi5622_ba_rate_probe_once()` semantics
+  but not these two caller gates. Fix: accept 1 and 2 in both caller gates, make the witness/summary text
+  value-aware (1 = 0x0A+0x0B; 2 = 0x0A install only), keep everything else; A55b build dispatched.
+
+Useful witnesses from attempt 2 (the first run with a real user object under the A55 module): `A55 W3B:
+user_ca=0x001270a0 uid=1 f1=0x00 ff=0x00 103=0x00 106=0x0000 fc=0x0000 104=0x0000 ctx18c=0x1d` (no install - the
+probe never posted); `A55 W3B-EXT: b18=0x01 b1a=0x02 b1c=0x00 b20=0x02 b21=0x02 b40=0x00 b44=0x02 u50=0x1eff
+b7c=00/00/00/00 u90=0x00000000 u94=0x00000000 b32a=0x02 b32d/e/f=0x00,0x00,0x00 ctx4=0x02`; `A55 TXQ: u1t0
+block[0..11]=040000000000000000000000`; W1 = the 131-B msg1 (LLC 888e); C0 (wlan0) posted 1 protected frame
+(completed=0) with eapol delta=0; MON flags ioctl still segfaults (rc=139) -> state 3 UNDECIDED and the monitor
+was on 2432 MHz at check time (the client scan can move the shared phy; the A52 beacon parse was still 2437 HT20).
+
+Next: A55b (both caller gates accept 1/2 + value-aware text; rebuild module/deploy/patch 0032; KAT/grep guard against
+a remaining `rate_probe != 1u` caller gate) + the package gate fix (A51/A52 expect 5) -> restage round310-a55b ->
+audit -> one fire next bench window. No functional claim from either A55 attempt; A49 restore unchanged. Evidence:
+build/linux-kbuild/waves/round309-a55/ (attempt-2 fire.log, a28/, a33-early/, box-out.log, monitor-sniff.pcap;
+attempt-1 in prior-dud/); /tmp/fireA55-main.log.
