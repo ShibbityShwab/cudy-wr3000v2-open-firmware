@@ -12931,3 +12931,54 @@ pointer chain or instrument the request object after the filler so req+0xA0/req+
 baseband/TX-FIFO path decode (why a TXQ-dequeued descriptor emits no valid PPDU). No fire until a new witness/lever is
 defined. Evidence: build/linux-kbuild/waves/round317-a55i/ (fire.log, a28/h2d_status.txt raw rows, dp_tx_status.txt);
 /tmp/fireA55i-main.log.
+
+# 418. BASEBAND/TX-FIFO DECODE: THE FIRMWARE STOP POINT IS THE PER-AC DMA-RING PUSH + DOORBELL INSIDE FUN_000A7044 - AFTER THAT THE DESCRIPTOR IS IN SMAC/DMAC HARDWARE AND NO FIRMWARE PATH VALIDATES desc+0xCC (RATE) OR desc+0xE4 (FORMAT), SO A ZERO/INVALID RATE CANNOT BE DROPPED BY FIRMWARE; THE A55i W-TXQ ROW PROVES QUEUE-PUSH, NOT DEQUEUE/PHY-SUBMIT (AND ITS r0 WORDS ARE A WITNESS DEFECT: WRONG ADDRESS); NEXT = WITNESS-ONLY FIRE WITH W-TXQ2 (RING DOORBELL/ CONSUMER) + W-DESC (HEAD NODE desc+0xCC/desc+0xE4) TO SPLIT H1 (ZERO RATE/FORMAT) vs H2 (HW NEVER FETCHED) vs H3 (COMPLETION LOST)
+
+The baseband/TX-FIFO decode (build/audit/baseband-txfifo-decode.md, 200 lines + disassembly artifacts) traced the
+descriptor journey after the TXQ list:
+
+* **[V] The firmware stop point:** the last firmware TXQ step is the per-AC DMA-ring push inside FUN_000A7044
+  (CA 0xA7044): it links the 0x118-B descriptor into the class list (band+0xDF4/+0xDF8, count
+  u8[band+0xDFD+0x14*class]), pushes the descriptor DMA address (FUN_000EE394(desc+0x20) -> ACP alias) into the HW
+  ring via FUN_000D19C4 and rings the producer doorbell via FUN_000D1B40 ((u32*)(ctrl+0x10)=u16[ctrl+0xA]),
+  synchronously, then returns. Ring control block = u32[band+0x1A00] (per-band device object CA 0x00174BF0 band0 /
+  0x175A18 band1), ctrl[c]=CA 0x00175000+0x28*c: +0x00 mode, +0x04 capacity/entry size, +0x08 dev-consumer shadow,
+  +0x0A host producer, +0x0C ring base, +0x10 MMIO producer-doorbell ptr, +0x14 MMIO consumer-index ptr. After the
+  doorbell the descriptor is in SMAC/DMAC hardware; the only later firmware touch is the g2/id6 TX-completion handler
+  (CA 0x10CC18 entry -> FUN_00092888 -> FUN_00091BB4, decrements the count and unlinks/frees). **No firmware path
+  reads/validates desc+0xCC (rate word) or desc+0xE4 (format descriptor) after the push** - so a zero/invalid
+  rate/format cannot be dropped by firmware; the drop (or mis-built PPDU) is in the MAC TX-DMA/PHY stage [U]. All push
+  gates are BEFORE it (class/single-class/sub-count/payload ids 0x2D4/0x2DE/0x2E5/0x2F1; null DMA object 0x309;
+  space 0x317/0x321; push 0x32C; doorbell 0x332; rollback 0x30F).
+* **[V] A55i W-TXQ proves queue-PUSH, not dequeue/PHY-submit:** the count increments before the DMA push and
+  decrements only on push-failure rollback or a processed completion. The last sample (count=1, head=0x0101CF48,
+  tail=0x0101D068 - two distinct PKTRAM descriptors 0x120 apart) is consistent with a completion being processed
+  (count-- at FUN_00091BB4 entry while the unlink happens later) or an insert/read race [I, not provable]. The row's
+  r0 ring words are a WITNESS DEFECT: the driver read band+0x1A00+0x410 instead of *(band+0x1A00)+0x410 (dead
+  band-object space) - do not cite them as ring state. The log-store mode=0/state=empty means "no gate fired" is NOT
+  evidenced (and the W4 filter lacked the relevant ids).
+* **[V] Data vs radiating mgmt at the baseband stage:** both use the identical FUN_000A7044 -> list -> ring ->
+  doorbell path (mgmt/direct calls it at 0xB87AC; AUTH+ASSOC radiated in A55i), so shared gates are exonerated.
+  Ranked data-only leftovers: H1 desc+0xCC/desc+0xE4 zero when the per-TID PHY class resolves 0 (mgmt carries a
+  host-supplied TX vector); H4 payload/aux pointer desc+0x5C (data MPDU lives in host DMA buffer; mgmt copied into
+  device memory); H5 completion delivery. No txpower field found in the decoded descriptor fill (power lives in
+  per-rate/AR tables) [U].
+
+**Recommended next lever: one WITNESS-ONLY fire (round318) with W-TXQ2 + W-DESC + extended W-LS on the frozen A55i
+lineage (no wire/function change; params 109) to split H1/H2/H3/H1b:** (W-TXQ2) read u32[band+0x1A00] -> CA
+0x0015E408 expect 0x00174BF0; ctrl=0x00174BF0+0x410+0x28*c fields mode/capacity/dev-consumer/host-producer/ring-base/
+MMIO pointers (nonzero 0x4004xxxx band0 / 0x4006xxxx band1); dereference the doorbell/consumer MMIO pointers through
+the existing read-only MAC-window reader -> producer advances/consumer static => H2 HW never fetched; consumer==
+producer and class count not shrinking => H3 completion lost. (W-DESC) head node S=CA 0x0015D7FC+0x14*c, head=u32[S];
+if head != S read u32[head+0x00/0x04] (two nodes => head != tail), u8[head+0x0E] class, u32[head+0x5C] payload/aux,
+**u16[head+0xCC] rate word**, **u16[head+0xE4] format desc** - settles whether the enqueued descriptor got 0x0EFF or
+0. Print ALL samples (<=16) at >=1 Hz across the C0 window in fixed order head,tail,count,ctrl (not first/last only);
+extend the log-store id filter with 0x2D4/0x2DE/0x2E5/0x2F1/0x309/0x317/0x321/0x32C/0x332. Fixes ranked: F1
+witness-only driver patch (low risk, recommended); F2 the existing 0x00E3 rate-vector lever is a no-op when class=0
+(control only); F3 firmware patch forcing a valid rate/format into the data request (owner approval only;
+undecodable-PPDU risk); F4 if H2, decode the band TX-DMA-queue enable/init (read-only first). No host-side fix for the
+vector exists (the host ring entry has no rate/format field).
+
+Artifacts: build/audit/baseband-txfifo-decode.md; build/linux-kbuild/waves/round317-a55i/analysis/{txfifo-decode-notes
+.txt,wtxq-a55i-redecode.txt,g2id6-txcomplete.dis,dma-ring-d19c4-d1a6c-d1b40.dis,dma-ring-reset-b20ec.dis,
+completion-fun91bb4-entry.dis,desc-fill-b3018.dis,desc-merge-ae498.dis,format-desc-ed394.dis,direct-mgmt-b8528.dis}.
