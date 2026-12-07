@@ -1,0 +1,4 @@
+== A63 patch 0049 verification
+0049-a63-rx-window-ap-start.patch sha256 23e6528210f8ad0c95986f2ae02d07e5cab66ee8e3854a631b36f0f46e6eebf2 size 5,131 B lines 149 hunks 10 files 4
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_scan.c (AP-start hook calls hi5622_data_tx_rx_early_start after ap_started=true), hi5622_data_tx.c/h (helper schedules the bounded arm+drain window at AP start, single instance via rx_early_active; peer-bind fallback cannot double-schedule; work resets active at window end), hi5622_sta_ops.c (station added/deleted timeline diagnostics + eth delivery drop-reason diagnostics). Default ntm=1 -> helper returns, no schedule/arm/drain; everything else unchanged.

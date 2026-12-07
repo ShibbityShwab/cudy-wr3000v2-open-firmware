@@ -1,0 +1,4 @@
+== A63 early RX window scheduled from AP start (params stay 109; default byte-identical)
+- module 434e81887832e2dc8910dca6c061c3e178c4764b1b7561699450ed2a6457da91 size 2,111,296 B params=109; strip-debug deploy 94cb42355feeec98b69b88b240722a0a981f87014c6b1e9825fb1f57b6bb3444 size 646,980 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 18d796ffa5f48ce1189a18707cec4e313d6fd20b98ab42ead689451d7daf3c1b (new A63 block); KAT tools/stockparity_kat_a63.c 544c69ac1e7d37e454dc0447e966f3e4e35b5920c6e92fd5238f3129575ce177 (10 checks)

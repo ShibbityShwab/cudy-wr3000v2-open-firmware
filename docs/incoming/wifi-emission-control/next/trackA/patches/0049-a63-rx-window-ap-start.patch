@@ -1,0 +1,149 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -326,6 +326,7 @@
+ 	struct delayed_work	rx_early_drain;
+ 	u32			rx_early_left;
+ 	bool			rx_early_first;
++	bool			rx_early_active;
+ 	u8			eapol_mirror_mpdu[HDTX_MPDU_MAX];
+ 	u16			eapol_mirror_len;
+ 	bool			eapol_mirror_pending;
+@@ -559,9 +560,12 @@
+ 	/* A55h: sample the in-window witness state (read-only) even when the
+ 	 * probe lever is off, so the class/queue rows are populated. */
+ 	hi5622_h2d_witness_capture(d->c->ctx);
+-	if (hi5622_data_tx_notify_mode == 2u) {
++	if (hi5622_data_tx_notify_mode == 2u && !d->rx_early_active) {
++		/* A63: normally scheduled from AP start; this is only a fallback
++		 * and never double-schedules (rx_early_active guard). */
+ 		d->rx_early_left = HDTX_RX_EARLY_ITERS;
+ 		d->rx_early_first = true;
++		d->rx_early_active = true;
+ 		schedule_delayed_work(&d->rx_early_drain, 0);
+ 	}
+ 	if (hi5622_rate_probe == 0u || hi5622_rate_probe > 2u)
+@@ -748,9 +752,14 @@
+ 	struct hi5622_pci *ctx;
+ 	int rc;
+ 
+-	if (!d || !d->rx_early_left)
++	if (!d || !d->rx_early_left) {
++		if (d)
++			d->rx_early_active = false;
+ 		return;
++	}
+ 	d->rx_early_left--;
++	if (d->rx_early_left == 0u)
++		d->rx_early_active = false;
+ 	ctx = d->c ? d->c->ctx : NULL;
+ 	if (!ctx)
+ 		return;
+@@ -779,6 +788,27 @@
+ 			 rc, d->rx_early_left);
+ }
+ 
++/* A63: schedule the bounded early RX arm+drain from AP START (as soon as the
++ * AP interface is up), so the first drain runs before the client associates;
++ * gated ONLY by data_tx_notify_mode==2.  Single instance via rx_early_active. */
++void hi5622_data_tx_rx_early_start(struct hi5622_cfg80211 *c)
++{
++	struct hi5622_data_tx *d = c ? c->data_tx : NULL;
++
++	if (!d || !d->c || !d->c->ctx)
++		return;
++	if (hi5622_data_tx_notify_mode != 2u)
++		return;
++	if (d->rx_early_active)
++		return;
++	d->rx_early_left = HDTX_RX_EARLY_ITERS;
++	d->rx_early_first = true;
++	d->rx_early_active = true;
++	dev_info(&d->c->ctx->pdev->dev,
++		 "data_tx: early rx window start ntm=2 (AP start -> bounded arm+drain)\n");
++	schedule_delayed_work(&d->rx_early_drain, 0);
++}
++
+ static int hdtx_send(struct hi5622_cfg80211 *c, struct hi5622_data_tx *d,
+ 		     struct net_device *dev, const u8 *frame, u32 frame_len,
+ 		     struct sk_buff *skb, int diagnostic)
+--- a/hi5622_data_tx.h
++++ b/hi5622_data_tx.h
+@@ -72,4 +72,8 @@
+ 				   struct device_attribute *attr,
+ 				   const char *buf, size_t count);
+ 
++/* A63: schedule the bounded early RX arm+drain window at AP start (ntm==2). */
++struct hi5622_cfg80211;
++void hi5622_data_tx_rx_early_start(struct hi5622_cfg80211 *c);
++
+ #endif /* HI5622_DATA_TX_H */
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -6364,6 +6364,9 @@
+ 		 "cfg80211: start_ap sequence posted to provider '%s' - EXPERIMENTAL: beaconing is a firmware effect; verify the VAP context readback\n",
+ 		 ops->name);
+ 	c->ctx->ap_started = true;
++	/* A63: AP is up -> schedule the bounded early RX arm+drain window now
++	 * (ntm==2 only; default off).  This runs before the client associates. */
++	hi5622_data_tx_rx_early_start(c);
+ 	/* ROUND 213 sustain arm: keep the firmware's TX-event-driven MAC-start/
+ 	 * arm supervisor alive (one benign mgmt frame every keepalive_ms). */
+ 	hi5622_keepalive_start(c->ctx);
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -315,6 +315,10 @@
+ 		 "sta_ops: STA %pM added (AID %u, vap %d, band %u): firmware context committed (g0 id7 user_add 180 B + g0 id1 cmd 0x%x asoc state %u); host station table=%u\n",
+ 		 mac, params->aid, slot, band, HSOP_CFG_CMD_ASOC_SYN,
+ 		 HSOP_ASOC_STATE_ASSOC, hsop_sta_count(&c->sta_table));
++	/* A63 timeline: explicit station-add instant for the RX race. */
++	dev_info_ratelimited(&c->ctx->pdev->dev,
++			     "sta-ops: station added mac=%pM t=%llds (A63 timeline)\n",
++			     mac, ktime_get_boottime_seconds());
+ 	return 0;
+ }
+ 
+@@ -390,7 +394,11 @@
+ 		mutex_unlock(&c->lock);
+ 		dev_info(&c->ctx->pdev->dev,
+ 			 "sta_ops: DEL_STATION flush (host table cleared; no firmware message)\n");
+-		return 0;
++		/* A63 timeline: explicit station-delete instant for the RX race. */
++	dev_info_ratelimited(&c->ctx->pdev->dev,
++			     "sta-ops: station deleted mac=%pM t=%llds (A63 timeline)\n",
++			     mac, ktime_get_boottime_seconds());
++	return 0;
+ 	}
+ 	s = hsop_sta_find(&c->sta_table, params->mac);
+ 	if (!s) {
+@@ -578,6 +586,10 @@
+ 	if (!s || kind == 0) {
+ 		c->sta_ops_rx_bad++;
+ 		mutex_unlock(&c->lock);
++		if (net_ratelimit())
++			dev_info(&ctx->pdev->dev,
++				 "sta-ops rx eth: drop reason=%s et=0x%04x len=%u (A63)\n",
++				 !s ? "no-sta" : "not-eapol", et, len);
+ 		return;
+ 	}
+ 	if (kind == 1) {
+@@ -589,12 +601,20 @@
+ 	if (!netif_running(dev)) {
+ 		c->sta_ops_rx_dropped++;
+ 		mutex_unlock(&c->lock);
++		if (net_ratelimit())
++			dev_info(&ctx->pdev->dev,
++				 "sta-ops rx eth: drop reason=dev-down et=0x%04x len=%u (A63)\n",
++				 et, len);
+ 		return;
+ 	}
+ 	skb = netdev_alloc_skb(dev, len + 2u);
+ 	if (!skb) {
+ 		c->sta_ops_rx_dropped++;
+ 		mutex_unlock(&c->lock);
++		if (net_ratelimit())
++			dev_info(&ctx->pdev->dev,
++				 "sta-ops rx eth: drop reason=bad et=0x%04x len=%u (A63)\n",
++				 et, len);
+ 		return;
+ 	}
+ 	memcpy(skb_put(skb, len), eth, len);

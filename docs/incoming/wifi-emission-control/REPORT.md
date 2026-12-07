@@ -13519,3 +13519,18 @@ ap_mlme up, gated data_tx_notify_mode==2, single instance, no double scheduling 
 drain cadence, and add read-only timeline diagnostics (early rx window start, station added/deleted, per-frame delivery
 outcome with reason). Then the drains run from ~45 s, catch the client msg2 (~51-55 s) with the station present ->
 hostapd receives 2/4 -> msg3 mirror -> client 4/4 -> CTRL-EVENT-CONNECTED = PASS-FULL.
+
+# 438. A63 FIRE (round330-a63): THE AP-START TRIGGER DID NOT RUN IN THE ap_mlme=1 LINE - dmesg shows `data_tx: early rx_drain ok (drained=1, left=... ntm=2)` starting at 60.87 s but NO `data_tx: early rx window start ntm=2 (AP start ...)` and NO `early rx arm ok`, i.e. the new call in hi5622_scan_op_start_ap() is not on the path this fire line takes, so the window still started from the guarded peer-bind fallback (~60 s). This run also had an association-failure variant (assoc_ok=0, client_eapol_rx=0, client retried association 12x then terminated), so the 4-way evidence is moot. NEXT: A64 - wire the early-start trigger into the ACTUAL ap_mlme AP-start success path (the one that produces AP_START=OK / sets ap_started with AP_MLME=1, likely hi5622_ap_mlme.c / hi5622_cfg80211_ops.c), keep the single-instance guard, and make the window-start log unconditional; then the window starts at ~45 s and the client msg2 can be drained with the station present.
+
+* Lane: A28 valid=0 (assoc_ok=0, client exited via CTRL-EVENT-TERMINATING); A33 eapol_posts=4 tx=4 msg1=4
+  client_eapol_rx=0 connected=0; A55 DIRECT-EAPOL state=mirrored mirrored=4 (mirror still works). 12 association
+  attempts in the client log; this was an association-failure variant, not the clean 4-way run.
+* The A63 code is present (module 434e8188/2111296/109, provenance pinned) and the drains ran (left decreasing from ~60 s),
+  but the AP-start log lines are absent -> hi5622_scan_op_start_ap() is not the AP-start path used with AP_MLME=1; the
+  bounded window fell back to the peer-bind scheduling, which is the too-late path A63 was meant to replace.
+* Everything else unchanged: A62 arm helper, A61 eth delivery, A60 mirror, witnesses, budget; params 109.
+
+**Next: A64 (dispatched)** - find the actual ap_mlme start path (AP_START=OK / ap_started with AP_MLME=1), call
+hi5622_data_tx_rx_early_start(c) there (keep the scan-path call; the single-instance guard holds), make the window-start
+log unconditional, rebuild/stage/audit, then one fire: window start ~45 s -> arm ok -> station added -> drains ->
+`delivered pre-auth key_info=0x010a` -> hostapd 2/4 -> msg3 mirror -> client 4/4 -> PASS-FULL.

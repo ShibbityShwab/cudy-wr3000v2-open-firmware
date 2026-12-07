@@ -1,0 +1,2 @@
+== A63 KAT suite (run-kat.sh)
+stockparity 116/116; stock_setmac_once 87/87; PHASE2 rx-attrib 85/85; A51 65/65; A52 47/47; A54 40/40; A54b 35/35; A55 27/27; A55f 24/24; A55g 17/17; A55h 15/15; A55i 10/10; A55j 12/12; A55k 18/18; A55m 9/9; A56 24/24; A57 14/14; A58 16/16; A59 26/26; A60 13/13; A61 15/15; A62 9/9; A63 10/10; host harness 55/55; A55c runtime-gate guard PASS.

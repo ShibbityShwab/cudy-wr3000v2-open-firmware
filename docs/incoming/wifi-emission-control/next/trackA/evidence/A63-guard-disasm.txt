@@ -1,0 +1,4 @@
+== A63 trigger + diagnostics
+- new trigger: hi5622_scan_op_start_ap() sets c->ctx->ap_started=true then calls hi5622_data_tx_rx_early_start(c): helper requires ntm==2 && !rx_early_active, sets left=120/first=true/active=true, logs 'data_tx: early rx window start ntm=2 (AP start -> bounded arm+drain)', schedules the delayed work immediately. The peer-bind path keeps a fallback gated by !rx_early_active (no double schedule). The work clears active at window end; remove cancels it.
+- work unchanged: first iteration arms the bank via hi5622_dp_rx_arm_now (0 -> 'early rx arm ok'; -EALREADY ignored; others ratelimited warn), then drains every 500 ms up to 120 iterations with rc>=0 logging 'early rx_drain ok (drained=..., left=...)'.
+- timeline diagnostics (read-only, ratelimited): station added/deleted lines with MAC + boottime seconds; eth delivery drop line 'sta-ops rx eth: drop reason=<no-sta|not-eapol|bad|dev-down> et=... len=...' and the success line unchanged.
