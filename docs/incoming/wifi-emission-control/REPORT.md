@@ -12378,3 +12378,32 @@ clean; stale-pin grep NONE; wave root clean; and a real SMOKE TEST of the frozen
 UART capture, non-empty A55 provenance with deploy 8ab833f5/616072/108, reached "wait for a fresh cold boot";
 killed before any cold boot/deploy - evidence prior-smoke/). Delta audit in flight; one attended fire next bench
 window: A54b lineage + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2.
+
+# 401. round309-a55 = FINAL GO AFTER THE DELTA AUDIT: THE A55 FIRE (AP_MLME_USER_RATE_IE=5 SINGLE LEVER + RATE_PROBE=2 INSTALL-ONLY + W3B-EXT/TXQ WITNESSES + THE FIVE DECODE-DRIVEN PACKAGE FIXES) IS READY TO FIRE
+
+The delta audit gave FINAL GO. Verified: A55 module 32559009/2,038,820/108, deploy 8ab833f5/616,072/108, patch
+0031 e3608131 (8,786 B, 232 lines, 11 hunks, 6 files, +140-6; forward/reverse/regen identical, git apply --check OK;
+scope exactly hi5622_ba.c/.h, h2d_send.c, h2d_send_logic.c/.h, hi5622_dp_txrx.c; no new param - 108); rate_probe=0
+skips the trigger (accepted A54b line), 1 = 0x0A 44 B -> 0x0B 20 B, 2 = one 0x0A install post only (>2 EINVAL,
+one-shot set before posting); the AMSDU bit is byte-exact at relay payload[0x12]=1; W3B-ext uses bounded aligned
+reads (user+0x18/0x1A/0x1C/0x20/0x21/0x40/0x44, u16 +0x50, +0x7C, u32 +0x90/+0x94, +0x32A, +0x32D..+0x32F, chip
+ctx[4] at CA 0x0011975C) plus the read-only txq u1t0 dump. Frozen shas match the manifest 503e9916: wrapper
+5a4ea857/141,673; rung 59c6732a/46,288; launcher a7f307a2/1,398; witness 03b5c47b (12/12); a55checks ae46fafe
+(16/16); duration/beacon pass; syntax clean; stale-pin grep only the inherited control reference. The five
+decode-driven fixes verify: W1/W2 witnesses (not gates; A53_MISSING excludes both), W3B fingerprint
+f1=0x02 && ff=0x02 && +0x103=0x01 (+0xFC/+0x106 reported not gating), A51 pre snapshot witness-only, MON 3-state
+(PASS only flags rc==0 + readback + radiotap + 2437, else UNDECIDED -> D-AIR UNDECIDED, never whole-run INVALID),
+real C0 through wlan0 with posts delta>=1 AND eapol delta==0. Decider chain = D-PKG -> PASS-FULL -> PASS-STEP ->
+D-C0 -> D-INSTALL -> D-AIR (AIR-SEEN / UNDECIDED / D-FMT) -> D-NOAIR INSTALL-CONFIRMED. Fire line: A54b lineage +
+STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2; wave allowlist round309-a55; no fire.log; smoke
+evidence genuine (proven module 8ab833f5/616,072/108, urie=5, fresh-boot wait, no deploy).
+
+Non-blocking nits (deferred to the next freeze, none affect the fire): the wrapper still pins the old decode
+artifact data-tx-format-decode.md sha 30e7a752 instead of the A55 datatx-air-decode.md 9d43a45b (warning-gated
+documentation check); stale launcher/A33 comments; duration/beacon selftest defaults still point at round306 (pass;
+frozen-files claim needs the explicit wave argument); manifest freeze stamp ~7 min ahead; hi5622_ba.h keeps an old
+">1 is invalid" comment line. Fire verdict must check: A28 valid/windowed, params 108, deploy 8ab833f5 host+box,
+rate_ie effective 5/5 + RATE_PROBE=2; provocation posted (dts + logs + frame posts); C0 proven before D-C0;
+probe-2 fingerprint f1=0x02/ff=0x02/+0x103=0x01 with +0x106=0x0040/+0xFC=0; W3B/W3B-EXT/RAW + txq rows; W1/W2
+witnesses only; MON 3-state; then the decider chain; 131-B FromDS msg1 to 14:ac:60:46:83:9d at 2437 on air. A49
+restore point unchanged.
