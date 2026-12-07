@@ -1,0 +1,5 @@
+== A66 gates/counters
+- TX mirror gate (hi5622_data_tx.c hdtx_send, after hdtx_build_data_mpdu): `ntm==2 && !mgmt_ctl_parity && !dec.protect && !pending && mpdu_len <= buf` (all unprotected data, EAPOL and non-EAPOL); same MPDU bytes via himg_build_hcc_mgmt_tx_data -> hi5622_frame_post('data_eapol_direct'); 4-entry/40 ms FNV dedup unchanged; original data-path post untouched; protected frames never mirrored.
+- mirror counters: mirrored_non_eapol (ethertype at MPDU LLC offset +30/+31 != 0x888E), last_etype, last_len, last_dst; row tx-witness direct-eapol: ... non_eapol=%u last_len=%u last_et=0x%04x ...
+- RX eth whitelist (hi5622_dp_txrx.c drain): ethertype in {0x888E, 0x0800, 0x0806, 0x86DD} -> hi5622_sta_ops_rx_deliver_eth (classifier: EAPOL pre-auth kind1; non-EAPOL kind2 only for authorized station); counters rx_data_eth/last_et/last_len; all other ethertypes keep the old 802.11 escalation/delivery byte-for-byte.
+- delivered counters in hi5622_cfg80211.h + sta_ops wire row `data_eth=%u last_et=0x%04x last_len=%u`.

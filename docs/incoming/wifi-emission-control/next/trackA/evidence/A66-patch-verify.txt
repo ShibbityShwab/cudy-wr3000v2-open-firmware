@@ -1,0 +1,4 @@
+== A66 patch 0052 verification
+0052-a66-data-plane.patch sha256 71da825e57e47b289dfd33e65c0bb57e6301edb1ca030dcaef16c37196d5f092 size 7,290 B lines 188 hunks 12 files 5
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_data_tx.c (mirror gate now all unprotected data; non-EAPOL mirror counter + last ethertype), hi5622_dp_txrx.c (eth whitelist EAPOL/IPv4/ARP/IPv6 -> deliver_eth; non-EAPOL counters), hi5622_cfg80211.h + hi5622_sta_ops.c (delivered data_eth counters + sta-ops wire row extension), h2d_send.c (mirror row non_eapol/last_et). Gated by data_tx_notify_mode==2 && mgmt_ctl_parity==0; protected frames never mirrored; default byte-identical; no firmware write.

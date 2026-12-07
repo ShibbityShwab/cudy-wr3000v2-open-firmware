@@ -1,0 +1,188 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -75,7 +75,8 @@
+ 
+ /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+-				   u8 dst[6], u32 *reason);
++				   u8 dst[6], u32 *reason, u32 *non_eapol,
++				   u16 *last_etype);
+ #include "hi5622_dp_txrx.h"
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
+@@ -661,15 +662,18 @@
+ static struct {
+ 	struct hdtx_mirror_dedup dedup;
+ 	u32 mirrored;
++	u32 mirrored_non_eapol;
+ 	u32 dup;
+ 	u32 fail;
+ 	u32 reason;
+ 	u16 last_len;
++	u16 last_etype;
+ 	u8 last_dst[ETH_ALEN];
+ } hdtx_mirror;
+ 
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+-				   u8 dst[ETH_ALEN], u32 *reason)
++				   u8 dst[ETH_ALEN], u32 *reason,
++				   u32 *non_eapol, u16 *last_etype)
+ {
+ 	if (state) *state = hdtx_mirror.mirrored ? 1u :
+ 			    (hdtx_mirror.dup || hdtx_mirror.fail) ? 2u : 0u;
+@@ -677,6 +681,8 @@
+ 	if (len) *len = hdtx_mirror.last_len;
+ 	if (dst) memcpy(dst, hdtx_mirror.last_dst, ETH_ALEN);
+ 	if (reason) *reason = hdtx_mirror.reason;
++	if (non_eapol) *non_eapol = hdtx_mirror.mirrored_non_eapol;
++	if (last_etype) *last_etype = hdtx_mirror.last_etype;
+ }
+ 
+ static void hdtx_eapol_mirror_workfn(struct work_struct *work)
+@@ -734,7 +740,15 @@
+ 		hdtx_mirror.fail++;
+ 		hdtx_mirror.reason = 3u;
+ 	} else {
++		u16 etype = 0u;
++
++		if (len >= 32u)		/* 24-B header + LLC/SNAP ethertype */
++			etype = (u16)(((u16)d->eapol_mirror_mpdu[30] << 8) |
++				      (u16)d->eapol_mirror_mpdu[31]);
+ 		hdtx_mirror.mirrored++;
++		if (etype != 0x888eu)
++			hdtx_mirror.mirrored_non_eapol++;
++		hdtx_mirror.last_etype = etype;
+ 		hdtx_mirror.last_len = len;
+ 		memcpy(hdtx_mirror.last_dst, d->eapol_mirror_mpdu + 4u,
+ 		       ETH_ALEN);
+@@ -923,11 +937,12 @@
+ 		d->last_err = -EMSGSIZE;
+ 		return -EMSGSIZE;
+ 	}
+-	/* A60: mirror the REAL unprotected hostapd EAPOL msg1/msg3 through the
+-	 * class-5 direct path (same MPDU bytes; deferred work; data post stays). */
++	/* A60/A66: mirror REAL unprotected data frames (EAPOL msg1/msg3 AND
++	 * ordinary data) through the class-5 direct path (same MPDU bytes;
++	 * deferred work; the original data post stays).  Protected frames are
++	 * NOT mirrored (no key material path). */
+ 	if (hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&
+-	    is_eapol && !dec.protect && !d->eapol_mirror_pending &&
+-	    (eapol.msg == HDTX_EAPOL_MSG_1 || eapol.msg == HDTX_EAPOL_MSG_3) &&
++	    !dec.protect && !d->eapol_mirror_pending &&
+ 	    mpdu_len <= sizeof(d->eapol_mirror_mpdu)) {
+ 		memcpy(d->eapol_mirror_mpdu, mpdu, mpdu_len);
+ 		d->eapol_mirror_len = (u16)mpdu_len;
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -227,7 +227,10 @@
+ 	u16  rx_refill_small_count;
+ 	u32  rx_new_cap_count;
+ 	u32  rx_mgmt_escalated;
+-	u32  rx_eapol_eth;	/* A61: EAPOL eth MSDUs routed */	/* ROUND 234: drained mgmt frames handed to the delivery chain */
++	u32  rx_eapol_eth;	/* A61: EAPOL eth MSDUs routed */
++	u32  rx_data_eth;	/* A66: non-EAPOL whitelisted eth MSDUs */
++	u32  rx_last_et;
++	u32  rx_last_len;	/* ROUND 234: drained mgmt frames handed to the delivery chain */
+ 	/* wifi-rx-watermark (task-156): sustained refill telemetry */
+ 	u32  rx_wm_posted_norm;
+ 	u32  rx_wm_posted_small;
+@@ -1771,8 +1774,18 @@
+ 			u16 et = hdr.payload_len >= 14u ?
+ 				 (u16)(((u16)pl[12] << 8) | (u16)pl[13]) : 0u;
+ 
+-			if (et == 0x888eu) {
+-				t->rx_eapol_eth++;
++			/* A66: the firmware-stripped Ethernet MSDU lane also
++			 * carries ordinary IPv4/ARP/IPv6 data (delivered only
++			 * for an authorized station by the classifier);
++			 * everything else keeps the old 802.11 path. */
++			if (et == 0x888eu || et == 0x0800u ||
++			    et == 0x0806u || et == 0x86ddu) {
++				if (et == 0x888eu)
++					t->rx_eapol_eth++;
++				else
++					t->rx_data_eth++;
++				t->rx_last_et = et;
++				t->rx_last_len = hdr.payload_len;
+ 				hi5622_sta_ops_rx_deliver_eth(t->ctx, pl,
+ 							      hdr.payload_len);
+ 			} else {
+--- a/hi5622_cfg80211.h
++++ b/hi5622_cfg80211.h
+@@ -92,6 +92,10 @@
+ 	u32				sta_ops_rx_delivered;
+ 	u32				sta_ops_rx_dropped;
+ 	u32				sta_ops_rx_bad;
++	/* A66: delivered ordinary Ethernet MSDUs (authorized station) */
++	u32				sta_ops_rx_data_eth;
++	u32				sta_ops_rx_last_et;
++	u32				sta_ops_rx_last_len;
+ 	u32				sta_ops_xmit_dropped;
+ 	/* wifi-data-tx (task-150): peer-aware host -> AP data TX state (in-flight
+ 	 * frame pool + bounded completion work); NULL when data_tx=0 (fail closed). */
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -596,6 +596,11 @@
+ 		c->sta_ops_rx_eapol++;
+ 		if (len >= 21u)
+ 			key_info = (u16)(((u16)eth[19] << 8) | (u16)eth[20]);
++	} else {
++		/* A66: ordinary authorized-station data (IPv4/ARP/IPv6) */
++		c->sta_ops_rx_data_eth++;
++		c->sta_ops_rx_last_et = et;
++		c->sta_ops_rx_last_len = len;
+ 	}
+ 	dev = c->sta_ops_ap_dev;
+ 	if (!netif_running(dev)) {
+@@ -658,12 +663,15 @@
+ 		      c->sta_table.stats.deleted, c->sta_table.stats.refused);
+ 	if (n > 0 && (size_t)n < len) {
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "sta-ops wire: user_add=%u asoc_syn=%u kick=%u user_del=%u; rx frames=%u eapol=%u delivered=%u dropped=%u bad=%u; xmit_dropped=%u\n",
++				  "sta-ops wire: user_add=%u asoc_syn=%u kick=%u user_del=%u; rx frames=%u eapol=%u delivered=%u dropped=%u bad=%u data_eth=%u last_et=0x%04x last_len=%u; xmit_dropped=%u\n",
+ 				  c->sta_ops_user_add, c->sta_ops_asoc_syn,
+ 				  c->sta_ops_kick, c->sta_ops_user_del,
+ 				  c->sta_ops_rx_frames, c->sta_ops_rx_eapol,
+ 				  c->sta_ops_rx_delivered,
+ 				  c->sta_ops_rx_dropped, c->sta_ops_rx_bad,
++				  c->sta_ops_rx_data_eth,
++				  c->sta_ops_rx_last_et & 0xffffu,
++				  c->sta_ops_rx_last_len,
+ 				  c->sta_ops_xmit_dropped);
+ 		if (m > 0)
+ 			n += m;
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -78,7 +78,8 @@
+ 					     u32 *posted);
+ /* A60: direct-path EAPOL mirror witness (hi5622_data_tx.c). */
+ extern void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+-					  u8 dst[6], u32 *reason);
++					  u8 dst[6], u32 *reason,
++					  u32 *non_eapol, u16 *last_etype);
+ 
+ /* A40 read-only witnesses (corrected addresses; the A39 values were an
+  * objdump halfword-column transposition, A40 section 1):
+@@ -1946,17 +1947,17 @@
+ 	}
+ 	/* A60: the direct-path EAPOL mirror (real hostapd msg1/msg3). */
+ 	{
+-		u32 mstate = 0u, mcount = 0u, mreason = 0u;
+-		u16 mlen = 0u;
++		u32 mstate = 0u, mcount = 0u, mreason = 0u, mnon = 0u;
++		u16 mlen = 0u, met = 0u;
+ 		u8 mdst[6] = { 0u };
+ 
+ 		hi5622_data_tx_mirror_witness(&mstate, &mcount, &mlen, mdst,
+-					      &mreason);
++					      &mreason, &mnon, &met);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s mirrored=%u last_len=%u last_dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; synthetic one-shot retired)\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u non_eapol=%u last_len=%u last_et=0x%04x last_dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A66 mirrors all unprotected data; protected never mirrored)\n",
+ 				 mstate == 1u ? "mirrored" :
+ 				 mstate == 2u ? "skipped" : "none",
+-				 mcount, mlen, mdst, mreason);
++				 mcount, mnon, mlen, met, mdst, mreason);
+ 	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{

@@ -13583,3 +13583,17 @@ multi-client robustness, OpenWrt target/DTS/image recipe and documentation/upstr
 MSDUs from authorized stations and extend the class-5 mirror to all data frames (currently EAPOL msg1/msg3 only), then
 run client<->AP ping/DHCP/throughput checks; (2) multi-client/robustness; (3) WPA3 feasibility (see D109); (4) OpenWrt
 target/DTS/image recipe and documentation/upstream.
+
+# 442. A66 DATA-PLANE FIRE: 4 CONSECUTIVE CLIENT-SIDE NO-ASSOC DUDS, SO THE A66 EXTENSIONS WERE NEVER EXERCISED. A65 PASS-FULL (and its repeat) stand as the last validated line; A66 (mirror-all-data + RX eth whitelist + counters) needs a valid association run before it can be judged. DUD EVIDENCE: A28 auth_posts=0-34, `assoc_rsp_tx=0`, client_auth_attempts up to 16 (supplicant tried) while `sta-ops wire: rx frames=0` and `tx-witness direct-eapol: state=none mirrored=0 non_eapol=0`; one dud had auth exchanges but no assoc response TX. In every dud the A66 mirror/witness counters stayed 0, so no A66 code path fired before association and the duds look like client-radio/bench fatigue, not the extension gates. Client radio (mt7921e) was reset and its MAC returned to 14:ac:60:46:83:9d; the 4th dud still showed auth_posts=0 with 16 client attempts -> the client TX was not heard by the AP (RF/client-side problem).
+
+* Attempts (round333-a66, same frozen package/pins): attempt1 auth_posts=34 assoc_rsp_tx=0; attempts 2-4 no-assoc;
+  logs preserved in build/linux-kbuild/waves/round333-a66/prior-dud/.
+* A66 code is present in the deployed module (f1d1e60a/2,112,496/109) and its witness rows print correctly
+  (`direct-eapol ... non_eapol=0 last_et=0x0000`), so the counters are wired and the fire simply never got a
+  client association / handshake.
+* PASS-FULL equivalence: the previously validated line is A65 (module 724640ff/2,111,436/109, deploy 3db50c75).
+
+**Next session:** (1) bench/client RF check (client antenna/position, mt7921e reset + scan sanity, confirm the AP
+beacon is heard by the client), then retry the A66 data-plane fire; (2) if duds persist on a clean RF path, bisect A66:
+mirror-all vs RX whitelist (both ride ntm==2/ctl==0); (3) then exercise ping/DHCP and decide the protected-post-key-data
+next step. No code evidence implicates A66 yet.
