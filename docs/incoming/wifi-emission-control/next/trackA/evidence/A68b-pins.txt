@@ -1,0 +1,7 @@
+== A68b pins
+module 0a9113f3df32e31efdd11b679a735acfe13855466680fe9a2e3e0417fba95f41 size 2139868 params 110
+deploy a10146b532f0cc271444ea40a4949c44305169ec59d5e6074fd09a05e2b06232 size 652500
+patch 0055 sha256 7e3aa76938241f9f01de4de2eba4872b2e5de6fa3f5eb54565e7bbcd80e710e6 2386 B lines 58 hunks 2 files 2
+KAT A68 13/13 (32-B AAD layout + regenerated vector); KAT tool sha 716e77a80c4e4de527da820a3c3a2ff714ef7162cd62338d6fdfcdfa5603ded7
+report A68b-ccmp-aad32.md
+Note: kernel 6.18.60 net/mac80211/aes_ccm.h passes assoclen=be16(aad[0..1])=22 with assoc=aad+2 (audit says 32); recorded as risk/warning before fire.

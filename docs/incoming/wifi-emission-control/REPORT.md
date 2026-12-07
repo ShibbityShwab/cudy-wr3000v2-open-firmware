@@ -13665,3 +13665,13 @@ Optional package-only A68-pre open-mode control cannot use a WPA2 client (mac802
 **Next: A68b rebuild -> round336 stage/audit -> fire.** Expected: PASS-FULL retained; direct-eapol `ccmp>=1 fail=0`;
 `A53 W7 TRAFFIC client_to_ap>=1 ap_to_client>=1 -> 1`; data_eth last_et 0x0800/0x0806. If ap_to_client=0 while ccmp>=1 post-fix, the
 next decode is the class-5 protected-MPDU/firmware path, not the AAD.
+
+# 447. A68b MIRROR AAD CONTRADICTION RESOLVED FROM AUTHORITATIVE SOURCES (do not fire A68b as built). impl2 flagged that the client host kernel source `/lib/modules/$(uname -r)/build/net/mac80211/aes_ccm.h` calls `aead_encrypt(tfm, b_0, aad + 2, be16_to_cpup((__be16 *)aad), ...)` - assoc pointer aad+2, assoclen = the big-endian value stored in aad[0..1] - contradicting the A68 audit's claim (`assoclen = CCM_AAD_LEN = 32`). RESOLUTION (both sources read): (a) the client kernel aes_ccm.h above is authoritative for the client MIC: assoc = aad+2, assoclen = be16(aad[0..1]); (b) upstream `net/mac80211/wpa.c ccmp_gcmp_aad()` builds the 32-byte buffer as `put_unaligned_be16(len_a, &aad[0])` with len_a=22 for non-QoS/non-A4 (24 with QoS, +6 with A4), `put_unaligned(mask_fc, &aad[2])`, `memcpy(&aad[4], &hdr->addrs, 3*6)`, `aad[22]=seq_ctrl_byte0&0x0f`, `aad[23]=0`, `aad[24]=qos_tid` (zeros tail for non-A4). Therefore for our 3-address non-QoS data the AUTHENTICATED assoc is exactly 22 bytes `[masked FC][A1|A2|A3][frag&0x0f][0]`, and the correct call is `aead_request_set_ad(req, be16(aad[0..1]))` with assoc `aad+2` (assoclen=22). The audit's byte LAYOUT was right but its `assoclen=32` claim was wrong; A68b (32-byte assoc) would still MIC-fail, and A68's original 22-byte assoc was closer but needed the sequence masking `aad[22]=seq&0x0f, aad[23]=0` (not raw seq_ctrl). FIX = A68c (dispatched): 32-byte buffer per ccmp_gcmp_aad but assoc = aad+2 with assoclen = be16(aad[0..1]) = 22; regenerate the independent KAT over the 22-byte assoc; layout+set_ad KATs; re-freeze module/pins, re-audit, then fire.
+
+* Client host kernel: 7.3.1-1-cachyos; the headers above are the client stack the mic must match.
+* Cryptographic consequence: CCMP authenticates the AAD, so buffer size is irrelevant - the assoc bytes and length are everything. 22-B assoc for our
+  frames; QoS would be 24; A4 adds 6.
+* Everything else in A68/A68b remains verified (key retention, header/nonce/PN, fail-closed, mirror-only, default-off, params 110 gates, package).
+
+**Next: A68c rebuild -> round336 stage/audit -> fire.** Expected: PASS-FULL retained; direct-eapol `ccmp>=1 fail=0`;
+`A53 W7 TRAFFIC client_to_ap>=1 ap_to_client>=1 -> 1`; data_eth last_et 0x0800/0x0806.
