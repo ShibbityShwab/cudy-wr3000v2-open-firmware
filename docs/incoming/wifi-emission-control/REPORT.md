@@ -12239,3 +12239,35 @@ source, the W3B fields + raw dump (with the +0x106=0x0040 discriminator - the A5
 firmware-internal writer, so H-FMT CLOSED alone is not proof the host provocation was consumed), W1/W2/W3/W4/W5/W6/
 MON, the A51 witness-only pre snapshot, then D1 -> PASS-FULL -> PASS-STEP -> PROBE-NOT-POSTED -> H-FMT CLOSED /
 (a) NEVER RADIATED -> PROBE-NOT-CONSUMED.
+
+# 397. A54b FIRE (round308-a54b) = INVALID ON THE PACKAGE W1/W2 PARSER GATES, BUT THE SUBSTANTIVE RESULT IS DECISIVE: THE rate_probe POSTED (dts sent=1 posts=2 rc=0; posted_logs=1 summary=1 frame_posts=3) WITH W3B f1=0x02/ff=0x02 BUT +0x106=0x0000 (the 0x0A INSTALL FINGERPRINT IS INCOMPLETE - RAW DUMP CONFIRMS); AND WITH THE MONITOR NOW VERIFIED, THE C0 BROADCAST DATA FRAME WAS POSTED+COMPLETED BOX-SIDE YET ZERO DATA-CLASS FRAMES APPEARED ON AIR (bcast=0 fromds=0) WHILE 75 OWN BEACONS WERE SEEN - SO THE DATA-CLASS TX IS NOT RADIATING A DECODABLE PPDU AT ALL: THAT IS THE WALL
+
+The A54b fire ran on the operator's fresh boot (A54b module 0f088df1/2,034,732/108, deploy 727e1fe0/614,192/108).
+Deploy/identity gates passed, the AP served (client authenticated/associated; A52 VALID-AP=1), the lane was
+healthy (msg1 posted+completed 4x, rptr=4), the beacon was HT20 (75 own beacons, EID45 H=0x19AD bit1=0, EID61
+info 0x08), and the monitor was VERIFIED for the first time (verified=1, radiotap=1, 2437 MHz).
+
+**The decisive new datum [V]:** the A54b rate_probe POSTED - `A54 PROBE: dts(sent=1 posts=2 rc=0 uid=1)
+posted_logs=1 summary=1 frame_posts=3 late=0` - confirming the data-tx trigger works, and the W3B row shows
+`user_ca=0x001270a0 uid=1 f1=0x02 ff=0x02 106=0x0000 fc=0x0000 104=0x0000 103=0x00 ctx18c=0x1d` with the raw dump
+`0000ffff 00000000 00000000 00010000 00000200 00000000 00000000 02000000 00000000 00000000 00000000 00010001`.
+Mapping the words at user+0xE0..+0x10F: +0xF1=0x02 and +0xFF=0x02 are set (mode/flag bytes) but +0x106=0x0000,
++0x104=0, +0x103=0 - i.e. the 0x0A ADDBA-rsp install did NOT complete its fingerprint (the handler set the mode/flag
+bytes only, or our body encoding is partially wrong). The A54b W3B raw dump is exactly the discriminator the
+audit asked for.
+
+**The larger datum [V]:** with the monitor verified, the C0 broadcast data frame generated via the box data path
+(W6: ping the same-subnet neighbor through br-lan) was posted AND completed by the MAC - `data-tx tx: posts=0
+completed=0` -> `posts=1 completed=1` - yet the monitor saw ZERO data-class frames from our BSSID on air
+(`fromds=0 bcast=0 to_client=0 eapol=0`), while it saw all 75 own beacons normally. So a real AP data-class frame,
+going through the normal Tx path, completes in the MAC but never appears on air (or appears as an undecodable
+PPDU). This points at the data-class TX descriptor/rate/format path (the MAC completing the DMA but not emitting a
+valid PPDU), not at the per-TID rate install and not at the beacon bandwidth.
+
+The only reason the run printed INVALID is the package's W1/W2 parser gates (they expect an older row format; the
+rows themselves are present and informative). Next: (a) fix the W1/W2 parsers to accept the actual module format;
+(b) the data-tx-air decode (host-only, in flight) to identify the descriptor/rate/format field that prevents a
+valid PPDU; (c) whether the 0x0A install body needs fixing (+0x106) - a separate H-FMT sub-question now demoted
+behind the data-class radiation wall. One more fire after the fix/witness. Evidence: build/linux-kbuild/waves/
+round308-a54b/ (fire.log, monitor-sniff.pcap/log, a28/, a33-early/, box-out.log, client-eapol.*);
+/tmp/fireA54b-main.log.
