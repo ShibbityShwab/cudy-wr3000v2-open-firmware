@@ -13354,3 +13354,29 @@ a direct experiment that may bypass the descriptor-field question entirely: post
 **radiating mgmt direct-frame path** (the g0-id6/descriptor+DR node that auth/assoc responses use) - if msg1 radiates
 and the client answers, the remaining wall is proven to be the data-path descriptor fields and PASS-STEP could arrive
 without another field decode. Then implement the cheaper of the two and fire.
+
+# 431. DIRECT-PATH DECODE: THE 0x118 NODE LENGTH IS AT desc+0x0C (u16; class bits16-23, flags bits24-31) AND THE MGMT DIRECT LINK IS CLASS 5 (anchor CA 0x0015D860, ring ctrl CA 0x001750C8), NOT CLASS 0 - THE A58 CAPTURE POLLED THE CLASS-0 ANCHORS AND READ THE WRONG LENGTH FIELD, SO IT COULD NEVER SEE A RADIATING MGMT NODE (`lastother=0101cf48/34/...` was the stuck data node). CORRECTED RECIPE: WITH mgmt_ctl_parity=0 ALL MGMT SUBMISSIONS TAKE THE CA 0x60860 FALLBACK -> CLASS 5 -> A7044; POLL ALL CLASS ANCHORS AND QUALIFY BY desc+0x0C CLASS/FLAGS/LEN. SEPARATELY: A 131-B DATA-TYPE EAPOL msg1 CAN BE POSTED THROUGH THE SAME RADIATING PATH (g0/id6 wire + 802.11 data header + LLC 888e; no trailer needed; legacy rate like the auth responses) - SPEC READY, A59 IMPLEMENTING IT GATED BY data_tx_notify_mode==2 WITH mgmt_ctl_parity=0. THIS IS THE CHEAPEST ROUTE TO PASS-STEP.
+
+* **[V] Node layout correction:** `FUN_000B739C` stores the submitted frame total at desc+0x0C (CA 0xB73C6;
+  `FUN_000B5290` repeats at desc+0xB8, CA 0xB52D8); desc+0x66 bits 0-8 is a per-user fill-block field that is 0 on
+  the direct mgmt path (user 0x0FFF) - the A58 len=0x22 read was that per-STA field, not the frame length. Class/link
+  type at desc+0x0E (u8): the g0-id6 handler stamps ctl[7] high nibble=5 (CA 0x60866-0x60872 fallback) and FUN_00093C70
+  maps it to req+8=5; anchors: band0 0x0015CA08+0xDF4+0x14*class, so class-5 anchor tail = CA 0x0015D864, count u8
+  0x15D869; class-5 ring ctrl = CA 0x001750C8.
+* **[V] Why A58 always failed:** it polled only class-0 anchors (0x0015D7FC/0x0015D800), so it could only ever see
+  the stuck data node; the +0x66 length read made the 90..251 filter reject everything; and 64x20us was marginal vs
+  ~0.5 ms airtime. Corrected: with mgmt_ctl_parity=0 the handler takes the CA 0x60860 fallback for any frame
+  (ctl[4]!=1), stamps class 5, and polls catch it (expected mgmt words: desc+0x0C=0x000500A4 for a 164-B probe,
+  +0xB8=0x00A4, +0x66=0, +0x84/+0x90=0; auth 30 B: 0x0005001E). Data node: +0x0C=0x02000000, +0xCC=0x0EFF,
+  +0xE4=0x0004, +0x84/+0x90=0x30000001 - rejected by construction.
+* **[V] Direct EAPOL experiment spec:** the mgmt post chain (hap_tx_mgmt_user -> himg_build_hcc_mgmt_tx ->
+  hi5622_frame_post) takes a wire with a 12-B g0/id6 HCC header + 48-B ctl + inline 802.11 frame at wire+60; with
+  mgmt_ctl_parity=0 no trailer is needed and ctl[0] is not re-derived, so a 131-B data-type MPDU (FC 0x0802 data
+  FromDS + LLC/SNAP 888e + EAPOL-Key msg1) should be transmitted as-is at the legacy rate like the auth responses
+  that radiate. Implementation: new himg_build_hcc_mgmt_tx_data() (type gate accepts len 26..588, frame[0]&3==0,
+  (frame[0]>>2)&3==2) + one-shot hap_post_direct_eapol_msg1() after ASSOCIATED, gated by the EXISTING
+  data_tx_notify_mode==2 (no new param, params 109); no firmware change; 40ms dedup, one shot.
+* **Decision:** B (the direct experiment) is the cheaper path to PASS-STEP - it bypasses the still-undecoded
+  data-plane rate/TX-vector/HW-fetch wall and rides the class-5 path already demonstrated to radiate. The same fire
+  also runs the corrected class-5 sampler (A1) so a FAIL still settles the descriptor comparison. A59 implements it;
+  the fire line becomes mgmt_ctl_parity=0 + data_tx_notify_mode=2 (package gates adjusted).
