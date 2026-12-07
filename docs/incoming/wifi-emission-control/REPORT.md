@@ -13500,3 +13500,22 @@ connected=1 = PASS-FULL.
 **Next: A62 (dispatched)** - factor the dp_rx_arm store into an internal helper and let the early-drain work (ntm==2)
 arm the read-only RX bank itself before draining, with the N1 logging fix (`rc>=0`). Then the eth EAPOL delivery should
 run during the 4-way window with the station present: hostapd receives msg2 -> msg3 mirror -> client msg4 -> PASS-FULL.
+
+# 437. A62 FIRE (round329-a62) - A ~0.3 s NEAR-MISS: THE EARLY DRAIN AND ARM WORKED (`data_tx: early rx_drain ok (drained=1, left=...)` from 57.87 s, 120-iteration window) BUT THE WINDOW STARTED AT THE DATA_TX PEER BIND (association, ~57 s), I.E. JUST AFTER HOSTAPD DELETED THE STATION (57.59 s): `sta-ops: stations=0 added=1 deleted=1`, `sta-ops wire: rx frames=4 eapol=0 delivered=0 bad=4` - the 4 client msg2 frames were drained with no station, the eth delivery could not find it, and the client failed the 4-way (repeated `Sending EAPOL-Key 2/4`, then `4-Way Handshake failed`). NEXT: A63 - schedule the bounded early RX arm+drain window from AP START (~45 s), not peer bind, add station add/del + delivery-outcome timeline diagnostics, then the drains catch the client msg2 while the station exists -> PASS-FULL.
+
+* Lane: A28 valid=0 this run (tx_completions=0) -> A33/A52 INVALID as deciders, but the underlying evidence is intact: A33
+  eapol_posts=4 tx=4 msg1=4 client_eapol_rx=1; A55 DIRECT-EAPOL state=mirrored mirrored=4 last_len=131.
+* The A62 fix did what it was designed to do: the early work armed the read-only RX bank and ran the 120 x 500 ms
+  drain window (dmesg `early rx_drain ok` from 57.87 s; the rung late arm now returns -EALREADY as expected).
+* The race: the window is scheduled from the data_tx peer bind (association ~57 s), which is AFTER hostapd already
+  deleted the station (57.59 s) because the 4-way was already failing; the 4 msg2 frames sat in the RX ring and were
+  drained with the station gone -> `sta-ops wire: rx frames=4 eapol=0 delivered=0 bad=4` (station lookup fails -> bad),
+  no `delivered pre-auth` line.
+* Client: received msg1, sent msg2 repeatedly, then `WPA: 4-Way Handshake failed - pre-shared key may be incorrect`
+  (no msg3 because hostapd never got msg2). PASS-STEP effectively remains; PASS-FULL blocked by the window start time.
+
+**Next: A63 (dispatched)** - move the bounded early RX arm+drain window trigger to AP START (cfg80211 start_ap /
+ap_mlme up, gated data_tx_notify_mode==2, single instance, no double scheduling from peer bind), keep the arm helper and
+drain cadence, and add read-only timeline diagnostics (early rx window start, station added/deleted, per-frame delivery
+outcome with reason). Then the drains run from ~45 s, catch the client msg2 (~51-55 s) with the station present ->
+hostapd receives 2/4 -> msg3 mirror -> client 4/4 -> CTRL-EVENT-CONNECTED = PASS-FULL.

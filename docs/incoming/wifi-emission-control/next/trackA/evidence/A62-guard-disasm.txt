@@ -1,0 +1,4 @@
+== A62 arm/work facts
+- helper hi5622_dp_rx_arm_now(ctx) = exactly the store body (same mutex/checks: bound/failed, rx_failed, rx_armed -> -EALREADY, rx_enable=0 -> -EPERM, windows/armed gate, ring pointers, live-bank read-only validation incl mask/VALID/idx-depth, sets rx_armed + arm/live snapshots, logs the same two DP rx_arm lines; fail-closed log/return preserved). The sysfs store now calls it and returns count on success / rc on failure.
+- early work: first iteration (rx_early_first) calls hi5622_dp_rx_arm_now(ctx) once; 0 -> 'data_tx: early rx arm ok', -EALREADY ignored, other errors -> ratelimited 'early rx arm failed rc=%d' and the bounded schedule continues; then hi5622_dp_rx_drain_now(ctx) every 500 ms up to 120 iterations; logs 'early rx_drain ok (drained=%d, left=%u)' for rc>=0 (N1 fix: store returns count=1, not 0).
+- gates unchanged: only data_tx_notify_mode==2; default 1 = no arm, no drain work; class-5 mirror/eth delivery untouched.

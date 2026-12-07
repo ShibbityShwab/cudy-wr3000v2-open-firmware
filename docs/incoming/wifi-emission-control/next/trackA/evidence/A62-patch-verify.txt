@@ -1,0 +1,4 @@
+== A62 patch 0048 verification
+0048-a62-early-rx-arm.patch sha256 b577deed6c6063224bfddf6fcc7134f1f43f41e2dea8549bd862eaf682c3d246 size 4,791 B lines 130 hunks 7 files 3
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_dp_txrx.c/h (hi5622_dp_rx_arm_now() helper factored from the sysfs store; store delegates, no behavior change), hi5622_data_tx.c (early work arms the RX bank once on its first iteration when ntm==2, logs early rx arm ok/failed, then drains; N1 log fix rc>=0 with drained/left). Default ntm=1 -> no work/arm; eth delivery/mirror/ctx-init/desc/txq2 witnesses unchanged.

@@ -1,0 +1,130 @@
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -1448,21 +1448,23 @@
+  * the TXQ publish proof for the RX direction: it must show that the MAC has
+  * consumed the free-ring entries the 14-write program published.  It never
+  * writes a register (rx_enable gates only the drain). */
+-ssize_t hi5622_dp_rx_arm_store(struct device *dev,
+-			       struct device_attribute *attr, const char *buf,
+-			       size_t count)
++/* A62: the read-only RX-bank arm, factored out of the sysfs store so the
++ * gated early-drain work can arm the bank itself during the client window.
++ * Exactly the store behaviour: validate the live bank, set the armed flag,
++ * log the same DP rx_arm lines; fail-closed on the same conditions. */
++int hi5622_dp_rx_arm_now(struct hi5622_pci *ctx)
+ {
+-	struct hi5622_dp_txrx *t = dptx_from_dev(dev);
+-	struct hi5622_pci *ctx;
++	struct hi5622_dp_txrx *t;
++	struct device *dev;
+ 	u32 st, nr, sr, cw, mask, nw, sw, cr, active = 0u, pending = 0u;
+ 	int rc;
+ 
+-	(void)attr;
++	if (!ctx)
++		return -ENODEV;
++	t = dptx_find(ctx);
+ 	if (!t || !t->ctx)
+ 		return -ENODEV;
+-	ctx = t->ctx;
+-	if (!sysfs_streq(buf, "1"))
+-		return -EINVAL;
++	dev = &ctx->pdev->dev;
+ 	mutex_lock(&t->lock);
+ 	if (!t->bound || t->failed) {
+ 		mutex_unlock(&t->lock);
+@@ -1541,7 +1543,7 @@
+ 		 nw & 0xffffu, sw & 0xffffu, cr & 0xffffu);
+ 	dev_info(dev,
+ 		 "DP rx_arm: verdict - free-rptr movement proves the MAC consumed published free entries (vendor stock mirror was norm/small rptr = 0x20 after a full fill); config-bank +0x4c/+0x50/+0x54 are NOT the live counters (vendor never reads them, and the stock dump keeps them 0 while 0x40050008/0x0c = 0x20).  Arm is read-only; dp_rx_drain is the first pointer-moving action.\n");
+-	return (ssize_t)count;
++	return 0;
+ 
+ arm_refuse:
+ 	dev_err(dev,
+@@ -1557,6 +1559,22 @@
+  * publishes the completion-ring consumer index and refills the free rings up
+  * to the live device-rptr delta.  Any anomaly closes the lane before a single
+  * pointer is published. */
++ssize_t hi5622_dp_rx_arm_store(struct device *dev,
++			       struct device_attribute *attr, const char *buf,
++			       size_t count)
++{
++	struct hi5622_dp_txrx *t = dptx_from_dev(dev);
++	int rc;
++
++	(void)attr;
++	if (!t || !t->ctx)
++		return -ENODEV;
++	if (!sysfs_streq(buf, "1"))
++		return -EINVAL;
++	rc = hi5622_dp_rx_arm_now(t->ctx);
++	return rc < 0 ? (ssize_t)rc : (ssize_t)count;
++}
++
+ /* A61: process-context entry used by the data_tx early bounded drain work. */
+ int hi5622_dp_rx_drain_now(struct hi5622_pci *ctx)
+ {
+--- a/hi5622_dp_txrx.h
++++ b/hi5622_dp_txrx.h
+@@ -77,6 +77,9 @@
+  * dp_rx_arm is read-only (validates + logs the live ring bank); dp_rx_drain
+  * is the only action that moves RX ring pointers and only runs when the
+  * rx_enable module parameter is 1. */
++/* A62: read-only RX-bank arm (the sysfs store and the early work both use it). */
++int hi5622_dp_rx_arm_now(struct hi5622_pci *ctx);
++
+ ssize_t hi5622_dp_rx_arm_store(struct device *dev,
+                                struct device_attribute *attr,
+                                const char *buf, size_t count);
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -325,6 +325,7 @@
+ 	struct work_struct	eapol_mirror_work;
+ 	struct delayed_work	rx_early_drain;
+ 	u32			rx_early_left;
++	bool			rx_early_first;
+ 	u8			eapol_mirror_mpdu[HDTX_MPDU_MAX];
+ 	u16			eapol_mirror_len;
+ 	bool			eapol_mirror_pending;
+@@ -560,6 +561,7 @@
+ 	hi5622_h2d_witness_capture(d->c->ctx);
+ 	if (hi5622_data_tx_notify_mode == 2u) {
+ 		d->rx_early_left = HDTX_RX_EARLY_ITERS;
++		d->rx_early_first = true;
+ 		schedule_delayed_work(&d->rx_early_drain, 0);
+ 	}
+ 	if (hi5622_rate_probe == 0u || hi5622_rate_probe > 2u)
+@@ -752,14 +754,29 @@
+ 	ctx = d->c ? d->c->ctx : NULL;
+ 	if (!ctx)
+ 		return;
++	if (d->rx_early_first) {
++		int arc;
++
++		d->rx_early_first = false;
++		arc = hi5622_dp_rx_arm_now(ctx);
++		if (arc == 0)
++			dev_info(&ctx->pdev->dev,
++				 "data_tx: early rx arm ok (ntm=2, before the client window)\n");
++		else if (arc != -EALREADY && net_ratelimit())
++			dev_warn(&ctx->pdev->dev,
++				 "data_tx: early rx arm failed rc=%d (bounded schedule continues)\n",
++				 arc);
++	}
+ 	rc = hi5622_dp_rx_drain_now(ctx);
+ 	if (d->rx_early_left && hi5622_data_tx_notify_mode == 2u)
+ 		schedule_delayed_work(&d->rx_early_drain,
+ 				      msecs_to_jiffies(HDTX_RX_EARLY_MS));
+-	if (rc == 0 && net_ratelimit())
++	/* N1 fix: the drain store returns (ssize_t)count (1 on success), so
++	 * test rc >= 0, not rc == 0. */
++	if (rc >= 0 && net_ratelimit())
+ 		dev_info(&ctx->pdev->dev,
+-			 "data_tx: early rx_drain ok (left=%u, ntm=2)\n",
+-			 d->rx_early_left);
++			 "data_tx: early rx_drain ok (drained=%d, left=%u, ntm=2)\n",
++			 rc, d->rx_early_left);
+ }
+ 
+ static int hdtx_send(struct hi5622_cfg80211 *c, struct hi5622_data_tx *d,
