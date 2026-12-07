@@ -1,0 +1,4 @@
+== A55m end-to-end h2d_status page-budget fix (params stay 109; READ-ONLY; default byte-identical)
+- module 9c9ba288b87c63ad2dd336936649c1e60300275f2f54d4c74f56903aff214626 size 2,072,120 B params=109; strip-debug deploy bc7ee87d106b42cc194ad717bdcecde534c4dbaee8a6124e7ea1312dccedc2b6 size 632,508 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 7984869d1622da6bb6984ed1708d5374e0c977ccec3c8fd1909878bde33436df (new A55m block); KAT tools/stockparity_kat_a55m.c eba291fc68201723c90fa4b2cba23c2efed67a334f253be56b35f5bfe9d29371 (9 checks)

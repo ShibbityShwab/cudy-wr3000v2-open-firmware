@@ -1,0 +1,5 @@
+== A55m budget math
+- Critical block (first): w3b field row ~200 B + w3b-ext ~240 B + cfg ~90 B + cells ~260 B = ~790 B (all from the same resolved user object).
+- Witness block: hard-capped H2D_WITNESS_BUDGET=1536 B, actual ~1400-1500 B (class ~170, class2 ~220, desc ~300, txq2 ~350 first+last, txq-window ~150, ringctl ~90, logstore-window ~140).
+- Bandstage/live: fills the remainder; the total output is clamped to H2D_STATUS_BUDGET=3800 B, then a marker line is written and the buffer is NUL-terminated. Therefore h2d_status can never exceed 3800 B (PAGE_SIZE=4096) and the cells/critical/witness rows are always inside.
+- Bandstage rows the wrapper reads (bandstage bctx/vap/user aid/rows u1/svi and the live rows) remain emitted before the clamp; only the far tail of the bandstage block can be dropped on a very full page, by design.

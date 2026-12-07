@@ -1,0 +1,112 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -956,46 +956,7 @@
+ 			 * entries are "bandstage band".  This row adds the
+ 			 * missing per-TID rate-install byte (+0xF1 stride 0x20),
+ 			 * the per-band validity bytes and the VAP width bytes. */
+-			{
+-				u32 uid = hi5622_fw_ram_read(ctx, obj + 0x18u) &
+-					  0xffffu;
+-
+-				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-						 "tx-witness cells: f1=");
+-				for (r = 0; r < 8u; r++) {
+-					/* A54b: ALIGNED word read + shift (the
+-					 * A54 unaligned byte read is replaced). */
+-					u32 fw = hi5622_fw_ram_read(ctx,
+-								   obj + 0xf0u +
+-								   0x20u * r);
+-
+-					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-							 "%02x", (fw >> 8) & 0xffu);
+-				}
+-				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-						 " bandval=");
+-				for (r = 0; r < 8u; r++) {
+-					u32 rw = hi5622_fw_ram_read(ctx, H2D_BS_RATE_CPU +
+-								    8u * r);
+-
+-					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-							 "%02x", (rw >> 16) & 0xffu);
+-				}
+-				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-						 " rate=[");
+-				for (r = 0; r < 8u; r++)
+-					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-							 "%08x%s",
+-							 hi5622_fw_ram_read(ctx, H2D_BS_ROWS_CPU +
+-									    0x40u * uid +
+-									    0x20u + 4u * r),
+-							 r == 7u ? "" : ",");
+-				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-						 "] vap144c=0x%02x d6c=0x%02x d6d=0x%02x\n",
+-						 have ? (v & 0xffu) : 0u,
+-						 have ? (d6fw & 0xffu) : 0u,
+-						 have ? ((d6fw >> 8) & 0xffu) : 0u);
+-			}
++			/* A55m: the cells row moved to h2d_critical_show(). */
+ 			/* A54b (2026-12-06): W3B re-derived and made
+ 			 * unambiguous.  The install fields live in the per-user
+ 			 * object at user + TID*0x20: +0xF1 (the mode setter
+@@ -1833,6 +1794,7 @@
+  * TXQ2 prints the FIRST and LAST sample only (never all N); every row is
+  * short and every scnprintf size is clamped (no negative/overflow size). */
+ #define H2D_WITNESS_BUDGET	1536
++#define H2D_STATUS_BUDGET	3800	/* A55m: hard total h2d_status budget (<= PAGE_SIZE) */
+ static void h2d_critical_show(struct hi5622_pci *ctx, char *buf, int *pp)
+ {
+ 	int pos = *pp;
+@@ -1895,6 +1857,36 @@
+ 				 "tx-witness cfg: user_32A=0x%02x user_328=0x%04x (obj+0x328 word, readable)\n",
+ 				 (w328 >> 16) & 0xffu, w328 & 0xffffu);
+ 	}
++	/* A55m: the H-FMT witness (user+0xF1 cells) - moved here so it can
++	 * never be truncated by the witness/bandstage blocks. */
++	{
++		u32 uid = hi5622_fw_ram_read(ctx, obj + 0x18u) & 0xffffu;
++		u32 v = hi5622_fw_ram_read(ctx, H2D_BS_VAP_144C_CPU);
++		u32 d6fw = hi5622_fw_ram_read(ctx, H2D_BS_VAP_D6F_WORD_CPU);
++		unsigned int r;
++
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness cells: f1=");
++		for (r = 0; r < 8u; r++) {
++			u32 fw = hi5622_fw_ram_read(ctx, obj + 0xf0u + 0x20u * r);
++
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%02x", (fw >> 8) & 0xffu);
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, " bandval=");
++		for (r = 0; r < 8u; r++) {
++			u32 rw = hi5622_fw_ram_read(ctx, H2D_BS_RATE_CPU + 8u * r);
++
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%02x", (rw >> 16) & 0xffu);
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, " rate=[");
++		for (r = 0; r < 8u; r++)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%08x%s",
++					 hi5622_fw_ram_read(ctx, H2D_BS_ROWS_CPU + 0x40u * uid + 0x20u + 4u * r),
++					 r == 7u ? "" : ",");
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "] vap144c=0x%02x d6c=0x%02x d6d=0x%02x\n",
++				 v & 0xffu, d6fw & 0xffu, (d6fw >> 8) & 0xffu);
++	}
+ 	*pp = pos;
+ }
+ 
+@@ -2161,6 +2153,16 @@
+ 				 h2d_msg_name((enum h2d_msg)h->h2d_last_msg),
+ 				 h2d_gate_name((enum h2d_gate)h->h2d_last_gate),
+ 				 h->h2d_last_total, h->h2d_last_node_len);
++	/* A55m: hard total budget - deliberate tail-drop so the attribute can
++	 * never exceed one page and the critical+witness rows always survive. */
++	if (pos > H2D_STATUS_BUDGET) {
++		pos = H2D_STATUS_BUDGET - 64;
++		pos += scnprintf(buf + pos, 64,
++				 "\n[a55m h2d tail-drop at %d B]\n",
++				 H2D_STATUS_BUDGET);
++	}
++	if (pos < PAGE_SIZE)
++		buf[pos] = 0;
+ 	return pos;
+ }
+ static DEVICE_ATTR_RO(h2d_status);

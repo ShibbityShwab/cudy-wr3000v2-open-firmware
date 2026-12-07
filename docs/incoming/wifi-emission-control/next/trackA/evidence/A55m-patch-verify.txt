@@ -1,0 +1,4 @@
+== A55m patch 0040 verification
+0040-a55m-page-budget.patch sha256 6247be073fa42a63235aba6514f917773b0f96dc9e586ae9428c80a2ec52ee39 size 4,156 B lines 112 hunks 4 files 1 (h2d_send.c)
+forward apply on fresh pre-edit copy == tree (FWD_IDENTICAL); reverse == pre-edit base (REV_IDENTICAL); git apply --check OK.
+scope: instrumentation/paging only - the tx-witness cells (user+0xF1 H-FMT) row moved into h2d_critical_show FIRST (order w3b, w3b-ext, cfg, cells); hard total budget H2D_STATUS_BUDGET=3800 with a deliberate tail-drop clamp + NUL at the end; witness block unchanged (H2D_WITNESS_BUDGET=1536); bandstage wrapper rows retained. No lever, no new param, no wire/register/firmware write, no timers; default byte-identical.

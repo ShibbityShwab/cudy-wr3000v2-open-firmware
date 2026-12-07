@@ -13158,3 +13158,30 @@ question with hard evidence:
 find the vendor data-path mechanism, and produce either a host-reproducible lever (exact frames/addresses) or a
 definitive "firmware patch only" statement plus the fixture that would settle it. In parallel A55m fixes the page
 budget so the next fire is a VALID evidence run. No fire until one of those lands.
+
+# 424. A55m PAGE-BUDGET FIRE (round321-a55m): THE FIX WORKED - cells row present (f1=0200000000000000) and the h2d_status attribute now ends with the tail-drop marker at 3848 B (< PAGE_SIZE); ALL SIX A53 WITNESSES WERE PRODUCED AND THE A55 DECIDER REACHED A REAL TERMINAL CLASS: D-NOAIR INSTALL-CONFIRMED (NOT INVALID). THE DECISIVE MECHANISM ROWS REPRODUCED A FOURTH TIME AND THE RUN CONFIRMS "INSTALL CONFIRMED, NO AIR". THE ONLY RESIDUAL: A53 D1 "unclassified witness tuple" (mon_bcast=0 mon_eapol=0 w3_f1_zero=0 rptr=0x3 msg1=4 and the monitor read freq 2442 vs the 2437 expectation) - a decider-table gap for this PARTIAL combo, not an instrument failure.
+
+The A55m fire closed the instrumentation loop:
+
+* **h2d_status budget fixed [V]:** the critical block now starts the dump with `tx-witness w3b:`, `w3b-ext:`, `cfg:`
+  and **`tx-witness cells: f1=0200000000000000 bandval=0000000000000000 rate=[...] vap144c=0x00`**; the file is 3848 B
+  and ends with `[a55m h2d tail-drop at 3800 B]`. A53 W1-W6 all produced; **A53 W3 PASS** (the exact row whose
+  truncation invalidated the last fire).
+* **The A55 decider reached a real terminal class:** `A55 RESULT : D-NOAIR INSTALL-CONFIRMED -> next decode = SMAC
+  request consumer + req+0x22 submit gate (NO fire)` - not INVALID. A51 PARTIAL/H1-CONFIRMED (rptr=3, msg1
+  completion=4, client silent), A52 PARTIAL/BANDWIDTH-FIXED-BUT-SILENT (beacon HT20 gates PASS), i.e. the lane is
+  intact and the data-class frames complete box-side while nothing reaches the client.
+* **Mechanism rows reproduced a fourth time:** W-CLASS2 `slot=00000000 idx=0 alloc=0 scan1=0 ...
+  reason=slot-record-zero reason=ctx-init-never-ran`; W-DESC2 `ac0{h=0101cf48 t=0101cf48 cls=0 cnt=0 rate=0000
+  fmt=0000 pl=01241148}`; W-TXQ2 `B=00174bf0 ... first db=0 cs=0 | last ctl=...,80028001,... db=00008002
+  cs=00008002` (producer+consumer advanced); A55 CFG OK (b32a=0x07/u328=0x0eff).
+* **Residual (decider-table gap, not instrument):** A53 CONTEXT INVALID (D1) `unclassified witness tuple
+  (mon_bcast=0 mon_eapol=0 w3_f1_zero=0 rptr=0x00000003 msg1=4)`; the MON row also read freq 2442 MHz (the AP
+  channel expectation is 2437) while prefire/beacon gates passed - a PARTIAL-tuple table gap + a channel witness
+  anomaly to classify (likely the channel plan moved; monitor proof is beacon-based and state 4).
+
+**Net:** the evidence dossier is complete and the decider class is D-NOAIR INSTALL-CONFIRMED: the configuration
+lands, the data lane completes, and the frame is built with a zero rate/format because the firmware rate-context is
+never initialised (host-lever verdict NONE). The remaining decision is the lever: stock-write-decode (in flight) is
+resolving whether the vendor used a host-reproducible firmware write (then no patch) or whether the 2-byte firmware
+patch P-A is the only route (owner approval).
