@@ -1,0 +1,181 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -363,6 +363,15 @@
+ 	bool			eapol_mirror_pending;
+ 	bool			eapol_mirror_protected;
+ 	u16			eapol_mirror_user;	/* A70: STA fw user for HW-encrypted mirror */
++	/* A74: depth-8 mirror FIFO (bursts fully posted, fail-closed when full) */
++	struct hdtx_mirror_entry {
++		u8	mpdu[HDTX_MPDU_MAX];
++		u16	len;
++		u8	protected;
++		u16	user;
++	} eapol_mirror_fifo[8];
++	u8			eapol_mirror_head;
++	u8			eapol_mirror_tail;
+ };
+ 
+ /* ------------------------------------------------------------------ */
+@@ -718,6 +727,9 @@
+ 	u16 last_uni_fc;
+ 	u8 last_uni_hdr[40];
+ 	u8 last_uni_valid;
++	/* A74: mirror FIFO witness */
++	u32 fifo_max;
++	u32 dropped_mirror_full;
+ 	u8 last_dst[ETH_ALEN];
+ } hdtx_mirror;
+ 
+@@ -761,6 +773,17 @@
+ 	if (last_uni_valid) *last_uni_valid = hdtx_mirror.last_uni_valid;
+ }
+ 
++void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
++
++/* A74: single-signature extras getter (FIFO witness). */
++void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full)
++{
++	if (fifo_max)
++		*fifo_max = hdtx_mirror.fifo_max;
++	if (dropped_full)
++		*dropped_full = hdtx_mirror.dropped_mirror_full;
++}
++
+ /* A68: build a real CCMP frame for the mirror copy (protected data only).
+  * Mirrors mac80211's ccmp_encrypt: 24-B header + 8-B CCMP header + encrypted
+  * LLC/payload + 16-B MIC; AAD = masked FC|A1|A2|A3|SC (22 B), nonce B0 per
+@@ -840,10 +863,8 @@
+ 	return 0;
+ }
+ 
+-static void hdtx_eapol_mirror_workfn(struct work_struct *work)
++static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
+ {
+-	struct hi5622_data_tx *d = container_of(work, struct hi5622_data_tx,
+-						eapol_mirror_work);
+ 	struct hi5622_pci *ctx;
+ 	struct himg_tx_params p;
+ 	u8 *wire;
+@@ -1045,6 +1066,38 @@
+ 	schedule_delayed_work(&d->rx_early_drain, 0);
+ }
+ 
++/* A74: bounded FIFO drain (8 entries per run, reschedules if more remain). */
++static void hdtx_eapol_mirror_workfn(struct work_struct *work)
++{
++	struct hi5622_data_tx *d = container_of(work, struct hi5622_data_tx,
++						eapol_mirror_work);
++	int i;
++
++	if (!d)
++		return;
++	for (i = 0; i < 8; i++) {
++		struct hdtx_mirror_entry *e;
++		u16 len;
++
++		if (d->eapol_mirror_tail == d->eapol_mirror_head) {
++			d->eapol_mirror_pending = false;
++			return;
++		}
++		e = &d->eapol_mirror_fifo[d->eapol_mirror_tail];
++		d->eapol_mirror_tail = (u8)((d->eapol_mirror_tail + 1u) & 7u);
++		len = e->len;
++		if (len > sizeof(d->eapol_mirror_mpdu))
++			continue;
++		memcpy(d->eapol_mirror_mpdu, e->mpdu, len);
++		d->eapol_mirror_len = len;
++		d->eapol_mirror_protected = e->protected ? true : false;
++		d->eapol_mirror_user = e->user;
++		hdtx_mirror_post_one(d);
++	}
++	if (d->eapol_mirror_tail != d->eapol_mirror_head)
++		schedule_work(&d->eapol_mirror_work);
++}
++
+ static int hdtx_send(struct hi5622_cfg80211 *c, struct hi5622_data_tx *d,
+ 		     struct net_device *dev, const u8 *frame, u32 frame_len,
+ 		     struct sk_buff *skb, int diagnostic)
+@@ -1150,22 +1203,33 @@
+ 		d->last_err = -EMSGSIZE;
+ 		return -EMSGSIZE;
+ 	}
+-	/* A67: mirror ALL data frames - protected (post-key WPA2, the MPDU is
+-	 * the mac80211 software-CCMP frame) and unprotected - through the
+-	 * class-5 direct path (same MPDU bytes; deferred work; the original
+-	 * data post stays).  Gate: the existing experiment levers only. */
++	/* A67: mirror ALL data frames (A74: depth-8 FIFO so bursts post fully). */
+ 	if (hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&
+-	    !d->eapol_mirror_pending &&
+-	    mpdu_len <= sizeof(d->eapol_mirror_mpdu)) {
+-		memcpy(d->eapol_mirror_mpdu, mpdu, mpdu_len);
+-		d->eapol_mirror_len = (u16)mpdu_len;
+-		d->eapol_mirror_protected = dec.protect ? true : false;
+-		d->eapol_mirror_user = (hi5622_data_tx_user && d->peer_bound &&
+-				       d->eapol_mirror_protected &&
+-				       !is_multicast_ether_addr(mpdu + 4u)) ?
+-				      d->peer_user : 0u;
+-		d->eapol_mirror_pending = true;
+-		schedule_work(&d->eapol_mirror_work);
++	    mpdu_len <= sizeof(d->eapol_mirror_fifo[0].mpdu)) {
++		u8 next = (u8)((d->eapol_mirror_head + 1u) & 7u);
++
++		if (next == d->eapol_mirror_tail) {
++			hdtx_mirror.dropped_mirror_full++;
++		} else {
++			struct hdtx_mirror_entry *e =
++				&d->eapol_mirror_fifo[d->eapol_mirror_head];
++			u32 qlen;
++
++			memcpy(e->mpdu, mpdu, mpdu_len);
++			e->len = (u16)mpdu_len;
++			e->protected = dec.protect ? 1u : 0u;
++			e->user = (hi5622_data_tx_user && d->peer_bound &&
++				   dec.protect &&
++				   !is_multicast_ether_addr(mpdu + 4u)) ?
++				  d->peer_user : 0u;
++			d->eapol_mirror_head = next;
++			qlen = (u32)((d->eapol_mirror_head + 8u -
++				      d->eapol_mirror_tail) & 7u);
++			if (qlen > hdtx_mirror.fifo_max)
++				hdtx_mirror.fifo_max = qlen;
++			d->eapol_mirror_pending = true;
++			schedule_work(&d->eapol_mirror_work);
++		}
+ 	}
+ 
+ 	spin_lock_irqsave(&d->lock, flags);
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -77,6 +77,7 @@
+ extern void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state,
+ 					     u32 *posted);
+ /* A60: direct-path EAPOL mirror witness (hi5622_data_tx.c). */
++extern void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
+ extern void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 					  u8 dst[6], u32 *reason,
+ 					  u32 *non_eapol, u16 *last_etype,
+@@ -1954,20 +1955,22 @@
+ 		    mct = 0u, mcf = 0u, mpn = 0u, mkid = 0u;
+ 		u16 mlen = 0u, met = 0u;
+ 		u8 mdst[6] = { 0u }, mhdr[40] = { 0u };
++		u32 fmax = 0u, dfull = 0u;
+ 		u16 muser = 0u, luser = 0u, lulen = 0u, lufc = 0u;
+ 		u32 ucnt = 0u, uuser = 0u, unouser = 0u, mcprot = 0u;
+ 		u8 lprot = 0u, lvalid = 0u, lup[40] = { 0u };
+ 
++		hi5622_data_tx_mirror_extras(&fmax, &dfull);
+ 		hi5622_data_tx_mirror_witness(&mstate, &mcount, &mlen, mdst,
+ 					      &mreason, &mnon, &met, &mprot,
+ 					      &mct, &mcf, &mpn, &mkid, &muser, mhdr, &ucnt, &uuser, &unouser, &mcprot, &luser, &lprot, &lulen, &lufc, lup, &lvalid);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1)\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u\n",
+ 				 mstate == 1u ? "mirrored" :
+ 				 mstate == 2u ? "skipped" : "none",
+ 				 mcount, mprot, mnon, mct, mcf, mpn, mkid, muser, ucnt, uuser,
+ 				 unouser, mcprot, luser, lprot, lufc, lulen, 40, lup, mlen,
+-				 met, mdst, mreason, 40, mhdr);
++				 met, mdst, mreason, 40, mhdr, fmax, dfull);
+ 	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{

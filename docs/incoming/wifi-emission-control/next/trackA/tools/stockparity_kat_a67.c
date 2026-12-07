@@ -28,17 +28,20 @@ int main(void)
 	check("gate still limited to the experiment levers",
 	      strstr(dt, "hi5622_data_tx_notify_mode == 2u") != NULL &&
 	      strstr(dt, "!hi5622_mgmt_ctl_parity") != NULL &&
-	      strstr(dt, "mpdu_len <= sizeof(d->eapol_mirror_mpdu)") != NULL);
-	check("one-pending retained", strstr(dt, "!d->eapol_mirror_pending") != NULL);
+	      strstr(dt, "mpdu_len <= sizeof(d->eapol_mirror_fifo[0].mpdu)") != NULL);
+	check("A74 FIFO depth 8", strstr(dt, "eapol_mirror_fifo[8]") != NULL &&
+	      strstr(dt, "(d->eapol_mirror_head + 1u) & 7u") != NULL &&
+	      strstr(dt, "dropped_mirror_full++") != NULL);
 	check("dedup retained", strstr(dt, "hdtx_mirror_dedup_check") != NULL &&
 	      strstr(dt, "msecs_to_jiffies(40u)") != NULL);
 	check("protected flag captured at queue time",
-	      strstr(dt, "d->eapol_mirror_protected = dec.protect ? true : false;") != NULL);
+	      strstr(dt, "e->protected = dec.protect ? 1u : 0u;") != NULL);
 	check("protected counter incremented on success",
 	      strstr(dt, "if (d->eapol_mirror_protected)") != NULL &&
 	      strstr(dt, "hdtx_mirror.mirrored_protected++") != NULL);
-	check("row prints prot + non_eapol",
-	      strstr(hd, "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u") != NULL);
+	check("row prints prot + non_eapol + fifo",
+	      strstr(hd, "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u") != NULL &&
+	      strstr(hd, "mirror_fifo_max=%u dropped_mirror_full=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(hd);
 	printf("A67 protected-data-mirror KAT: %d passed, %d failed\n", passed, failed);
