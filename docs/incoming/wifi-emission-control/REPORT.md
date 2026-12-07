@@ -12525,3 +12525,38 @@ C0 proven before D-C0 (posts delta>=1 AND eapol delta==0), the probe-2 install f
 decider chain (D-PKG -> PASS-FULL/PASS-STEP -> D-C0 -> D-INSTALL -> D-AIR (AIR-SEEN/UNDECIDED/D-FMT) or D-NOAIR
 INSTALL-CONFIRMED), and the 131-B FromDS msg1 to the client at 2437 on air. Fire line: A54b lineage +
 STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2.
+
+# 406. A55b FIRE (round310-a55b) = INVALID (D-PKG: PROBE-NOT-POSTED) - THE PACKAGE FIX WORKED (A52 PASS/VALID-AP WITH LEVER 5) BUT THE PROBE STILL NEVER ARMED: TWO MORE CALL-SITE GATES STILL REQUIRE ==1 (hi5622_data_tx.c:482 PEER_SET, :681 MSG1); THE A55b GUARD ONLY COUNTED THE != 1u INNER FORM; A55c FIX DISPATCHED
+
+The A55b fire ran on a fresh boot with the frozen package (module 291bf3be/deploy c2ebbc23, urie=5, RATE_PROBE=2).
+The A28/A52 chain was GOOD: A28 valid=1, client authenticated AND associated (auth_posts=35, assoc_rsp_tx=2,
+assoc_ok=1), beacon HT20 PASS, prefire PASS (first own beacon 13.08 s), A52 RESULT = PASS/VALID-AP (the lever-5
+package gate fix did its job; rate_ie=5 effective), lane msg1 posted/completed 4x. But the A55b module STILL never
+armed the probe with rate_probe=2: `tx-witness probe: sent=0 posts=0`, no rate_probe dmesg lines, W3B all zero.
+
+Root cause found after the fire (opening the tree at the current A55b source): TWO MORE caller-side gates still
+require exactly 1, beyond the two inner gates A55b fixed:
+
+* **[V] `hi5622_data_tx.c:482`** in hi5622_data_tx_peer_set (right after the "unicast data queue key armed on the
+  station firmware user %u" log): `if (hi5622_rate_probe == 1u) hdtx_rate_probe_do(d, user);` - with value 2 the
+  guaranteed pre-msg1 provocation never runs.
+* **[V] `hi5622_data_tx.c:681`** in hdtx_send before the msg1 witness: `if (hi5622_rate_probe == 1u && is_eapol &&
+  eapol.msg == HDTX_EAPOL_MSG_1) hdtx_rate_probe_msg1(...)` - the msg1 witness/late-fallback never runs for value 2.
+
+The A55b run-kat guard did not catch them because it only counted the `hi5622_rate_probe != 1u` INNER form (the two
+gates it fixed); these are `== 1u` CALL-SITE conditions. A55c therefore fixes both call sites to accept 1 and 2 and
+strengthens the static guard to fail on ANY bare `rate_probe == 1u`/`!= 1u` runtime gate (comments excluded) and to
+require all four known gates to accept 0/>2 skip semantics - so this class cannot slip again.
+
+Useful witnesses from this run: W1 = the 131-B msg1 on the wire (fc 0x0802, LLC 888e); W2 txba n=16/2048; C0 via
+wlan0 posted 1 protected frame (completed=0) with eapol delta 0; A55 W3B-EXT context b18=0x01 b1a=0x02 b20=0x02
+b21=0x02 b44=0x02 u50=0x1eff b32a=0x02 ctx4=0x02; TXQ u1t0 block[0]=0x04; MON state 3 UNDECIDED (flags rc=139,
+freq 2432 at check time - the client scan moves the shared phy; the A52 beacon parse was 2437 HT20). The A53
+CONTEXT row printed a stale D4 (a) text but the A55 decider correctly refused the run (INVALID, probe missing) - the
+contract held.
+
+Next: A55c build (two call-site gates + stronger guard; module/deploy/patch 0033) -> round311-a55c staging (the A55b
+package plus the A55c pins) -> audit -> one more fire. The experiment is unchanged: with the probe finally posting
+under rate_probe=2 the install fingerprint (f1=2/ff=2/+0x103=1, +0x106=0x0040) and then D-AIR vs D-NOAIR become
+readable. Evidence: build/linux-kbuild/waves/round310-a55b/ (fire.log, a28/, a33-early/, box-out.log,
+monitor-sniff.pcap); /tmp/fireA55b-main.log; tree hi5622_data_tx.c lines 480-486 and 679-684.
