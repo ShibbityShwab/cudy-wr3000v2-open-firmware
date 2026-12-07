@@ -1,0 +1,46 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -530,7 +530,8 @@
+ 	struct hi5622_ba_ops ops;
+ 	int rc;
+ 
+-	if (!d || !d->c || !d->c->ctx || hi5622_rate_probe != 1u)
++	if (!d || !d->c || !d->c->ctx || hi5622_rate_probe == 0u ||
++	    hi5622_rate_probe > 2u)
+ 		return;
+ 	if (d->rate_probe_sent && !d->rate_probe_reported) {
+ 		/* already posted by an earlier path: emit the witness */
+@@ -539,7 +540,10 @@
+ 			 "rate_probe BA/rate-install provocation AID %u posted (data-tx msg1 witness; one-shot already fired)\n",
+ 			 d->rate_probe_uid);
+ 		dev_info(&d->c->ctx->pdev->dev,
+-			 "frame post 'rate_probe' summary: g0 0x0A 44 B then g0 0x0B 20 B posted (data-tx trigger, uid %u tid 0 BAW %u)\n",
++			 "frame post 'rate_probe' summary: %s posted (data-tx trigger, uid %u tid 0 BAW %u)\n",
++			 hi5622_rate_probe == 2u ?
++				 "g0 0x0A 44 B install only (no 0x0B)" :
++				 "g0 0x0A 44 B then g0 0x0B 20 B",
+ 			 d->rate_probe_uid, HI5622_BA_BAW_DEFAULT);
+ 		return;
+ 	}
+@@ -560,7 +564,10 @@
+ 			 "rate_probe BA/rate-install provocation AID %u posted (data-tx trigger, one-shot; posts=%u)\n",
+ 			 uid, d->rate_probe_posts);
+ 		dev_info(&d->c->ctx->pdev->dev,
+-			 "frame post 'rate_probe' summary: g0 0x0A 44 B then g0 0x0B 20 B posted (data-tx trigger, uid %u tid 0 BAW %u)\n",
++			 "frame post 'rate_probe' summary: %s posted (data-tx trigger, uid %u tid 0 BAW %u)\n",
++			 hi5622_rate_probe == 2u ?
++				 "g0 0x0A 44 B install only (no 0x0B)" :
++				 "g0 0x0A 44 B then g0 0x0B 20 B",
+ 			 uid, HI5622_BA_BAW_DEFAULT);
+ 	} else if (rc == HI5622_BA_EALREADY) {
+ 		d->rate_probe_reported = true;
+@@ -589,7 +596,8 @@
+  * guaranteed pre-msg1 posting happened at the data-tx peer binding (above). */
+ static void hdtx_rate_probe_msg1(struct hi5622_data_tx *d, u16 uid)
+ {
+-	if (!d || hi5622_rate_probe != 1u || d->rate_probe_reported)
++	if (!d || hi5622_rate_probe == 0u || hi5622_rate_probe > 2u ||
++	    d->rate_probe_reported)
+ 		return;
+ 	if (!d->rate_probe_sent) {
+ 		d->rate_probe_uid = uid;

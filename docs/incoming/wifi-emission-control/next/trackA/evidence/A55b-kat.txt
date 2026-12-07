@@ -1,0 +1,3 @@
+== A55b KAT suite (run-kat.sh)
+stockparity 116/116; stock_setmac_once 87/87; PHASE2 rx-attrib 85/85; A51 65/65; A52 47/47; A54 40/40; A54b 35/35; A55 27/27; host harness 55/55.
+A55b caller-gate static guard: PASS (no stale rate_probe != 1u guard; 2 caller gates accept values 1 and 2).

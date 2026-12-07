@@ -1,0 +1,5 @@
+== A55b rate_probe caller-gate fix (params stay 108; no wire/param/register/firmware change)
+- module 291bf3be39eeee621c6f931c93e5f04c8242f948679865ace0fe8205a8446ddd size 2,039,056 B params=108; strip-debug deploy c2ebbc230b7d7791064f5b4bcbc6990424eda6a338128c93a26486050edd10af size 616,276 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged 617c31e7e65bf3f569374bef623dc43912413b61cf29e5339cf66c3927bb9ce9 (EXPECT_PARAMS=108)
+- patch base hi5622_data_tx.c 746736c1acc2d6b24a0d49b7440193908b548c9d251fabd4c51806421b781e1a -> edited 80a18e169d6ac678eb5e0316ffa11b55e3cfc38ec78d9baae9e9e0c6307b8865
+- tools/run-kat.sh 2219aba0a9cb01d318340d28aef050f4389db10c1a1a8fa500a24e92e9ae85a2 (new A55b caller-gate static guard block)

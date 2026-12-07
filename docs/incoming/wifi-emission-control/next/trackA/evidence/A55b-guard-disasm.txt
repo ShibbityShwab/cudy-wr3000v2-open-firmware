@@ -1,0 +1,4 @@
+== A55b proof
+- static guard (run-kat.sh): grep -c "rate_probe != 1u" hi5622_data_tx.c == 0; grep -c "hi5622_rate_probe > 2u" >= 2 -> PASS.
+- behavior: rate_probe=0 -> both caller gates return before posting (accepted line byte-identical); 1 -> 0x0A+0x0B pair (unchanged); 2 -> 0x0A install only (unchanged from A55); >2 -> EINVAL in hi5622_ba_rate_probe/once (unchanged).
+- no wire frame, parameter surface, register or firmware change in this patch; data_tx witnesses unchanged/read-only.

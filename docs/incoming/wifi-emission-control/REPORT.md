@@ -12445,3 +12445,28 @@ a remaining `rate_probe != 1u` caller gate) + the package gate fix (A51/A52 expe
 audit -> one fire next bench window. No functional claim from either A55 attempt; A49 restore unchanged. Evidence:
 build/linux-kbuild/waves/round309-a55/ (attempt-2 fire.log, a28/, a33-early/, box-out.log, monitor-sniff.pcap;
 attempt-1 in prior-dud/); /tmp/fireA55-main.log.
+
+# 403. A55b = THE TWO DATA-TX CALLER-GATE FIX BUILT: hdtx_rate_probe_do() AND hdtx_rate_probe_msg1() NOW ACCEPT rate_probe=1 AND 2 (the A55 fire never armed because both caller gates still required ==1u), WITH A STATIC GREP GUARD IN run-kat.sh; module 291bf3be/2,039,056/108; deploy c2ebbc23/616,276/108; patch 0032 0a3524bf (1,994 B, 46 lines, 4 hunks, 1 file); report A55b; round310-a55b STAGING IN FLIGHT WITH THE PACKAGE GATE FIX (A51/A52 MUST EXPECT THE FIRED LEVER 5)
+
+A55b fixes the module root cause found by the A55 fire attempt 2: with rate_probe=2 the trigger never armed because
+hi5622_data_tx.c had two caller-side gates still comparing `hi5622_rate_probe != 1u` (hdtx_rate_probe_do at :533 and
+hdtx_rate_probe_msg1 at :592) - the A55 KAT only tested hi5622_ba_rate_probe_once() semantics, not these caller gates.
+Both gates are now `hi5622_rate_probe == 0u || hi5622_rate_probe > 2u -> return;` (0 = skip/accepted line, 1 and 2
+arm, >2 refused in the BA core); the success summary is value-aware (value 2: "g0 0x0A 44 B install only (no 0x0B)";
+value 1: "g0 0x0A 44 B then g0 0x0B 20 B"); one-shot flags, first-msg1 witness/late fallback and the trigger placement
+(peer_set, after user_add before the cfg80211 notify/msg1) are unchanged. A static grep guard in run-kat.sh fails if
+any stale `rate_probe != 1u` guard remains or if fewer than two caller gates accept 1 and 2 - this build: PASS
+(0 stale guards, 2 gates).
+
+Pins: module 291bf3be/2,039,056/108; deploy c2ebbc23/616,276/108; patch 0032 0a3524bf (1,994 B, 46 lines, 4 hunks,
+1 file hi5622_data_tx.c, base 746736c1 -> edited 80a18e16); build.sh 617c31e7 (EXPECT_PARAMS=108); run-kat.sh
+2219aba0 (new A55b guard block); KATs 116/87/85/65/47/40/35 + A55 27/27; harness 55/55; two clean builds identical;
+default-off rate_probe=0 = accepted line byte-identical; no wire/register/firmware change.
+
+The package must also fix the second A55-fire blocker: the A51/A52 gates hardcode the expected lever value 2 while
+the fire line is AP_MLME_USER_RATE_IE=5 (a valid-AP run was invalidated by that package defect). round310-a55b staging
+in flight with: pins; the A51/A52 lever-5 expectation (+ static selftest guard); PROBE OK for the probe=2 single-post
+shape (value-aware summary); probe=2 install fingerprint f1=2/ff=2/103=1 with +0x106/+0xFC as explicit witnesses;
+monitor set-flags/channel retry (the flags ioctl segfaulted in the A55 attempts while an A54b run got verified=1) with
+3-state PASS/UNDECIDED; fire line = A54b lineage + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2. Report:
+next/trackA/A55b-ratprobe-gate-fix.md; then audit and one fire next bench window.

@@ -1,0 +1,6 @@
+== A55b patch 0032 verification
+0032-a55b-ratprobe-gate-fix.patch sha256 0a3524bf2b0731094c107f851249da62ea197d8cbd21eb0262515a63d04f72e7 size 1,994 B lines 46 hunks 4 files 1 (hi5622_data_tx.c)
+forward apply on fresh pre-edit copy == tree (FWD_IDENTICAL); reverse == pre-edit base (REV_IDENTICAL); git apply --check OK.
+base hi5622_data_tx.c 746736c1acc2d6b24a0d49b7440193908b548c9d251fabd4c51806421b781e1a -> edited 80a18e169d6ac678eb5e0316ffa11b55e3cfc38ec78d9baae9e9e0c6307b8865
+scope: only the two caller gates (hdtx_rate_probe_do/hdtx_rate_probe_msg1 now accept 1 AND 2; 0 = skip, >2 = refuse) + the value-aware summary text. One-shot flags, msg1 witness/late fallback, trigger placement (peer_set before the cfg80211 notify/msg1) and all other A55 code unchanged. No wire/parameter/register/firmware change; witnesses read-only.
+caller-gate line numbers in the fired A55 module (pre-edit): hi5622_data_tx.c:533 (hdtx_rate_probe_do) and :592 (hdtx_rate_probe_msg1) carried the stale != 1u guard.

@@ -1,0 +1,5 @@
+== A55b pins
+module 291bf3be39eeee621c6f931c93e5f04c8242f948679865ace0fe8205a8446ddd size 2039056 params 108
+deploy c2ebbc230b7d7791064f5b4bcbc6990424eda6a338128c93a26486050edd10af size 616276
+patch 0032 0a3524bf2b0731094c107f851249da62ea197d8cbd21eb0262515a63d04f72e7 1994 B lines 46 hunks 4 files 1
+report A55b-ratprobe-gate-fix.md; run-kat.sh 2219aba0a9cb01d318340d28aef050f4389db10c1a1a8fa500a24e92e9ae85a2; guard PASS
