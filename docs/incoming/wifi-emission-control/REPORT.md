@@ -13280,3 +13280,39 @@ go on air) and compare its desc+0xCC/desc+0xE4 with the data descriptor - that r
 remaining field delta; (2) decode the E3798/packing output semantics (what 0x0004 means to the PHY) and the
 TX-DMA-ring/PHY enable path; (3) then one witness fire (read the mgmt node right after a mgmt post, plus the data node)
 or the decoded fix. The lever itself is proven and can be kept default-off for repeat use.
+
+# 428. NO-AIR DECODE: desc+0xE4 IS NOT A PHY-FORMAT TOKEN - 0x0004 IS THE FIRMWARE OWN RATE-TABLE SCALAR (PHY rate CA 0x0010B290, HT20 1SS MCS0 = 0x0D -> (13+1)>>1=7 -> (7+1)>>1=4 -> (4+3)&~3 = 0x0004), EXACTLY THE LIVE-RATE ENCODING THE A56 LEVER PRODUCED; A RADIATING MGMT DIRECT FRAME CARRIES desc+0xCC=0x0000 AND desc+0xE4=0x0000 (request 0x310 memset; the host rate row 0x0040 lands in desc+0x84, not desc+0xCC), SO THE RATE/FMT WORDS ARE NOT A VALIDITY FLAG AND THE REMAINING WALL IS THE DESCRIPTOR RATE/TX-VECTOR BLOCK OR THE FETCH/COMPLETION PHASE. NEXT: WITNESS-ONLY A57 FIRE (raw 0x118 dump of the data node vs a triggered captured mgmt node + all-sample TXQ2) TO DISCRIMINATE G1/G2 (desc+0x84 / desc+0xC/+0x1C) vs G3 (fetched-without-air/completion loss).
+
+The no-air decode (build/audit/valid-vector-noair-decode.md, 200 lines + 13 artifacts) corrected the interpretation of
+the A56 success and produced the discriminating witness plan:
+
+* **[V] desc+0xE4 semantics:** it is a rate-table-derived 16-bit scalar, not a PHY-format id. Filler CA 0xEE814 calls
+  FUN_000ED394 (CA 0xED394) which validates the 6-byte HT descriptor via E3598, indexes the PHY rate table
+  u16[CA 0x0010B290 + 2*(d5+16*(r1+2*bw))] (row0 HT20 1SS MCS0..7 = 000d 001a 0027 0034 004e 0068 0075 0082, 500
+  kbps units; literal at CA 0xED5BC) and calls FUN_000E3798: out = round_up_to_4(value >> (7-user+0x54)); with p3=5
+  (13) -> 7 -> 4 -> 0x0004, stored to req+0xB4 then copied to desc+0xE4 (0xAE6AE). No 0xFFFF sentinel, no 0x1080,
+  ED394 returned 0. Firmware-wide the only u16 reader of a TX-descriptor +0xE4 is the fallback translator
+  FUN_000B0EF8 (0xB17DC) whose consumer only rebuilds a rate object - no firmware gate after the push. MAC/PHY
+  acceptance remains [U].
+* **[V decode / I runtime] A radiating mgmt direct frame carries desc+0xCC=0x0000, desc+0xE4=0x0000:** the mgmt request
+  (0x310) is memset and no mgmt-path store writes req+0xA0/+0xB4 (offset census); the host rate row+0xFC=0x0040 is
+  programmed on the flag-bit3 branch FUN_0009198C into per-AC entries req+0x44/+0x58/+0x6C/+0x80 =
+  (&0xFC3F)|0x140 with req+0xB6=10, which feed desc+0x84 via FUN_000AE6E0 - a different descriptor field. So the A56
+  rate/fmt words are rate expression, not a validity flag (zero plausibly selects legacy; radiates decode 1 Mbps).
+* **Ranked remaining gates:** G1 desc+0x84 rate/TX-vector block [V/U] - mgmt programs the 0x140-pattern entries from
+  request+0x40; the scheduler data path never writes request+0x40 (A55e saw it zero) and A56 never printed +0x84. G2
+  desc+0xC/+0x1C header fields [V/U] - mgmt fills them via FUN_000B739C; the data path calls FUN_000B5290 with a
+  zeroed block. G3 fetch phase [I] - A56 last W-TXQ2 ac0 ctl=00000001,00040004,80000003,004164cc db=0x8000 cs=0x8000
+  (producer == consumer, HW fetched) while the class list still held the data node 0x0101CF48 count=1 ->
+  fetched-without-air or completion loss (single sample; A38 notify_sent=0 caveat). G4 g2/id6 completion delivery. G5
+  per-AC/per-band TX-DMA enable REFUTED (both paths push via FUN_000A7044, same anchor/ring/doorbell). G6 ring entry
+  has no separate format field (entry = 4-byte DMA address; linked payload desc+0x74, big desc+0xE8).
+* **Fix path:** F0 witness-only (raw 0x118 dump of the data node + a triggered captured mgmt node + all-sample TXQ2
+  db/cs + in-window g2/id6) is the cheapest discriminator, no functional change. F1 only if F0 confirms G1/G2: post
+  one EAPOL msg1 through the radiating direct-frame path as an experiment (driver work + owner-approved fire). F2 NOT
+  recommended: no extra 0x014D/additive init and no desc+0xE4 change (0x0004 is already the firmware derived
+  live-rate encoding; 0x0008/0x0010 for user+0x54=6/7; changing it re-opens the undecodable-PPDU risk). If G1/G2
+  confirmed, the minimal driver-side fix is ordering/read-path work on the EAPOL post, not a firmware-RAM write.
+
+**Next: A57 witness build (dispatched)** - full raw 0x118 word dump for the AC tails, a bounded triggered capture of a
+radiating mgmt node after the g0-id6 post, and all <=8 TXQ2 samples; then one witness fire to choose the final fix.
