@@ -13316,3 +13316,22 @@ the A56 success and produced the discriminating witness plan:
 
 **Next: A57 witness build (dispatched)** - full raw 0x118 word dump for the AC tails, a bounded triggered capture of a
 radiating mgmt node after the g0-id6 post, and all <=8 TXQ2 samples; then one witness fire to choose the final fix.
+
+# 429. A57 WITNESS FIRE (round323-a57, attempt 1 = client dud, attempt 2 = witness run): THE A56 LEVER IS REPRODUCIBLE (ctx-init state=sent posted=8 again; data node rate=0eff fmt=0004; TXQ2 all-sample series shows db/cs advancing: s2 cs=0x8003 -> s3 db=0x8001/cs=0x8000 -> s4 db=0x8002/cs=0x8001) BUT THE DISCRIMINATOR ROWS FAILED IN TWO FIXABLE WAYS: (1) the W-DESC row carried NO raw0 words in the raw dump (the G1/G2 words of the data node were never recorded), and (2) the desc-mgmt sampler captured node=0101cf48 with cc=0eff e4=0004 - the DATA node itself - because the identity filter was too weak. A58 (dispatched) moves the AC0 G1/G2 raw words into a dedicated critical-block row and qualifies mgmt captures by length 90..251 + cc==0 + e4==0 + node != data tail. No air again (D-NOAIR INSTALL-CONFIRMED).
+
+* Attempt 1 was a client-auth timing dud (assoc_rsp_tx=0, A37 SKIPPED, cfg_posts=0) -> INVALID; re-fired once.
+* Attempt 2 (witness run): `A55 CTX-INIT: state=sent posted=8 slot=0c000000 c33=01000000 rate=0x2000 x4
+  b508=0018b80c b50c=001270a0 u328=0eff` (the 0x014D lever reproduced); `A55 DESC:
+  ac0{h=0101cf48 t=0101d068 cls=0 cnt=0 rate=0eff fmt=0004 pl=010464c8}`; TXQ2 all <=8 samples: s0 empty,
+  s2 h=t=0101d068 n1 db=0 cs=0x8003, s3 db=0x8001 cs=0x8000, s4 db=0x8002 cs=0x8001 (producer/consumer advancing -
+  HW fetch activity continues).
+* **Discriminator gap [V]:** the W-DESC row in build/linux-kbuild/waves/round323-a57/a28/h2d_status.txt ends at
+  `rate=0eff fmt=0004 pl=010464c8` - no raw0= words (the A57 raw-word append did not make it into the emitted row,
+  likely budget/ordering); and the desc-mgmt row `captured=1 posts=17 node=0101cf48 cls=0 cc=0eff e4=0004 raw=...`
+  is the DATA node (cc/e4 equal the data values), not a radiating mgmt frame - the sampler needs a stricter identity
+  filter. So the data-node G1 (+0x84..+0x90) / G2 (+0x0C/+0x1C) words vs mgmt comparison is not yet available.
+* No air: A55 class D-NOAIR INSTALL-CONFIRMED (monitor data_onair=0, client eapol=0).
+
+**Next: A58 (dispatched)** - dedicated critical-block `tx-witness desc-raw:` row for the AC0 data node (g2/g1/cc/e4/
+len/cnt/aux) + strictly-qualified mgmt capture (len 90..251, cc==0, e4==0, node != data tail; count qual vs posts;
+lastother fallback). Then one witness fire (round324) gives the G1/G2 delta that selects the final fix.

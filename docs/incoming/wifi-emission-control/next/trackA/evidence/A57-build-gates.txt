@@ -1,0 +1,4 @@
+== A57 raw-descriptor + radiating-mgmt witness (params stay 109; READ-ONLY; default byte-identical)
+- module 6d7012ce76a34212b795c685a4a8cb92658855d7cd34e095abf8ef3cd4fe1aaf size 2,084,372 B params=109; strip-debug deploy 6e113b5a16c55ab9b29e84b63a5e0a28c2fcea78a9c51a429c8640448f37d38d size 637,924 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 9f734957d1c60b243aa83e6f9f555a9b5e47aaf8247069b3acd9bfeca09c1c28 (new A57 block); KAT tools/stockparity_kat_a57.c 21fefdc68eb9302b1043a97de40b1692547a2ef45a6d2a48459eb833ea8d3213 (14 checks)

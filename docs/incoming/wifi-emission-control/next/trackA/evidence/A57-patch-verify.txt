@@ -1,0 +1,4 @@
+== A57 patch 0042 verification
+0042-a57-mgmt-desc-witness.patch sha256 1b7efabd4af29ef4b623a19a22cdfbca899d3a7d5ab1b057db2bf6504b9b7cf2 size 9,048 B lines 246 hunks 9 files 3 (hi5622_ap_mlme.c, hi5622_driver.h, h2d_send.c)
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: read-only witnesses only - W-DESC-RAW (18 raw words of the AC0 tail node + 4 AC1 alternate), W-DESC-MGMT (bounded post-mgmt sampler, 64 x ~20us, PKTRAM only, keep last capture), W-TXQ2 all-samples (<=8), budget: H2D_WITNESS_BUDGET 1900 B inside the A55m 3800 B total cap. No lever, no param change, no wire/register/firmware write otherwise; all A55h..A56 rows and the A56 ctx-init row retained.

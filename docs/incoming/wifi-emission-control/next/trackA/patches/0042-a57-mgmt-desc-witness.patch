@@ -1,0 +1,246 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -33,6 +33,7 @@
+  *   sec. 4.5).
+  */
+ #include <linux/errno.h>
++#include <linux/delay.h>
+ #include <linux/etherdevice.h>
+ #include <linux/if_ether.h>
+ #include <linux/jiffies.h>
+@@ -337,6 +338,9 @@
+  * The single wire path: build the g0 id6 management control message and post
+  * it through hi5622_frame_post() (allow_frames budget + wire gates).
+  * =================================================================== */
++/* A57 forward declaration: the bounded mgmt descriptor sampler. */
++static void hap_mgmt_desc_sample(void);
++
+ static int hap_tx_mgmt_user(const u8 *frame, size_t frame_len,
+ 			    const char *what, u16 user_id)
+ {
+@@ -366,6 +370,8 @@
+ 				    &wire_len, &p);
+ 	if (!rc)
+ 		rc = hi5622_frame_post(hap.ctx, wire, wire_len, what, NULL);
++	if (!rc)
++		hap_mgmt_desc_sample();	/* A57: bounded read-only capture */
+ 	kfree(wire);
+ 	return rc;
+ }
+@@ -1217,6 +1223,78 @@
+ 	v[9] = (u32)hap.ctx_init_posted;
+ }
+ 
++/* A57 (2026-12-07): bounded, read-only capture of a RADIATING mgmt node.
++ * After a successful g0-id6 mgmt post (process context) poll the band0 AC0
++ * anchor head/tail for up to 64 x ~20 us (~1.3 ms); when the tail (or head)
++ * is a sane PKTRAM CA, snapshot the descriptor raw words.  Never blocks
++ * longer, never retries, keeps the LAST capture. */
++#define HAP_MGMT_DESC_OFFS_N 14u
++static const u16 hap_mgmt_desc_off[HAP_MGMT_DESC_OFFS_N] = {
++	0x000u, 0x004u, 0x008u, 0x00cu, 0x010u, 0x01cu, 0x040u,
++	0x05cu, 0x060u, 0x064u, 0x074u, 0x084u, 0x088u, 0x08cu,
++};
++static struct {
++	u32 captured;
++	u32 posts;
++	u32 node;
++	u32 cls;
++	u32 cc;
++	u32 e4;
++	u32 raw[HAP_MGMT_DESC_OFFS_N];
++} hap_mgmt_desc;
++
++static void hap_mgmt_desc_sample(void)
++{
++	struct hi5622_pci *ctx = hap.ctx;
++	u32 node = 0u;
++	unsigned int i, k;
++
++	if (!ctx)
++		return;
++	hap_mgmt_desc.posts++;
++	for (i = 0; i < 64u; i++) {
++		u32 head = hi5622_fw_ram_read(ctx, 0x0015d7fcu);
++		u32 tail = hi5622_fw_ram_read(ctx, 0x0015d800u);
++
++		if (tail >= 0x01000000u && tail <= 0x011dffffu) {
++			node = tail;
++			break;
++		}
++		if (head >= 0x01000000u && head <= 0x011dffffu) {
++			node = head;
++			break;
++		}
++		udelay(20u);
++	}
++	if (!node)
++		return;
++	for (k = 0; k < HAP_MGMT_DESC_OFFS_N; k++)
++		hap_mgmt_desc.raw[k] =
++			hi5622_reg_read_ca(ctx, node + hap_mgmt_desc_off[k]);
++	hap_mgmt_desc.node = node;
++	hap_mgmt_desc.cls = (hi5622_reg_read_ca(ctx, node + 0x0cu) >> 16) & 0xffu;
++	hap_mgmt_desc.cc = hi5622_reg_read_ca(ctx, node + 0xccu) & 0xffffu;
++	hap_mgmt_desc.e4 = hi5622_reg_read_ca(ctx, node + 0xe4u) & 0xffffu;
++	hap_mgmt_desc.captured = 1u;
++}
++
++void hi5622_ap_mlme_mgmt_desc_witness(u32 out[HAP_MGMT_DESC_OFFS_N], u32 *captured,
++				      u32 *posts, u32 *node, u32 *cls, u32 *cc,
++				      u32 *e4)
++{
++	unsigned int i;
++
++	if (out)
++		for (i = 0; i < HAP_MGMT_DESC_OFFS_N; i++)
++			out[i] = hap_mgmt_desc.raw[i];
++	if (captured) *captured = hap_mgmt_desc.captured;
++	if (posts) *posts = hap_mgmt_desc.posts;
++	if (node) *node = hap_mgmt_desc.node;
++	if (cls) *cls = hap_mgmt_desc.cls;
++	if (cc) *cc = hap_mgmt_desc.cc;
++	if (e4) *e4 = hap_mgmt_desc.e4;
++}
++
+ static void hap_post_rate_ctx_init(void)
+ {
+ 	u8 body[26];
+--- a/hi5622_driver.h
++++ b/hi5622_driver.h
+@@ -219,6 +219,8 @@
+ u32  hi5622_reg_read_ca(struct hi5622_pci *ctx, u32 ca);
+ u32  hi5622_fw_ram_read(struct hi5622_pci *ctx, u32 cpu);
+ void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state, u32 *posted);
++void hi5622_ap_mlme_mgmt_desc_witness(u32 out[14], u32 *captured, u32 *posts,
++				      u32 *node, u32 *cls, u32 *cc, u32 *e4);
+ /* lane wifi-double-setmac (2026-11-30): the one gated firmware-RAM u32 write
+  * helper (the NEVER-WRITE gate of transport.c's hi5622_write32 applies).  The
+  * only caller is the host-mode-byte route of the set_mac step; range-checked
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -1572,6 +1572,9 @@
+ 	u32 desc_first[5], desc_last[5];
+ 	u32 desc_cls, desc_cnt, desc_rate, desc_fmt, desc_pl, desc_b60, desc_b61, desc_b64;
+ 	u32 desc_ok[5];
++	/* A57: raw descriptor words for the AC0 data node (+ an AC1 alternate) */
++	u32 d_raw[18];
++	u32 d_raw_alt[4];
+ 	/* A55j: TXQ ctrl objects (W-TXQ2); ctl words 0..5 for AC0..3,5 */
+ 	u32 txq2_bptr;
+ 	u32 txq2_ctl[5][6];
+@@ -1725,6 +1728,25 @@
+ 		s->desc_b64 = w2 & 0xffu;
+ 		s->desc_ok[ci] = 1u;
+ 	}
++	/* A57 W-DESC-RAW: the AC0 data node raw words (G1/G2 discrimination). */
++	if (s->desc_ok[0]) {
++		static const u16 off[18] = {
++			0x000u, 0x004u, 0x008u, 0x00cu, 0x010u, 0x01cu,
++			0x040u, 0x05cu, 0x060u, 0x064u, 0x074u, 0x084u,
++			0x088u, 0x08cu, 0x090u, 0x0ccu, 0x0e4u, 0x0e8u,
++		};
++		unsigned int k;
++
++		for (k = 0; k < 18u; k++)
++			s->d_raw[k] = hi5622_reg_read_ca(ctx, s->desc_last[0] + off[k]);
++	}
++	if (s->desc_ok[1]) {
++		static const u16 off_alt[4] = { 0x000u, 0x00cu, 0x040u, 0x0ccu };
++		unsigned int k;
++
++		for (k = 0; k < 4u; k++)
++			s->d_raw_alt[k] = hi5622_reg_read_ca(ctx, s->desc_last[1] + off_alt[k]);
++	}
+ 	/* A55j W-TXQ2: band object pointer -> ctrl objects (r0 bug fixed) */
+ 	s->txq2_bptr = hi5622_fw_ram_read(ctx, 0x0015e408u);
+ 	if (s->txq2_bptr >= 0x00100000u && s->txq2_bptr <= 0x002fffffu) {
+@@ -1797,7 +1819,7 @@
+  *   3) the bandstage/live rows (fill the remainder).
+  * TXQ2 prints the FIRST and LAST sample only (never all N); every row is
+  * short and every scnprintf size is clamped (no negative/overflow size). */
+-#define H2D_WITNESS_BUDGET	1536
++#define H2D_WITNESS_BUDGET	1900
+ #define H2D_STATUS_BUDGET	3800	/* A55m: hard total h2d_status budget (<= PAGE_SIZE) */
+ static void h2d_critical_show(struct hi5622_pci *ctx, char *buf, int *pp)
+ {
+@@ -2006,35 +2028,62 @@
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 	if (pos - *pp > H2D_WITNESS_BUDGET) { *pp = pos; return; }
+ 	/* A55j txq2: fixed order, FIRST and LAST sample only (A55k budget) */
++	/* A57: AC0 raw descriptor words + the captured radiating mgmt node. */
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, " raw0=");
++	if (s && s->desc_ok[0]) {
++		for (ci = 0; ci < 18u; ci++)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%08x", s->d_raw[ci]);
++	} else {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "unavailable");
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, " rawalt1=");
++	if (s && s->desc_ok[1]) {
++		for (ci = 0; ci < 4u; ci++)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%08x", s->d_raw_alt[ci]);
++	} else {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "na");
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	{
++		u32 mw[14] = { 0u }, mcap = 0u, mposts = 0u, mnode = 0u,
++		    mcls = 0u, mcc = 0u, me4 = 0u;
++
++		hi5622_ap_mlme_mgmt_desc_witness(mw, &mcap, &mposts, &mnode,
++						 &mcls, &mcc, &me4);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness desc-mgmt: captured=%u posts=%u node=%08x cls=%u cc=%04x e4=%04x raw=",
++				 mcap, mposts, mnode, mcls, mcc, me4);
++		if (mcap) {
++			for (ci = 0; ci < 14u; ci++)
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%08x", mw[ci]);
++		} else {
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "nil (reason=no-node-in-window)");
++		}
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++	}
++	/* A57 txq2: ALL samples (<=8) in fixed order, AC0 ctl+db/cs (budget). */
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "tx-witness txq2: src=%s n=%u B=%08x ",
+ 			 src, n, s ? s->txq2_bptr : 0u);
+ 	if (!s) {
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "reason=no-inwindow-sample\n");
+ 	} else if (s->txq2_bptr < 0x00100000u || s->txq2_bptr > 0x002fffffu) {
+-		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "reason=band-obj-unresolved\n");
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "reason=band-obj-unresolved\n");
+ 	} else {
+-		unsigned int si;
++		u32 lim = n < 8u ? n : 8u, si;
+ 
+-		for (si = 0; si < 2u; si++) {
+-			const struct h2d_witness_sample *ss = si ? s : f;
+-			unsigned int ai;
++		for (si = 0; si < lim; si++) {
++			const struct h2d_witness_sample *ss = &h2d_wsnap.s[si];
+ 
+-			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%s=", si ? "last" : "first");
+-			for (ai = 0; ai < 5u; ai++)
+-				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-						 "ac%u/%08x/%08x/%u/", h2d_w_ac_order[ai],
+-						 ss->txq2_head[ai], ss->txq2_tail[ai],
+-						 ss->txq2_cnt[ai]);
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-					 "ctl=%08x,%08x,%08x,%08x db=%08x cs=%08x ",
+-					 ss->txq2_ctl[0][0], ss->txq2_ctl[0][1],
+-					 ss->txq2_ctl[0][2], ss->txq2_ctl[0][3],
+-					 ss->txq2_db[0], ss->txq2_cs[0]);
++					 "s%u:h=%08x/t=%08x/n%u/ctl=%08x,%08x,%08x,%08x/db=%08x/cs=%08x ",
++					 si, ss->txq2_head[0], ss->txq2_tail[0],
++					 ss->txq2_cnt[0], ss->txq2_ctl[0][0],
++					 ss->txq2_ctl[0][1], ss->txq2_ctl[0][2],
++					 ss->txq2_ctl[0][3], ss->txq2_db[0],
++					 ss->txq2_cs[0]);
+ 		}
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 	}
+-	if (pos - *pp > H2D_WITNESS_BUDGET) { *pp = pos; return; }
+ 	/* txq-window + ringctl-state + logstore-window (compressed) */
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 			 "tx-witness txq-window: src=%s n=%u moved=%u", src, n,

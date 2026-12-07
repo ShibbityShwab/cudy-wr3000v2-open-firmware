@@ -1,0 +1,5 @@
+== A57 offsets + sampler
+- W-DESC-RAW AC0 node (desc_last[AC0], PKTRAM CA via hi5622_reg_read_ca): +0x00,+0x04,+0x08,+0x0C,+0x10,+0x1C,+0x40,+0x5C,+0x60,+0x64,+0x74,+0x84,+0x88,+0x8C,+0x90,+0xCC,+0xE4,+0xE8 (18 words; +0x62/+0x66 packed are the +0x60/+0x64 words); AC1 alternate: +0x00,+0x0C,+0x40,+0xCC.
+- W-DESC-MGMT: hooked in hap_tx_mgmt_user after a successful hi5622_frame_post (process context, kmalloc path); polls band0 AC0 anchor head/tail (CA 0x0015D7FC/+4) up to 64 times with udelay(20) (~1.3 ms), only accepts a node in PKTRAM 0x01000000..0x011DFFFF, keeps the LAST capture, never retries/unbounded; on timeout the row prints captured=0 reason=no-node-in-window.
+- W-TXQ2: all samples min(n,8) in fixed order with AC0 head/tail/count/ctl[0..3]/db/cs.
+- Budget: witness block 1900 B (was 1536) inside the A55m total 3800 B cap; critical block unchanged first.

@@ -56,9 +56,9 @@ int main(void)
 	      strstr(h, "r=no-tail") != NULL &&
 	      strstr(h, "reason=band-obj-unresolved") != NULL &&
 	      strstr(h, "reason=no-inwindow-sample") != NULL);
-	check("first+last samples in fixed AC order (A55k budget)",
+	check("all samples in fixed AC order (A57 txq2 format)",
 	      strstr(h, "h2d_w_ac_order") != NULL &&
-	      strstr(h, "si ? \"last\" : \"first\"") != NULL);
+	      strstr(h, "s%u:h=%08x/t=%08x/n%u") != NULL);
 	check("log ids extended set",
 	      strstr(h, "0x02d4u") != NULL && strstr(h, "0x030fu") != NULL &&
 	      strstr(h, "0x0332u") != NULL);

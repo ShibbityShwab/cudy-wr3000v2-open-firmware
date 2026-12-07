@@ -49,9 +49,9 @@ int main(void)
 	check("w3b-ext critical row", strstr(h, "hi5622_w3b_ext_format(") != NULL);
 	check("CFG critical row", strstr(h, "tx-witness cfg: user_32A=0x%02x user_328=0x%04x") != NULL);
 	/* TXQ2 first+last only (no all-N loop) */
-	check("txq2 first+last only",
-	      strstr(h, "si ? \"last\" : \"first\"") != NULL &&
-	      strstr(h, "s%u=") == NULL);
+	check("txq2 bounded samples (A57 all <=8)",
+	      strstr(h, "u32 lim = n < 8u ? n : 8u") != NULL &&
+	      strstr(h, "s%u:h=%08x/t=%08x/n%u") != NULL);
 	check("txq2 band object and ctrl",
 	      strstr(h, "0x0015e408u") != NULL &&
 	      strstr(h, "+ 0x410u + 0x28u * ac") != NULL);
