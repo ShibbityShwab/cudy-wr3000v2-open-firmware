@@ -1,0 +1,4 @@
+== A61 patch 0047 verification
+0047-a61-rx-eth-delivery.patch sha256 a60e0a1a1dd6adf2b9a85a2fdfabd9909e45077dee174d670237662d2093b26f size 11,489 B lines 300 hunks 17 files 7
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_sta_ops.c/h + hi5622_sta_ops_logic.c/h (eth MSDU classification + EAPOL pre-auth delivery via the existing sta_ops_ap_dev/netif_rx path), hi5622_dp_txrx.c/h (EAPOL eth lane before the 802.11 parser + rx_eapol_eth counter + hi5622_dp_rx_drain_now + real pending in the no-new-completion logs), hi5622_data_tx.c (bounded early drain work 120x500ms gated data_tx_notify_mode==2 + remove cancels for poll/kick/rx_early/rate_probe/mirror). Default eapol_rx=0 -> eth delivery no-op; default ntm=1 -> no early-drain work; default byte-identical.

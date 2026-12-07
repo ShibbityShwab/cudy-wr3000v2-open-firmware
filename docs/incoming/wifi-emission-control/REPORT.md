@@ -13481,3 +13481,22 @@ the real pending count, plus cancel_work_sync for the A60/A61 works in remove. E
 frames>=2 eapol>=2 delivered>=2 bad=0`; dmesg `DP RX EAPOL delivered key_info=0x010a` then `0x030a`; hostapd received
 2/4 -> sent 3/4 -> received 4/4 -> CTRL-EVENT-CONNECTED; data-tx eapol msg3>=1; direct-eapol mirrored>=5; A33
 connected=1 = PASS-FULL.
+
+# 436. A61 FIRE (round328-a61; attempt 1 client dud, attempt 2 valid): THE MIRROR STILL WORKS (state=mirrored mirrored=4) AND THE CLIENT STILL RECEIVES msg1 AND SENDS msg2, BUT THE A61 RX-ETH DELIVERY NEVER GOT ITS CHANCE - THE EARLY DRAIN WORK RAN AT ~60 s AND WAS REFUSED (`DP rx_drain: REFUSED - dp_rx_arm has not validated the live bank in this load`) BECAUSE THE RUNG ARMS THE RX BANK ONLY IN ITS LATE BLOCK (~155 s), AFTER THE 4-WAY WINDOW AND AFTER HOSTAPD DELETES THE STATION; THE 4 msg2 FRAMES WERE THEREFORE DRAINED LATE WITH THE STATION GONE (`sta-ops wire: rx frames=4 eapol=0 delivered=0 bad=4`; hsop_sta_find fails -> bad). NEXT: A62 - LET THE EARLY-DRAIN WORK ARM THE RX BANK ITSELF (gated ntm==2) + fix the N1 rc>=0 log so the chain runs during the client window.
+
+* Attempt 1 was a client dud (assoc_rsp_tx=0, client_past_auth=0) -> INVALID; re-fired once.
+* Attempt 2 lane valid (A28 valid, auth=35, assoc_ok=1), A33/A52/A53 PASS-STEP retained: eapol_posts=4 tx=4 msg1=4
+  msg3=0 client_eapol_rx=1 connected=0. Client supplicant: receives msg1 (`WPA: RX message 1 of 4-Way Handshake`),
+  sends msg2 repeatedly, then `WPA: 4-Way Handshake failed - pre-shared key may be incorrect` (no msg3 arrives).
+  A55 DIRECT-EAPOL: state=mirrored mirrored=4 last_len=131 (the real-hostapd-msg1 mirror works).
+* The A61 RX-eth delivery did NOT execute: dmesg has no `sta-ops rx eth: EAPOL-Key delivered pre-auth` line; instead
+  the early drain work was REFUSED at ~60-63 s (`dp_rx_arm has not validated the live bank in this load`) because the
+  rung arms RX only in its late block (~155 s). The late drain then consumed the 4 msg2 frames with the station gone
+  (`sta-ops wire: rx frames=4 eapol=0 delivered=0 bad=4`; hsop_sta_find(&eap_sta_table) fails -> bad++), so the eth
+  branch saw no live station. The fix is not in the classification - it is the ARM TIMING.
+* Also note: the rung does not read the `sta_ops_status` attribute, so the wire counters above came from
+  cfg80211_status; add it to the rung in a later freeze (non-blocking).
+
+**Next: A62 (dispatched)** - factor the dp_rx_arm store into an internal helper and let the early-drain work (ntm==2)
+arm the read-only RX bank itself before draining, with the N1 logging fix (`rc>=0`). Then the eth EAPOL delivery should
+run during the 4-way window with the station present: hostapd receives msg2 -> msg3 mirror -> client msg4 -> PASS-FULL.

@@ -1,0 +1,4 @@
+== A61 DP RX EAPOL eth delivery + early bounded drain (params stay 109; default byte-identical)
+- module 5c1faa0ff0b83f972861f7ddd6eaf55fd3651747863673537fdb249c03ec1c09 size 2,104,632 B params=109; strip-debug deploy 74119c63a2d1d1c00b599fd1a4e85907ca69c412cb6ff623fbfc9bc94529396a size 644,508 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 57278e9f3591e1ba8d81ab6abafd16604b14bd5018299d99fe45416fc2616eae (new A61 block); KAT tools/stockparity_kat_a61.c b80ecd51d4ef5b03c38e9fe80da53cbe235f5f01995ca6f08ec3feeb0d8773ad (15 checks)

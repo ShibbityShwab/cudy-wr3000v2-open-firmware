@@ -1,0 +1,300 @@
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -550,6 +550,64 @@
+ 	mutex_unlock(&c->lock);
+ }
+ 
++/* A61 (2026-12-07): deliver an already-stripped Ethernet MSDU from the DP RX
++ * rings (the firmware removed FC/addr3/seq/LLC-SNAP).  EAPOL-Key MSDUs are
++ * delivered PRE-authorization (the WPA 4-way needs them before key install);
++ * other data only for an authorized station.  Same netdev/netif_rx path as the
++ * 802.11 delivery above (sta_ops_ap_dev), no 802.11 conversion. */
++void hi5622_sta_ops_rx_deliver_eth(struct hi5622_pci *ctx, const u8 *eth,
++				   u32 len)
++{
++	struct hi5622_cfg80211 *c;
++	struct hsop_sta *s;
++	struct net_device *dev;
++	struct sk_buff *skb;
++	u16 et, key_info = 0u;
++	int kind;
++
++	if (!ctx || !ctx->cfg || !hi5622_eapol_rx || !eth || len < 14u)
++		return;
++	c = ctx->cfg;
++	if (!c->sta_ops_ap_dev)
++		return;
++	mutex_lock(&c->lock);
++	c->sta_ops_rx_frames++;
++	et = (u16)(((u16)eth[12] << 8) | (u16)eth[13]);
++	s = hsop_sta_find(&c->sta_table, eth + 6u);
++	kind = hsop_rx_eth_classify(eth, len, s && s->authorized);
++	if (!s || kind == 0) {
++		c->sta_ops_rx_bad++;
++		mutex_unlock(&c->lock);
++		return;
++	}
++	if (kind == 1) {
++		c->sta_ops_rx_eapol++;
++		if (len >= 21u)
++			key_info = (u16)(((u16)eth[19] << 8) | (u16)eth[20]);
++	}
++	dev = c->sta_ops_ap_dev;
++	if (!netif_running(dev)) {
++		c->sta_ops_rx_dropped++;
++		mutex_unlock(&c->lock);
++		return;
++	}
++	skb = netdev_alloc_skb(dev, len + 2u);
++	if (!skb) {
++		c->sta_ops_rx_dropped++;
++		mutex_unlock(&c->lock);
++		return;
++	}
++	memcpy(skb_put(skb, len), eth, len);
++	skb->protocol = eth_type_trans(skb, dev);
++	netif_rx(skb);
++	c->sta_ops_rx_delivered++;
++	if (kind == 1 && net_ratelimit())
++		dev_info(&ctx->pdev->dev,
++			 "sta-ops rx eth: EAPOL-Key delivered pre-auth eapol_type=%u key_info=0x%04x len=%u (ethertype 0x%04x)\n",
++			 len >= 16u ? eth[15] : 0u, key_info, len, et);
++	mutex_unlock(&c->lock);
++}
++
+ void hi5622_sta_ops_xmit_drop(struct net_device *dev)
+ {
+ 	struct wireless_dev *wdev;
+--- a/hi5622_sta_ops.h
++++ b/hi5622_sta_ops.h
+@@ -65,5 +65,8 @@
+ /* Account a host -> netdev frame the data path cannot transmit yet (the
+  * netdev xmit still drains the skb; this makes the drop visible). */
+ void hi5622_sta_ops_xmit_drop(struct net_device *dev);
++/* A61: Ethernet-MSU delivery from the DP RX rings (EAPOL pre-auth). */
++void hi5622_sta_ops_rx_deliver_eth(struct hi5622_pci *ctx, const u8 *eth,
++				   u32 len);
+ 
+ #endif /* HI5622_STA_OPS_H */
+--- a/hi5622_sta_ops_logic.c
++++ b/hi5622_sta_ops_logic.c
+@@ -518,3 +518,21 @@
+ 		return 1;	/* the 4-way handshake needs EAPOL before auth */
+ 	return authorized ? 1 : 0;
+ }
++
++/* A61: Ethernet-MSDUs from the DP RX rings are already stripped
++ * (DA/SA/ethertype + payload); classify them without an 802.11 parse. */
++int hsop_rx_eth_classify(const u8 *eth, u32 len, int authorized)
++{
++	u16 et;
++
++	if (!eth || len < 14u)
++		return 0;
++	et = (u16)(((u16)eth[12] << 8) | (u16)eth[13]);
++	if (et == 0x888eu) {
++		/* EAPOL-Key (type 3) is the pre-authorization handshake lane */
++		if (len >= 16u && eth[14] == 0x02u && eth[15] == 0x03u)
++			return 1;
++		return 0;
++	}
++	return authorized ? 2 : 0;
++}
+--- a/hi5622_sta_ops_logic.h
++++ b/hi5622_sta_ops_logic.h
+@@ -304,4 +304,11 @@
+  * installed), other data only when authorized. */
+ int hsop_rx_deliverable(const struct hsop_rx_info *rx, int authorized);
+ 
++/* A61: classify an already-stripped Ethernet MSDU from the DP RX rings:
++ * 1 = EAPOL-Key MSDU (ethertype 0x888E + EAPOL type 3) -> deliver
++ *     pre-authorization;
++ * 2 = other data -> deliver only for an authorized station;
++ * 0 = drop.  Pure, host-KATed. */
++int hsop_rx_eth_classify(const u8 *eth, u32 len, int authorized);
++
+ #endif /* HI5622_STA_OPS_LOGIC_H */
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -226,7 +226,8 @@
+ 	u16  rx_refill_small_head;
+ 	u16  rx_refill_small_count;
+ 	u32  rx_new_cap_count;
+-	u32  rx_mgmt_escalated;	/* ROUND 234: drained mgmt frames handed to the delivery chain */
++	u32  rx_mgmt_escalated;
++	u32  rx_eapol_eth;	/* A61: EAPOL eth MSDUs routed */	/* ROUND 234: drained mgmt frames handed to the delivery chain */
+ 	/* wifi-rx-watermark (task-156): sustained refill telemetry */
+ 	u32  rx_wm_posted_norm;
+ 	u32  rx_wm_posted_small;
+@@ -1535,7 +1536,7 @@
+ 	mutex_unlock(&t->lock);
+ 
+ 	dev_info(dev,
+-		 "DP rx_arm: live bank CA 0x%08x status=0x%08x rx_pending=%u mask=0x%08x (vendor 0xfffffcc1) norm_rptr=0x%04x small_rptr=0x%04x cmp_wptr=0x%04x pending=%u | config: norm_wptr=0x%04x small_wptr=0x%04x cmp_rptr=0x%04x\n",
++		 "DP rx_arm: live bank CA 0x%08x status=0x%08x real_pending=%u mask=0x%08x (vendor 0xfffffcc1) norm_rptr=0x%04x small_rptr=0x%04x cmp_wptr=0x%04x pending=%u | config: norm_wptr=0x%04x small_wptr=0x%04x cmp_rptr=0x%04x\n",
+ 		 HIL_RX_LIVE_CA_BAND0, st, active, mask, nr, sr, cw, pending,
+ 		 nw & 0xffffu, sw & 0xffffu, cr & 0xffffu);
+ 	dev_info(dev,
+@@ -1556,6 +1557,14 @@
+  * publishes the completion-ring consumer index and refills the free rings up
+  * to the live device-rptr delta.  Any anomaly closes the lane before a single
+  * pointer is published. */
++/* A61: process-context entry used by the data_tx early bounded drain work. */
++int hi5622_dp_rx_drain_now(struct hi5622_pci *ctx)
++{
++	if (!ctx || !ctx->pdev)
++		return -EINVAL;
++	return (int)hi5622_dp_rx_drain_store(&ctx->pdev->dev, NULL, "1", 1);
++}
++
+ ssize_t hi5622_dp_rx_drain_store(struct device *dev,
+ 				 struct device_attribute *attr, const char *buf,
+ 				 size_t count)
+@@ -1619,6 +1628,9 @@
+ 	if (pending > max)
+ 		pending = max;
+ 	if (pending == 0u) {
++		u32 real_pending = (cw - t->rx_cmp_cons) &
++				   (u32)(HIL_RX_CMP_DEPTH - 1u);
++
+ 		hi5622_rx_status_rx_bit(st, dptx_mac_read(ctx, HIL_RX_CFG_INT_MASK),
+ 					&active);
+ 		/* task-156: with no new completion there can still be returned
+@@ -1633,15 +1645,15 @@
+ 		if (wm_norm_refill + wm_small_refill > 0) {
+ 			mutex_unlock(&t->lock);
+ 			dev_info(dev,
+-				 "DP rx_drain: no new completion (live status=0x%08x rx_pending=%u norm_rptr=0x%04x small_rptr=0x%04x cmp_wptr=0x%04x cmp_cons=0x%04x) - watermark refill re-published %d norm / %d small queued buffers (producer moved, completion consumer did not)\n",
+-				 st, active, nr, sr, cw, t->rx_cmp_cons,
++				 "DP rx_drain: no new completion (live status=0x%08x real_pending=%u norm_rptr=0x%04x small_rptr=0x%04x cmp_wptr=0x%04x cmp_cons=0x%04x) - watermark refill re-published %d norm / %d small queued buffers (producer moved, completion consumer did not)\n",
++				 st, real_pending, nr, sr, cw, t->rx_cmp_cons,
+ 				 wm_norm_refill, wm_small_refill);
+ 			return (ssize_t)count;
+ 		}
+ 		mutex_unlock(&t->lock);
+ 		dev_info(dev,
+-			 "DP rx_drain: no new completion (live status=0x%08x rx_pending=%u norm_rptr=0x%04x small_rptr=0x%04x cmp_wptr=0x%04x cmp_cons=0x%04x) - no pointer moved\n",
+-			 st, active, nr, sr, cw, t->rx_cmp_cons);
++			 "DP rx_drain: no new completion (live status=0x%08x real_pending=%u norm_rptr=0x%04x small_rptr=0x%04x cmp_wptr=0x%04x cmp_cons=0x%04x) - no pointer moved\n",
++			 st, real_pending, nr, sr, cw, t->rx_cmp_cons);
+ 		return (ssize_t)count;
+ 	}
+ 	cons = t->rx_cmp_cons;
+@@ -1736,8 +1748,20 @@
+ 		 * frame to the AP netdev (EAPOL always, other data only for an
+ 		 * authorized station; no-op at the default eapol_rx=0).  The
+ 		 * payload starts at buffer+0x28 (HIL_RX_PAYLOAD_OFF). */
+-		hi5622_sta_ops_rx_deliver(t->ctx, cpu + HIL_RX_PAYLOAD_OFF,
+-					  hdr.payload_len);
++		{
++			const u8 *pl = cpu + HIL_RX_PAYLOAD_OFF;
++			u16 et = hdr.payload_len >= 14u ?
++				 (u16)(((u16)pl[12] << 8) | (u16)pl[13]) : 0u;
++
++			if (et == 0x888eu) {
++				t->rx_eapol_eth++;
++				hi5622_sta_ops_rx_deliver_eth(t->ctx, pl,
++							      hdr.payload_len);
++			} else {
++				hi5622_sta_ops_rx_deliver(t->ctx, pl,
++							  hdr.payload_len);
++			}
++		}
+ 		buf_dma = (u32)pool_dma[slot_idx];
+ 		rc = dptx_rx_queue_completed(t, ring_kind, buf_dma);
+ 		if (rc != HIL_RX_OK)
+--- a/hi5622_dp_txrx.h
++++ b/hi5622_dp_txrx.h
+@@ -80,6 +80,9 @@
+ ssize_t hi5622_dp_rx_arm_store(struct device *dev,
+                                struct device_attribute *attr,
+                                const char *buf, size_t count);
++/* A61: process-context bounded drain entry (data_tx early work). */
++int hi5622_dp_rx_drain_now(struct hi5622_pci *ctx);
++
+ ssize_t hi5622_dp_rx_drain_store(struct device *dev,
+                                  struct device_attribute *attr,
+                                  const char *buf, size_t count);
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -69,6 +69,10 @@
+ #include "h2d_frames.h"
+ #include "hi5622_driver.h"
+ 
++/* A61: early bounded RX drain (data_tx_notify_mode==2 only). */
++#define HDTX_RX_EARLY_ITERS	120u
++#define HDTX_RX_EARLY_MS	500u
++
+ /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 				   u8 dst[6], u32 *reason);
+@@ -319,6 +323,8 @@
+ 	/* A60: the direct-path EAPOL mirror (class-5, one mirror per real
+ 	 * unprotected msg1/msg3 post; deferred because ndo_start_xmit is atomic). */
+ 	struct work_struct	eapol_mirror_work;
++	struct delayed_work	rx_early_drain;
++	u32			rx_early_left;
+ 	u8			eapol_mirror_mpdu[HDTX_MPDU_MAX];
+ 	u16			eapol_mirror_len;
+ 	bool			eapol_mirror_pending;
+@@ -552,6 +558,10 @@
+ 	/* A55h: sample the in-window witness state (read-only) even when the
+ 	 * probe lever is off, so the class/queue rows are populated. */
+ 	hi5622_h2d_witness_capture(d->c->ctx);
++	if (hi5622_data_tx_notify_mode == 2u) {
++		d->rx_early_left = HDTX_RX_EARLY_ITERS;
++		schedule_delayed_work(&d->rx_early_drain, 0);
++	}
+ 	if (hi5622_rate_probe == 0u || hi5622_rate_probe > 2u)
+ 		return;
+ 	if (d->rate_probe_sent && !d->rate_probe_reported) {
+@@ -727,6 +737,31 @@
+ 	d->eapol_mirror_pending = false;
+ }
+ 
++/* A61: early bounded RX drain workfn. */
++static void hdtx_rx_early_drain_workfn(struct work_struct *work)
++{
++	struct delayed_work *dw = container_of(work, struct delayed_work, work);
++	struct hi5622_data_tx *d = container_of(dw, struct hi5622_data_tx,
++						rx_early_drain);
++	struct hi5622_pci *ctx;
++	int rc;
++
++	if (!d || !d->rx_early_left)
++		return;
++	d->rx_early_left--;
++	ctx = d->c ? d->c->ctx : NULL;
++	if (!ctx)
++		return;
++	rc = hi5622_dp_rx_drain_now(ctx);
++	if (d->rx_early_left && hi5622_data_tx_notify_mode == 2u)
++		schedule_delayed_work(&d->rx_early_drain,
++				      msecs_to_jiffies(HDTX_RX_EARLY_MS));
++	if (rc == 0 && net_ratelimit())
++		dev_info(&ctx->pdev->dev,
++			 "data_tx: early rx_drain ok (left=%u, ntm=2)\n",
++			 d->rx_early_left);
++}
++
+ static int hdtx_send(struct hi5622_cfg80211 *c, struct hi5622_data_tx *d,
+ 		     struct net_device *dev, const u8 *frame, u32 frame_len,
+ 		     struct sk_buff *skb, int diagnostic)
+@@ -1623,6 +1658,7 @@
+ 	spin_lock_init(&d->lock);
+ 	INIT_WORK(&d->rate_probe_work, hdtx_rate_probe_workfn);
+ 	INIT_WORK(&d->eapol_mirror_work, hdtx_eapol_mirror_workfn);
++	INIT_DELAYED_WORK(&d->rx_early_drain, hdtx_rx_early_drain_workfn);
+ 	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
+ 	INIT_DELAYED_WORK(&d->kick, hdtx_kick_work);
+ 	atomic_set(&d->seq_ctr, 0);
+@@ -1678,6 +1714,9 @@
+ 	c->data_tx = NULL;
+ 	cancel_delayed_work_sync(&d->poll);
+ 	cancel_delayed_work_sync(&d->kick);
++	cancel_delayed_work_sync(&d->rx_early_drain);
++	cancel_work_sync(&d->rate_probe_work);
++	cancel_work_sync(&d->eapol_mirror_work);
+ 	spin_lock_irqsave(&d->lock, flags);
+ 	for (i = 0; i < HDTX_POOL_DEPTH; i++) {
+ 		if (d->slot[i].skb && nfreed < HDTX_POOL_DEPTH)
