@@ -1,0 +1,4 @@
+== A55h no-write/lifetime proof + row sources
+- KAT source guard asserts: capture defined, bounded H2D_WITNESS_MAX_SAMPLES 16, called from hi5622_data_tx.c, rows 'source=%s samples=%u', reasons no-inwindow-sample/window-not-programmed/read-mapping-unavailable/hcc-unavailable/gate=st0, no schedule_delayed_work, no hi5622_fw_ram_write(/hi5622_reg_write( in h2d_send.c or the data_tx capture, A55g rows intact, ringctl accessor intact -> PASS 15/15.
+- Lifetime: one static snapshot array (16 entries, no allocation); capture runs synchronously from the data-tx peer-binding path (process context) and the first-msg1 path (atomic, MMIO reads only); no timer/workqueue is created, so unload/teardown is unchanged and there is no async UAF. Samples stop after 16 entries.
+- Row priority: rows print source=in-window when a snapshot exists (last sample + first/last movement), otherwise source=post-run with the explicit failing precondition.

@@ -1,0 +1,4 @@
+== A55h patch 0036 verification
+0036-a55h-window-witness.patch sha256 dc9954bebf91ccf91a387a3badfd6e4f91546ff3be5cd00eae3cc1730876b5da size 11,512 B lines 310 hunks 8 files 3
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: h2d_send.c (in-window capture + W-CLASS/W-TXQ-window/W-RINGCTL-state/W-LS-window rows with explicit reasons), h2d_send_logic.h (capture prototype), hi5622_data_tx.c (capture call at the peer bind and at every msg1; read-only). No new param, no H2D frame, no register/firmware write, no timers/workqueues; default behavior byte-identical.

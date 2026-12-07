@@ -12865,3 +12865,32 @@ A28 probes>=1 and the HCC one-frame-per-load refusal to recorded witnesses (auth
 H2D refusal is a known one-frame-per-load guard); (c) restage round316 and run one witness fire next bench window.
 Then the class/queue evidence decides the next real lever. Evidence: build/linux-kbuild/waves/round315-a55g/
 (attempts in prior-dud/), /tmp/fireA55g-main.log.
+
+# 416. A55h IN-WINDOW WITNESS FIRE (round316-a55h) = INVALID (D-PKG: missing W4): THE A28 PROBE DEMOTION WORKED (A28 valid=1 WITH probe_posts=0, GREEN LANE) BUT THE A52 PREFIRE GATE TRIPPED MARGINALLY (FIRST OWN HT20 BEACON 15.075 s vs THE 15 s CAP); THE IN-WINDOW SAMPLER DID FIRE FOR W-CLASS (`source=in-window samples=5 ref=70` - THE SANITY REF READ WORKS) BUT THE PER-ROW DATA FIELDS ARE STILL MISSING (NO idx0/idx1 SELECTORS, NO gate/reason, AND txq-window/logstore-window/ringctl-state ROWS ARE ABSENT FROM THE RAW SNAPSHOT)
+
+The A55h fire had a green lane for the first time under this instrument: A28 valid=1 with probe_posts=0 (the
+demotion worked - probe is now a witness), client authenticated AND associated (auth_posts=35, assoc_rsp_tx=2), probe
+posted (sent=1 posts=1), install fingerprint confirmed (f1=2/ff=2/103=1, +0x106=0x0040), CFG applied
+(b32a=0x07/u328=0x0eff), C0 proven (posts_delta=2 eapol_delta=0). But:
+
+* **A52 PREFIRE-WITNESS-FAIL:** first own HT20 beacon ts=15.075 s (cap 15 s) -> A52 FAIL -> A53 W4 missing -> A55
+  INVALID (D-PKG). This is a marginal AP-start timing event (observed 12.4-15.4 s across runs), not a lane failure;
+  the 15 s cap needs a decision (relax to 18-20 s as a documented timing guard while keeping the witness, or accept
+  re-fires).
+* **The sampler fired but the rows are still incomplete:** the raw h2d_status has only the class header line
+  `tx-witness class: source=in-window samples=5 ref=70` (the CA 0x001198E4 sanity ref read returns 70, so the read
+  mapping works), with NO idx0/idx1 selector payload, NO gate/reason text, and NO txq-window/logstore-window/
+  ringctl-state rows in the raw dp_tx_status/h2d_status dumps. So the in-window capture path is proven alive, but the
+  per-row fields are not being emitted (module print/frame-size truncation or a resolver that returns without a
+  reason field being appended).
+* The MON row also read state=3 this run (freq 2437 captured but the flags/readback chain reported not-proven) while
+  the A52 beacon parse passed - the MON state derivation should be re-checked against the state-4 path.
+
+No class/queue evidence yet; the next-lever decision stays blocked on the instrument emission, not the driver. Next
+(host-only): (a) fix the witness row emission - the class row must print idx0/idx1 selectors + an explicit gate/reason
+(why the resolver returned no values; the ref read proves the mapping, so the CA/offset/validity is the suspect), and
+the txq-window/logstore-window/ringctl-state rows must appear in the raw snapshot (module write + wrapper multi-line
+capture); (b) decide the A52 prefire cap (15 s is marginal; relax to 18-20 s as a documented timing guard with the
+witness recorded, or accept re-fires); (c) fix/verify the MON state-4 derivation; (d) restage round317, audit, one
+witness fire next bench window. Evidence: build/linux-kbuild/waves/round316-a55h/ (fire.log, a28/, dp_tx_status);
+/tmp/fireA55h-main.log.

@@ -1,0 +1,5 @@
+== A55h pins
+module dbb65af57f0a59a6974f19a784c00a9f30cc3989af48da2b00a406fd631fa930 size 2059136 params 109
+deploy 8c5d206a6b5ffad89915653d505bc6698d5a9fe2817e5309716bdf2d9047b8a1
+patch 0036 dc9954bebf91ccf91a387a3badfd6e4f91546ff3be5cd00eae3cc1730876b5da 11512 B lines 310 hunks 8 files 3
+report A55h-window-witness-fix.md; run-kat.sh 7e1a5cf1204348c5ad29c2afebf0bf077a95e76d9a00605e5cff4ae751d35aec; build.sh ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (109)

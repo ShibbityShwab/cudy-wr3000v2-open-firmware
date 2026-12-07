@@ -1,0 +1,310 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -71,6 +71,7 @@
+ #include "hi5622_hcc.h"
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
++#include "hi5622_dp_txrx.h"
+ 
+ /* A40 read-only witnesses (corrected addresses; the A39 values were an
+  * objdump halfword-column transposition, A40 section 1):
+@@ -1057,37 +1058,6 @@
+ 						pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 								 "%s", ext_buf);
+ 				}
+-				/* A55g W-CLASS: the static per-TID rate context
+-				 * (CPU CA 0x0018B34C + 0x514*idx; idx 0/1). */
+-				{
+-					unsigned int ci;
+-
+-					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-							 "tx-witness class:");
+-					for (ci = 0; ci < H2D_W_CLASS_IDX; ci++) {
+-						u32 cb = H2D_W_CLASS_CPU +
+-							 H2D_W_CLASS_STRIDE * ci;
+-						u32 sw = hi5622_fw_ram_read(ctx, cb + 0x30u);
+-						u32 f3c = hi5622_fw_ram_read(ctx, cb + 0x3cu);
+-						u32 f108 = hi5622_fw_ram_read(ctx, cb + 0x108u);
+-						u32 f140 = hi5622_fw_ram_read(ctx, cb + 0x140u);
+-						u32 f508 = hi5622_fw_ram_read(ctx, cb + 0x508u);
+-						u32 b2b8 = hi5622_fw_ram_read(ctx, cb + 0x2b8u);
+-						u32 f2cc = hi5622_fw_ram_read(ctx, cb + 0x2ccu);
+-						u32 f2fc = hi5622_fw_ram_read(ctx, cb + 0x2fcu);
+-						u32 f304 = hi5622_fw_ram_read(ctx, cb + 0x304u);
+-						u32 f328 = hi5622_fw_ram_read(ctx, cb + 0x328u);
+-
+-						pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-								 " idx%u[st=0x%02x 3c=%08x 108=%08x 140=%08x 508=%08x b2b9=%02x b2ba=%02x 2cc=%02x 2ff=%02x 304=%02x 32a=%02x]",
+-								 ci, (sw >> 24) & 0xffu, f3c, f108, f140, f508,
+-								 (b2b8 >> 8) & 0xffu, (b2b8 >> 16) & 0xffu,
+-								 f2cc & 0xffu, (f2fc >> 24) & 0xffu,
+-								 f304 & 0xffu, (f328 >> 16) & 0xffu);
+-					}
+-					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-							 " desc=unavailable (rate_ctx descriptor layout not decoded; raw block selectors shown)\n");
+-				}
+ 			}
+ 		} else {
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+@@ -1609,6 +1579,202 @@
+ 	*pp = pos;
+ }
+ 
++/* A55h (2026-12-07): in-window witness capture.  The A55g fire proved the
++ * post-run class/TXQ/logstore/ring reads are all zero/SKIPPED, so samples are
++ * taken DURING the association/msg1 window from the data-tx peer-binding path
++ * (process context) and the first-msg1 witness path (atomic; MMIO reads only).
++ * Bounded to 16 static snapshots; no writes, no timers, no allocation. */
++#define H2D_WITNESS_MAX_SAMPLES 16u
++#define H2D_WITNESS_HITS_LEN 192u
++struct h2d_witness_sample {
++	u32 class_ref;
++	u32 class_st[2];
++	u32 class_sel[2][4];
++	u32 class_gate[2][5];
++	u32 cnt[4], head[4], tail[4], ring[4][5];
++	u8  ringctl[8];
++	u32 ringctl_ok;
++	u32 ls_mode, ls_seq;
++	u8  ls_state;
++	u32 ls_ok;
++	char ls_hits[H2D_WITNESS_HITS_LEN];
++};
++static struct {
++	u32 n;
++	struct h2d_witness_sample s[H2D_WITNESS_MAX_SAMPLES];
++} h2d_wsnap;
++
++static u8 h2d_ls_state_code(u32 head, u32 cur)
++{
++	if (head == H2D_LS_SENT && cur == 0u) return 1u;
++	if (head != H2D_LS_SENT && cur != 0u) return 4u;
++	if (head != H2D_LS_SENT) return 2u;
++	if (cur) return 3u;
++	return 1u;
++}
++
++void hi5622_h2d_witness_capture(struct hi5622_pci *ctx)
++{
++	struct h2d_witness_sample *s;
++	struct h2d_txq_sample q;
++	u32 head, tail, cur, nofree, mode, seq, chunk[2];
++	unsigned int nchunk = 0u, ci;
++
++	if (!ctx || !ctx->bar0 || !ctx->windows_programmed)
++		return;
++	if (h2d_wsnap.n >= H2D_WITNESS_MAX_SAMPLES)
++		return;
++	s = &h2d_wsnap.s[h2d_wsnap.n];
++	memset(s, 0, sizeof(*s));
++	s->class_ref = hi5622_fw_ram_read(ctx, H2D_BS_CTX18C_CPU);
++	for (ci = 0; ci < H2D_W_CLASS_IDX; ci++) {
++		u32 cb = H2D_W_CLASS_CPU + H2D_W_CLASS_STRIDE * ci;
++
++		s->class_st[ci] = (hi5622_fw_ram_read(ctx, cb + 0x30u) >> 24) & 0xffu;
++		s->class_sel[ci][0] = hi5622_fw_ram_read(ctx, cb + 0x3cu);
++		s->class_sel[ci][1] = hi5622_fw_ram_read(ctx, cb + 0x108u);
++		s->class_sel[ci][2] = hi5622_fw_ram_read(ctx, cb + 0x140u);
++		s->class_sel[ci][3] = hi5622_fw_ram_read(ctx, cb + 0x508u);
++		s->class_gate[ci][0] = hi5622_fw_ram_read(ctx, cb + 0x2b8u);
++		s->class_gate[ci][1] = hi5622_fw_ram_read(ctx, cb + 0x2ccu);
++		s->class_gate[ci][2] = hi5622_fw_ram_read(ctx, cb + 0x2fcu);
++		s->class_gate[ci][3] = hi5622_fw_ram_read(ctx, cb + 0x304u);
++		s->class_gate[ci][4] = hi5622_fw_ram_read(ctx, cb + 0x328u);
++	}
++	h2d_txq_read(ctx, &q);
++	memcpy(s->cnt, q.cnt, sizeof(s->cnt));
++	memcpy(s->head, q.head, sizeof(s->head));
++	memcpy(s->tail, q.tail, sizeof(s->tail));
++	memcpy(s->ring, q.ring, sizeof(s->ring));
++	if (hi5622_dp_tx_ringctl(ctx, s->ringctl, &ci) == 0)
++		s->ringctl_ok = ci;
++	if (ctx->hcc && ctx->hcc->armed) {
++		head = hi5622_fw_ram_read(ctx, H2D_LS_FIELDS_CPU);
++		tail = hi5622_fw_ram_read(ctx, H2D_LS_FIELDS_CPU + 4u);
++		cur = hi5622_fw_ram_read(ctx, H2D_LS_FIELDS_CPU + 8u);
++		nofree = hi5622_fw_ram_read(ctx, H2D_LS_NOFREE_CPU);
++		seq = hi5622_fw_ram_read(ctx, H2D_LS_SEQ_CPU) & 0xffffu;
++		mode = hi5622_fw_ram_read(ctx, H2D_LS_BASE_CPU) & 0xffu;
++		s->ls_ok = 1u;
++		s->ls_mode = mode;
++		s->ls_seq = seq;
++		s->ls_state = h2d_ls_state_code(head, cur);
++		(void)tail;
++		(void)nofree;
++		{
++			u32 node = head;
++			unsigned int guard = 0u;
++
++			while (node != H2D_LS_SENT && nchunk < 2u && guard++ < 4u) {
++				if (node < H2D_LS_CHUNK_LO + 0x0cu || node > H2D_LS_CHUNK_HI)
++					break;
++				chunk[nchunk++] = node - 0x0cu;
++				node = hi5622_fw_ram_read(ctx, node);
++			}
++		}
++		if (cur && nchunk < 2u)
++			chunk[nchunk++] = cur;
++		h2d_ls_target_ids(ctx, chunk, nchunk, s->ls_hits, sizeof(s->ls_hits));
++	}
++	h2d_wsnap.n++;
++}
++
++static const char *h2d_ls_state_name(u8 code)
++{
++	switch (code) {
++	case 1u: return "empty";
++	case 2u: return "list";
++	case 3u: return "cur";
++	case 4u: return "list+cur";
++	default: return "unknown";
++	}
++}
++
++static void h2d_witness_show(struct hi5622_pci *ctx, char *buf, int *pp)
++{
++	int pos = *pp;
++	u32 n = h2d_wsnap.n;
++	const struct h2d_witness_sample *s = n ? &h2d_wsnap.s[n - 1u] : NULL;
++	const char *src = s ? "in-window" : "post-run";
++	unsigned int ci;
++
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "tx-witness class: source=%s samples=%u ref=%08x", src, n,
++			 s ? s->class_ref : 0u);
++	if (s) {
++		for (ci = 0; ci < H2D_W_CLASS_IDX; ci++)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " idx%u[st=%02x 3c=%08x 108=%08x 140=%08x 508=%08x g=%08x,%08x,%08x,%08x,%08x]",
++					 ci, s->class_st[ci], s->class_sel[ci][0],
++					 s->class_sel[ci][1], s->class_sel[ci][2],
++					 s->class_sel[ci][3], s->class_gate[ci][0],
++					 s->class_gate[ci][1], s->class_gate[ci][2],
++					 s->class_gate[ci][3], s->class_gate[ci][4]);
++		if (s->class_st[0] == 0u && s->class_st[1] == 0u)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " gate=st0 (both idx status bytes 0)");
++		if (s->class_ref == 0u)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " reason=read-mapping-unavailable (ref CA 0x001198E4 reads 0)");
++	} else {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 " reason=%s", ctx && ctx->windows_programmed ?
++				 "no-inwindow-sample" : "window-not-programmed");
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 " desc=unavailable (rate_ctx descriptor layout not decoded)\n");
++	/* W-TXQ window: first/last in-window samples + movement. */
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "tx-witness txq-window: source=%s samples=%u ", src, n);
++	if (s) {
++		const struct h2d_witness_sample *f = &h2d_wsnap.s[0];
++		unsigned int moved = 0u;
++
++		for (ci = 0; ci < 4u; ci++)
++			if (f->cnt[ci] != s->cnt[ci] || f->head[ci] != s->head[ci] ||
++			    f->tail[ci] != s->tail[ci] ||
++			    memcmp(f->ring[ci], s->ring[ci], sizeof(f->ring[ci])) != 0)
++				moved = 1u;
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "moved=%u first{c=%u,%u,%u,%u ht=%08x/%08x,%08x/%08x} last{c=%u,%u,%u,%u ht=%08x/%08x,%08x/%08x r0=%08x,%08x,%08x,%08x,%08x}\n",
++				 moved, f->cnt[0], f->cnt[1], f->cnt[2], f->cnt[3],
++				 f->head[0], f->tail[0], f->head[1], f->tail[1],
++				 s->cnt[0], s->cnt[1], s->cnt[2], s->cnt[3],
++				 s->head[0], s->tail[0], s->head[1], s->tail[1],
++				 s->ring[0][0], s->ring[0][1], s->ring[0][2],
++				 s->ring[0][3], s->ring[0][4]);
++	} else {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "reason=%s\n",
++				 ctx && ctx->windows_programmed ?
++				 "no-inwindow-sample" : "window-not-programmed");
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "tx-witness ringctl-state: source=%s samples=%u ", src, n);
++	if (s && s->ringctl_ok) {
++		for (ci = 0; ci < s->ringctl_ok && ci < 8u; ci++)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%02x", s->ringctl[ci]);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 " (byte7&0xE0 per entry; deposit=%s)\n",
++				 s->ringctl[0] ? "seen" : "none");
++	} else {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "reason=%s\n",
++				 s ? "peer-ring-not-bound-at-sample" :
++				 (ctx && ctx->windows_programmed) ?
++				 "no-inwindow-sample" : "window-not-programmed");
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "tx-witness logstore-window: source=%s samples=%u ", src, n);
++	if (s && s->ls_ok)
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "mode=0x%02x state=%s seq=0x%04x ids=%.96s\n",
++				 s->ls_mode, h2d_ls_state_name(s->ls_state),
++				 (unsigned int)s->ls_seq, s->ls_hits);
++	else
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "reason=hcc-unavailable (ctx->hcc NULL/not armed)\n");
++	*pp = pos;
++}
++
+ static ssize_t h2d_status_show(struct device *dev,
+ 			       struct device_attribute *attr, char *buf)
+ {
+@@ -1692,6 +1858,7 @@
+ 	}
+ 	h2d_bandstage_show(ctx, h, buf, &pos);
+ 	h2d_txq_state_show(ctx, buf, &pos);
++	h2d_witness_show(ctx, buf, &pos);
+ 	h2d_logstore_show(ctx, h, buf, &pos);
+ 	if (!h->h2d_frames_sent && !h->h2d_send_refused &&
+ 	    !h->h2d_send_timeout)
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -309,4 +309,8 @@
+ int hi5622_w3b_ext_format(const struct hi5622_w3b_ext *e, char *buf,
+ 			  unsigned int len);
+ 
++/* A55h: in-window witness capture (implemented in h2d_send.c). */
++struct hi5622_pci;
++void hi5622_h2d_witness_capture(struct hi5622_pci *ctx);
++
+ #endif /* H2D_SEND_LOGIC_H */
+\ No newline at end of file
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -61,6 +61,8 @@
+ #include "hi5622_data_tx.h"
+ #include "hi5622_data_tx_logic.h"
+ #include "hi5622_ba.h"
++/* A55h: in-window witness capture (read-only; h2d_send.c). */
++extern void hi5622_h2d_witness_capture(struct hi5622_pci *ctx);
+ #include "hi5622_frame_post.h"
+ #include "h2d_frames.h"
+ #include "hi5622_driver.h"
+@@ -533,8 +535,12 @@
+ 	struct hi5622_ba_ops ops;
+ 	int rc;
+ 
+-	if (!d || !d->c || !d->c->ctx || hi5622_rate_probe == 0u ||
+-	    hi5622_rate_probe > 2u)
++	if (!d || !d->c || !d->c->ctx)
++		return;
++	/* A55h: sample the in-window witness state (read-only) even when the
++	 * probe lever is off, so the class/queue rows are populated. */
++	hi5622_h2d_witness_capture(d->c->ctx);
++	if (hi5622_rate_probe == 0u || hi5622_rate_probe > 2u)
+ 		return;
+ 	if (d->rate_probe_sent && !d->rate_probe_reported) {
+ 		/* already posted by an earlier path: emit the witness */
+@@ -599,7 +605,11 @@
+  * guaranteed pre-msg1 posting happened at the data-tx peer binding (above). */
+ static void hdtx_rate_probe_msg1(struct hi5622_data_tx *d, u16 uid)
+ {
+-	if (!d || hi5622_rate_probe == 0u || hi5622_rate_probe > 2u ||
++	if (!d)
++		return;
++	/* A55h: capture at every msg1 (bounded 16, MMIO reads only). */
++	hi5622_h2d_witness_capture(d->c->ctx);
++	if (hi5622_rate_probe == 0u || hi5622_rate_probe > 2u ||
+ 	    d->rate_probe_reported)
+ 		return;
+ 	if (!d->rate_probe_sent) {

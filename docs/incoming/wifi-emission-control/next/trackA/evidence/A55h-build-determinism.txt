@@ -1,0 +1,2 @@
+== A55h two-build determinism
+build1 == build2: module dbb65af57f0a59a6974f19a784c00a9f30cc3989af48da2b00a406fd631fa930 / deploy 8c5d206a6b5ffad89915653d505bc6698d5a9fe2817e5309716bdf2d9047b8a1 (cmp IDENTICAL), params=109.
