@@ -1,0 +1,4 @@
+== A55i witness-emission fix (params stay 109; READ-ONLY; default byte-identical)
+- module 863ea57169ce6db80ad7442f8e5f9216696f5c35a657118b9f20d534489d9469 size 2,061,360 B params=109; strip-debug deploy d4fdb54ce20ec8f0ab93bb8e0839e123e09d9cd50923342c4cdf1862490a7008 size 626,756 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh f0d9a6a424587905e3234f29bae5ff9db6bc1eda186b203ea8991917d41c60cf (new A55i block); KAT tools/stockparity_kat_a55i.c 2d4499eb172d7cc1927f4daa1ab20a69a00adfb3011a614653c8eb9cc20c6513 (10 checks)

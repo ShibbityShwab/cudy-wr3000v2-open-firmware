@@ -1,0 +1,4 @@
+== A55i patch 0037 verification
+0037-a55i-witness-emission.patch sha256 f058b7db36ceda2fa5d29e2767e626755cba69850d2d687f3497b359b1f2b4d3 size 3,719 B lines 101 hunks 5 files 3
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: h2d_send.c (witness rows moved before the page-filling bandstage block; class row gains reason=ref-ok-selectors-zero; ringctl snapshot accessors), hi5622_dp_txrx.c/h (tx-witness ringctl-state row in dp_tx_status with not-sampled-window reason). h2d_send_logic.h unchanged (A55h capture prototype already present). No new param, no H2D frame, no register/firmware write, no timers; default byte-identical.

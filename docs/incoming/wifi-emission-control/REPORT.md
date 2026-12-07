@@ -12894,3 +12894,40 @@ capture); (b) decide the A52 prefire cap (15 s is marginal; relax to 18-20 s as 
 witness recorded, or accept re-fires); (c) fix/verify the MON state-4 derivation; (d) restage round317, audit, one
 witness fire next bench window. Evidence: build/linux-kbuild/waves/round316-a55h/ (fire.log, a28/, dp_tx_status);
 /tmp/fireA55h-main.log.
+
+# 417. A55i WITNESS FIRE (round317-a55i) = INVALID (D-PKG: missing W4) BUT THE INSTRUMENT FINALLY DELIVERED: THE FOUR RAW ROWS ARE POPULATED FROM IN-WINDOW SAMPLES - THE STATIC RATE-CONTEXT BLOCK READS ALL ZERO (MAPPING WORKS, BLOCK UNPOPULATED), THE TXQ COUNT MOVED 0->1 (THE DATA-CLASS DESCRIPTOR REACHED THE TXQ/HANDOFF AND WAS CONSUMED), THE LOG STORE IS EMPTY (NO GATE LOG), AND NO RING PROCESSED MAGIC IS VISIBLE; SO THE DROP IS BELOW THE TXQ/HANDOFF (BASEBAND/TX-FIFO/PHY) OR THE RATE/FORMAT IS STILL ZERO - CLASS ATTRIBUTION REMAINS OPEN BECAUSE THE INSTRUMENTED BLOCK IS UNPOPULATED
+
+The emission fix worked. Raw rows from build/linux-kbuild/waves/round317-a55i/a28/h2d_status.txt and dp_tx_status.txt:
+
+* **W-CLASS** `tx-witness class: source=in-window samples=5 ref=7009481d
+  idx0[st=00 3c=00000000 108=00000000 140=00000000 508=00000000 g=00000000,00000000,00000000,00000000,00000000]
+  idx1[...same...] gate=st0 (both idx status bytes 0) reason=ref-ok-selectors-zero (mapping works, rate_ctx block reads
+  0) desc=unavailable`. So the CA-mapping is proven alive (ref nonzero) but the static rate-context entries are
+  unpopulated - the block we instrumented is not the live class source, or it is only populated later/elsewhere.
+* **W-TXQ** `tx-witness txq-window: source=in-window samples=5 moved=1 first{c=0,0,0,0 ht=0015d7fc/0015d7fc,
+  0015d810/0015d810} last{c=1,0,0,0 ht=0101cf48/0101d068,0015d810/0015d810 r0=0,0,0,0,0}`. The per-class TXQ count
+  for class 0 moved 0->1 and the head/tail advanced: the data-class descriptor DID reach the TXQ/handoff and the
+  device consumed it.
+* **W-LS** `tx-witness logstore-window: source=in-window samples=5 mode=0x00 state=empty seq=0xb04a ids=hits=none` -
+  the log store is empty; no data-path gate log fired.
+* **W-RINGCTL** `tx-witness ringctl-state: source=in-window samples=5 0000000000000000 deposit=none` - no processed
+  magic visible on the user1/TID0 ring entries (the entry layout/offset may differ from the assumed byte7 mask, or the
+  magic is cleared quickly).
+
+Lane was green: A28 valid=1 (auth_posts=35, assoc_ok=1, probe sent=1 posts=1 with the probe demotion), install
+f1=2/ff=2/103=1 +0x106=0x0040, CFG b32a=0x07/u328=0x0eff, C0 proven, MON state 4 with the A52 prefire now 13.29 s
+(the 20 s guard worked). The only verdict blocker: **A53 W4 LOGSTORE came back EMPTY** because the wrapper greps the
+old `tx-witness logstore:` row which the A55i snapshot no longer emits (the new `tx-witness logstore-window:` row is
+present) -> W4 missing -> A53/A55 INVALID (D-PKG). That is a trivial package fix.
+
+**Interpretation:** the data-class frame reaches the TXQ and the device consumes it (queue movement), no gate log
+fires, and nothing radiates. So the drop is either below the TXQ/handoff (baseband/TX-FIFO/PHY) or the descriptor
+rate/format is still zero - the class attribution remains OPEN because the instrumented rate-context block is
+unpopulated (the live class object lives elsewhere / is populated later).
+
+Next (host-only): (a) fix W4 to read the new logstore-window row (accept both names); (b) decode where the per-TID
+class/rate actually lives - the static block 0x0018B34C reads unpopulated, so find the real class object/request
+pointer chain or instrument the request object after the filler so req+0xA0/req+0x95 can be witnessed; (c) then the
+baseband/TX-FIFO path decode (why a TXQ-dequeued descriptor emits no valid PPDU). No fire until a new witness/lever is
+defined. Evidence: build/linux-kbuild/waves/round317-a55i/ (fire.log, a28/h2d_status.txt raw rows, dp_tx_status.txt);
+/tmp/fireA55i-main.log.

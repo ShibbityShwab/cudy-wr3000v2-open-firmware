@@ -1,0 +1,101 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -1679,6 +1679,28 @@
+ 	h2d_wsnap.n++;
+ }
+ 
++u32 hi5622_h2d_witness_samples(void)
++{
++	return h2d_wsnap.n;
++}
++
++int hi5622_h2d_witness_ringctl(u8 out[8], unsigned int *n)
++{
++	const struct h2d_witness_sample *s;
++	unsigned int i, cnt;
++
++	if (!out || !n || h2d_wsnap.n == 0u)
++		return -ENODATA;
++	s = &h2d_wsnap.s[h2d_wsnap.n - 1u];
++	cnt = s->ringctl_ok;
++	if (cnt > 8u)
++		cnt = 8u;
++	for (i = 0; i < cnt; i++)
++		out[i] = s->ringctl[i];
++	*n = cnt;
++	return cnt ? 0 : -ENODATA;
++}
++
+ static const char *h2d_ls_state_name(u8 code)
+ {
+ 	switch (code) {
+@@ -1716,6 +1738,13 @@
+ 		if (s->class_ref == 0u)
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 					 " reason=read-mapping-unavailable (ref CA 0x001198E4 reads 0)");
++		else if (s->class_st[0] == 0u && s->class_st[1] == 0u &&
++			 s->class_sel[0][0] == 0u && s->class_sel[0][1] == 0u &&
++			 s->class_sel[0][2] == 0u && s->class_sel[0][3] == 0u &&
++			 s->class_sel[1][0] == 0u && s->class_sel[1][1] == 0u &&
++			 s->class_sel[1][2] == 0u && s->class_sel[1][3] == 0u)
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 " reason=ref-ok-selectors-zero (mapping works, rate_ctx block reads 0)");
+ 	} else {
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 				 " reason=%s", ctx && ctx->windows_programmed ?
+@@ -1856,9 +1885,12 @@
+ 				 have ? "" : "SKIPPED ", state,
+ 				 have ? "" : "SKIPPED ", flag);
+ 	}
++	/* A55i: the dense in-window witness rows go FIRST (the bandstage block
++	 * alone nearly fills PAGE_SIZE, which is why A55h emitted only a class
++	 * header and lost the txq/logstore/ringctl rows). */
++	h2d_witness_show(ctx, buf, &pos);
+ 	h2d_bandstage_show(ctx, h, buf, &pos);
+ 	h2d_txq_state_show(ctx, buf, &pos);
+-	h2d_witness_show(ctx, buf, &pos);
+ 	h2d_logstore_show(ctx, h, buf, &pos);
+ 	if (!h->h2d_frames_sent && !h->h2d_send_refused &&
+ 	    !h->h2d_send_timeout)
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -872,6 +872,26 @@
+ 								 "%02x", rc[ri]);
+ 					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 							 " (byte7&0xE0 per entry; read-only)\n");
++					{
++						u8 wc[8] = { 0u };
++						unsigned int wn = 0u, wi;
++
++						pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++								 "tx-witness ringctl-state: source=");
++						if (hi5622_h2d_witness_ringctl(wc, &wn) == 0) {
++							pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++									 "in-window samples=%u ",
++									 hi5622_h2d_witness_samples());
++							for (wi = 0; wi < wn; wi++)
++								pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++										 "%02x", wc[wi]);
++							pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++									 " deposit=%s\n", wc[0] ? "seen" : "none");
++						} else {
++							pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++									 "post-run reason=not-sampled-window (no in-window sample captured)\n");
++						}
++					}
+ 				} else {
+ 					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 							 "tx-witness ringctl: u1t0=unavailable (peer ring not bound)\n");
+--- a/hi5622_dp_txrx.h
++++ b/hi5622_dp_txrx.h
+@@ -146,6 +146,10 @@
+  * magic (0xE0 mask) of the peer user1/TID0 host MSDU ring entries 0..7.
+  * Returns 0 and fills out[]/n; -ENODEV when the peer ring is not bound. */
+ int hi5622_dp_tx_ringctl(struct hi5622_pci *ctx, u8 out[8], unsigned int *n);
++/* A55i: in-window witness snapshot accessors (implemented in h2d_send.c;
++ * read-only): sampled ring ctl masks + sample count. */
++u32 hi5622_h2d_witness_samples(void);
++int hi5622_h2d_witness_ringctl(u8 out[8], unsigned int *n);
+ /* A34: the firmware user the second TX ring set is bound to (read-only, one
+  * peer per load); returns 0 and sets *user when bound, -ENODEV otherwise. */
+ int hi5622_dp_tx_bound_user(struct hi5622_pci *ctx, u16 *user);
