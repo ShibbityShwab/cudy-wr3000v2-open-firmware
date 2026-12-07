@@ -13185,3 +13185,45 @@ lands, the data lane completes, and the frame is built with a zero rate/format b
 never initialised (host-lever verdict NONE). The remaining decision is the lever: stock-write-decode (in flight) is
 resolving whether the vendor used a host-reproducible firmware write (then no patch) or whether the 2-byte firmware
 patch P-A is the only route (owner approval).
+
+# 425. STOCK-WRITE DECODE: (A) A HOST-REPRODUCIBLE LEVER EXISTS - H2D KEY 0x014D WRITES ARBITRARY ALIGNED 32-BIT CPU ADDRESSES FROM OUR EXISTING g0/id1 CARRIER (worker CA 0x42284, gates only (addr&3)==0 and [module_ctx+0x4B0]!=0, no range check), SO THE FIRMWARE RATE CONTEXT CAN BE INITIALISED FROM THE HOST IN 8 ALLOWLISTED FRAMES; STOCK H2D CONTAINS **ZERO** 0x014D/0x014C WRITE FRAMES AND THE ONLY 0x014D SENDER IN FIRMWARE (hmac_config_reg_write CA 0x15FA88) HAS ZERO CALL SITES (debug-only), SO STOCK MECHANISM REMAINS [U] - THE LEVER IS A POWERFUL BUT UNPRECEDENTED WRITE PRIMITIVE THAT NEEDS OWNER AUTHORIZATION BEFORE ANY FIRE. FALLBACK REMAINS FIRMWARE PATCH P-A.
+
+The stock-write decode (build/audit/stock-datapath-write-decode.md, 198 lines; analysis under
+waves/round321-stockwrite/analysis/) resolved U1 as far as host-only evidence allows:
+
+* **[V] Stock H2D contains no write frames:** both captures scanned raw (h2d-trace2.log 1,913 frames; h2d-stock.log
+  1,129 frames) have 0 key-0x014D, 0 key-0x014C and 0 occurrences of the worker ASCII grammar; the AP-start/assoc
+  window carries only the known config family (0x07D1/2/3/4/5/7, g0/id8, 0x0072/0x0140/0x015c/0x01fe/0x020c,
+  g0/id14/22/34/43) and none can allocate the slot or call the dead ctx initializer. The only 0x014D sender in the
+  firmware (`hmac_config_reg_write` CA 0x15FA88) has ZERO call sites and is reachable only from wifi_debug.ko (never
+  loaded); the vendor kernel census shows 21 host stores/13 functions, all device-register, no firmware-RAM write on
+  the normal path. Stock mechanism therefore remains [U]; the remaining discriminator is stock-runtime
+  `u8[user+0x1C]` (E141C->E106C(ctx) vs E0DEC class-object default vector).
+* **[V] Host-reproducible lever (NOT fired, NOT authorized): H2D key 0x014D = arbitrary aligned 32-bit CPU write.**
+  Worker CA 0x42284 (bytes identical between F1b and vendor stock) parses body `mac <hex-addr> <hex-val>`
+  NUL-terminated, gates only `(addr&3)==0` and `[module_ctx+0x4B0]!=0`, and stores via `str r2,[r3]` at CA 0x4237A -
+  no range check, so firmware RAM (ctx CA 0x0018B34C+0x514*idx, slot CA 0x0014BF24+8*uid, user CA 0x001270A0) is
+  writable from the existing g0/id1 carrier. Exact 8 frames (54 B each; hdr g0/id1 fb=4 total=0x36 tag 5a5a; key
+  `4d 01`; len `1a 00`; text+NUL; zero tail; wire bytes in analysis/ctx-init-frames.txt):
+  1. `0x0014BF2C := 0x0C000000` (uid1 slot record: idx=0, rec[3]=0x0C -> allocated path)
+  2. `0x0018B37C := 0x01000000` (ctx+0x33=1, the FUN_000E106C gate)
+  3. `0x0018B854 := 0x0018B80C` (ctx+0x508 fake band object at ctx+0x4C0, BSS-zero -> u8[+2]=0 -> ED394 compact)
+  4-7. `0x0018B6AC/6C0/6D4/6E8 := 0x00002000` (ctx+0x360+0x14*ac compact `00 20 00`: d0=5 HT, d1=8 20 MHz,
+     d2=0 1SS, d5=0 MCS0; E0C94/E3598/E34E8 all pass)
+  8. `0x0018B858 := 0x001270A0` (ctx+0x50C = user uid1, resolve live before use)
+  Then class=1 -> FUN_000D6326 returns min(u16[user+0x50],0xEFF); user+0x50 is ALREADY 0x1EFF in the current fire
+  line (W3B-EXT u50=0x1eff) -> desc+0xCC=0x0EFF, and FUN_000ED394 builds desc+0xE4 from the same validated
+  descriptor. Class-gate preamble needs user+0x32A bit2 (rate_vector_cfg=1, witnessed 0x07) - pairing documented.
+* Implementation plan (doc section 3.5): default-off behavior (extend the existing default-off RATE_VECTOR_CFG=1
+  semantic so params stay 109), 8-entry hardcoded allowlist, read-only precheck that every target currently reads 0
+  (abort if not), one shot per association, no retries, A55k/A55l read-back + W-DESC2 witness, deciders D1-D4; risks
+  documented (fake band object content [U], ctx-content [U], the primitive can write any firmware RAM but is
+  allowlisted and prechecked; recovery door armed).
+* **[V] Fallback if the owner rejects a firmware-RAM write primitive:** firmware patch P-A (CA 0xD640C `d0 98` ->
+  `01 d0`, owner approval) remains the only other decoded route. Fixture that would settle the stock mechanism: a
+  power-on-start H2D capture (firmware download through AP start/assoc) and a read-only stock-boot firmware-RAM
+  witness of CA 0x0014BF2C, 0x0018B37C/+0x33 and 0x1270A1.
+
+**Decision required from the owner before any fire: authorize the 8-frame 0x014D rate-context-init lever (host-side,
+default-off, allowlisted, prechecked, one fire) - or choose the firmware patch P-A - or defer to the stock-runtime
+witness. Implementation can proceed (default-off) while the decision is made; the fire will not happen without it.**
