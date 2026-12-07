@@ -12501,3 +12501,27 @@ expect the FIRED lever value 5 (the A55 attempt-2 false INVALID), the probe rule
 retries set-flags/channel once and stays 3-state, the real C0 goes through wlan0 with the eapol-contamination check, and
 the rung A28 pin is the A55b deploy. Fire line: A54b lineage + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 +
 RATE_PROBE=2. Delta audit in flight; one attended fire in the next bench window.
+
+# 405. round310-a55b = FINAL GO AFTER THE DELTA RE-AUDIT (RE-FREEZE A55b-2): THE A55b FIRE (DRIVER CALLER GATES ACCEPT rate_probe=1/2 + LEVER-5 PACKAGE GATE FIX + PROBE=2 SINGLE-POST RULE + MONITOR RETRY) IS READY FOR THE NEXT ATTENDED FIRE
+
+The delta re-audit gave FINAL GO: exactly four A51/A52 comparators now use ${A28_URIE_EXPECT:-0} (A51 value+effective,
+A52 value+effective) with the EXPECT==5 checks retained and no hardcoded lever-2 comparator left; selftest-a55-checks
+is now 23 checks including the B1 regression guard; the mon0-info line and the A50_MON_VERIFIED initializer are two
+separate statements guarded by the selftest; the data-tx decode pin is the A55 air-decode (9d43a45b); the launcher
+and rung name A55b/deploy c2ebbc23/lever 5/probe 2; the wave root is clean. Frozen shas match the manifest 1ec5f96f:
+wrapper 363bc0ef/142,402; rung 8f43b18e/46,291; a55checks b8d83e62/2,493; launcher b18a759a/1,422; witness
+03b5c47b/5,184; beacon bbdd00cd/8,428; client a50769ee/1,943; parser 2aa25d95/4,496; duration 66287075,
+beacon-test 5d3b069e. A55b pins: module 291bf3be/2,039,056/108; deploy c2ebbc23/616,276/108; patch 0032 0a3524bf;
+build.sh 617c31e7; run-kat.sh 2219aba0; report da5913c1. All selftests green from the repo root (duration 6/6,
+beacon 9/9, witness 12/12, a55checks 23/23); the r2 smoke evidence is genuine (wrapper/rung shas, proven module
+c2ebbc23/616,276/108, full A55b provenance with module 291bf3be/2,039,056/108 + patch0032 + decode 9d43a45b, urie=5,
+wave round310-a55b, fresh-boot wait, no deploy). Only non-blocking stale comments and a wrapper-created 0-B scan.log
+remain (no fire.log).
+
+Fire verdict must confirm: A28 valid/windowed, params 108, tree 291bf3be/deploy c2ebbc23 host+box, urie effective 5/5
++ RATE_PROBE=2, the provocation posted ("...posted (data-tx trigger, one-shot; posts=1)" + the install-only summary),
+C0 proven before D-C0 (posts delta>=1 AND eapol delta==0), the probe-2 install fingerprint f1=0x02/ff=0x02/
++0x103=0x01 with +0x106=0x0040 and +0xFC=0, the W3B/W3B-EXT/RAW/txq rows, W1/W2 as witnesses, MON 3-state, then the
+decider chain (D-PKG -> PASS-FULL/PASS-STEP -> D-C0 -> D-INSTALL -> D-AIR (AIR-SEEN/UNDECIDED/D-FMT) or D-NOAIR
+INSTALL-CONFIRMED), and the 131-B FromDS msg1 to the client at 2437 on air. Fire line: A54b lineage +
+STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2.
