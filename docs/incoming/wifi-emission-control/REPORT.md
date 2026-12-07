@@ -12833,3 +12833,35 @@ only with owner approval) - not another host rate key. If class != 0 with no abo
 the handoff => baseband/TX-FIFO decode. A55g witness build dispatched; if it cannot be burned, host decode only and NO
 fire. Evidence: build/audit/a55f-next-lever-decode.md; waves/round314-a55f/analysis/; the A55f fire rows
 (/tmp/fireA55f-main.log).
+
+# 415. A55g WITNESS FIRE (round315-a55g, attempts 1-3) = NO VALID VERDICT: THREE ATTEMPTS BLOCKED BY DIFFERENT PACKAGE/INSTRUMENT ISSUES; THE NEW WITNESS ROWS DID NOT RESOLVE EVEN ON A GREEN LANE (W-CLASS ALL ZEROS, W-TXQ/W-LS UNAVAILABLE, RINGCTL ZEROS), AND TWO PRE-EXISTING GATES (HCC ONE-FRAME-PER-LOAD REFUSAL; A28 PROBES>=1) INVALIDATED GOOD LANES - THE NEXT-LEVER DECISION IS BLOCKED ON INSTRUMENT FIXES, NOT ON THE DRIVER
+
+The A55g witness-only fire was attempted three times; none produced a valid witness run:
+
+* **Attempt 1:** client-auth timing dud (no user object) and the A55f D-CFG empty-hex guard bug surfaced (`16#:
+  invalid integer constant` on the empty CFG row). The guard was fixed (both conversions wrapped in `[ -n ... ]`,
+  defaults 0; a55checks 43/43) and re-audited as A55g-2.
+* **Attempt 2:** lane green (client associated; probe dts sent=1 posts=1; install f1=0x02/ff=0x02/103=0x01
+  +0x106=0x0040; CFG b32a=0x07/u328=0x0eff; C0 proven; MON state 4) but **A51 cfg_posts=11/refused=1**: the
+  pre-existing HCC "one REAL post-ready frame per module load" guard tripped (dmesg "HCC H2D: refused - a REAL
+  post-ready frame was already committed this load"), which fails A51 -> A52 -> A55 (D-PKG INVALID). Witness rows:
+  W-CLASS raw all zeros (idx0/idx1 st=0x00, selectors 00000000), W-TXQ unavailable, W-LS unavailable, RINGCTL zeros.
+* **Attempt 3:** lane green (auth_posts=35, assoc_rsp_tx=3, assoc_ok=1; probe sent=1 posts=1; install confirmed;
+  CFG applied; C0 proven; MON state 4) but **A28 GATES probe_posts=0** -> a28_valid=0 -> A52/A55 INVALID (the A28
+  probe>=1 requirement tripped even though the client had authenticated - run variance, not a lane failure). W-CLASS
+  rows still all zeros / TXQ/LS unavailable.
+
+Conclusion: the A55g read-only instrumentation is **not yet usable** - the static rate-context reads return zeros and
+the TXQ/logstore rows are unavailable at post-run time (they likely only exist during the msg1 window or the
+address/mapping/lifetime assumptions are wrong). Additionally two pre-existing gates can invalidate a healthy lane: the
+HCC one-frame-per-module-load refusal and the A28 probes>=1 requirement (auth_posts+assoc are the real lane proof). No
+class evidence was obtained, so the next-lever decision (class-side vs baseband/TX-FIFO) remains open and is blocked on
+the instrument, not on the driver.
+
+Next (host-only, no fire): (a) make the A55g witnesses sample **during the msg1 window** (bounded, read-only,
+event-triggered or short delayed work with a clean lifetime) and debug why the rate-context block reads all zeros
+(address/offset/mapping/lifetime; cross-check against the decode CA and the live W3B reads that DO work); (b) demote the
+A28 probes>=1 and the HCC one-frame-per-load refusal to recorded witnesses (auth_posts+assoc are the lane proof; the
+H2D refusal is a known one-frame-per-load guard); (c) restage round316 and run one witness fire next bench window.
+Then the class/queue evidence decides the next real lever. Evidence: build/linux-kbuild/waves/round315-a55g/
+(attempts in prior-dud/), /tmp/fireA55g-main.log.

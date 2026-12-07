@@ -1,0 +1,4 @@
+== A55g read-only class/queue witnesses (params stay 109; witness-only; no wire/functional change)
+- module b498045bd13b864459ce3892de8bc86773c981f3e23091967ddbb30266752d72 size 2,050,068 B params=109; strip-debug deploy 46a80c3607861ea2f59290752602354030404fb078cff29b4a6dfa3a1d405f93 size 621,088 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 1b58217b0813c50462f1cd40e0d6ec5260cd8bb65612ea934baba6cac0af372a (new A55g block)

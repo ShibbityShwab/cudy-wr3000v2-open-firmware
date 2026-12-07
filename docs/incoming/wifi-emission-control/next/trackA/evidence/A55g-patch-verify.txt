@@ -1,0 +1,4 @@
+== A55g patch 0035 verification
+0035-a55g-class-queue-witness.patch sha256 f79e0250fcbd365318794d9e6d3ed593dbdc5ac6cb6c7854462a60bc7519270f size 11,962 B lines 318 hunks 14 files 5
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: h2d_send.c (W-CLASS row, W-TXQ sampling rows, W-LS 7 new ids + always-print logstore-state, bounded tids buffer), h2d_send_logic.c/h (W3B-ext b1d = user+0x1D), hi5622_dp_txrx.c/h (read-only ringctl accessor for user1/TID0 ctl byte7&0xE0 + tx-witness ringctl row). Witness/read-only only: no H2D frame, no register/firmware write, no new param; default behavior byte-identical.

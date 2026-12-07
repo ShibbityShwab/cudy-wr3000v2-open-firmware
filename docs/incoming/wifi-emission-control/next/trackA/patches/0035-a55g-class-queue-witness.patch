@@ -1,0 +1,318 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -593,7 +593,103 @@
+ /* A44 (2026-12-05): class->user binding, corrected 0x0077 target and log-store
+  * witness constants (A44 sections 2.1/3/5; A14 section 12 for the log store).
+  * All read-only, chip0/band0. */
+-#define H2D_BS_BAND0_CPU	0x0015ca08u	/* FUN_000A4FC8(0,0) band object     */
++#define H2D_BS_BAND0_CPU	0x0015ca08u
++/* A55g (2026-12-07): read-only class/queue witnesses.  rate_ctx array =
++ * CPU CA 0x0018B34C + 0x514*idx (FUN_000E1030; FUN_000E106C requires
++ * u8[ctx+0x33]==1).  Band0 queues: list band+0xDF4+0x14*c head/tail, count
++ * u8[band+0xDFD+0x14*c]; DMA ring band+0x1A00+0x410+0x28*c.  Aligned reads
++ * only, no writes. */
++#define H2D_W_CLASS_CPU		0x0018b34cu
++#define H2D_W_CLASS_STRIDE	0x514u
++#define H2D_W_CLASS_IDX		2u
++#define H2D_TXQ_MAX_SAMPLES	16u
++struct h2d_txq_sample {
++	u32 cnt[4];
++	u32 head[4];
++	u32 tail[4];
++	u32 ring[4][5];
++};
++static struct {
++	struct hi5622_pci *ctx;
++	u32 n;
++	struct h2d_txq_sample first;
++	struct h2d_txq_sample last;
++	u32 moved_cnt, moved_list, moved_ring;
++} h2d_txq_hist;
++
++static void h2d_txq_read(struct hi5622_pci *ctx, struct h2d_txq_sample *s)
++{
++	unsigned int c, k;
++	u32 band = H2D_BS_BAND0_CPU;
++
++	memset(s, 0, sizeof(*s));
++	for (c = 0; c < 4u; c++) {
++		u32 cw = hi5622_fw_ram_read(ctx, band + 0xdfcu + 0x14u * c);
++		u32 q = band + 0xdf4u + 0x14u * c;
++		u32 r = band + 0x1a00u + 0x410u + 0x28u * c;
++
++		s->cnt[c] = (cw >> 8) & 0xffu;
++		s->head[c] = hi5622_fw_ram_read(ctx, q);
++		s->tail[c] = hi5622_fw_ram_read(ctx, q + 4u);
++		for (k = 0; k < 5u; k++)
++			s->ring[c][k] = hi5622_fw_ram_read(ctx, r + 4u * k);
++	}
++}
++
++static void h2d_txq_state_show(struct hi5622_pci *ctx, char *buf, int *pp)
++{
++	struct h2d_txq_sample s;
++	int pos = *pp;
++	unsigned int c;
++
++	if (!ctx || !ctx->windows_programmed || !ctx->bar0) {
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness txq-state: SKIPPED (window not ready)\n");
++		*pp = pos;
++		return;
++	}
++	if (h2d_txq_hist.ctx != ctx) {
++		memset(&h2d_txq_hist, 0, sizeof(h2d_txq_hist));
++		h2d_txq_hist.ctx = ctx;
++	}
++	if (h2d_txq_hist.n < H2D_TXQ_MAX_SAMPLES) {
++		h2d_txq_read(ctx, &s);
++		if (h2d_txq_hist.n == 0u)
++			h2d_txq_hist.first = s;
++		else {
++			for (c = 0; c < 4u; c++) {
++				if (s.cnt[c] != h2d_txq_hist.first.cnt[c])
++					h2d_txq_hist.moved_cnt = 1u;
++				if (s.head[c] != h2d_txq_hist.first.head[c] ||
++				    s.tail[c] != h2d_txq_hist.first.tail[c])
++					h2d_txq_hist.moved_list = 1u;
++				if (memcmp(s.ring[c], h2d_txq_hist.first.ring[c],
++					   sizeof(s.ring[c])) != 0)
++					h2d_txq_hist.moved_ring = 1u;
++			}
++		}
++		h2d_txq_hist.last = s;
++		h2d_txq_hist.n++;
++	}
++	pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++			 "tx-witness txq-state: samples=%u moved(cnt/list/ring)=%u/%u/%u first{c=%u,%u,%u,%u ht=%08x,%08x,%08x,%08x ring0=%08x,%08x,%08x,%08x,%08x} last{ht=%08x,%08x,%08x,%08x ring0=%08x,%08x,%08x,%08x,%08x}\n",
++			 h2d_txq_hist.n, h2d_txq_hist.moved_cnt,
++			 h2d_txq_hist.moved_list, h2d_txq_hist.moved_ring,
++			 h2d_txq_hist.first.cnt[0], h2d_txq_hist.first.cnt[1],
++			 h2d_txq_hist.first.cnt[2], h2d_txq_hist.first.cnt[3],
++			 h2d_txq_hist.first.head[0], h2d_txq_hist.first.head[1],
++			 h2d_txq_hist.first.head[2], h2d_txq_hist.first.head[3],
++			 h2d_txq_hist.first.ring[0][0], h2d_txq_hist.first.ring[0][1],
++			 h2d_txq_hist.first.ring[0][2], h2d_txq_hist.first.ring[0][3],
++			 h2d_txq_hist.first.ring[0][4],
++			 h2d_txq_hist.last.head[0], h2d_txq_hist.last.head[1],
++			 h2d_txq_hist.last.head[2], h2d_txq_hist.last.head[3],
++			 h2d_txq_hist.last.ring[0][0], h2d_txq_hist.last.ring[0][1],
++			 h2d_txq_hist.last.ring[0][2], h2d_txq_hist.last.ring[0][3],
++			 h2d_txq_hist.last.ring[0][4]);
++	*pp = pos;
++}
++	/* FUN_000A4FC8(0,0) band object     */
+ #define H2D_BS_DEVICE_CMP_CPU	0x00170e28u	/* +0x00 = the walk compare byte     */
+ #define H2D_BS_CLASS_TABLE_CPU	0x00171458u	/* 0x170E28+0x630 class ptr table    */
+ #define H2D_BS_CLASS_ADD_CPU	0x00171504u	/* 0x170E28+0x6DC u16 table bias     */
+@@ -918,7 +1014,7 @@
+ 					   hi5622_fw_ram_read(ctx,
+ 							      H2D_BS_CTX18C_CPU) : 0u;
+ 				struct hi5622_w3b wb;
+-				char w3b_buf[400];
++				char w3b_buf[360];
+ 
+ 				for (i = 0; i < HI5622_W3B_WORDS; i++)
+ 					raw[i] = hi5622_fw_ram_read(ctx,
+@@ -935,7 +1031,7 @@
+ 				 * datatx-air decode flagged (aligned reads). */
+ 				{
+ 					struct hi5622_w3b_ext we;
+-					char ext_buf[320];
++					char ext_buf[240];
+ 					u32 w18 = hi5622_fw_ram_read(ctx, obj + 0x18u);
+ 					u32 w1c = hi5622_fw_ram_read(ctx, obj + 0x1cu);
+ 					u32 w20 = hi5622_fw_ram_read(ctx, obj + 0x20u);
+@@ -961,6 +1057,37 @@
+ 						pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 								 "%s", ext_buf);
+ 				}
++				/* A55g W-CLASS: the static per-TID rate context
++				 * (CPU CA 0x0018B34C + 0x514*idx; idx 0/1). */
++				{
++					unsigned int ci;
++
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 "tx-witness class:");
++					for (ci = 0; ci < H2D_W_CLASS_IDX; ci++) {
++						u32 cb = H2D_W_CLASS_CPU +
++							 H2D_W_CLASS_STRIDE * ci;
++						u32 sw = hi5622_fw_ram_read(ctx, cb + 0x30u);
++						u32 f3c = hi5622_fw_ram_read(ctx, cb + 0x3cu);
++						u32 f108 = hi5622_fw_ram_read(ctx, cb + 0x108u);
++						u32 f140 = hi5622_fw_ram_read(ctx, cb + 0x140u);
++						u32 f508 = hi5622_fw_ram_read(ctx, cb + 0x508u);
++						u32 b2b8 = hi5622_fw_ram_read(ctx, cb + 0x2b8u);
++						u32 f2cc = hi5622_fw_ram_read(ctx, cb + 0x2ccu);
++						u32 f2fc = hi5622_fw_ram_read(ctx, cb + 0x2fcu);
++						u32 f304 = hi5622_fw_ram_read(ctx, cb + 0x304u);
++						u32 f328 = hi5622_fw_ram_read(ctx, cb + 0x328u);
++
++						pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++								 " idx%u[st=0x%02x 3c=%08x 108=%08x 140=%08x 508=%08x b2b9=%02x b2ba=%02x 2cc=%02x 2ff=%02x 304=%02x 32a=%02x]",
++								 ci, (sw >> 24) & 0xffu, f3c, f108, f140, f508,
++								 (b2b8 >> 8) & 0xffu, (b2b8 >> 16) & 0xffu,
++								 f2cc & 0xffu, (f2fc >> 24) & 0xffu,
++								 f304 & 0xffu, (f328 >> 16) & 0xffu);
++					}
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 " desc=unavailable (rate_ctx descriptor layout not decoded; raw block selectors shown)\n");
++				}
+ 			}
+ 		} else {
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+@@ -1277,12 +1404,14 @@
+ 			      unsigned int nchunk, char *out, size_t out_len)
+ {
+ 	/* A55f: the A53 filler ids + the A55f scheduler/submit-side ids. */
+-	static const u16 ids[21] = {
++	static const u16 ids[28] = {
+ 		0x1016u, 0x105au, 0x1077u, 0x1080u,
+ 		0x1099u, 0x109du, 0x10a3u, 0x10aau,
+ 		0x0375u, 0x0342u, 0x034au, 0x034fu,
+ 		0x03a0u, 0x1135u, 0x113du, 0x01c6u,
+ 		0x0567u, 0x0317u, 0x0321u, 0x032cu, 0x0332u,
++		/* A55g: the decode's data-path gate ids */
++		0x02cdu, 0x02d4u, 0x02deu, 0x02e5u, 0x02f1u, 0x0309u, 0x030fu,
+ 	};
+ 	unsigned int c, nhit = 0u, total = 0u;
+ 
+@@ -1320,7 +1449,7 @@
+ 				break;
+ 			id = h2d_bs_pk_read(ctx, payload + off + 0x0eu, 2u);
+ 			arg = h2d_bs_pk_read(ctx, payload + off + 0x14u, 4u);
+-			for (j = 0u; j < 21u; j++) {
++			for (j = 0u; j < 28u; j++) {
+ 				size_t used;
+ 
+ 				if (id != ids[j])
+@@ -1461,13 +1590,18 @@
+ 	}
+ 	/* A53 (2026-12-06): W4 filtered ids row (read-only, bounded). */
+ 	if (have) {
+-		char tids[512];
++		char tids[192];
+ 
+ 		h2d_ls_target_ids(ctx, chunk, nchunk, tids, sizeof(tids));
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 				 "tx-witness logstore: %s\n", tids);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 				 "tx-witness logstore-ids: %s\n", tids);
++		/* A55g: ALWAYS print the store mode/state (mode=0/empty must not
++		 * read as "no gate fired"). */
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness logstore-state: mode=0x%02x state=%s seq=0x%04x ids=%.96s\n",
++				 mode, state, (unsigned int)seq, tids);
+ 	} else {
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 				 "tx-witness logstore: SKIPPED\n");
+@@ -1557,6 +1691,7 @@
+ 				 have ? "" : "SKIPPED ", flag);
+ 	}
+ 	h2d_bandstage_show(ctx, h, buf, &pos);
++	h2d_txq_state_show(ctx, buf, &pos);
+ 	h2d_logstore_show(ctx, h, buf, &pos);
+ 	if (!h->h2d_frames_sent && !h->h2d_send_refused &&
+ 	    !h->h2d_send_timeout)
+--- a/h2d_send_logic.c
++++ b/h2d_send_logic.c
+@@ -836,6 +836,7 @@
+ 	out->b18 = (u8)(w18 & 0xffu);
+ 	out->b1a = (u8)((w18 >> 16) & 0xffu);
+ 	out->b1c = (u8)(w1c & 0xffu);
++	out->b1d = (u8)((w1c >> 8) & 0xffu);
+ 	out->b20 = (u8)(w20 & 0xffu);
+ 	out->b21 = (u8)((w20 >> 8) & 0xffu);
+ 	out->b40 = (u8)(w40 & 0xffu);
+@@ -863,8 +864,8 @@
+ 	if (!e || !buf || !len)
+ 		return 0;
+ 	n += scnprintf(buf + n, len - (unsigned int)n,
+-		       "tx-witness w3b-ext: b18=0x%02x b1a=0x%02x b1c=0x%02x b20=0x%02x b21=0x%02x b40=0x%02x b44=0x%02x u50=0x%04x b7c=%02x/%02x/%02x/%02x u90=0x%08x u94=0x%08x u328=0x%04x b32a=0x%02x b32d/e/f=0x%02x,0x%02x,0x%02x ctx4=0x%02x\n",
+-		       e->b18, e->b1a, e->b1c, e->b20, e->b21, e->b40,
++		       "tx-witness w3b-ext: b18=0x%02x b1a=0x%02x b1c=0x%02x b1d=0x%02x b20=0x%02x b21=0x%02x b40=0x%02x b44=0x%02x u50=0x%04x b7c=%02x/%02x/%02x/%02x u90=0x%08x u94=0x%08x u328=0x%04x b32a=0x%02x b32d/e/f=0x%02x,0x%02x,0x%02x ctx4=0x%02x\n",
++		       e->b18, e->b1a, e->b1c, e->b1d, e->b20, e->b21, e->b40,
+ 		       e->b44, e->u50, e->b7c[0], e->b7c[1], e->b7c[2],
+ 		       e->b7c[3], e->u90, e->u94, e->u328, e->b32a,
+ 		       e->b32d, e->b32e, e->b32f, e->ctx4);
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -294,7 +294,7 @@
+  * per-chip context byte ctx[4] (class-0 object CA 0x00119758 + 4, [I]).
+  * Aligned word inputs only; pure (host-KATed). */
+ struct hi5622_w3b_ext {
+-	u8  b18, b1a, b1c, b20, b21, b40, b44;
++	u8  b18, b1a, b1c, b1d, b20, b21, b40, b44;
+ 	u16 u50;
+ 	u8  b7c[4];
+ 	u32 u90, u94;
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -859,6 +859,24 @@
+ 				}
+ 				pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 			}
++			/* A55g: user1/TID0 ring ctl byte7 & 0xE0 (deposit magic). */
++			{
++				u8 rc[8] = { 0u };
++				unsigned int rn = 0u, ri;
++
++				if (hi5622_dp_tx_ringctl(t->ctx, rc, &rn) == 0) {
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 "tx-witness ringctl: u1t0=");
++					for (ri = 0; ri < rn; ri++)
++						pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++								 "%02x", rc[ri]);
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 " (byte7&0xE0 per entry; read-only)\n");
++				} else {
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 "tx-witness ringctl: u1t0=unavailable (peer ring not bound)\n");
++				}
++			}
+ 		}
+ 	}
+ 	/* A53 (2026-12-06): W2 read-only tx_ba ring + last g0-id0 completion
+@@ -2336,6 +2354,29 @@
+ 		out[i] = dp_txrx_le32((const dp_u8 *)t->txba + 4u * i);
+ }
+ 
++int hi5622_dp_tx_ringctl(struct hi5622_pci *ctx, u8 out[8], unsigned int *n)
++{
++	struct hi5622_dp_txrx *t;
++	unsigned int i, cnt;
++
++	if (!ctx || !out || !n)
++		return -EINVAL;
++	t = ctx->dptx;
++	if (!t || !t->tx_user_rings)
++		return -ENODEV;
++	cnt = DP_TXRX_TX_RING_DEPTH;
++	if (cnt > 8u)
++		cnt = 8u;
++	for (i = 0; i < cnt; i++) {
++		const u8 *e = (const u8 *)t->tx_user_rings +
++			      i * DP_TXRX_TXE_BYTES;
++
++		out[i] = (u8)(e[7] & 0xe0u);
++	}
++	*n = cnt;
++	return 0;
++}
++
+ int hi5622_dp_tx_ba_dump(struct hi5622_pci *ctx, u32 *out, unsigned int n)
+ {
+ 	struct hi5622_dp_txrx *t;
+--- a/hi5622_dp_txrx.h
++++ b/hi5622_dp_txrx.h
+@@ -142,6 +142,10 @@
+ int hi5622_dp_tx_entry_snapshot(struct hi5622_pci *ctx, u16 user, u8 tid,
+ 				unsigned int back, u32 entry[2]);
+ int hi5622_dp_tx_ba_dump(struct hi5622_pci *ctx, u32 *out, unsigned int n);
++/* A55g: read-only ring-control witness - the ctl byte 7 device "processed"
++ * magic (0xE0 mask) of the peer user1/TID0 host MSDU ring entries 0..7.
++ * Returns 0 and fills out[]/n; -ENODEV when the peer ring is not bound. */
++int hi5622_dp_tx_ringctl(struct hi5622_pci *ctx, u8 out[8], unsigned int *n);
+ /* A34: the firmware user the second TX ring set is bound to (read-only, one
+  * peer per load); returns 0 and sets *user when bound, -ENODEV otherwise. */
+ int hi5622_dp_tx_bound_user(struct hi5622_pci *ctx, u16 *user);

@@ -1,0 +1,4 @@
+== A55g no-write proof + sampling bounds
+- A55g KAT source guard: asserts h2d_send.c has no hi5622_fw_ram_write(/hi5622_reg_write( calls, the W-CLASS/W-TXQ/W-LS/W-RING row labels exist, H2D_TXQ_MAX_SAMPLES <= 64, and the ringctl accessor/mask exist in hi5622_dp_txrx.c -> PASS 17/17.
+- Sampling is synchronous, one read-only sample per h2d_status read (bounded 16); no timer/workqueue was added (no async-lifetime risk; unload path unchanged).
+- W-CLASS reads only CPU CA 0x0018B34C + 0x514*idx (idx 0/1) aligned words; the rate_ctx 6-byte descriptor layout was NOT decoded, so the row prints the raw block selectors and desc=unavailable rather than guessing a format byte (the fire analyst maps 5/6/10 from the raw bytes).
