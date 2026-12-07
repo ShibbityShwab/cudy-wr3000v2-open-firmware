@@ -1,0 +1,4 @@
+== A60 patch 0046 verification
+0046-a60-eapol-mirror.patch sha256 ba7775863007763d3941427303ebd9eaa603e52940e6727db0e532fc51c9c833 size 8,901 B lines 275 hunks 10 files 5
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_data_tx.c (deferred class-5 mirror of real unprotected EAPOL msg1/msg3 after hdtx_build_data_mpdu; work-item post data_eapol_direct; mirror witness getter), hi5622_data_tx_logic.c/h (FNV-1a hash + 4-entry 40ms dedup pure helpers), hi5622_ap_mlme.c (synthetic zero-nonce one-shot retired), h2d_send.c (direct-eapol row now reports mirror state). Default data_tx_notify_mode=1 => no mirror, byte-identical; data-path post unchanged.

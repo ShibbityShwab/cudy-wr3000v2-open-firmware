@@ -1,0 +1,4 @@
+== A60 real-EAPOL direct mirror (params stay 109; default byte-identical)
+- module f6a7a9a38504dbe96f64a2dc219188be8438f7d874f89384ecd964b8d3e91ae2 size 2,099,348 B params=109; strip-debug deploy 93c0b0427b6cb34c36db25be62aa319932c4ac5d7e9a4aef03ead2f85588aa1a size 642,656 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 8b333a3e823ab88eccc6b81728cfc07e7a5732204bffe2f8b8b11c425bef339c (new A60 block); KAT tools/stockparity_kat_a60.c c79aa60f5ba1f6cda0a8882848535771c264bf855d2005f94ab4a358cb1a6630 (13 checks)

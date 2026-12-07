@@ -13432,3 +13432,23 @@ campaign milestone:
 ANonce) through the same class-5 direct path, keeping the data-path post; retire the synthetic zero-nonce one-shot
 (its purpose is served; zero ANonce confuses the 4-way). Expected sequence: hostapd msg1 -> mirrored direct -> client
 msg2 (valid MIC) -> hostapd msg3 -> mirrored direct -> client msg4 -> PASS-FULL (CTRL-EVENT-CONNECTED).
+
+# 434. A60 FIRE = THE MIRROR WORKS (direct-eapol state=mirrored mirrored=4 last_len=131; 4x data_eapol_direct posts in dmesg) AND THE CLIENT RECEIVES THE REAL msg1 (WPA: RX message 1 of 4-Way Handshake) AND ANSWERS, BUT PASS-FULL IS BLOCKED BY A NEW WALL: THE AP-SIDE RX COMPLETION STALLS - DP rx_drain: no new completion (status=0x00000506 rx_pending=1 cmp_wptr=0x0004 cmp_cons=0x0004) - no pointer moved FOREVER, SO HOSTAPD NEVER SEES THE CLIENT msg2 AND msg3 STAYS 0 (A33 msg1=4 msg3=0 client_eapol_rx=1 connected=0; client CONN_FAILED retries). NEXT: DECODE/FIX THE AP RX COMPLETION DELIVERY (rxstall-decode dispatched) -> msg2 visible to hostapd -> msg3 mirror -> client msg4 -> PASS-FULL.
+
+* A60 mirror verified [V]: A55 DIRECT-EAPOL state=mirrored mirrored=4 last_len=131 last_dst=14:ac:60:46:83:9d; dmesg
+  shows 4 frame-post data_eapol_direct lines (g0 id6 total 191 B in SR0 slot ... posted). The class-5 direct path
+  carries the real hostapd EAPOL msg1 (same MPDU bytes) as designed.
+* Client side [V]: supplicant log shows association and wlan0: WPA: RX message 1 of 4-Way Handshake from
+  02:00:68:69:35:01 (ver=2); A33 client_eapol_rx=1 msg1=4. The client attempts the 4-way then
+  CTRL-EVENT-SSID-TEMP-DISABLED auth_failures=... reason=CONN_FAILED (no msg3 arrives).
+* New wall [V]: the AP RX lane never delivers the client msg2 to hostapd. The driver logs repeatedly
+  DP rx_drain: no new completion (live status=0x00000506 rx_pending=1 norm_rptr=0x0020 small_rptr=0x0020
+  cmp_wptr=0x0004 cmp_cons=0x0004) - no pointer moved; an earlier drain published cmp_cons=0x0004 and refilled.
+  So a client data frame sits pending with no completion published/consumed: a D2H RX completion protocol issue,
+  not the TX/mirror path (which works). Consequence: hostapd never sees msg2 -> msg3=0 -> no 4-way completion.
+* The old A50 RESULT RADIATED-BUT-NOT-DELIVERED text is stale and does not reflect this state (client RX now proven).
+
+Next: rxstall-decode (dispatched) - decode the D2H DP RX descriptor/completion-ring protocol (norm/small rings,
+cmp_wptr/cmp_cons handshake, status 0x000506 bits, rx_pending; why a data-frame completion is never published while
+mgmt RX delivered), then give the minimal driver fix or a read-only witness+lever. Then one fire -> hostapd sees msg2 ->
+msg3 mirrors -> client msg4 -> PASS-FULL / CTRL-EVENT-CONNECTED.

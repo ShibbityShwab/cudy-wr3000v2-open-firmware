@@ -1,0 +1,6 @@
+== A60 mirror facts
+- mirror point: in hdtx_send after hdtx_build_data_mpdu() succeeds and before the MSDU ring post; the SAME mpdu bytes are copied to d->eapol_mirror_mpdu and a work item (INIT_WORK eapol_mirror_work) is scheduled because ndo_start_xmit is atomic. The work builds the g0-id6 wire via himg_build_hcc_mgmt_tx_data() (type gate DATA) and posts hi5622_frame_post(ctx, wire, len, "data_eapol_direct", NULL). The data-path post is untouched (completions stay).
+- gates: hi5622_data_tx_notify_mode==2 && !hi5622_mgmt_ctl_parity && is_eapol && !dec.protect && (msg1||msg3) && !pending.
+- dedup: FNV-1a hash(len, bytes) against a 4-entry ring with a 40 ms jiffies window; one mirror per distinct frame; dup/fail counters.
+- retired: the A59 synthetic zero-nonce one-shot (hap_post_direct_eapol returns immediately; comment marks it RETIRED).
+- corrected class-5 sampler, desc-raw, txq2, ctx-init rows unchanged.

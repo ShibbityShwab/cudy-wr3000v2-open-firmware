@@ -1,0 +1,275 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -64,8 +64,14 @@
+ /* A55h: in-window witness capture (read-only; h2d_send.c). */
+ extern void hi5622_h2d_witness_capture(struct hi5622_pci *ctx);
+ #include "hi5622_frame_post.h"
++#include "hi5622_mgmt_logic.h"
++#include "hi5622_data_tx_logic.h"
+ #include "h2d_frames.h"
+ #include "hi5622_driver.h"
++
++/* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
++void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
++				   u8 dst[6], u32 *reason);
+ #include "hi5622_dp_txrx.h"
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
+@@ -310,6 +316,12 @@
+ 	u32			rate_probe_posts;	/* 0x0A/0x0B posts attempted */
+ 	int			rate_probe_rc;
+ 	u16			rate_probe_uid;
++	/* A60: the direct-path EAPOL mirror (class-5, one mirror per real
++	 * unprotected msg1/msg3 post; deferred because ndo_start_xmit is atomic). */
++	struct work_struct	eapol_mirror_work;
++	u8			eapol_mirror_mpdu[HDTX_MPDU_MAX];
++	u16			eapol_mirror_len;
++	bool			eapol_mirror_pending;
+ };
+ 
+ /* ------------------------------------------------------------------ */
+@@ -623,6 +635,98 @@
+ 	hdtx_rate_probe_do(d, d->rate_probe_uid);
+ }
+ 
++/* A60 (2026-12-07): mirror every REAL unprotected EAPOL msg1/msg3 that the
++ * data-TX path posts through the class-5 mgmt direct path (the A59b experiment
++ * proved that path reaches the client).  The data-path post is unchanged
++ * (completions stay); the mirror is deferred to a work item because
++ * ndo_start_xmit is atomic.  Gated by data_tx_notify_mode==2 &&
++ * mgmt_ctl_parity==0 (default 1 => nothing).  Dedup: FNV-1a hash + 40 ms
++ * window over the last 4 frames, one mirror per distinct frame. */
++static struct {
++	struct hdtx_mirror_dedup dedup;
++	u32 mirrored;
++	u32 dup;
++	u32 fail;
++	u32 reason;
++	u16 last_len;
++	u8 last_dst[ETH_ALEN];
++} hdtx_mirror;
++
++void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
++				   u8 dst[ETH_ALEN], u32 *reason)
++{
++	if (state) *state = hdtx_mirror.mirrored ? 1u :
++			    (hdtx_mirror.dup || hdtx_mirror.fail) ? 2u : 0u;
++	if (count) *count = hdtx_mirror.mirrored;
++	if (len) *len = hdtx_mirror.last_len;
++	if (dst) memcpy(dst, hdtx_mirror.last_dst, ETH_ALEN);
++	if (reason) *reason = hdtx_mirror.reason;
++}
++
++static void hdtx_eapol_mirror_workfn(struct work_struct *work)
++{
++	struct hi5622_data_tx *d = container_of(work, struct hi5622_data_tx,
++						eapol_mirror_work);
++	struct hi5622_pci *ctx;
++	struct himg_tx_params p;
++	u8 *wire;
++	size_t wire_len = 0u;
++	u32 hash;
++	u16 len;
++	int rc;
++
++	if (!d || !d->c || !d->c->ctx)
++		return;
++	ctx = d->c->ctx;
++	len = d->eapol_mirror_len;
++	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
++		d->eapol_mirror_pending = false;
++		hdtx_mirror.fail++;
++		hdtx_mirror.reason = 4u;
++		return;
++	}
++	hash = hdtx_mirror_hash(d->eapol_mirror_mpdu, len);
++	if (hdtx_mirror_dedup_check(&hdtx_mirror.dedup, hash, len, jiffies,
++				    msecs_to_jiffies(40u))) {
++		hdtx_mirror.dup++;
++		hdtx_mirror.reason = 2u;
++		d->eapol_mirror_pending = false;
++		return;
++	}
++	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
++	if (!wire) {
++		hdtx_mirror.fail++;
++		hdtx_mirror.reason = 3u;
++		d->eapol_mirror_pending = false;
++		return;
++	}
++	memset(&p, 0, sizeof(p));
++	p.band = 0u;
++	p.hdr2 = 0u;
++	p.vap_id = 0u;
++	p.dst = 0u;
++	p.frame = d->eapol_mirror_mpdu;
++	p.frame_len = len;
++	p.user_id = 0u;
++	rc = himg_build_hcc_mgmt_tx_data(wire, HI5622_HCC_FRAME_MAX_TOTAL,
++					 &wire_len, &p);
++	if (!rc)
++		rc = hi5622_frame_post(ctx, wire, wire_len, "data_eapol_direct",
++				       NULL);
++	kfree(wire);
++	if (rc) {
++		hdtx_mirror.fail++;
++		hdtx_mirror.reason = 3u;
++	} else {
++		hdtx_mirror.mirrored++;
++		hdtx_mirror.last_len = len;
++		memcpy(hdtx_mirror.last_dst, d->eapol_mirror_mpdu + 4u,
++		       ETH_ALEN);
++		hdtx_mirror.reason = 0u;
++	}
++	d->eapol_mirror_pending = false;
++}
++
+ static int hdtx_send(struct hi5622_cfg80211 *c, struct hi5622_data_tx *d,
+ 		     struct net_device *dev, const u8 *frame, u32 frame_len,
+ 		     struct sk_buff *skb, int diagnostic)
+@@ -728,6 +832,17 @@
+ 		d->last_err = -EMSGSIZE;
+ 		return -EMSGSIZE;
+ 	}
++	/* A60: mirror the REAL unprotected hostapd EAPOL msg1/msg3 through the
++	 * class-5 direct path (same MPDU bytes; deferred work; data post stays). */
++	if (hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&
++	    is_eapol && !dec.protect && !d->eapol_mirror_pending &&
++	    (eapol.msg == HDTX_EAPOL_MSG_1 || eapol.msg == HDTX_EAPOL_MSG_3) &&
++	    mpdu_len <= sizeof(d->eapol_mirror_mpdu)) {
++		memcpy(d->eapol_mirror_mpdu, mpdu, mpdu_len);
++		d->eapol_mirror_len = (u16)mpdu_len;
++		d->eapol_mirror_pending = true;
++		schedule_work(&d->eapol_mirror_work);
++	}
+ 
+ 	spin_lock_irqsave(&d->lock, flags);
+ 	if (d->failed || d->stalled) {
+@@ -1507,6 +1622,7 @@
+ 	d->dev = &c->ctx->pdev->dev;
+ 	spin_lock_init(&d->lock);
+ 	INIT_WORK(&d->rate_probe_work, hdtx_rate_probe_workfn);
++	INIT_WORK(&d->eapol_mirror_work, hdtx_eapol_mirror_workfn);
+ 	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
+ 	INIT_DELAYED_WORK(&d->kick, hdtx_kick_work);
+ 	atomic_set(&d->seq_ctr, 0);
+--- a/hi5622_data_tx_logic.c
++++ b/hi5622_data_tx_logic.c
+@@ -291,3 +291,39 @@
+ 	*advance = adv;
+ 	return HDTX_OK;
+ }
++
++/* A60: FNV-1a hash of the mirrored MPDU bytes (dedup key). */
++u32 hdtx_mirror_hash(const u8 *p, size_t n)
++{
++	u32 h = 2166136261u;
++	size_t i;
++
++	if (!p)
++		return 0u;
++	for (i = 0; i < n; i++) {
++		h ^= p[i];
++		h *= 16777619u;
++	}
++	return h;
++}
++
++int hdtx_mirror_dedup_check(struct hdtx_mirror_dedup *s, u32 hash, u32 len,
++			    unsigned long now_j, unsigned long win_j)
++{
++	u8 i;
++
++	if (!s)
++		return 1;
++	for (i = 0; i < s->n; i++) {
++		if (s->hash[i] == hash && s->len[i] == len &&
++		    now_j - s->j[i] < win_j)
++			return 1;
++	}
++	s->hash[s->idx] = hash;
++	s->len[s->idx] = len;
++	s->j[s->idx] = now_j;
++	s->idx = (u8)((s->idx + 1u) % 4u);
++	if (s->n < 4u)
++		s->n++;
++	return 0;
++}
+--- a/hi5622_data_tx_logic.h
++++ b/hi5622_data_tx_logic.h
+@@ -245,4 +245,20 @@
+ #define HDTX_POOL_BYTES		(HDTX_POOL_DEPTH * HDTX_FRAME_AREA)
+ #define HDTX_SEQ_MASK		0x0fffu
+ 
++/* A60: pure helpers for the direct-path EAPOL mirror (host-KATed). */
++u32 hdtx_mirror_hash(const u8 *p, size_t n);
++
++struct hdtx_mirror_dedup {
++	u32 hash[4];
++	u32 len[4];
++	unsigned long j[4];
++	u8 idx;
++	u8 n;
++};
++
++/* Returns 0 = frame accepted (recorded as the next entry), 1 = duplicate
++ * within win_j jiffies of an earlier entry (caller skips it). */
++int hdtx_mirror_dedup_check(struct hdtx_mirror_dedup *s, u32 hash, u32 len,
++			    unsigned long now_j, unsigned long win_j);
++
+ #endif /* HI5622_DATA_TX_LOGIC_H */
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -1409,6 +1409,11 @@
+ 	int rc;
+ 
+ 	(void)aid;
++	/* A60: the synthetic zero-nonce one-shot msg1 is RETIRED - it proved the
++	 * class-5 direct path (A59b PASS-STEP) and its zero ANonce confuses the
++	 * 4-way.  Real hostapd EAPOL msg1/msg3 are mirrored from
++	 * hi5622_data_tx.c (data_eapol_direct).  Gate kept for the witness. */
++	return;
+ 	if (hi5622_data_tx_notify_mode != 2u)
+ 		return;		/* default 1: byte-identical, nothing happens */
+ 	if (hap.direct_eapol_guard)
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -76,6 +76,9 @@
+ /* A56: 0x014D rate-context-init readback witness (implemented in ap_mlme.c). */
+ extern void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state,
+ 					     u32 *posted);
++/* A60: direct-path EAPOL mirror witness (hi5622_data_tx.c). */
++extern void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
++					  u8 dst[6], u32 *reason);
+ 
+ /* A40 read-only witnesses (corrected addresses; the A39 values were an
+  * objdump halfword-column transposition, A40 section 1):
+@@ -1941,18 +1944,19 @@
+ 		}
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 	}
+-	/* A59: the one-shot direct-path EAPOL msg1 experiment (ntm==2). */
++	/* A60: the direct-path EAPOL mirror (real hostapd msg1/msg3). */
+ 	{
+-		u32 dstate = 0u, dposted = 0u, dreason = 0u;
+-		u8 ddst[6] = { 0u };
++		u32 mstate = 0u, mcount = 0u, mreason = 0u;
++		u16 mlen = 0u;
++		u8 mdst[6] = { 0u };
+ 
+-		hi5622_ap_mlme_direct_eapol_witness(&dstate, &dposted, ddst,
+-						    &dreason);
++		hi5622_data_tx_mirror_witness(&mstate, &mcount, &mlen, mdst,
++					      &mreason);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s posted=%u len=131 dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0)\n",
+-				 dstate == 1u ? "sent" :
+-				 dstate == 2u ? "skipped" : "none",
+-				 dposted, ddst, dreason);
++				 "tx-witness direct-eapol: state=%s mirrored=%u last_len=%u last_dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; synthetic one-shot retired)\n",
++				 mstate == 1u ? "mirrored" :
++				 mstate == 2u ? "skipped" : "none",
++				 mcount, mlen, mdst, mreason);
+ 	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{
