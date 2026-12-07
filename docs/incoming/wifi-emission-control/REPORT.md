@@ -12348,3 +12348,33 @@ the AP netdev) requiring posts delta>=1 AND eapol delta==0, MON flags rc require
 deciders D-PKG -> D-C0 -> D-INSTALL -> D-AIR/D-NOAIR/D-FMT. Fire line = the A54b lineage + STOCK_BW20_ZERO=1 +
 AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2. Report: next/trackA/A55-w3bext-probe-parity.md; evidence next/trackA/
 evidence/A55-*; local build/linux-kbuild/a55/.
+
+# 400. round309-a55 STAGED, FROZEN AND SMOKE-TESTED: THE A55 MODULE (32559009/2,038,820/108; DEPLOY 8ab833f5/616,072/108; PATCH 0031 e3608131) + THE DECODE-DRIVEN PACKAGE FIXES (REAL C0 VIA wlan0, MON 3-STATE, W1/W2 WITNESSES, W3B CORRECT FINGERPRINTS, W3B-EXT/TXQ ROWS) + AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2; DELTA AUDIT IN FLIGHT
+
+The A55 fire package is staged from the frozen A54b base (wrapper 7dcf4469, rung 6ead0b19) with:
+
+* A55 pins: module 32559009/2,038,820/108; deploy 8ab833f5/616,072/108; patch 0031 e3608131; A55 report; KATs
+  116/87/85/65/47/40/35 + A55 27/27; harness 55/55.
+* The single-decoder lever `AP_MLME_USER_RATE_IE=5` (value-5 IEEE-IE bodies; expected u3A 0x0103 -> 0x0101) and
+  `RATE_PROBE=2` (0x0A-only install so the true install fingerprint is readable: +0xF1=2, +0xFF=2, +0x103=1,
+  +0xFC=0, +0x106=0x0040).
+* The W3B-ext witness (user+0x18/0x1A/0x1C/0x20/0x21/0x40/0x44, u16 +0x50, +0x7C, u32 +0x90/+0x94, +0x32A,
+  +0x32D..+0x32F, chip ctx[4]) plus the txq u1t0 block dump and the +0xE0..+0x10F raw dump.
+* The decode-driven package fixes: W1/W2 are witnesses (not gates; W1 fc decoded LE 0x0208, W2 n=16/2048
+  verdict=none accepted); W3B does not require req95/reqB4 nor use +0xFC/+0x106 as fingerprints; A51 pre snapshot
+  witness-only; MON is 3-state (PASS only with the flags ioctl rc==0 + readback, else UNDECIDED and never the
+  whole-run INVALID by itself); a REAL C0 through `wlan0` (not br-lan) requiring posts delta>=1 AND eapol
+  delta==0 (contamination check); and the mechanical deciders D-PKG/PASS-FULL/PASS-STEP/D-C0/D-INSTALL/D-AIR
+  (AIR-SEEN/UNDECIDED/D-FMT)/D-NOAIR.
+
+FROZEN: wrapper build/linux-kbuild/waves/round309-a55/assoc-final-fire-lineA.sh 141,673 B sha256
+5a4ea857be154c19960092a27f0e9482e7be56c8a9614e816c1b54e19fc2f336; rung lineA-box.sh 46,288 B sha256
+59c6732a4774c65e8f74bda3d0772e83090ad6d403992085fabe3ac7f69c53fd; beacon_gate bbdd00cd/8,428; client-eapol
+a50769ee/1,943; parser 2aa25d95/4,496; launcher /tmp/launch-fireA55.sh 1,398 B sha256
+a7f307a2ada9b0c014d5b5b22fb72f6bd6f908e6fe4e77ba68c1c88b863890a9; selftests duration 66287075, beacon
+5d3b069e, witness 03b5c47b/5,184 (12/12), a55checks ae46fafe/1,614 (16/16); manifest 132 lines sha256
+503e991621a7a7a2f5137c79a5b84f043ef915f2599c3cabe7624bb2f62011e0. Self-tests green from the repo root; syntax
+clean; stale-pin grep NONE; wave root clean; and a real SMOKE TEST of the frozen wrapper PASSED (recovery armed,
+UART capture, non-empty A55 provenance with deploy 8ab833f5/616072/108, reached "wait for a fresh cold boot";
+killed before any cold boot/deploy - evidence prior-smoke/). Delta audit in flight; one attended fire next bench
+window: A54b lineage + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2.
