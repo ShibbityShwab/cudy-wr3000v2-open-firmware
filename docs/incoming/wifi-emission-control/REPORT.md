@@ -13452,3 +13452,32 @@ Next: rxstall-decode (dispatched) - decode the D2H DP RX descriptor/completion-r
 cmp_wptr/cmp_cons handshake, status 0x000506 bits, rx_pending; why a data-frame completion is never published while
 mgmt RX delivered), then give the minimal driver fix or a read-only witness+lever. Then one fire -> hostapd sees msg2 ->
 msg3 mirrors -> client msg4 -> PASS-FULL / CTRL-EVENT-CONNECTED.
+
+# 435. RX-STALL DECODE: THE COMPLETION NEVER STALLED - THE LOST LINK IS THE DELIVERY FORMAT. THE FIRMWARE DELIVERS 802.3/ETHERNET MSDUs (DA=AP BSSID, SA=client, ethertype 0x888e, EAPOL msg2, payload_len=135; FC/addr3/seq/LLC-SNAP already stripped), BUT THE DRIVER FEEDS THEM TO THE 802.11 PARSER (reads the Ethernet DA first bytes as FC=0x0002 -> type 0 -> !is_data -> bad++ -> no netif_rx), SO HOSTAPD NEVER SEES msg2. PROOF: all FOUR client msg2 frames were DMA'd into small-ring slots 0..3 and their completions were PUBLISHED AND CONSUMED (DP rx_drain drained=4/4 cmp_cons=0x0004, devVA(buffer+4)=0x844dc004/…dd004/…de004/…df004), while `sta-ops wire: rx frames=4 eapol=0 delivered=0 dropped=0 bad=4`. THE 21 LATER `no new completion` ROWS ARE AN EMPTY OBSERVATION WINDOW (4-way at 53.7-56.7 s, hostapd deletes the station at 57.59 s, the drain loop only starts ~155 s; rx_pending=1 is the latched status bit, not a count). NEXT: A61 - deliver EAPOL MSDUs directly (hi5622_sta_ops_rx_deliver_eth, pre-authorization EAPOL), keep everything else on the old path, and start a BOUNDED EARLY DRAIN STREAM during the client window (gated ntm==2) -> PASS-FULL.
+
+* [V] RX completion path healthy: `DP rx_drain: drained=4/4 cmp_cons=0x0004 live{cmp_wptr=0x0004 ...}`, bad_entry=0
+  chain=0; completion entries devVA(buffer+4). No cache/fence/index-handshake fault.
+* [V] Payload is 802.3/Ethernet: payload@buffer+0x28 = `02 00 68 69 35 01 14 ac 60 46 83 9d 88 8e 01 03 00 75
+  02 01 0a ...` = DA=BSSID, SA=client, ethertype 0x888e, EAPOL-Key msg2, payload_len=135; captured prefixes are
+  byte-identical to the client supplicant 4 TX hexdumps.
+* [V] Delivery bug: hsop_rx_parse reads the Ethernet DA first 2 bytes as FC=0x0002 -> !is_data -> bad++ -> no
+  netif_rx (`hi5622_dp_txrx.c:1739` -> `hi5622_sta_ops.c:500-504`); `sta-ops wire: rx frames=4 eapol=0 delivered=0
+  dropped=0 bad=4`; round326-a59b repeats with 1 frame bad=1. Hence hostapd never saw msg2 -> msg3=0 ->
+  A33 `msg1=4 msg3=0 connected=0`.
+* [V] The g1/id13 mgmt escalation is a driver re-injection (12-byte header tag 00 00 -> tag-mismatch), not a firmware
+  delivery; mgmt RX delivered earlier via the separate firmware g1/id13 CRX path (rx_events=1 delivered=1).
+* [I] No firmware function publishes DP-RX completions - the completion words/live cmp_wptr are SMAC device writes
+  (CA 0x40050010; host publishes cmp_cons at MAC cfg +0x40). The firmware only runs the mgmt CRX path.
+* [V] Timing: the 4-way is at 53.7-56.7 s, hostapd deletes the station at 57.59 s, but the rung dp_rx_arm+drain loop
+  starts ~155 s -> an early bounded drain stream during the client window is mandatory.
+
+**Fix (A61, dispatched; host-side only, no firmware, no new param, params 109):** (1) new
+hi5622_sta_ops_rx_deliver_eth(ctx, eth, len) validating len/ethertype@+12 and delivering EAPOL (0x888e + EAPOL type 3)
+pre-authorization via eth_type_trans+netif_rx (skb from the MSDU; other data only for an authorized station) with
+counters/ratelimited dmesg; (2) in hi5622_dp_txrx.c before the current block: if ethertype==0x888e deliver the eth
+MSDU and skip the 802.11 parser, else keep the existing path byte-for-byte; (3) a bounded early drain stream (delayed
+work every ~500ms for ~60s, gated data_tx_notify_mode==2) started when the rings are armed, plus ratelimited logs and
+the real pending count, plus cancel_work_sync for the A60/A61 works in remove. Expected next-fire rows: `sta-ops wire: rx
+frames>=2 eapol>=2 delivered>=2 bad=0`; dmesg `DP RX EAPOL delivered key_info=0x010a` then `0x030a`; hostapd received
+2/4 -> sent 3/4 -> received 4/4 -> CTRL-EVENT-CONNECTED; data-tx eapol msg3>=1; direct-eapol mirrored>=5; A33
+connected=1 = PASS-FULL.
