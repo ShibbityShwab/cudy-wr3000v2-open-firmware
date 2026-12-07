@@ -53,11 +53,12 @@ int main(void)
 	check("explicit reasons",
 	      strstr(h, "reason=slot-record-zero") != NULL &&
 	      strstr(h, "reason=ctx-init-never-ran") != NULL &&
-	      strstr(h, "reason=no-tail-or-not-pktram") != NULL &&
+	      strstr(h, "r=no-tail") != NULL &&
 	      strstr(h, "reason=band-obj-unresolved") != NULL &&
 	      strstr(h, "reason=no-inwindow-sample") != NULL);
-	check("all samples in fixed AC order",
-	      strstr(h, "h2d_w_ac_order") != NULL && strstr(h, "s%u=") != NULL);
+	check("first+last samples in fixed AC order (A55k budget)",
+	      strstr(h, "h2d_w_ac_order") != NULL &&
+	      strstr(h, "si ? \"last\" : \"first\"") != NULL);
 	check("log ids extended set",
 	      strstr(h, "0x02d4u") != NULL && strstr(h, "0x030fu") != NULL &&
 	      strstr(h, "0x0332u") != NULL);

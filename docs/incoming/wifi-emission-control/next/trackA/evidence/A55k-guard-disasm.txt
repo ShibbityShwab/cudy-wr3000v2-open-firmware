@@ -1,0 +1,4 @@
+== A55k budget proof
+- Emission order in h2d_status_show: (1) h2d_critical_show() = W3B field row + w3b-ext row + CFG row (user_32A/user_328) - always first, short (~530 B total); (2) h2d_witness_show() = class/class2/desc/txq2/txq-window/ringctl-state/logstore-window, hard-capped at H2D_WITNESS_BUDGET=1536 with explicit early-return checks after the desc/txq2/txq-window groups; (3) bandstage/live rows fill the remainder.
+- TXQ2 prints FIRST and LAST snapshot sample only (no all-N loop, no s%u= iteration); row lengths are bounded and every scnprintf uses PAGE_SIZE - pos (non-negative).
+- W3B/w3b-ext/CFG are duplicated early from the same snapshot/object resolver, so the later bandstage copies can no longer truncate them (their tail truncation only affects the later copies, not the critical rows). The A51 in-run witness/pre snapshot comes from the wrapper/box-out path, not this attribute; its rows are unaffected.

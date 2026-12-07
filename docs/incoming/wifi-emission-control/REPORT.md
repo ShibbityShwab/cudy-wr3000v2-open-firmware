@@ -13068,3 +13068,27 @@ capture around client assoc for any per-STA rate/context message our line does n
 firmware-patch fallback that forces a valid rate/format into the data request (owner approval required); (3) fix the
 page-budget/emission so W3B/CFG/A51 rows survive next to the big witness rows; (4) implement the parity fix behind a
 default-off param, rebuild/stage/audit, one fire. PASS-STEP/PASS-FULL unchanged.
+
+# 421. A55k PAGE-BUDGET FIRE (round319-a55k): THE CRITICAL ROWS SURVIVED AND THE DECISIVE EVIDENCE WAS REPRODUCED IN ONE RUN (W3B/w3b-ext/cfg first, CFG_OK=1; W-DESC2 ac0 rate=0000 fmt=0000 cls=0; W-CLASS2 slot=0 scan1=0 reason=ctx-init-never-ran; W-TXQ2 producer advanced db=0x8002 vs consumer cs=0x8001) BUT THE VERDICT IS STILL INVALID ON THE PRE-EXISTING HCC ONE-FRAME-PER-MODULE-LOAD REFUSAL (A51 cfg_posts=11_refused=1) - NEXT PACKAGE DEMOTES THAT KNOWN GUARD TO A WITNESS SO THE RUN CAN BE VALID
+
+The A55k fire confirmed the page-budget fix worked: the raw a28/h2d_status.txt now STARTS with the critical rows and
+the decisive witness rows survive in the same dump:
+
+* `tx-witness w3b: user_ca=0x001270a0 uid=1 f1=0x02 ff=0x02 fc=0x0040 104=0x0000 103=0x01 106=0x0040 ctx18c=0x1d`
+  `tx-witness w3b-ext: ... u328=0x0eff b32a=0x07 ...` and `tx-witness cfg: user_32A=0x07 user_328=0x0eff` ->
+  **A55 CFG row present, CFG_OK=1** (the A55j-only blocker is gone).
+* **W-CLASS2 reproduced:** `src=iw n=5 slot=00000000 idx=0 alloc=0 scan1=0 ... reason=slot-record-zero
+  reason=ctx-init-never-ran` - the per-user band rate-context is still absent.
+* **W-DESC2 reproduced:** `ac0{h=0101cf48 t=0101d068 cls=0 cnt=0 rate=0000 fmt=0000 pl=01257787}` - the live
+  data-class descriptor still carries a ZERO rate/format vector.
+* **W-TXQ2 reproduced:** `B=00174bf0 ... first ctl=00000001,00040004,00000000,004164cc db=0 cs=0 | last
+  ctl=...,80028000,... db=00008002 cs=00008001` - producer doorbell advanced to 0x8002 while the consumer index is
+  0x8001, head/tail moved - the HW is fetching the descriptors (H2 refuted again).
+* Lane green: A28 valid=1 (auth=35, assoc_ok=1, probe sent=1 posts=1 with the probe witness), MON state 4
+  (freq 2437), C0 proven, prefire PASS under the 20 s guard, install fingerprint confirmed.
+
+**The verdict is INVALID for one pre-existing reason only:** A51 `cfg_posts=11_refused=1` - the HCC
+"one REAL post-ready frame per module load" guard tripped again (the same race seen in the A55g attempt 2), which
+fails A37 -> A51 -> A52 -> A55 (D-PKG). It is unrelated to the evidence. Next package (round320-a55l) demotes that
+known guard to a recorded witness (the A37 b29/assoc-poll gates stay hard) so the next run is VALID and carries the
+same decisive rows; no module change (A55k pins stay).

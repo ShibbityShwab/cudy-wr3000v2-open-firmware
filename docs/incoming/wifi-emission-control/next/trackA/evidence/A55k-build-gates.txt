@@ -1,0 +1,4 @@
+== A55k witness page-budget fix (params stay 109; READ-ONLY; default byte-identical)
+- module 782a9e23a759cf975798798d12db076fd523614a88479aacd80ae31e53dd4e20 size 2,071,892 B params=109; strip-debug deploy 17ad9a284f99a4e4d3c172bdac4a4ec0ab86de91e5de1a73e72c7c07a3660005 size 632,364 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 5619bbab13faf5541f1f0e721a0e8b09b4cd1be69d363c45c2673f9da5d3ee57 (new A55k block); KAT tools/stockparity_kat_a55k.c b28a365c3408f37ee76384ce2b1ed28fcdbb1117296b45dc7c574c192e6b6d5d (18 checks)

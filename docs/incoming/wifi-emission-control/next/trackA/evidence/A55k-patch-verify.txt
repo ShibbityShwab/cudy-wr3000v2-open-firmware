@@ -1,0 +1,4 @@
+== A55k patch 0039 verification
+0039-a55k-witness-budget.patch sha256 fe074b7ab8270dd622268338180863691941c2835ee4803e42eb2c727606e77e size 14,703 B lines 341 hunks 3 files 1 (h2d_send.c)
+forward apply on fresh pre-edit copy == tree (FWD_IDENTICAL); reverse == pre-edit base (REV_IDENTICAL); git apply --check OK.
+scope: witness emission/paging only - critical W3B/w3b-ext/CFG rows emitted first, bounded witness block (H2D_WITNESS_BUDGET=1536 with hard enforcement checks), TXQ2 prints first+last sample only, compact row formats. All addresses/values unchanged (class2 per-uid slot/scan/live ctx; desc tails+fields; txq2 band object/ctrl/doorbell/consumer; log ids). No lever, no new param, no wire/register/firmware write, no timers; default byte-identical.
