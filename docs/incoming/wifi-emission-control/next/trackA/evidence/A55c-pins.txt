@@ -1,0 +1,5 @@
+== A55c pins
+module 57ca55d40c7f57b03ebf0761101a9b2163cd1174ef1bec1f20d3b77f25df3bf6 size 2039056 params 108
+deploy de420aac29b219cfee151c9fa4a6f66f3ef1e78e39112a3ecf747bafd8d0b960 size 616284
+patch 0033 043a082d685e36a7fad2d620d7b7fa8b4f2e729475986a43941bcaca7e5f0906 988 B lines 24 hunks 2 files 1
+report A55c-callsite-gate-fix.md; run-kat.sh ec0515d9da4a23f6140d827043fecf26c7ec0279d099724dcce6a0fc962508e3; guard PASS 4/4

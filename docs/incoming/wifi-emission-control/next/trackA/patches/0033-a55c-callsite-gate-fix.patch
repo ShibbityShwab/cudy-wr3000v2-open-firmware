@@ -1,0 +1,24 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -479,8 +479,11 @@
+ 	 * posted and the cfg80211 station notify (which lets hostapd send the
+ 	 * first EAPOL msg1) has not fired yet; process context, so the H2D
+ 	 * frame posts are legal. */
+-	if (hi5622_rate_probe == 1u)
++	if (hi5622_rate_probe == 0u || hi5622_rate_probe > 2u) {
++		/* rate_probe off/invalid: no provocation at the peer binding */
++	} else {
+ 		hdtx_rate_probe_do(d, user);
++	}
+ }
+ 
+ /* ------------------------------------------------------------------ */
+@@ -678,7 +681,7 @@
+ 	}
+ 	/* A54b: the data-tx trigger/witness for the BA/rate-install provocation
+ 	 * (one-shot; the msg1 frame itself is never delayed or aborted). */
+-	if (hi5622_rate_probe == 1u && is_eapol &&
++	if (!(hi5622_rate_probe == 0u || hi5622_rate_probe > 2u) && is_eapol &&
+ 	    eapol.msg == HDTX_EAPOL_MSG_1)
+ 		hdtx_rate_probe_msg1(d, peer_found && csta ? csta->aid : 0u);
+ 	/* A34 (data_tx_user=1): vendor queue-key parity - an AP unicast data

@@ -1,0 +1,4 @@
+== A55c proof
+Four runtime gates now accept 1 and 2 (verified by grep): peer_set call site (0-skip/>2-refuse block), hdtx_rate_probe_do(), hdtx_rate_probe_msg1(), first-msg1 call site (negated 0-skip/>2-refuse test). No bare ==1u/!=1u runtime comparison remains.
+A55c strengthened guard: counts >=4 gates with the 0-skip/>2-refuse form and 0 bare ==1u/!=1u runtime gates (comment lines excluded) -> PASS 4/4.
+No device writes, register/firmware changes or wire changes in this patch.

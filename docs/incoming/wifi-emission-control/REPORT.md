@@ -12560,3 +12560,30 @@ package plus the A55c pins) -> audit -> one more fire. The experiment is unchang
 under rate_probe=2 the install fingerprint (f1=2/ff=2/+0x103=1, +0x106=0x0040) and then D-AIR vs D-NOAIR become
 readable. Evidence: build/linux-kbuild/waves/round310-a55b/ (fire.log, a28/, a33-early/, box-out.log,
 monitor-sniff.pcap); /tmp/fireA55b-main.log; tree hi5622_data_tx.c lines 480-486 and 679-684.
+
+# 407. A55c = THE TWO REMAINING CALL-SITE GATES FIXED (hi5622_data_tx.c:482 PEER_SET, :681 MSG1) + A STRENGTHENED GUARD, BUILT AND STAGED AS round311-a55c: module 57ca55d4/2,039,056/108; deploy de420aac/616,284/108; patch 0033 043a082d (988 B, 24 lines, 2 hunks); run-kat.sh ec0515d9 guard PASS (0 bare gates, 4/4 accept 1 and 2); package frozen + smoke-tested; delta audit in flight
+
+A55c fixes the last two caller-side gates that kept rate_probe=2 from arming: hi5622_data_tx.c:482 in
+hi5622_data_tx_peer_set (the guaranteed pre-msg1 post) and :681 in hdtx_send (the first-msg1 witness/late fallback)
+now accept rate_probe 1 AND 2 in the same 0-skip/>2-refuse form as the two A55b inner gates (:533 do, :599 msg1). All
+four runtime gates are now consistent; one-shot flags, the msg1 witness/late fallback, the value-aware text and the
+trigger placement are unchanged; default 0 = accepted line byte-identical; no wire/register/firmware change.
+
+The run-kat.sh guard is strengthened: it strips comments and fails on ANY bare `rate_probe == 1u`/`!= 1u` runtime gate
+in hi5622_data_tx.c and requires four gates with the 0-skip/>2-refuse form - this build: PASS (0 bare gates, 4/4 accept
+1 and 2). The A55b guard only counted the inner != 1u form, which is how the call sites slipped through.
+
+Pins: module 57ca55d4/2,039,056/108; deploy de420aac/616,284/108; patch 0033 043a082d (988 B, 24 lines, 2 hunks, 1
+file hi5622_data_tx.c, base 80a18e16 -> edited f50a0281); build.sh 617c31e7; run-kat.sh ec0515d9; A55c report
+1331bb57; KATs 116/87/85/65/47/40/35 + A55 27/27; two clean builds identical.
+
+round311-a55c = the frozen A55b package + the A55c pins (tree 57ca55d4/2,039,056; deploy de420aac/616,284; patch
+0033; report 1331bb57; wave round311-a55c; rung A28 pin updated; the deploy-size pin corrected to 616,284; launcher
+/tmp/launch-fireA55c.sh). Frozen: wrapper 2b91dea1/142,402; rung 496a1805/46,291; a55checks c573d258/2,493; launcher
+bedf0e8b/1,422; witness 03b5c47b/5,184; manifest 30f6f3a7/118 lines. All selftests green from the repo root (duration
+6/6, beacon 9/9, witness 12/12, a55checks 23/23); syntax clean; and a REAL smoke test PASSED (recovery armed, UART
+capture, full A55c provenance with module 57ca55d4/2,039,056/108 + deploy de420aac/616,284/108 + patch0033 + report
+1331bb57 + decode 9d43a45b, urie=5, wave round311-a55c, reached "wait for a fresh cold boot"; killed before any
+deploy - evidence prior-smoke/). Delta audit in flight; one attended fire next: with the peer-set trigger finally armed
+under rate_probe=2 the run should show sent=1/posts=1 and the fingerprint f1=0x02/ff=0x02/+0x103=0x01 with
++0x106=0x0040, then D-AIR vs D-NOAIR.

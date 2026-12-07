@@ -1,0 +1,5 @@
+== A55c patch 0033 verification
+0033-a55c-callsite-gate-fix.patch sha256 043a082d685e36a7fad2d620d7b7fa8b4f2e729475986a43941bcaca7e5f0906 size 988 B lines 24 hunks 2 files 1 (hi5622_data_tx.c)
+forward apply on fresh pre-edit copy == tree (FWD_IDENTICAL); reverse == pre-edit base (REV_IDENTICAL); git apply --check OK.
+base hi5622_data_tx.c 80a18e169d6ac678eb5e0316ffa11b55e3cfc38ec78d9baae9e9e0c6307b8865 -> edited f50a0281768126ce8875f65d853248918f991dd4a4cd5bad9f07cdf6211dc43a
+scope: only the two remaining call-site conditions: hi5622_data_tx_peer_set (pre-msg1 trigger) and the first-msg1 witness call site in hdtx_send. Both now accept values 1 and 2 (0 = skip, >2 = refused by the BA core); no wire/parameter/register/firmware change; witnesses unchanged/read-only.
