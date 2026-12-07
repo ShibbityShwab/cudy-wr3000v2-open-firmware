@@ -13252,3 +13252,31 @@ read D-INIT (state=sent posted=8 + readback), W-DESC2 (rate=0x0EFF/fmt nonzero),
 client EAPOL RX -> PASS-STEP, then 4-way PASS-FULL). On no: fall back to firmware patch P-A (owner approval). If the
 fire shows rate still 0 (D3): decode only, no blind retries; if AP down/exception (D4): stop and use the armed recovery
 door.
+
+# 427. LEVER FIRE (round322-a56) = THE RATE-CONTEXT-INIT LEVER WORKED: THE DATA-CLASS DESCRIPTOR NOW CARRIES A NONZERO RATE AND FORMAT - `ac0{… cls=0 cnt=0 rate=0eff fmt=0004 pl=01368082}` (EXACTLY the predicted 0x0EFF/0x0004), and the 8-write init readback is complete (`A55 CTX-INIT: state=sent posted=8 slot=0c000000 c33=01000000 rate=042000... b508=0018b80c b50c=001270a0 u328=0eff`). THE ZERO-VECTOR ROOT CAUSE IS FIXED. THE FRAME STILL DOES NOT REACH AIR (monitor data_onair=0, client EAPOL RX=0, A55 class D-NOAIR INSTALL-CONFIRMED), SO THE REMAINING WALL IS DOWNSTREAM: THE FORMAT-DESCRIPTOR VALUE 0x0004 VALIDITY / THE MAC TX-DMA-PHY STAGE. NEXT: COMPARE A RADIATING MGMT DESCRIPTOR AGAINST THIS DATA DESCRIPTOR AND DECODE THE E3798 OUTPUT SEMANTICS + TX-DMA-RING ENABLE (NO BLIND FIRE).
+
+The first authorized 0x014D lever fire is a decisive success at the layer it targeted:
+
+* **D-INIT PASS [V]:** `A55 CTX-INIT: tx-witness ctx-init: state=sent posted=8 slot=0c000000 c33=01000000
+  rate=00002000,00002000,00002000,00002000 b508=0018b80c b50c=001270a0 u328=0eff` - all 8 allowlisted writes
+  landed and read back; the firmware rate context now exists (slot rec 0x0C000000, ctx+0x33=1, four HT-MCS0 compact
+  entries, fake band object pointer, user binding).
+* **D-DESC PASS [V] - the predicted outcome exactly:** `A55 DESC: tx-witness desc: src=iw n=5
+  ac0{h=0101cf48 t=0101cf48 cls=0 cnt=0 rate=0eff fmt=0004 pl=01368082}` - the data-class descriptor carries
+  **rate=0x0EFF** (FUN_000D6326 class-1 word from user+0x50=0x1EFF) and **fmt=0x0004** (E3798 p3=5 -> 0x0004),
+  precisely the a56-suff2 prediction. This is the first data-class descriptor in the campaign with a valid vector.
+* **Still no air:** monitor `data_onair=0 msg1_onair=0`, client `eapol=0 eapol131=0` -> A55 class D-NOAIR
+  INSTALL-CONFIRMED. The lane remained intact (A51 PARTIAL/H1-CONFIRMED rptr=3 msg1 completion=4; A52 PARTIAL; MON
+  state 4 at 2437; A50 data_tx posts=5 completed=3 msg1=3).
+
+**So the zero-vector wall is definitively closed - the frame now has rate and format - and the remaining question is
+downstream of the descriptor:** (a) whether fmt=0x0004 is a PHY-valid format encoding (the decode has no radiating
+data example to compare against), (b) whether the MAC TX-DMA ring / PHY stage is actually consuming these entries for
+the data class (the earlier W-TXQ2 producer/consumer advance may be firmware shadows rather than HW fetch), and (c) the
+A53 D1 tuple is still unclassified for this PARTIAL combo.
+
+Next (host-only, no blind fire): (1) witness a **radiating mgmt descriptor** (the auth/assoc/EAPOL msg1 nodes that DO
+go on air) and compare its desc+0xCC/desc+0xE4 with the data descriptor - that reveals the valid format encoding and any
+remaining field delta; (2) decode the E3798/packing output semantics (what 0x0004 means to the PHY) and the
+TX-DMA-ring/PHY enable path; (3) then one witness fire (read the mgmt node right after a mgmt post, plus the data node)
+or the decoded fix. The lever itself is proven and can be kept default-off for repeat use.
