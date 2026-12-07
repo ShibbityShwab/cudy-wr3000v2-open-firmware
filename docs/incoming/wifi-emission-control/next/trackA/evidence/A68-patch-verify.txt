@@ -1,0 +1,4 @@
+== A68 patch 0054
+sha256 007a765d73cf5a36fcbb1a7184a817505a6c504c28dd5e209ca3d013ad55f3b8 size 18558 lines 532 hunks 22 files 7
+forward apply on reconstructed A67 bases == tree (FWD_IDENTICAL); reverse applied; git apply --check verified.
+scope: new hi5622_ccmp_logic.c/h (portable header/AAD/nonce builders), hi5622_keys.c/h (live PTK/GTK retention + per-key TX PN, add/del/default/clear hooks; firmware H2D key posts unchanged), hi5622_data_tx.c (data_tx_ccmp param default 0, software CCMP for protected mirror frames via in-kernel ccm(aes), fail-closed without key, counters + ratelimited dmesg), h2d_send.c (row ccmp/fail/pn/keyid), Kbuild (ccmp logic object).

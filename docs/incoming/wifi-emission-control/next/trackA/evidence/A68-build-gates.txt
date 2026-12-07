@@ -1,0 +1,4 @@
+== A68 software CCMP TX for the class-5 mirror (params 110; default data_tx_ccmp=0 byte-identical)
+- module  size 2139736 params=110
+- deploy  size 652496
+- two clean builds byte-identical (CC=64 warnings=0 errors=0, ALL GATES PASS); build.sh EXPECT_PARAMS=110, EXPECT_CC=64

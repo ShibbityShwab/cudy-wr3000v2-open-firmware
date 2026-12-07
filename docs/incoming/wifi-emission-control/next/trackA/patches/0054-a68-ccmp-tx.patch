@@ -1,0 +1,532 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -56,6 +56,11 @@
+ #include <linux/types.h>
+ #include <linux/workqueue.h>
+ #include <net/cfg80211.h>
++#include <crypto/aead.h>
++#include <crypto/hash.h>
++#include <linux/scatterlist.h>
++#include "hi5622_ccmp_logic.h"
++#include "hi5622_keys.h"
+ 
+ #include "hi5622_cfg80211.h"
+ #include "hi5622_data_tx.h"
+@@ -76,7 +81,9 @@
+ /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 				   u8 dst[6], u32 *reason, u32 *non_eapol,
+-				   u16 *last_etype, u32 *protected_count);
++				   u16 *last_etype, u32 *protected_count,
++				   u32 *ccmp_tx, u32 *ccmp_fail, u32 *ccmp_pn,
++				   u32 *ccmp_keyid);
+ #include "hi5622_dp_txrx.h"
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
+@@ -193,6 +200,16 @@
+ MODULE_PARM_DESC(data_tx_notify_mode,
+ 	"TX-schedule notify cadence (A40): 0 (default) = A39 one-shot after the first user-keyed post / 1 = vendor per-push (g0 id 0x23 switch once per association, then one g0 id 0x22 after every user-keyed ring post, max 8 per association, stops when the user-1 rptr advances); only active when data_tx_kick=1");
+ 
++/* A68 (2026-12-07): software CCMP TX for the class-5 direct mirror only.
++ * 0 (default) = the A67 behavior byte-identical (no key retention side
++ * effects visible, no crypto tfm); 1 = encrypt protected mirror frames with
++ * the retained PTK/GTK (in-kernel ccm(aes)).  Requires data_tx_notify_mode=2
++ * && mgmt_ctl_parity=0; fails closed (skips the mirror) without key material. */
++unsigned int hi5622_data_tx_ccmp;
++module_param_named(data_tx_ccmp, hi5622_data_tx_ccmp, uint, 0644);
++MODULE_PARM_DESC(data_tx_ccmp,
++	"A68 software CCMP TX for the class-5 mirror: 0 (default) = byte-identical A67 behavior / 1 = encrypt protected mirror frames with the retained PTK/GTK (in-kernel ccm(aes)); requires data_tx_notify_mode=2 && mgmt_ctl_parity=0; fails closed without key material");
++
+ /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
+  * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
+ bool hi5622_data_tx_ap_ready;
+@@ -326,6 +343,12 @@
+ 	struct work_struct	eapol_mirror_work;
+ 	struct delayed_work	rx_early_drain;
+ 	u32			rx_early_left;
++	/* A68: software CCMP TX for the mirror */
++	struct crypto_aead	*ccmp_tfm;
++	u8			ccmp_tk[16];
++	bool			ccmp_have_key;
++	u64			ccmp_pn;
++	u8			ccmp_keyid;
+ 	bool			rx_early_first;
+ 	bool			rx_early_active;
+ 	u8			eapol_mirror_mpdu[HDTX_MPDU_MAX];
+@@ -665,6 +688,10 @@
+ 	u32 mirrored;
+ 	u32 mirrored_non_eapol;
+ 	u32 mirrored_protected;
++	u32 ccmp_tx;
++	u32 ccmp_fail;
++	u32 ccmp_last_pn;
++	u32 ccmp_last_keyid;
+ 	u32 dup;
+ 	u32 fail;
+ 	u32 reason;
+@@ -676,7 +703,9 @@
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 				   u8 dst[ETH_ALEN], u32 *reason,
+ 				   u32 *non_eapol, u16 *last_etype,
+-				   u32 *protected_count)
++				   u32 *protected_count, u32 *ccmp_tx,
++				   u32 *ccmp_fail, u32 *ccmp_pn,
++				   u32 *ccmp_keyid)
+ {
+ 	if (state) *state = hdtx_mirror.mirrored ? 1u :
+ 			    (hdtx_mirror.dup || hdtx_mirror.fail) ? 2u : 0u;
+@@ -687,6 +716,79 @@
+ 	if (non_eapol) *non_eapol = hdtx_mirror.mirrored_non_eapol;
+ 	if (last_etype) *last_etype = hdtx_mirror.last_etype;
+ 	if (protected_count) *protected_count = hdtx_mirror.mirrored_protected;
++	if (ccmp_tx) *ccmp_tx = hdtx_mirror.ccmp_tx;
++	if (ccmp_fail) *ccmp_fail = hdtx_mirror.ccmp_fail;
++	if (ccmp_pn) *ccmp_pn = hdtx_mirror.ccmp_last_pn;
++	if (ccmp_keyid) *ccmp_keyid = hdtx_mirror.ccmp_last_keyid;
++}
++
++/* A68: build a real CCMP frame for the mirror copy (protected data only).
++ * Mirrors mac80211's ccmp_encrypt: 24-B header + 8-B CCMP header + encrypted
++ * LLC/payload + 16-B MIC; AAD = masked FC|A1|A2|A3|SC (22 B), nonce B0 per
++ * wpa.c; in-kernel ccm(aes).  Fails closed when no key material exists. */
++static int hdtx_ccmp_build(struct hi5622_data_tx *d, u8 **out_frame,
++			   u16 *out_len)
++{
++	const u8 *mpdu = d->eapol_mirror_mpdu;
++	u16 len = d->eapol_mirror_len;
++	u8 tk[16], keyid = 0u, aad[HCCMP_AAD_LEN], b0[16];
++	u64 pn = 0u;
++	u8 *buf, *aadbuf;
++	struct scatterlist sg[3];
++	struct aead_request *req;
++	int reqsize, rc;
++	u16 plen;
++
++	if (!d->ccmp_tfm || len < 24u)
++		return -EOPNOTSUPP;
++	if (!hi5622_ccmp_tx_prepare(mpdu + 4u, tk, &keyid, &pn))
++		return -ENOKEY;
++	rc = crypto_aead_setkey(d->ccmp_tfm, tk, 16u);
++	memset(tk, 0, sizeof(tk));
++	if (rc)
++		return rc;
++	plen = (u16)(len - 24u);
++	if ((size_t)len + 24u > 0x24cu)	/* class-5 frame length bound */
++		return -EMSGSIZE;
++	buf = kmalloc((size_t)len + 24u, GFP_KERNEL);
++	if (!buf)
++		return -ENOMEM;
++	memcpy(buf, mpdu, 24u);
++	hccmp_header(buf + 24u, pn, keyid);
++	memcpy(buf + 32u, mpdu + 24u, plen);
++	hccmp_aad(aad, mpdu);
++	hccmp_nonce(b0, mpdu, pn);
++	reqsize = sizeof(*req) + crypto_aead_reqsize(d->ccmp_tfm);
++	req = kzalloc(reqsize + HCCMP_AAD_LEN, GFP_KERNEL);
++	if (!req) {
++		kfree(buf);
++		return -ENOMEM;
++	}
++	aadbuf = (u8 *)req + reqsize;
++	memcpy(aadbuf, aad, HCCMP_AAD_LEN);
++	sg_init_table(sg, 3);
++	sg_set_buf(&sg[0], aadbuf, HCCMP_AAD_LEN);
++	sg_set_buf(&sg[1], buf + 32u, plen);
++	sg_set_buf(&sg[2], buf + 32u + plen, HCCMP_MIC_LEN);
++	aead_request_set_tfm(req, d->ccmp_tfm);
++	aead_request_set_crypt(req, sg, sg, plen, b0);
++	aead_request_set_ad(req, HCCMP_AAD_LEN);
++	rc = crypto_aead_encrypt(req);
++	kfree_sensitive(req);
++	if (rc) {
++		kfree_sensitive(buf);
++		return rc;
++	}
++	hdtx_mirror.ccmp_tx++;
++	hdtx_mirror.ccmp_last_pn = (u32)pn;
++	hdtx_mirror.ccmp_last_keyid = keyid;
++	if (net_ratelimit())
++		dev_info(&d->c->ctx->pdev->dev,
++			 "data_tx: mirror ccmp encrypted len=%u pn=0x%08x keyid=%u\n",
++			 (unsigned int)len + 24u, (u32)pn, keyid);
++	*out_frame = buf;
++	*out_len = (u16)(len + 24u);
++	return 0;
+ }
+ 
+ static void hdtx_eapol_mirror_workfn(struct work_struct *work)
+@@ -696,6 +798,7 @@
+ 	struct hi5622_pci *ctx;
+ 	struct himg_tx_params p;
+ 	u8 *wire;
++	const u8 *frame = d->eapol_mirror_mpdu;
+ 	size_t wire_len = 0u;
+ 	u32 hash;
+ 	u16 len;
+@@ -719,8 +822,28 @@
+ 		d->eapol_mirror_pending = false;
+ 		return;
+ 	}
++	/* A68: protected frames are encrypted (CCMP) for the mirror copy only;
++	 * data_tx_ccmp=0 keeps the A67 plaintext-mirror behavior. */
++	{
++		u8 *cframe = NULL;
++
++		if (hi5622_data_tx_ccmp == 1u && d->eapol_mirror_protected) {
++			int crc = hdtx_ccmp_build(d, &cframe, &len);
++
++			if (crc) {
++				hdtx_mirror.ccmp_fail++;
++				hdtx_mirror.fail++;
++				hdtx_mirror.reason = 5u;
++				d->eapol_mirror_pending = false;
++				return;	/* fail closed: no plaintext protected frame */
++			}
++		}
++		frame = cframe ? cframe : d->eapol_mirror_mpdu;
++	}
+ 	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
+ 	if (!wire) {
++		if (frame != d->eapol_mirror_mpdu)
++			kfree_sensitive(frame);
+ 		hdtx_mirror.fail++;
+ 		hdtx_mirror.reason = 3u;
+ 		d->eapol_mirror_pending = false;
+@@ -731,7 +854,7 @@
+ 	p.hdr2 = 0u;
+ 	p.vap_id = 0u;
+ 	p.dst = 0u;
+-	p.frame = d->eapol_mirror_mpdu;
++	p.frame = frame;
+ 	p.frame_len = len;
+ 	p.user_id = 0u;
+ 	rc = himg_build_hcc_mgmt_tx_data(wire, HI5622_HCC_FRAME_MAX_TOTAL,
+@@ -740,6 +863,8 @@
+ 		rc = hi5622_frame_post(ctx, wire, wire_len, "data_eapol_direct",
+ 				       NULL);
+ 	kfree(wire);
++	if (frame != d->eapol_mirror_mpdu)
++		kfree_sensitive((void *)frame);
+ 	if (rc) {
+ 		hdtx_mirror.fail++;
+ 		hdtx_mirror.reason = 3u;
+@@ -1735,6 +1860,23 @@
+ 	d->dev = &c->ctx->pdev->dev;
+ 	spin_lock_init(&d->lock);
+ 	INIT_WORK(&d->rate_probe_work, hdtx_rate_probe_workfn);
++	if (hi5622_data_tx_ccmp != 0u) {
++		d->ccmp_tfm = crypto_alloc_aead("ccm(aes)", 0u, 0u);
++		if (IS_ERR(d->ccmp_tfm)) {
++			dev_warn(&c->ctx->pdev->dev,
++				 "data_tx: data_tx_ccmp=1 but ccm(aes) unavailable (%ld) - mirror CCMP disabled, fail-closed\n",
++				 PTR_ERR(d->ccmp_tfm));
++			d->ccmp_tfm = NULL;
++		} else if (crypto_aead_setauthsize(d->ccmp_tfm, HCCMP_MIC_LEN)) {
++			dev_warn(&c->ctx->pdev->dev,
++				 "data_tx: data_tx_ccmp=1 but ccm(aes) authsize setup failed - mirror CCMP disabled\n");
++			crypto_free_aead(d->ccmp_tfm);
++			d->ccmp_tfm = NULL;
++		} else {
++			dev_info(&c->ctx->pdev->dev,
++				 "data_tx: software CCMP TX enabled for the class-5 mirror (ccm(aes), data_tx_ccmp=1)\n");
++		}
++	}
+ 	INIT_WORK(&d->eapol_mirror_work, hdtx_eapol_mirror_workfn);
+ 	INIT_DELAYED_WORK(&d->rx_early_drain, hdtx_rx_early_drain_workfn);
+ 	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
+@@ -1795,6 +1937,11 @@
+ 	cancel_delayed_work_sync(&d->rx_early_drain);
+ 	cancel_work_sync(&d->rate_probe_work);
+ 	cancel_work_sync(&d->eapol_mirror_work);
++	if (d->ccmp_tfm) {
++		crypto_free_aead(d->ccmp_tfm);
++		d->ccmp_tfm = NULL;
++	}
++	hi5622_ccmp_clear();
+ 	spin_lock_irqsave(&d->lock, flags);
+ 	for (i = 0; i < HDTX_POOL_DEPTH; i++) {
+ 		if (d->slot[i].skb && nfreed < HDTX_POOL_DEPTH)
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -80,7 +80,9 @@
+ extern void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 					  u8 dst[6], u32 *reason,
+ 					  u32 *non_eapol, u16 *last_etype,
+-					  u32 *protected_count);
++					  u32 *protected_count, u32 *ccmp_tx,
++					  u32 *ccmp_fail, u32 *ccmp_pn,
++					  u32 *ccmp_keyid);
+ 
+ /* A40 read-only witnesses (corrected addresses; the A39 values were an
+  * objdump halfword-column transposition, A40 section 1):
+@@ -1948,17 +1950,20 @@
+ 	}
+ 	/* A60: the direct-path EAPOL mirror (real hostapd msg1/msg3). */
+ 	{
+-		u32 mstate = 0u, mcount = 0u, mreason = 0u, mnon = 0u, mprot = 0u;
++		u32 mstate = 0u, mcount = 0u, mreason = 0u, mnon = 0u, mprot = 0u,
++		    mct = 0u, mcf = 0u, mpn = 0u, mkid = 0u;
+ 		u16 mlen = 0u, met = 0u;
+ 		u8 mdst[6] = { 0u };
+ 
+ 		hi5622_data_tx_mirror_witness(&mstate, &mcount, &mlen, mdst,
+-					      &mreason, &mnon, &met, &mprot);
++					      &mreason, &mnon, &met, &mprot,
++					      &mct, &mcf, &mpn, &mkid);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u last_len=%u last_et=0x%04x last_dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A67 mirrors protected and unprotected data)\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u last_len=%u last_et=0x%04x last_dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A68 software CCMP TX on the mirror when data_tx_ccmp=1)\n",
+ 				 mstate == 1u ? "mirrored" :
+ 				 mstate == 2u ? "skipped" : "none",
+-				 mcount, mprot, mnon, mlen, met, mdst, mreason);
++				 mcount, mprot, mnon, mct, mcf, mpn, mkid, mlen,
++				 met, mdst, mreason);
+ 	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{
+--- a/hi5622_keys.c
++++ b/hi5622_keys.c
+@@ -89,6 +89,91 @@
+ 	u8 last_pairwise;
+ };
+ 
++/* A68 (2026-12-07): live key retention for the software-CCMP mirror.
++ * Runtime key material only: never logged, never exported, no vendor data.
++ * The firmware/HW key path below is unchanged. */
++struct hi5622_ccmp_key {
++	bool valid;
++	bool pairwise;
++	u8 tk[16];
++	u8 keyidx;
++	u8 peer[ETH_ALEN];
++	u64 pn;
++};
++static DEFINE_MUTEX(hi5622_ccmp_lock);
++static struct hi5622_ccmp_key hi5622_ccmp_pairwise;
++static struct hi5622_ccmp_key hi5622_ccmp_group;
++static u8 hi5622_ccmp_default_idx;
++static bool hi5622_ccmp_default_mcast;
++
++static void hi5622_ccmp_key_store(bool pairwise, u8 keyidx, const u8 *key,
++				  int key_len, const u8 *peer)
++{
++	struct hi5622_ccmp_key *k = pairwise ? &hi5622_ccmp_pairwise :
++					       &hi5622_ccmp_group;
++
++	if (!pairwise && keyidx > 3u)
++		return;		/* only the data keys feed CCMP TX */
++	if (!key || key_len != 16 || (pairwise && !peer))
++		return;
++	mutex_lock(&hi5622_ccmp_lock);
++	memset(k, 0, sizeof(*k));
++	k->valid = true;
++	k->pairwise = pairwise;
++	k->keyidx = keyidx;
++	memcpy(k->tk, key, 16u);
++	if (pairwise)
++		memcpy(k->peer, peer, ETH_ALEN);
++	mutex_unlock(&hi5622_ccmp_lock);
++}
++
++static void hi5622_ccmp_key_del(bool pairwise, u8 keyidx, const u8 *peer)
++{
++	struct hi5622_ccmp_key *k = pairwise ? &hi5622_ccmp_pairwise :
++					       &hi5622_ccmp_group;
++
++	mutex_lock(&hi5622_ccmp_lock);
++	if (k->valid && k->keyidx == keyidx &&
++	    (!pairwise || (peer && memcmp(k->peer, peer, ETH_ALEN) == 0)))
++		memset(k, 0, sizeof(*k));
++	mutex_unlock(&hi5622_ccmp_lock);
++}
++
++void hi5622_ccmp_clear(void)
++{
++	mutex_lock(&hi5622_ccmp_lock);
++	memset(&hi5622_ccmp_pairwise, 0, sizeof(hi5622_ccmp_pairwise));
++	memset(&hi5622_ccmp_group, 0, sizeof(hi5622_ccmp_group));
++	hi5622_ccmp_default_idx = 0u;
++	hi5622_ccmp_default_mcast = false;
++	mutex_unlock(&hi5622_ccmp_lock);
++}
++
++bool hi5622_ccmp_tx_prepare(const u8 *da, u8 tk[16], u8 *keyidx, u64 *pn)
++{
++	struct hi5622_ccmp_key *k;
++	bool mcast = is_multicast_ether_addr(da);
++
++	if (!da || !tk || !keyidx || !pn)
++		return false;
++	mutex_lock(&hi5622_ccmp_lock);
++	k = mcast ? &hi5622_ccmp_group : &hi5622_ccmp_pairwise;
++	if (!k->valid) {
++		mutex_unlock(&hi5622_ccmp_lock);
++		return false;
++	}
++	if (!mcast && memcmp(k->peer, da, ETH_ALEN) != 0) {
++		mutex_unlock(&hi5622_ccmp_lock);
++		return false;
++	}
++	k->pn++;
++	memcpy(tk, k->tk, 16u);
++	*keyidx = mcast ? hi5622_ccmp_default_idx : k->keyidx;
++	*pn = k->pn;
++	mutex_unlock(&hi5622_ccmp_lock);
++	return true;
++}
++
+ static DEFINE_MUTEX(hi5622_keys_lock);
+ static struct hi5622_key_stats hi5622_key_stats;
+ 
+@@ -341,6 +426,7 @@
+ 		hi5622_key_stats.last_errno = rc;
+ 	} else {
+ 		hi5622_key_stats.del_ok++;
++		hi5622_ccmp_key_del(pairwise, key_index, mac_addr); /* A68 */
+ 		hi5622_key_stats.last_op = 2;
+ 		hi5622_key_stats.last_key_index = p.key_index;
+ 		hi5622_key_stats.last_pairwise = p.pairwise;
+@@ -416,6 +502,10 @@
+ 		hi5622_key_stats.last_errno = rc;
+ 	} else {
+ 		hi5622_key_stats.def_ok++;
++		mutex_lock(&hi5622_ccmp_lock);
++		hi5622_ccmp_default_idx = (u8)(key_index & 0x03u);
++		hi5622_ccmp_default_mcast = multicast ? true : false;
++		mutex_unlock(&hi5622_ccmp_lock); /* A68 default idx */
+ 		hi5622_key_stats.last_op = 3;
+ 		hi5622_key_stats.last_key_index = p.key_index;
+ 		hi5622_key_stats.last_pairwise = 0;
+--- a/hi5622_keys.h
++++ b/hi5622_keys.h
+@@ -55,4 +55,8 @@
+ /* Read-only status (sysfs): counters + last key operation. */
+ int hi5622_keys_status(struct hi5622_cfg80211 *c, char *buf, size_t len);
+ 
++/* A68: live PTK/GTK retention for the software-CCMP TX mirror. */
++void hi5622_ccmp_clear(void);
++bool hi5622_ccmp_tx_prepare(const u8 *da, u8 tk[16], u8 *keyidx, u64 *pn);
++
+ #endif /* _HI5622_KEYS_H */
+--- a/Kbuild
++++ b/Kbuild
+@@ -44,7 +44,7 @@
+ 		 hi5622_sta_ops_logic.o hi5622_sta_ops.o \
+ 		 hi5622_mgmt_logic.o hi5622_mgmt.o \
+ 		 hi5622_rx_parse_logic.o hi5622_rx_parse.o \
+-		 hi5622_data_tx_logic.o hi5622_data_tx.o \
++		 hi5622_data_tx_logic.o hi5622_data_tx.o hi5622_ccmp_logic.o \
+ 		 hi5622_ap_mlme_logic.o hi5622_ap_mlme.o \
+ 		 hi5622_ba.o
+ 
+--- a/hi5622_ccmp_logic.c
++++ b/hi5622_ccmp_logic.c
+@@ -0,0 +1,63 @@
++// SPDX-License-Identifier: GPL-2.0
++/* hi5622_ccmp_logic.c - portable CCMP TX construction (A68); see the header. */
++#include "hi5622_ccmp_logic.h"
++
++#ifdef __KERNEL__
++#include <linux/string.h>
++#else
++#include <string.h>
++#endif
++
++void hccmp_header(u8 out[HCCMP_HDR_LEN], u64 pn, u8 keyid)
++{
++	/* ccmp_pn2hdr(): hdr[0]=pn[5] .. hdr[3]=0x20|keyid<<6 .. */
++	out[0] = (u8)(pn & 0xffu);
++	out[1] = (u8)((pn >> 8) & 0xffu);
++	out[2] = 0u;
++	out[3] = (u8)(0x20u | ((keyid & 0x03u) << 6));
++	out[4] = (u8)((pn >> 16) & 0xffu);
++	out[5] = (u8)((pn >> 24) & 0xffu);
++	out[6] = (u8)((pn >> 32) & 0xffu);
++	out[7] = (u8)((pn >> 40) & 0xffu);
++}
++
++void hccmp_aad(u8 out[HCCMP_AAD_LEN], const u8 hdr[])
++{
++	u16 fc = (u16)((u16)hdr[0] | ((u16)hdr[1] << 8));
++	u16 mask = (u16)(fc & ~(0x0800u | 0x1000u | 0x2000u));
++
++	/* non-management: also zero subtype bits b4..b6; then set Protected */
++	if (((fc >> 2) & 0x03u) != 0u)
++		mask = (u16)(mask & ~0x0070u);
++	mask = (u16)(mask | 0x4000u);
++	out[0] = (u8)(mask & 0xffu);
++	out[1] = (u8)(mask >> 8);
++	out[2] = hdr[4]; out[3] = hdr[5]; out[4] = hdr[6];	/* A1 */
++	out[5] = hdr[7]; out[6] = hdr[8]; out[7] = hdr[9];
++	out[8] = hdr[10]; out[9] = hdr[11]; out[10] = hdr[12];	/* A2 */
++	out[11] = hdr[13]; out[12] = hdr[14]; out[13] = hdr[15];
++	out[14] = hdr[16]; out[15] = hdr[17]; out[16] = hdr[18];	/* A3 */
++	out[17] = hdr[19]; out[18] = hdr[20]; out[19] = hdr[21];
++	out[20] = (u8)(hdr[22] & 0x0fu);	/* SC: seq low nibble, frag (mac80211) */
++	out[21] = 0u;
++}
++
++void hccmp_nonce(u8 out[16], const u8 hdr[], u64 pn)
++{
++	u16 fc = (u16)((u16)hdr[0] | ((u16)hdr[1] << 8));
++	u8 qos_tid = 0u;
++
++	if (((fc >> 2) & 0x03u) == 0x02u && ((fc >> 4) & 0x0fu) == 0x08u)
++		qos_tid = hdr[24];	/* QoS data: TID byte */
++	memset(out, 0, 16u);
++	out[0] = 0x01u;			/* L' = 1 (crypto CCM fills the length) */
++	out[1] = (u8)(qos_tid |
++		      ((((fc >> 2) & 0x03u) == 0u) ? 0x10u : 0u));
++	memcpy(out + 2, hdr + 10, 6u);	/* A2 */
++	out[8] = (u8)((pn >> 40) & 0xffu);
++	out[9] = (u8)((pn >> 32) & 0xffu);
++	out[10] = (u8)((pn >> 24) & 0xffu);
++	out[11] = (u8)((pn >> 16) & 0xffu);
++	out[12] = (u8)((pn >> 8) & 0xffu);
++	out[13] = (u8)(pn & 0xffu);
++}
+--- a/hi5622_ccmp_logic.h
++++ b/hi5622_ccmp_logic.h
+@@ -0,0 +1,42 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * hi5622_ccmp_logic.h - portable CCMP TX construction (A68).
++ *
++ * The driver is cfg80211-only (no mac80211): post-key data MPDUs are built as
++ * plaintext header+LLC with only the Protected bit set.  For the class-5
++ * direct mirror we must produce a real CCMP frame; these pure helpers build
++ * the 8-B CCMP header, the 22-B AAD and the 16-B CCM nonce block exactly as
++ * mac80211's net/mac80211/wpa.c does (ccmp_pn2hdr / ccmp_gcmp_aad /
++ * ccmp_special_blocks), so a host KAT can compare the construction and a
++ * full known-answer vector.  Pure: no IO, no crypto call here.
++ */
++#ifndef HI5622_CCMP_LOGIC_H
++#define HI5622_CCMP_LOGIC_H
++
++#ifdef __KERNEL__
++#include <linux/types.h>
++#else
++#include <stdint.h>
++#ifndef HI5622_HOST_TYPES_DEFINED
++#define HI5622_HOST_TYPES_DEFINED
++typedef uint8_t  u8;
++typedef uint16_t u16;
++typedef uint32_t u32;
++typedef uint64_t u64;
++#endif
++#endif
++
++#define HCCMP_HDR_LEN	8u
++#define HCCMP_AAD_LEN	22u
++#define HCCMP_MIC_LEN	16u
++
++/* 8-B CCMP header: PN0..PN5 + reserved + keyid/flags (extIV=0x20). */
++void hccmp_header(u8 out[HCCMP_HDR_LEN], u64 pn, u8 keyid);
++
++/* 22-B AAD: masked FC | A1 | A2 | A3 | SC (mac80211 ccmp_gcmp_aad). */
++void hccmp_aad(u8 out[HCCMP_AAD_LEN], const u8 hdr[]);
++
++/* 16-B CCM B0/nonce block (mac80211 ccmp_special_blocks). */
++void hccmp_nonce(u8 out[16], const u8 hdr[], u64 pn);
++
++#endif /* HI5622_CCMP_LOGIC_H */

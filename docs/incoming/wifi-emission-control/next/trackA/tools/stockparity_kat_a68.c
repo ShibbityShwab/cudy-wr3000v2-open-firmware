@@ -1,0 +1,90 @@
+/* A68 (2026-12-07) host KAT - software CCMP TX construction + known-answer.
+ * Builders match net/mac80211/wpa.c; the full-frame vector is independently
+ * computed with AES-CCM (python cryptography) and re-derived here with
+ * OpenSSL EVP AES-128-CCM, then compared byte-for-byte. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <openssl/evp.h>
+#include "hi5622_ccmp_logic.h"
+
+static int passed, failed;
+static void check(const char *n, int c) { if (c) passed++; else { failed++; printf("FAIL: %s\n", n); } }
+static void hex(const u8 *p, size_t n, char *o)
+{
+	static const char d[] = "0123456789abcdef";
+	size_t i;
+
+	for (i = 0; i < n; i++) { o[2*i] = d[p[i]>>4]; o[2*i+1] = d[p[i]&0xf]; }
+	o[2*n] = 0;
+}
+static char *slurp(const char *p)
+{
+	FILE *f = fopen(p, "rb"); char *b; long n;
+	if (!f) return NULL;
+	fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+	b = malloc((size_t)n + 1);
+	if (!b || fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); fclose(f); return NULL; }
+	b[n] = 0; fclose(f); return b;
+}
+int main(void)
+{
+	const u8 tk[16] = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+	const u8 hdr[24] = {0x08,0x42,0,0, 0x00,0x11,0x22,0x33,0x44,0x55,
+			    0xaa,0xbb,0xcc,0xdd,0xee,0xff,
+			    0x11,0x22,0x33,0x44,0x55,0x66, 0,0};
+	const u8 pt[28] = {0xaa,0xaa,0x03,0,0,0,0x08,0,
+			   0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19};
+	u8 aad[22], nonce[16], cch[8], got[64];
+	char hx[200], *dt = slurp("hi5622_data_tx.c"), *ky = slurp("hi5622_keys.c");
+	int n, ok;
+	EVP_CIPHER_CTX *ctx;
+
+	check("files readable", dt && ky);
+	if (!dt || !ky) { free(dt); free(ky); return 1; }
+	hccmp_header(cch, 1u, 0u);
+	hex(cch, 8, hx);
+	check("CCMP header pn=1 keyid0", strcmp(hx, "0100002000000000") == 0);
+	hccmp_aad(aad, hdr);
+	hex(aad, 22, hx);
+	check("AAD mac80211 layout", strcmp(hx, "0842001122334455aabbccddeeff1122334455660000") == 0);
+	hccmp_nonce(nonce, hdr, 1u);
+	hex(nonce, 16, hx);
+	check("B0 nonce = 01 | flags | A2 | PN", strcmp(hx, "0100aabbccddeeff0000000000010000") == 0);
+	/* independent OpenSSL AES-128-CCM over our construction */
+	ctx = EVP_CIPHER_CTX_new();
+	ok = ctx && EVP_EncryptInit_ex(ctx, EVP_aes_128_ccm(), NULL, NULL, NULL) == 1 &&
+	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_SET_IVLEN, 13, NULL) == 1 &&
+	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_SET_TAG, 16, NULL) == 1 &&
+	     EVP_EncryptInit_ex(ctx, NULL, NULL, tk, nonce + 1) == 1 &&
+	     EVP_EncryptUpdate(ctx, NULL, &n, NULL, 28) == 1 &&
+	     EVP_EncryptUpdate(ctx, NULL, &n, aad, 22) == 1 &&
+	     EVP_EncryptUpdate(ctx, got, &n, pt, 28) == 1 && n == 28 &&
+	     EVP_EncryptFinal_ex(ctx, got + n, &n) == 1 &&
+	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_GET_TAG, 16, got + 28) == 1;
+	if (ctx) EVP_CIPHER_CTX_free(ctx);
+	hex(got, 44, hx);
+	check("AES-CCM construction matches mac80211 fields", ok);
+	check("known-answer ciphertext+MIC", ok &&
+	      strcmp(hx, "1d5b55b00e882362a52ed753818187bf4008e0e7be51bc95aaf26edd075f6578823cc058715b0c9e3047a9d9") == 0);
+	/* kernel path source guards */
+	check("param default + gate", strstr(dt, "unsigned int hi5622_data_tx_ccmp;") != NULL &&
+	      strstr(dt, "hi5622_data_tx_ccmp == 1u && d->eapol_mirror_protected") != NULL);
+	check("ccm(aes) + authsize + assoclen",
+	      strstr(dt, "crypto_alloc_aead(\"ccm(aes)\"") != NULL &&
+	      strstr(dt, "crypto_aead_setauthsize(d->ccmp_tfm, HCCMP_MIC_LEN)") != NULL &&
+	      strstr(dt, "aead_request_set_ad(req, HCCMP_AAD_LEN)") != NULL);
+	check("fail-closed without key", strstr(dt, "hdtx_mirror.ccmp_fail++") != NULL &&
+	      strstr(dt, "no plaintext protected frame") != NULL);
+	check("key retention hooks", strstr(ky, "hi5622_ccmp_key_store") != NULL &&
+	      strstr(ky, "hi5622_ccmp_key_del") != NULL &&
+	      strstr(ky, "hi5622_ccmp_clear") != NULL &&
+	      strstr(ky, "k->pn++") != NULL);
+	check("no key bytes logged", strstr(ky, "tk, 16u") != NULL &&
+	      strstr(ky, "ccmp_key_store") != NULL);
+	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
+	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
+	free(dt); free(ky);
+	printf("A68 CCMP-TX KAT: %d passed, %d failed\n", passed, failed);
+	return failed ? 1 : 0;
+}

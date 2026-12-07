@@ -13650,3 +13650,18 @@ NL80211_CMD_CONTROL_PORT_FRAME); A50 mon_ok=0 is an instrumentation gap (single-
 **Next: A68 (dispatched)** - host-only software CCMP TX for the mirror behind data_tx_ccmp (params 110), default-off byte-identical; KATs incl. a fixed-TK/PN
 known-answer CCMP vector; expected fire: A53 W7 TRAFFIC client_to_ap>=1 ap_to_client>=1, client RX counters move, data_eth last_et 0x0800/0x0806 (closes the PTK-RX [U]).
 Optional package-only A68-pre open-mode control cannot use a WPA2 client (mac80211 drops unprotected data when a key is installed).
+
+# 446. A68 AUDIT NO-GO (B1, crypto interop): THE CCMP AAD LAYOUT IS NOT mac80211's, SO THE CLIENT CANNOT AUTHENTICATE THE MIRRORED PROTECTED FRAMES AND THE A68 PING PROOF CANNOT SUCCEED. mac80211 `net/mac80211/wpa.c ccmp_special_blocks` (kernel-tree copy lines 339-359) builds a **32-byte** AAD with `CCM_AAD_LEN=32`: `aad[0..1]=be16(hdrlen-2)` (00 16 for a 24-B header), `aad[2..3]=masked FC (LE)`, `aad[4..21]=A1|A2|A3`, `aad[22]=seq_ctrl&0x0f`, `aad[23]=0`, `aad[24]=qos_tid`, `aad[25..31]=0`, and assoclen=32. A68 builds 22 bytes `[masked FC][A1][A2][A3][SC]` with assoclen=22 - missing the 2-byte hdrlen prefix and the trailing A4/QC block, wrong assoclen => MIC failure at the client for every protected AP->client mirrored frame => `A53 W7 ap_to_client=0`. The A68 KAT only validated the implementation against itself (the expected AAD `08 42 00 11...` is not mac80211's `00 16 42 08...`). FIX = A68b (dispatched): exact 32-byte AAD, `HCCMP_AAD_LEN=32`, assoclen=32, regenerate the known-answer vector independently (pycryptodome/OpenSSL AESCCM over the 32-byte AAD), add a layout KAT, re-freeze module/pins, re-audit, then fire.
+
+* Everything else in A68 verified: key retention (PTK 16B+peer/GTK 16B+idx/u64 PN, mutex, never logged, cleared on remove; memory-only at
+  default 0), CCMP header `pn0,pn1,0,0x20|keyid<<6,pn2..pn5`, nonce `0x01|flags|A2|PN6`, frame `24+8+payload+16 = len+24 <= 0x24c`, PN++
+  under the key mutex, fail-closed without key (never plaintext), encryption only on the mirror copy, default 0 = no tfm byte-identical A67;
+  patch scope 7 files; params 110 gates correct in wrapper/rung (A28 host+rung, A51, A52, A54, A55), rung insmod `data_tx_ccmp=$DATA_TX_CCMP`,
+  launcher DATA_TX_CCMP=1; A33 gate still only ctl in {0,1}, ntm in {1,2}; selftests duration 6/6, beacon 9/9, witness 12/12,
+  a55checks 53/53; smoke PASS (module 100b1103/2,139,736/110, deploy 334b192a/652,496/110, patch0054 642c5a68).
+* Residual risks after the AAD fix: client PN/replay acceptance (PN starts at 1; stale-PN retransmissions dropped), the class-5 path must
+  carry the already-encrypted MPDU unmodified ([U] firmware-re-encryption assumption the fire tests), rekey timing.
+
+**Next: A68b rebuild -> round336 stage/audit -> fire.** Expected: PASS-FULL retained; direct-eapol `ccmp>=1 fail=0`;
+`A53 W7 TRAFFIC client_to_ap>=1 ap_to_client>=1 -> 1`; data_eth last_et 0x0800/0x0806. If ap_to_client=0 while ccmp>=1 post-fix, the
+next decode is the class-5 protected-MPDU/firmware path, not the AAD.
