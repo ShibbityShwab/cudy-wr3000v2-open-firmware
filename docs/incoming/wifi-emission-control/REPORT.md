@@ -12726,3 +12726,37 @@ one fire. Deciders: D-PKG -> D-CFG (user+0x32A=0x03, user+0x328=0x0EFF, req+0xA0
 D-AIR (own-BSSID FromDS 131-B msg1 at 2437 in the window => rate-vector hypothesis confirmed) / D-NOAIR (H1 refuted
 as sole cause => next decode payload/peer + FUN_000A7044 handoff) / D-FMT. Evidence:
 build/audit/smac-request-consumer-decode.md; build/linux-kbuild/waves/round313-a55e/analysis/.
+
+# 412. A55f = DEFAULT-OFF RATE-VECTOR CONFIG KEY 0x00E3 (fix for the forced-zero req+0xA0) + F2 WITNESSES BUILT (params 108 -> 109) AND STAGED AS round314-a55f; DELTA AUDIT IN FLIGHT, ONE FIRE PENDING
+
+A55f implements the SMAC-decode recommended fix F1 plus witness F2:
+
+* **F1 (rate_vector_cfg, uint, default 0):** at the association tail after the user-cfg family (process context,
+  before the cfg80211 notify/msg1), one-shot + fail-closed, post config key **0x00E3** (handler CA 0x84354) via the
+  existing proven hap_post_cfg_frame() carrier. The container builder is extracted into pure, host-KATed
+  hap_build_cfg_event(): 12-B H2D header + 8-B cfg header + key u16 @+0x14 + len 0x14 @+0x16 + body @+0x18 + 4-B
+  0xFF pad trailer - no CRC; the KAT proves the 48-B key-0x00E3 container byte-exact and the accepted 172-B
+  0x07D5-shape container identical. Body 20 B: 00*4 | client MAC | 00*5 | [0x0F]=01 | [0x10..0x11]=FF 0E | [0x12]=01
+  -> user+0x32A bit2/bit0 set, u16 user+0x328 = 0x0EFF, so FUN_000D6326 returns min(user+0x328, 0x2C86) = 0x0EFF
+  instead of 0 -> req+0xA0 = 0x0EFF, desc+0xCC nonzero. >1 refused; default 0 builds/posts nothing (accepted A55e
+  line byte-identical).
+* **F2 (read-only):** W3B-ext adds u16 user+0x328; the W4 log-store filter is extended to 21 ids (incl.
+  0x375/0x342/0x34a/0x34f/0x3a0/0x1135/0x113d) plus a `tx-witness logstore-ids:` row; probe/BA path untouched.
+
+Pins: module 62ec35df/2,042,996/109; deploy 6afd47a4/617,996/109; patch 0034 29123957 (11,694 B, 299 lines, 13
+hunks, 6 files); build.sh ebcd363f (EXPECT_PARAMS=109); run-kat.sh f1555128 (A55f block); report ea7d13b4; KATs
+116/87/85/65/47/40/35/A55 27 + A55f 24/24; harness 55/55; two clean builds identical.
+
+round314-a55f = the frozen A55e package + the A55f pins/param work: params 109 in the provenance/A51/A52/A54 gates and
+the box A28 gate; rung insmod adds rate_vector_cfg=$RATE_VECTOR_CFG and reads/compares/prints the param; wrapper
+forwards RATE_VECTOR_CFG/A28_RVC_EXPECT, adds the A54 rvc=1/1 gate, the A55 CFG witness row (b32a=0x03/u328=0x0EFF
+expected) and the D-CFG INVALID branch; launcher exports RATE_VECTOR_CFG=1. Frozen: wrapper 98b24f4b/144,807; rung
+b200abce/46,952; witness 6ffd65a6/5,236; a55checks a0a04315/5,004; duration 9ba2c93e; beacon-test 0036095e; launcher
+a8df26d0/1,440; manifest 29761ef9/115 lines. All selftests green from the repo root (duration 6/6, beacon 9/9,
+witness 12/12, a55checks 36/36); syntax clean; and a REAL smoke test PASSED (full A55f provenance with module
+62ec35df/2,042,996/109 + deploy 6afd47a4/617,996/109 + patch0034 + report ea7d13b4 + decode 9d43a45b, urie=5, wave
+round314-a55f, reached "wait for a fresh cold boot"; killed before any deploy - evidence prior-smoke/). Delta audit in
+flight; one attended fire: D-CFG (user_32A=0x03, user_328=0x0EFF) -> D-AIR (rate-word hypothesis confirmed) / D-NOAIR
+(refuted -> payload/peer + FUN_000A7044 decode) / D-FMT; PASS-STEP/PASS-FULL per the existing chain. Risk: the
+rate-word encoding is not independently decoded (0x0EFF is the firmware class-1 own value) and the vendor never sent
+0x00E3 in the two stock captures - out-of-parity, default-off, one fire.

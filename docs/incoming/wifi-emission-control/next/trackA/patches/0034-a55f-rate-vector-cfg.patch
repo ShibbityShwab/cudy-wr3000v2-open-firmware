@@ -1,0 +1,299 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -144,6 +144,16 @@
+ MODULE_PARM_DESC(ap_mlme_user_rate_ie,
+ 	"captured vendor per-user rate/PHY bodies (A51/A51b/A51c): 0 (default) = accepted line byte-identical (zero handles, mode 0) / 1 = frozen A51 verbatim (captured HE/VHT/HT blocks) / 2 = A51b mode-aware (VHT block zeroed unless mode has 0x04, HE block unless 0x08, HT kept) / 3 = value 2 + HT bandwidth bytes HT[3]=HT[4]=1 (20 MHz; a documented A51b misdecode, kept for reproducibility) / 4 = mode-alone control (all blocks zero, mode 0x02) / 5 = A51c vendor IE->handle parity (0x07D5 = value-2 semantics with the RUNTIME IE-derived HT block, fallback value 2; 0x07D1 [2]=ampdu_exp, [3]=mpdu spacing, [7]=bw_cap); values 6+ behave as 2. The 0x07D3/0x07D7 bodies are the A51 content for every nonzero value; only active with ap_mlme_user_cfg=1");
+ 
++/* A55f (2026-12-07): the default-off F1 rate-vector config-key post (key
++ * 0x00E3, handler CA 0x84354).  0 (default) = accepted line byte-identical;
++ * 1 = post the decoded body once per module load after the user-cfg family
++ * (user+0x32A bit0/bit2 via body[0x12]/[0x0F], u16 user+0x328 = 0x0EFF via
++ * body[0x10..0x11]); >1 refused.  One-shot, fail-closed, never blocks msg1.*/
++unsigned int hi5622_ap_mlme_rate_vector_cfg;
++module_param_named(rate_vector_cfg, hi5622_ap_mlme_rate_vector_cfg, uint, 0644);
++MODULE_PARM_DESC(rate_vector_cfg,
++	"A55f rate-vector config-key 0x00E3: 0 (default) = accepted line byte-identical / 1 = post the decoded body (user+0x32A bit2/bit0, u16 user+0x328=0x0EFF) once after the user-cfg family, so FUN_000D6326 returns 0x0EFF instead of 0 (fixes the zero rate word req+0xA0); >1 refused; one-shot, fail-closed");
++
+ unsigned int hi5622_ap_mlme_verbose;
+ module_param_named(ap_mlme_verbose, hi5622_ap_mlme_verbose, uint, 0644);
+ MODULE_PARM_DESC(ap_mlme_verbose,
+@@ -252,6 +262,9 @@
+ 	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
+ 	u32	assoc_user_cfg, assoc_user_cfg_refused;
+ 	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
++	/* A55f: the default-off 0x00E3 rate-vector config-key post */
++	u32	assoc_rate_cfg, assoc_rate_cfg_refused;
++	u32	rate_cfg_oneshot;
+ 	u32	teardown_host, teardown_tx, teardown_unknown;
+ 	int	last_err;
+ };
+@@ -641,35 +654,23 @@
+ 			      u16 body_len)
+ {
+ 	u8 wire[HSOP_HCC_HDR_LEN + 8u + 2u + 2u + 4u + 0x90u];
+-	size_t total = HSOP_HCC_HDR_LEN + 8u + 2u + 2u + body_len + 4u;
++	size_t total;
+ 	u8 *b = wire;
+ 
+-	if (!what || !body || body_len > 0x90u || total > sizeof(wire))
++	if (!what || !body || body_len == 0u || body_len > 0x90u)
++		return -ENOSPC;
++	/* A55f: the exact proven carrier (group0/alloc1/id1/tag0x5a5a + 8-B cfg
++	 * header token + key/len + body + 4-B 0xff trailer) is the pure,
++	 * host-KATed hap_build_cfg_event(); bytes are unchanged for the whole
++	 * accepted family. */
++	total = hap_build_cfg_event(wire, sizeof(wire), key, body, body_len,
++				    (u8)(hap.vap_id & 0x0fu));
++	if (!total)
+ 		return -ENOSPC;
+-	memset(wire, 0, total);
+ 	/* The g0 id1 config-event carrier (the proven key lane shape,
+ 	 * unchanged since A29): hdr[12] token[8] key[2] len[2] body[len]
+ 	 * pad[4]. */
+-	b[0] = HSOP_HCC_GROUP_CHIP;
+-	b[1] = HSOP_ALLOC_NIBBLE;
+-	b[2] = 0u;
+-	b[3] = (u8)(hap.vap_id & 0x0fu);
+-	b[4] = (u8)(total & 0xffu);
+-	b[5] = (u8)((total >> 8) & 0xffu);
+-	b[6] = HSOP_ID_CFG_EVENT;
+-	b[7] = 0u;
+-	b[8] = 0u;
+-	b[9] = 0u;
+-	b[10] = (u8)(HSOP_HCC_TAG & 0xffu);
+-	b[11] = (u8)(HSOP_HCC_TAG >> 8);
+-	b[HSOP_HCC_HDR_LEN + HSOP_CFG_TOKEN_BYTE] = HSOP_CFG_TOKEN_VALUE;
+-	b[20] = (u8)(key & 0xffu);
+-	b[21] = (u8)(key >> 8);
+-	b[22] = (u8)(body_len & 0xffu);
+-	b[23] = (u8)(body_len >> 8);
+-	memcpy(b + HSOP_HCC_HDR_LEN + 8u + 2u + 2u, body, body_len);
+-	memset(b + HSOP_HCC_HDR_LEN + 8u + 2u + 2u + body_len,
+-	       HSOP_CFG_PAD_VALUE, 4u);
++	(void)b;
+ 	return hi5622_frame_post(hap.ctx, wire, total, what, NULL);
+ }
+ 
+@@ -1138,6 +1139,45 @@
+ 			 sa, len, hap.probe_rsp_tx);
+ }
+ 
++/* A55f (2026-12-07): the default-off F1 rate-vector config-key post.
++ * Posted after the user-cfg family (process context, before the cfg80211
++ * notify/msg1); one-shot and fail-closed - any error is logged and the
++ * association path continues.  At rate_vector_cfg=0 nothing is built or
++ * posted (accepted line byte-identical). */
++static void hap_post_rate_vector_cfg(const u8 *sta)
++{
++	u8 body[20];
++	unsigned int sent = hap.rate_cfg_oneshot;
++	int rc;
++
++	if (hi5622_ap_mlme_rate_vector_cfg == 0u)
++		return;
++	rc = hap_rate_vector_cfg_gate(hi5622_ap_mlme_rate_vector_cfg, &sent);
++	hap.rate_cfg_oneshot = sent;
++	if (rc == 1)
++		return;
++	if (rc < 0) {
++		hap.assoc_rate_cfg_refused++;
++		dev_warn(&hap.ctx->pdev->dev,
++			 "ap_mlme: rate_vector_cfg=%u invalid (>1) - no 0x00E3 post\n",
++			 hi5622_ap_mlme_rate_vector_cfg);
++		return;
++	}
++	hap_build_rate_vector_body(body, sta);
++	rc = hap_post_cfg_frame("ap_mlme_rate_vector_cfg", 0x00e3u, body,
++				(u16)sizeof(body));
++	if (rc) {
++		hap.assoc_rate_cfg_refused++;
++		dev_warn(&hap.ctx->pdev->dev,
++			 "ap_mlme: rate-vector config-key 0x00E3 NOT posted (%d) - association continues (fail-closed)\n",
++			 rc);
++		return;
++	}
++	hap.assoc_rate_cfg++;
++	dev_info(&hap.ctx->pdev->dev,
++		 "ap_mlme: rate-vector config-key 0x00E3 posted (user+0x32A bit0/bit2, u16 user+0x328=0x0EFF; one-shot)\n");
++}
++
+ static void hap_handle_assoc(struct himg2_rx_frame *f)
+ {
+ 	struct hap_assoc_req req;
+@@ -1316,6 +1356,8 @@
+ 				 aid, rc);
+ 		}
+ 	}
++	/* A55f: after the user-cfg family, before the cfg80211 notify/msg1. */
++	hap_post_rate_vector_cfg(req.sa);
+ 	if (!s->host_notified) {
+ 		/* A32 P3: with ap_mlme_notify_late=1 this is the notify point
+ 		 * (after user_add + asoc states 1/3); with the accepted order
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -751,3 +751,62 @@
+ 	/* unsigned subtraction is wrap-safe for the 32-bit millisecond clock */
+ 	return (u32)(now_ms - stamp_ms) < timeout_ms;
+ }
++
++/* A55f (2026-12-07): see the header. */
++size_t hap_build_cfg_event(u8 *wire, size_t cap, u16 key, const u8 *body,
++			   u16 body_len, u8 b3)
++{
++	size_t total = 12u + 8u + 2u + 2u + (size_t)body_len + 4u;
++
++	if (!wire || !body || body_len == 0u || body_len > 0x90u ||
++	    total > cap)
++		return 0u;
++	memset(wire, 0, total);
++	wire[0] = 0u;			/* group 0 */
++	wire[1] = 0x01u;		/* alloc nibble 1 */
++	wire[2] = 0u;
++	wire[3] = (u8)(b3 & 0x0fu);
++	wire[4] = (u8)(total & 0xffu);
++	wire[5] = (u8)((total >> 8) & 0xffu);
++	wire[6] = 0x01u;		/* id 1 = config event */
++	wire[7] = 0u;
++	wire[8] = 0u;
++	wire[9] = 0u;
++	wire[10] = 0x5au;		/* tag 0x5a5a */
++	wire[11] = 0x5au;
++	wire[12u + 4u] = 0x01u;		/* token[8] byte 4 = 1 (proven carrier) */
++	wire[20] = (u8)(key & 0xffu);
++	wire[21] = (u8)(key >> 8);
++	wire[22] = (u8)(body_len & 0xffu);
++	wire[23] = (u8)(body_len >> 8);
++	memcpy(wire + 24u, body, body_len);
++	memset(wire + 24u + body_len, 0xff, 4u);	/* fixed pad trailer */
++	return total;
++}
++
++void hap_build_rate_vector_body(u8 body[20], const u8 mac[6])
++{
++	if (!body)
++		return;
++	memset(body, 0, 20u);
++	if (mac)
++		memcpy(body + 4u, mac, 6u);
++	body[0x0fu] = 0x01u;	/* user+0x32A bit2 */
++	body[0x10u] = 0xffu;	/* u16 user+0x328 = 0x0EFF (LE) */
++	body[0x11u] = 0x0eu;
++	body[0x12u] = 0x01u;	/* user+0x32A bit0 */
++}
++
++int hap_rate_vector_cfg_gate(unsigned int param, unsigned int *sent)
++{
++	if (!sent)
++		return -22;
++	if (param == 0u)
++		return 1;
++	if (param > 1u)
++		return -22;
++	if (*sent)
++		return 1;
++	*sent = 1u;
++	return 0;
++}
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -382,6 +382,25 @@
+ /* 802.11 header sanity: protocol 0, given type, sane length. */
+ int hap_frame_ok(const u8 *mpdu, u32 len, u8 type);
+ 
++/* A55f (2026-12-07): pure builders/gates for the default-off F1 rate-vector
++ * config-key post (key 0x00E3, handler CA 0x84354).  The container is the
++ * PROVEN g0-id1 config-event carrier the accepted 0x07D1/0x07D5 family
++ * already uses: 12-B H2D header (group0, alloc1, id1, tag 0x5a5a) + 8-B cfg
++ * header (token byte 4 of the 8-B header = 1) + u16 key @+0x14 + u16 len
++ * @+0x16 + body @+0x18 + 4-B 0xff trailer.  There is NO CRC: the 4-B trailer
++ * is the fixed pad value, byte-for-byte what the accepted family posts.
++ * Returns the total wire length or 0 on bad args/cap. */
++size_t hap_build_cfg_event(u8 *wire, size_t cap, u16 key, const u8 *body,
++			   u16 body_len, u8 b3);
++
++/* body = 00*4 | MAC(6) | 0*5 | 0x0F=01 | 0x10..0x11=FF 0E | 0x12=01 | 0
++ * (the decoded 0x00E3 field map: user+0x32A bit2/bit0, u16 user+0x328). */
++void hap_build_rate_vector_body(u8 body[20], const u8 mac[6]);
++
++/* One-shot/fail-closed gate: 0 = post now (and *sent set), 1 = skip (lever
++ * 0 or already sent), -22 = invalid value (>1). */
++int hap_rate_vector_cfg_gate(unsigned int param, unsigned int *sent);
++
+ /* Human-readable subtype name ("auth", "assoc-req", ...) for the dmesg
+  * evidence lines; never NULL. */
+ const char *hap_subtype_name(u8 subtype);
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -1276,9 +1276,13 @@
+ static void h2d_ls_target_ids(struct hi5622_pci *ctx, const u32 *chunks,
+ 			      unsigned int nchunk, char *out, size_t out_len)
+ {
+-	static const u16 ids[8] = {
++	/* A55f: the A53 filler ids + the A55f scheduler/submit-side ids. */
++	static const u16 ids[21] = {
+ 		0x1016u, 0x105au, 0x1077u, 0x1080u,
+ 		0x1099u, 0x109du, 0x10a3u, 0x10aau,
++		0x0375u, 0x0342u, 0x034au, 0x034fu,
++		0x03a0u, 0x1135u, 0x113du, 0x01c6u,
++		0x0567u, 0x0317u, 0x0321u, 0x032cu, 0x0332u,
+ 	};
+ 	unsigned int c, nhit = 0u, total = 0u;
+ 
+@@ -1316,7 +1320,7 @@
+ 				break;
+ 			id = h2d_bs_pk_read(ctx, payload + off + 0x0eu, 2u);
+ 			arg = h2d_bs_pk_read(ctx, payload + off + 0x14u, 4u);
+-			for (j = 0u; j < 8u; j++) {
++			for (j = 0u; j < 21u; j++) {
+ 				size_t used;
+ 
+ 				if (id != ids[j])
+@@ -1457,11 +1461,13 @@
+ 	}
+ 	/* A53 (2026-12-06): W4 filtered ids row (read-only, bounded). */
+ 	if (have) {
+-		char tids[160];
++		char tids[512];
+ 
+ 		h2d_ls_target_ids(ctx, chunk, nchunk, tids, sizeof(tids));
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 				 "tx-witness logstore: %s\n", tids);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness logstore-ids: %s\n", tids);
+ 	} else {
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 				 "tx-witness logstore: SKIPPED\n");
+--- a/h2d_send_logic.c
++++ b/h2d_send_logic.c
+@@ -847,6 +847,7 @@
+ 	out->b7c[3] = (u8)((w7c >> 24) & 0xffu);
+ 	out->u90 = w90;
+ 	out->u94 = w94;
++	out->u328 = (u16)(w328 & 0xffffu);
+ 	out->b32a = (u8)((w328 >> 16) & 0xffu);
+ 	out->b32d = (u8)((w32c >> 8) & 0xffu);
+ 	out->b32e = (u8)((w32c >> 16) & 0xffu);
+@@ -862,10 +863,10 @@
+ 	if (!e || !buf || !len)
+ 		return 0;
+ 	n += scnprintf(buf + n, len - (unsigned int)n,
+-		       "tx-witness w3b-ext: b18=0x%02x b1a=0x%02x b1c=0x%02x b20=0x%02x b21=0x%02x b40=0x%02x b44=0x%02x u50=0x%04x b7c=%02x/%02x/%02x/%02x u90=0x%08x u94=0x%08x b32a=0x%02x b32d/e/f=0x%02x,0x%02x,0x%02x ctx4=0x%02x\n",
++		       "tx-witness w3b-ext: b18=0x%02x b1a=0x%02x b1c=0x%02x b20=0x%02x b21=0x%02x b40=0x%02x b44=0x%02x u50=0x%04x b7c=%02x/%02x/%02x/%02x u90=0x%08x u94=0x%08x u328=0x%04x b32a=0x%02x b32d/e/f=0x%02x,0x%02x,0x%02x ctx4=0x%02x\n",
+ 		       e->b18, e->b1a, e->b1c, e->b20, e->b21, e->b40,
+ 		       e->b44, e->u50, e->b7c[0], e->b7c[1], e->b7c[2],
+-		       e->b7c[3], e->u90, e->u94, e->b32a, e->b32d,
+-		       e->b32e, e->b32f, e->ctx4);
++		       e->b7c[3], e->u90, e->u94, e->u328, e->b32a,
++		       e->b32d, e->b32e, e->b32f, e->ctx4);
+ 	return n;
+ }
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -298,6 +298,7 @@
+ 	u16 u50;
+ 	u8  b7c[4];
+ 	u32 u90, u94;
++	u16 u328;		/* A55f: u16 user+0x328 (0x0EFF target) */
+ 	u8  b32a, b32d, b32e, b32f;
+ 	u8  ctx4;
+ };

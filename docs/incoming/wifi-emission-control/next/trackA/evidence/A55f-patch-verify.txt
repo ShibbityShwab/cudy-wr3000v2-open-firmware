@@ -1,0 +1,4 @@
+== A55f patch 0034 verification
+0034-a55f-rate-vector-cfg.patch sha256 29123957b3ddb6818354d526906b6051de1309c856552cf79b951a5cbbccb489 size 11,694 B lines 299 hunks 13 files 6
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_ap_mlme.c (rate_vector_cfg param + F1 post at the association tail after the user-cfg family; hap_post_cfg_frame delegates to the pure carrier builder), hi5622_ap_mlme_logic.c/h (pure hap_build_cfg_event / hap_build_rate_vector_body / hap_rate_vector_cfg_gate), h2d_send.c (extended logstore id filter + tx-witness logstore-ids row), h2d_send_logic.c/h (W3B-ext u16 user+0x328). No firmware/register/wire change beyond the guarded key post; probe/BA path untouched; default 0 byte-identical.
