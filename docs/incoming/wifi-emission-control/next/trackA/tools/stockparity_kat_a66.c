@@ -32,9 +32,9 @@ int main(void)
 	check("files readable", dt && dp && so && hd);
 	if (!dt || !dp || !so || !hd) { free(dt); free(dp); free(so); free(hd); return 1; }
 	/* A66-A mirror gate: all unprotected data, no EAPOL-msg restriction */
-	check("mirror gate = all unprotected data",
-	      strstr(dt, "A66: mirror REAL unprotected data frames") != NULL &&
-	      strstr(dt, "!dec.protect && !d->eapol_mirror_pending") != NULL);
+	check("mirror gate = all data incl protected (A67)",
+	      strstr(dt, "A67: mirror ALL data frames") != NULL &&
+	      strstr(dt, "hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&") != NULL);
 	check("mirror dedup retained",
 	      strstr(dt, "hdtx_mirror_dedup_check") != NULL &&
 	      strstr(dt, "msecs_to_jiffies(40u)") != NULL);

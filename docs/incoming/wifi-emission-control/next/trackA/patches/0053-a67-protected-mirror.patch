@@ -1,0 +1,112 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -76,7 +76,7 @@
+ /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 				   u8 dst[6], u32 *reason, u32 *non_eapol,
+-				   u16 *last_etype);
++				   u16 *last_etype, u32 *protected_count);
+ #include "hi5622_dp_txrx.h"
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
+@@ -331,6 +331,7 @@
+ 	u8			eapol_mirror_mpdu[HDTX_MPDU_MAX];
+ 	u16			eapol_mirror_len;
+ 	bool			eapol_mirror_pending;
++	bool			eapol_mirror_protected;
+ };
+ 
+ /* ------------------------------------------------------------------ */
+@@ -663,6 +664,7 @@
+ 	struct hdtx_mirror_dedup dedup;
+ 	u32 mirrored;
+ 	u32 mirrored_non_eapol;
++	u32 mirrored_protected;
+ 	u32 dup;
+ 	u32 fail;
+ 	u32 reason;
+@@ -673,7 +675,8 @@
+ 
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 				   u8 dst[ETH_ALEN], u32 *reason,
+-				   u32 *non_eapol, u16 *last_etype)
++				   u32 *non_eapol, u16 *last_etype,
++				   u32 *protected_count)
+ {
+ 	if (state) *state = hdtx_mirror.mirrored ? 1u :
+ 			    (hdtx_mirror.dup || hdtx_mirror.fail) ? 2u : 0u;
+@@ -683,6 +686,7 @@
+ 	if (reason) *reason = hdtx_mirror.reason;
+ 	if (non_eapol) *non_eapol = hdtx_mirror.mirrored_non_eapol;
+ 	if (last_etype) *last_etype = hdtx_mirror.last_etype;
++	if (protected_count) *protected_count = hdtx_mirror.mirrored_protected;
+ }
+ 
+ static void hdtx_eapol_mirror_workfn(struct work_struct *work)
+@@ -746,7 +750,9 @@
+ 			etype = (u16)(((u16)d->eapol_mirror_mpdu[30] << 8) |
+ 				      (u16)d->eapol_mirror_mpdu[31]);
+ 		hdtx_mirror.mirrored++;
+-		if (etype != 0x888eu)
++		if (d->eapol_mirror_protected)
++			hdtx_mirror.mirrored_protected++;
++		else if (etype != 0x888eu)
+ 			hdtx_mirror.mirrored_non_eapol++;
+ 		hdtx_mirror.last_etype = etype;
+ 		hdtx_mirror.last_len = len;
+@@ -937,15 +943,16 @@
+ 		d->last_err = -EMSGSIZE;
+ 		return -EMSGSIZE;
+ 	}
+-	/* A60/A66: mirror REAL unprotected data frames (EAPOL msg1/msg3 AND
+-	 * ordinary data) through the class-5 direct path (same MPDU bytes;
+-	 * deferred work; the original data post stays).  Protected frames are
+-	 * NOT mirrored (no key material path). */
++	/* A67: mirror ALL data frames - protected (post-key WPA2, the MPDU is
++	 * the mac80211 software-CCMP frame) and unprotected - through the
++	 * class-5 direct path (same MPDU bytes; deferred work; the original
++	 * data post stays).  Gate: the existing experiment levers only. */
+ 	if (hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&
+-	    !dec.protect && !d->eapol_mirror_pending &&
++	    !d->eapol_mirror_pending &&
+ 	    mpdu_len <= sizeof(d->eapol_mirror_mpdu)) {
+ 		memcpy(d->eapol_mirror_mpdu, mpdu, mpdu_len);
+ 		d->eapol_mirror_len = (u16)mpdu_len;
++		d->eapol_mirror_protected = dec.protect ? true : false;
+ 		d->eapol_mirror_pending = true;
+ 		schedule_work(&d->eapol_mirror_work);
+ 	}
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -79,7 +79,8 @@
+ /* A60: direct-path EAPOL mirror witness (hi5622_data_tx.c). */
+ extern void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 					  u8 dst[6], u32 *reason,
+-					  u32 *non_eapol, u16 *last_etype);
++					  u32 *non_eapol, u16 *last_etype,
++					  u32 *protected_count);
+ 
+ /* A40 read-only witnesses (corrected addresses; the A39 values were an
+  * objdump halfword-column transposition, A40 section 1):
+@@ -1947,17 +1948,17 @@
+ 	}
+ 	/* A60: the direct-path EAPOL mirror (real hostapd msg1/msg3). */
+ 	{
+-		u32 mstate = 0u, mcount = 0u, mreason = 0u, mnon = 0u;
++		u32 mstate = 0u, mcount = 0u, mreason = 0u, mnon = 0u, mprot = 0u;
+ 		u16 mlen = 0u, met = 0u;
+ 		u8 mdst[6] = { 0u };
+ 
+ 		hi5622_data_tx_mirror_witness(&mstate, &mcount, &mlen, mdst,
+-					      &mreason, &mnon, &met);
++					      &mreason, &mnon, &met, &mprot);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s mirrored=%u non_eapol=%u last_len=%u last_et=0x%04x last_dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A66 mirrors all unprotected data; protected never mirrored)\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u last_len=%u last_et=0x%04x last_dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A67 mirrors protected and unprotected data)\n",
+ 				 mstate == 1u ? "mirrored" :
+ 				 mstate == 2u ? "skipped" : "none",
+-				 mcount, mnon, mlen, met, mdst, mreason);
++				 mcount, mprot, mnon, mlen, met, mdst, mreason);
+ 	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{

@@ -13616,3 +13616,16 @@ next step. No code evidence implicates A66 yet.
 keep the 40ms dedup/one-pending), (2) a traffic decider in the package: AP netdev gets 192.168.99.1/24 at AP up, the
 client gets 192.168.99.2/24 after connect, then ping both directions with reply counts logged (A53 W7 / A33 TRAFFIC);
 (3) fix the A50_MON_VERIFIED unbound-variable abort. Then fire -> PASS-FULL + ping replies = full data-plane proof.
+
+# 444. A67 DATA-PLANE FIRE (round334-a67): THE PROTECTED MIRROR AND THE CLIENT->AP DATA LANE BOTH WORK, BUT PING IS STILL 0/0 - THE REMAINING GAP IS PROTECTED UNICAST DATA (ICMP). EVIDENCE: (1) AP->client: `tx-witness direct-eapol: state=mirrored mirrored=15 prot=13 non_eapol=0 last_len=116 last_et=0x0800 last_dst=14:ac:60:46:83:9d` - 13 PROTECTED data frames (incl. IPv4/ICMP 116 B) were mirrored through the class-5 path; (2) client->AP: `sta-ops wire: rx frames=46 eapol=2 delivered=44 dropped=0 bad=2 data_eth=42 last_et=0x0806 last_len=42` - 42 non-EAPOL Ethernet MSDUs (ARP, 42 B) delivered to the AP netdev; (3) the client CONNECTED (A33 connected=1, CTRL-EVENT-CONNECTED) and the in-fire ping ran - `A53 W7 TRAFFIC: client_ip=192.168.99.2 ap_ip=192.168.99.1 connected=1 client_to_ap=0 ap_to_client=0 -> 0` (100% loss both directions). So ARP-class (GTK/broadcast) RX works and protected TX mirror works at the AP, but end-to-end ICMP does not. The likely next decode: protected UNICAST (PTK) data handling - whether the firmware converts PTK-encrypted client MSDUs to Ethernet (the 42 ARP frames are GTK/broadcast-class), and whether the mirrored protected MPDU is accepted/decrypted by the client (original data-path post may not radiate; the mirror may be a replay-duplicate). A28 was invalid this run (tx_completions=0) and the A50 monitor unavailable (mon_ok=0), so monitor-side sniffing was not available; counters are authoritative.
+
+* Mirror: 15 frames (13 protected + EAPOL msg1/msg3), last IPv4 len=116; the original data-path post unchanged.
+* RX: 42 ARP-class MSDUs delivered; bad=2; the eth whitelist and classifier behave as designed.
+* Ping: 3/3 lost each way (logged in fire.log lines 33-39). Box AP netdev got 192.168.99.1 (ap-net.txt IP_SET);
+  client got 192.168.99.2; both interfaces up. So this is data-path-crypto/decrypt semantics, not IP config.
+* Lane: A33 connected=1 but A33 RESULT INVALID only via A28 tx_completions=0; A52 INVALID (a28_valid=0); the 4-way
+  outcome itself is intact. A50 monitor unavailable (mon_ok=0).
+
+**Next: decode protected-unicast data (RX PTK decrypt/conversion, TX mirror PN/replay/acceptance), then either (a) install
+RX/TX CCMP keys where the firmware expects them (wpa_keys path decode), or (b) route protected data through the 802.11
+path with mac80211 software crypto instead of the eth lane / mirror. Then rerun the ping decider.

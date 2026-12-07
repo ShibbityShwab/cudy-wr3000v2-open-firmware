@@ -1,0 +1,4 @@
+== A67 patch 0053 verification
+0053-a67-protected-mirror.patch sha256 4e11a925b5b461f1f2e8ff35d5b8574ea3c970e0e0d86166ee033d66a489952b size 4,560 B lines 112 hunks 9 files 2
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_data_tx.c (mirror gate drops the !dec.protect restriction: both protected and unprotected data; eapol_mirror_protected captured at queue time; mirrored_protected counter), h2d_send.c (direct-eapol row prints prot + non_eapol). Same MPDU bytes via himg_build_hcc_mgmt_tx_data -> hi5622_frame_post; original data post unchanged; 4/40ms FNV dedup and one-pending retained; gates = data_tx_notify_mode==2 && mgmt_ctl_parity==0 only; default byte-identical; no firmware write.
