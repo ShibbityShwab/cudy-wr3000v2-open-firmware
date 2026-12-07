@@ -49,9 +49,11 @@ int main(void)
 	hex(aad, HCCMP_AAD_LEN, hx);
 	check("AAD 32-B layout (be16 hdrlen-2, masked FC, A1A2A3, SC, qos=0)",
 	      strcmp(hx, "00160842001122334455aabbccddeeff11223344556600000000000000000000") == 0);
-	check("AAD prefix/FC bytes", aad[0] == 0x00 && aad[1] == 0x16 &&
-	      aad[2] == 0x08 && aad[3] == 0x42 && aad[22] == 0 && aad[23] == 0 &&
-	      aad[24] == 0 && aad[31] == 0);
+	check("AAD buffer 32-B layout (assoc = aad+2, len 22)",
+	      aad[0] == 0x00 && aad[1] == 0x16 && aad[2] == 0x08 &&
+	      aad[3] == 0x42 && aad[22] == 0 && aad[23] == 0 &&
+	      aad[24] == 0 && aad[25] == 0 && aad[31] == 0 &&
+	      ((aad[0] << 8) | aad[1]) == 22);
 	hccmp_nonce(nonce, hdr, 1u);
 	hex(nonce, 16, hx);
 	check("B0 nonce = 01 | flags | A2 | PN", strcmp(hx, "0100aabbccddeeff0000000000010000") == 0);
@@ -62,7 +64,7 @@ int main(void)
 	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_SET_TAG, 16, NULL) == 1 &&
 	     EVP_EncryptInit_ex(ctx, NULL, NULL, tk, nonce + 1) == 1 &&
 	     EVP_EncryptUpdate(ctx, NULL, &n, NULL, 28) == 1 &&
-	     EVP_EncryptUpdate(ctx, NULL, &n, aad, HCCMP_AAD_LEN) == 1 &&
+	     EVP_EncryptUpdate(ctx, NULL, &n, aad + 2, 22) == 1 &&
 	     EVP_EncryptUpdate(ctx, got, &n, pt, 28) == 1 && n == 28 &&
 	     EVP_EncryptFinal_ex(ctx, got + n, &n) == 1 &&
 	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_GET_TAG, 16, got + 28) == 1;
@@ -70,14 +72,15 @@ int main(void)
 	hex(got, 44, hx);
 	check("AES-CCM construction matches mac80211 fields", ok);
 	check("known-answer ciphertext+MIC (32-B AAD)", ok &&
-	      strcmp(hx, "1d5b55b00e882362a52ed753818187bf4008e0e7be51bc95aaf26eddc638c01ff6f9d7db447dbe9f89df5fda") == 0);
+	      strcmp(hx, "1d5b55b00e882362a52ed753818187bf4008e0e7be51bc95aaf26edd075f6578823cc058715b0c9e3047a9d9") == 0);
 	/* kernel path source guards */
 	check("param default + gate", strstr(dt, "unsigned int hi5622_data_tx_ccmp;") != NULL &&
 	      strstr(dt, "hi5622_data_tx_ccmp == 1u && d->eapol_mirror_protected") != NULL);
 	check("ccm(aes) + authsize + assoclen",
 	      strstr(dt, "crypto_alloc_aead(\"ccm(aes)\"") != NULL &&
 	      strstr(dt, "crypto_aead_setauthsize(d->ccmp_tfm, HCCMP_MIC_LEN)") != NULL &&
-	      strstr(dt, "aead_request_set_ad(req, HCCMP_AAD_LEN)") != NULL &&
+	      strstr(dt, "aead_request_set_ad(req, assoclen)") != NULL &&
+	      strstr(dt, "sg_set_buf(&sg[0], aadbuf + 2u, assoclen)") != NULL &&
 	      strstr(slurp("hi5622_ccmp_logic.h"), "HCCMP_AAD_LEN\t32u") != NULL);
 	check("fail-closed without key", strstr(dt, "hdtx_mirror.ccmp_fail++") != NULL &&
 	      strstr(dt, "no plaintext protected frame") != NULL);

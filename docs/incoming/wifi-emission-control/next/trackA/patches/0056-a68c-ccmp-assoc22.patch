@@ -1,0 +1,72 @@
+--- a/hi5622_ccmp_logic.c
++++ b/hi5622_ccmp_logic.c
+@@ -25,14 +25,17 @@
+ {
+ 	u16 fc = (u16)((u16)hdr[0] | ((u16)hdr[1] << 8));
+ 	u16 mask = (u16)(fc & ~(0x0800u | 0x1000u | 0x2000u));
+-	u16 len_a = 22u;		/* hdrlen (24) - 2 (mac80211 ccmp_gcmp_aad) */
++	u8 qos = (u8)(((fc >> 2) & 0x03u) == 0x02u && (fc & 0x0080u) != 0u);
++	u8 a4 = (u8)((fc & 0x0300u) == 0x0300u);
++	u16 len_a = (u16)(22u + (qos ? 2u : 0u) + (a4 ? 6u : 0u));
++	u8 qos_tid = qos ? hdr[24] : 0u;
+ 
+ 	/* non-management: also zero subtype bits b4..b6; then set Protected */
+ 	if (((fc >> 2) & 0x03u) != 0u)
+ 		mask = (u16)(mask & ~0x0070u);
+ 	mask = (u16)(mask | 0x4000u);
+ 	memset(out, 0, HCCMP_AAD_LEN);
+-	out[0] = (u8)(len_a >> 8);	/* be16(hdrlen-2) = 0x0016 */
++	out[0] = (u8)(len_a >> 8);	/* ccmp_gcmp_aad: be16(len_a) */
+ 	out[1] = (u8)(len_a & 0xffu);
+ 	out[2] = (u8)(mask & 0xffu);	/* masked FC, LE */
+ 	out[3] = (u8)(mask >> 8);
+@@ -42,10 +45,17 @@
+ 	out[13] = hdr[13]; out[14] = hdr[14]; out[15] = hdr[15];
+ 	out[16] = hdr[16]; out[17] = hdr[17]; out[18] = hdr[18];	/* A3 */
+ 	out[19] = hdr[19]; out[20] = hdr[20]; out[21] = hdr[21];
+-	out[22] = (u8)(hdr[22] & 0x0fu);	/* SC: seq low nibble, frag */
++	out[22] = (u8)(hdr[22] & 0x0fu);	/* frag; seq masked */
+ 	out[23] = 0u;
+-	out[24] = 0u;			/* qos_tid (0 for non-QoS) */
+-	/* out[25..31] zero (A4/QC slot) */
++	if (a4) {
++		out[24] = hdr[24]; out[25] = hdr[25]; out[26] = hdr[26];
++		out[27] = hdr[27]; out[28] = hdr[28]; out[29] = hdr[29];
++		out[30] = qos_tid;
++		out[31] = 0u;
++	} else {
++		out[24] = qos_tid;	/* QC slot (0 for non-QoS) */
++		/* out[25..31] zero */
++	}
+ }
+ 
+ void hccmp_nonce(u8 out[16], const u8 hdr[], u64 pn)
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -732,6 +732,7 @@
+ 	const u8 *mpdu = d->eapol_mirror_mpdu;
+ 	u16 len = d->eapol_mirror_len;
+ 	u8 tk[16], keyid = 0u, aad[HCCMP_AAD_LEN], b0[16];
++	size_t assoclen;
+ 	u64 pn = 0u;
+ 	u8 *buf, *aadbuf;
+ 	struct scatterlist sg[3];
+@@ -766,13 +767,16 @@
+ 	}
+ 	aadbuf = (u8 *)req + reqsize;
+ 	memcpy(aadbuf, aad, HCCMP_AAD_LEN);
++	/* kernel mac80211 aes_ccm.h: assoc pointer = aad+2, assoclen =
++	 * be16(aad[0..1]) (22 for our non-QoS 3-address data header). */
++	assoclen = (size_t)(((size_t)aadbuf[0] << 8) | (size_t)aadbuf[1]);
+ 	sg_init_table(sg, 3);
+-	sg_set_buf(&sg[0], aadbuf, HCCMP_AAD_LEN);
++	sg_set_buf(&sg[0], aadbuf + 2u, assoclen);
+ 	sg_set_buf(&sg[1], buf + 32u, plen);
+ 	sg_set_buf(&sg[2], buf + 32u + plen, HCCMP_MIC_LEN);
+ 	aead_request_set_tfm(req, d->ccmp_tfm);
+ 	aead_request_set_crypt(req, sg, sg, plen, b0);
+-	aead_request_set_ad(req, HCCMP_AAD_LEN);
++	aead_request_set_ad(req, assoclen);
+ 	rc = crypto_aead_encrypt(req);
+ 	kfree_sensitive(req);
+ 	if (rc) {

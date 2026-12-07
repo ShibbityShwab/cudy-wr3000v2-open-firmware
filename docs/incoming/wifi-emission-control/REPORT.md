@@ -13675,3 +13675,14 @@ next decode is the class-5 protected-MPDU/firmware path, not the AAD.
 
 **Next: A68c rebuild -> round336 stage/audit -> fire.** Expected: PASS-FULL retained; direct-eapol `ccmp>=1 fail=0`;
 `A53 W7 TRAFFIC client_to_ap>=1 ap_to_client>=1 -> 1`; data_eth last_et 0x0800/0x0806.
+
+# 448. A68c-ARP FIRE (round337-a68c-arp): STATIC ARP DID NOT UNBLOCK PING; THE CLIENT RECEIVED NOTHING DURING THE TRAFFIC WINDOW. Evidence: CCMP mirror is healthy (`direct-eapol mirrored=12 prot=10 non_eapol=0 ccmp=10 fail=0 pn=0x9 keyid=2 last_len=84 last_et=0x0806 last_dst=ff:ff:ff:ff:ff:ff` - key selection is correct: multicast -> GTK + default idx (2), unicast -> pairwise keyid 0, per hi5622_ccmp_tx_prepare), the client CONNECTED (Key negotiation completed, CTRL-EVENT-CONNECTED), the static neighbours were installed both ways, yet `A53 W7 TRAFFIC client_to_ap=0 ap_to_client=0 -> 0` and the new diagnostic `A53 W7B DIAG rx_pkts_delta=0 rx_bytes_delta=0` with the client station dump showing `rx packets: 44, tx packets: 41, tx failed: 9, signal -36` - i.e. over the whole ping window the client received NOTHING (no beacons/ARP/ICMP), while it transmitted. So the failure is NOT ARP/broadcast-key related and NOT CCMP construction (KAT-verified independently); the open question is whether the class-5 direct path actually RADIATES protected (CCMP) data MPDUs (unprotected EAPOL msg1/msg3 on the same path ARE received, which is how the client connected) or whether the client MAC receives and drops them (MIC/replay). A28 was invalid this run (A33/A52 INVALID deciders) but the underlying connected=1 + counters are intact.
+
+* Mirror: 10 protected frames encrypted (fail=0), last broadcast ARP keyid=2 (GTK default idx) - key selection semantics are right.
+* Client RX deltas 0 B / 0 pkts; station dump rx=44 pkts total (mostly pre-window), tx=41, tx failed=9 - the client was not sent anything it counted.
+* Both pings 100% loss with static ARP; box AP netdev had 192.168.99.1, client 192.168.99.2.
+
+**Next: package-only diagnostic fire (round338)** - add client mac80211 PHY-level RX counters (`/sys/kernel/debug/ieee80211/phy*/statistics/rx_packets` and
+`rx_dropped`, `/sys/class/net/wlan0/statistics/*` deltas, full `iw dev wlan0 station dump`, host dmesg wlan0/mac80211 lines) plus AP-side mirror-post counts before/after the pings.
+That distinguishes: (a) PHY RX delta > 0 with netdev delta 0 => frames radiate and the client MAC drops them (MIC/PN/class-5 header) -> decode the protected MPDU acceptance;
+(b) PHY RX delta 0 => the class-5 path does not radiate protected data frames at all -> decode the firmware mgmt-TX lane acceptance of Protected data MPDUs / find a radiating path for protected data.
