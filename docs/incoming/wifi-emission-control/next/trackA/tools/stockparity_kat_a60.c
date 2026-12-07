@@ -79,8 +79,8 @@ int main(void)
 	check("mirror gated ntm==2 && ctl==0",
 	      strstr(dt, "hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity") != NULL);
 	check("mirror gate = all data incl protected (A67)",
-	      strstr(dt, "A67: mirror ALL data frames") != NULL &&
-	      strstr(dt, "hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&") != NULL);
+	      strstr(dt, "A67/A74: mirror ALL data frames") != NULL &&
+	      strstr(dt, "hi5622_data_tx_notify_mode == 2u") != NULL);
 	check("mirror defers via work", strstr(dt, "schedule_work(&d->eapol_mirror_work)") != NULL &&
 	      strstr(dt, "hi5622_frame_post(ctx, wire, wire_len, \"data_eapol_direct\"") != NULL);
 	check("mirror witness row", strstr(dt, "hi5622_data_tx_mirror_witness") != NULL);

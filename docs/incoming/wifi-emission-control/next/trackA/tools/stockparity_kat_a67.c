@@ -22,16 +22,21 @@ int main(void)
 	check("files readable", dt && hd);
 	if (!dt || !hd) { free(dt); free(hd); return 1; }
 	check("protected mirror gate (no !dec.protect)",
-	      strstr(dt, "A67: mirror ALL data frames") != NULL &&
-	      strstr(dt, "if (hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&") != NULL &&
+	      strstr(dt, "A67/A74: mirror ALL data frames") != NULL &&
+	      strstr(dt, "hi5622_data_tx_notify_mode == 2u") != NULL &&
+	      strstr(dt, "!hi5622_mgmt_ctl_parity") != NULL &&
 	      strstr(dt, "!dec.protect && !d->eapol_mirror_pending") == NULL);
 	check("gate still limited to the experiment levers",
 	      strstr(dt, "hi5622_data_tx_notify_mode == 2u") != NULL &&
 	      strstr(dt, "!hi5622_mgmt_ctl_parity") != NULL &&
 	      strstr(dt, "mpdu_len <= sizeof(d->eapol_mirror_fifo[0].mpdu)") != NULL);
-	check("A74 FIFO depth 8", strstr(dt, "eapol_mirror_fifo[8]") != NULL &&
-	      strstr(dt, "(d->eapol_mirror_head + 1u) & 7u") != NULL &&
-	      strstr(dt, "dropped_mirror_full++") != NULL);
+	check("A74b FIFO depth 16 + spinlock + N1 snapshot",
+	      strstr(dt, "eapol_mirror_fifo[HDTX_MIRROR_FIFO_DEPTH]") != NULL &&
+	      strstr(dt, "spin_lock_irqsave(&d->lock, flags)") != NULL &&
+	      strstr(dt, "dropped_mirror_full++") != NULL &&
+	      strstr(dt, "i < 8; i++") != NULL &&
+	      strstr(dt, "memcpy(snap, frame,") != NULL &&
+	      strstr(dt, "memcpy(hdtx_mirror.last_hdr, snap") != NULL);
 	check("dedup retained", strstr(dt, "hdtx_mirror_dedup_check") != NULL &&
 	      strstr(dt, "msecs_to_jiffies(40u)") != NULL);
 	check("protected flag captured at queue time",

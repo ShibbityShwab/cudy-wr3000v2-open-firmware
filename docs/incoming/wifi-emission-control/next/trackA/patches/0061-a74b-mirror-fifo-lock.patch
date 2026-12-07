@@ -1,0 +1,177 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -77,6 +77,8 @@
+ /* A61: early bounded RX drain (data_tx_notify_mode==2 only). */
+ #define HDTX_RX_EARLY_ITERS	120u
+ #define HDTX_RX_EARLY_MS	500u
++/* A74b: mirror ring depth 16 (one slot reserved => usable 8+; 8-frame bursts safe). */
++#define HDTX_MIRROR_FIFO_DEPTH	16u
+ 
+ /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+@@ -369,7 +371,7 @@
+ 		u16	len;
+ 		u8	protected;
+ 		u16	user;
+-	} eapol_mirror_fifo[8];
++	} eapol_mirror_fifo[HDTX_MIRROR_FIFO_DEPTH];
+ 	u8			eapol_mirror_head;
+ 	u8			eapol_mirror_tail;
+ };
+@@ -872,6 +874,7 @@
+ 	size_t wire_len = 0u;
+ 	u32 hash;
+ 	u16 len;
++	u8 snap[40];
+ 	int rc;
+ 
+ 	if (!d || !d->c || !d->c->ctx)
+@@ -910,6 +913,10 @@
+ 		}
+ 		frame = cframe ? cframe : d->eapol_mirror_mpdu;
+ 	}
++	/* A74b N1: snapshot the built MPDU before any free so the witness
++	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
++	memset(snap, 0, sizeof(snap));
++	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
+ 	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
+ 	if (!wire) {
+ 		if (frame != d->eapol_mirror_mpdu)
+@@ -956,9 +963,7 @@
+ 		/* A71: populate last_hdr on both paths + unicast/mcast protected
+ 		 * witness bookkeeping (read-only). */
+ 		memset(hdtx_mirror.last_hdr, 0, sizeof(hdtx_mirror.last_hdr));
+-		memcpy(hdtx_mirror.last_hdr, frame,
+-		       len < sizeof(hdtx_mirror.last_hdr) ? len :
+-		       sizeof(hdtx_mirror.last_hdr));
++		memcpy(hdtx_mirror.last_hdr, snap, sizeof(hdtx_mirror.last_hdr));
+ 		if (d->eapol_mirror_protected) {
+ 			bool mcast = is_multicast_ether_addr(d->eapol_mirror_mpdu + 4u);
+ 
+@@ -974,12 +979,10 @@
+ 				hdtx_mirror.last_uni_protect = 1u;
+ 				hdtx_mirror.last_uni_len = len;
+ 				hdtx_mirror.last_uni_fc =
+-					(u16)(((u16)frame[0]) | ((u16)frame[1] << 8));
++					(u16)(((u16)snap[0]) | ((u16)snap[1] << 8));
+ 				memset(hdtx_mirror.last_uni_hdr, 0,
+ 				       sizeof(hdtx_mirror.last_uni_hdr));
+-				memcpy(hdtx_mirror.last_uni_hdr, frame,
+-				       len < sizeof(hdtx_mirror.last_uni_hdr) ? len :
+-				       sizeof(hdtx_mirror.last_uni_hdr));
++				memcpy(hdtx_mirror.last_uni_hdr, snap, sizeof(hdtx_mirror.last_uni_hdr));
+ 				hdtx_mirror.last_uni_valid = 1u;
+ 			}
+ 		}
+@@ -1076,22 +1079,35 @@
+ 	if (!d)
+ 		return;
+ 	for (i = 0; i < 8; i++) {
+-		struct hdtx_mirror_entry *e;
+-		u16 len;
++		unsigned long flags;
++		u16 len = 0u;
++		u8 prot = 0u;
++		u16 user = 0u;
+ 
++		spin_lock_irqsave(&d->lock, flags);
+ 		if (d->eapol_mirror_tail == d->eapol_mirror_head) {
+ 			d->eapol_mirror_pending = false;
++			spin_unlock_irqrestore(&d->lock, flags);
+ 			return;
+ 		}
+-		e = &d->eapol_mirror_fifo[d->eapol_mirror_tail];
+-		d->eapol_mirror_tail = (u8)((d->eapol_mirror_tail + 1u) & 7u);
+-		len = e->len;
++		{
++			struct hdtx_mirror_entry *e =
++				&d->eapol_mirror_fifo[d->eapol_mirror_tail];
++
++			len = e->len;
++			prot = e->protected;
++			user = e->user;
++			if (len <= sizeof(d->eapol_mirror_mpdu))
++				memcpy(d->eapol_mirror_mpdu, e->mpdu, len);
++			d->eapol_mirror_tail = (u8)((d->eapol_mirror_tail + 1u) &
++						    (HDTX_MIRROR_FIFO_DEPTH - 1u));
++		}
++		spin_unlock_irqrestore(&d->lock, flags);
+ 		if (len > sizeof(d->eapol_mirror_mpdu))
+ 			continue;
+-		memcpy(d->eapol_mirror_mpdu, e->mpdu, len);
+ 		d->eapol_mirror_len = len;
+-		d->eapol_mirror_protected = e->protected ? true : false;
+-		d->eapol_mirror_user = e->user;
++		d->eapol_mirror_protected = prot ? true : false;
++		d->eapol_mirror_user = user;
+ 		hdtx_mirror_post_one(d);
+ 	}
+ 	if (d->eapol_mirror_tail != d->eapol_mirror_head)
+@@ -1203,33 +1219,45 @@
+ 		d->last_err = -EMSGSIZE;
+ 		return -EMSGSIZE;
+ 	}
+-	/* A67: mirror ALL data frames (A74: depth-8 FIFO so bursts post fully). */
++	/* A67/A74: mirror ALL data frames through a locked depth-16 ring FIFO
++	 * (A74b: spin_lock_irqsave serializes head/tail vs the workqueue). */
+ 	if (hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&
+ 	    mpdu_len <= sizeof(d->eapol_mirror_fifo[0].mpdu)) {
+-		u8 next = (u8)((d->eapol_mirror_head + 1u) & 7u);
++		unsigned long flags;
++		bool schedule = false;
+ 
+-		if (next == d->eapol_mirror_tail) {
+-			hdtx_mirror.dropped_mirror_full++;
+-		} else {
+-			struct hdtx_mirror_entry *e =
+-				&d->eapol_mirror_fifo[d->eapol_mirror_head];
+-			u32 qlen;
++		spin_lock_irqsave(&d->lock, flags);
++		{
++			u8 next = (u8)((d->eapol_mirror_head + 1u) &
++				       (HDTX_MIRROR_FIFO_DEPTH - 1u));
+ 
+-			memcpy(e->mpdu, mpdu, mpdu_len);
+-			e->len = (u16)mpdu_len;
+-			e->protected = dec.protect ? 1u : 0u;
+-			e->user = (hi5622_data_tx_user && d->peer_bound &&
+-				   dec.protect &&
+-				   !is_multicast_ether_addr(mpdu + 4u)) ?
+-				  d->peer_user : 0u;
+-			d->eapol_mirror_head = next;
+-			qlen = (u32)((d->eapol_mirror_head + 8u -
+-				      d->eapol_mirror_tail) & 7u);
+-			if (qlen > hdtx_mirror.fifo_max)
+-				hdtx_mirror.fifo_max = qlen;
+-			d->eapol_mirror_pending = true;
+-			schedule_work(&d->eapol_mirror_work);
++			if (next == d->eapol_mirror_tail) {
++				hdtx_mirror.dropped_mirror_full++;
++			} else {
++				struct hdtx_mirror_entry *e =
++					&d->eapol_mirror_fifo[d->eapol_mirror_head];
++				u32 qlen;
++
++				memcpy(e->mpdu, mpdu, mpdu_len);
++				e->len = (u16)mpdu_len;
++				e->protected = dec.protect ? 1u : 0u;
++				e->user = (hi5622_data_tx_user && d->peer_bound &&
++					   dec.protect &&
++					   !is_multicast_ether_addr(mpdu + 4u)) ?
++					  d->peer_user : 0u;
++				d->eapol_mirror_head = next;
++				qlen = (u32)((d->eapol_mirror_head + HDTX_MIRROR_FIFO_DEPTH -
++					      d->eapol_mirror_tail) &
++					     (HDTX_MIRROR_FIFO_DEPTH - 1u));
++				if (qlen > hdtx_mirror.fifo_max)
++					hdtx_mirror.fifo_max = qlen;
++				d->eapol_mirror_pending = true;
++				schedule = true;
++			}
+ 		}
++		spin_unlock_irqrestore(&d->lock, flags);
++		if (schedule)
++			schedule_work(&d->eapol_mirror_work);
+ 	}
+ 
+ 	spin_lock_irqsave(&d->lock, flags);
