@@ -1,0 +1,17 @@
+--- a/hi5622_sta_ops_logic.c
++++ b/hi5622_sta_ops_logic.c
+@@ -529,8 +529,12 @@
+ 		return 0;
+ 	et = (u16)(((u16)eth[12] << 8) | (u16)eth[13]);
+ 	if (et == 0x888eu) {
+-		/* EAPOL-Key (type 3) is the pre-authorization handshake lane */
+-		if (len >= 16u && eth[14] == 0x02u && eth[15] == 0x03u)
++		/* EAPOL-Key (type 3) is the pre-authorization handshake lane.
++		 * A65: EAPOL version 1 is the common WPA2 supplicant version on
++		 * the wire (the client's real msg2 starts 01 03 00 75 ...);
++		 * version 2 is also valid.  Accept both. */
++		if (len >= 16u && (eth[14] == 0x01u || eth[14] == 0x02u) &&
++		    eth[15] == 0x03u)
+ 			return 1;
+ 		return 0;
+ 	}

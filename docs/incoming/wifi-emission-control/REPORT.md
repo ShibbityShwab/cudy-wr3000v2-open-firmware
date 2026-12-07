@@ -13550,3 +13550,23 @@ log unconditional, rebuild/stage/audit, then one fire: window start ~45 s -> arm
 **Next: A65 (dispatched)** - accept EAPOL version 1 or 2 in hsop_rx_eth_classify (+ KAT boundary: v1 accept, v0/v3
 reject, type 2/4 reject), rebuild/stage/audit/fire. Expected: `sta-ops rx eth: EAPOL-Key delivered pre-auth
 eapol_type=3 key_info=0x010a` -> hostapd received 2/4 -> msg3 mirror -> client 4/4 -> CTRL-EVENT-CONNECTED = PASS-FULL.
+
+# 440. ★★ PASS-FULL ACHIEVED - THE WPA2 CLIENT COMPLETES THE 4-WAY HANDSHAKE UNDER THE CLEAN-ROOM DRIVER. round332-a65 attempt 2: A33 GATES eapol_posts=3 eapol_tx=3 msg1=1 msg3=2 client_eapol_rx=1 connected=1 -> `A33 RESULT : PASS-FULL - the client completed WPA2 (CTRL-EVENT-CONNECTED)`; A52 RESULT PASS-FULL (client CTRL-EVENT-CONNECTED, BEACON=PASS VALID-AP=1); A53 CONTEXT PASS-FULL; A55 RESULT PASS-FULL; A54 client_rx=1. CLIENT SUPPPLICANT: `WPA: Sending EAPOL-Key 2/4`, `WPA: Sending EAPOL-Key 4/4`, `WPA: Key negotiation completed with 02:00:68:69:35:01 [PTK=CCMP GTK=CCMP]`, `CTRL-EVENT-CONNECTED - Connection to 02:00:68:69:35:01 completed`. THE RX ETH DELIVERY THAT WAS THE LAST BYTE: dmesg `sta-ops rx eth: EAPOL-Key delivered pre-auth eapol_type=3 key_info=0x030a len=113 (ethertype 0x888e)` at 57.98 s. The A65 EAPOL version-1 fix + A64 AP-start window + A61 eth delivery + A60 mirror + A56 0x014D rate-context lever all worked together. THE CAMPAIGN PRIMARY OBJECTIVE IS MET.
+
+Evidence chain in one run:
+
+* Lane: A28 valid=1 (auth_posts=26, assoc_rsp_tx=2, assoc_ok=1, client_past_auth=1); A51 msg1 PASS; A33 msg1=1 msg3=2
+  client_eapol_rx=1 connected=1; A52 PASS-FULL (beacon HT20 gates PASS, VALID-AP=1); A53 PASS-FULL; A55 PASS-FULL
+  (direct-eapol state=mirrored mirrored=3 last_len=187 - the class-5 mirror carried msg1 and msg3); A54 client_rx=1.
+* Client: EAPOL-Key 2/4 sent, 4/4 sent, `WPA: Key negotiation completed ... [PTK=CCMP GTK=CCMP]`,
+  `CTRL-EVENT-CONNECTED - Connection to 02:00:68:69:35:01 completed [id=0]` - WPA2 complete, CCMP PTK/GTK installed.
+* RX delivery: `sta-ops rx eth: EAPOL-Key delivered pre-auth eapol_type=3 key_info=0x030a len=113 (ethertype
+  0x888e)` - the A65 version-1 acceptance let the real msg2/msg4 through the eth lane to hostapd.
+* A51 RESULT itself is INVALID only because the h2d_status in-run user witness source was MISSING (a printed-witness
+  gap, not in A51_GATE_OK) - the authoritative A33/A52/A53/A55 all classify PASS-FULL.
+* Attempt 1 of this fire was a client timing dud; attempt 2 connected.
+
+**The clean-room driver now: authenticates + associates the WPA2 client, delivers real hostapd EAPOL msg1 over the
+class-5 direct path, receives the client msg2/msg4 through the DP RX Ethernet lane, mirrors msg3, and completes the
+4-way with CCMP keys installed and the client CONNECTED.** Remaining project work is post-link: repeatability/
+multi-client robustness, OpenWrt target/DTS/image recipe and documentation/upstream pieces.

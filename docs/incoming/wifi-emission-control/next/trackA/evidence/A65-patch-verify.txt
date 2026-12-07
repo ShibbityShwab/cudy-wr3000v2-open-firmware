@@ -1,0 +1,4 @@
+== A65 patch 0051 verification
+0051-a65-eapol-version1.patch sha256 c1e5219202f5d4e7e0ab3a1c04d43328ff21f73e7f36b4c02d1bd4a0cf7ca95b size 657 B lines 17 hunks 1 files 1 (hi5622_sta_ops_logic.c)
+forward apply on fresh pre-edit copy == tree (FWD_IDENTICAL); reverse == pre-edit base (REV_IDENTICAL); git apply --check OK.
+scope: one-line semantic fix in hsop_rx_eth_classify(): accept EAPOL version 1 OR 2 with type 3. Non-EAPOL/authorized lane unchanged; everything else (A64 trigger, A63 window, A62 arm, A61 delivery, A60 mirror, witnesses) untouched; no firmware write.

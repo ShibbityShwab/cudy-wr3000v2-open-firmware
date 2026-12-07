@@ -1,0 +1,4 @@
+== A65 evidence
+- A64 fire dmesg: `sta-ops rx eth: drop reason=not-eapol et=0x888e len=135 (A63)` -> the client msg2 reached the new eth lane but was rejected because the classifier required eth[14]==0x02 (EAPOL version 2). The client's TX hexdump starts `01 03 00 75 ...` -> EAPOL version 1 is valid on the wire.
+- Fix: `if (len >= 16u && (eth[14] == 0x01u || eth[14] == 0x02u) && eth[15] == 0x03u) return 1;` with a comment (version 1 is the common WPA2 supplicant version; version 2 also valid).
+- KAT cases: version 1 + type 3 accepted; version 2 accepted; version 0 and 3 rejected; type 2 and type 4 rejected; non-EAPOL authorized still data-deliver (2) / unauthorized drop (0); short frame dropped; EAPOL pre-auth independent of authorized.

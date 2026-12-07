@@ -1,0 +1,4 @@
+== A65 EAPOL version-1 classifier fix (params stay 109; default byte-identical)
+- module 724640ff70bb6d49776635a301cbf15be6ee8ef643d9258d5e26480174a1490d size 2,111,436 B params=109; strip-debug deploy 3db50c758568175e8d551a12c24ba8f8186f598bcf20001b9fe2fb687f3ed6ad size 646,996 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 4ef46707ff68150ec1ff37cdda6856c707615bdd05f8a25d16db415cc7137d37 (new A65 block); KAT tools/stockparity_kat_a65.c 1be184fca031c5223ad6ea15905c03be5e0f66f25163b122d00ca2ef5ce50bcf (10 checks)
