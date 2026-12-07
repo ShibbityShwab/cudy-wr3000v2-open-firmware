@@ -12679,3 +12679,50 @@ request consumer and the req+0x22 submit gate to find why a completed data-class
 Evidence: build/linux-kbuild/waves/round313-a55e/ (fire.log, a28/, a33-early/, box-out.log, monitor-sniff.pcap,
 client-eapol.*); attempts 1-2 in prior-dud/; /tmp/fireA55e-main.log. Frozen package round313-a55e: wrapper 9a0de06b,
 rung cfd24af8, manifest b7c01574; module 57ca55d4/2,039,056/108, deploy de420aac/616,284/108, patch 0033 043a082d.
+
+# 411. SMAC REQUEST-CONSUMER DECODE: ROOT CAUSE FOUND - THE DATA-CLASS REQUEST IS BUILT AND SUBMITTED, BUT ITS TX-DESCRIPTOR RATE VECTOR req+0xA0 IS FORCED TO 0 (FUN_000D6326 FIRST GATE: u8[row+0xFE]==0 && user+0x32A&4==0; the alternate branch fails u8[user+0x21]=0x02 not in 5..12) AND IS COPIED VERBATIM INTO desc+0xCC; THE MGMT CLASS RADIATES BECAUSE ITS HANDLER WRITES A HOST RATE/TX VECTOR INTO THE PER-TID ROW AND SUBMITS A DIRECT DESCRIPTOR+DR NODE, NEVER CALLING FUN_000D6326. RECOMMENDED HOST-SIDE FIX F1 = DEFAULT-OFF CONFIG KEY 0x00E3 (sets user+0x32A bit0, user+0x328=0x0EFF -> nonzero rate word from the firmware class-1 own value); A55f BUILD DISPATCHED; ONE FIRE (round314-a55f) AFTER STAGE+AUDIT
+
+The decode (build/audit/smac-request-consumer-decode.md, 200 lines; analysis in
+build/linux-kbuild/waves/round313-a55e/analysis/) traced the data-class request from the class-1 builder into the
+consumer and PHY descriptor path:
+
+* **[V] The request IS built and submitted.** The filler sets `req+0x22 = (old&0xC07F)|0x80` at CA 0xEE5DA-0xEE5E2
+  *before* the rate calls; the scheduler gate (CA 0x8F2CE-0x8F2D6) and the HAL-op gate (CA 0xEC96A-0xEC972) pass it,
+  and a zero rate word is not an error. The host "completed=4" is the host ring rptr advance
+  (hi5622_data_tx.c:910-940) - ring-consume, not air.
+* **[V] The break is the TX-descriptor rate vector.** `req+0xA0 = FUN_000AE1A8 -> FUN_000D6326(...) & 0x3fff`
+  (CA 0xEE78A-0xEE7AE; 0xAE1A8; 0xD6326). FUN_000D6326 returns 0 at its first gate (CA 0xD634A-0xD635E) because
+  `u8[row+0xFE]==0` and `(user+0x32A & 4)==0`; the alternate branch also returns 0 because `u8[user+0x21]=0x02`
+  fails the 5..12 check (CA 0xD6388-0xD6390). The word is copied verbatim into the TX descriptor `desc+0xCC <-
+  req+0xA0 & 0x3fff` (CA 0xAE5CA/0xAE5D2) - so the PHY receives a zero rate vector and emits nothing decodable.
+  Measured in the A55e fire: W3B-RAW +0xF0=0x00000200 (row+0xFE=0, row+0xF1=2), +0xFC=0x02000040 (row+0xFF=2);
+  W3B-EXT b32a=0x02 b21=0x02 b20=0x02 b40=0x00 b44=0x02 ctx4=0x02; user+0xEC=0x00.
+* **[V] Why management radiates:** the g0-id6 mgmt post (handler CA 0x601FC) writes a host-supplied rate/TX vector
+  into the per-TID row (+0xFC, +0xFE=0x01, +0xFF=0x01, +0x100..+0x104; CA 0x603BE-0x603EE), activates the row via
+  FUN_0009480C, then submits via FUN_000BFE54 as a direct descriptor+DR node - it never calls FUN_000D6326. That is
+  the mgmt-vs-data delta.
+* **[V decode/U runtime] Format descriptor secondary cause:** req+0xB4 installs only if `class != 0 && row+0xF1==2`
+  (CA 0xEE710-0xEE724); class = DAT_000EE84C[FUN_000E5820(uid, u8[user+0xEC])], user+0xEC=0x00 for TID0; the
+  13-byte class table at CA 0x10BB5E is 00 00 00 00 00 01 02 01 02 01 03 01 02 (HT only at 5/7/9/11). If the
+  runtime index is 0..4 both PHY fields are absent.
+* **[I] Lower-probability silent gates not excluded:** filler row-busy abort (CA 0xEE522-0xEE540, log 0x109D) is
+  excluded by row+0xF0=0; W4 logstore (bounded 2 chunks) hit none; the scheduler/submit logs were not watched - add
+  them next fire. Payload/peer route and baseband handling of a zero-rate descriptor remain [U].
+
+**Recommended fix F1 (host-side, default-off):** post config key 0x00E3 (config-key table A CA 0x10C23C idx 39 ->
+handler CA 0x84354) after the assoc user-cfg family: body+4 = 6-byte client MAC (resolved via FUN_001028F4 MAC->uid);
+body[0x0F]!=0 sets user+0x32A bit2; body[0x10..0x11] = u16 user+0x328; body[0x12]!=0 sets bit0. With bit0 set,
+FUN_000D6326 returns min(user+0x328, 0x2C86) - the natural value 0x0EFF (the firmware class-1 branch own value).
+Container (captured from stock h2d-trace2.log keys 0x07D1/0x07D5): 12-B H2D hdr + 8-B cfg hdr, key u16 @+0x14, len
+0x14 @+0x16, body @+0x18, 4-B trailer; body = 00*4 | client mac | 0*5 | 0F=01 | 10..11=FF 0E | 12=01. Risk: the
+rate-word encoding is not independently decoded (0x0EFF is the firmware class-1 value - best supported), and the
+vendor never sent 0x00E3 in the two stock captures (out of parity, default-off, one fire). If the driver cannot build
+the config-key container (CRC/trailer) from existing proven helpers, DO NOT fire - next is host-only decode of the
+vendor sender for key 0x00E3.
+
+A55f build dispatched: F1 default-off (new param, params may become 109), F2 witness-only (extend the W4 log-store
+filter with the scheduler/submit ids, add u16 user+0x328, print a logstore-ids row). Then round314-a55f stage+audit+
+one fire. Deciders: D-PKG -> D-CFG (user+0x32A=0x03, user+0x328=0x0EFF, req+0xA0=0x0EFF if readable; else INVALID) ->
+D-AIR (own-BSSID FromDS 131-B msg1 at 2437 in the window => rate-vector hypothesis confirmed) / D-NOAIR (H1 refuted
+as sole cause => next decode payload/peer + FUN_000A7044 handoff) / D-FMT. Evidence:
+build/audit/smac-request-consumer-decode.md; build/linux-kbuild/waves/round313-a55e/analysis/.
