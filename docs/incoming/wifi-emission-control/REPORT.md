@@ -13706,3 +13706,16 @@ A33 PASS-FULL, client CTRL-EVENT-CONNECTED. Box link counters were EMPTY (box bu
 **Durable bench rule added: wlan0 must be NetworkManager-unmanaged persistently (conf.d file), not just via `nmcli device set managed no`, or NM hijacks the bench client mid-fire.**
 
 **Next decode/fix:** (1) client-side `rx drop misc`/per-station drop deltas and mac80211 RX-drop counters around the pings (available in station dump / debugfs) to distinguish (a) vs (b); (2) if (a), decode the firmware mgmt-TX (g0/id6 class-5) acceptance of Protected-data MPDUs vs unprotected EAPOL (type/FC checks, length bounds, descriptor fields); (3) if (b), the CCMP header/AAD/PN delivered bytes need air/client-side trace (client monitor or client debugfs decrypt counters).
+
+# 451. ROUND341 AUDIT NO-GO: THE CLIENT DROP COUNTER CANNOT DECIDE THE RADIATION QUESTION - THE CLIENT ADAPTER (mt7921e) DOES HARDWARE CCMP-128 RX DECRYPTION, SO MIC/ICV FAILURES ARE REJECTED BELOW mac80211 AND DO NOT INCREMENT `rx drop misc`/rx_dropped. A `delta=0` is therefore NOT evidence that the class-5 MPDUs never reached the client (and `delta>0` would not be CCMP-specific - duplicate detection bumps the same counter). The package itself is safe (defaults-guarded) but the counter semantics, not the shell, fail. The decisive evidence must come from the air or from hardware-level counters. Frozen module/pins unchanged (A68c).
+
+**Round340 already established (D118): the mirror POSTS the CCMP frames (ccmp 2->9 during the pings) while the client netdev/station saw nothing and its TX retries climbed by 112; A33 PASS-FULL. Durable NM-unmanaged fix also recorded (no-assoc dud root cause).**
+
+**Options for the next (host-only) decode/recommendation:**
+1. AIR EVIDENCE: the host client radio cannot host a monitor while associated (tested: mon0 up forces wlan0 down; EBUSY otherwise) and the box AP radio cannot monitor either - a second radio/monitor appliance is needed for a true air capture. Unless one can be attached, this is unavailable.
+2. CLIENT HARDWARE COUNTERS: inspect the mt76/mt7921e debugfs (CONFIG_MT76_DEBUGFS) and station stats for MAC-level CCMP/MIC/decrypt counters; if exposed, a package-only fire can read them around the pings.
+3. FORCE CLIENT SOFTWARE CRYPTO: if mac80211 can be made to decrypt in software for this connection (e.g. a per-key/debugfs flag, module parameter, or `iw` cipher policy), the client would then reach mac80211 and its drop counters become meaningful.
+4. AP-SIDE TX EVIDENCE: determine whether class-5 mirror posts produce any TX/ACK completion evidence (logstore/TXQ/notify) that would prove the MPDU reached the air and was ACKed (the client ACKs at HW level if it receives).
+5. DATA-PATH ALTERNATIVE (A69): apply the proven software-CCMP frame builder to the NORMAL data path (not only the mirror) and test whether the data path radiates protected frames post-A56; this both checks the class-5 theory and may deliver the data plane directly.
+
+**Next: host-only decode of options 2/3/4/5 -> minimal A69 spec; then one fire.**
