@@ -12760,3 +12760,30 @@ flight; one attended fire: D-CFG (user_32A=0x03, user_328=0x0EFF) -> D-AIR (rate
 (refuted -> payload/peer + FUN_000A7044 decode) / D-FMT; PASS-STEP/PASS-FULL per the existing chain. Risk: the
 rate-word encoding is not independently decoded (0x0EFF is the firmware class-1 own value) and the vendor never sent
 0x00E3 in the two stock captures - out-of-parity, default-off, one fire.
+
+# 413. A55f FIRE (round314-a55f attempt 2) = VALID RUN, D-CFG PASSED (the 0x00E3 config landed: b32a=0x07, u328=0x0EFF) BUT THE FINAL CLASS IS STILL D-NOAIR INSTALL-CONFIRMED - THE NONZERO-RATE-VECTOR FIX DID NOT MAKE THE DATA CLASS RADIATE, SO THE ZERO-RATE-WORD MECHANISM IS REFUTED AS THE SOLE CAUSE; NEXT IS THE HOST-ONLY PAYLOAD/PEER + FUN_000A7044 HANDOFF DECODE
+
+Attempt 1 of this fire was killed by a package bug (unbound RATE_VECTOR_CFG default -> the audit found it, fixed and
+re-audited). Attempt 2 was a full VALID run:
+
+* A28 valid=1; client authenticated AND associated (auth_posts=35, assoc_rsp_tx=2, entry SA = real client); A52 =
+  PASS/VALID-AP (beacon HT20 PASS, prefire PASS); A54 GATES: params=109, module 6afd47a4, rate_vector_cfg=1/1.
+* **D-CFG PASSED [V]:** `A55 W3B-EXT: ... u328=0x0eff b32a=0x07 ...` -> `A55 CFG: rate_vector_cfg=1/1
+  user_32A=0x07 (bits0+2) user_328=0x0eff -> 1`. The 0x00E3 config key landed; the decoded post-state is exactly
+  0x07 (bit2 from uid&1+body[0x0F], bit0 from body[0x12]) and user+0x328=0x0EFF.
+* Probe/install/C0 all as before: A55 PROBE dts(sent=1 posts=1 rc=0 uid=1); W3B f1=0x02 ff=0x02 103=0x01
+  +0x106=0x0040 (install confirmed); A55 C0 proven=1 (posts_delta=2, eapol_delta=0); MON state=4 BEACON-PROVEN
+  (freq 2437).
+* **The decisive negative [V]:** with the per-frame rate word now nonzero (user+0x328=0x0EFF -> FUN_000D6326 should
+  return 0x0EFF instead of 0 in req+0xA0/desc+0xCC), the data class STILL does not appear on air: monitor
+  fromds=0 bcast=0 msg1_eapol=0, client EAPOL RX=0 -> `A55 RESULT: D-NOAIR INSTALL-CONFIRMED`.
+
+So the zero-rate-vector mechanism is refuted as the sole cause of completion-without-PPDU (the fix executed exactly
+as decoded and changed nothing on air). The next step is the host-only decode the SMAC doc already named: the
+payload/MSDU-fetch route (the ring entry has no uid; the MAC fetches payload from the MSDU table at 0x01060850) and
+the FUN_000A7044 handoff, i.e. whether the data-class descriptor even reaches the baseband/TX-FIFO stage that the mgmt
+direct descriptor+DR node uses. No new host rate lever is implied; no fire until that decode produces one.
+
+Evidence: build/linux-kbuild/waves/round314-a55f/ (fire.log, a28/, a33-early/, box-out.log, monitor-sniff.pcap,
+client-eapol.*; attempt 1 in prior-dud/); /tmp/fireA55f-main.log; frozen package round314-a55f (wrapper 435c5b6d,
+rung b200abce, manifest 16b07f7b; module 62ec35df/2,042,996/109, deploy 6afd47a4/617,996/109, patch 0034 29123957).
