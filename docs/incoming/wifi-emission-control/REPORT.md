@@ -12787,3 +12787,49 @@ direct descriptor+DR node uses. No new host rate lever is implied; no fire until
 Evidence: build/linux-kbuild/waves/round314-a55f/ (fire.log, a28/, a33-early/, box-out.log, monitor-sniff.pcap,
 client-eapol.*; attempt 1 in prior-dud/); /tmp/fireA55f-main.log; frozen package round314-a55f (wrapper 435c5b6d,
 rung b200abce, manifest 16b07f7b; module 62ec35df/2,042,996/109, deploy 6afd47a4/617,996/109, patch 0034 29123957).
+
+# 414. PAYLOAD/HANDOFF DECODE CORRECTS THE A55f CONCLUSION: THE F1 RATE-WORD FIX WAS LIKELY A NO-OP BECAUSE FUN_000D6326 RETURNS 0 FOR PHY CLASS 0 AT CA 0xD640A BEFORE THE user+0x328 RETURN; CLASS = DAT_000EE84C[FUN_000E5820(uid,TID)] WITH user+0xEC=0x00 -> INDEX 0 -> CLASS 0, AND CLASS 0 ALSO CLEARS req+0x95 BIT6 SO req+0xB4=0 - SO "ZERO-RATE-VECTOR REFUTED AS SOLE CAUSE" IS NOT ESTABLISHED; NEXT = WITNESS-ONLY FIRE round315-a55g (W-CLASS / W-TXQ / W-LS / W-RING), NO NEW CONFIG KEY FIRED BLIND
+
+The payload/handoff decode (build/audit/a55f-next-lever-decode.md, 152 lines; extracts in waves/round314-a55f/analysis/)
+answered the open questions and changed the interpretation of the A55f fire:
+
+* **[V decode / U runtime] C1 - PHY class 0 makes the F1 rate-word fix a no-op:** FUN_000D6326 (CA 0xD6326) returns
+  0 for class 0 at CA 0xD640A (`cmp r7,#0; beq 0xD6340` = the movs r5,#0 return-0 epilogue) BEFORE the user+0x328
+  return at 0xD6474-0xD6482. The filler computes class = DAT_000EE84C[FUN_000E5820(uid,TID)] (CA 0xEE6AA; table CA
+  0x10BB5E = 00 00 00 00 00 01 02 01 02 01 03 01 02; ids 0-4 -> class 0); class 0 also clears req+0x95 bit6
+  (0xEE710-0xEE724) so FUN_000ED394 never runs and req+0xB4=0 (0xEE7F8-0xEE824) -> desc+0xCC=0 AND desc+0xE4=0. The
+  A55f fire witnessed only user_32A=0x07/u328=0x0EFF, never req+0xA0 or the class, so the A55f report claim that the
+  zero-rate-vector mechanism was refuted is NOT established; it needs an explicit class witness. The live class path
+  is suggested by user+0x1C=0 [V W3B b1c]; the rate-word encoding was never verified (the previous audit said so).
+* **[V decode / U runtime] C2 - data-specific handoff gate not refuted nor supported:** FUN_000A7044 is the common
+  final handoff (data FUN_000B89C4 @0xB90FE; mgmt/direct FUN_000B8528 @0xB87AC via FUN_000BFE54->FUN_000B889E->
+  FUN_000B8820->FUN_000B8528) and is proven functional this fire because the client received the AUTH+ASSOC responses
+  that traverse it - so it is not the delta by itself; a data-specific descriptor field could trip the 0x2DE/0x2E5/
+  0x2F1/0x309/0x317/0x321/0x32C/0x332 log ids, which were NOT in the A55f 21-id filter and the store read empty
+  (mode=0, so not evidence either way).
+* **[V decode+state] C3 - MSDU payload/peer route refuted as the msg1 blocker:** device-RAM MSDU table 0x01060850
+  (ACP alias 0x02060850 at MAC band0 +0x10) has u1t0={0x84078000,4,4}; rptr dword2 is device-advanced => the deposit
+  consumed all 4 msg1 entries; end state pending row u1 cnt=4, r[0]=0x20C (4x131 B) = no TX completion/ACK. The host
+  "completed" is only the MSDU-table rptr advance. Independent witness: the client supplicant logged AUTH+ASSOC but
+  ZERO EAPOL-Key RX lines, so msg1 never reached the client (not a monitor miss).
+
+**Decision:** NO VERIFIED HOST LEVER. The 0x00E3 config key cannot bypass the class gate (0xD640A); no decoded host
+config key sets the per-TID PHY class, and the vendor captures sent the same 0x07D1/3/4/5/7 family we post (the only
+remaining host-side candidate is the 0x07D5 user-rate-info body / worker CA 0x83F4C - must not be fired blind). Next
+step is a WITNESS-ONLY fire round315-a55g: the frozen A55f line plus a read-only witness patch (no new config key):
+
+* **W-CLASS:** read the static rate-context at CPU CA 0x0018B34C + 0x514*idx (FUN_000E1030; check +0x33==1), fields
+  +0x3C/+0x108/+0x140/+0x508 and the 6-byte rate descriptor for TID0 -> format byte => D-CLASS (5/6/10 => class
+  1/2/3 kills C1; 0-4 => class 0 confirms it; the F1 key was then a no-op).
+* **W-TXQ:** 1 Hz in the msg1 window: u8[band+0xDFD+0x14*c], band+0xDF4+0x14*c head/tail,
+  band+0x1A00+0x410+0x28*c state/wptr/rptr => did the descriptor reach the handoff.
+* **W-LS:** extend the 21-id filter with 0x2CD/0x2D4/0x2DE/0x2E5/0x2F1/0x309/0x30F, sample >=1 Hz in-window, and
+  ALWAYS print logstore mode/state (mode=0/empty must not read as "no gate").
+* **W-RING:** user1/TID0 ring ctl byte7 & 0xE0 before/after (device processed magic) => deposit proof independent of
+  rptr. Deciders D-CLASS / D-GATE / D-QUEUE.
+
+If class 0 is confirmed, the next lever is class-side (decode the 0x07D5 worker CA 0x83F4C first; firmware patch
+only with owner approval) - not another host rate key. If class != 0 with no abort and still no air, the drop is below
+the handoff => baseband/TX-FIFO decode. A55g witness build dispatched; if it cannot be burned, host decode only and NO
+fire. Evidence: build/audit/a55f-next-lever-decode.md; waves/round314-a55f/analysis/; the A55f fire rows
+(/tmp/fireA55f-main.log).
