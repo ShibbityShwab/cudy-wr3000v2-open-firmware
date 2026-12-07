@@ -28,8 +28,10 @@ static void mk_data_frame(u8 *f)
 		memcpy(f + 24, llc, 8);
 	}
 	f[32] = 0x02; f[33] = 0x03; f[34] = 0x00; f[35] = 0x5f;
-	f[36] = 0x02; f[37] = 0x8a; f[38] = 0x00; f[39] = 0x10; f[40] = 0x00;
-	f[41] = 0x01;
+	f[36] = 0x02;			/* descriptor */
+	f[37] = 0x00; f[38] = 0x8a;	/* key info 0x008A (u16 BE) */
+	f[39] = 0x00; f[40] = 0x10;	/* key length 16 (u16 BE) */
+	f[48] = 0x01;			/* replay counter u64 BE = 1 */
 }
 int main(void)
 {
@@ -50,9 +52,42 @@ int main(void)
 	check("frame starts at wire+60", wire[60] == 0x08 && wire[61] == 0x02);
 	check("LLC 888e", wire[60+24] == 0xaa && wire[60+31] == 0x8e &&
 	      wire[60+30] == 0x88);
-	check("EAPOL msg1 header", wire[60+32] == 0x02 && wire[60+33] == 0x03 &&
-	      wire[60+35] == 0x5f && wire[60+37] == 0x8a &&
-	      wire[60+39] == 0x10 && wire[60+41] == 0x01);
+	{
+		const u8 *eap = wire + 60 + 32;
+		unsigned int i;
+		int replay_ok = 1;
+
+		check("EAPOL version/type/len", eap[0] == 0x02 && eap[1] == 0x03 &&
+		      eap[2] == 0x00 && eap[3] == 0x5f);
+		check("EAPOL descriptor 2", eap[4] == 0x02);
+		check("EAPOL key info BIG-ENDIAN 0x008A",
+		      eap[5] == 0x00 && eap[6] == 0x8a);
+		check("EAPOL key length BIG-ENDIAN 0x0010",
+		      eap[7] == 0x00 && eap[8] == 0x10);
+		for (i = 9; i < 16; i++)
+			if (eap[i] != 0x00)
+				replay_ok = 0;
+		check("EAPOL replay u64 BE = 1", replay_ok && eap[16] == 0x01);
+		check("frame last byte zero", wire[60+130] == 0x00);
+	}
+	{
+		char *d = slurp("hi5622_data_tx.c");
+
+		check("data_tx synthetic msg1 uses the same BE layout",
+		      d != NULL && strstr(d, "eap[5] = 0x00;") != NULL &&
+		      strstr(d, "eap[6] = 0x88;") != NULL &&
+		      strstr(d, "eap[7] = 0x00;") != NULL &&
+		      strstr(d, "eap[8] = 0x10;") != NULL);
+		free(d);
+	}
+	{
+		const char *n1 = strstr(a, "notified_now = true;");
+		const char *c1 = strstr(a, "hap_post_direct_eapol(req.sa, aid);");
+		const char *d1 = strstr(a, "STA %pM ASSOCIATED");
+
+		check("direct post after the notify path",
+		      n1 && c1 && d1 && n1 < c1 && c1 < d1);
+	}
 	/* type gate: mgmt frame rejected, too-short rejected */
 	frame[0] = 0xb0;
 	check("builder rejects mgmt-type frame",

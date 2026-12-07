@@ -1,0 +1,8 @@
+== A59b corrected EAPOL-Key bytes (frame offset 32 = eap[0])
+eap[0..3] = 02 03 00 5f (version 2, type 3, length 0x5F)
+eap[4] = 02 (RSN descriptor)
+eap[5..6] = 00 8a (key info 0x008A, u16 BE)
+eap[7..8] = 00 10 (key length 16, u16 BE)
+eap[9..16] = 00 00 00 00 00 00 00 01 (replay counter u64 BE = 1)
+=> eap[4..16] = 02 00 8a 00 10 00 00 00 00 00 00 00 01; ANonce (eap[17..48]) stays zero (documented crypto caveat).
+Cross-check: hi5622_data_tx.c synthetic msg1 writes eap[5]=0x00,eap[6]=0x88; eap[7]=0x00,eap[8]=0x10 (same BE convention); KAT asserts both source layouts.

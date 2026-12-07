@@ -1,0 +1,4 @@
+== A59b direct-EAPOL endianness fix (params stay 109; default byte-identical)
+- module c670e3d4d7e693adcbe4ba57ffd03734e38c4c15e7cc72beed05e114e8dcab53 size 2,097,668 B params=109; strip-debug deploy 16a3c491524347598fb9d20b4e7f2fd346e0fe74167113ca143e981482545d6b size 642,144 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 271fb7fefc6090cd5454882c780674978688a9ea4b897de5aff6b03e780b8537 (A59 KAT updated); KAT tools/stockparity_kat_a59.c b0c9f38c6dce55be8ea58f33f2a4e531dff458a1fa47619cc174f15a5f816ae6 (26 checks)

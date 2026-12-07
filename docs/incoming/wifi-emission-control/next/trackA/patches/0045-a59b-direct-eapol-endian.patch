@@ -1,0 +1,50 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -1379,11 +1379,22 @@
+ 	eap[2] = 0x00u;			/* length 95 (0x005f) */
+ 	eap[3] = 0x5fu;
+ 	eap[4] = 0x02u;			/* RSN descriptor */
+-	eap[5] = 0x8au;			/* key info 0x008a (pairwise+ACK) */
+-	eap[6] = 0x00u;
+-	eap[7] = 0x10u;			/* key length 16 */
+-	eap[8] = 0x00u;
+-	eap[9] = 0x01u;			/* replay counter low byte = 1 */
++	/* A59b: EAPOL-Key header fields are BIG-ENDIAN, exactly like the
++	 * pre-existing synthetic msg1 in hi5622_data_tx.c: key info 0x008A ->
++	 * eap[5]=0x00,eap[6]=0x8a; key length 16 -> eap[7]=0x00,eap[8]=0x10;
++	 * replay counter u64 1 -> 8-byte big-endian (last byte 1). */
++	eap[5] = 0x00u;
++	eap[6] = 0x8au;			/* key info 0x008a (pairwise+ACK) */
++	eap[7] = 0x00u;
++	eap[8] = 0x10u;			/* key length 16 */
++	eap[9] = 0x00u;
++	eap[10] = 0x00u;
++	eap[11] = 0x00u;
++	eap[12] = 0x00u;
++	eap[13] = 0x00u;
++	eap[14] = 0x00u;
++	eap[15] = 0x00u;
++	eap[16] = 0x01u;		/* replay counter = 1 (u64 BE) */
+ 	/* ANonce stays zero: the data-path msg1 builder in hi5622_data_tx.c
+ 	 * is a synthetic all-zero-body msg1 (no real secret on the bench). */
+ 	return len;
+@@ -1764,9 +1775,6 @@
+ 	 * allowlisted 0x014D rate-context-init batch (only with rate_vector_cfg=1,
+ 	 * once per load). */
+ 	hap_post_rate_ctx_init();
+-	/* A59: after the cfg80211 notify path: the one-shot direct-path EAPOL
+-	 * msg1 experiment (ntm==2 only; default 1 = no post). */
+-	hap_post_direct_eapol(req.sa, aid);
+ 	if (!s->host_notified) {
+ 		/* A32 P3: with ap_mlme_notify_late=1 this is the notify point
+ 		 * (after user_add + asoc states 1/3); with the accepted order
+@@ -1777,6 +1785,9 @@
+ 		s->host_notified = true;
+ 		notified_now = true;
+ 	}
++	/* A59b: after the cfg80211 notify path: the one-shot direct-path EAPOL
++	 * msg1 experiment (ntm==2 only; default 1 = no post). */
++	hap_post_direct_eapol(req.sa, aid);
+ 	dev_info(&hap.ctx->pdev->dev,
+ 		 "ap_mlme: STA %pM ASSOCIATED (AID %u, %u IE bytes%s): user_add g0 id7 + 0x07D2 1->3 + assoc rsp posted, cfg80211 notified (stations=%u, rx auth/assoc %u/%u)\n",
+ 		 req.sa, aid, ie_len, newly ? ", new admission" : ", re-assoc",

@@ -13405,3 +13405,30 @@ The independent audit of round325-a59 found the one defect that would have inval
 against the data_tx synthetic msg1 layout), comment/placement fix (call after the cfg80211 notify path), everything
 else identical. Then rebuild -> re-freeze round326 -> re-audit -> fire. Nothing was fired; the A59 NO-GO is exactly
 the audit working as intended.
+
+# 433. ★ PASS-STEP ACHIEVED (first time in the campaign): THE DIRECT-PATH EAPOL msg1 RADIATED AND THE CLIENT RECEIVED IT - `A33 RESULT: PASS-STEP (eapol_posts=4 eapol_tx=4 msg1=4, client_eapol_rx=1, connected=0)`, `A52 RESULT: PASS-STEP (client EAPOL-Key RX>=1 AND msg1 TX completion>=1; BEACON=PASS VALID-AP=1)`, `A53 CONTEXT: PASS-STEP (D5 box-side)`, and the client supplicant log shows `WPA: RX EAPOL-Key - hexdump(len=99): 02 03 00 5f 02 00 8a 00 10 00 ... 01 ...` (exactly the corrected big-endian direct msg1) followed by `wlan0: EAPOL-Key type=2` and `WPA: Sending EAPOL-Key 2/4` / `TX EAPOL-Key - hexdump(len=121): 01 03 00 75 ...` - THE CLIENT SENT msg2. The data-class wall is DOWN via the class-5 direct path. NEXT: A60 mirrors the REAL hostapd EAPOL msg1/msg3 through the same direct path (real ANonce) to complete the 4-way -> PASS-FULL (CTRL-EVENT-CONNECTED).
+
+Round326-a59b (round325 package + A59b big-endian fix; fire line mgmt_ctl_parity=0, data_tx_notify_mode=2) delivered the
+campaign milestone:
+
+* **[V] A33/A52/A53 all PASS-STEP:** A33 `eapol_posts=4 eapol_tx=4 msg1=4 msg3=0 ... client_eapol_rx=1 connected=0`;
+  A52 `PASS-STEP - client EAPOL-Key RX>=1 AND msg1 TX completion>=1 (msg1=4 tx=4); BEACON=PASS VALID-AP=1`; A53
+  `PASS-STEP (D5 box-side)`. A51 sub-rows msg1 PASS / client RX PASS (supplicant_EAPOL-Key_lines=6); A51 RESULT itself
+  is INVALID only because the h2d_status user witness source was MISSING in this run (a witness-source issue to fix, not
+  a lane failure).
+* **[V] The client received the direct msg1 and answered:** build/linux-kbuild/waves/round326-a59b/supplicant.log:
+  `WPA: RX EAPOL-Key - hexdump(len=99): 02 03 00 5f 02 00 8a 00 10 00 00 00 00 00 00 00 01 ...` (the A59b
+  big-endian direct frame byte-for-byte), `wlan0: EAPOL-Key type=2`, `wlan0: WPA: Sending EAPOL-Key 2/4`,
+  `TX EAPOL-Key - hexdump(len=121): 01 03 00 75 02 01 0a 00 ...` -> **client msg2 on air**.
+* **[V] The experiment rows:** `A55 DIRECT-EAPOL: state=sent posted=1 len=131 dst=14:ac:60:46:83:9d`; the corrected
+  class-5 sampler finally captured a radiating mgmt node: `A55 DESC-MGMT: captured=1 posts=17 qual=40 node=0101cf48
+  len=158 class=5 flags=0 cc=0000 e4=0000 g2=0c:0005009e,1c:0 g1=84:10010001,88:000d0041,8c:000d0041,90:10000001
+  lastother=...` - note the DATA vs MGMT G1 delta (+0x84/+0x90 = 0x30000001 vs 0x10010001/0x10000001, with mgmt
+  +0x88/+0x8c = 0x000d0041) now visible for the record.
+* A55 RESULT still prints D-NOAIR INSTALL-CONFIRMED (its monitor-based classification missed the direct frame;
+  monitor msg1-onair=0), but the client-side RX is definitive and A33/A52/A53 classify PASS-STEP.
+
+**Next: A60 (dispatched)** - mirror every REAL EAPOL frame that the data-TX path posts (hostapd msg1/msg3, real
+ANonce) through the same class-5 direct path, keeping the data-path post; retire the synthetic zero-nonce one-shot
+(its purpose is served; zero ANonce confuses the 4-way). Expected sequence: hostapd msg1 -> mirrored direct -> client
+msg2 (valid MIC) -> hostapd msg3 -> mirrored direct -> client msg4 -> PASS-FULL (CTRL-EVENT-CONNECTED).

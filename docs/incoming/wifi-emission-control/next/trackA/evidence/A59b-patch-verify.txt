@@ -1,0 +1,4 @@
+== A59b patch 0045 verification
+0045-a59b-direct-eapol-endian.patch sha256 3511581513332057673dca597d2b88b78b76aec91f3b0df365d9624c78bf324d size 2,112 B lines 50 hunks 3 files 1 (hi5622_ap_mlme.c)
+forward apply on fresh pre-edit copy == tree (FWD_IDENTICAL); reverse == pre-edit base (REV_IDENTICAL); git apply --check OK.
+scope: only the direct-EAPOL builder's EAPOL-Key header endianness (big-endian key info/key length/replay like the hi5622_data_tx.c synthetic msg1) and the call placement (now after the cfg80211 notify block). One-shot gate data_tx_notify_mode==2 && mgmt_ctl_parity==0, 40 ms dedup, no retries, class-5 sampler unchanged.
