@@ -12982,3 +12982,50 @@ vector exists (the host ring entry has no rate/format field).
 Artifacts: build/audit/baseband-txfifo-decode.md; build/linux-kbuild/waves/round317-a55i/analysis/{txfifo-decode-notes
 .txt,wtxq-a55i-redecode.txt,g2id6-txcomplete.dis,dma-ring-d19c4-d1a6c-d1b40.dis,dma-ring-reset-b20ec.dis,
 completion-fun91bb4-entry.dis,desc-fill-b3018.dis,desc-merge-ae498.dis,format-desc-ed394.dis,direct-mgmt-b8528.dis}.
+
+# 419. CLASS/RATE OBJECT DECODE: THE LIVE PER-USER BAND RATE-CONTEXT IS ctx = CPU CA 0x0018B34C + 0x514*idx WITH idx = u8[CPU 0x0014BF24 + 8*uid + 2] (PER-UID SLOT RECORD, VALID IFF u8[rec+3]&8; FUN_000E106C REQUIRES u8[ctx+0x33]==1) - THE A55i INSTRUMENT READ THE WRONG SLOT (HARD-CODED idx 0/1; idx IS ALLOCATED PER UID); THE BLOCK INITIALIZER IS CA 0xE1694 VIA DATA PTR 0x000E1695 AT CA 0x5BDAC STORED TO [obj+0x1A0] BY FUN_0005B3F0; THE LIVE DESCRIPTOR IS THE PER-AC LIST TAIL (band+0xDF8+0x14*AC, A55i last=0x0101D068 PKTRAM) AND CARRIES desc+0xCC/desc+0xE4 (EXPECTED 0/0 FOR THE CLASS-0 DATA REQUEST vs 0x40 FOR MGMT); NO VERIFIED HOST LEVER SETS THE PER-TID PHY CLASS/FORMAT - THE NEXT STEP IS THE COMBINED WITNESS-ONLY FIRE (W-CLASS2/W-DESC2/W-TXQ2)
+
+The class/rate-object decode (build/audit/class-rate-object-decode.md, 188 lines; artifacts + decode_rate_desc.py)
+closed the class attribution question with the exact missing link:
+
+* **[V] The live class/rate lives in the per-user band rate-context block:** `ctx = CPU CA 0x0018B34C + 0x514*idx`
+  (DAT_000E1068 literal at CA 0xE1068), where `idx = u8[CPU 0x0014BF24 + 8*uid + 2]` - the per-uid slot record
+  (FUN_00057A4C/FUN_00058E2C/FUN_000E1030), valid only if `u8[rec+3]&8`. FUN_000E106C additionally requires
+  `u8[ctx+0x33]==1`. **The A55i instrument read the wrong slot** (hard-coded idx 0/1; the index is allocated per uid
+  via FUN_0005829A first-free bitmap), so "both idx statuses 0" is a wrong-slot/unallocated read, not a mapping
+  failure (the 0x7009481d sanity ref only proves the reader maps).
+* **[V] The block initializer is a function Ghidra missed:** body CA 0xE1694, reached via data pointer 0x000E1695 at
+  CA 0x5BDAC, stored to [obj+0x1A0] by FUN_0005B3F0. It memsets ctx, then writes ctx+0x508=band object, ctx+0x33=1
+  (CA 0xE1768), ctx+0x50C=user, ctx+0x510=vap; callers are firmware RX mgmt/BA handlers (uid from the RX
+  descriptor). The bench path is E141C -> CF110 because u8[user+0x1C]=0 [V A55i b1c=0].
+* **[V] Class mapping:** class = DAT_000EE84C[format] (CA 0x10BB5E): format 0-4 -> class 0, 5 -> HT(1), 6 ->
+  VHT(2), 10 -> HE(3).
+* **[V] CF110 decode recipe:** profile mode byte from u16[ctx+0x7C] (8-B table CPU 0x18AC54); block select
+  +0x108/+0x140 by u8[ctx+ac*0x10+0x3C]; flag=1 iff u32[base+4]==0xFFFFFFFF; then either the compact 3-B entry
+  (FUN_000E0C94; d0 = protocol c1>>4 mapped 0->1/1->2/2,3->5/4->6/8,10->10; d1 bw; d2 streams; d3 width; d4; d5
+  MCS/rate) or the alternate 6-B at the case pointer (switch u8[base+2], cases 0-5 fully mapped). Class 0 vs HT:
+  compact c1>>4 {2,3} => HT, {0,1} => legacy, 4 => VHT, 8/10 => HE; ALL-ZERO compact => d0=1 legacy => class 0.
+* **[V] The request object has no stable global** (req = FUN_000BF128(0xD75,0x39E,0,0x310) in the firmware heap),
+  but the descriptor base is the per-AC list TAIL: anchor A = band+0xDF4+0x14*AC; u32[A]=first node, u32[A+4]
+  (=band+0xDF8+0x14*AC)=last node; A55i last=0x0101D068 (PKTRAM CA, readable via the region-2/reg_read_ca reader).
+  The 0x118-B descriptor carries desc+0xCC = req+0xA0 & 0x3FFF (CA 0xAE5CA), desc+0xE4 = req+0xB4 (CA 0xAE6AE),
+  desc+0x62 bits7-13 = count-1, +0x0E = class, +0x5C = payload/aux, +0x60/0x61/+0x64.. from req+0x20/0x21/0x24.
+  Expected for the A55i state (class-0 data request): desc+0x62=0x003F, +0x0E=0, +0xCC=0, +0xE4=0; mgmt-direct
+  nodes normally carry desc+0xCC=0x0040 - that is the discriminator A55i lacked.
+* **[V] Lever verdict: NO VERIFIED HOST LEVER sets the per-TID PHY class/format.** The class is built firmware-side
+  (init 0xE1694 from the RX assoc/BA path); host keys do not reach it. 0x00E3 is mechanism-refuted (class-0 returns
+  0 at CA 0xD640A before the user+0x328 return; A55i fired it with b32a=0x07/u328=0x0EFF, no vector). 0x07D5 (worker
+  CA 0x83F4C) only supplies user+0x20 protocol mode and +0xE0/E4/E8 rate masks - indirect, unverified causal path;
+  the stock capture shows no per-STA class key at assoc (only the g0-id1 0x07D1/2/3/4/5/7 family at boot/AP-start),
+  so our line is not missing a captured class key. Ranked: C-A witness-only (recommended); C-B 0x07D5 body parity
+  (mode 0x8D + HT handles; vendor mode 0x0A vs ours 0x02) only after the witness shows legacy d0 while the client is
+  HT; C-C 0x00E3 no; C-D force req+0x95/0xB4 out of scope.
+
+**Combined next fire (witness-only, round318-a55j):** W-CLASS2 (uid slot record + idx scan + live ctx dump + compact
+rate entry + binding words), W-DESC2 (per-AC tail anchor + 0x118-B descriptor desc+0xCC/+0xE4/+0x62/+0x0E/+0x5C),
+W-TXQ2 (band object u32[band+0x1A00] -> ring ctrl per class: mode/capacity/dev-consumer/host-producer/ring-base/MMIO
+doorbell+consumer pointers dereferenced; ALL samples in fixed order), extended W-LS ids. Deciders: D-NOCTX (ctx init
+never ran -> architecture/MLME decode, no lever) / D-CLASS0 (H1 confirmed live: desc+0xCC=0 while the client is HT) /
+D-CLASSN (H1 refuted -> decode PHY/TX-FIFO consumer); plus D-TXQ2 producer-vs-consumer (H2/H3). No host lever is
+fired. Artifacts: build/audit/class-rate-object-decode.md; waves/round317-a55i/analysis/class-rate-object-extracts.txt;
+decode_rate_desc.py.
