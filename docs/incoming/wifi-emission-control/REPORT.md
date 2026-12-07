@@ -12470,3 +12470,34 @@ shape (value-aware summary); probe=2 install fingerprint f1=2/ff=2/103=1 with +0
 monitor set-flags/channel retry (the flags ioctl segfaulted in the A55 attempts while an A54b run got verified=1) with
 3-state PASS/UNDECIDED; fire line = A54b lineage + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2. Report:
 next/trackA/A55b-ratprobe-gate-fix.md; then audit and one fire next bench window.
+
+# 404. round310-a55b STAGED, FROZEN AND SMOKE-TESTED: THE A55b MODULE (291bf3be/2,039,056/108; DEPLOY c2ebbc23/616,276/108; PATCH 0032 0a3524bf) + THE PACKAGE LEVER-5 FIX (A51/A52 MUST EXPECT THE FIRED AP_MLME_USER_RATE_IE=5) + THE PROBE=2 SINGLE-POST RULE + MONITOR RETRY + RUNG REPIN; DELTA AUDIT IN FLIGHT
+
+The staging agent stopped at NO FREEZE with three real gaps (rung still pinned to the A55 deploy sha; packaged
+selftests still validating A55/A54b-era expectations; no manifest). They were finished directly:
+
+* rung A28 pin corrected to deploy c2ebbc23/616276/108 (the RATE_PROBE expectation already flowed from the wrapper
+  env); the provenance label corrected to patch0032; the stale legacy selftest-a54-checks.sh removed from this wave
+  (it was A54b-era and not the contract).
+* all packaged selftests green from the repo root against the frozen wave: duration 6/6, beacon 9/9, witness 12/12
+  (D-NOAIR INSTALL-CONFIRMED / package-gate INVALID / missing-W3B INVALID / PROBE-NOT-POSTED / C0-NOT-POSTED /
+  INSTALL-NOT-CONFIRMED / AIR-SEEN / PASS-STEP / PASS-FULL / D-AIR UNDECIDED), a55checks 16/16 (pins, lever-5,
+  witnesses, deciders); syntax clean; stale-pin grep NONE.
+* a REAL smoke test of the frozen wrapper PASSED: recovery armed, UART capture started, the non-empty A55b provenance
+  printed (module 291bf3be/2,039,056/108; deploy c2ebbc23/616,276/108; patch0032), urie=5, wave round310-a55b, and it
+  reached "wait for a fresh cold boot"; killed before any cold boot/deploy (evidence prior-smoke/).
+
+FROZEN: wrapper build/linux-kbuild/waves/round310-a55b/assoc-final-fire-lineA.sh 142,329 B sha256
+e34932d4248bced39e26853805a16727b74cec5e1cad1bae9a06e315a90c925d; rung lineA-box.sh 46,288 B sha256
+37182c8b5235d5b904eda0f6d76359f1d4fbf15e3b7f544c019bb35193969a96; beacon_gate bbdd00cd/8,428; client-eapol
+a50769ee/1,943; parser 2aa25d95/4,496; launcher /tmp/launch-fireA55b.sh 1,401 B sha256
+10877b7af711398833e1b66f6da098370975254054d02808278d2261bb5ec8a3; selftests duration 66287075, beacon
+5d3b069e, witness 03b5c47b/5,184, a55checks ae46fafe/1,614; manifest 116 lines sha256
+7f7af52d6c7d33a718ac7331a2b7fef03df6c372e2baa0e07f6ed39f2ff3dbfe. A55b pins: module 291bf3be/2,039,056/108;
+deploy c2ebbc23/616,276/108; patch 0032 0a3524bf (1,994 B, 46 lines, 4 hunks, 1 file hi5622_data_tx.c); build.sh
+617c31e7; run-kat.sh 2219aba0 (A55b static caller-gate guard); report da5913c1. The package fixes: the A51/A52 gates
+expect the FIRED lever value 5 (the A55 attempt-2 false INVALID), the probe rule is value-aware for RATE_PROBE=2 (one
+0x0A post is PROBE-OK), +0x106/+0xFC are reported witnesses while INSTALL stays f1=2/ff=2/+0x103=1, the MON block
+retries set-flags/channel once and stays 3-state, the real C0 goes through wlan0 with the eapol-contamination check, and
+the rung A28 pin is the A55b deploy. Fire line: A54b lineage + STOCK_BW20_ZERO=1 + AP_MLME_USER_RATE_IE=5 +
+RATE_PROBE=2. Delta audit in flight; one attended fire in the next bench window.
