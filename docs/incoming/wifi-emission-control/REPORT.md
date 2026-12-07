@@ -13092,3 +13092,69 @@ the decisive witness rows survive in the same dump:
 fails A37 -> A51 -> A52 -> A55 (D-PKG). It is unrelated to the evidence. Next package (round320-a55l) demotes that
 known guard to a recorded witness (the A37 b29/assoc-poll gates stay hard) so the next run is VALID and carries the
 same decisive rows; no module change (A55k pins stay).
+
+# 422. A55l FIRE (round320-a55l): THE HCC-GUARD DEMOTION WORKED (A37 CFG WITNESS cfg_posts=12/refused=0; A51 GATES PASS with bodies=PASS; A52 PASS/VALID-AP) AND THE DECISIVE ROWS REPRODUCED AGAIN, BUT A53 CONTEXT FAILED ON THE MISSING W3 `tx-witness cells:` ROW - ROOT CAUSE IS THE h2d_status PAGE OVERFLOW (ALL THREE A55j/k/l DUMPS ARE EXACTLY 4175 B; THE ROWS AFTER THE WITNESS+BANDSTAGE BLOCKS, INCLUDING CELLS, ARE TRUNCATED). NEXT: A55m END-TO-END PAGE-BUDGET FIX (CELLS INTO THE CRITICAL FIRST BLOCK + A HARD TOTAL CAP + COMPACT BANDSTAGE)
+
+The A55l fire was this close: the A37 CFG WITNESS line printed (cfg_posts=12 cfg_refused=0 - the demotion worked), A51
+GATES PASS (gate_fail: none, bodies=PASS), A52 RESULT PASS/VALID-AP, the lane was green (A28 valid=1, auth=35,
+assoc_ok=1, probe sent=1 posts=1; MON state 4 freq 2432; C0 proven; prefire PASS), and the decisive mechanism rows were
+present again:
+
+* W-CLASS2 `slot=00000000 idx=0 alloc=0 scan1=0 ... reason=slot-record-zero reason=ctx-init-never-ran` (no rate-ctx).
+* W-DESC2 `ac0{h=0101cf48 t=0101d068 cls=0 cnt=0 rate=0000 fmt=0000 pl=012209a0}` (zero vector).
+* W-TXQ2 `B=00174bf0 ... first ctl=00000001,00040004,00000000,004164cc db=0 cs=0 | last
+  ctl=...,80038002,... db=00008003 cs=00008003` (producer and consumer both advanced; HW fetched/processed).
+* A55 CFG row present (user_32A=0x07, user_328=0x0eff -> CFG_OK=1).
+
+**The only failure: A53 CONTEXT INVALID (D1) - witness missing W3.** The W3 source is the `tx-witness cells:` row
+(user+0xF1 H-FMT witness) and it is absent from the raw h2d_status dump. Root cause: the h2d_status attribute page is
+overflowing - the dumps are EXACTLY 4175 bytes in all three A55j/A55k/A55l runs, so the rows emitted after the witness
++ bandstage blocks (including cells) are truncated. The A55k budget covered the witness block but not the page-filling
+bandstage block, and cells is emitted after them. **A55m fix (dispatched): move `tx-witness cells:` into the critical
+first block (w3b/w3b-ext/cfg/cells), add a hard total-output cap (<=3800 B) so the file can never exceed PAGE_SIZE, and
+compact the bandstage block - the last instrumentation fix needed for a VALID evidence run.** The mechanism evidence
+itself is unaffected and has now been reproduced in three consecutive fires.
+
+# 423. CTX-INIT TRIGGER DECODE: THE RATE-CONTEXT INIT IS A REGISTERED-BUT-NEVER-INVOKED DEAD OP IN F1b - NO HOST TRIGGER EXISTS AND NO STOCK H2D MESSAGE CAN CREATE THE CTX. THE ONLY DECODED ROUTE TO A NONZERO DATA RATE IS A FIRMWARE PATCH (P-A: CA 0xD640C d0 98 -> 01 d0, class-0 -> class-1 rate path, 2 B), AND THE ONE OPEN CONTRADICTION (STOCK RADIATED DATA ON THIS SAME IMAGE) MUST BE RESOLVED FIRST: VENDOR DIRECT WRITES OR A DIFFERENT VENDOR DATA PATH
+
+The ctx-init-trigger decode (build/audit/ctx-init-trigger-decode.md, 180 lines + extracts) answered the critical-path
+question with hard evidence:
+
+* **[V] The init is dead in this image.** The rate-ctx init body CA 0xE1694 has exactly ONE reference in the whole
+  image: pointer 0x000E1695 at CA 0x5BDAC. That word is installed at CA 0x5BC48 into the hal_ctx op slot
+  [0x001747C4+0x1A0] by the boot MAC-init function CA 0x5B424 (single caller CA 0x48442). A whole-image scan of the
+  Thumb-2 `ldr rX,[rY,#0x1A0]` encoding finds 11 hits (0x5AC80/92/A4, 0x5AFD2/E4/F6, 0x66C8A, 0xD92F4/304, 0xDC28E,
+  0xEEB3E) - none reads/calls the slot; no code xref to 0xE1694. So D-NOCTX is architectural for F1b, not a bug in our
+  trigger sequence.
+* **[V] Corrections to two prior premises:** FUN_0005B3F0 is NOT the init path (it calls FUN_000C9C18, a rate/AMSDU
+  stats op; its only code callers are RX rate/BA handlers FUN_0006CE64/FUN_0007071C, triggered by RX completions from
+  a known uid - not by H2D). The uid-slot record (0x14BF24+8*uid) is allocated only by FUN_0005829A, whose 7 callers
+  are internal user-mgmt ops; NO H2D handler allocates the slot (user_add g0/id7, notify_alg g0/id8, keys
+  0x07D5/0x07D1/0x00E3/0x00D8 - none calls E1030/E106C/E1694/5829A).
+* **[V] Stock H2D messages we do not send (first-assoc window, ts 186500-187400):** keys 0x0072 (32 B), 0x0140
+  (32 B), 0x015C (44 B), 0x01FE (42 B), 0x020C (36 B); frames g0/id14 (mgmt_reset_psm), g0/id22 (chan_do_sync),
+  g0/id34 x2, g0/id43; vendor also sends g0/id8 (180 B) at assoc while our line sends it only once at VAP start, and
+  the vendor sends no g0/id7 while our line does. BUT none can create the rate ctx: the vendor per-user family bodies
+  (0x07D5 fully decoded: user+0x20=body[0x8D] mode, +0x29 nrates, +0x2A..35 legacy rates, +0x50..7B HT block,
+  +0x7C..93 VHT, +0x94..CD HE, +0xE0/+0xE4/+0xE8 masks) feed only post-ctx rate builders; FUN_000E106C is
+  E1030(uid)+[ctx+0x33]==1 only and reads no user fields. Parity cannot fix D-NOCTX.
+* **[V] Host-lever verdict: NONE.** No H2D message reaches the dead init slot; no slot allocation from host; no "mgmt
+  RX inject" message exists in the H2D contract (g0/id0A is RX-DELBA notify, g0/id0B is TX-AMPDU start). Do not fire
+  another host config variant.
+* **[I] Firmware-patch fallback design (NOT applied, NOT authorized; needs owner approval + independent audit):**
+  P-A (recommended, 2 B) CA 0xD640C (file 0x9640C) `d0 98 -> 01 d0`: class-0 branch -> class-1 rate-word path ->
+  min(u16[user+0x50],0xEFF); with the vendor 0x07D5 HT block (user+0x50=0x1EFF) yields 0x0EFF, the firmware class-1
+  word (needs the existing default-off 0x07D5 body lever). P-B (4 B) CA 0xD640A `2f 00 d0 98 -> 40 25 1e e0` ->
+  constant 0x0040 (the "PHY-valid" claim is [U]; mgmt rate/TX fields are copied from a 32-byte trailer window). Format
+  forcing is not viable single-site (FUN_000ED394 needs the ctx and aborts on NULL -> 0xFFFF), so desc+0xE4 stays 0
+  (fmt=0 validity [U]; undecodable-PPDU risk [U]; image acceptance/CRC [U]).
+* **[U1 - the blocking contradiction] Stock radiated client data on this same image despite the dead init.** Leading
+  candidates: (a) the vendor kernel driver wrote firmware RAM/registers directly (possibly via the H2D 0x014D
+  register-write grammar; the vendor hi5622 object is not in our fixtures), or (b) the vendor used a different data
+  path. Must be resolved BEFORE any firmware-patch fire: if (a), the real lever is reproducing the vendor RAM writes
+  (host-side, no patch).
+
+**Next: stock-write-decode (dispatched)** - decode the 0x014D/write grammar and the stock AP-start/assoc write list,
+find the vendor data-path mechanism, and produce either a host-reproducible lever (exact frames/addresses) or a
+definitive "firmware patch only" statement plus the fixture that would settle it. In parallel A55m fixes the page
+budget so the next fire is a VALID evidence run. No fire until one of those lands.
