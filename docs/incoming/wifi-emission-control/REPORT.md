@@ -12587,3 +12587,95 @@ capture, full A55c provenance with module 57ca55d4/2,039,056/108 + deploy de420a
 deploy - evidence prior-smoke/). Delta audit in flight; one attended fire next: with the peer-set trigger finally armed
 under rate_probe=2 the run should show sent=1/posts=1 and the fingerprint f1=0x02/ff=0x02/+0x103=0x01 with
 +0x106=0x0040, then D-AIR vs D-NOAIR.
+
+# 408. A55c FIRE (round311-a55c): THE PROBE FINALLY POSTED AND THE INSTALL FINGERPRINT IS CONFIRMED (f1=0x02, ff=0x02, +0x103=0x01, +0x106=0x0040 EXACTLY AS PREDICTED) - THE VERDICT STOPPED AT C0-NOT-POSTED (D-C0) ONLY BECAUSE THE wlan0 PING WINDOW OVERLAPPED AN EAPOL msg1 POST (posts_delta=2, eapol_delta=1, contamination rule correctly refused); A28/A52/beacon/prefire/lane ALL PASS; NEXT = PACKAGE-ONLY C0 CLEAN-WINDOW RETRY (A55d), THEN THE D-INSTALL/D-AIR/D-NOAIR FIRE
+
+The A55c fire ran on a fresh boot with the frozen round311-a55c package (module 57ca55d4/2,039,056/108, deploy
+de420aac/616,284/108, urie=5, RATE_PROBE=2). The two call-site gates work:
+
+* **[V] The provocation posted:** `A55 PROBE: dts(sent=1 posts=1 rc=0 uid=1) posted_logs=2 summary=2 frame_posts=4
+  late=0` - the peer-set trigger fired exactly once (install-only, no 0x0B), and the value-2 summary is present.
+* **[V] The install fingerprint is confirmed:** `A55 W3B: user_ca=0x001270a0 uid=1 f1=0x02 ff=0x02 103=0x01
+  106=0x0040 (expect 0x0040) fc=0x0040 104=0x0000 ctx18c=0x1d`; raw dump `0000ffff 00000000 00000000 00010000
+  00000200 00000000 00000000 02000040 01000000 00400000 00000000 00010001`. The 0x0A ADDBA-rsp install WAS
+  consumed and +0x106=0x0040 exactly as the decode predicted (fc=0x0040 is a witness, not the gate).
+* **Lane healthy:** A28 valid=1; client authenticated+associated (the entry SA is the real client); A52 RESULT =
+  PASS/VALID-AP (lever 5); beacon HT20 PASS; prefire PASS (12.40 s); msg1 posted 4x; W3 f1 cells TID0=0x02.
+* **The verdict stopped at D-C0:** `A55 C0: proven=0 posts_delta=2 eapol_delta=1 comp_delta=0` - the wlan0 ping
+  window overlapped an EAPOL msg1 post, so the contamination rule (posts delta>=1 AND eapol delta==0) correctly
+  refused to treat the delta as a clean data-class control. The decider therefore printed `C0-NOT-POSTED` before
+  D-INSTALL/D-AIR. The monitor remained state 3 UNDECIDED (iw flags rc=139; freq 2432 at check time, the client
+  scan moves the shared phy; the A52 beacon parse was 2437 HT20).
+
+No functional claim from this run - but the rate-install axis is now closed by evidence: the probe posted, the
+install was consumed, and +0x106=0x0040. The remaining blocker is the C0 control contamination, a package/UX issue,
+not a driver defect. Next: A55d package-only fix in the rung W6 block - poll the data_tx/eapol counters until stable
+for ~2 s, then ping wlan0 and accept the first attempt with posts delta>=1 AND eapol delta==0 (record every attempt,
+up to 3); no driver rebuild, same module/deploy. Then restage round312-a55d, quick delta audit, one more fire -> the
+decider can finally reach D-INSTALL (INSTALL-CONFIRMED) and D-AIR (AIR-SEEN/UNDECIDED/D-FMT) or D-NOAIR. Evidence:
+build/linux-kbuild/waves/round311-a55c/ (fire.log, a28/, a33-early/, box-out.log, monitor-sniff.pcap);
+/tmp/fireA55c-main.log.
+
+# 409. A55d FIRE (round312-a55d): ATTEMPT 1 A CLIENT TIMING DUD; ATTEMPT 2 A FULL VALID RUN - PROBE POSTED (sent=1 posts=1), INSTALL CONFIRMED (f1=0x02 ff=0x02 +0x103=0x01 +0x106=0x0040), W6 C0 CLEAN (posts delta=2 eapol delta=0, proven=1) - AND THE MACHINE CLASS IS D-AIR UNDECIDED ONLY BECAUSE THE iw MONITOR-FLAGS IOCTL SEGFAULTS (rc=139); AN INDEPENDENT ANALYSIS OF THE SAME RUN'S monitor-sniff.pcap (86 own beacons at 2437, ZERO FromDS data frames from our BSSID, zero EAPOL 888e) GIVES THE SUBSTANTIVE ANSWER: THE DATA-CLASS TX DOES NOT RADIATE (D-NOAIR) WHILE MGMT RADIATES NORMALLY
+
+Attempt 1: a timing dud (AP/beacon/prefire up, W6 retry clean, but the host client never authenticated -
+auth_posts=0 - so A51/A52 failed closed). Refired the same frozen package.
+
+Attempt 2 (the substantive run):
+
+* **A28 valid=1**; client authenticated AND associated (auth_posts=35, assoc_rsp_tx=2, entry SA = the real client);
+  A52 RESULT = PASS/VALID-AP (lever 5); beacon HT20 PASS; prefire PASS (12.35 s); lane msg1 4x.
+* **[V] The peer-set provocation posted:** `A55 PROBE: dts(sent=1 posts=1 rc=0 uid=1) posted_logs=1 summary=1
+  frame_posts=2` - one 0x0A install-only post (rate_probe=2).
+* **[V] The install fingerprint is confirmed:** `A55 W3B: f1=0x02 ff=0x02 103=0x01 106=0x0040 (expect 0x0040)
+  fc=0x0040 104=0x0000 ctx18c=0x1d`; raw `... 02000040 01000000 00400000 ...`. The 0x0A ADDBA-rsp install was
+  consumed and +0x106=0x0040 exactly as the decode predicted (fc is a witness, not the gate).
+* **[V] The W6 C0 clean-window retry works:** `A55 C0: proven=1 posts_delta=2 eapol_delta=0 comp_delta=0` - the
+  A55c contamination (an EAPOL msg1 inside the ping window) is gone; the C0 data-class control is accepted.
+* **Machine class = D-AIR UNDECIDED** only because MON state=3: the `iw dev mon0 set monitor flags` ioctl segfaults
+  on this box (rc=139) and the retry cannot set the flags, so the decider refuses to choose D-AIR vs D-NOAIR (freq
+  readback 2432 at check time, after the client scan moved the shared phy).
+* **[V] Independent pcap analysis of the same run (host-side, monitor-sniff.pcap 44,827 B):** 172 frames total,
+  including **86 own beacons** (so the monitor WAS on 2437 during the window - its channel evidence is valid) and
+  **zero data frames from our BSSID** (the single FromDS data frame in the pcap is foreign) and zero EAPOL 0x888e.
+  With the probe posted and the install consumed, this is the substantive **D-NOAIR**: the data-class transmissions
+  (msg1 and the C0 broadcast) complete box-side but never appear on air as decodable frames, while management frames
+  radiate normally at the same phy/rate. This is consistent with the earlier decode hypothesis (the per-frame rate
+  word req+0xA0 submitted rateless while the ring entry is consumed) and is now supported by a monitor whose channel
+  is proven by its own beacon capture.
+
+Remaining (package-only, no driver change): A55e = accept the beacon-pcap evidence at 2437 as MON proof when the
+flags ioctl is unavailable (record the flags rc as the reason), and derive the D-AIR/D-NOAIR decision from the
+pcap data-frame counts around the msg1 window, so the machine class can emit D-NOAIR (or AIR-SEEN if data appears).
+Then the function-verdict fire. Evidence: build/linux-kbuild/waves/round312-a55d/ (fire.log, a28/, a33-early/,
+box-out.log, monitor-sniff.pcap, client-eapol.*); /tmp/fireA55d-main.log.
+
+# 410. A55e FIRE (round313-a55e) VALID RUN, FINAL MACHINE VERDICT: D-NOAIR INSTALL-CONFIRMED - THE DATA-CLASS TX COMPLETES BOX-SIDE (PROBE POSTED, INSTALL CONSUMED, msg1 POSTED/COMPLETED) BUT NOTHING FROM THE DATA CLASS IS ON AIR, WHILE MANAGEMENT RADIATES NORMALLY; THE PER-TID RATE INSTALL IS NOT THE WALL; NEXT STEP IS HOST DECODE (SMAC REQUEST CONSUMER + req+0x22 SUBMIT GATE), NO FIRE
+
+After two client-auth timing duds (same frozen package; falsified nothing - the MON state 4 and C0 evidence already
+showed the package logic working), attempt 3 was a full VALID run:
+
+* **A28 valid=1**; client authenticated AND associated (auth_posts=35, assoc_rsp_tx=2, entry SA = the real client);
+  A52 RESULT = PASS/VALID-AP (lever 5); beacon HT20 PASS; prefire PASS; lane msg1 4x.
+* **[V] The provocation posted:** `A55 PROBE: dts(sent=1 posts=1 rc=0 uid=1) posted_logs=1 summary=1 frame_posts=2`
+  - the peer-set trigger fired once (install-only, no 0x0B).
+* **[V] The install fingerprint is confirmed:** `A55 W3B: f1=0x02 ff=0x02 103=0x01 106=0x0040 (expect 0x0040)
+  fc=0x0040 104=0x0000 ctx18c=0x1d`, raw `... 02000040 01000000 00400000 ...` - the 0x0A ADDBA-rsp install was
+  consumed and +0x106=0x0040 exactly as the decode predicted.
+* **[V] The C0 data-class control is clean:** `A55 C0: proven=1 posts_delta=2 eapol_delta=0` - the clean-window
+  retry eliminated the msg1 contamination.
+* **[V] The monitor is beacon-proven and sees nothing from the data class:** MON state=4
+  (`proof=beacon-pcap(own HT20 beacons, same pcap)`; iw flags rc=139, chan rc=240 recorded; freq 2437), with
+  `fromds=0 bcast=0 to_client=0 msg1_eapol=0` - no data-class frame from our BSSID on air while management
+  (beacons/auth/assoc) radiates normally.
+* **FINAL CLASS: `A55 RESULT: D-NOAIR INSTALL-CONFIRMED -> next decode = SMAC request consumer + req+0x22 submit gate
+  (NO fire)`.**
+
+This closes the campaign question: the wall is NOT the per-TID rate install (the install is consumed and the probe
+posted), NOT the beacon bandwidth (HT20 on air), and NOT message-list parity; the AP data-class TX chain completes
+box-side but does not emit a decodable PPDU on air. The decider-defined next step is host-only: decode the SMAC
+request consumer and the req+0x22 submit gate to find why a completed data-class request produces no on-air frame.
+
+Evidence: build/linux-kbuild/waves/round313-a55e/ (fire.log, a28/, a33-early/, box-out.log, monitor-sniff.pcap,
+client-eapol.*); attempts 1-2 in prior-dud/; /tmp/fireA55e-main.log. Frozen package round313-a55e: wrapper 9a0de06b,
+rung cfd24af8, manifest b7c01574; module 57ca55d4/2,039,056/108, deploy de420aac/616,284/108, patch 0033 043a082d.
