@@ -1,0 +1,479 @@
+--- a/hi5622_mgmt_logic.c
++++ b/hi5622_mgmt_logic.c
+@@ -164,8 +164,8 @@
+  * hcc_msg_tx.  The helper writes the 12-byte HCC header in place and lays out
+  * a 48-byte device TX-control block followed by the 802.11 frame.  See
+  * hi5622_mgmt_logic.h section 1b for the byte map and the completion event. */
+-int himg_build_hcc_mgmt_tx(himg_u8 *wire, size_t cap, size_t *out_len,
+-			   const struct himg_tx_params *p)
++static int himg_build_mgmt_tx_common(himg_u8 *wire, size_t cap, size_t *out_len,
++				     const struct himg_tx_params *p, bool data)
+ {
+ 	size_t total;
+ 	himg_u8 *ctl;
+@@ -179,7 +179,8 @@
+ 	if (p->frame_len < HIMG_MGMT_TX_MIN_FRAME ||
+ 	    p->frame_len > HIMG_MGMT_TX_MAX_FRAME)
+ 		return -EINVAL;
+-	if (himg_mgmt_frame_ok(p->frame, p->frame_len))
++	if (data ? himg_data_frame_ok(p->frame, p->frame_len) :
++		   himg_mgmt_frame_ok(p->frame, p->frame_len))
+ 		return -EINVAL;
+ 	total = (size_t)HIMG_HCC_HDR_LEN + HIMG_MGMT_TX_CTL_LEN +
+ 		(size_t)p->frame_len;
+@@ -277,6 +278,18 @@
+ /* ------------------------------------------------------------------ */
+ /* 3. 802.11 management-frame sanity                                  */
+ /* ------------------------------------------------------------------ */
++int himg_data_frame_ok(const himg_u8 *frame, size_t len)
++{
++	if (!frame || len < HIMG_MGMT_TX_MIN_FRAME ||
++	    len > HIMG_MGMT_TX_MAX_FRAME)
++		return -EINVAL;
++	if ((frame[0] & 0x03u) != 0u)
++		return -EINVAL;		/* type 2 = data */
++	if (((frame[0] >> 2) & 0x03u) != 2u)
++		return -EINVAL;		/* subtype 0 */
++	return 0;
++}
++
+ int himg_mgmt_frame_ok(const himg_u8 *frame, size_t len)
+ {
+ 	if (!frame)
+@@ -565,3 +578,16 @@
+ 		return -EINVAL;
+ 	return 0;
+ }
++
++/* A59: public wrappers around the g0-id6 builder. */
++int himg_build_hcc_mgmt_tx(himg_u8 *wire, size_t cap, size_t *out_len,
++			   const struct himg_tx_params *p)
++{
++	return himg_build_mgmt_tx_common(wire, cap, out_len, p, false);
++}
++
++int himg_build_hcc_mgmt_tx_data(himg_u8 *wire, size_t cap, size_t *out_len,
++				const struct himg_tx_params *p)
++{
++	return himg_build_mgmt_tx_common(wire, cap, out_len, p, true);
++}
+--- a/hi5622_mgmt_logic.h
++++ b/hi5622_mgmt_logic.h
+@@ -258,6 +258,13 @@
+ /* 802.11 management-frame sanity (protocol 0, type management, sane length).
+  * 0 = acceptable to hand to the TX carrier. */
+ int himg_mgmt_frame_ok(const himg_u8 *frame, size_t len);
++/* A59: data-frame validity for the direct-path EAPOL experiment: type 2
++ * (data), subtype 0, len 26..588 (frame[0]&3==0, ((frame[0]>>2)&3)==2). */
++int himg_data_frame_ok(const himg_u8 *frame, size_t len);
++/* A59: same g0-id6 builder but for a DATA frame (the firmware's fallback
++ * body path stamps class 5 / ctl[7]=0x50 when mgmt_ctl_parity=0). */
++int himg_build_hcc_mgmt_tx_data(himg_u8 *wire, size_t cap, size_t *out_len,
++				const struct himg_tx_params *p);
+ 
+ /* Decode one D2H group-1 id-13 mgmt event.  hdr is the 12-byte HCC header,
+  * payload the bytes after it, avail how many of them are readable (the direct
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -274,6 +274,13 @@
+ 	u32	ctx_init_prefail_addr;
+ 	u32	ctx_init_prefail_val;
+ 	u32	ctx_init_vals[10];
++	/* A59: one-shot direct-path EAPOL msg1 experiment (ntm==2) */
++	u32	direct_eapol_state;	/* 0 none, 1 sent, 2 skipped */
++	u32	direct_eapol_guard;
++	u32	direct_eapol_posted;
++	u32	direct_eapol_reason;
++	u8	direct_eapol_dst[6];
++	unsigned long direct_eapol_dedup_j;
+ 	u32	teardown_host, teardown_tx, teardown_unknown;
+ 	int	last_err;
+ };
+@@ -1223,30 +1230,35 @@
+ 	v[9] = (u32)hap.ctx_init_posted;
+ }
+ 
+-/* A58 (2026-12-07): bounded, read-only capture of a RADIATING mgmt node.
+- * After a successful g0-id6 mgmt post (process context) poll the band0 AC0
+- * anchor head/tail up to 64 x ~20 us (~1.3 ms); accept a node only if it has
+- * the mgmt signature (frame len 90..251, desc+0xCC==0, desc+0xE4==0) AND is
+- * not the current data tail.  Keep the LAST qualifying node; also remember
+- * the last non-data node seen (lastother fallback).  Never blocks longer,
+- * never retries. */
++/* A59 (2026-12-07): corrected CLASS-5 mgmt direct-path capture.  The mgmt
++ * direct link is class 5 (anchor 0x0015D860), NOT class 0; the 0x118-node
++ * length lives at desc+0x0C (u16 len, bits16-23 class, bits24-31 flags).
++ * After each successful g0-id6 post poll ALL class anchors
++ * (0x0015CA08+0xDF4+0x14*c for c=0,1,2,3,5) every ~20 us for a bounded
++ * window (~20 ms max); qualify class==5 && flags==0 && len 26..588 &&
++ * desc+0xCC==0 && desc+0xE4==0 && node != current data tail.  Read-only. */
+ #define HAP_MGMT_DESC_OFFS_N 15u
+ static const u16 hap_mgmt_desc_off[HAP_MGMT_DESC_OFFS_N] = {
+ 	0x000u, 0x004u, 0x008u, 0x00cu, 0x010u, 0x01cu, 0x040u,
+ 	0x05cu, 0x060u, 0x064u, 0x074u, 0x084u, 0x088u, 0x08cu,
+ 	0x090u,
+ };
++static const u8 hap_mgmt_class_scan[5] = { 0u, 1u, 2u, 3u, 5u };
+ static struct {
+ 	u32 captured;
+ 	u32 posts;
+ 	u32 qual;
+ 	u32 node;
+ 	u32 len;
++	u32 class;
++	u32 flags;
+ 	u32 cc;
+ 	u32 e4;
+ 	u32 raw[HAP_MGMT_DESC_OFFS_N];
+ 	u32 other_node;
+ 	u32 other_len;
++	u32 other_class;
++	u32 other_flags;
+ 	u32 other_cc;
+ 	u32 other_e4;
+ 	u32 other_valid;
+@@ -1255,56 +1267,66 @@
+ static void hap_mgmt_desc_sample(void)
+ {
+ 	struct hi5622_pci *ctx = hap.ctx;
+-	u32 node = 0u, datalast;
+-	unsigned int i, k;
++	u32 datalast;
++	unsigned int i, k, ci, extra = 0u;
+ 
+ 	if (!ctx)
+ 		return;
+ 	hap_mgmt_desc.posts++;
+ 	datalast = hi5622_fw_ram_read(ctx, 0x0015d800u);
+-	for (i = 0; i < 64u; i++) {
+-		u32 head = hi5622_fw_ram_read(ctx, 0x0015d7fcu);
+-		u32 tail = hi5622_fw_ram_read(ctx, 0x0015d800u);
+-
+-		node = 0u;
+-		if (tail >= 0x01000000u && tail <= 0x011dffffu)
+-			node = tail;
+-		else if (head >= 0x01000000u && head <= 0x011dffffu)
+-			node = head;
+-		if (node) {
+-			u32 w64 = hi5622_reg_read_ca(ctx, node + 0x64u);
+-			u32 len = (w64 >> 16) & 0xffffu;
+-			u32 cc = hi5622_reg_read_ca(ctx, node + 0xccu) & 0xffffu;
+-			u32 e4 = hi5622_reg_read_ca(ctx, node + 0xe4u) & 0xffffu;
+-
+-			if (node != datalast) {
+-				hap_mgmt_desc.other_node = node;
+-				hap_mgmt_desc.other_len = len;
+-				hap_mgmt_desc.other_cc = cc;
+-				hap_mgmt_desc.other_e4 = e4;
+-				hap_mgmt_desc.other_valid = 1u;
+-			}
+-			if (node != datalast && hap_mgmt_desc_ok(len, cc, e4)) {
++	for (i = 0; i < 1000u; i++) {
++		for (ci = 0; ci < 5u; ci++) {
++			u32 c = hap_mgmt_class_scan[ci];
++			u32 A = 0x0015ca08u + 0xdf4u + 0x14u * c;
++			u32 head = hi5622_fw_ram_read(ctx, A);
++			u32 tail = hi5622_fw_ram_read(ctx, A + 4u);
++			u32 node = 0u, w, len, cls, flags, cc, e4;
++
++			if (tail >= 0x01000000u && tail <= 0x011dffffu)
++				node = tail;
++			else if (head >= 0x01000000u && head <= 0x011dffffu)
++				node = head;
++			if (!node || node == datalast)
++				continue;
++			w = hi5622_reg_read_ca(ctx, node + 0x0cu);
++			len = w & 0xffffu;
++			cls = (w >> 16) & 0xffu;
++			flags = (w >> 24) & 0xffu;
++			cc = hi5622_reg_read_ca(ctx, node + 0xccu) & 0xffffu;
++			e4 = hi5622_reg_read_ca(ctx, node + 0xe4u) & 0xffffu;
++			hap_mgmt_desc.other_node = node;
++			hap_mgmt_desc.other_len = len;
++			hap_mgmt_desc.other_class = cls;
++			hap_mgmt_desc.other_flags = flags;
++			hap_mgmt_desc.other_cc = cc;
++			hap_mgmt_desc.other_e4 = e4;
++			hap_mgmt_desc.other_valid = 1u;
++			if (hap_mgmt_desc_ok(len, cls, flags, cc, e4)) {
+ 				hap_mgmt_desc.qual++;
+ 				hap_mgmt_desc.node = node;
+ 				hap_mgmt_desc.len = len;
++				hap_mgmt_desc.class = cls;
++				hap_mgmt_desc.flags = flags;
+ 				hap_mgmt_desc.cc = cc;
+ 				hap_mgmt_desc.e4 = e4;
+ 				for (k = 0; k < HAP_MGMT_DESC_OFFS_N; k++)
+ 					hap_mgmt_desc.raw[k] =
+ 						hi5622_reg_read_ca(ctx, node + hap_mgmt_desc_off[k]);
+ 				hap_mgmt_desc.captured = 1u;
+-				break;
++				extra++;
+ 			}
+ 		}
+ 		udelay(20u);
++		if (hap_mgmt_desc.captured && extra >= 5u)
++			break;	/* keep the LAST qualifying seen in the window */
+ 	}
+ }
+ 
+ void hi5622_ap_mlme_mgmt_desc_witness(u32 out[HAP_MGMT_DESC_OFFS_N],
+ 				      u32 *captured, u32 *posts, u32 *qual,
+-				      u32 *node, u32 *len, u32 *cc, u32 *e4,
+-				      u32 *o_node, u32 *o_len, u32 *o_cc,
++				      u32 *node, u32 *len, u32 *class, u32 *flags,
++				      u32 *cc, u32 *e4, u32 *o_node, u32 *o_len,
++				      u32 *o_class, u32 *o_flags, u32 *o_cc,
+ 				      u32 *o_e4, u32 *o_valid)
+ {
+ 	unsigned int i;
+@@ -1317,15 +1339,137 @@
+ 	if (qual) *qual = hap_mgmt_desc.qual;
+ 	if (node) *node = hap_mgmt_desc.node;
+ 	if (len) *len = hap_mgmt_desc.len;
++	if (class) *class = hap_mgmt_desc.class;
++	if (flags) *flags = hap_mgmt_desc.flags;
+ 	if (cc) *cc = hap_mgmt_desc.cc;
+ 	if (e4) *e4 = hap_mgmt_desc.e4;
+ 	if (o_node) *o_node = hap_mgmt_desc.other_node;
+ 	if (o_len) *o_len = hap_mgmt_desc.other_len;
++	if (o_class) *o_class = hap_mgmt_desc.other_class;
++	if (o_flags) *o_flags = hap_mgmt_desc.other_flags;
+ 	if (o_cc) *o_cc = hap_mgmt_desc.other_cc;
+ 	if (o_e4) *o_e4 = hap_mgmt_desc.other_e4;
+ 	if (o_valid) *o_valid = hap_mgmt_desc.other_valid;
+ }
+ 
++/* A59 (2026-12-07): the ONE-SHOT direct-path EAPOL msg1 experiment.
++ * Gate: existing data_tx_notify_mode==2 only (default 1 -> byte identical);
++ * requires mgmt_ctl_parity=0 (the CA 0x60860 fallback path that stamps
++ * class 5 / ctl[7]=0x50), the client ASSOCIATED, once per association, with a
++ * 40 ms dedup.  Posts a single 131-B data-type MPDU through the mgmt g0-id6
++ * direct-frame path; no retries.  This is the only behavioral addition. */
++static size_t hap_build_direct_eapol(u8 *frame, size_t cap, const u8 *sta)
++{
++	static const u8 llc[8] = { 0xaa, 0xaa, 0x03, 0x00, 0x00, 0x00, 0x88, 0x8e };
++	size_t len = 24u + 8u + 99u;	/* 131 B */
++	u8 *eap;
++
++	if (!frame || !sta || cap < len)
++		return 0u;
++	memset(frame, 0, len);
++	frame[0] = 0x08u;		/* data, subtype 0 */
++	frame[1] = 0x02u;		/* FromDS */
++	memcpy(frame + 4u, sta, ETH_ALEN);
++	memcpy(frame + 10u, hap.bssid, ETH_ALEN);
++	memcpy(frame + 16u, hap.bssid, ETH_ALEN);
++	memcpy(frame + 24u, llc, sizeof(llc));
++	eap = frame + 32u;
++	eap[0] = 0x02u;			/* EAPOL version (RSN) */
++	eap[1] = 0x03u;			/* EAPOL-Key */
++	eap[2] = 0x00u;			/* length 95 (0x005f) */
++	eap[3] = 0x5fu;
++	eap[4] = 0x02u;			/* RSN descriptor */
++	eap[5] = 0x8au;			/* key info 0x008a (pairwise+ACK) */
++	eap[6] = 0x00u;
++	eap[7] = 0x10u;			/* key length 16 */
++	eap[8] = 0x00u;
++	eap[9] = 0x01u;			/* replay counter low byte = 1 */
++	/* ANonce stays zero: the data-path msg1 builder in hi5622_data_tx.c
++	 * is a synthetic all-zero-body msg1 (no real secret on the bench). */
++	return len;
++}
++
++static void hap_post_direct_eapol(const u8 *sta, u16 aid)
++{
++	struct himg_tx_params p;
++	u8 frame[131];
++	u8 *wire;
++	size_t wire_len = 0u, flen;
++	int rc;
++
++	(void)aid;
++	if (hi5622_data_tx_notify_mode != 2u)
++		return;		/* default 1: byte-identical, nothing happens */
++	if (hap.direct_eapol_guard)
++		return;
++	if (hi5622_mgmt_ctl_parity) {
++		hap.direct_eapol_state = 2u;
++		hap.direct_eapol_reason = 1u;	/* ctl-parity-gate */
++		return;
++	}
++	if (!sta || !hap.ctx) {
++		hap.direct_eapol_state = 2u;
++		hap.direct_eapol_reason = 2u;
++		return;
++	}
++	/* 40 ms dedup against a retried association tail */
++	if (hap.direct_eapol_dedup_j && time_before(jiffies, hap.direct_eapol_dedup_j + msecs_to_jiffies(40u)))
++		return;
++	hap.direct_eapol_dedup_j = jiffies;
++	hap.direct_eapol_guard = 1u;
++	memcpy(hap.direct_eapol_dst, sta, ETH_ALEN);
++	flen = hap_build_direct_eapol(frame, sizeof(frame), sta);
++	if (flen != 131u) {
++		hap.direct_eapol_state = 2u;
++		hap.direct_eapol_reason = 3u;
++		return;
++	}
++	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
++	if (!wire) {
++		hap.direct_eapol_state = 2u;
++		hap.direct_eapol_reason = 4u;
++		return;
++	}
++	memset(&p, 0, sizeof(p));
++	p.band = (u8)(hap.band & 0x0fu);
++	p.hdr2 = 0u;
++	p.vap_id = (u8)(hap.vap_id & 0x0fu);
++	p.dst = 0u;
++	p.frame = frame;
++	p.frame_len = (u16)flen;
++	p.cookie = (u16)(hap.tx_cookie % HAP_TX_COOKIE_MAX);
++	hap.tx_cookie++;
++	p.user_id = 0u;
++	rc = himg_build_hcc_mgmt_tx_data(wire, HI5622_HCC_FRAME_MAX_TOTAL,
++					 &wire_len, &p);
++	if (!rc)
++		rc = hi5622_frame_post(hap.ctx, wire, wire_len,
++				       "ap_mlme_eapol_probe", NULL);
++	kfree(wire);
++	if (rc) {
++		hap.direct_eapol_state = 2u;
++		hap.direct_eapol_reason = 5u;	/* post-failed */
++		dev_warn(&hap.ctx->pdev->dev,
++			 "direct-eapol: NOT posted rc=%d (ntm=2, one-shot, no retry)\n",
++			 rc);
++		return;
++	}
++	hap.direct_eapol_posted = 1u;
++	hap.direct_eapol_state = 1u;
++	dev_info(&hap.ctx->pdev->dev,
++		 "direct-eapol: posted 131 B data msg1 to %pM via the mgmt direct path (ntm=2, ctl[7]=0x50, class 5, one-shot)\n",
++		 sta);
++}
++
++void hi5622_ap_mlme_direct_eapol_witness(u32 *state, u32 *posted,
++					 u8 dst[6], u32 *reason)
++{
++	if (state) *state = hap.direct_eapol_state;
++	if (posted) *posted = hap.direct_eapol_posted;
++	if (reason) *reason = hap.direct_eapol_reason;
++	if (dst) memcpy(dst, hap.direct_eapol_dst, ETH_ALEN);
++}
++
+ static void hap_post_rate_ctx_init(void)
+ {
+ 	u8 body[26];
+@@ -1620,6 +1764,9 @@
+ 	 * allowlisted 0x014D rate-context-init batch (only with rate_vector_cfg=1,
+ 	 * once per load). */
+ 	hap_post_rate_ctx_init();
++	/* A59: after the cfg80211 notify path: the one-shot direct-path EAPOL
++	 * msg1 experiment (ntm==2 only; default 1 = no post). */
++	hap_post_direct_eapol(req.sa, aid);
+ 	if (!s->host_notified) {
+ 		/* A32 P3: with ap_mlme_notify_late=1 this is the notify point
+ 		 * (after user_add + asoc states 1/3); with the accepted order
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -847,9 +847,13 @@
+ 
+ /* A58: mgmt-descriptor identity: mgmt frame length 90..251, desc+0xCC=0 and
+  * desc+0xE4=0 (the radiating mgmt signature; data nodes carry 0x0EFF/0x0004). */
+-int hap_mgmt_desc_ok(u32 frame_len, u32 cc, u32 e4)
++int hap_mgmt_desc_ok(u32 frame_len, u32 class, u32 flags, u32 cc, u32 e4)
+ {
+-	if (frame_len < 90u || frame_len > 251u)
++	/* A59 correction: the mgmt direct link is CLASS 5; the 0x118 node length
++	 * lives at desc+0x0C (u16 len, bits16-23 class, bits24-31 flags). */
++	if (class != 5u || flags != 0u)
++		return 0;
++	if (frame_len < 26u || frame_len > 588u)
+ 		return 0;
+ 	if (cc != 0u || e4 != 0u)
+ 		return 0;
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -386,7 +386,7 @@
+  * capture: accept only a plausible management descriptor, never a data node
+  * (data nodes carry desc+0xCC=rate and desc+0xE4=fmt non-zero and/or a
+  * non-mgmt frame length). */
+-int hap_mgmt_desc_ok(u32 frame_len, u32 cc, u32 e4);
++int hap_mgmt_desc_ok(u32 frame_len, u32 class, u32 flags, u32 cc, u32 e4);
+ 
+ /* A55f (2026-12-07): pure builders/gates for the default-off F1 rate-vector
+  * config-key post (key 0x00E3, handler CA 0x84354).  The container is the
+--- a/hi5622_driver.h
++++ b/hi5622_driver.h
+@@ -221,9 +221,12 @@
+ void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state, u32 *posted);
+ void hi5622_ap_mlme_mgmt_desc_witness(u32 out[15], u32 *captured, u32 *posts,
+ 				      u32 *qual, u32 *node, u32 *len,
+-				      u32 *cc, u32 *e4, u32 *o_node,
+-				      u32 *o_len, u32 *o_cc, u32 *o_e4,
++				      u32 *class, u32 *flags, u32 *cc, u32 *e4,
++				      u32 *o_node, u32 *o_len, u32 *o_class,
++				      u32 *o_flags, u32 *o_cc, u32 *o_e4,
+ 				      u32 *o_valid);
++void hi5622_ap_mlme_direct_eapol_witness(u32 *state, u32 *posted, u8 dst[6],
++					 u32 *reason);
+ /* lane wifi-double-setmac (2026-11-30): the one gated firmware-RAM u32 write
+  * helper (the NEVER-WRITE gate of transport.c's hi5622_write32 applies).  The
+  * only caller is the host-mode-byte route of the set_mac step; range-checked
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -1941,6 +1941,19 @@
+ 		}
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 	}
++	/* A59: the one-shot direct-path EAPOL msg1 experiment (ntm==2). */
++	{
++		u32 dstate = 0u, dposted = 0u, dreason = 0u;
++		u8 ddst[6] = { 0u };
++
++		hi5622_ap_mlme_direct_eapol_witness(&dstate, &dposted, ddst,
++						    &dreason);
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++				 "tx-witness direct-eapol: state=%s posted=%u len=131 dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0)\n",
++				 dstate == 1u ? "sent" :
++				 dstate == 2u ? "skipped" : "none",
++				 dposted, ddst, dreason);
++	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{
+ 		u32 cw[10] = { 0u }, cstate = 0u, cposted = 0u;
+@@ -2074,21 +2087,24 @@
+ 	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+ 	{
+ 		u32 mw[15] = { 0u }, mcap = 0u, mposts = 0u, mqual = 0u,
+-		    mnode = 0u, mlen = 0u, mcc = 0u, me4 = 0u,
+-		    mon = 0u, monl = 0u, monc = 0u, mone = 0u, monv = 0u;
++		    mnode = 0u, mlen = 0u, mcls = 0u, mflags = 0u,
++		    mcc = 0u, me4 = 0u, mon = 0u, monl = 0u, monc = 0u,
++		    monf = 0u, moncc = 0u, mone4 = 0u, monv = 0u;
+ 
+ 		hi5622_ap_mlme_mgmt_desc_witness(mw, &mcap, &mposts, &mqual,
+-						 &mnode, &mlen, &mcc, &me4,
+-						 &mon, &monl, &monc, &mone,
++						 &mnode, &mlen, &mcls, &mflags,
++						 &mcc, &me4, &mon, &monl,
++						 &monc, &monf, &moncc, &mone4,
+ 						 &monv);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness desc-mgmt: captured=%u posts=%u qual=%u node=%08x len=%u cc=%04x e4=%04x g2=0c:%08x,1c:%08x g1=84:%08x,88:%08x,8c:%08x,90:%08x ",
+-				 mcap, mposts, mqual, mnode, mlen, mcc, me4,
+-				 mw[3], mw[5], mw[11], mw[12], mw[13], mw[14]);
++				 "tx-witness desc-mgmt: captured=%u posts=%u qual=%u node=%08x len=%u class=%u flags=%u cc=%04x e4=%04x g2=0c:%08x,1c:%08x g1=84:%08x,88:%08x,8c:%08x,90:%08x ",
++				 mcap, mposts, mqual, mnode, mlen, mcls, mflags,
++				 mcc, me4, mw[3], mw[5], mw[11], mw[12], mw[13], mw[14]);
+ 		if (monv)
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-					 "lastother=%08x/%u/%04x/%04x\n",
+-					 mon, monl, monc & 0xffffu, mone & 0xffffu);
++					 "lastother=%08x/%u/c%u/f%u/%04x/%04x\n",
++					 mon, monl, monc, monf, moncc & 0xffffu,
++					 mone4 & 0xffffu);
+ 		else
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 					 "lastother=none%s\n",

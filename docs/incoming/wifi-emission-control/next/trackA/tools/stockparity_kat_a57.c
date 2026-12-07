@@ -31,7 +31,7 @@ int main(void)
 	check("AC0 raw 18 words + alt", strstr(h, "u32 d_raw[18]") != NULL &&
 	      strstr(h, "rawalt1=") != NULL && strstr(h, "raw0=") != NULL);
 	/* bounded mgmt sampler */
-	check("mgmt sampler bounded 64", strstr(a, "for (i = 0; i < 64u; i++)") != NULL &&
+	check("mgmt sampler bounded 64", strstr(a, "for (i = 0; i < 1000u; i++)") != NULL &&
 	      strstr(a, "udelay(20u)") != NULL);
 	check("mgmt sampler PKTRAM only", strstr(a, "0x01000000u") != NULL &&
 	      strstr(a, "0x011dffffu") != NULL);

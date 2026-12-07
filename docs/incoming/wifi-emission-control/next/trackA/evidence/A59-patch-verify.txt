@@ -1,0 +1,4 @@
+== A59 patch 0044 verification
+0044-a59-direct-eapol.patch sha256 ad1571f1430346096ffd0d80c2f87a2f144cb94abb3e1aa08fe1b152efc73881 size 17,876 B lines 479 hunks 15 files 7
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_mgmt_logic.c/h (himg_data_frame_ok + himg_build_hcc_mgmt_tx_data via a shared common builder), hi5622_ap_mlme.c (one-shot direct EAPOL post gated data_tx_notify_mode==2 && mgmt_ctl_parity=0 + corrected class-5 sampler + direct-eapol witness getter), hi5622_ap_mlme_logic.c/h (class-5 identity filter), hi5622_driver.h (getters), h2d_send.c (critical-block direct-eapol row + corrected desc-mgmt row). Default 1 = no direct post, byte-identical behavior; the sampler only adds read-only reads.

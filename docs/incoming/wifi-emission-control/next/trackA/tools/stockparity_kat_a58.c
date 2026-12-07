@@ -28,14 +28,15 @@ int main(void)
 	check("files readable", h && a);
 	if (!h || !a) { free(h); free(a); return 1; }
 	/* filter logic: synthetic data tuple rejected, mgmt tuple accepted */
-	check("filter rejects data tuple (131/0eff/0004)",
-	      hap_mgmt_desc_ok(131u, 0x0effu, 0x0004u) == 0);
-	check("filter accepts mgmt-shaped tuple (131/0/0)",
-	      hap_mgmt_desc_ok(131u, 0u, 0u) == 1);
-	check("filter rejects short frame", hap_mgmt_desc_ok(40u, 0u, 0u) == 0);
-	check("filter rejects long frame", hap_mgmt_desc_ok(300u, 0u, 0u) == 0);
-	check("filter rejects nonzero cc", hap_mgmt_desc_ok(131u, 1u, 0u) == 0);
-	check("filter rejects nonzero e4", hap_mgmt_desc_ok(131u, 0u, 4u) == 0);
+	check("filter rejects data tuple (class0/data)",
+	      hap_mgmt_desc_ok(131u, 0u, 2u, 0x0effu, 0x0004u) == 0);
+	check("filter accepts class-5 mgmt tuple",
+	      hap_mgmt_desc_ok(131u, 5u, 0u, 0u, 0u) == 1);
+	check("filter rejects short frame", hap_mgmt_desc_ok(20u, 5u, 0u, 0u, 0u) == 0);
+	check("filter rejects long frame", hap_mgmt_desc_ok(600u, 5u, 0u, 0u, 0u) == 0);
+	check("filter rejects wrong class", hap_mgmt_desc_ok(131u, 0u, 0u, 0u, 0u) == 0);
+	check("filter rejects nonzero cc", hap_mgmt_desc_ok(131u, 5u, 0u, 1u, 0u) == 0);
+	check("filter rejects nonzero e4", hap_mgmt_desc_ok(131u, 5u, 0u, 0u, 4u) == 0);
 	/* dedicated desc-raw critical row */
 	check("desc-raw row in critical block",
 	      before(h, "tx-witness desc-raw:", "tx-witness class:") &&
@@ -47,9 +48,9 @@ int main(void)
 	      strstr(h, "cc:%04x e4:%04x len66:%04x cnt62:%02x aux5c:%08x") != NULL &&
 	      strstr(h, "reason=no-tail") != NULL);
 	/* identity-filtered sampler */
-	check("sampler filters node != data tail", strstr(a, "node != datalast") != NULL &&
-	      strstr(a, "hap_mgmt_desc_ok(len, cc, e4)") != NULL);
-	check("sampler bounded 64x20us", strstr(a, "for (i = 0; i < 64u; i++)") != NULL &&
+	check("sampler filters node != data tail", strstr(a, "if (!node || node == datalast)") != NULL &&
+	      strstr(a, "hap_mgmt_desc_ok(len, cls, flags, cc, e4)") != NULL);
+	check("sampler bounded class scan", strstr(a, "for (i = 0; i < 1000u; i++)") != NULL &&
 	      strstr(a, "udelay(20u)") != NULL);
 	check("qual + lastother tracked", strstr(a, "hap_mgmt_desc.qual++") != NULL &&
 	      strstr(a, "hap_mgmt_desc.other_valid = 1u") != NULL);

@@ -13380,3 +13380,28 @@ without another field decode. Then implement the cheaper of the two and fire.
   data-plane rate/TX-vector/HW-fetch wall and rides the class-5 path already demonstrated to radiate. The same fire
   also runs the corrected class-5 sampler (A1) so a FAIL still settles the descriptor comparison. A59 implements it;
   the fire line becomes mgmt_ctl_parity=0 + data_tx_notify_mode=2 (package gates adjusted).
+
+# 432. A59 EXPERIMENT AUDIT = NO-GO ON A REAL BLOCKING DEFECT: THE DIRECT-PATH EAPOL-KEY msg1 WAS WRITTEN LITTLE-ENDIAN, SO THE EMITTED 131-B FRAME CARRIED KEY INFO 0x8A00 (descriptor version 0 - INVALID), KEY LENGTH 0x1000 (4096), AND REPLAY 0x0100000000000000 - NOT 0x008A/16/1. THE KAT REPEATED THE SAME WRONG BYTES (19/19 ON A MALFORMED FRAME); THE PRE-EXISTING SYNTHETIC msg1 IN hi5622_data_tx.c WRITES THEM BIG-ENDIAN CORRECTLY, AND A59 DEVIATED. A59b FIX DISPATCHED (BIG-ENDIAN eap[5..16], KAT derived from the offsets, comment/placement fix); REBUILD/RE-FREEZE/RE-AUDIT BEFORE ANY FIRE. NOTHING FIRED.
+
+The independent audit of round325-a59 found the one defect that would have invalidated the PASS-STEP experiment:
+
+* **B1 [V]:** `hap_build_direct_eapol()` wrote `eap[5]=0x8a, eap[6]=0x00` (key info), `eap[7]=0x10, eap[8]=0x00`
+  (key length), `eap[9]=0x01` (start of replay) - i.e. little-endian. EAPOL-Key header fields are big-endian on the
+  wire, so the frame actually carried key info 0x8A00 (descriptor version 0, invalid), key length 0x1000 (4096) and
+  replay 0x0100000000000000. A client supplicant would reject it, so the experiment could not distinguish the
+  direct-path hypothesis from a malformed-frame failure (and an on-air-only "PASS" would be misleading). The
+  pre-existing synthetic msg1 builder in `hi5622_data_tx.c` writes `eap[5]=0x00,eap[6]=0x88; eap[7]=0x00,
+  eap[8]=0x10` (big-endian) - A59 deviated. The A59 KAT repeated the wrong little-endian bytes, which is why the
+  19/19 suite passed.
+* Everything else in A59 was verified clean: pins, patch scope, no firmware-RAM/register writes, no new param
+  (109), builder type gate, one-shot gate (default ntm=1 -> no post; ctl!=0 -> skipped reason=1; guard before build;
+  40ms dedup), corrected class-5 sampler read-only (anchors 0x0015CA08+0xDF4+0x14*c, identity len/class/flags from
+  desc+0x0C, class==5/flags==0/len 26..588/cc==0/e4==0/node != data tail, bounded ~20ms, qual/lastother), the A33
+  gate edits (only ctl in {0,1} and ntm in {1,2}, still gated by A28 effective values), allowlist, launcher
+  ctl=0/ntm=2/rvc=1, selftests and smoke.
+
+**A59b fix dispatched:** big-endian `eap[5..16]` (key info 0x008A -> 00 8a; key length 16 -> 00 10; replay 1 as an
+8-byte big-endian, last byte set), KAT expected wire bytes corrected and derived from the offsets (plus a cross-check
+against the data_tx synthetic msg1 layout), comment/placement fix (call after the cfg80211 notify path), everything
+else identical. Then rebuild -> re-freeze round326 -> re-audit -> fire. Nothing was fired; the A59 NO-GO is exactly
+the audit working as intended.

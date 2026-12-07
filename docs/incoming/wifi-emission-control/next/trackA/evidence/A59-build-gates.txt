@@ -1,0 +1,4 @@
+== A59 direct-path EAPOL msg1 experiment + corrected class-5 witness (params stay 109; default byte-identical)
+- module 51225317d74b24ddc5a9e9831b0128a50a4d29fd35ca2eb72ce03a395c8bda26 size 2,097,644 B params=109; strip-debug deploy 4558cfac6074a24e9b2490811dfe16aa2f4443620b221ac4c8248bcb06de1eb6 size 642,140 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh 271fb7fefc6090cd5454882c780674978688a9ea4b897de5aff6b03e780b8537 (new A59 block); KAT tools/stockparity_kat_a59.c 6ca1102b18a8cd577640c847d8ba29ab505c54cab92617c2adb6e38aad3fb7f8 (19 checks)
