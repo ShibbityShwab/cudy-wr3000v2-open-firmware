@@ -13597,3 +13597,22 @@ target/DTS/image recipe and documentation/upstream.
 beacon is heard by the client), then retry the A66 data-plane fire; (2) if duds persist on a clean RF path, bisect A66:
 mirror-all vs RX whitelist (both ride ntm==2/ctl==0); (3) then exercise ping/DHCP and decide the protected-post-key-data
 next step. No code evidence implicates A66 yet.
+
+# 443. A66 VALIDATED (round333-a66 attempt 6, after fixing the client-ownership bug): THIRD PASS-FULL (A66 module, client CTRL-EVENT-CONNECTED) AND THE RX DATA PLANE WORKS - `sta-ops wire: rx frames=30 eapol=2 delivered=27 dropped=0 bad=3 data_eth=25 last_et=0x0806 last_len=42` = 25 client->AP NON-EAPOL Ethernet MSDUs delivered to the AP netdev (last one ARP). THE TX MIRROR shows `mirrored=2 non_eapol=0 last_et=0x888e` - AP->client PROTECTED data frames are deliberately not mirrored (the documented next limit). THE 5-DUD MYSTERY IS SOLVED: NetworkManager fully managed wlan0 and auto-reconnected it to the "slowphone" hotspot mid-fire (journal: "device (wlan0): Activation successful ... slowphone"), hijacking the client radio; after `nmcli device set wlan0 managed no` + killing the system supplicant, the next fire associated on the first try. Bench lesson: wlan0 MUST be NM-unmanaged for every fire.
+
+* Attempt 6 evidence: A28 valid=1 (auth_posts=26 assoc_rsp_tx=1 assoc_ok=1); A33 GATES eapol_posts=2 eapol_tx=2
+  msg1=1 msg3=1 client_eapol_rx=1 connected=1 -> A33 PASS-FULL; client `WPA: Key negotiation completed ...
+  [PTK=CCMP GTK=CCMP]`, `CTRL-EVENT-CONNECTED`. The A66 module (f1d1e60a/2,112,496/109) did not regress
+  the link.
+* Data plane RX (A66): 27 delivered frames incl. 25 non-EAPOL eth MSDUs (ARP 0x0806) from the client to hostapd/
+  AP netdev - the firmware-stripped Ethernet MSDUs now reach the stack. TX mirror non_eapol=0 because post-key
+  WPA2 data is protected and protected frames are not mirrored (next step: protected-frame mirror or data-path
+  crypto decode).
+* RUN INSTRUMENTATION BUGS: the A50 monitor was unavailable this run (`mon_ok=0`) and the wrapper aborted at
+  `A50_MON_VERIFIED: unbound variable` (set -u) before the A55 rows; A52 INVALID via missing beacon witness. A33/A28
+  remain authoritative. The wrapper must use `${A50_MON_VERIFIED:-0}` (fix in the next freeze).
+
+**Next: A67** - (1) mirror protected data frames too (so AP->client ping/ARP replies radiate through the class-5 path;
+keep the 40ms dedup/one-pending), (2) a traffic decider in the package: AP netdev gets 192.168.99.1/24 at AP up, the
+client gets 192.168.99.2/24 after connect, then ping both directions with reply counts logged (A53 W7 / A33 TRAFFIC);
+(3) fix the A50_MON_VERIFIED unbound-variable abort. Then fire -> PASS-FULL + ping replies = full data-plane proof.
