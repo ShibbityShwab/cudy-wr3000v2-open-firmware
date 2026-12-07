@@ -13570,3 +13570,16 @@ Evidence chain in one run:
 class-5 direct path, receives the client msg2/msg4 through the DP RX Ethernet lane, mirrors msg3, and completes the
 4-way with CCMP keys installed and the client CONNECTED.** Remaining project work is post-link: repeatability/
 multi-client robustness, OpenWrt target/DTS/image recipe and documentation/upstream pieces.
+
+# 441. PASS-FULL IS REPEATABLE: A SECOND INDEPENDENT FIRE (round332-a65 repeat) ALSO COMPLETED THE WPA2 4-WAY - A33 GATES eapol_posts=2 eapol_tx=2 msg1=1 msg3=1 client_eapol_rx=1 connected=1 -> PASS-FULL; A52 PASS-FULL (client CTRL-EVENT-CONNECTED, BEACON PASS VALID-AP=1); A55 PASS-FULL (direct-eapol state=mirrored mirrored=2 last_len=187). Client log: WPA: Key negotiation completed [PTK=CCMP GTK=CCMP], CTRL-EVENT-CONNECTED. The A64/A65/A63/A62/A61/A60/A56 chain works on a second cold boot.
+
+* Second fire, same frozen round332-a65 package/pins (module 724640ff/2,111,436/109, deploy 3db50c75/646,996/109).
+* A28 valid=1 (auth_posts=26 assoc_rsp_tx=2 assoc_ok=1); client connected; mirror carried msg1+msg3 (mirrored=2,
+  last_len=187); RX eth delivery handled the client msg2/msg4 (key_info 0x030a in the PASS-FULL run).
+* The previous PASS-FULL log is preserved at build/linux-kbuild/waves/round332-a65/prior-evidence/fire-PASS-FULL.log;
+  this repeat log is the wave fire.log.
+
+**Remaining post-link work:** (1) data-plane validation (non-EAPOL frames): extend the RX eth lane to all Ethernet
+MSDUs from authorized stations and extend the class-5 mirror to all data frames (currently EAPOL msg1/msg3 only), then
+run client<->AP ping/DHCP/throughput checks; (2) multi-client/robustness; (3) WPA3 feasibility (see D109); (4) OpenWrt
+target/DTS/image recipe and documentation/upstream.
