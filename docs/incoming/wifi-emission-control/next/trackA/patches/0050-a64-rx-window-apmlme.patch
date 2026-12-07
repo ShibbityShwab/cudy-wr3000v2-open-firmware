@@ -1,0 +1,41 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -795,12 +795,21 @@
+ {
+ 	struct hi5622_data_tx *d = c ? c->data_tx : NULL;
+ 
+-	if (!d || !d->c || !d->c->ctx)
++	if (!d || !d->c || !d->c->ctx) {
++		/* A64: make the silent case visible (the A63 fire showed no
++		 * window-start line, so the early return must be explainable). */
++		if (d && d->c && d->c->ctx)
++			dev_warn_ratelimited(&d->c->ctx->pdev->dev,
++					     "data_tx: early rx window NOT scheduled (data_tx lane unavailable)\n");
+ 		return;
++	}
+ 	if (hi5622_data_tx_notify_mode != 2u)
+ 		return;
+-	if (d->rx_early_active)
++	if (d->rx_early_active) {
++		dev_dbg(&d->c->ctx->pdev->dev,
++			"data_tx: early rx window already active (single instance)\n");
+ 		return;
++	}
+ 	d->rx_early_left = HDTX_RX_EARLY_ITERS;
+ 	d->rx_early_first = true;
+ 	d->rx_early_active = true;
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -2149,6 +2149,12 @@
+ 		 dev->name, hap.vap_slot, hap.vap_id,
+ 		 hap_vap_iftype_name(dev), hap.channel, hap.bssid, hap.privacy,
+ 		 hap.beacon_ies_len);
++	/* A64: the ap_mlme=1 line actually starts the AP here (the scan
++	 * start_ap success hook is not the exercised path in that line); open
++	 * the bounded early RX arm+drain window from this common AP-UP point.
++	 * The !rx_early_active guard keeps it single-instance with the scan
++	 * hook. */
++	hi5622_data_tx_rx_early_start(c);
+ 	return 0;
+ }
+ 

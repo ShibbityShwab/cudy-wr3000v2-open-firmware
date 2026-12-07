@@ -13534,3 +13534,19 @@ hostapd receives 2/4 -> msg3 mirror -> client 4/4 -> CTRL-EVENT-CONNECTED = PASS
 hi5622_data_tx_rx_early_start(c) there (keep the scan-path call; the single-instance guard holds), make the window-start
 log unconditional, rebuild/stage/audit, then one fire: window start ~45 s -> arm ok -> station added -> drains ->
 `delivered pre-auth key_info=0x010a` -> hostapd 2/4 -> msg3 mirror -> client 4/4 -> PASS-FULL.
+
+# 439. A64 FIRE (round331-a64) - THE WHOLE CHAIN FINALLY CONNECTED EXCEPT ONE BYTE: THE AP-START TRIGGER WORKED (window start ~47-48 s; `early rx_drain ok` from 53.79 s with left=108), the station existed, and the driver reached the NEW ETH EAPOL DELIVERY LANE FOR THE REAL CLIENT msg2 - dmesg `sta-ops rx eth: drop reason=not-eapol et=0x888e len=135 (A63)`. ROOT CAUSE: `hsop_rx_eth_classify()` requires EAPOL version 2 (`eth[14]==0x02`), but the client supplicant real msg2 uses EAPOL **version 0x01** (client TX hexdump starts `01 03 00 75 ...`); version 1 is valid WPA2 wire format, so the classifier dropped the handshake frame. FIX: accept EAPOL version 1 OR 2 with type 3. NEXT: A65 (one-line) -> rebuild/stage/audit/fire -> delivered pre-auth -> hostapd 2/4 -> msg3 mirror -> client 4/4 -> PASS-FULL.
+
+* A28 valid=1, client authenticated+associated (assoc_ok=1, auth_posts=55, assoc_rsp_tx=3); A33/A52/A53 = PASS-STEP
+  (msg1=4 client_eapol_rx=1 connected=0); A55 DIRECT-EAPOL state=mirrored mirrored=4 last_len=131.
+* Timeline: the A64 trigger fired at AP up (early window start ~47-48 s; first drain log 53.79 s left=108); the station
+  was present; the client msg2 was received by the drain and routed to the eth lane at 54.93 s - the first time the
+  real handshake frame reached the new delivery path.
+* The one blocker: `sta-ops rx eth: drop reason=not-eapol et=0x888e len=135 (A63)` - ethertype correct, length correct
+  (135 = 14+121), but the classifier requires EAPOL version 2 while the client sends version 1 (supplicant TX hexdump
+  `01 03 00 75 ...`). So msg2 was dropped at the version check, hostapd never got it, msg3=0, client failed the 4-way.
+* Nothing else is missing: the window, the station, the drain, the lane and the mirror are all proven in one run.
+
+**Next: A65 (dispatched)** - accept EAPOL version 1 or 2 in hsop_rx_eth_classify (+ KAT boundary: v1 accept, v0/v3
+reject, type 2/4 reject), rebuild/stage/audit/fire. Expected: `sta-ops rx eth: EAPOL-Key delivered pre-auth
+eapol_type=3 key_info=0x010a` -> hostapd received 2/4 -> msg3 mirror -> client 4/4 -> CTRL-EVENT-CONNECTED = PASS-FULL.

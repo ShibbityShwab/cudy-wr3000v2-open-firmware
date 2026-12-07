@@ -1,0 +1,4 @@
+== A64 early RX window wired into the ap_mlme AP-UP path (params stay 109; default byte-identical)
+- module 8abf03c4f8e9befea8d125b86bfab249c376bdb82f1b369238d8cdeaa083bcf2 size 2,111,428 B params=109; strip-debug deploy f13e2c83410b516798bed21d9b2ba19683a6b10768b9173e5d1c8ef795929c49 size 646,996 B
+- two clean builds byte-identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged ebcd363fa9f67b16c8c24ad97e20ae1ac181c45c74e85ff97e75ebabe5c148e5 (EXPECT_PARAMS=109)
+- tools/run-kat.sh bebe4d5669149b4df88fc0f62438fe90be2693ed6c44ba839c16b49e0e5404ae (new A64 block); KAT tools/stockparity_kat_a64.c a2bd0298b9e55e2fa367b4e66a09412731a74dfa806e862cd3c4a972d21f95a0 (7 checks)

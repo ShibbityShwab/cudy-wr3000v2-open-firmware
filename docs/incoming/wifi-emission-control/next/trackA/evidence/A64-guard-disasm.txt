@@ -1,0 +1,5 @@
+== A64 call chain
+- fire line ap_mlme=1: cfg80211 .start_ap = hi5622_scan_op_start_ap -> ... -> c->ctx->ap_started=true (A63 hook here) -> hi5622_ap_mlme_ap_up(c, dev, settings, band, channel, slot) -> hap.fsm_state AP_UP / hap.up=true / mgmt-filter post -> final 'ap_mlme: AP VAP ... UP' log -> NEW A64 hook hi5622_data_tx_rx_early_start(c).
+- why the A63 fire showed no window-start: the scan-path hook either was not in the fired module or the helper returned silently before scheduling; the silent data_tx-unavailable case is now a ratelimited warning, and the ap_mlme AP-UP hook is on the guaranteed ap_mlme=1 path (the device only answers auth/assoc in-driver after this function succeeds, and the fire showed that working).
+- single instance: helper returns early when d->rx_early_active; both call sites (scan start_ap + ap_mlme AP-UP) are safe.
+- no writes added; helper only arms (A62 helper) and schedules the bounded work.

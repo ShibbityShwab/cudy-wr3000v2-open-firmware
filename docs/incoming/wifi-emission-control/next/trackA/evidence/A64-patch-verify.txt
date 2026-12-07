@@ -1,0 +1,4 @@
+== A64 patch 0050 verification
+0050-a64-rx-window-apmlme.patch sha256 f6e5af9f78b040835942fe816aa523696d55011f1045c0d6b8326fc6dea07220 size 1,378 B lines 41 hunks 2 files 2
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_ap_mlme.c (call hi5622_data_tx_rx_early_start(c) at the ap_mlme=1 AP-UP success point in hi5622_ap_mlme_ap_up, right after the AP VAP UP log), hi5622_data_tx.c (helper diagnostics: ratelimited warn when the data_tx lane is unavailable so a silent skip is explainable; dev_dbg on already-active single-instance). The A63 scan_op_start_ap hook is retained; the !rx_early_active guard keeps it single-instance. Default ntm=1 -> no schedule/arm/drain.
