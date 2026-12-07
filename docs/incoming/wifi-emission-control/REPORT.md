@@ -13629,3 +13629,24 @@ client gets 192.168.99.2/24 after connect, then ping both directions with reply 
 **Next: decode protected-unicast data (RX PTK decrypt/conversion, TX mirror PN/replay/acceptance), then either (a) install
 RX/TX CCMP keys where the firmware expects them (wpa_keys path decode), or (b) route protected data through the 802.11
 path with mac80211 software crypto instead of the eth lane / mirror. Then rerun the ping decider.
+
+# 445. PROTECTED-DATA DECODE: THE A67 PREMISE WAS FALSE - THIS IS A cfg80211-ONLY FULL-MAC DRIVER (modinfo depends: cfg80211; NO mac80211 anywhere), AND ALL POST-KEY AP->CLIENT DATA THE MIRROR POSTS IS PLAINTEXT 802.11 WITH ONLY THE PROTECTED BIT SET (FC 0x4208, then LLC/SNAP `aaaa03...` immediately after the 24-B header; NO 8-B CCMP header, NO PN, NO MIC). THE CLIENT HAS PTK/CCMP INSTALLED AND CANNOT DECRYPT IT - that alone explains ping 0/0 both ways. RX IS NOT THE BLOCKER: the MAC/SMAC hardware decrypts RX with the firmware key cache (worker 0xA5825 writes key tables + SEC doorbell; host posts keys via g0 id1 cmd 0x0078), delivers already-decrypted already-stripped Ethernet MSDUs; GTK/broadcast RX decrypt+eth conversion is proven live (42 ARP-class frames), PTK-unicast RX is [U] (never witnessed) and NO RX KEY WAS MISSING (A67 add_ok=3 add_err=0 del_ok=2 def_ok=2; GTK idx1/idx2 + PTK pairwise idx0 installed). FIX = A68: SOFTWARE CCMP TX FOR THE MIRROR behind a new default-off param data_tx_ccmp (0 = byte-identical; params 110): retain PTK/GTK + TX PN, build the CCMP header/AAD/nonce per mac80211, in-kernel ccm(aes), MIC, PN++ - mirror copy only; the inert data-path post and the hardware key path stay unchanged. Expected: ping replies both ways + client RX counters move + data_eth advances with 0x0800/0x0806.
+
+DECODE RANKS: (1) [V] TX has no CCMP - cause; hdtx_build_data_mpdu writes header+LLC/SNAP, hdtx_mpdu_fc only ORs the Protected bit (hi5622_data_tx.c:929-940,
+hi5622_data_tx_logic.c:73-125); proof of posted bytes: 60-B ARP fc=0x4208 with aaaa030000000806 immediately after the header (a28/data_tx_status.txt:5-6) and 116-B
+ICMP echo fc=0x4208 with aaaa030000000800 4500... (a33-early/data_tx_status.boot.txt:5-6) - the 13 "protected" mirrored frames. The direct-path ctl has no per-STA
+key context (user_id=0 -> 0x0FFF), so the SMAC cannot select a key for the mirror anyway. (2) [V] client-side rejection is the consequence - client accepted <=2
+frames/282 B over the window (A53 W5 rx_delta=282 B/2 pkts), station RX froze at 4284 B/38 pkts, and its 12 captured ARP frames are all broadcast who-has
+retries. (3) [I] air radiation of the 13 protected MPDUs unproven (mon_ok=0). (4) [I] "route data via the data path so the SMAC encrypts" is not quick: SMAC owns
+CCMP but the data path is the known inert wall and carries the same plaintext MPDU. (5) [R] header-rewrite/PN-replay/duplicate-post refuted: bytes copied verbatim, no
+PN exists, original post does not radiate; the "mac80211 software-CCMP" line was a wrong source comment inherited by the A67 report and its audit - corrected here.
+
+RX EVIDENCE CHAIN: hardware decrypt via firmware key cache (DATAPATH-REFERENCE.md:470-507); host key H2D g0 id1 cmd 0x0078 body layout key@+0x08/seq@+0x28/len@+0x38/
+cipher@+0x40 (hi5622_keys.c:199-293); the RX ring payload is already-decrypted, already-stripped Ethernet (client msg2 arrived as DA=AP BSSID, SA=client,
+ethertype 0x888E, len=135), routed by bytes 12-13 to hi5622_sta_ops_rx_deliver_eth; the alternative 802.11 branch only converts, never decrypts, so raw PTK MPDUs must
+not be fed to it. 42 data_eth = group-key/broadcast class (client traffic was broadcast/multicast; ARP unresolved). A53 eapol=0 is expected (EAPOL via
+NL80211_CMD_CONTROL_PORT_FRAME); A50 mon_ok=0 is an instrumentation gap (single-radio client host cannot host mon0 while connected).
+
+**Next: A68 (dispatched)** - host-only software CCMP TX for the mirror behind data_tx_ccmp (params 110), default-off byte-identical; KATs incl. a fixed-TK/PN
+known-answer CCMP vector; expected fire: A53 W7 TRAFFIC client_to_ap>=1 ap_to_client>=1, client RX counters move, data_eth last_et 0x0800/0x0806 (closes the PTK-RX [U]).
+Optional package-only A68-pre open-mode control cannot use a WPA2 client (mac80211 drops unprotected data when a key is installed).
