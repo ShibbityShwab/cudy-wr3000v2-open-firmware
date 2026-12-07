@@ -1,0 +1,232 @@
+--- a/hi5622_ba.c
++++ b/hi5622_ba.c
+@@ -473,7 +473,7 @@
+ 	 * lever never consumes the trigger */
+ 	if (hi5622_rate_probe == 0u)
+ 		return HI5622_BA_EOPNOTSUPP;
+-	if (hi5622_rate_probe > 1u)
++	if (hi5622_rate_probe > 2u)
+ 		return HI5622_BA_EINVAL;
+ 	/* set before posting: a failed pair is never retried this load */
+ 	*one_shot = 1u;
+@@ -487,9 +487,9 @@
+ 	u8 payload[HI5622_BA_RELAY_PAYLOAD_LEN];
+ 	int ret;
+ 
+-	if (hi5622_rate_probe >> 1)
++	if (hi5622_rate_probe > 2u)
+ 		return HI5622_BA_EINVAL;
+-	if (hi5622_rate_probe != 1u)
++	if (hi5622_rate_probe == 0u)
+ 		return HI5622_BA_EOPNOTSUPP;
+ 	if (!ops || !ops->post_h2d || tid >= HI5622_BA_MAX_TID)
+ 		return HI5622_BA_EINVAL;
+@@ -501,6 +501,11 @@
+ 	p.tid = tid;
+ 	p.baw = baw;
+ 	p.timeout_tu = timeout_tu;
++	/* A55 F5b: vendor-builder parity - the ADDBA AMSDU bit (vendor builder
++	 * payload[0x12]=u8[arg+2]&1) is 1; the firmware stores it at user+0x103
++	 * (handler CA 0x600BA) and gates the post-install helper FUN_0008D024
++	 * on it.  (A54 sent 0 here.) */
++	p.amsdu = 1u;
+ 	if (ba_fill_relay_addba_rsp(payload, sizeof(payload), uid, &p) !=
+ 	    HI5622_BA_RELAY_PAYLOAD_LEN)
+ 		return HI5622_BA_EINVAL;
+@@ -508,6 +513,11 @@
+ 			  HI5622_BA_RELAY_PAYLOAD_LEN);
+ 	if (ret)
+ 		return ret;
++	/* A55: rate_probe=2 = install-only (no 0x0B start), so the fire reads
++	 * the true install state without our own start overwriting +0x106/
++	 * clamping +0xFC. */
++	if (hi5622_rate_probe == 2u)
++		return 0;
+ 	/* then the 0x0B ampdu-start (cmd 0 = start) for the same uid/TID */
+ 	if (ba_fill_ampdu_start(payload, sizeof(payload), tid, 0, uid, 0) !=
+ 	    HI5622_BA_AMPDU_PAYLOAD_LEN)
+--- a/hi5622_ba.h
++++ b/hi5622_ba.h
+@@ -154,9 +154,11 @@
+  * association (before the first EAPOL msg1 is posted) send the two
+  * vendor-shape direct-id messages in the vendor order:
+  *   g0 id 0x0A subtype 1 (32-B ADDBA-response relay payload: type=3,
+- *     subtype=1, uid16, tid, status=0, BAW16=64, timeout16=0, ...), then
+- *   g0 id 0x0B (8-B ampdu-start payload: cmd=0, tid, value16=0, uid16,
+- *     flag=0).
++ *     subtype=1, uid16, tid, status=0, BAW16=64, timeout16=0, AMSDU bit
++ *     payload[0x12]=1, ...), then (rate_probe=1 only) g0 id 0x0B (8-B
++ *     ampdu-start payload: cmd=0, tid, value16=0, uid16, flag=0).
++ * rate_probe=2 posts ONLY the 0x0A install (no 0x0B start) so the fire reads
++ * the true install state; >2 invalid.
+  * These are the only firmware messages that call the rate-install setter
+  * FUN_00095188 (A54 decode); the payloads are built by the vendor-exact
+  * builders.  >1 is invalid.  Fail-closed: any post error stops the pair, the
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -621,6 +621,9 @@
+  * ctx = FUN_000961AE(u8[msg+3]) = the class-0 object CA 0x00119758 (A44
+  * witness class0) for chip selector 0, so ctx+0x18C = CA 0x001198E4. */
+ #define H2D_BS_CTX18C_CPU	0x001198e4u
++/* A55 (2026-12-07): the per-chip context byte ctx[4] (class-0 object
++ * CA 0x00119758 + 4; [I] FUN_000961AE(0) = the chip context). */
++#define H2D_BS_CTX_CHIP_CPU	0x0011975cu
+ #define H2D_BS_BCTX_MAC_CPU	0x001a8524u	/* 6-byte per-band MAC (+0xAA flag)  */
+ #define H2D_BS_SELECTOR_CPU	0x001a6c18u	/* +4*band: 4 selector bytes        */
+ #define H2D_LS_BASE_CPU		0x00117c00u	/* log store object (A14 12.1)       */
+@@ -928,6 +931,36 @@
+ 						      sizeof(w3b_buf)) > 0)
+ 					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+ 							 "%s", w3b_buf);
++				/* A55: the W3B-ext gate/rate-word inputs the
++				 * datatx-air decode flagged (aligned reads). */
++				{
++					struct hi5622_w3b_ext we;
++					char ext_buf[320];
++					u32 w18 = hi5622_fw_ram_read(ctx, obj + 0x18u);
++					u32 w1c = hi5622_fw_ram_read(ctx, obj + 0x1cu);
++					u32 w20 = hi5622_fw_ram_read(ctx, obj + 0x20u);
++					u32 w40 = hi5622_fw_ram_read(ctx, obj + 0x40u);
++					u32 w44 = hi5622_fw_ram_read(ctx, obj + 0x44u);
++					u32 w50 = hi5622_fw_ram_read(ctx, obj + 0x50u);
++					u32 w7c = hi5622_fw_ram_read(ctx, obj + 0x7cu);
++					u32 w90 = hi5622_fw_ram_read(ctx, obj + 0x90u);
++					u32 w94 = hi5622_fw_ram_read(ctx, obj + 0x94u);
++					u32 w328 = hi5622_fw_ram_read(ctx, obj + 0x328u);
++					u32 w32c = hi5622_fw_ram_read(ctx, obj + 0x32cu);
++					u32 ctx4 = have ?
++						   hi5622_fw_ram_read(ctx,
++								      H2D_BS_CTX_CHIP_CPU) : 0u;
++
++					hi5622_w3b_ext_extract(&we, w18, w1c, w20,
++							       w40, w44, w50,
++							       w7c, w90, w94,
++							       w328, w32c,
++							       (u8)(ctx4 & 0xffu));
++					if (hi5622_w3b_ext_format(&we, ext_buf,
++								  sizeof(ext_buf)) > 0)
++						pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++								 "%s", ext_buf);
++				}
+ 			}
+ 		} else {
+ 			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+@@ -938,6 +971,10 @@
+ 					 "tx-witness w3b: %s\n",
+ 					 have ? "unavailable (user object not resolved)" :
+ 					 "SKIPPED (window not ready)");
++			pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++					 "tx-witness w3b-ext: %s\n",
++					 have ? "unavailable (user object not resolved)" :
++					 "SKIPPED (window not ready)");
+ 		}
+ 	}
+ 
+--- a/h2d_send_logic.c
++++ b/h2d_send_logic.c
+@@ -824,3 +824,48 @@
+ #undef W3B_APP
+ 	return n;
+ }
++
++/* A55 (2026-12-07): W3B-ext extraction/formatting; see the header. */
++void hi5622_w3b_ext_extract(struct hi5622_w3b_ext *out, u32 w18, u32 w1c,
++			    u32 w20, u32 w40, u32 w44, u32 w50, u32 w7c,
++			    u32 w90, u32 w94, u32 w328, u32 w32c, u8 ctx4)
++{
++	if (!out)
++		return;
++	memset(out, 0, sizeof(*out));
++	out->b18 = (u8)(w18 & 0xffu);
++	out->b1a = (u8)((w18 >> 16) & 0xffu);
++	out->b1c = (u8)(w1c & 0xffu);
++	out->b20 = (u8)(w20 & 0xffu);
++	out->b21 = (u8)((w20 >> 8) & 0xffu);
++	out->b40 = (u8)(w40 & 0xffu);
++	out->b44 = (u8)(w44 & 0xffu);
++	out->u50 = (u16)(w50 & 0xffffu);
++	out->b7c[0] = (u8)(w7c & 0xffu);
++	out->b7c[1] = (u8)((w7c >> 8) & 0xffu);
++	out->b7c[2] = (u8)((w7c >> 16) & 0xffu);
++	out->b7c[3] = (u8)((w7c >> 24) & 0xffu);
++	out->u90 = w90;
++	out->u94 = w94;
++	out->b32a = (u8)((w328 >> 16) & 0xffu);
++	out->b32d = (u8)((w32c >> 8) & 0xffu);
++	out->b32e = (u8)((w32c >> 16) & 0xffu);
++	out->b32f = (u8)((w32c >> 24) & 0xffu);
++	out->ctx4 = ctx4;
++}
++
++int hi5622_w3b_ext_format(const struct hi5622_w3b_ext *e, char *buf,
++			  unsigned int len)
++{
++	int n = 0;
++
++	if (!e || !buf || !len)
++		return 0;
++	n += scnprintf(buf + n, len - (unsigned int)n,
++		       "tx-witness w3b-ext: b18=0x%02x b1a=0x%02x b1c=0x%02x b20=0x%02x b21=0x%02x b40=0x%02x b44=0x%02x u50=0x%04x b7c=%02x/%02x/%02x/%02x u90=0x%08x u94=0x%08x b32a=0x%02x b32d/e/f=0x%02x,0x%02x,0x%02x ctx4=0x%02x\n",
++		       e->b18, e->b1a, e->b1c, e->b20, e->b21, e->b40,
++		       e->b44, e->u50, e->b7c[0], e->b7c[1], e->b7c[2],
++		       e->b7c[3], e->u90, e->u94, e->b32a, e->b32d,
++		       e->b32e, e->b32f, e->ctx4);
++	return n;
++}
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -287,4 +287,25 @@
+ 			u32 user_ca, u32 uid, u8 ctx18c);
+ int hi5622_w3b_format(const struct hi5622_w3b *w, char *buf, unsigned int len);
+ 
++/* A55 (2026-12-07): the W3B-ext read-only row - the rate-word/entry-gate
++ * inputs the datatx-air decode flagged: user bytes +0x18/+0x1A/+0x1C/+0x20/
++ * +0x21/+0x40/+0x44, u16 +0x50, the +0x7C bytes, u32 +0x90/+0x94, u16
++ * +0x328 (byte +0x32A) and the +0x32C word (bytes +0x32D..+0x32F), plus the
++ * per-chip context byte ctx[4] (class-0 object CA 0x00119758 + 4, [I]).
++ * Aligned word inputs only; pure (host-KATed). */
++struct hi5622_w3b_ext {
++	u8  b18, b1a, b1c, b20, b21, b40, b44;
++	u16 u50;
++	u8  b7c[4];
++	u32 u90, u94;
++	u8  b32a, b32d, b32e, b32f;
++	u8  ctx4;
++};
++
++void hi5622_w3b_ext_extract(struct hi5622_w3b_ext *out, u32 w18, u32 w1c,
++			    u32 w20, u32 w40, u32 w44, u32 w50, u32 w7c,
++			    u32 w90, u32 w94, u32 w328, u32 w32c, u8 ctx4);
++int hi5622_w3b_ext_format(const struct hi5622_w3b_ext *e, char *buf,
++			  unsigned int len);
++
+ #endif /* H2D_SEND_LOGIC_H */
+\ No newline at end of file
+--- a/hi5622_dp_txrx.c
++++ b/hi5622_dp_txrx.c
+@@ -840,6 +840,25 @@
+ 					 q0ok ? "" : "SKIPPED ", q0ok ? q0 : 0u,
+ 					 (unsigned int)peer,
+ 					 q1ok ? "" : "SKIPPED ", q1ok ? q1 : 0u);
++			/* A55 (2026-12-07): raw TXQ table block for the peer user
++			 * (the block the existing txq code reads; read-only DRAM). */
++			if (tab) {
++				u32 b = dp_txrx_txq_user_block(peer);
++				unsigned int ti;
++
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++						 "tx-witness txq: u%ut0 block[0..11]=",
++						 (unsigned int)peer);
++				if (b + 12u <= DP_TXRX_TXQ_TABLE_BYTES) {
++					for (ti = 0; ti < 12u; ti++)
++						pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++								 "%02x", tab[b + ti]);
++				} else {
++					pos += scnprintf(buf + pos, PAGE_SIZE - pos,
++							 "unavailable");
++				}
++				pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
++			}
+ 		}
+ 	}
+ 	/* A53 (2026-12-06): W2 read-only tx_ba ring + last g0-id0 completion

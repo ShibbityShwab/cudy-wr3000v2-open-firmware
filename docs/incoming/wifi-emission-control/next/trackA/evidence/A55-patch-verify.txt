@@ -1,0 +1,5 @@
+== A55 patch 0031 verification
+patch sha256 e36081310af612bcecf77993ac3fe578c1f604c9353ec8b0f321264c5da68fd6
+forward apply on fresh pre-edit copies == tree (FWD_IDENTICAL); reverse == pre-edit bases (REV_IDENTICAL); git apply --check OK.
+scope: hi5622_ba.c/h (AMSDU bit payload[0x12]=1; rate_probe=2 install-only; gates <=2), h2d_send.c (W3B-ext row), h2d_send_logic.c/h (portable w3b-ext helpers), hi5622_dp_txrx.c (tx-witness txq raw block). No carrier/validator/wire change; trigger placement unchanged; read-only witnesses; default 0 byte-identical.
+tooling: run-kat.sh a6aec3cbe84a8435ebbc54e3afe7370e455ba0f320d84887bfde3fdd462aecf3 (new 8th block); KAT tools/stockparity_kat_a55.c 27 checks; A54 KAT updated (2 now valid, AMSDU bit).

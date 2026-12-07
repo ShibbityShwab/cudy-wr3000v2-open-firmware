@@ -1,0 +1,4 @@
+== A55 pins
+module 325590099ccf2bd68bf40ffbab559f7d6f53def7045e20c1bb7c76b474a11915 size 2038820 params 108
+deploy 8ab833f572cee03bc7aab08747feddf32802ba4d7b4cc1db268b68ab0aad534c
+patch 0031 e36081310af612bcecf77993ac3fe578c1f604c9353ec8b0f321264c5da68fd6; report A55-w3bext-probe-parity.md; run-kat.sh a6aec3cbe84a8435ebbc54e3afe7370e455ba0f320d84887bfde3fdd462aecf3; KAT a55 27/27

@@ -1,0 +1,3 @@
+== A55 witness + probe parity (params stay 108; no new param)
+module e36081310af612bcecf77993ac3fe578c1f604c9353ec8b0f321264c5da68fd6; deploy 8ab833f572cee03bc7aab08747feddf32802ba4d7b4cc1db268b68ab0aad534c
+two clean builds identical (CC=63 warnings=0 errors=0, ALL GATES PASS); build.sh unchanged 617c31e7 (EXPECT_PARAMS=108)

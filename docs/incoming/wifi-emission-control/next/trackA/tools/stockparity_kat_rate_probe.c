@@ -167,11 +167,11 @@ int main(void)
 	      hi5622_ba_rate_probe(&ops, 1u, 0u, 64u, 0u) ==
 		      HI5622_BA_EOPNOTSUPP);
 	check("rate_probe=0 posts nothing", cap.n == 0u);
-	hi5622_rate_probe = 2u;
-	check("rate_probe>1 -> EINVAL",
+	hi5622_rate_probe = 3u;
+	check("rate_probe>2 -> EINVAL",
 	      hi5622_ba_rate_probe(&ops, 1u, 0u, 64u, 0u) ==
 		      HI5622_BA_EINVAL);
-	check("rate_probe>1 posts nothing", cap.n == 0u);
+	check("rate_probe>2 posts nothing", cap.n == 0u);
 
 	/* ---- 6. order + payloads + uid/BAW at rate_probe=1 --------------- */
 	hi5622_rate_probe = 1u;
@@ -183,8 +183,10 @@ int main(void)
 	      cap.msg[0][6] == HI5622_BA_H2D_BA_RELAY);
 	check("probe 0x0A payload byte-exact",
 	      cap.n == 2u &&
-	      memcmp(cap.msg[0] + HI5622_BA_HDR_LEN, relay_ref,
-		     sizeof(relay_ref)) == 0);
+	      memcmp(cap.msg[0] + HI5622_BA_HDR_LEN, relay_ref, 0x12u) == 0 &&
+	      cap.msg[0][HI5622_BA_HDR_LEN + 0x12u] == 0x01u &&
+	      memcmp(cap.msg[0] + HI5622_BA_HDR_LEN + 0x13u, relay_ref + 0x13u,
+		     sizeof(relay_ref) - 0x13u) == 0);
 	check("probe order: 0x0B second",
 	      cap.n == 2u && cap.len[1] == 20u &&
 	      cap.msg[1][6] == HI5622_BA_H2D_AMPDU_TX);

@@ -12317,3 +12317,34 @@ user1/TID0 dump, firmware logs 0x1016/0x105A/0x1077/0x1080), probe amsdu=1, rate
 and eapol delta==0) + the fixed monitor row; deciders D-PKG -> D-C0 -> D-INSTALL -> D-AIR/D-NOAIR/D-FMT. No
 firmware patch until A55 separates non-radiation from an invalid PPDU. A55 build dispatched; package staging/audit
 next.
+
+# 399. A55 = W3B-EXT WITNESS + F5b PROBE-BODY PARITY (ADDBA AMSDU BIT) + `rate_probe=2` INSTALL-ONLY BUILT (params stay 108): module 32559009/2,038,820/108; deploy 8ab833f5/616,072/108; patch 0031 e3608131 (8,786 B, 232 lines, 11 hunks, 6 files); KATs 116/87/85/65/47/40/35 + A55 27/27; harness 55/55; round309-a55 STAGING IN FLIGHT
+
+A55 implements the decode-driven witness/probe corrections:
+
+* **W3B-ext row** (`tx-witness w3b-ext:` in h2d_status, read-only, bounded, aligned reads): user+0x18/+0x1A/+0x1C/
+  +0x20/+0x21/+0x40/+0x44 bytes, u16 +0x50, +0x7C bytes, u32 +0x90/+0x94, +0x32A (from word 0x328),
+  +0x32D/+0x32E/+0x32F (from word 0x32C), and per-chip ctx[4] at CA 0x0011975C; the existing +0xE0..+0x10F raw
+  dump and f1/ff/fc/104/103/106/ctx18c rows kept; plus a `tx-witness txq: u1t0 block[0..11]` raw dump from the
+  host txq table (dp_tx_status).
+* **F5b probe-body parity:** the 0x0A relay now sets payload[0x12] AMSDU bit = 1 (vendor builder CA 0x45A94
+  parity; the firmware stores it at user+0x103, CA 0x600BA, gating FUN_0008D024); rest of the 44-B frame
+  unchanged.
+* **rate_probe=2** = post ONLY the 0x0A 44-B install (no 0x0B start), so the fire sees the true install state
+  (+0xF1=2, +0xFF=2, +0x103=1, +0xFC=0, +0x106=0x0040 at BAW=64) instead of the value-1 pair mode where the 0x0B
+  overwrites +0x106 to seq and clamps +0xFC. Value 1 keeps the pair; 0 = accepted line; >2 EINVAL; one-shot,
+  fail-closed. No firmware patch, no forced req+0x95/req+0xB4, no host wire change beyond the AMSDU bit.
+
+Verification: two clean builds identical (CC=63 warnings=0, EXPECT_PARAMS=108); default-off proof (rate_probe=0
+skips the trigger and builds no probe frame; witnesses read-only; all existing A49-A54b paths unchanged); KATs
+116/87/85/65/47/40/35 + A55 27/27 (AMSDU bit byte-exact at payload[0x12], rate_probe 0/1/2 semantics incl.
+2 = one 0x0A post only, >2 EINVAL, one-shot; W3B-ext extraction/format offsets); A54 KAT updated for value 2 +
+the AMSDU bit (40/40); harness 55/55; patch 0031 forward/reverse/git-apply verified.
+
+Staging round309-a55 with the A54b package as the base and the decode-driven package fixes: W1/W2 parser to the
+actual rows (witnesses, not gates), W3B not requiring req95/reqB4 nor using +0xFC/+0x106 as fingerprints (probe=2
+expects +0x106=0x0040/+0xFC=0/+0x103=1), the W3B-ext/txq rows, a REAL C0 through wlan0 (br-lan is not bridged to
+the AP netdev) requiring posts delta>=1 AND eapol delta==0, MON flags rc required for PASS else UNDECIDED, and the
+deciders D-PKG -> D-C0 -> D-INSTALL -> D-AIR/D-NOAIR/D-FMT. Fire line = the A54b lineage + STOCK_BW20_ZERO=1 +
+AP_MLME_USER_RATE_IE=5 + RATE_PROBE=2. Report: next/trackA/A55-w3bext-probe-parity.md; evidence next/trackA/
+evidence/A55-*; local build/linux-kbuild/a55/.

@@ -1,0 +1,4 @@
+== A55 read-only/default-off proof
+- params stay 108; rate_probe=0 skips the trigger; 1 = 0x0A+0x0B pair; 2 = 0x0A-only install; >2 EINVAL (KAT).
+- frames unchanged except relay payload[0x12] AMSDU bit = 1 (vendor builder CA 0x45A94 parity; firmware CA 0x600BA -> user+0x103).
+- W3B-ext fields are aligned hi5622_fw_ram_read words only; TXQ dump reads existing host txq DRAM (read-only).
