@@ -12271,3 +12271,49 @@ valid PPDU; (c) whether the 0x0A install body needs fixing (+0x106) - a separate
 behind the data-class radiation wall. One more fire after the fix/witness. Evidence: build/linux-kbuild/waves/
 round308-a54b/ (fire.log, monitor-sniff.pcap/log, a28/, a33-early/, box-out.log, client-eapol.*);
 /tmp/fireA54b-main.log.
+
+# 398. DATA-CLASS AIR DECODE: THREE CORRECTIONS + THE LEADING RATE/DESCRIPTOR HYPOTHESIS - (1) THE A54b "C0 BROADCAST DATA" NEVER EXISTED (br-lan PING NEVER REACHED wlan0/ndo_start_xmit; EVERY data_tx POST WAS AN EAPOL msg1 RETRY; THE (a)/(c) INFO ROWS ARE INVALID); (2) THE 0x0A INSTALL WAS CONSUMED (+0xFF=2 ONLY WRITER 0x0A HANDLER CA 0x600BE; +0xF1=2 SETTER CA 0x95188 WITH ctx18c=0x1D->MODE2) - OUR OWN 0x0B START OVERWROTE +0x106 TO seq=0 AND CLAMPED +0xFC, SO THOSE ARE UNUSABLE FINGERPRINTS AND THE A54b "106!=0x40 => INCOMPLETE" DECIDER IS WRONG; (3) A REAL PROBE-BODY PARITY GAP: payload[18] amsdu=0 vs VENDOR 1, STORED AT +0x103, GATING THE POST-INSTALL HELPER FUN_0008D024. THE MONITOR HEARD 80 AP MGMT FRAMES AND ZERO OUR-BSSID DATA FRAMES IN THE MSG1 WINDOW, BUT THE ON-AIR INSTRUMENT IS WEAKER THAN ASSUMED (iw flags ioctl SEGFAULT rc=139, ALL RADIOTAP FLAGS 0, NO MCS/VHT FIELDS, CHANNEL PIN EBUSY) SO AN INVALID/UNDECODABLE PPDU IS NOT EXCLUDED. LEADING HYPOTHESIS: THE PER-FRAME RATE WORD req+0xA0 = FUN_000D6326(...)&0x3fff (CA 0xAE1A8/0xD6326) IS ZERO BECAUSE ITS GATES (u8[row+0xFE], u8[row+0x103], user+0x32A bits, class==0) FAIL, AND A ZERO RATE WORD IS SUBMITTED RATELESS WHILE THE RING ENTRY IS CONSUMED - THE DECODED COMPLETION-WITHOUT-PPDU MECHANISM; urie=2 per-user context divergence (user+0x3A=0x03 vs vendor/value-5 0x01) is the companion suspect. NEXT: A55 = rate_ie=5 single-lever + real C0 through wlan0 + w3b-ext witnesses; F5b probe amsdu=1 and rate_probe=2 (0x0A only) so the true install state (+0xFC/+0x106=0x40, +0x103=1) is readable; NO firmware patch yet
+
+The data-class air decode (build/audit/datatx-air-decode.md, 198 lines; artifacts
+build/linux-kbuild/waves/round308-a54b/analysis/) re-derived the A54b fire evidence and corrected three claims:
+
+* **[V] The A54b C0 "broadcast data frame" never existed.** Post-run counters are posts=4 completed=4,
+  eapol posts=4 msg1=4, last MPDU 131 B fc=0x0208 seq=3 EAPOL msg1 - every post in the load was a msg1 retry.
+  W6's posts 0->1 delta is the first msg1 post (early-window timeline 0 at +13.23 s, 1 at +15.60 s = exactly
+  W6's read span). The ping went out br-lan; wlan0 is created by the rung as its own __ap netdev, never
+  enslaved to br-lan, and the hostapd fixture has no bridge= - so its ARP never reached ndo_start_xmit. The
+  fire has NO data-class control at all; A54_C0_PATH_PROVEN/C0_onair and the (a)/(c) info rows are invalid.
+* **[V] The 0x0A install WAS consumed.** +0xFF=2 (only writer: the 0x0A handler CA 0x600BE) and +0xF1=2
+  (setter CA 0x95188; ctx18c=0x1D -> mode 2) prove the 44-B ADDBA-rsp relay was consumed. The 0x0A wrote
+  +0x106=BAW=0x40, then our own 0x0B start's setter wrote +0x106=u16 payload[2..3]=seq=0 (CA 0x95228) and
+  clamped +0xFC=0 (CA 0x95232) - so +0xFC/+0x106 are not usable install fingerprints and the A54b decider
+  ("106 != 0x40 => incomplete") is wrong. Also a real probe-body parity gap: our relay sends payload[18]
+  amsdu=0 while the vendor builder sends the ADDBA AMSDU bit; the firmware stores it at +0x103 (measured 0x00)
+  and the 0x0A handler's post-install helper FUN_0008D024 is gated on it - the vendor path diverges.
+* **[V pcap / U separation] Data-class radiation:** the verified monitor heard our AP fine on mgmt (80 AP
+  frames: 75 own beacons, 2 probe rsp, 2 assoc rsp, 1 auth rsp, all 2437/legacy 1 Mbps) and ZERO data frames
+  from BSSID 02:00:68:69:35:01 in the msg1 window; the 7 data frames in the pcap are foreign FromDS QoS on
+  2432 MHz. BUT the on-air instrument is weaker than assumed: `iw dev mon0 set monitor flags fcsfail control
+  otherbss` SIGSEGVed (rc=139), all 135 radiotap flags bytes are 0x00 (no FCS-included/bad-FCS), radiotap has
+  no MCS/VHT/HE/PLCP fields, and the channel pin failed EBUSY (rc=240). Decodable data = none; "radiated as an
+  invalid/undecodable PPDU" is NOT excluded - only fcsfail-verified capture or a second receiver decides.
+* **[V decode / U runtime] Leading rate/descriptor hypothesis:** the filler CA 0xEE4D4 builds the request; the
+  per-frame rate word req+0xA0 = FUN_000D6326(...)&0x3fff (CA 0xAE1A8/0xD6326). FUN_000D6326's entry gates key
+  on u8[row+0xFE], u8[row+0x103], user+0x32A bits and class==0 -> 0; class comes from
+  FUN_000E5820(uid,u8[user+0xEC+0x20*TID]) -> band descriptor (FUN_000CF110) -> DAT_000EE84C table (0-4=class0,
+  5/7/9/11=HT, 6/8/12=VHT, 10=HE); req+0x95 bit6/req+0xB4 install only if class!=0 && +0xF1==2. A zero rate
+  word is not an error: the request is submitted rateless while the ring entry is consumed - the decoded
+  completion-without-PPDU mechanism. The critical runtime inputs (class index, user+0x32A, ctx[4]) remain [U].
+  Since the vendor's working msg1 had +0xF1=0 and no 0x0A/0x0B and still radiated, req+0xB4 is BA-only
+  plumbing; the prime remaining suspects are req+0xA0=0 and/or the urie=2 per-user context divergence
+  (user+0x3A=0x03 measured vs vendor/A51c value-5 = 0x01).
+
+Next: (fix) the package W1/W2 parsers must accept the actual module rows (W1 snap=64 B with a byte-order
+corrected fc 0x0208, a1/a2/LLC; W2 txba n=16/bytes=2048 verdict=none as a witness), and the W3B parser must not
+require req95/reqB4 nor use +0xFC/+0x106 as install fingerprints; (build) A55 = W3B' extended witness (user+0x32A,
++0x32D..0x32F, +0x18/0x1A/0x1C/0x20/0x21/0x40/0x44, u16 +0x50, +0x7C, +0x90/+0x94, chip ctx[4], TXQ-table
+user1/TID0 dump, firmware logs 0x1016/0x105A/0x1077/0x1080), probe amsdu=1, rate_probe=2 (0x0A-only install);
+(fire) round309-a55 with AP_MLME_USER_RATE_IE=5 as the single lever + a REAL C0 through wlan0 (require posts>=1
+and eapol delta==0) + the fixed monitor row; deciders D-PKG -> D-C0 -> D-INSTALL -> D-AIR/D-NOAIR/D-FMT. No
+firmware patch until A55 separates non-radiation from an invalid PPDU. A55 build dispatched; package staging/audit
+next.
