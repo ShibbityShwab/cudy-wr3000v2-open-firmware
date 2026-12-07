@@ -1,0 +1,120 @@
+--- a/hi5622_ccmp_logic.h
++++ b/hi5622_ccmp_logic.h
+@@ -28,9 +28,10 @@
+ 
+ #define HCCMP_HDR_LEN	8u
+ #define HCCMP_AAD_LEN	32u
+-#define HCCMP_MIC_LEN	16u
++#define HCCMP_MIC_LEN	8u
+ 
+ /* 8-B CCMP header: PN0..PN5 + reserved + keyid/flags (extIV=0x20). */
++/* A69: CCMP-128 MIC is 8 B (include/linux/ieee80211.h IEEE80211_CCMP_MIC_LEN 8). */
+ void hccmp_header(u8 out[HCCMP_HDR_LEN], u64 pn, u8 keyid);
+ 
+ /* 32-B AAD buffer (mac80211 CCM_AAD_LEN): be16(hdrlen-2) | masked FC | A1A2A3 | SC | qos/A4 slot (zero for non-QoS). */
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -83,7 +83,7 @@
+ 				   u8 dst[6], u32 *reason, u32 *non_eapol,
+ 				   u16 *last_etype, u32 *protected_count,
+ 				   u32 *ccmp_tx, u32 *ccmp_fail, u32 *ccmp_pn,
+-				   u32 *ccmp_keyid);
++				   u32 *ccmp_keyid, u8 last_hdr[40]);
+ #include "hi5622_dp_txrx.h"
+ #include "h2d_send.h"
+ #include "h2d_send_logic.h"
+@@ -692,6 +692,7 @@
+ 	u32 ccmp_fail;
+ 	u32 ccmp_last_pn;
+ 	u32 ccmp_last_keyid;
++	u8 last_hdr[40];
+ 	u32 dup;
+ 	u32 fail;
+ 	u32 reason;
+@@ -705,7 +706,7 @@
+ 				   u32 *non_eapol, u16 *last_etype,
+ 				   u32 *protected_count, u32 *ccmp_tx,
+ 				   u32 *ccmp_fail, u32 *ccmp_pn,
+-				   u32 *ccmp_keyid)
++				   u32 *ccmp_keyid, u8 last_hdr[40])
+ {
+ 	if (state) *state = hdtx_mirror.mirrored ? 1u :
+ 			    (hdtx_mirror.dup || hdtx_mirror.fail) ? 2u : 0u;
+@@ -720,6 +721,7 @@
+ 	if (ccmp_fail) *ccmp_fail = hdtx_mirror.ccmp_fail;
+ 	if (ccmp_pn) *ccmp_pn = hdtx_mirror.ccmp_last_pn;
+ 	if (ccmp_keyid) *ccmp_keyid = hdtx_mirror.ccmp_last_keyid;
++	if (last_hdr) memcpy(last_hdr, hdtx_mirror.last_hdr, 40u);
+ }
+ 
+ /* A68: build a real CCMP frame for the mirror copy (protected data only).
+@@ -749,9 +751,9 @@
+ 	if (rc)
+ 		return rc;
+ 	plen = (u16)(len - 24u);
+-	if ((size_t)len + 24u > 0x24cu)	/* class-5 frame length bound */
++	if ((size_t)len + HCCMP_MIC_LEN + HCCMP_HDR_LEN > 0x24cu)	/* class-5 bound */
+ 		return -EMSGSIZE;
+-	buf = kmalloc((size_t)len + 24u, GFP_KERNEL);
++	buf = kmalloc((size_t)len + HCCMP_MIC_LEN + HCCMP_HDR_LEN, GFP_KERNEL);
+ 	if (!buf)
+ 		return -ENOMEM;
+ 	memcpy(buf, mpdu, 24u);
+@@ -786,12 +788,18 @@
+ 	hdtx_mirror.ccmp_tx++;
+ 	hdtx_mirror.ccmp_last_pn = (u32)pn;
+ 	hdtx_mirror.ccmp_last_keyid = keyid;
+-	if (net_ratelimit())
+-		dev_info(&d->c->ctx->pdev->dev,
+-			 "data_tx: mirror ccmp encrypted len=%u pn=0x%08x keyid=%u\n",
+-			 (unsigned int)len + 24u, (u32)pn, keyid);
+-	*out_frame = buf;
+-	*out_len = (u16)(len + 24u);
++	{
++		u16 out_total = (u16)((size_t)len + HCCMP_MIC_LEN + HCCMP_HDR_LEN);
++
++		memcpy(hdtx_mirror.last_hdr, buf, sizeof(hdtx_mirror.last_hdr) <= out_total ?
++		       sizeof(hdtx_mirror.last_hdr) : out_total);
++		if (net_ratelimit())
++			dev_info(&d->c->ctx->pdev->dev,
++				 "data_tx: mirror ccmp encrypted len=%u mic=%u pn=0x%08x keyid=%u\n",
++				 out_total, HCCMP_MIC_LEN, (u32)pn, keyid);
++		*out_frame = buf;
++		*out_len = out_total;
++	}
+ 	return 0;
+ }
+ 
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -82,7 +82,7 @@
+ 					  u32 *non_eapol, u16 *last_etype,
+ 					  u32 *protected_count, u32 *ccmp_tx,
+ 					  u32 *ccmp_fail, u32 *ccmp_pn,
+-					  u32 *ccmp_keyid);
++					  u32 *ccmp_keyid, u8 last_hdr[40]);
+ 
+ /* A40 read-only witnesses (corrected addresses; the A39 values were an
+  * objdump halfword-column transposition, A40 section 1):
+@@ -1953,17 +1953,17 @@
+ 		u32 mstate = 0u, mcount = 0u, mreason = 0u, mnon = 0u, mprot = 0u,
+ 		    mct = 0u, mcf = 0u, mpn = 0u, mkid = 0u;
+ 		u16 mlen = 0u, met = 0u;
+-		u8 mdst[6] = { 0u };
++		u8 mdst[6] = { 0u }, mhdr[40] = { 0u };
+ 
+ 		hi5622_data_tx_mirror_witness(&mstate, &mcount, &mlen, mdst,
+ 					      &mreason, &mnon, &met, &mprot,
+-					      &mct, &mcf, &mpn, &mkid);
++					      &mct, &mcf, &mpn, &mkid, mhdr);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u last_len=%u last_et=0x%04x last_dst=%pM reason=%u (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A68 software CCMP TX on the mirror when data_tx_ccmp=1)\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u mic=8 last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1)\n",
+ 				 mstate == 1u ? "mirrored" :
+ 				 mstate == 2u ? "skipped" : "none",
+ 				 mcount, mprot, mnon, mct, mcf, mpn, mkid, mlen,
+-				 met, mdst, mreason);
++				 met, mdst, mreason, 40, mhdr);
+ 	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{

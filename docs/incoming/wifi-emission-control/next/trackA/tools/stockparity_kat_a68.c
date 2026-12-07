@@ -61,18 +61,18 @@ int main(void)
 	ctx = EVP_CIPHER_CTX_new();
 	ok = ctx && EVP_EncryptInit_ex(ctx, EVP_aes_128_ccm(), NULL, NULL, NULL) == 1 &&
 	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_SET_IVLEN, 13, NULL) == 1 &&
-	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_SET_TAG, 16, NULL) == 1 &&
+	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_SET_TAG, 8, NULL) == 1 &&
 	     EVP_EncryptInit_ex(ctx, NULL, NULL, tk, nonce + 1) == 1 &&
 	     EVP_EncryptUpdate(ctx, NULL, &n, NULL, 28) == 1 &&
 	     EVP_EncryptUpdate(ctx, NULL, &n, aad + 2, 22) == 1 &&
 	     EVP_EncryptUpdate(ctx, got, &n, pt, 28) == 1 && n == 28 &&
 	     EVP_EncryptFinal_ex(ctx, got + n, &n) == 1 &&
-	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_GET_TAG, 16, got + 28) == 1;
+	     EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_CCM_GET_TAG, 8, got + 28) == 1;
 	if (ctx) EVP_CIPHER_CTX_free(ctx);
-	hex(got, 44, hx);
+	hex(got, 36, hx);
 	check("AES-CCM construction matches mac80211 fields", ok);
-	check("known-answer ciphertext+MIC (32-B AAD)", ok &&
-	      strcmp(hx, "1d5b55b00e882362a52ed753818187bf4008e0e7be51bc95aaf26edd075f6578823cc058715b0c9e3047a9d9") == 0);
+	check("known-answer ciphertext+MIC8 (assoc22, M=8)", ok &&
+	      strcmp(hx, "1d5b55b00e882362a52ed753818187bf4008e0e7be51bc95aaf26eddb2d00402c166d548") == 0);
 	/* kernel path source guards */
 	check("param default + gate", strstr(dt, "unsigned int hi5622_data_tx_ccmp;") != NULL &&
 	      strstr(dt, "hi5622_data_tx_ccmp == 1u && d->eapol_mirror_protected") != NULL);
@@ -90,6 +90,10 @@ int main(void)
 	      strstr(ky, "k->pn++") != NULL);
 	check("no key bytes logged", strstr(ky, "tk, 16u") != NULL &&
 	      strstr(ky, "ccmp_key_store") != NULL);
+	check("CCMP-128 MIC 8", strstr(slurp("hi5622_ccmp_logic.h"), "HCCMP_MIC_LEN\t8u") != NULL &&
+	      strstr(dt, "crypto_aead_setauthsize(d->ccmp_tfm, HCCMP_MIC_LEN)") != NULL &&
+	      strstr(dt, "HCCMP_MIC_LEN + HCCMP_HDR_LEN") != NULL &&
+	      strstr(slurp("h2d_send.c"), "mic=8") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
