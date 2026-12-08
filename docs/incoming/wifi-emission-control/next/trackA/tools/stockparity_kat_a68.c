@@ -94,9 +94,9 @@ int main(void)
 	      strstr(dt, "crypto_aead_setauthsize(d->ccmp_tfm, HCCMP_MIC_LEN)") != NULL &&
 	      strstr(dt, "HCCMP_MIC_LEN + HCCMP_HDR_LEN") != NULL &&
 	      strstr(slurp("h2d_send.c"), "mic=8") != NULL);
-	check("A70 mirror STA user selection", strstr(dt, "e->user = (hi5622_data_tx_user && d->peer_bound &&") != NULL &&
+	check("A70/A78 mirror STA user selection", strstr(dt, "e->user = (hi5622_data_tx_user && d->peer_bound &&") != NULL &&
 	      strstr(dt, "!is_multicast_ether_addr(mpdu + 4u)") != NULL &&
-	      strstr(dt, "p.user_id = (hi5622_data_tx_ccmp == 0u) ? d->eapol_mirror_user : 0u;") != NULL);
+	      strstr(dt, "p.user_id = d->eapol_mirror_user;") != NULL);
 	check("A70 witness user field", strstr(dt, "last_user") != NULL &&
 	      strstr(slurp("h2d_send.c"), "user=%u") != NULL);
 	check("A75 enqueue/post diag", strstr(dt, "struct hdtx_mirror_diag") != NULL &&

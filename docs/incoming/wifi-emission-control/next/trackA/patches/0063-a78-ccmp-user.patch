@@ -1,0 +1,14 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -987,7 +987,10 @@
+ 	p.frame_len = len;
+ 	/* A70: plaintext Protected-bit MPDU through the STA firmware user so the
+ 	 * SMAC encrypts with the user key context (data_tx_ccmp=1 keeps CCMP SW). */
+-	p.user_id = (hi5622_data_tx_ccmp == 0u) ? d->eapol_mirror_user : 0u;
++	/* A78: unicast gets the bound STA firmware user in BOTH ccmp modes so
++	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
++	 * multicast keeps 0 (0x0FFF, no user). */
++	p.user_id = d->eapol_mirror_user;
+ 	rc = himg_build_hcc_mgmt_tx_data(wire, HI5622_HCC_FRAME_MAX_TOTAL,
+ 					 &wire_len, &p);
+ 	build_rc = rc;
