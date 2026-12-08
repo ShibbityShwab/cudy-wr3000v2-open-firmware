@@ -1,0 +1,5 @@
+== A103 pins
+module 799885a5f3524989040582e5e214ca3cb21aae665e7ffb421897d54e642a8726 size 2166524 params 110
+deploy 694ed194d45d66507675ebdae58e5fcbe97b18641cc927175dfacf00d448cbc4 size 659264
+patch 0072 70f4ef38ff9ce260ba286eac2c4c5103fd86d5b43e8ec059b6d9e3e0246e9b04 size 8163 lines 210 hunks 12 files 4
+KAT_RC=0 19/19; harness 55/55; CC warnings 0; two builds identical

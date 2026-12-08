@@ -1,0 +1,210 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -59,6 +59,8 @@
+ #include <crypto/aead.h>
+ #include <crypto/hash.h>
+ #include <linux/scatterlist.h>
++#include <linux/io.h>
++#include "hi5622_hcc.h"
+ #include "hi5622_ccmp_logic.h"
+ #include "hi5622_keys.h"
+ 
+@@ -1932,6 +1934,30 @@
+  * per-load budget: a refusal is counted (kick_err) and never retried beyond
+  * the single id 0x22 retry.  Inert at data_tx_kick=0 (the work is never
+  * queued; this early return is the second guard). */
++/* A103: bounded wire-ready wait (same condition as hi5622_frame_wait_ready):
++ * no HCC announce/ETE frame in flight (core->mbox_inflight == 0) and the
++ * pending out[0] consumed. 5 ms x <= 40 = 200 ms. */
++static bool hdtx_wire_ready(struct hi5622_pci *ctx)
++{
++	if (!ctx || !ctx->hcc || !ctx->windows_programmed || !ctx->bar0)
++		return false;
++	if (ctx->hcc->hcc.core.mbox_inflight)
++		return false;
++	return readl(ctx->bar0 + hi5622_io_bar0(HI5622_CA_H2D_PENDING)) == 0u;
++}
++
++static int hdtx_wait_wire_ready(struct hi5622_pci *ctx)
++{
++	int i;
++
++	for (i = 0; i < 40; i++) {
++		if (hdtx_wire_ready(ctx))
++			return 0;
++		msleep(5);
++	}
++	return -EBUSY;
++}
++
+ static void hdtx_kick_work(struct work_struct *work)
+ {
+ 	struct delayed_work *dw = to_delayed_work(work);
+@@ -1956,17 +1982,32 @@
+ 
+ 		if (d->kick_phase == 3u)
+ 			return;
+-		if (d->kick_attempts++ >= 32u) {
++		if (d->kick_attempts >= 32u) {
+ 			d->kick_phase = 3u;
+ 			return;
+ 		}
++		/* A103: the raw H2D gate refuses with -EBUSY while the per-frame
++		 * announce is in flight (mbox_inflight=0x8) - wait for the wire to
++		 * drain first; a -EBUSY must not consume kick_attempts. */
++		rc = hdtx_wait_wire_ready(c->ctx);
++		if (rc) {
++			d->kick_err = rc;
++			schedule_delayed_work(&d->kick,
++					      msecs_to_jiffies(HDTX_KICK_DRAIN_MS));
++			return;
++		}
++		d->kick_attempts++;
+ 		if (!d->kick_switch_sent) {
+-			rc = h2d_post_tx_sched_switch(c->ctx);
++			rc = hdtx_wait_wire_ready(c->ctx);
++			if (!rc)
++				rc = h2d_post_tx_sched_switch(c->ctx);
+ 			if (rc) {
+ 				d->kick_err = rc;
+ 				dev_warn(d->dev,
+-					 "data_tx: TX-schedule switch (g0 id 0x23) refused (%d) - per-push notify not started\n",
++					 "data_tx: TX-schedule switch (g0 id 0x23) refused (%d) - retrying after drain\n",
+ 					 rc);
++				schedule_delayed_work(&d->kick,
++						      msecs_to_jiffies(HDTX_KICK_DRAIN_MS));
+ 				return;
+ 			}
+ 			d->kick_switch_sent = true;
+@@ -1991,6 +2032,13 @@
+ 		 * of bursting all notifies before association/data. */
+ 		if (d->notify_pending > 0u &&
+ 		    d->kick_notifies < H2D_TX_SCHED_MAX_NOTIFY) {
++			rc = hdtx_wait_wire_ready(c->ctx);
++			if (rc) {
++				d->kick_err = rc;
++				schedule_delayed_work(&d->kick,
++						      msecs_to_jiffies(HDTX_KICK_DRAIN_MS));
++				return;
++			}
+ 			rc = direct ? h2d_post_tx_sched_notify(c->ctx) :
+ 				      h2d_post_tx_sched_notify_vendor(c->ctx);
+ 			if (rc) {
+@@ -2323,10 +2371,11 @@
+ 	    d->c->ctx->windows_programmed && d->c->ctx->bar0) {
+ 		u32 band = (u32)d->c->band;
+ 		u32 uid = (u32)d->peer_user;
+-		u32 pend_ca = 0x167954u + 0x2524u * band + 0x524u +
++		u32 pend_ca = 0x167954u + 0x252Cu * band + 0x524u +
+ 			      0x40u * uid + 0x20u;
+ 		u32 mac_ca = 0x1A8480u + band * 0x380u + 0xa4u;
+-		u32 val_ca = 0x1A8480u + band * 0x70u + 0xaeu;
++		u32 val_ca = 0x1A8480u + band * 0x380u + 0xACu;
++		/* A103: validity byte lives at dword 0x...AC byte 2 for band0/vap0/TID0 */
+ 		u32 p0 = hi5622_fw_ram_read(d->c->ctx, pend_ca);
+ 		u32 p1 = hi5622_fw_ram_read(d->c->ctx, pend_ca + 4u);
+ 		u32 m0 = hi5622_fw_ram_read(d->c->ctx, mac_ca);
+@@ -2340,7 +2389,7 @@
+ 		if (n < (int)len)
+ 			n += scnprintf(buf + n, len - (size_t)n,
+ 				       "data-tx fw-decide: fw-pending=0x%08x/0x%08x fw-usermac=%pM fw-valid0=%u fw-class=0x%08x uid=%u band=%u vap=0\n",
+-				       p0, p1, umac, v0 & 0xffu, cls, uid, band);
++				       p0, p1, umac, (v0 >> 16) & 0xffu, cls, uid, band);
+ 	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
+--- a/h2d_frames.h
++++ b/h2d_frames.h
+@@ -127,7 +127,8 @@
+ #define H2D_ALG_PAD_LEN		4u	/* inherited tail after the body [I] */
+ #define H2D_ALG_CFG_SEL		0x02bdu	/* per-band selector cfg-param [V] */
+ #define H2D_ALG_CFG_MAC		0x0321u	/* per-band block MAC cfg-param [V] */
+-#define H2D_ALG_CFG_USERMAC	0x0320u	/* A99: the ONLY writer of the per-(band,vap) current TX-user MAC at CA 0x1A8480+band*0x380+vap*0x1C0+0xA4 (firmware handler case0 CA 0x66972 memcpy(field, body+0x0A, 6)); decode build/audit/a98-ap-data-context-decode.md [V] */
++#define H2D_ALG_CFG_USERMAC	0x0320u
++#define H2D_ALG_CFG_VALID	0x0322u	/* A103: per-TID validity writer (real handler case1 = key-0x321; 0x320 is a strict-range no-op) */	/* A99: the ONLY writer of the per-(band,vap) current TX-user MAC at CA 0x1A8480+band*0x380+vap*0x1C0+0xA4 (firmware handler case0 CA 0x66972 memcpy(field, body+0x0A, 6)); decode build/audit/a98-ap-data-context-decode.md [V] */
+ #define H2D_ALG_BODY_LEN	16u	/* both decoded bodies are 16 B [V] */
+ 
+ /* Mailbox layer (wifi-hcc-re sec 3, host-replica sec 4) */
+--- a/h2d_frames.c
++++ b/h2d_frames.c
+@@ -237,9 +237,17 @@
+ 		return H2D_OK;
+ 	}
+ 	if (key == H2D_ALG_CFG_USERMAC) {
+-		/* A99/0x320: body[0xA..0xF] = the per-(band,vap) current TX-user
+-		 * MAC (the firmware data-TX assembler resolves the request uid
+-		 * from it); same envelope as 0x2BD/0x321. */
++		/* A99/A103 note: cfg 0x320 matches no strict-range record and is
++		 * silently dropped; 0x321 (key-0x321 = case0) is the real user-MAC
++		 * writer.  Kept for wire compatibility. */
++		return H2D_OK;
++	}
++	if (key == H2D_ALG_CFG_VALID) {
++		/* A103/0x322: per-TID validity writer (case1). body[12] = TID
++		 * (0..7); body[14..17]/[18..19] are the writer's +8 u32 / +4 u16
++		 * slot fields (zero here for TID0). */
++		if (f->payload[H2D_ALG_PREFIX_LEN + 0x0cu] > 7u)
++			return H2D_EALG;
+ 		return H2D_OK;
+ 	}
+ 	return H2D_EALG;
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -263,7 +263,8 @@
+ 	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
+ 	u32	assoc_user_cfg, assoc_user_cfg_refused;
+ 	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
+-	u32	assoc_band_ctx_320;	/* A99 0x320 user-MAC posts */
++	u32	assoc_band_ctx_320;	/* A99 0x320 (strict-range no-op) posts */
++	u32	assoc_band_ctx_322;	/* A103 0x322 per-TID validity posts */
+ 	/* A55f: the default-off 0x00E3 rate-vector config-key post */
+ 	u32	assoc_rate_cfg, assoc_rate_cfg_refused;
+ 	u32	rate_cfg_oneshot;
+@@ -978,6 +979,28 @@
+ 		} else {
+ 			hap.assoc_band_ctx++;
+ 		}
++
++		/* A103 (decode a102-switch-validity [V]): the REAL per-TID
++		 * validity writer is cfg 0x322 (strict-range record key-0x321 =
++		 * case1 @ CA 0x66998); TID0 suffices (pending path is TID0-only).
++		 * Post AFTER the 0x321 user-MAC writer; fail-closed/continue. */
++		memset(body, 0, sizeof(body));
++		body[0] = (u8)(H2D_ALG_CFG_VALID & 0xffu);
++		body[1] = (u8)(H2D_ALG_CFG_VALID >> 8);
++		body[12] = 0u;		/* TID 0 */
++		brc = hap_post_band_ctx("ap_mlme_valid_0x322",
++					H2D_ALG_CFG_VALID, body,
++					H2D_ALG_BODY_LEN);
++		if (brc) {
++			hap.assoc_band_ctx_refused++;
++			hap.last_err = brc;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ap_mlme: band_ctx cfg-param 0x322 (validity TID0) AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 aid, brc);
++		} else {
++			hap.assoc_band_ctx++;
++			hap.assoc_band_ctx_322++;
++		}
+ 	}
+ 	return first_err;
+ }
+@@ -2328,7 +2351,7 @@
+ 		u8 wnrates = 0;
+ 		int wrc = hap_user_rate_witness(&waid, &wnrates);
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u band_ctx=%u/%u band_ctx_320=%u (fw user+0x29, A36 b29)\n",
++				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u band_ctx=%u/%u band_ctx_320=%u band_ctx_322=%u (fw user+0x29, A36 b29)\n",
+ 				  hi5622_ap_mlme_user_cfg,
+ 				  wrc == 0 ? (unsigned int)waid : 0u,
+ 				  wrc == 0 ? (unsigned int)wnrates : 0u,
+@@ -2339,7 +2362,8 @@
+ 				  hap.assoc_user_cfg_refused,
+ 				  hap.assoc_band_ctx,
+ 				  hap.assoc_band_ctx_refused,
+-				  hap.assoc_band_ctx_320);
++				  hap.assoc_band_ctx_320,
++				  hap.assoc_band_ctx_322);
+ 		if (m > 0)
+ 			n += m;
+ 	}
