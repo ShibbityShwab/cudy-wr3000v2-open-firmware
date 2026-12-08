@@ -1,0 +1,25 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -1973,13 +1973,15 @@
+ 			d->kick_switch_sent = true;
+ 			d->kick_frames++;
+ 		}
+-		if (d->peer_bound &&
+-		    hi5622_dp_tx_data_poll_user(c->ctx, d->kick_user, 0u,
+-						&w, &r) == 0 && r > 0u) {
+-			d->kick_phase = 3u;
+-			d->notify_pending = 0u;
+-			return;
+-		}
++		/* A100/F2 (decode a98-ap-data-context-decode section 4): the DP
++		 * user-ring rptr advances even when the firmware builds NO TX
++		 * request, so the A40 early stop (r > 0 -> phase 3) permanently
++		 * disabled the notify cadence.  The vendor driver emits one
++		 * g0/id22 notify after every user-keyed TXQ publish; keep that
++		 * cadence: the switch stays once-per-association, one notify per
++		 * pending post, bounded by H2D_TX_SCHED_MAX_NOTIFY (8 per
++		 * association) and the 32-attempt cap / HDTX_KICK_DRAIN_MS drain.
++		 * Pending reaching 0 stops the cadence (no reschedule). */
+ 		if (c->ctx->windows_programmed && c->ctx->bar0)
+ 			flag = hi5622_fw_ram_read(c->ctx,
+ 						  H2D_TX_SCHED_DIRECT_FLAG_CPU);

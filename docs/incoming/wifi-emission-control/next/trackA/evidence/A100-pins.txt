@@ -1,0 +1,6 @@
+== A100 pins
+module 060ac51631e99dd5f937a151ebc435b13843ec47a09163311fb03cf2e9c4549d size 2163244 params 110
+deploy b9e66e4134b91bfdbead18983b843dfce7fdf85685083e688046b8cb61d61962 size 657976
+patch 0069 f2a7d691af1128767a718f43522898f8e02182e1b710dc7dcdd9d9ed2dcd210a size 1042 lines 25 hunks 1 files 1
+KAT_RC=0 (19/19); harness 55/55; CC warnings 0; two builds identical
+report A100-f2-notify-cadence.md sha256 dd9aabcebecfc60d72cdbda541ce53f6bbd0182e7640d5e73b6c0fbbf437fc5b
