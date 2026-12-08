@@ -1,0 +1,203 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -732,6 +732,20 @@
+ 	/* A74: mirror FIFO witness */
+ 	u32 fifo_max;
+ 	u32 dropped_mirror_full;
++	/* A75: enqueue/post diagnostics (witness only) */
++	u32 enq_uni_prot;
++	u32 enq_mcast_prot;
++	u32 enq_unprot;
++	u32 post_ok;
++	u32 build_fail;
++	u32 frame_post_fail;
++	int fail_first_rc;
++	u8 fail_stage;
++	u16 last_enq_user;
++	u8 last_enq_prot;
++	u16 last_enq_len;
++	u8 last_enq_hdr[40];
++	u8 last_enq_valid;
+ 	u8 last_dst[ETH_ALEN];
+ } hdtx_mirror;
+ 
+@@ -775,9 +789,47 @@
+ 	if (last_uni_valid) *last_uni_valid = hdtx_mirror.last_uni_valid;
+ }
+ 
++/* A75: single-signature mirror diag API (witness only). */
++struct hdtx_mirror_diag {
++	u32 enq_uni_prot;
++	u32 enq_mcast_prot;
++	u32 enq_unprot;
++	u32 post_ok;
++	u32 build_fail;
++	u32 frame_post_fail;
++	int fail_first_rc;
++	u8 fail_stage;
++	u16 last_enq_user;
++	u8 last_enq_prot;
++	u16 last_enq_len;
++	u8 last_enq_hdr[40];
++	u8 last_enq_valid;
++};
++void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
++
+ void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
+ 
+ /* A74: single-signature extras getter (FIFO witness). */
++void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out)
++{
++	if (!out)
++		return;
++	out->enq_uni_prot = hdtx_mirror.enq_uni_prot;
++	out->enq_mcast_prot = hdtx_mirror.enq_mcast_prot;
++	out->enq_unprot = hdtx_mirror.enq_unprot;
++	out->post_ok = hdtx_mirror.post_ok;
++	out->build_fail = hdtx_mirror.build_fail;
++	out->frame_post_fail = hdtx_mirror.frame_post_fail;
++	out->fail_first_rc = hdtx_mirror.fail_first_rc;
++	out->fail_stage = hdtx_mirror.fail_stage;
++	out->last_enq_user = hdtx_mirror.last_enq_user;
++	out->last_enq_prot = hdtx_mirror.last_enq_prot;
++	out->last_enq_len = hdtx_mirror.last_enq_len;
++	memcpy(out->last_enq_hdr, hdtx_mirror.last_enq_hdr,
++	       sizeof(out->last_enq_hdr));
++	out->last_enq_valid = hdtx_mirror.last_enq_valid;
++}
++
+ void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full)
+ {
+ 	if (fifo_max)
+@@ -875,7 +927,7 @@
+ 	u32 hash;
+ 	u16 len;
+ 	u8 snap[40];
+-	int rc;
++	int rc, build_rc = 0, frame_rc = 0;
+ 
+ 	if (!d || !d->c || !d->c->ctx)
+ 		return;
+@@ -938,16 +990,31 @@
+ 	p.user_id = (hi5622_data_tx_ccmp == 0u) ? d->eapol_mirror_user : 0u;
+ 	rc = himg_build_hcc_mgmt_tx_data(wire, HI5622_HCC_FRAME_MAX_TOTAL,
+ 					 &wire_len, &p);
+-	if (!rc)
++	build_rc = rc;
++	if (!rc) {
+ 		rc = hi5622_frame_post(ctx, wire, wire_len, "data_eapol_direct",
+ 				       NULL);
++		frame_rc = rc;
++	}
+ 	kfree(wire);
+ 	if (frame != d->eapol_mirror_mpdu)
+ 		kfree_sensitive((void *)frame);
+ 	if (rc) {
+ 		hdtx_mirror.fail++;
+ 		hdtx_mirror.reason = 3u;
++		if (!hdtx_mirror.fail_first_rc)
++			hdtx_mirror.fail_first_rc = rc;
++		if (build_rc) {
++			hdtx_mirror.build_fail++;
++			hdtx_mirror.fail_stage = 1u;
++		} else if (frame_rc) {
++			hdtx_mirror.frame_post_fail++;
++			hdtx_mirror.fail_stage = 2u;
++		} else {
++			hdtx_mirror.fail_stage = 3u;
++		}
+ 	} else {
++		hdtx_mirror.post_ok++;
+ 		u16 etype = 0u;
+ 
+ 		if (len >= 32u)		/* 24-B header + LLC/SNAP ethertype */
+@@ -1251,6 +1318,24 @@
+ 					     (HDTX_MIRROR_FIFO_DEPTH - 1u));
+ 				if (qlen > hdtx_mirror.fifo_max)
+ 					hdtx_mirror.fifo_max = qlen;
++				/* A75: enqueue diagnostics (read-only, under the lock) */
++				if (dec.protect) {
++					if (is_multicast_ether_addr(mpdu + 4u))
++						hdtx_mirror.enq_mcast_prot++;
++					else
++						hdtx_mirror.enq_uni_prot++;
++				} else {
++					hdtx_mirror.enq_unprot++;
++				}
++				hdtx_mirror.last_enq_user = e->user;
++				hdtx_mirror.last_enq_prot = e->protected;
++				hdtx_mirror.last_enq_len = (u16)mpdu_len;
++				memset(hdtx_mirror.last_enq_hdr, 0,
++				       sizeof(hdtx_mirror.last_enq_hdr));
++				memcpy(hdtx_mirror.last_enq_hdr, mpdu,
++				       mpdu_len < sizeof(hdtx_mirror.last_enq_hdr) ?
++				       mpdu_len : sizeof(hdtx_mirror.last_enq_hdr));
++				hdtx_mirror.last_enq_valid = 1u;
+ 				d->eapol_mirror_pending = true;
+ 				schedule = true;
+ 			}
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -77,6 +77,23 @@
+ extern void hi5622_ap_mlme_ctx_init_witness(u32 out[10], u32 *state,
+ 					     u32 *posted);
+ /* A60: direct-path EAPOL mirror witness (hi5622_data_tx.c). */
++/* A75: mirror diag (read-only) */
++struct hdtx_mirror_diag {
++	u32 enq_uni_prot;
++	u32 enq_mcast_prot;
++	u32 enq_unprot;
++	u32 post_ok;
++	u32 build_fail;
++	u32 frame_post_fail;
++	int fail_first_rc;
++	u8 fail_stage;
++	u16 last_enq_user;
++	u8 last_enq_prot;
++	u16 last_enq_len;
++	u8 last_enq_hdr[40];
++	u8 last_enq_valid;
++};
++extern void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
+ extern void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
+ extern void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 					  u8 dst[6], u32 *reason,
+@@ -1956,21 +1973,36 @@
+ 		u16 mlen = 0u, met = 0u;
+ 		u8 mdst[6] = { 0u }, mhdr[40] = { 0u };
+ 		u32 fmax = 0u, dfull = 0u;
++		struct hdtx_mirror_diag mdiag;
++		const char *mstage = "none";
+ 		u16 muser = 0u, luser = 0u, lulen = 0u, lufc = 0u;
+ 		u32 ucnt = 0u, uuser = 0u, unouser = 0u, mcprot = 0u;
+ 		u8 lprot = 0u, lvalid = 0u, lup[40] = { 0u };
+ 
++		memset(&mdiag, 0, sizeof(mdiag));
++		hi5622_data_tx_mirror_diag(&mdiag);
++		if (mdiag.fail_stage == 1u)
++			mstage = "build";
++		else if (mdiag.fail_stage == 2u)
++			mstage = "post";
++		else if (mdiag.fail_stage == 3u)
++			mstage = "other";
+ 		hi5622_data_tx_mirror_extras(&fmax, &dfull);
+ 		hi5622_data_tx_mirror_witness(&mstate, &mcount, &mlen, mdst,
+ 					      &mreason, &mnon, &met, &mprot,
+ 					      &mct, &mcf, &mpn, &mkid, &muser, mhdr, &ucnt, &uuser, &unouser, &mcprot, &luser, &lprot, &lulen, &lufc, lup, &lvalid);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
+ 				 mstate == 1u ? "mirrored" :
+ 				 mstate == 2u ? "skipped" : "none",
+ 				 mcount, mprot, mnon, mct, mcf, mpn, mkid, muser, ucnt, uuser,
+ 				 unouser, mcprot, luser, lprot, lufc, lulen, 40, lup, mlen,
+-				 met, mdst, mreason, 40, mhdr, fmax, dfull);
++				 met, mdst, mreason, 40, mhdr, fmax, dfull,
++				 mdiag.enq_uni_prot, mdiag.enq_mcast_prot, mdiag.enq_unprot,
++				 mdiag.post_ok, mdiag.build_fail, mdiag.frame_post_fail,
++				 mdiag.fail_first_rc, mstage, mdiag.last_enq_user,
++				 mdiag.last_enq_prot, mdiag.last_enq_len,
++				 40, mdiag.last_enq_hdr);
+ 	}
+ 	/* A56: the 0x014D ctx-init readback row (part of the critical block). */
+ 	{

@@ -36,12 +36,12 @@ int main(void)
 	const u8 pt[28] = {0xaa,0xaa,0x03,0,0,0,0x08,0,
 			   0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19};
 	u8 aad[HCCMP_AAD_LEN], nonce[16], cch[8], got[64];
-	char hx[200], *dt = slurp("hi5622_data_tx.c"), *ky = slurp("hi5622_keys.c");
+	char hx[200], *dt = slurp("hi5622_data_tx.c"), *ky = slurp("hi5622_keys.c"), *hd = slurp("h2d_send.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
 
 	check("files readable", dt && ky);
-	if (!dt || !ky) { free(dt); free(ky); return 1; }
+	if (!dt || !ky) { free(dt); free(ky); free(hd); return 1; }
 	hccmp_header(cch, 1u, 0u);
 	hex(cch, 8, hx);
 	check("CCMP header pn=1 keyid0", strcmp(hx, "0100002000000000") == 0);
@@ -99,6 +99,17 @@ int main(void)
 	      strstr(dt, "p.user_id = (hi5622_data_tx_ccmp == 0u) ? d->eapol_mirror_user : 0u;") != NULL);
 	check("A70 witness user field", strstr(dt, "last_user") != NULL &&
 	      strstr(slurp("h2d_send.c"), "user=%u") != NULL);
+	check("A75 enqueue/post diag", strstr(dt, "struct hdtx_mirror_diag") != NULL &&
+	      strstr(dt, "hi5622_data_tx_mirror_diag") != NULL &&
+	      strstr(dt, "enq_uni_prot++") != NULL &&
+	      strstr(dt, "last_enq_hdr") != NULL &&
+	      strstr(dt, "build_rc = rc;") != NULL &&
+	      strstr(dt, "frame_rc = rc;") != NULL &&
+	      strstr(dt, "hdtx_mirror.post_ok++") != NULL &&
+	      strstr(dt, "hdtx_mirror.build_fail++") != NULL &&
+	      strstr(dt, "hdtx_mirror.frame_post_fail++") != NULL &&
+	      strstr(hd, "enq_uni=%u") != NULL && strstr(hd, "fail_stage=%s") != NULL &&
+	      strstr(hd, "last_enq_hdr=%*ph") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
