@@ -1,0 +1,6 @@
+== A101 pins
+module b4626d73dfbcd6476b419a0eb89efc05635a003c21cec18530085a2821250935 size 2163332 params 110
+deploy c3892f87dfe82b502b15e60bd360c9dd72d3d1787faf626d2c50459143ac3300 size 658040
+patch 0070 99402ba800daa37106751f932ba084d819f87594db6ad97b3dc1e6934789ba44 size 2018 lines 51 hunks 3 files 1
+KAT_RC=0 19/19; harness 55/55; two builds identical; CC warnings 0
+report A101-notify-stock-budget.md sha256 0863094ff02a29e13b1c0c40dbc64b1e2176ed9aff02a61d9d7f9e69b950a899

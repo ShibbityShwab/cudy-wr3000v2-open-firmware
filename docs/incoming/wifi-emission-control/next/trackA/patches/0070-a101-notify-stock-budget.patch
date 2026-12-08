@@ -1,0 +1,51 @@
+--- a/h2d_send_logic.c
++++ b/h2d_send_logic.c
+@@ -131,7 +131,10 @@
+ 	0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00
+ };
+ static const u8 h2d_tx_sched_notify_vendor_payload[H2D_TX_SCHED_NOTIFY_LEN] = {
+-	0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00
++	/* A101/stock-exact: 7 stock frames in build/stock-session/capture/h2d-trace2.log
++	 * are hdr 00 01 00 01 14 00 22 00 00 00 5a 5a + body 00 x8 - no body[2]
++	 * WAL cfg-req force bit. */
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+ };
+ 
+ const char *h2d_msg_name(enum h2d_msg msg)
+@@ -258,7 +261,13 @@
+ {
+ 	if (live->liveness_sent)
+ 		return H2D_GATE_LIVENESS_USED;
+-	if (live->frames_sent >= live->budget)
++	/* A101: the A38/A40 TX-schedule handshake (one switch + up to
++	 * H2D_TX_SCHED_MAX_NOTIFY notifies per load) is explicit protocol
++	 * traffic, not a probe: do not charge it against the per-load probe
++	 * budget, otherwise the 5th id22 is refused with -EBUSY
++	 * (budget_exhausted) although the device consumed the first four. */
++	if (live->frames_sent - live->tx_sched_switch_sent -
++	    live->tx_sched_notify_sent >= live->budget)
+ 		return H2D_GATE_BUDGET;
+ 	if (live->mbox_inflight)
+ 		return H2D_GATE_INFLIGHT;
+@@ -554,16 +563,17 @@
+ 				   H2D_F_EXACT, &e);
+ 		break;
+ 	case H2D_MSG_TX_SCHED_NOTIFY_VENDOR:
+-		/* A40 vendor-parity trigger: same g0 id 0x22 / dst 0, payload
+-		 * [3..5] zero (the vendor notify builder memsets the 8-byte
+-		 * payload and stores only [0]/[2]). */
++		/* A40/A101 vendor-parity trigger: same g0 id 0x22 / dst 0, hdr[3]
++		 * (FB) = 1 and 8-byte all-zero body, byte-identical to the stock
++		 * h2d-trace2.log frames (00 01 00 01 14 00 22 00 00 00 5a 5a |
++		 * 00 00 00 00 00 00 00 00). */
+ 		if (dst != 0u) {
+ 			if (err)
+ 				*err = H2D_EPOLICY;
+ 			return -1;
+ 		}
+ 		rc = h2d_build_raw(f, H2D_GROUP_CHIP, H2D_TX_SCHED_NOTIFY_ID,
+-				   0u, 0u, 0u, 0u,
++				   0u, 0u, 1u, 0u,
+ 				   h2d_tx_sched_notify_vendor_payload,
+ 				   (u16)sizeof(h2d_tx_sched_notify_vendor_payload),
+ 				   H2D_F_EXACT, &e);
