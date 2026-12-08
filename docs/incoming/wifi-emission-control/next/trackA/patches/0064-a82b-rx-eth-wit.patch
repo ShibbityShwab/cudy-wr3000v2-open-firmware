@@ -1,0 +1,63 @@
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -581,6 +581,15 @@
+ 	mutex_lock(&c->lock);
+ 	c->sta_ops_rx_frames++;
+ 	et = (u16)(((u16)eth[12] << 8) | (u16)eth[13]);
++	{
++		u32 bucket = (et == 0x888eu) ? 0u : (et == 0x0800u) ? 1u :
++			     (et == 0x0806u) ? 2u : (et == 0x86ddu) ? 3u : 4u;
++		u32 word = ((u32)et << 16) | ((u32)len & 0xffffu);
++
++		c->rx_eth_ring[c->rx_eth_ring_n & 7u] = word;
++		c->rx_eth_ring_n++;
++		c->rx_eth_et[bucket]++;
++	}
+ 	s = hsop_sta_find(&c->sta_table, eth + 6u);
+ 	kind = hsop_rx_eth_classify(eth, len, s && s->authorized);
+ 	if (!s || kind == 0) {
+@@ -676,5 +685,31 @@
+ 		if (m > 0)
+ 			n += m;
+ 	}
++	if (n > 0 && (size_t)n < len) {
++		int m = scnprintf(buf + n, len - (size_t)n,
++				  "sta-ops rx-eth-wit: n=%u et[e=0x888e=%u i=0x800=%u a=0x806=%u i6=0x86dd=%u o=%u] ring=",
++				  c->rx_eth_ring_n, c->rx_eth_et[0],
++				  c->rx_eth_et[1], c->rx_eth_et[2],
++				  c->rx_eth_et[3], c->rx_eth_et[4]);
++		if (m > 0)
++			n += m;
++		{
++			u8 j;
++
++			for (j = 0u; j < 8u && (size_t)n < len; j++) {
++				m = scnprintf(buf + n, len - (size_t)n,
++					      "%08x ",
++					      c->rx_eth_ring[(c->rx_eth_ring_n + j) & 7u]);
++				if (m <= 0)
++					break;
++				n += m;
++			}
++		}
++		if ((size_t)n < len) {
++			m = scnprintf(buf + n, len - (size_t)n, "\n");
++			if (m > 0)
++				n += m;
++		}
++	}
+ 	return n;
+ }
+--- a/hi5622_cfg80211.h
++++ b/hi5622_cfg80211.h
+@@ -96,6 +96,10 @@
+ 	u32				sta_ops_rx_data_eth;
+ 	u32				sta_ops_rx_last_et;
+ 	u32				sta_ops_rx_last_len;
++	/* A82: read-only RX eth witness ring (last 8 frames at eth-lane entry) */
++	u32				rx_eth_ring[8];
++	u8				rx_eth_ring_n;
++	u32				rx_eth_et[5];
+ 	u32				sta_ops_xmit_dropped;
+ 	/* wifi-data-tx (task-150): peer-aware host -> AP data TX state (in-flight
+ 	 * frame pool + bounded completion work); NULL when data_tx=0 (fail closed). */

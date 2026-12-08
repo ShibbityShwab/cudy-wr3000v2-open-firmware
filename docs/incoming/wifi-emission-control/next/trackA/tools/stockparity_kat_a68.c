@@ -36,12 +36,12 @@ int main(void)
 	const u8 pt[28] = {0xaa,0xaa,0x03,0,0,0,0x08,0,
 			   0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19};
 	u8 aad[HCCMP_AAD_LEN], nonce[16], cch[8], got[64];
-	char hx[200], *dt = slurp("hi5622_data_tx.c"), *ky = slurp("hi5622_keys.c"), *hd = slurp("h2d_send.c");
+	char hx[200], *dt = slurp("hi5622_data_tx.c"), *ky = slurp("hi5622_keys.c"), *hd = slurp("h2d_send.c"), *so = slurp("hi5622_sta_ops.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
 
 	check("files readable", dt && ky);
-	if (!dt || !ky) { free(dt); free(ky); free(hd); return 1; }
+	if (!dt || !ky) { free(dt); free(ky); free(hd); free(so); return 1; }
 	hccmp_header(cch, 1u, 0u);
 	hex(cch, 8, hx);
 	check("CCMP header pn=1 keyid0", strcmp(hx, "0100002000000000") == 0);
@@ -110,6 +110,12 @@ int main(void)
 	      strstr(dt, "hdtx_mirror.frame_post_fail++") != NULL &&
 	      strstr(hd, "enq_uni=%u") != NULL && strstr(hd, "fail_stage=%s") != NULL &&
 	      strstr(hd, "last_enq_hdr=%*ph") != NULL);
+	check("A82 rx-eth witness ring", strstr(so, "c->rx_eth_ring[") != NULL &&
+	      strstr(so, "c->rx_eth_ring_n++") != NULL &&
+	      strstr(so, "c->rx_eth_et[bucket]++") != NULL &&
+	      strstr(so, "sta-ops rx-eth-wit: n=%u") != NULL &&
+	      strstr(slurp("hi5622_cfg80211.h"), "rx_eth_ring[8]") != NULL &&
+	      strstr(so, "netif_rx(skb)") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
