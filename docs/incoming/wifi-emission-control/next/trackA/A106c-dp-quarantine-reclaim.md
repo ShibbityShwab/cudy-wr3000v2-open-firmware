@@ -1,174 +1,152 @@
-# A106c - DP slot-pool quarantine reclaim + cap/bookkeeping + wire-ready fail-fast (host; A106c-fix audit B1 amended)
+# A106c - DP slot-pool reclaim/cap/status/wire-fast + AUTHORIZED hook witness + second trigger (host; A106c-fix B1 + A106c-ii)
 
 STATUS: host-only; params 110; no new module param; no firmware writes; no device access in this lane.
 Read first: build/audit/a106-class5-quarantine-decode.md sha eff31c8e (extracts 05/06 data_tx pool anchors,
 07 coupling, 08 A1-A5/B1-B6/C1-C3), A106a-frame-post-toctou.md sha 98d6cc3a (A106a-fix), A106b-apmlme-wire-wait.md
-sha 5653c789; A106b fire evidence build/linux-kbuild/waves/round379-a106b/ (frame_post coalesced=0 confirmed;
-DTX0/DTX1 posts=6 completed=2 dropped(peer)=30->32, timeouts=2 recovered=2 quarantined=4 free=16). Base tree:
-A106a-fix+A106b, tree module e25ac639 2,179,772 B / 110 params, patch 0075/0076. Change: hi5622_data_tx.c only.
-A106c-fix (2026-12-08, audit build/audit/round380-a106c-verify.md sha 47be785a, NO-GO item B1): the reclaim
-count now goes through a domain-validated wrapper so the positive dp_txrx_idx_count() error codes can never be
-read as a distance; KAT error vectors added. Everything else is unchanged from the audited A106c content.
+sha 5653c789, A106c verify build/audit/round380-a106c-verify.md sha 47be785a (NO-GO B1, fixed here), and the
+round380-a106c attempt1 fire (build/linux-kbuild/waves/round380-a106c/: failed=1 from the 8-slot cap,
+quarantined=8, dropped_quarantined=2, reclaimed=0; ap-mlme wire auth_repost=0/0). Base tree: A106a-fix+A106b
+(module e25ac639 2,179,772 B / 110 params, patches 0075/0076). Change now: hi5622_data_tx.c +
+hi5622_cfg80211_ops.c + hi5622_ap_mlme.c + hi5622_sta_ops.c (patch 0077).
 
-## 1. What changed (hi5622_data_tx.c, patch 0077; new-tree line anchors)
+## 1. A106c-ii changes (round380 fire)
 
-A. Bookkeeping (A106c-i-1)
-1. struct hdtx_bucket (:243): + u8 qcount (:247, quarantined slots of this bucket) + u32 last_wptr (:249) (the
-   published wptr read from the device table in the same poll that reads rptr; witness for u1t0_w).
-   struct hi5622_data_tx (:274): + u32 reclaimed, u32 dropped_quarantined, u32 kick_starved (:309-311)
-   next to d->quarantined (:308), which stays the sum of both buckets' qcount.
-2. HDTX_QUARANTINE_MAX = 8u (:124, half the 16-slot pool).
-3. Quarantine site A - user-keyed lane (hdtx_poll_user recover, cap :1740-1746):
-   nq = all used slots found (both buckets); if d->quarantined + nq > MAX then
-   extra = d->quarantined + nq - MAX, d->dropped_quarantined += extra and a one-shot dev_warn
-   ("quarantine cap reached ... lane failed closed"), qn = nq - extra slots actually marked.
-   Per marked slot: qs->quarantined = true, d->ub[qs->bucket].qcount++ (:1758), qn++; d->quarantined += qn.
-   The overflow slots are NOT marked quarantined (mark only qn): their DMA buffers are still
-   device-owned, so the lane fails closed (d->failed = true, :1762) and every later send is refused -
-   the overflow slot can never be handed out again (no UAF). The net-stack skbs are returned for both
-   the quarantined and the overflow slots (nfreed accounting unchanged).
-4. Quarantine site B - default (data_tx_user=0) lane (hdtx_poll_work recover, cap :1957-1963):
-   same cap/bookkeeping with bucket 0 (d->ub[0].qcount, :1976), same fail-closed overflow rule.
-5. The recover log prints the actually-quarantined count (qn), not the found count (nq); the slot list
-   still lists every found slot so a capped event is visible in dmesg.
+A. Cap relax - hi5622_data_tx.c
+1. HDTX_QUARANTINE_MAX = HDTX_POOL_DEPTH (16u) (:126; was 8u).  A slot is either used or
+   quarantined, so d->quarantined + nq <= HDTX_POOL_DEPTH: with the bound equal to the pool depth the
+   cap cannot trip in the normal wedged case (round380 tripped the old 8-slot cap while the firmware
+   still owned the frames because the station binding record was missing).
+2. Both quarantine sites keep the counted bound as a safety net and NO LONGER set d->failed:
+   - site A (user-keyed, hdtx_poll_user recover): bound :1737-1751, marking :1760, d->quarantined += qn :1763;
+   - site B (default lane, hdtx_poll_work recover): bound :1955-1969, marking :1976, += qn :1979.
+   The overflow branch is unreachable by construction (comment says so explicitly); if it were ever hit,
+   the excess is counted in dropped_quarantined and EVERY device-owned buffer is still marked quarantined
+   (tracked, never handed out) - the lane is not failed.  The "quarantine bound exceeded ... keeping every
+   buffer tracked" one-shot warn replaces the old "lane failed closed" warn.
+3. free = POOL - in_flight - quarantined (:2450), reclaimed/qcount/dropped_quarantined counters, the
+   validated hdtx_idx_count reclaim, wire-ready fail-fast and kick retire are unchanged (A106c/A106c-fix).
 
-B. Status witnesses (A106c-i-1 item 4)
-6. free = HDTX_POOL_DEPTH - in_flight - quarantined, clamped >= 0 (:2452-2453; status fn :2431; was
-   pool - in_flight, which printed free=16 while 4 slots were quarantined in the A106b fire).
-7. data-tx tx row appends: reclaimed=%u qcount=%u dropped_quarantined=%u u1t0_w=%u u1t0_r=%u
-   (:2466) - qcount = ub[0].qcount + ub[1].qcount; u1t0_w/u1t0_r are the real user-1 ring wptr/rptr
-   from the last poll (bucket last_wptr/last_rptr, updated under d->lock in hdtx_poll_user; reset on
-   peer bind); reclaimed is the reclaim counter below.
-8. data-tx a34 kick row appends starved=%u (:2508) - notifications retired by a closed H2D lane.
+B. AUTHORIZED hook witness - hi5622_cfg80211_ops.c + hi5622_ap_mlme.c
+4. Six read-only u32 counters, defined in hi5622_ap_mlme.c (:311-316) and incremented by the cfg80211
+   .change_station hook / the second trigger (extern declarations in hi5622_cfg80211_ops.c and
+   hi5622_sta_ops.c; no header change):
+   change_calls (every call), change_auth (params->sta_flags_set & sta_flags_mask hold
+   NL80211_STA_FLAG_AUTHORIZED), change_on (the hi5622_ap_mlme parameter is on), change_found
+   (hsop_sta_find returned the station with an AID), hook_republish_calls (re-post requests made by
+   the existing change_station hook), staflip_republish_calls (re-post requests made by the second
+   trigger).
+5. hi5622_cfg11_change_station (:404-440) increments calls/on/auth before any gate (a refused or
+   skipped call is visible too), and found/republish at the point the A104 hook calls
+   hi5622_ap_mlme_authorized_republish(c, mac, st->aid) (:435-439).  The ap-mlme wire row appends
+   hook{change=%u auth=%u on=%u found=%u repost=%u staflip=%u} (:2519) - this separates "hostapd never
+   called change_station", "no AUTHORIZED bit in set/mask", "ap_mlme off", "station/AID not found" and
+   "re-post requested" in one line.
 
-C. Wire-ready fail-fast (A106c-i-1 item 5, A106 decode C1)
-9. hdtx_wire_ready (:2064-2076): returns false when core->h2d_lane_closed (the core's 1000 ms bound
-   closes the lane permanently; out[0] is device-owned and no host action can clear it).
-10. hdtx_wait_wire_ready (:2078-2092): tests h2d_lane_closed on EVERY loop and returns -ENETDOWN
-    immediately, instead of spinning the 40 x 5 ms bound (A105: 35.6 s of dead waits).
-11. hdtx_kick_work (:2107-2119, function :2094) before the mode-1 wait: if the lane is closed then
-    d->kick_starved += d->notify_pending; d->notify_pending = 0; d->kick_phase = 3;
-    d->kick_err = -ENETDOWN; one-shot warn; return - no 20 ms drain, no re-arm of a dead cadence.
+C. Second AUTHORIZED trigger - hi5622_sta_ops.c
+6. hi5622_sta_ops_change (:329-382) snapshots s->authorized before hsop_sta_update (:353) and, on the
+   0 -> 1 AUTHORIZED edge with s->aid set and hi5622_ap_mlme on, calls
+   hi5622_ap_mlme_authorized_republish(c, mac, s->aid) after c->lock is released (:371-380),
+   incrementing staflip_republish_calls.  The existing change_station hook is kept.  No duplicate posts:
+   the edge test stops repeated change_station calls from re-arming, and the A104/A105 re-post's own
+   one-shot (auth_repost_done per station) + pending coalescing de-dups the two call sites.
 
-D. Proof-based reclaim (A106c-i-2; the ONLY un-quarantine path) + A106c-fix B1
-12. hdtx_idx_count(w, r) (:484-520, function :493) - A106c-fix (audit B1) validated count wrapper.
-    dp_txrx_idx_count() (dp_txrx.c:174-208) reports argument/format errors as POSITIVE small codes:
-    DP_TXRX_EARG=2, DP_TXRX_EFORMAT=4 (the enum also carries ESHORT=1, EBOUNDS=3, EBUSY=5, EUNKNOWN=6).
-    Those values are numerically indistinguishable from a legitimate distance of 2 or 4, so a value
-    comparison against the error enum is not a safe test (it would both miss errors and reject valid
-    distances). The wrapper therefore does NOT compare values: it validates the packed producer/
-    consumer domain first - idx >= depth, same-phase consumer overtake, different-phase distance>depth
-    (exactly the helper's EARG/EFORMAT inputs) -> -ERANGE - and then requires the helper's return to be
-    inside [0, DP_TXRX_TX_RING_DEPTH] (any unexpected/positive error code -> -ERANGE). After domain
-    validation the helper cannot take an error branch, so a non-negative return is a distance.
-13. hdtx_reclaim_bucket(d, b, w, r) (:522 function): if bk->qcount == 0 return 0;
-    pending = hdtx_idx_count(w, r) (:531); fail closed on pending < 0 (count error) or pending >
-    bk->count (:536); otherwise every quarantined slot of bucket b has been device-consumed:
-    clear their flags (:544), n = bk->qcount, bk->qcount = 0, d->quarantined -= n (:549),
-    d->reclaimed += n (:550) (defensive clamp: never underflow d->quarantined). Runs under d->lock.
-    (Pre-fix the raw dp_txrx_idx_count() return was used directly: a positive EFORMAT=4 error passed
-    the "pending < 0 || pending > bk->count" gate whenever bk->count >= 4 and could clear device-owned
-    flags - audit B1.)
-14. Single call site (:1696) in the hdtx_poll_user bucket loop, after that bucket's completion pop,
-    with the (w, r) just returned by the existing hi5622_dp_tx_data_poll_user() call for the bucket
-    (no extra device access). Buckets are polled when bk->count || bk->qcount (:1629) and the poll is
-    re-armed while d->quarantined > 0 (:1812), so a quarantine-only pool keeps sampling the device rptr
-    until the proof fires.
-15. No other code writes slot->quarantined (KAT guard asserts exactly one "s->quarantined = false;",
-    one helper definition and one call site).
+## 2. A106c changes (unchanged content, updated line anchors; patch 0077)
 
-## 2. The reclaim proof (why this cannot free a device-owned buffer) + the B1 error domain
+A. Bookkeeping: struct hdtx_bucket (:245) + u8 qcount (:249, quarantined slots of the bucket) + u32
+   last_wptr (:252, real user-ring wptr witness); struct hi5622_data_tx (:276) + reclaimed (:311),
+   dropped_quarantined (:312), kick_starved (:313) next to d->quarantined; d->quarantined stays the sum
+   of both buckets' qcount; recover logs the actually-quarantined count.
+B. Status: free = POOL - in_flight - quarantined clamped >= 0 (:2450); tx row appends
+   reclaimed qcount dropped_quarantined u1t0_w u1t0_r (:2464); a34 kick row appends starved (:2506).
+C. Wire-ready fail-fast: hdtx_wire_ready (:2062) false on core->h2d_lane_closed; hdtx_wait_wire_ready
+   (:2076) -ENETDOWN every loop iteration; hdtx_kick_work (:2092, lane block :2105-2118) retires the
+   mode-1 notify cadence on a closed lane (kick_starved += notify_pending; pending=0; phase=3; one-shot
+   warn; no 20 ms spin).
+D. Proof-based reclaim (ONLY un-quarantine path): hdtx_idx_count(w, r) (:486-522, fn :495) validates the
+   packed producer/consumer domain first (idx >= depth; same-phase consumer overtake; different-phase
+   distance>depth -> -ERANGE) and then requires the helper return inside [0, depth] -> any
+   dp_txrx_idx_count() error must become negative (A106c-fix B1: the helper returns POSITIVE EARG=2 /
+   EFORMAT=4, colliding with valid distances 2/4; no value comparison is used).  hdtx_reclaim_bucket
+   (:524) fails closed on pending < 0 or pending > bk->count, else clears every quarantined flag of the
+   bucket (:546), n = bk->qcount, qcount=0, d->quarantined -= n (:551), d->reclaimed += n (:552).
+   One call site (:1698) in the hdtx_poll_user bucket loop with the (w, r) already returned by
+   hi5622_dp_tx_data_poll_user; buckets polled when count||qcount (:1631); rearm while quarantined > 0
+   (:1812).  No other code writes slot->quarantined (KAT guard: exactly one).
 
-[V] A bucket's quarantined slots are all OLDER than its live FIFO: the recover event that quarantined
-them emptied that bucket's FIFO and reset its count/rptr baseline, and every later post to the bucket
-is newer. The device consumes a TX ring strictly in order, so with pending = published_wptr -
-device_rptr (packed phase-aware count, depth 64) the number of still-outstanding frames is exactly
-pending; the live (non-quarantined) frames of the bucket are bk->count of them (they are the newest).
-If pending <= bk->count then no quarantined frame can still be outstanding, i.e. the device is provably
-past every quarantined buffer -> clearing their flags cannot race a DMA read/write. w/r are read from
-the device table entry; the host never writes the rptr.
+## 3. The reclaim proof + the B1 error domain (short)
 
-[V] A106c-fix (audit B1) error domain: only a non-negative hdtx_idx_count() result is a distance.
-Any packed pair that would make dp_txrx_idx_count() return an error is rejected as negative before the
-call (domain check) and any out-of-range return after it is also rejected, so "pending < 0" in the
-reclaim gate now means "count error" and is true for every EARG/EFORMAT input. The three inputs that
-produce EFORMAT at depth 64 are covered: (a) producer/consumer index >= 64, (b) same phase and
-producer index < consumer index, (c) phases differ and producer index > consumer index (distance >
-depth). EARG at depth 64 is unreachable (bad depth only), but is still excluded by construction.
+[V] Quarantined slots of a bucket are all OLDER than its live FIFO (the recover event emptied the FIFO
+and every later post is newer); the device consumes a ring in order, so if the validated un-consumed
+count <= bk->count no quarantined frame can still be device-owned -> clearing flags cannot race DMA.
+[V] A106c-fix B1: only a non-negative hdtx_idx_count() result is a distance; every dp_txrx_idx_count()
+error input (idx>=64, same-phase overtake, diff-phase distance>64; EARG only via bad depth) is rejected
+as negative before/after the call, so pending < 0 in the reclaim gate means "count error" and keeps the
+slots quarantined.  The frozen .ko has the wrapper inlined into hdtx_poll_user (cross objdump: tst
+0x7fc0, phase/index compare, cmp #64, cmp bk->count, both failures branch past the flag clear).
 
-[V] KAT vectors (tools/stockparity_kat_a68.c, 4 new checks; the A68 KAT now also links dp_txrx.c so the
-vectors call the REAL dp_txrx_idx_count()): (a) the positive error values exist and collide with valid
-distances - EARG=2/EFORMAT=4 returned by the helper, while the same values 2 and 4 are legitimate
-distances; (b) the exact B1 shape is reproduced - the pre-fix gate accepts EFORMAT=4 when live>=4
-(old_gate4 == 1), while the wrapper maps the same packed pairs to negative and the reclaim gate returns
-0 for (idx>=depth), (consumer overtake) and (distance>depth); (c) valid distances are still accepted and
-reclaimable, including the colliding 2 and 4, the full-ring 64 and the phase-wrap pair, and
-pending>live still holds. The A68 source guard also pins the kernel wrapper text (one
-dp_txrx_idx_count() call in the file, one wrapper, one reclaim call, four -ERANGE rejects).
+## 4. Deciders for the next fire (no new module param)
 
-[V] Frozen-binary check: the wrapper is inlined into hdtx_poll_user in the built module (cross objdump
-around the dp_txrx_idx_count call): tst against 0x7fc0 (idx>=depth), phase/index compare before the
-call, then cmp #64 and cmp bk->count after it, and both failures branch past the flag-clear loop -
-i.e. the compiled reclaim really refuses the error domain.
-
-## 3. Deciders for the next fire (no new module param)
-
-| decider | source row | A106c pass | if it fails |
+| decider | source row | A106c-ii pass | if it fails |
 | --- | --- | --- | --- |
-| free (true) | data_tx row, new formula | free = 16 - in_flight - quarantined (never 16 while quarantined>0) | status math wrong |
-| quarantined/reclaimed/dropped_quarantined | data_tx tx row | quarantined returns to 0 after a recover; reclaimed >= nq of that recover; dropped_quarantined=0 | reclaim proof not firing (check dp u0t0/u1t0 rptr) |
-| qcount | data_tx tx row (+ per-bucket buckets{0:c/q,1:c/q}) | 0 after reclaim | which ring is stuck |
-| u1t0_w/u1t0_r | data_tx tx row | real user-1 wptr/rptr (rptr tracks wptr as frames complete) | user ring not polled |
-| starved | data_tx a34 kick row | 0 on a healthy lane; >0 only after a closed lane, with no 20 ms retry storm | kick retirement path broken |
-| quarantine cap line | dmesg one-shot dev_warn | absent | pool was about to be fully device-owned; read failed=1 |
-| recovered nq | dmesg recover lines | small (1-2) and later reclaimed | over-claiming the pool |
-| frame_post coalesced / h2d closed | cfg80211/hcc status (A106a/b) | 0 / 0 | unchanged lane rules |
+| failed | data_tx header row | 0 (the cap can no longer fail the lane) | cap/bound branch still failing the lane |
+| free | data_tx header row | 16 - in_flight - quarantined (never 16 while quarantined>0) | status math wrong |
+| quarantined/qcount/reclaimed | data_tx tx row | quarantined <= 16, qcount tracks the buckets, reclaimed >= nq after the device consumes | reclaim proof not firing |
+| dropped_quarantined | data_tx tx row | 0 (bound == pool depth cannot trip) | bound logic wrong |
+| u1t0_w/u1t0_r | data_tx tx row | real user-1 wptr/rptr | user ring not polled |
+| hook change/auth/on/found | ap-mlme wire row | change>0 and auth>0 and on>0 and found>0 after hostapd authorizes | read which counter is 0 |
+| hook repost/staflip + auth_repost attempts/ok/mask | ap-mlme wire row | repost>0 or staflip>0 -> auth_repost attempts 1..6, ok=1, mask=0x7 | hook fired but re-post failed (read last_err) |
+| fw-submit S+0x190 | data_tx fw-submit row | nonzero station record after AUTHORIZED | firmware binding missing |
+| frame_post coalesced / h2d closed | cfg80211/hcc status | 0 / 0 | unchanged lane rules |
 
-## 4. Tests / pins (host-only)
+## 5. Tests / pins (host-only)
 
 - Two clean builds (tools/build.sh x2, separate OUT dirs) byte-identical, ALL GATES PASS, CC=64
   warnings=0, params=110, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8:
-  module ffc47b03724d2341c54ab02e98eff3890b3b0d162a48f5e6b55b8efeb56da187 size 2183036
-  deploy 1a3b3463d948f4261fa0ccf6973f3563c645ad5c191f4dc110019ad978700747 size 665356
+  module d9ae3bef4f01aab710d48c3df06f97b13cbaf255af6a28c46a58c1d128e96076 size 2184976
+  deploy 0a2b1600269969fb39f1890ca6db9a7ea5c2b4079f7176b5c72c84853685aee3 size 666104
   (strip-debug form keeps .symtab/.strtab; no .debug_* sections).
-- Built-module string check: "quarantine cap reached", "TX-schedule notify cadence retired",
-  "reclaimed=%u qcount=%u", "u1t0_w=%u" each present in the .ko; B1 wrapper is inlined into
-  hdtx_poll_user (cross-objdump disassembly check, see section 2).
-- KAT suite: KAT_RC=0, all 28 run-kat.sh blocks PASS (0 failed in every block, all compiles -Werror
-  clean), A68 KAT 28/28 including the A106c-fix B1 error-domain vectors and source guard
-  (tools/stockparity_kat_a68.c sha b00e816c; the local suite compile line for A68 now also links
-  $TREE/dp_txrx.c, no block added). Existing A106c source guard still green.
-- Host frame/gate harness: 55/55 PASS (unchanged A49 harness; A106c touches no h2d/frame builder).
-- Reclaim predicate semantics host C99 check (dp_txrx.c is device-free): valid/error ring cases PASS
-  (B1: EARG/EFORMAT inputs -> negative -> no reclaim; distances 0/2/4/64 -> reclaim only if <= live).
-- Patch 0077 amended in place (A106c base -> A106c-fix), forward/reverse both reproduced
-  byte-identically through git apply --check/apply/-R:
+- Built-module checks: the hook row "hook{change=%u auth=%u on=%u found=%u repost=%u staflip=%u}" and the
+  cap "quarantine bound exceeded" string are present; the 6 witness globals are in .symtab.
+- KAT suite: KAT_RC=0, all 28 run-kat.sh blocks PASS (0 failed, all compiles -Werror clean), A68 KAT
+  30/30 incl. the A106c-fix B1 vectors and the new A106c-ii guards (cap relax: pool-depth bound + no
+  d->failed assignment; hook witness + second-trigger source guard; single un-quarantine path).
+- Host frame/gate harness: 55/55 PASS (unchanged A49 harness).
+- Patch 0077 amended in place, now 4 files (A106c + A106c-fix + A106c-ii): base = A106b tree state
+  (data_tx 0d0cd465; the other three files' A106b state saved before editing), forward/reverse both
+  reproduced byte-identically through git apply --check/apply/-R:
   patches/0077-a106c-dp-quarantine-reclaim.patch sha
-  e80ac8727f4d8e25a7a9e8819e7ae2f81e6505357517bc66b077c363548a4516, 15,531 B, 382 lines,
-  27 hunks, 1 file (hi5622_data_tx.c), diffstat +168/-14.
+  6e553e908185fddedbc4a61b4dde0864bcae68b910c1450b874161d897675df2, 21,746 B, 518 lines, 37 hunks,
+  4 files (hi5622_data_tx.c, hi5622_ap_mlme.c, hi5622_cfg80211_ops.c, hi5622_sta_ops.c),
+  diffstat +225/-15.
 
-## 5. Expected fire evidence (A106c)
+## 6. Expected fire evidence (A106c-ii)
 
-data-tx row: free>0 while quarantined>0; after a recover, quarantined drops back to 0 and
-reclaimed>=nq with qcount=0; dropped_quarantined=0; u1t0_w/u1t0_r move with the user-1 ring.
-The cap dev_warn and failed=1 must NOT appear in a healthy fire. Class-5 side unchanged: frame_post
-coalesced=0 timeout=0, h2d closed=0; if the lane still closes, the A106 decode decision tree applies
-with the DP counters now separating "lane dead" from "pool ratchet".
+data-tx header row failed=0 even in the wedged case; quarantined <= pool; dropped_quarantined=0;
+qcount follows the buckets; reclaimed fires once the device rptr proves consumption (in the wedged
+case reclaimed may stay 0 - correct, the frames are not complete).  ap-mlme wire row:
+hook{change>0 auth>0 on>0 found>0} once hostapd authorizes, then repost/staflip>0 and
+auth_repost attempts 1..6/ok=1/mask=0x7; the data-tx fw-submit row should show S+0x190 nonzero after
+AUTHORIZED and the box pings should then pass the peer gate.  Class-5: frame_post coalesced=0
+timeout=0, h2d closed=0.
 
-## 6. Scope / untouched
+## 7. Scope / untouched
 
-hi5622_data_tx.c only (patch 0077). No module param added (110), no firmware/device writes, no
-build/linux-kbuild/waves/ change, no git commit. KAT test source tools/stockparity_kat_a68.c gained the
-A106c/A106c-fix source guards and the B1 error vectors (test file, not part of the driver patch); the
-local suite script's A68 compile line links dp_txrx.c for those vectors. Evidence pin in
+Driver files: hi5622_data_tx.c (A106c + A106c-fix + A106c-ii cap relax), hi5622_cfg80211_ops.c,
+hi5622_ap_mlme.c, hi5622_sta_ops.c (A106c-ii A/B/C).  patch 0077 covers all four.  No module param
+added (110), no firmware/device writes, no build/linux-kbuild/waves/ change, no git commit.  KAT test
+source tools/stockparity_kat_a68.c gained the A106c/A106c-fix/A106c-ii guards and B1 vectors; the local
+suite script's A68 compile line links $TREE/dp_txrx.c for the vectors.  Evidence pin in
 evidence/A106c-pins.txt.
 
-## 7. Pins
+## 8. Pins
 
-module ffc47b03724d2341c54ab02e98eff3890b3b0d162a48f5e6b55b8efeb56da187 size 2183036 params 110
-deploy 1a3b3463d948f4261fa0ccf6973f3563c645ad5c191f4dc110019ad978700747 size 665356
+module d9ae3bef4f01aab710d48c3df06f97b13cbaf255af6a28c46a58c1d128e96076 size 2184976 params 110
+deploy 0a2b1600269969fb39f1890ca6db9a7ea5c2b4079f7176b5c72c84853685aee3 size 666104
 base hi5622_data_tx.c 0d0cd465c1315cad7adf8fe0562e59093b405e3e4f516900b950be4d5a97d611
-new  hi5622_data_tx.c d533c65fdfd53f8824db7d0f1f27fb0155da29b7b0b02a3926be166d2e57df3e
-patch 0077 e80ac8727f4d8e25a7a9e8819e7ae2f81e6505357517bc66b077c363548a4516 size 15531 lines 382 hunks 27 files 1
-KAT_RC=0 (28/28 blocks; A68 28/28 incl. A106c + A106c-fix B1 guards/vectors; tools/stockparity_kat_a68.c sha b00e816c)
+new  hi5622_data_tx.c f8a802e0a11f853fcf0eb712cd68c10b7e9ce84e73fec2723f638d22a9f2f988
+new  hi5622_ap_mlme.c afcc4618e6a5c3cc5d9e23bafcbcb4e12d35caafd396f9f04fa504f4c0fdaed7
+new  hi5622_cfg80211_ops.c 84f83d83b472dd7cc258eceb9315fcc2b173928fcadd8c3a5787c817a4b39715
+new  hi5622_sta_ops.c d6809d238c812eb0a53a7da547aab81f33e24f1905b6c7a00407c80c5c09d1f1
+patch 0077 6e553e908185fddedbc4a61b4dde0864bcae68b910c1450b874161d897675df2 size 21746 lines 518 hunks 37 files 4
+KAT_RC=0 (28/28 blocks; A68 30/30 incl. A106c-fix B1 + A106c-ii guards; tools/stockparity_kat_a68.c sha aedae768ff92d3f193d4fa3252d58667fec9a3738f2c719d3fcc38a8cd99b0ca)
 harness 55/55 PASS

@@ -81,7 +81,7 @@ int main(void)
 	u8 aad[HCCMP_AAD_LEN], nonce[16], cch[8], got[64];
 	char hx[200], *dt = slurp("hi5622_data_tx.c"), *ky = slurp("hi5622_keys.c"), *hd = slurp("h2d_send.c"), *so = slurp("hi5622_sta_ops.c"),
 	     *fh = slurp("h2d_frames.h"), *fc = slurp("h2d_frames.c"),
-	     *am = slurp("hi5622_ap_mlme.c"),
+	     *am = slurp("hi5622_ap_mlme.c"), *op8 = slurp("hi5622_cfg80211_ops.c"),
 	     *sl = slurp("h2d_send_logic.c"), *fp = slurp("hi5622_frame_post.c"), *dt2 = slurp("hi5622_data_tx.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
@@ -191,7 +191,7 @@ int main(void)
 	      strstr(fp, "coalesced=%d") != NULL &&
 	      strstr(fp, "core->h2d_lane_closed") != NULL);
 	check("A106c DP quarantine reclaim",
-		      strstr(dt, "HDTX_QUARANTINE_MAX\t8u") != NULL &&
+		      strstr(dt, "HDTX_QUARANTINE_MAX\tHDTX_POOL_DEPTH") != NULL &&
 		      strstr(dt, "u8\t\tqcount;") != NULL &&
 		      strstr(dt, "u32\treclaimed;") != NULL &&
 		      strstr(dt, "u32\tdropped_quarantined;") != NULL &&
@@ -214,7 +214,7 @@ int main(void)
 		      strstr(dt, "d->kick_starved += d->notify_pending;") != NULL &&
 		      strstr(dt, "starved=%u") != NULL &&
 		      strstr(dt, "dropped_quarantined += extra") != NULL &&
-		      strstr(dt, "d->failed = true;") != NULL);
+		      count_occ(dt, "d->failed = true;") == 0);
 	check("A106c-fix B1 idx_count wrapper + reclaim fail closed",
 		      strstr(dt, "A106c-fix (audit B1)") != NULL &&
 		      strstr(dt, "static int hdtx_idx_count(u32 w, u32 r)") != NULL &&
@@ -258,6 +258,29 @@ int main(void)
 			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x0002u, 0x0000u), 1u) == 0 &&
 			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x8000u, 0x0000u), 16u) == 0);
 	}
+	check("A106c-ii cap relax (pool-depth bound, lane never failed)",
+		      strstr(dt, "HDTX_QUARANTINE_MAX\tHDTX_POOL_DEPTH") != NULL &&
+		      strstr(dt, "A106c-ii cap relax") != NULL &&
+		      strstr(dt, "dropped_quarantined += extra") != NULL &&
+		      strstr(dt, "keeping every buffer tracked") != NULL &&
+		      count_occ(dt, "d->failed = true;") == 0);
+	check("A106c-ii AUTHORIZED hook witness + second trigger",
+		      strstr(am, "u32 hi5622_ap_mlme_hook_change_calls") != NULL &&
+		      strstr(am, "u32 hi5622_ap_mlme_hook_change_auth") != NULL &&
+		      strstr(am, "u32 hi5622_ap_mlme_hook_change_on") != NULL &&
+		      strstr(am, "u32 hi5622_ap_mlme_hook_change_found") != NULL &&
+		      strstr(am, "u32 hi5622_ap_mlme_hook_republish_calls") != NULL &&
+		      strstr(am, "u32 hi5622_ap_mlme_staflip_republish_calls") != NULL &&
+		      strstr(am, "hook{change=%u auth=%u on=%u found=%u repost=%u staflip=%u}") != NULL &&
+		      strstr(op8, "hi5622_ap_mlme_hook_change_calls++") != NULL &&
+		      strstr(op8, "hi5622_ap_mlme_hook_change_auth++") != NULL &&
+		      strstr(op8, "hi5622_ap_mlme_hook_change_on++") != NULL &&
+		      strstr(op8, "hi5622_ap_mlme_hook_change_found++") != NULL &&
+		      strstr(op8, "hi5622_ap_mlme_hook_republish_calls++") != NULL &&
+		      strstr(op8, "hi5622_ap_mlme_authorized_republish(c, mac, st->aid)") != NULL &&
+		      strstr(so, "hi5622_ap_mlme_staflip_republish_calls++") != NULL &&
+		      strstr(so, "!was_authorized && s->authorized && s->aid") != NULL &&
+		      strstr(so, "hi5622_ap_mlme_authorized_republish(c, mac, repost_aid)") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -1,19 +1,21 @@
 --- a/hi5622_data_tx.c
 +++ b/hi5622_data_tx.c
-@@ -117,6 +117,12 @@
+@@ -117,6 +117,14 @@
   * host memory at post time; no wire/behavior change). */
  #define HDTX_LAST_MPDU_SNAP	64u
  
-+/* A106c (2026-12-08): bound the one-way quarantine ratchet at half of the
-+ * slot pool.  The proof-based reclaim below is the only way back, so at most
-+ * HDTX_QUARANTINE_MAX slots can ever be device-owned (the submit path stays
-+ * usable; the cap is counted and the lane fails closed on overflow). */
-+#define HDTX_QUARANTINE_MAX	8u
++/* A106c (2026-12-08; A106c-ii cap relax): bound the one-way quarantine
++ * ratchet at the slot-pool depth.  A slot is either used or quarantined, so
++ * d->quarantined + nq <= HDTX_POOL_DEPTH: with the bound equal to the pool
++ * depth the cap cannot trip in the normal wedged case (the round380 fire
++ * tripped the old 8-slot cap and killed the lane while the firmware still
++ * owned the frames).  The counted branch below is a safety net only. */
++#define HDTX_QUARANTINE_MAX	HDTX_POOL_DEPTH
 +
  /* Documentation-example STA address (locally administered); the probe frame
   * destination.  Never a per-unit address. */
  static const u8 hdtx_doc_sta[ETH_ALEN] = { 0x02, 0x00, 0x68, 0x69, 0x35, 0x02 };
-@@ -238,8 +244,10 @@
+@@ -238,8 +246,10 @@
  	u16		fifo[HDTX_POOL_DEPTH];
  	u16		head;
  	u16		count;
@@ -24,7 +26,7 @@
  	u16		user;
  };
  
-@@ -298,6 +306,9 @@
+@@ -298,6 +308,9 @@
  	u32	dropped_stalled;	/* A32 P2: refused on the failed/stalled branch */
  	u32	recovered;		/* A32 P2: timeout recoveries */
  	u32	quarantined;		/* A32 P2: slots quarantined (never reused) */
@@ -34,7 +36,7 @@
  	u32	stray_completions;
  	u32	poll_errors;
  	u32	probe_posts;
-@@ -470,6 +481,76 @@
+@@ -470,6 +483,76 @@
  	return NULL;
  }
  
@@ -111,7 +113,7 @@
  /* A34: arm/disarm the peer queue key from the AP MLME work item (process
   * context; the bind may allocate and write the user's 8 table cells).  Called
   * with the station firmware user (AID) after a successful user_add g0 id7 and
-@@ -539,6 +620,8 @@
+@@ -539,6 +622,8 @@
  	d->ub[1].head = 0;
  	d->ub[1].count = 0;
  	d->ub[1].rptr_valid = false;
@@ -120,7 +122,7 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	dev_info(&ctx->pdev->dev,
  		 "data_tx: unicast data queue key armed on the station firmware user %u (second TX MSDU ring set bound, user 0 keeps multicast/unknown peers)\n",
-@@ -1541,7 +1624,9 @@
+@@ -1541,7 +1626,9 @@
  		struct hdtx_bucket *bk = &d->ub[b];
  		u32 w = 0, r = 0, adv = 0;
  
@@ -131,7 +133,7 @@
  			continue;
  		rc = hi5622_dp_tx_data_poll_user(c->ctx, bk->user, 0u, &w, &r);
  		if (rc)
-@@ -1549,6 +1634,7 @@
+@@ -1549,6 +1636,7 @@
  		spin_lock_irqsave(&d->lock, flags);
  		if (!bk->rptr_valid) {
  			bk->last_rptr = r;
@@ -139,7 +141,7 @@
  			bk->rptr_valid = true;
  		} else if (hdtx_ring_advance(bk->last_rptr, r,
  					     DP_TXRX_TX_RING_DEPTH,
-@@ -1556,6 +1642,7 @@
+@@ -1556,6 +1644,7 @@
  			d->poll_errors++;
  		} else {
  			bk->last_rptr = r;
@@ -147,7 +149,7 @@
  			if (adv > bk->count) {
  				d->stray_completions += adv - bk->count;
  				adv = bk->count;
-@@ -1603,6 +1690,10 @@
+@@ -1603,6 +1692,10 @@
  				adv--;
  			}
  		}
@@ -158,7 +160,7 @@
  		spin_unlock_irqrestore(&d->lock, flags);
  	}
  
-@@ -1627,7 +1718,7 @@
+@@ -1627,7 +1720,7 @@
  				u8 qmsg[HDTX_POOL_DEPTH];
  				u8 qda[HDTX_POOL_DEPTH][ETH_ALEN];
  				u16 qlen[HDTX_POOL_DEPTH];
@@ -167,38 +169,35 @@
  				int off;
  
  				for (i = 0; i < HDTX_POOL_DEPTH; i++) {
-@@ -1641,6 +1732,18 @@
+@@ -1641,6 +1734,20 @@
  					ether_addr_copy(qda[nq], sl->da);
  					nq++;
  				}
-+				/* A106c: cap the quarantine ratchet.  Slots past the cap are NOT
-+				 * marked quarantined (their buffers are still device-owned), so
-+				 * the lane fails closed instead: every later send is refused and
-+				 * the overflow slot is never handed out again.  The net-stack
-+				 * skbs are still returned. */
++				/* A106c-ii cap relax (round380 fire): HDTX_QUARANTINE_MAX
++				 * is now HDTX_POOL_DEPTH, and a slot is either used or
++				 * quarantined, so d->quarantined + nq <= MAX: this branch is
++				 * unreachable in practice.  It must NEVER fail the lane (no
++				 * d->failed): if it were ever hit, every device-owned buffer
++				 * is still marked quarantined below (tracked, never handed
++				 * out) and only the excess is counted. */
 +				if (d->quarantined + nq > HDTX_QUARANTINE_MAX) {
 +					extra = d->quarantined + nq - HDTX_QUARANTINE_MAX;
 +					d->dropped_quarantined += extra;
 +					dev_warn_once(d->dev,
-+						      "data_tx: quarantine cap reached (%u of %u) - %u overflow slot(s) not quarantined; data-TX lane failed closed\n",
++						      "data_tx: quarantine bound exceeded (%u of %u, %u over) - keeping every buffer tracked\n",
 +						      d->quarantined, HDTX_QUARANTINE_MAX, extra);
 +				}
  				for (j = 0; j < nq; j++) {
  					struct hdtx_slot *qs = &d->slot[idx[j]];
  
-@@ -1649,9 +1752,15 @@
- 						freed[nfreed++] = qs->skb;
+@@ -1650,8 +1757,10 @@
  					qs->skb = NULL;
  					qs->used = false;
-+					if (j + extra >= nq)
-+						continue;	/* cap overflow: lane fails closed below */
  					qs->quarantined = true;
 +					d->ub[qs->bucket].qcount++;
 +					qn++;
  				}
 -				d->quarantined += nq;
-+				if (extra)
-+					d->failed = true;
 +				d->quarantined += qn;
  				d->recovered++;
  				d->timeouts++;
@@ -230,40 +229,37 @@
  				u16 pos = d->head;
  				int off;
  
-@@ -1843,6 +1952,15 @@
+@@ -1843,6 +1952,17 @@
  					nq++;
  					pos = hdtx_next_slot(d, pos);
  				}
-+				/* A106c: same cap as the user-keyed lane; on the accepted line every
-+				 * slot belongs to bucket 0. */
++				/* A106c-ii cap relax: same bound as the user-keyed lane; on
++				 * the accepted line every slot belongs to bucket 0.  This
++				 * branch is unreachable (bound == pool depth) and never fails
++				 * the lane; every device-owned buffer stays tracked. */
 +				if (d->quarantined + nq > HDTX_QUARANTINE_MAX) {
 +					extra = d->quarantined + nq - HDTX_QUARANTINE_MAX;
 +					d->dropped_quarantined += extra;
 +					dev_warn_once(d->dev,
-+						      "data_tx: quarantine cap reached (%u of %u) - %u overflow slot(s) not quarantined; data-TX lane failed closed\n",
++						      "data_tx: quarantine bound exceeded (%u of %u, %u over) - keeping every buffer tracked\n",
 +						      d->quarantined, HDTX_QUARANTINE_MAX, extra);
 +				}
  				for (j = 0; j < nq; j++) {
  					struct hdtx_slot *qs =
  						&d->slot[idx[j]];
-@@ -1852,9 +1970,15 @@
- 						freed[nfreed++] = qs->skb;
+@@ -1853,8 +1973,10 @@
  					qs->skb = NULL;
  					qs->used = false;
-+					if (j + extra >= nq)
-+						continue;	/* cap overflow: lane fails closed below */
  					qs->quarantined = true;
 +					d->ub[0].qcount++;
 +					qn++;
  				}
 -				d->quarantined += nq;
-+				if (extra)
-+					d->failed = true;
 +				d->quarantined += qn;
  				d->recovered++;
  				d->timeouts++;
  				d->in_flight = 0;
-@@ -1864,7 +1988,7 @@
+@@ -1864,7 +1986,7 @@
  				off = scnprintf(recover_log,
  						sizeof(recover_log),
  						"data_tx: recover: %u in-flight slot(s) quarantined - DMA buffers never reused/freed this load; net-stack skbs returned; lane stays usable (recovered=%u quarantined=%u):",
@@ -272,7 +268,7 @@
  				for (j = 0; j < nq && off < (int)sizeof(recover_log); j++)
  					off += scnprintf(recover_log + off,
  							 sizeof(recover_log) - (size_t)off,
-@@ -1941,6 +2065,11 @@
+@@ -1941,6 +2063,11 @@
  {
  	if (!ctx || !ctx->hcc || !ctx->windows_programmed || !ctx->bar0)
  		return false;
@@ -284,7 +280,7 @@
  	if (ctx->hcc->hcc.core.mbox_inflight)
  		return false;
  	return readl(ctx->bar0 + hi5622_io_bar0(HI5622_CA_H2D_PENDING)) == 0u;
-@@ -1951,6 +2080,10 @@
+@@ -1951,6 +2078,10 @@
  	int i;
  
  	for (i = 0; i < 40; i++) {
@@ -295,7 +291,7 @@
  		if (hdtx_wire_ready(ctx))
  			return 0;
  		msleep(5);
-@@ -1971,6 +2104,19 @@
+@@ -1971,6 +2102,19 @@
  		return;
  	if (!c || !c->ctx)
  		return;
@@ -315,7 +311,7 @@
  	if (hi5622_data_tx_notify_mode) {
  		/* A40 per-push cadence: switch once per association, then one
  		 * notify per user-keyed post (pending count), stopped when the
-@@ -2288,6 +2434,7 @@
+@@ -2288,6 +2432,7 @@
  	unsigned long flags;
  	int n = 0;
  	unsigned int i;
@@ -323,7 +319,7 @@
  
  	if (!c || !buf)
  		return -EINVAL;
-@@ -2300,6 +2447,10 @@
+@@ -2300,6 +2445,10 @@
  	if (len == 0)
  		return 0;
  	spin_lock_irqsave(&d->lock, flags);
@@ -334,7 +330,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx: data_tx=%u peer_required=%u protect=%u timeout_ms=%u stalled=%u failed=%u pool=%u in_flight=%u free=%u ap_ready=%u\n",
-@@ -2308,11 +2459,11 @@
+@@ -2308,11 +2457,11 @@
  			       hi5622_data_tx_timeout_ms,
  			       d->stalled ? 1u : 0u, d->failed ? 1u : 0u,
  			       HDTX_POOL_DEPTH, d->in_flight,
@@ -348,7 +344,7 @@
  			       d->posts, d->completed, d->protected_tx,
  			       d->unprotected_tx, d->dropped_off,
  			       d->dropped_gate, d->dropped_peer,
-@@ -2322,7 +2473,10 @@
+@@ -2322,7 +2471,10 @@
  			       d->dropped_stalled, d->timeouts,
  			       d->recovered, d->quarantined,
  			       d->stray_completions, d->poll_errors,
@@ -360,7 +356,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx eapol: posts=%u tx=%u msg1=%u msg3=%u 4_4_like=%u (posts = EAPOL frames submitted; tx/msg1/msg3 = completed; not used to authorize - hostapd .change_station owns AUTHORIZED)\n",
-@@ -2351,7 +2505,7 @@
+@@ -2351,7 +2503,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -369,7 +365,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -2360,8 +2514,8 @@
+@@ -2360,8 +2512,8 @@
  			       hi5622_data_tx_kick, hi5622_data_tx_notify_mode,
  			       d->kick_phase, d->kick_switch_sent ? 1u : 0u,
  			       d->kick_frames, d->kick_notifies,
@@ -380,3 +376,143 @@
  	/* A102 read-only deciders (decode a101-hal-req-user-count [V]): the
  	 * firmware TXQ pump copies the host table into fw RAM; these CA reads
  	 * let a fire prove the pump/tally state.  Same window/armed gate as the
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -303,6 +303,18 @@
+ 
+ static struct hap_mlme hap;
+ 
++/* A106c-ii (round380 fire A106c-ii): read-only AUTHORIZED-hook witnesses.
++ * hi5622_cfg80211_ops.c increments the change_station counters and the
++ * hi5622_sta_ops.c second trigger counts its re-post requests; the ap-mlme
++ * wire row prints them so the next fire can tell why the A104/A105 re-post
++ * did not fire (round380 showed auth_repost=0/0). */
++u32 hi5622_ap_mlme_hook_change_calls;		/* every .change_station call */
++u32 hi5622_ap_mlme_hook_change_auth;		/* STA_FLAG_AUTHORIZED set+masked */
++u32 hi5622_ap_mlme_hook_change_on;		/* ...and ap_mlme is on */
++u32 hi5622_ap_mlme_hook_change_found;		/* station found with an AID */
++u32 hi5622_ap_mlme_hook_republish_calls;	/* re-post requests from the hook */
++u32 hi5622_ap_mlme_staflip_republish_calls;	/* re-post requests from the sta_ops 0->1 trigger */
++
+ static struct hap_rxq_entry hap_q[HAP_QUEUE_DEPTH];
+ static spinlock_t hap_q_lock;
+ static unsigned int hap_q_head;
+@@ -2504,7 +2516,7 @@
+ 		      hap.beacon_ies_len);
+ 	if (n > 0 && (size_t)n < len) {
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u mask=0x%x lane_closed=%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u last_err=%d\n",
++				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u mask=0x%x lane_closed=%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u hook{change=%u auth=%u on=%u found=%u repost=%u staflip=%u} last_err=%d\n",
+ 				  hap.auth_rsp_tx, hap.auth_refused,
+ 				  hap.auth_tx_refused, hap.assoc_rsp_tx,
+ 				  hap.assoc_noauth, hap.assoc_user_add,
+@@ -2517,6 +2529,12 @@
+ 				  hap.rx_parsed, hap.rx_dropped,
+ 				  hap.rx_not_up, hap.rx_fsm_drop,
+ 				  hap.rx_forwarded, hap.rx_other,
++				  hi5622_ap_mlme_hook_change_calls,
++				  hi5622_ap_mlme_hook_change_auth,
++				  hi5622_ap_mlme_hook_change_on,
++				  hi5622_ap_mlme_hook_change_found,
++				  hi5622_ap_mlme_hook_republish_calls,
++				  hi5622_ap_mlme_staflip_republish_calls,
+ 				  hap.last_err);
+ 		if (m > 0)
+ 			n += m;
+--- a/hi5622_cfg80211_ops.c
++++ b/hi5622_cfg80211_ops.c
+@@ -53,6 +53,16 @@
+ #include "hi5622_sta_ops.h"
+ #include "hi5622_data_tx.h"
+ 
++/* A106c-ii: read-only AUTHORIZED-hook witnesses defined in hi5622_ap_mlme.c
++ * and printed in the ap-mlme wire row (round380 fire showed auth_repost=0/0;
++ * these counters separate no-call / no-AUTHORIZED-flag / ap_mlme-off /
++ * station-not-found / republish-requested). */
++extern u32 hi5622_ap_mlme_hook_change_calls;
++extern u32 hi5622_ap_mlme_hook_change_auth;
++extern u32 hi5622_ap_mlme_hook_change_on;
++extern u32 hi5622_ap_mlme_hook_change_found;
++extern u32 hi5622_ap_mlme_hook_republish_calls;
++
+ /* ---------------------------------------------------------------------
+  * nl80211 iftype -> portable model iftype
+  * -------------------------------------------------------------------*/
+@@ -400,6 +410,14 @@
+ 	u32 authbit = BIT(NL80211_STA_FLAG_AUTHORIZED);
+ 	int rc;
+ 
++	/* A106c-ii: read-only hook witnesses (ap-mlme wire row); incremented
++	 * before any gate so a missing/refused call is visible too. */
++	hi5622_ap_mlme_hook_change_calls++;
++	if (hi5622_ap_mlme)
++		hi5622_ap_mlme_hook_change_on++;
++	if (params && (params->sta_flags_set & authbit) &&
++	    (params->sta_flags_mask & authbit))
++		hi5622_ap_mlme_hook_change_auth++;
+ 	rc = hi5622_sta_ops_change(c, dev, mac, params);
+ 	if (rc)
+ 		return rc;
+@@ -416,6 +434,8 @@
+ 			"cfg80211: AUTHORIZED re-post skipped - %pM not in host table\n", mac);
+ 		return 0;
+ 	}
++	hi5622_ap_mlme_hook_change_found++;
++	hi5622_ap_mlme_hook_republish_calls++;
+ 	(void)hi5622_ap_mlme_authorized_republish(c, mac, st->aid);
+ 	return 0;
+ }
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -37,6 +37,10 @@
+ #include "hi5622_sta_ops_logic.h"
+ #include "hi5622_ap_mlme.h"
+ 
++/* A106c-ii: read-only witness defined in hi5622_ap_mlme.c (ap-mlme wire
++ * row; counts re-post requests from the 0->1 AUTHORIZED edge trigger). */
++extern u32 hi5622_ap_mlme_staflip_republish_calls;
++
+ /* 0 = fail closed (default), 1 = enable the cfg80211 station ops. */
+ unsigned int hi5622_sta_ops_enable;
+ module_param_named(sta_ops, hi5622_sta_ops_enable, uint, 0644);
+@@ -326,6 +330,8 @@
+ 			  const u8 *mac, struct station_parameters *params)
+ {
+ 	struct hsop_sta *s;
++	int was_authorized;
++	u16 repost_aid = 0u;
+ 	int rc;
+ 
+ 	/* wifi-ap-mlme lane: MLME-created stations must be manageable by
+@@ -344,6 +350,7 @@
+ 		mutex_unlock(&c->lock);
+ 		return -ENOENT;
+ 	}
++	was_authorized = s->authorized != 0;
+ 	rc = hsop_sta_update(&c->sta_table, mac, params->sta_flags_mask,
+ 			     params->sta_flags_set);
+ 	if (rc) {
+@@ -354,10 +361,23 @@
+ 	s->authenticated = (int)hsop_flag_authenticated(s->flags_mask,
+ 							s->flags_set);
+ 	s->associated = (int)hsop_flag_associated(s->flags_mask, s->flags_set);
++	/* A106c-ii: second AUTHORIZED trigger.  The 0 -> 1 edge is the same
++	 * event the cfg80211 change_station hook keys on; call the A104/A105
++	 * one-shot re-post from here too so a hook that misses the flag
++	 * encoding (or a caller that only updates the station table) still
++	 * installs the firmware per-STA keying family.  The re-post own
++	 * done/pending guard de-dups the two call sites, and the edge test
++	 * keeps repeated change_station calls from re-arming it. */
++	if (!was_authorized && s->authorized && s->aid)
++		repost_aid = s->aid;
+ 	dev_info(&c->ctx->pdev->dev,
+ 		 "sta_ops: CHANGE_STATION %pM: authorized=%d authenticated=%d associated=%d (host-side flag mirror; no extra firmware message - [U])\n",
+ 		 mac, s->authorized, s->authenticated, s->associated);
+ 	mutex_unlock(&c->lock);
++	if (repost_aid && hi5622_ap_mlme) {
++		hi5622_ap_mlme_staflip_republish_calls++;
++		(void)hi5622_ap_mlme_authorized_republish(c, mac, repost_aid);
++	}
+ 	return 0;
+ }
+ 

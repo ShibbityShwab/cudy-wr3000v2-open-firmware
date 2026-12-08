@@ -1,10 +1,14 @@
-== A106c pins (A106c-fix amended: audit round380-a106c-verify B1)
-module ffc47b03724d2341c54ab02e98eff3890b3b0d162a48f5e6b55b8efeb56da187 size 2183036 params 110
-deploy 1a3b3463d948f4261fa0ccf6973f3563c645ad5c191f4dc110019ad978700747 size 665356
-patch 0077 e80ac8727f4d8e25a7a9e8819e7ae2f81e6505357517bc66b077c363548a4516 size 15531 lines 382 hunks 27 files 1 (hi5622_data_tx.c, +168/-14)
+== A106c pins (A106c + A106c-fix audit B1 + A106c-ii cap relax / AUTHORIZED hook witness + second trigger)
+module d9ae3bef4f01aab710d48c3df06f97b13cbaf255af6a28c46a58c1d128e96076 size 2184976 params 110
+deploy 0a2b1600269969fb39f1890ca6db9a7ea5c2b4079f7176b5c72c84853685aee3 size 666104
+patch 0077 6e553e908185fddedbc4a61b4dde0864bcae68b910c1450b874161d897675df2 size 21746 lines 518 hunks 37 files 4 (hi5622_data_tx.c, hi5622_ap_mlme.c, hi5622_cfg80211_ops.c, hi5622_sta_ops.c; +225/-15)
 base hi5622_data_tx.c 0d0cd465c1315cad7adf8fe0562e59093b405e3e4f516900b950be4d5a97d611
-new  hi5622_data_tx.c d533c65fdfd53f8824db7d0f1f27fb0155da29b7b0b02a3926be166d2e57df3e
-KAT_RC=0 (28/28 blocks; A68 28/28 incl. A106c-fix B1 error-domain vectors + wrapper source guard; tools/stockparity_kat_a68.c sha b00e816c9743f3b156a3d44b8bdc8c3cf2c5edf1532cf2b21157c41351877438)
+new  hi5622_data_tx.c f8a802e0a11f853fcf0eb712cd68c10b7e9ce84e73fec2723f638d22a9f2f988
+new  hi5622_ap_mlme.c afcc4618e6a5c3cc5d9e23bafcbcb4e12d35caafd396f9f04fa504f4c0fdaed7
+new  hi5622_cfg80211_ops.c 84f83d83b472dd7cc258eceb9315fcc2b173928fcadd8c3a5787c817a4b39715
+new  hi5622_sta_ops.c d6809d238c812eb0a53a7da547aab81f33e24f1905b6c7a00407c80c5c09d1f1
+KAT_RC=0 (28/28 blocks; A68 30/30 incl. A106c-fix B1 vectors + A106c-ii cap-relax/hook guards; tools/stockparity_kat_a68.c sha aedae768ff92d3f193d4fa3252d58667fec9a3738f2c719d3fcc38a8cd99b0ca)
 harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
-report A106c-dp-quarantine-reclaim.md sha256 074d674e83e1d96bcabf0ba67c214b3bbd3f2a2435499d0745351172c4c01937 size 13799
-audit read round380-a106c-verify.md sha256 47be785a7ae3c33f8b45041fdcdd58935045f82720528416344e958b9f67c8a5 (B1)
+report A106c-dp-quarantine-reclaim.md sha256 f9178a202327560db17a0bc85588419577e4a30ab910c26e117fa6f4e2bc0087 size 11825
+audits read: round380-a106c-verify.md sha256 47be785a7ae3c33f8b45041fdcdd58935045f82720528416344e958b9f67c8a5 (B1)
+fire read: build/linux-kbuild/waves/round380-a106c/{fire.log,a28/data_tx_status.txt} (failed=1 cap, auth_repost=0/0)
