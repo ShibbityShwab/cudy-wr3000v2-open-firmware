@@ -110,6 +110,12 @@ int main(void)
 	      strstr(dt, "hdtx_mirror.frame_post_fail++") != NULL &&
 	      strstr(hd, "enq_uni=%u") != NULL && strstr(hd, "fail_stage=%s") != NULL &&
 	      strstr(hd, "last_enq_hdr=%*ph") != NULL);
+	check("A84 netif_rx/dev witness", strstr(so, "nrc = netif_rx(skb)") != NULL &&
+	      strstr(so, "c->rx_eth_nrc_ok++") != NULL &&
+	      strstr(so, "c->rx_eth_nrc_drop++") != NULL &&
+	      strstr(so, "c->rx_eth_devname") != NULL &&
+	      strstr(so, "dev=%s if=%d type=%u flags=0x%x") != NULL &&
+	      strstr(slurp("hi5622_cfg80211.h"), "rx_eth_nrc_ok") != NULL);
 	check("A82 rx-eth witness ring", strstr(so, "c->rx_eth_ring[") != NULL &&
 	      strstr(so, "c->rx_eth_ring_n++") != NULL &&
 	      strstr(so, "c->rx_eth_et[bucket]++") != NULL &&

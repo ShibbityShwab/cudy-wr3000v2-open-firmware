@@ -1,0 +1,89 @@
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -572,6 +572,7 @@
+ 	struct sk_buff *skb;
+ 	u16 et, key_info = 0u;
+ 	int kind;
++	int nrc;
+ 
+ 	if (!ctx || !ctx->cfg || !hi5622_eapol_rx || !eth || len < 14u)
+ 		return;
+@@ -612,6 +613,19 @@
+ 		c->sta_ops_rx_last_len = len;
+ 	}
+ 	dev = c->sta_ops_ap_dev;
++	{
++		size_t nlen = strlen(dev->name);
++
++		if (nlen > sizeof(c->rx_eth_devname) - 1u)
++			nlen = sizeof(c->rx_eth_devname) - 1u;
++		memset(c->rx_eth_devname, 0, sizeof(c->rx_eth_devname));
++		memcpy(c->rx_eth_devname, dev->name, nlen);
++		c->rx_eth_ifindex = dev->ifindex;
++		c->rx_eth_devtype = dev->type;
++		c->rx_eth_devflags = dev->flags;
++		c->rx_eth_hhl = (u32)dev->hard_header_len;
++		c->rx_eth_up = netif_running(dev) ? 1u : 0u;
++	}
+ 	if (!netif_running(dev)) {
+ 		c->sta_ops_rx_dropped++;
+ 		mutex_unlock(&c->lock);
+@@ -633,7 +647,16 @@
+ 	}
+ 	memcpy(skb_put(skb, len), eth, len);
+ 	skb->protocol = eth_type_trans(skb, dev);
+-	netif_rx(skb);
++	nrc = netif_rx(skb);
++	c->rx_eth_last_nrc = nrc;
++	c->rx_eth_last_et = et;
++	c->rx_eth_last_len = len;
++	if (nrc == NET_RX_SUCCESS)
++		c->rx_eth_nrc_ok++;
++	else if (nrc == NET_RX_DROP)
++		c->rx_eth_nrc_drop++;
++	else
++		c->rx_eth_nrc_other++;
+ 	c->sta_ops_rx_delivered++;
+ 	if (kind == 1 && net_ratelimit())
+ 		dev_info(&ctx->pdev->dev,
+@@ -706,6 +729,18 @@
+ 			}
+ 		}
+ 		if ((size_t)n < len) {
++			m = scnprintf(buf + n, len - (size_t)n,
++				      " dev=%s if=%d type=%u flags=0x%x hhl=%u up=%u nrc_ok=%u nrc_drop=%u nrc_other=%u last_nrc=%d last_et=0x%04x last_len=%u",
++				      c->rx_eth_devname, c->rx_eth_ifindex,
++				      c->rx_eth_devtype, c->rx_eth_devflags,
++				      c->rx_eth_hhl, c->rx_eth_up,
++				      c->rx_eth_nrc_ok, c->rx_eth_nrc_drop,
++				      c->rx_eth_nrc_other, c->rx_eth_last_nrc,
++				      c->rx_eth_last_et, c->rx_eth_last_len);
++			if (m > 0)
++				n += m;
++		}
++		if ((size_t)n < len) {
+ 			m = scnprintf(buf + n, len - (size_t)n, "\n");
+ 			if (m > 0)
+ 				n += m;
+--- a/hi5622_cfg80211.h
++++ b/hi5622_cfg80211.h
+@@ -100,6 +100,19 @@
+ 	u32				rx_eth_ring[8];
+ 	u8				rx_eth_ring_n;
+ 	u32				rx_eth_et[5];
++	/* A84: netif_rx/dev identity witness (read-only) */
++	char				rx_eth_devname[16];
++	int				rx_eth_ifindex;
++	u32				rx_eth_devtype;
++	u32				rx_eth_devflags;
++	u32				rx_eth_hhl;
++	u32				rx_eth_up;
++	u32				rx_eth_nrc_ok;
++	u32				rx_eth_nrc_drop;
++	u32				rx_eth_nrc_other;
++	int				rx_eth_last_nrc;
++	u32				rx_eth_last_et;
++	u32				rx_eth_last_len;
+ 	u32				sta_ops_xmit_dropped;
+ 	/* wifi-data-tx (task-150): peer-aware host -> AP data TX state (in-flight
+ 	 * frame pool + bounded completion work); NULL when data_tx=0 (fail closed). */

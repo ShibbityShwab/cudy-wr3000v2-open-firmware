@@ -1,0 +1,13 @@
+== A84 pins
+- nrc_ok>0 with last_et=0x0800 last_len~98 but Icmp InMsgs stays 0 -> the skb reaches netif_rx but the IP stack does not see it; dev=/if=/type=/flags=/hhl=/up= settles the AP netdev identity (e.g. type=ARPHRD_ETHER vs ARPHRD_IEEE80211, up=1, hhl=14, ifindex matching the AP iface).
+- last_nrc=NET_RX_SUCCESS(=1) vs NET_RX_DROP(=0) vs other, plus the per-ethertype ring, localize the delivery vs stack boundary.
+
+## Verification
+- Two clean builds byte-identical, ALL GATES PASS, params=110; KAT_RC=0 (A68 19/19 incl. A84 guard); harness 55/55; patch 0065 forward/reverse identical + git apply --check OK.
+
+## Pins
+module 15e297df10f118e3b3bc54173f1887b8d27721b703f6c623de899769c06dac29 size 2162160 params 110
+deploy 5cf9c552768146c0496fda669af6ec36b284f88eb8d0757f30c27db1e3fb0d6b size 657632
+patch 0065 fee8b20476fa36cc4571d3b49f4cea1a4757cd115fe043c21c4696e145ddbbae 2644 B lines 89 hunks 5 files 2
+KAT A68 tool sha 10efe2cf59e77a9efc0a73f3dd51bc17f5b3fd72f08db8aa556a162d956b9be0
+report A84-rx-netifrx-wit.md sha256 af375325d2ea6bf7bb3fe87828ab8103b927d618c9bf7de0092e1cd5d24d4e2b
