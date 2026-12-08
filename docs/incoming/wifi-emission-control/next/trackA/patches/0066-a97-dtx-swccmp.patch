@@ -1,0 +1,159 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -299,6 +299,13 @@
+ 	u32	stray_completions;
+ 	u32	poll_errors;
+ 	u32	probe_posts;
++	/* A97: software CCMP for the stock DP TXQ path */
++	u32	dtx_ccmp_attempt;
++	u32	dtx_ccmp_ok;
++	u32	dtx_ccmp_fail;
++	u32	dtx_ccmp_last_len;
++	u32	dtx_ccmp_last_pn;
++	u8	dtx_ccmp_last_keyid;
+ 	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
+ 	u32	eapol_tx;
+ 	u32	eapol_msg1;
+@@ -842,11 +849,11 @@
+  * Mirrors mac80211's ccmp_encrypt: 24-B header + 8-B CCMP header + encrypted
+  * LLC/payload + 16-B MIC; AAD = masked FC|A1|A2|A3|SC (22 B), nonce B0 per
+  * wpa.c; in-kernel ccm(aes).  Fails closed when no key material exists. */
+-static int hdtx_ccmp_build(struct hi5622_data_tx *d, u8 **out_frame,
+-			   u16 *out_len)
++/* A97: reusable software-CCMP builder (mirror + DP TXQ pre-encryption). */
++static int hdtx_ccmp_build(struct hi5622_data_tx *d, const u8 *mpdu, u16 len,
++			   u8 **out_frame, u16 *out_len, u64 *out_pn,
++			   u8 *out_keyid)
+ {
+-	const u8 *mpdu = d->eapol_mirror_mpdu;
+-	u16 len = d->eapol_mirror_len;
+ 	u8 tk[16], keyid = 0u, aad[HCCMP_AAD_LEN], b0[16];
+ 	size_t assoclen;
+ 	u64 pn = 0u;
+@@ -911,7 +918,11 @@
+ 			dev_info(&d->c->ctx->pdev->dev,
+ 				 "data_tx: mirror ccmp encrypted len=%u mic=%u pn=0x%08x keyid=%u\n",
+ 				 out_total, HCCMP_MIC_LEN, (u32)pn, keyid);
+-		*out_frame = buf;
++		if (out_pn)
++		*out_pn = pn;
++	if (out_keyid)
++		*out_keyid = keyid;
++	*out_frame = buf;
+ 		*out_len = out_total;
+ 	}
+ 	return 0;
+@@ -953,7 +964,9 @@
+ 		u8 *cframe = NULL;
+ 
+ 		if (hi5622_data_tx_ccmp == 1u && d->eapol_mirror_protected) {
+-			int crc = hdtx_ccmp_build(d, &cframe, &len);
++			int crc = hdtx_ccmp_build(d, d->eapol_mirror_mpdu,
++					  d->eapol_mirror_len, &cframe,
++					  &len, NULL, NULL);
+ 
+ 			if (crc) {
+ 				hdtx_mirror.ccmp_fail++;
+@@ -1197,6 +1210,10 @@
+ 	u8 mpdu[HDTX_MPDU_MAX];
+ 	u8 bssid[ETH_ALEN];
+ 	size_t mpdu_len = 0;
++	const u8 *xmit_mpdu = NULL;
++	size_t xmit_len = 0;
++	u64 dtx_pn = 0u;
++	u8 dtx_keyid = 0u;
+ 	u32 off = 0, published = 0, rptr = 0, seq;
+ 	unsigned long flags;
+ 	int rc, is_mcast, peer_found = 0, peer_authorized = 0;
+@@ -1348,6 +1365,34 @@
+ 			schedule_work(&d->eapol_mirror_work);
+ 	}
+ 
++	/* A97: the vendor driver runs under mac80211 which CCMPs in software, so
++	 * the stock DP TXQ carries already-encrypted Protected MPDUs.  With
++	 * data_tx_ccmp=1 pre-encrypt protected frames and post the encrypted
++	 * bytes; fail closed (never a plaintext Protected fallback).  The mirror
++	 * FIFO above keeps the PLAINTEXT MPDU (unchanged semantics). */
++	xmit_mpdu = mpdu;
++	xmit_len = mpdu_len;
++	if (dec.protect && hi5622_data_tx_ccmp != 0u) {
++		u8 *cframe = NULL;
++		u16 clen = 0;
++		int crc;
++
++		d->dtx_ccmp_attempt++;
++		crc = hdtx_ccmp_build(d, mpdu, (u16)mpdu_len, &cframe, &clen,
++				      &dtx_pn, &dtx_keyid);
++		if (crc) {
++			d->dtx_ccmp_fail++;
++			d->last_err = -ENOKEY;
++			return -ENOKEY;
++		}
++		d->dtx_ccmp_ok++;
++		d->dtx_ccmp_last_len = clen;
++		d->dtx_ccmp_last_pn = (u32)dtx_pn;
++		d->dtx_ccmp_last_keyid = dtx_keyid;
++		xmit_mpdu = cframe;
++		xmit_len = clen;
++	}
++
+ 	spin_lock_irqsave(&d->lock, flags);
+ 	if (d->failed || d->stalled) {
+ 		/* A32 P2/P4: the stalled branch used to be silent; always count
+@@ -1379,8 +1424,10 @@
+ 			slot = &d->slot[hdtx_next_slot(d, d->tail)];
+ 		}
+ 	}
+-	rc = hdtx_frame_write(slot->buf, HDTX_FRAME_AREA, HDTX_OWNER, mpdu,
+-			      (u32)mpdu_len, &off);
++	rc = hdtx_frame_write(slot->buf, HDTX_FRAME_AREA, HDTX_OWNER,
++			      xmit_mpdu, (u32)xmit_len, &off);
++	if (xmit_mpdu != mpdu)
++		kfree_sensitive((void *)xmit_mpdu);	/* frame_write copied it */
+ 	if (rc) {
+ 		rc = -EINVAL;
+ 		goto out_unlock;
+@@ -1409,11 +1456,11 @@
+ 	}
+ 	if (hi5622_data_tx_user)
+ 		rc = hi5622_dp_tx_data_post_user(c->ctx, tx_user,
+-						 slot->devva, (u16)mpdu_len,
++						 slot->devva, (u16)xmit_len,
+ 						 DP_TXRX_VAP_TYPE_2, 0u, 0u,
+ 						 &published, &rptr);
+ 	else
+-		rc = hi5622_dp_tx_data_post(c->ctx, slot->devva, (u16)mpdu_len,
++		rc = hi5622_dp_tx_data_post(c->ctx, slot->devva, (u16)xmit_len,
+ 					    DP_TXRX_VAP_TYPE_2, 0u, 0u,
+ 					    &published, &rptr);
+ 	if (rc) {
+@@ -1428,7 +1475,7 @@
+ 	slot->rptr_at_post = rptr;
+ 	slot->skb = skb;
+ 	slot->posted = jiffies;
+-	slot->mpdu_len = (u16)mpdu_len;
++	slot->mpdu_len = (u16)xmit_len;
+ 	slot->fc = hdtx_mpdu_fc(0u, slot->protect);
+ 	ether_addr_copy(slot->da, eth.da);
+ 	slot->eapol_msg = is_eapol ? eapol.msg : HDTX_EAPOL_MSG_NONE;
+@@ -2255,7 +2302,7 @@
+ 			       hi5622_data_tx_ap_ready ? 1u : 0u);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx tx: posts=%u completed=%u protected=%u unprotected=%u dropped(off=%u gate=%u peer=%u unauth=%u big=%u short=%u nonlin=%u full=%u preattach=%u stalled=%u) timeouts=%u recovered=%u quarantined=%u stray=%u poll_errors=%u probes=%u\n",
++			       "data-tx tx: posts=%u completed=%u protected=%u unprotected=%u dropped(off=%u gate=%u peer=%u unauth=%u big=%u short=%u nonlin=%u full=%u preattach=%u stalled=%u) timeouts=%u recovered=%u quarantined=%u stray=%u poll_errors=%u probes=%u ccmp_attempt=%u ccmp_ok=%u ccmp_fail=%u ccmp_last_len=%u ccmp_last_pn=0x%08x ccmp_keyid=%u\n",
+ 			       d->posts, d->completed, d->protected_tx,
+ 			       d->unprotected_tx, d->dropped_off,
+ 			       d->dropped_gate, d->dropped_peer,
+@@ -2265,7 +2312,10 @@
+ 			       d->dropped_stalled, d->timeouts,
+ 			       d->recovered, d->quarantined,
+ 			       d->stray_completions, d->poll_errors,
+-			       d->probe_posts);
++			       d->probe_posts, d->dtx_ccmp_attempt,
++			       d->dtx_ccmp_ok, d->dtx_ccmp_fail,
++			       d->dtx_ccmp_last_len, d->dtx_ccmp_last_pn,
++			       d->dtx_ccmp_last_keyid);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+ 			       "data-tx eapol: posts=%u tx=%u msg1=%u msg3=%u 4_4_like=%u (posts = EAPOL frames submitted; tx/msg1/msg3 = completed; not used to authorize - hostapd .change_station owns AUTHORIZED)\n",
