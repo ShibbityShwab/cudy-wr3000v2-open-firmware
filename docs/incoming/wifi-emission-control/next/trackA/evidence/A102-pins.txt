@@ -1,0 +1,7 @@
+== A102 pins
+module 0a198cc24215bb0028f7236f039846a116ccc2bf41ced48a216a8422d7c9dba6 size 2164212 params 110
+deploy 184f278f81fa6ad92d8be7f062dba9b21ef253148806836d62b7fbe709ba0d85 size 658540
+patch 0071 c250c12db6420709336e9e6bb3f31582c4988bda061aece1b4793d10bec55c9c size 3770 lines 87 hunks 4 files 2
+KAT_RC=0 19/19; harness 55/55; CC warnings 0; two builds identical
+decode read: a101-hal-req-user-count-decode.md sha dfd59118a85e66bcc5d919427ece5cfe57704fff6c3da53074e5302cca0bbeca
+report A102-notify-per-post.md sha256 cec7276c8c017a2dda505d70e051cedf785c5d5dfd98b999c428686a716b8cdb
