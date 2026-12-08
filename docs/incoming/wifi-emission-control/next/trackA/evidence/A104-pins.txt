@@ -1,0 +1,7 @@
+== A104 pins
+module 1d68cc6923e83999a72db1264756ff81b8e09e821b21cc653756e21dc1a18860 size 2171116 params 110
+deploy 46cb89e823cb65d4d4284e83c5c243f88ba8a32ee8c91d56fae55fc33c445bb3 size 661080
+patch 0073 a57b0e8675b412f7477411496f7470011fc4b9a28ffb36fa730f1ebabffcdd4c size 7212 lines 188 hunks 8 files 4
+KAT_RC=0 19/19; harness 55/55; CC warnings 0; two builds identical
+decode read: a103-submit-decode.md sha 302be244f73716d793ba74c17c8cbeb04e507eb5813005fe6a1a9c5ce4505b8a
+report A104-auth-repost.md sha256 583486375a35663062f192b35d444feab6c300b75910344bfe10b8982f2e23dc

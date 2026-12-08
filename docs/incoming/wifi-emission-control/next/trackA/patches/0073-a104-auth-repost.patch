@@ -1,0 +1,188 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -2391,6 +2391,31 @@
+ 				       "data-tx fw-decide: fw-pending=0x%08x/0x%08x fw-usermac=%pM fw-valid0=%u fw-class=0x%08x uid=%u band=%u vap=0\n",
+ 				       p0, p1, umac, (v0 >> 16) & 0xffu, cls, uid, band);
+ 	}
++	/* A104 read-only deciders (decode a103-submit-decode [V]): the per-
++	 * station binding lookup FUN_000961b6 needs a nonzero smacobj station
++	 * record; these reads prove/refute the decode on the next fire. */
++	if (n < (int)len && d->c && d->c->ctx &&
++	    d->c->ctx->windows_programmed && d->c->ctx->bar0) {
++		u32 cls = hi5622_fw_ram_read(d->c->ctx, 0x1A6C18u);
++		u32 vf1 = hi5622_fw_ram_read(d->c->ctx, 0x15CAF8u);
++		u32 vu1 = hi5622_fw_ram_read(d->c->ctx, 0x15CAFCu);
++		u32 vu2 = hi5622_fw_ram_read(d->c->ctx, 0x15CB00u);
++		u32 so = hi5622_fw_ram_read(d->c->ctx, 0x15E408u);
++		u32 rec0 = 0xdeadbeefu, rec1 = 0u, ac, c4, c5;
++
++		if (so && so != 0xffffffffu) {
++			rec0 = hi5622_fw_ram_read(d->c->ctx, so + 0x190u);
++			rec1 = hi5622_fw_ram_read(d->c->ctx, so + 0x194u);
++		}
++		ac = hi5622_fw_ram_read(d->c->ctx, 0x15CEB4u);
++		c4 = hi5622_fw_ram_read(d->c->ctx, 0x175010u);
++		c5 = hi5622_fw_ram_read(d->c->ctx, 0x175014u);
++		if (n < (int)len)
++			n += scnprintf(buf + n, len - (size_t)n,
++				       "data-tx fw-submit: class=0x%08x/%u vap_f1=0x%08x vap_uid=0x%08x/0x%08x S=0x%08x station_rec0=0x%08x station_rec1=0x%08x vap_4ac=0x%08x ac=0x%02x ring_ctl4=0x%08x ring_ctl5=0x%08x\n",
++				       cls, (cls >> 16) & 0xffu, vf1, vu1, vu2, so,
++				       rec0, rec1, ac, ac & 0xffu, c4, c5);
++	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
+ }
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -265,6 +265,11 @@
+ 	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
+ 	u32	assoc_band_ctx_320;	/* A99 0x320 (strict-range no-op) posts */
+ 	u32	assoc_band_ctx_322;	/* A103 0x322 per-TID validity posts */
++	/* A104: after-AUTHORIZED station re-post (one-shot per station) */
++	u32	auth_repost_attempts, auth_repost_ok, auth_repost_fail;
++	u16	auth_repost_last_aid;
++	u8	auth_repost_done;
++	u8	auth_repost_mac[6];
+ 	/* A55f: the default-off 0x00E3 rate-vector config-key post */
+ 	u32	assoc_rate_cfg, assoc_rate_cfg_refused;
+ 	u32	rate_cfg_oneshot;
+@@ -587,6 +592,59 @@
+ 				 NULL);
+ }
+ 
++/* A104 (decode a103-submit-decode [V]): the firmware per-station binding
++ * lookup FUN_000961b6 needs the smacobj station record; a cfg-0x321 MAC write
++ * does not create it. hostapd's AUTHORIZED transition is the vendor-equivalent
++ * point to (re)install the station/user keying family: g0/id7 user_add + the
++ * two 0x07D2 asoc-state syncs, once per station.
++ */
++int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
++					const u8 *mac, u16 aid)
++{
++	int rc, rc2;
++
++	if (!c || !mac || !aid || !hi5622_ap_mlme)
++		return -EOPNOTSUPP;
++	mutex_lock(&hap.lock);
++	if (!hap.up || !hap.ctx) {
++		mutex_unlock(&hap.lock);
++		return -ENODEV;
++	}
++	if (hap.auth_repost_done &&
++	    memcmp(hap.auth_repost_mac, mac, ETH_ALEN) == 0) {
++		mutex_unlock(&hap.lock);
++		return 0;	/* one-shot per station */
++	}
++	hap.auth_repost_attempts++;
++	hap.auth_repost_last_aid = aid;
++	rc = hap_post_user_add(mac, aid, 0);
++	if (!rc)
++		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_ASSOC);
++	if (!rc) {
++		rc2 = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_FT);
++		if (rc2)
++			rc = rc2;
++	}
++	if (rc) {
++		hap.auth_repost_fail++;
++		hap.last_err = rc;
++	} else {
++		hap.auth_repost_ok++;
++		hap.auth_repost_done = 1;
++		memcpy(hap.auth_repost_mac, mac, ETH_ALEN);
++	}
++	mutex_unlock(&hap.lock);
++	if (rc)
++		dev_warn(&c->ctx->pdev->dev,
++			 "ap_mlme: AUTHORIZED re-post %pM AID %u FAILED (%d) - continuing\n",
++			 mac, aid, rc);
++	else
++		dev_info(&c->ctx->pdev->dev,
++			 "ap_mlme: AUTHORIZED re-post %pM AID %u OK (g0 id7 user_add + 0x07D2 1->3)\n",
++			 mac, aid);
++	return rc;
++}
++
+ /* A48 (2026-12-06): post one HCC group 0 / id 2 host cfg-param frame
+  * (internal type 0x101).  Wire = 12 B HCC header + 12 B payload prefix +
+  * body + 4 B inherited tail:
+@@ -2220,6 +2278,8 @@
+ 	memset(hap.auth, 0, sizeof(hap.auth));
+ 	hap.beacon_ies_len = 0;
+ 	hap.dev = NULL;
++	hap.auth_repost_done = 0u;
++	memset(hap.auth_repost_mac, 0, sizeof(hap.auth_repost_mac));
+ 	mutex_unlock(&hap.lock);
+ 	if (c) {
+ 		mutex_lock(&c->lock);
+@@ -2322,13 +2382,15 @@
+ 		      hap.beacon_ies_len);
+ 	if (n > 0 && (size_t)n < len) {
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u last_err=%d\n",
++				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u last_err=%d\n",
+ 				  hap.auth_rsp_tx, hap.auth_refused,
+ 				  hap.auth_tx_refused, hap.assoc_rsp_tx,
+ 				  hap.assoc_noauth, hap.assoc_user_add,
+ 				  hap.assoc_asoc_syn, hap.assoc_user_cfg,
+ 				  hap.assoc_host, hap.teardown_host,
+-				  hap.teardown_tx, hap.rx_queued,
++				  hap.teardown_tx, hap.auth_repost_attempts,
++				  hap.auth_repost_ok, hap.auth_repost_fail,
++				  hap.auth_repost_last_aid, hap.rx_queued,
+ 				  hap.rx_parsed, hap.rx_dropped,
+ 				  hap.rx_not_up, hap.rx_fsm_drop,
+ 				  hap.rx_forwarded, hap.rx_other,
+--- a/hi5622_ap_mlme.h
++++ b/hi5622_ap_mlme.h
+@@ -88,4 +88,9 @@
+ /* One-line counter summary for cfg80211_status (never NULL/negative). */
+ int  hi5622_ap_mlme_status_line(char *buf, size_t len);
+ 
++/* A104: after hostapd AUTHORIZED, re-post the station/user keying family
++ * (g0/id7 user_add + 2x 0x07D2 asoc_syn) once per station. */
++int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
++					const u8 *mac, u16 aid);
++
+ #endif /* _HI5622_AP_MLME_H */
+--- a/hi5622_cfg80211_ops.c
++++ b/hi5622_cfg80211_ops.c
+@@ -44,6 +44,7 @@
+ #include <net/cfg80211.h>
+ 
+ #include "hi5622_cfg80211.h"
++#include "hi5622_ap_mlme.h"
+ #include "hi5622_driver.h"
+ #include "hi5622_scan.h"
+ #include "hi5622_keys.h"
+@@ -394,7 +395,29 @@
+ 				       struct net_device *dev, const u8 *mac,
+ 				       struct station_parameters *params)
+ {
+-	return hi5622_sta_ops_change(wiphy_priv(wiphy), dev, mac, params);
++	struct hi5622_cfg80211 *c = wiphy_priv(wiphy);
++	struct hsop_sta *st;
++	u32 authbit = BIT(NL80211_STA_FLAG_AUTHORIZED);
++	int rc;
++
++	rc = hi5622_sta_ops_change(c, dev, mac, params);
++	if (rc)
++		return rc;
++	/* A104: AUTHORIZED -> re-install the firmware per-STA keying family so
++	 * the data-TX submit binding lookup can resolve the station. */
++	if (!hi5622_ap_mlme || !params)
++		return 0;
++	if (!(params->sta_flags_set & authbit) ||
++	    !(params->sta_flags_mask & authbit))
++		return 0;
++	st = hsop_sta_find(&c->sta_table, mac);
++	if (!st || !st->aid) {
++		dev_dbg(wiphy_dev(wiphy),
++			"cfg80211: AUTHORIZED re-post skipped - %pM not in host table\n", mac);
++		return 0;
++	}
++	(void)hi5622_ap_mlme_authorized_republish(c, mac, st->aid);
++	return 0;
+ }
+ 
+ static int hi5622_cfg11_del_station(struct wiphy *wiphy,
