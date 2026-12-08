@@ -39,13 +39,13 @@ int main(void)
 	char hx[200], *dt = slurp("hi5622_data_tx.c"), *ky = slurp("hi5622_keys.c"), *hd = slurp("h2d_send.c"), *so = slurp("hi5622_sta_ops.c"),
 	     *fh = slurp("h2d_frames.h"), *fc = slurp("h2d_frames.c"),
 	     *am = slurp("hi5622_ap_mlme.c"),
-	     *sl = slurp("h2d_send_logic.c");
+	     *sl = slurp("h2d_send_logic.c"), *dt2 = slurp("hi5622_data_tx.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
 
 	check("files readable", dt && ky);
 	if (!dt || !ky) { free(dt); free(ky); free(hd); free(so);
-	free(fh); free(fc); free(am); free(sl); return 1; }
+	free(fh); free(fc); free(am); free(sl); free(dt2); return 1; }
 	hccmp_header(cch, 1u, 0u);
 	hex(cch, 8, hx);
 	check("CCMP header pn=1 keyid0", strcmp(hx, "0100002000000000") == 0);
@@ -136,6 +136,11 @@ int main(void)
 	      strstr(sl, "0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00") != NULL &&
 	      strstr(sl, "live->frames_sent - live->tx_sched_switch_sent -") != NULL &&
 	      strstr(sl, "live->tx_sched_notify_sent >= live->budget") != NULL);
+	check("A102 one notify per pass + cap 32 + fw deciders", strstr(dt2, "A102: exactly ONE stock g0/id22 per work pass") != NULL &&
+	      strstr(dt2, "A102 read-only deciders") != NULL &&
+	      strstr(dt2, "data-tx fw-decide:") != NULL &&
+	      strstr(slurp("h2d_send_logic.h"), "H2D_TX_SCHED_MAX_NOTIFY\t32u") != NULL &&
+	      strstr(dt2, "d->notify_pending > 0u &&") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -1,0 +1,87 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -1952,7 +1952,6 @@
+ 		 * frame stays pending and is drained after HDTX_KICK_DRAIN_MS,
+ 		 * bounded by kick_attempts. */
+ 		u32 flag = 0u;
+-		unsigned int i;
+ 		bool direct;
+ 
+ 		if (d->kick_phase == 3u)
+@@ -1986,19 +1985,22 @@
+ 			flag = hi5622_fw_ram_read(c->ctx,
+ 						  H2D_TX_SCHED_DIRECT_FLAG_CPU);
+ 		direct = ((flag & 0xffu) == 1u);
+-		for (i = 0; i < H2D_TX_SCHED_MAX_NOTIFY &&
+-			    d->notify_pending > 0u &&
+-			    d->kick_notifies < H2D_TX_SCHED_MAX_NOTIFY; i++) {
++		/* A102: exactly ONE stock g0/id22 per work pass (FB=1, all-zero
++		 * body).  The post site arms one pending notify per user-keyed DP
++		 * ring post, so the cadence follows the actual data posts instead
++		 * of bursting all notifies before association/data. */
++		if (d->notify_pending > 0u &&
++		    d->kick_notifies < H2D_TX_SCHED_MAX_NOTIFY) {
+ 			rc = direct ? h2d_post_tx_sched_notify(c->ctx) :
+ 				      h2d_post_tx_sched_notify_vendor(c->ctx);
+ 			if (rc) {
+ 				d->kick_err = rc;
+-				break;
++			} else {
++				d->kick_frames++;
++				d->kick_notifies++;
++				d->notify_pending--;
++				d->kick_phase = 1u;
+ 			}
+-			d->kick_frames++;
+-			d->kick_notifies++;
+-			d->notify_pending--;
+-			d->kick_phase = 1u;
+ 		}
+ 		if (d->notify_pending > 0u &&
+ 		    d->kick_notifies < H2D_TX_SCHED_MAX_NOTIFY &&
+@@ -2312,6 +2314,34 @@
+ 			       d->kick_frames, d->kick_notifies,
+ 			       d->notify_pending, d->kick_retries,
+ 			       d->kick_err);
++	/* A102 read-only deciders (decode a101-hal-req-user-count [V]): the
++	 * firmware TXQ pump copies the host table into fw RAM; these CA reads
++	 * let a fire prove the pump/tally state.  Same window/armed gate as the
++	 * other fw-RAM witnesses; fail-safe (reads return 0xffffffff when the
++	 * window is not up, and the row is skipped while not armed). */
++	if (n < (int)len && d->c && d->c->ctx &&
++	    d->c->ctx->windows_programmed && d->c->ctx->bar0) {
++		u32 band = (u32)d->c->band;
++		u32 uid = (u32)d->peer_user;
++		u32 pend_ca = 0x167954u + 0x2524u * band + 0x524u +
++			      0x40u * uid + 0x20u;
++		u32 mac_ca = 0x1A8480u + band * 0x380u + 0xa4u;
++		u32 val_ca = 0x1A8480u + band * 0x70u + 0xaeu;
++		u32 p0 = hi5622_fw_ram_read(d->c->ctx, pend_ca);
++		u32 p1 = hi5622_fw_ram_read(d->c->ctx, pend_ca + 4u);
++		u32 m0 = hi5622_fw_ram_read(d->c->ctx, mac_ca);
++		u32 m1 = hi5622_fw_ram_read(d->c->ctx, mac_ca + 4u);
++		u32 v0 = hi5622_fw_ram_read(d->c->ctx, val_ca);
++		u32 cls = hi5622_fw_ram_read(d->c->ctx, 0x1A6C1Au);
++		u8 umac[6] = { (u8)(m0 & 0xffu), (u8)((m0 >> 8) & 0xffu),
++			       (u8)((m0 >> 16) & 0xffu), (u8)((m0 >> 24) & 0xffu),
++			       (u8)(m1 & 0xffu), (u8)((m1 >> 8) & 0xffu) };
++
++		if (n < (int)len)
++			n += scnprintf(buf + n, len - (size_t)n,
++				       "data-tx fw-decide: fw-pending=0x%08x/0x%08x fw-usermac=%pM fw-valid0=%u fw-class=0x%08x uid=%u band=%u vap=0\n",
++				       p0, p1, umac, v0 & 0xffu, cls, uid, band);
++	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
+ }
+--- a/h2d_send_logic.h
++++ b/h2d_send_logic.h
+@@ -123,7 +123,7 @@
+  * stored -> bytes [3..5] are zero for vendor parity; the direct (user,tid)
+  * request path is only taken by the firmware when CA 0x001A8478 == 1, so the
+  * A39 direct-shape payload is used only in that case. */
+-#define H2D_TX_SCHED_MAX_NOTIFY	8u	/* absolute per-load cap (both modes) */
++#define H2D_TX_SCHED_MAX_NOTIFY	32u	/* absolute per-load cap (both modes); A102: per-post notifies need > 1 per association (now one per user-keyed DP post pass) */
+ #define H2D_TX_SCHED_DIRECT_MAX_NOTIFY	2u	/* mode 0: first trigger + one retry */
+ /* A40: firmware direct-request flag (read-only firmware-RAM u32).  When its low
+  * byte reads as 1 the g0 id 0x22 handler also issues the direct (user,tid)
