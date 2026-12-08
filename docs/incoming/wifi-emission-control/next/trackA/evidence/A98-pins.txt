@@ -1,0 +1,6 @@
+== A98 pins
+module 6d3674887f02f3fd6a1251a206641f78d428eac61523445dc342afd3e6353ba3 size 2162204 params 110
+deploy f47d37726708f73a218e77a8331a6f85cc289b654300590c8e19fdefba8964d5 size 657632
+patch 0067 165c8246122982296d899c3627fdb7213bc5fc085b154d46b80f8f0e5f0acefd size 1508 lines 41 hunks 3 files 1
+KAT_RC=0 19/19 blocks; harness 55/55; CC warnings 0; two builds identical; audit a56077a9 (read)
+report A98-dtx-eth-post.md sha256 a56d096152f384d5483a42c0a41fc5f4a78bb7a22fd2b00f8f5ffdcd27a90b83

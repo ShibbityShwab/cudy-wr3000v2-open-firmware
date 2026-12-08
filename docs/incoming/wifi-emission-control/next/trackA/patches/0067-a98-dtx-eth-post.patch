@@ -1,0 +1,41 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -1379,8 +1379,13 @@
+ 			slot = &d->slot[hdtx_next_slot(d, d->tail)];
+ 		}
+ 	}
+-	rc = hdtx_frame_write(slot->buf, HDTX_FRAME_AREA, HDTX_OWNER, mpdu,
+-			      (u32)mpdu_len, &off);
++	/* A98 (vendor-exact): the DP MSDU-ring input is the PLAINTEXT Ethernet
++	 * frame (DA/SA/ethertype/payload, raw ndo_start_xmit bytes); the MAC/
++	 * SMAC builds the FromDS 802.11 header, sets the Protected bit and runs
++	 * CCMP with the per-user firmware key context.  The 802.11 MPDU above is
++	 * still built for the class-5 mirror only. */
++	rc = hdtx_frame_write(slot->buf, HDTX_FRAME_AREA, HDTX_OWNER, frame,
++			      (u32)frame_len, &off);
+ 	if (rc) {
+ 		rc = -EINVAL;
+ 		goto out_unlock;
+@@ -1409,11 +1414,11 @@
+ 	}
+ 	if (hi5622_data_tx_user)
+ 		rc = hi5622_dp_tx_data_post_user(c->ctx, tx_user,
+-						 slot->devva, (u16)mpdu_len,
++						 slot->devva, (u16)frame_len,
+ 						 DP_TXRX_VAP_TYPE_2, 0u, 0u,
+ 						 &published, &rptr);
+ 	else
+-		rc = hi5622_dp_tx_data_post(c->ctx, slot->devva, (u16)mpdu_len,
++		rc = hi5622_dp_tx_data_post(c->ctx, slot->devva, (u16)frame_len,
+ 					    DP_TXRX_VAP_TYPE_2, 0u, 0u,
+ 					    &published, &rptr);
+ 	if (rc) {
+@@ -1428,7 +1433,7 @@
+ 	slot->rptr_at_post = rptr;
+ 	slot->skb = skb;
+ 	slot->posted = jiffies;
+-	slot->mpdu_len = (u16)mpdu_len;
++	slot->mpdu_len = (u16)frame_len;
+ 	slot->fc = hdtx_mpdu_fc(0u, slot->protect);
+ 	ether_addr_copy(slot->da, eth.da);
+ 	slot->eapol_msg = is_eapol ? eapol.msg : HDTX_EAPOL_MSG_NONE;
