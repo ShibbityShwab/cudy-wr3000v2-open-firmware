@@ -1,0 +1,85 @@
+--- a/h2d_frames.h
++++ b/h2d_frames.h
+@@ -127,6 +127,7 @@
+ #define H2D_ALG_PAD_LEN		4u	/* inherited tail after the body [I] */
+ #define H2D_ALG_CFG_SEL		0x02bdu	/* per-band selector cfg-param [V] */
+ #define H2D_ALG_CFG_MAC		0x0321u	/* per-band block MAC cfg-param [V] */
++#define H2D_ALG_CFG_USERMAC	0x0320u	/* A99: the ONLY writer of the per-(band,vap) current TX-user MAC at CA 0x1A8480+band*0x380+vap*0x1C0+0xA4 (firmware handler case0 CA 0x66972 memcpy(field, body+0x0A, 6)); decode build/audit/a98-ap-data-context-decode.md [V] */
+ #define H2D_ALG_BODY_LEN	16u	/* both decoded bodies are 16 B [V] */
+ 
+ /* Mailbox layer (wifi-hcc-re sec 3, host-replica sec 4) */
+--- a/h2d_frames.c
++++ b/h2d_frames.c
+@@ -236,6 +236,12 @@
+ 		/* 0x321: body[0xA..0xF] = the 6-byte per-band block MAC. */
+ 		return H2D_OK;
+ 	}
++	if (key == H2D_ALG_CFG_USERMAC) {
++		/* A99/0x320: body[0xA..0xF] = the per-(band,vap) current TX-user
++		 * MAC (the firmware data-TX assembler resolves the request uid
++		 * from it); same envelope as 0x2BD/0x321. */
++		return H2D_OK;
++	}
+ 	return H2D_EALG;
+ }
+ 
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -263,6 +263,7 @@
+ 	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
+ 	u32	assoc_user_cfg, assoc_user_cfg_refused;
+ 	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
++	u32	assoc_band_ctx_320;	/* A99 0x320 user-MAC posts */
+ 	/* A55f: the default-off 0x00E3 rate-vector config-key post */
+ 	u32	assoc_rate_cfg, assoc_rate_cfg_refused;
+ 	u32	rate_cfg_oneshot;
+@@ -936,6 +937,30 @@
+ 			hap.assoc_band_ctx++;
+ 		}
+ 
++		/* A99 F1: cfg id 0x320 = the ONLY writer of the per-(band,vap)
++		 * current TX-user MAC (decode a98-ap-data-context-decode [V]).
++		 * Must go BEFORE the 0x321 per-TID slot writer; fail-closed and
++		 * continue like the other band-ctx posts (never aborts the assoc). */
++		memset(body, 0, sizeof(body));
++		body[0] = (u8)(H2D_ALG_CFG_USERMAC & 0xffu);
++		body[1] = (u8)(H2D_ALG_CFG_USERMAC >> 8);
++		body[2] = 0u;		/* action = set */
++		if (sta)
++			memcpy(body + 0x0a, sta, 6u);
++		brc = hap_post_band_ctx("ap_mlme_user_mac",
++					H2D_ALG_CFG_USERMAC, body,
++					H2D_ALG_BODY_LEN);
++		if (brc) {
++			hap.assoc_band_ctx_refused++;
++			hap.last_err = brc;
++			dev_warn(&hap.ctx->pdev->dev,
++				 "ap_mlme: band_ctx cfg-param 0x320 (user MAC) AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 aid, brc);
++		} else {
++			hap.assoc_band_ctx++;
++			hap.assoc_band_ctx_320++;
++		}
++
+ 		memset(body, 0, sizeof(body));
+ 		body[0] = (u8)(H2D_ALG_CFG_MAC & 0xffu);
+ 		body[1] = (u8)(H2D_ALG_CFG_MAC >> 8);
+@@ -2303,7 +2328,7 @@
+ 		u8 wnrates = 0;
+ 		int wrc = hap_user_rate_witness(&waid, &wnrates);
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u band_ctx=%u/%u (fw user+0x29, A36 b29)\n",
++				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u band_ctx=%u/%u band_ctx_320=%u (fw user+0x29, A36 b29)\n",
+ 				  hi5622_ap_mlme_user_cfg,
+ 				  wrc == 0 ? (unsigned int)waid : 0u,
+ 				  wrc == 0 ? (unsigned int)wnrates : 0u,
+@@ -2313,7 +2338,8 @@
+ 				  hap.assoc_user_cfg,
+ 				  hap.assoc_user_cfg_refused,
+ 				  hap.assoc_band_ctx,
+-				  hap.assoc_band_ctx_refused);
++				  hap.assoc_band_ctx_refused,
++				  hap.assoc_band_ctx_320);
+ 		if (m > 0)
+ 			n += m;
+ 	}

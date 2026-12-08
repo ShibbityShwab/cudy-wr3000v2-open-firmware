@@ -1,0 +1,7 @@
+== A99 pins
+module 48c01d0d89d7430ed26baeba70b57c4496f813e2acf05b3bf5c645a1e52dcbbe size 2163368 params 110
+deploy 435e7c49d15d3c2347d5a25e7dcc53323ad0b097c194e33783749922cc843fcb size 658060
+patch 0068 543ec108c5f6a8f391eaa202ba0b39331994fcb4b3450b856ceb3a454501b0ca size 3363 lines 85 hunks 6 files 3
+KAT_RC=0 (19/19 blocks, incl. A99 guard); harness 55/55; CC warnings 0; two builds identical
+decode read: a98-ap-data-context-decode.md sha cb0d0f89591a1f0f992fd2c64c2b5df9447fcd34531876883b2eafc0dd0d80bd
+report A99-cfg320-usermac.md sha256 a333c2638aea6e2d92b9a638bbee4a2c34e8592baf9b58626b3a3be1ad512676
