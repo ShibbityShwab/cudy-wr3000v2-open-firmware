@@ -1,0 +1,6 @@
+== A106a pins (A106a-fix amended)
+module e25ac63980e493e73a57852f43fb4d858592575a2475ac9449c219b7b405cdcc size 2179772 params 110
+deploy aea703816af9aa4d4efe4c956e7d12c598dcbf81264fd163ff1227e464685ca9 size 663948
+patch 0075 eddebd1815290772ab893e9af788259ab2400a2b80be3789f374b65477bda4a2 size 4903 lines 138 hunks 8 files 1
+KAT_RC=0 19/19; harness 55/55; CC warnings 0; two builds identical
+report A106a-frame-post-toctou.md sha256 98d6cc3a3a4af41cca89e1fb7cbc374adac7ac0d128b5a688e7cce9e39afdc0c

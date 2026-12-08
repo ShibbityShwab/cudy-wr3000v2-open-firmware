@@ -1,0 +1,6 @@
+== A106b pins
+module 0c79507692f427fe5094fdd35ebc00ee46b6dcc0ae0e77493c3a82ec9a921550 size 2179728 params 110
+deploy 5117ef7de5513b03736c2a64b587ffa31345f0f5713f4e90ad22714ed3c1e2f5 size 663940
+patch 0076 aff6946ed519bf7a318eaaabe51232486cb340b16c6c7af57926c66e99adac55 size 6020 lines 186 hunks 9 files 1
+KAT_RC=0 19/19; harness 55/55; CC warnings 0; two builds identical
+report A106b-apmlme-wire-wait.md sha256 5653c789bd8a5fcbca6c726a6a78bc45b5b9493b90398d2f469911550486aa76

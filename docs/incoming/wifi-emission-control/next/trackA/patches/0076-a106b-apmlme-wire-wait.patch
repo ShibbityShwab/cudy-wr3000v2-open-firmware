@@ -1,0 +1,186 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -274,6 +274,8 @@
+ 	u8	auth_repost_work_inited;
+ 	u8	auth_repost_pending;
+ 	u8	auth_repost_tries;
++	u8	auth_repost_mask;
++	u8	auth_repost_lane_closed;
+ 	u16	auth_repost_last_aid;
+ 	u8	auth_repost_done;
+ 	u8	auth_repost_mac[6];
+@@ -609,7 +611,8 @@
+ {
+ 	if (!ctx || !ctx->hcc || !ctx->windows_programmed || !ctx->bar0)
+ 		return false;
+-	if (ctx->hcc->hcc.core.mbox_inflight)
++	if (ctx->hcc->hcc.core.mbox_inflight || ctx->hcc->hcc.core.mbox_pending ||
++	    ctx->hcc->hcc.core.h2d_lane_closed)
+ 		return false;
+ 	return readl(ctx->bar0 + hi5622_io_bar0(HI5622_CA_H2D_PENDING)) == 0u;
+ }
+@@ -618,10 +621,12 @@
+ {
+ 	int i;
+ 
+-	for (i = 0; i < 40; i++) {
++	for (i = 0; i < 100; i++) {
++		if (ctx->hcc->hcc.core.h2d_lane_closed)
++			return -ENETDOWN;
+ 		if (hap_wire_ready(ctx))
+ 			return 0;
+-		msleep(5);
++		msleep(10);
+ 	}
+ 	return -ETIMEDOUT;
+ }
+@@ -630,50 +635,84 @@
+ {
+ 	struct delayed_work *dw = to_delayed_work(work);
+ 	struct hi5622_cfg80211 *c = hap.ctx ? hap.ctx->cfg : NULL;
+-	u8 mac[ETH_ALEN];
++	u8 mac[ETH_ALEN], mask;
+ 	u16 aid;
++	unsigned int tries, backoff;
+ 	int rc;
+ 
+ 	(void)dw;
+ 	if (!c || !hap.up) {
++		mutex_lock(&hap.lock);
+ 		hap.auth_repost_pending = 0u;
++		mutex_unlock(&hap.lock);
+ 		return;
+ 	}
+ 	mutex_lock(&hap.lock);
+-	if (hap.auth_repost_tries >= 40u) {
++	if (hap.auth_repost_tries >= 6u) {
+ 		hap.auth_repost_fail++;
+ 		hap.auth_repost_pending = 0u;
+ 		mutex_unlock(&hap.lock);
+ 		dev_warn(&c->ctx->pdev->dev,
+-			 "ap_mlme: AUTHORIZED re-post FAILED after 40 attempts (last rc=%d) - continuing\n",
+-			 hap.last_err);
++			 "ap_mlme: AUTHORIZED re-post FAILED after %u attempts (last rc=%d) - continuing\n",
++			 hap.auth_repost_tries, hap.last_err);
+ 		return;
+ 	}
+ 	hap.auth_repost_tries++;
+ 	hap.auth_repost_attempts++;
++	tries = hap.auth_repost_tries;
+ 	aid = hap.auth_repost_aid;
+ 	memcpy(mac, hap.auth_repost_mac, ETH_ALEN);
++	mask = hap.auth_repost_mask;
++	mutex_unlock(&hap.lock);
++
+ 	rc = hap_wait_wire_ready(hap.ctx);
+-	if (!rc)
++	if (rc == -ENETDOWN) {
++		mutex_lock(&hap.lock);
++		hap.auth_repost_lane_closed = 1u;
++		hap.auth_repost_fail++;
++		hap.auth_repost_pending = 0u;
++		hap.last_err = rc;
++		mutex_unlock(&hap.lock);
++		dev_warn(&c->ctx->pdev->dev,
++			 "ap_mlme: AUTHORIZED re-post %pM AID %u stopped - H2D lane CLOSED (%d)\n",
++			 mac, aid, rc);
++		return;
++	}
++	if (!rc && !(mask & 0x1u)) {
+ 		rc = hap_post_user_add(mac, aid, 0);
+-	if (!rc)
++		if (!rc)
++			mask |= 0x1u;
++	}
++	if (!rc && !(mask & 0x2u)) {
+ 		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_ASSOC);
+-	if (!rc)
++		if (!rc)
++			mask |= 0x2u;
++	}
++	if (!rc && !(mask & 0x4u)) {
+ 		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_FT);
++		if (!rc)
++			mask |= 0x4u;
++	}
++	mutex_lock(&hap.lock);
++	hap.auth_repost_mask = mask;
++	hap.last_err = rc;
+ 	if (rc) {
+-		hap.last_err = rc;
+-		if (hap.auth_repost_tries < 40u) {
++		if (tries < 6u) {
++			backoff = 200u << (tries - 1u);
++			if (backoff > 800u)
++				backoff = 800u;
++			backoff += get_random_u32() % 51u;
+ 			mutex_unlock(&hap.lock);
+ 			schedule_delayed_work(&hap.auth_repost_work,
+-					      msecs_to_jiffies(50));
++					      msecs_to_jiffies(backoff));
+ 			return;
+ 		}
+ 		hap.auth_repost_fail++;
+ 		hap.auth_repost_pending = 0u;
+ 		mutex_unlock(&hap.lock);
+ 		dev_warn(&c->ctx->pdev->dev,
+-			 "ap_mlme: AUTHORIZED re-post %pM AID %u FAILED (%d) after retries - continuing\n",
+-			 mac, aid, rc);
++			 "ap_mlme: AUTHORIZED re-post %pM AID %u FAILED (%d) after %u attempts\n",
++			 mac, aid, rc, tries);
+ 		return;
+ 	}
+ 	hap.auth_repost_ok++;
+@@ -683,8 +722,8 @@
+ 	hap.auth_repost_last_aid = aid;
+ 	mutex_unlock(&hap.lock);
+ 	dev_info(&c->ctx->pdev->dev,
+-		 "ap_mlme: AUTHORIZED re-post %pM AID %u OK after %u attempt(s) (g0 id7 user_add + 0x07D2 1->3)\n",
+-		 mac, aid, hap.auth_repost_tries);
++		 "ap_mlme: AUTHORIZED re-post %pM AID %u OK after %u attempt(s) (posted_mask=0x%x)\n",
++		 mac, aid, tries, mask);
+ }
+ 
+ int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
+@@ -713,9 +752,12 @@
+ 	}
+ 	hap.auth_repost_pending = 1u;
+ 	hap.auth_repost_tries = 0u;
++	hap.auth_repost_mask = 0u;
++	hap.auth_repost_lane_closed = 0u;
+ 	hap.auth_repost_aid = aid;
+ 	memcpy(hap.auth_repost_mac, mac, ETH_ALEN);
+-	schedule_delayed_work(&hap.auth_repost_work, 0);
++	hap.auth_repost_mask = 0u;
++	schedule_delayed_work(&hap.auth_repost_work, msecs_to_jiffies(200));
+ 	mutex_unlock(&hap.lock);
+ 	return 0;
+ }
+@@ -2356,6 +2398,8 @@
+ 	hap.auth_repost_done = 0u;
+ 	hap.auth_repost_pending = 0u;
+ 	hap.auth_repost_tries = 0u;
++	hap.auth_repost_mask = 0u;
++	hap.auth_repost_lane_closed = 0u;
+ 	memset(hap.auth_repost_mac, 0, sizeof(hap.auth_repost_mac));
+ 	mutex_unlock(&hap.lock);
+ (cancel_delayed_work_sync(&hap.auth_repost_work));
+@@ -2460,7 +2504,7 @@
+ 		      hap.beacon_ies_len);
+ 	if (n > 0 && (size_t)n < len) {
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u last_err=%d\n",
++				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u mask=0x%x lane_closed=%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u last_err=%d\n",
+ 				  hap.auth_rsp_tx, hap.auth_refused,
+ 				  hap.auth_tx_refused, hap.assoc_rsp_tx,
+ 				  hap.assoc_noauth, hap.assoc_user_add,
+@@ -2468,7 +2512,8 @@
+ 				  hap.assoc_host, hap.teardown_host,
+ 				  hap.teardown_tx, hap.auth_repost_attempts,
+ 				  hap.auth_repost_ok, hap.auth_repost_fail,
+-				  hap.auth_repost_last_aid, hap.rx_queued,
++				  hap.auth_repost_last_aid, hap.auth_repost_mask,
++				  hap.auth_repost_lane_closed, hap.rx_queued,
+ 				  hap.rx_parsed, hap.rx_dropped,
+ 				  hap.rx_not_up, hap.rx_fsm_drop,
+ 				  hap.rx_forwarded, hap.rx_other,
