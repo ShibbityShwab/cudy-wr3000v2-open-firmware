@@ -5,8 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <openssl/evp.h>
 #include "hi5622_ccmp_logic.h"
+#include "dp_txrx.h"
 
 static int passed, failed;
 static void check(const char *n, int c) { if (c) passed++; else { failed++; printf("FAIL: %s\n", n); } }
@@ -26,6 +28,47 @@ static char *slurp(const char *p)
 	b = malloc((size_t)n + 1);
 	if (!b || fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); fclose(f); return NULL; }
 	b[n] = 0; fclose(f); return b;
+}
+static int count_occ(const char *s, const char *sub)
+{
+	int n = 0;
+	const char *p = s;
+
+	while (p && (p = strstr(p, sub)) != NULL) {
+		n++;
+		p++;
+	}
+	return n;
+}
+
+/* A106c-fix (audit B1): host mirror of the kernel hdtx_idx_count() wrapper in
+ * hi5622_data_tx.c (the kernel copy is pinned by the source guard below).  It
+ * runs against the REAL dp_txrx_idx_count() (dp_txrx.c is linked into this
+ * KAT) whose error returns are positive (DP_TXRX_EARG=2, DP_TXRX_EFORMAT=4)
+ * and therefore numerically collide with valid distances 2 and 4. */
+static int hdtx_idx_count_ref(u32 w, u32 r)
+{
+	u32 wp = w & 0x7fffu;
+	u32 rp = r & 0x7fffu;
+	int pending;
+
+	if (wp >= DP_TXRX_TX_RING_DEPTH || rp >= DP_TXRX_TX_RING_DEPTH)
+		return -ERANGE;
+	if ((w & 0x8000u) == (r & 0x8000u)) {
+		if (wp < rp)
+			return -ERANGE;
+	} else if (rp < wp) {
+		return -ERANGE;
+	}
+	pending = dp_txrx_idx_count(w, r, DP_TXRX_TX_RING_DEPTH);
+	if (pending < 0 || (u32)pending > DP_TXRX_TX_RING_DEPTH)
+		return -ERANGE;
+	return pending;
+}
+
+static int hdtx_reclaim_gate_ref(int pending, u32 live)
+{
+	return pending >= 0 && (u32)pending <= live;
 }
 int main(void)
 {
@@ -147,6 +190,74 @@ int main(void)
 	      strstr(fp, "!core->mbox_pending") != NULL &&
 	      strstr(fp, "coalesced=%d") != NULL &&
 	      strstr(fp, "core->h2d_lane_closed") != NULL);
+	check("A106c DP quarantine reclaim",
+		      strstr(dt, "HDTX_QUARANTINE_MAX\t8u") != NULL &&
+		      strstr(dt, "u8\t\tqcount;") != NULL &&
+		      strstr(dt, "u32\treclaimed;") != NULL &&
+		      strstr(dt, "u32\tdropped_quarantined;") != NULL &&
+		      strstr(dt, "u32\tkick_starved;") != NULL &&
+		      strstr(dt, "dp_txrx_idx_count(w, r, DP_TXRX_TX_RING_DEPTH)") != NULL &&
+		      strstr(dt, "(u32)pending > bk->count") != NULL &&
+		      strstr(dt, "s->quarantined = false;") != NULL &&
+		      count_occ(dt, "s->quarantined = false;") == 1 &&
+		      count_occ(dt, "static unsigned int hdtx_reclaim_bucket(") == 1 &&
+		      count_occ(dt, "hdtx_reclaim_bucket(d, b, w, r);") == 1 &&
+		      strstr(dt, "d->quarantined -= n;") != NULL &&
+		      strstr(dt, "d->reclaimed += n;") != NULL &&
+		      strstr(dt, "rearm = (!d->stalled && (d->in_flight > 0u || d->quarantined > 0u));") != NULL &&
+		      strstr(dt, "bk->count == 0u && bk->qcount == 0u") != NULL &&
+		      strstr(dt, "hdtx_reclaim_bucket(d, b, w, r);") != NULL &&
+		      strstr(dt, "reclaimed=%u qcount=%u dropped_quarantined=%u u1t0_w=%u u1t0_r=%u") != NULL &&
+		      strstr(dt, "d->in_flight + d->quarantined") != NULL &&
+		      strstr(dt, "core.h2d_lane_closed") != NULL &&
+		      strstr(dt, "return -ENETDOWN;") != NULL &&
+		      strstr(dt, "d->kick_starved += d->notify_pending;") != NULL &&
+		      strstr(dt, "starved=%u") != NULL &&
+		      strstr(dt, "dropped_quarantined += extra") != NULL &&
+		      strstr(dt, "d->failed = true;") != NULL);
+	check("A106c-fix B1 idx_count wrapper + reclaim fail closed",
+		      strstr(dt, "A106c-fix (audit B1)") != NULL &&
+		      strstr(dt, "static int hdtx_idx_count(u32 w, u32 r)") != NULL &&
+		      strstr(dt, "wp >= DP_TXRX_TX_RING_DEPTH || rp >= DP_TXRX_TX_RING_DEPTH") != NULL &&
+		      strstr(dt, "pending = dp_txrx_idx_count(w, r, DP_TXRX_TX_RING_DEPTH);") != NULL &&
+		      strstr(dt, "pending < 0 || (u32)pending > DP_TXRX_TX_RING_DEPTH") != NULL &&
+		      strstr(dt, "pending = hdtx_idx_count(w, r);") != NULL &&
+		      count_occ(dt, "static int hdtx_idx_count(u32 w, u32 r)") == 1 &&
+		      count_occ(dt, "dp_txrx_idx_count(w, r, DP_TXRX_TX_RING_DEPTH)") == 1 &&
+		      count_occ(dt, "pending = hdtx_idx_count(w, r);") == 1 &&
+		      count_occ(dt, "return -ERANGE;") == 4 &&
+		      count_occ(dt, "s->quarantined = false;") == 1);
+	{
+		/* the B1 trap, computed: the pre-fix predicate (pending < 0 ||
+		 * (u32)pending > live) accepted the positive EFORMAT return as a
+		 * distance when live >= 4; the wrapper refuses that same input. */
+		int old_gate4 = !(DP_TXRX_EFORMAT < 0 || (u32)DP_TXRX_EFORMAT > 4u);
+
+		check("A106c-fix B1 error domain: positive codes collide with distances",
+			      DP_TXRX_EARG == 2 && DP_TXRX_EFORMAT == 4 &&
+			      dp_txrx_idx_count(0u, 0u, 0u) == DP_TXRX_EARG &&
+			      dp_txrx_idx_count(0x0040u, 0x0000u, DP_TXRX_TX_RING_DEPTH) == DP_TXRX_EFORMAT &&
+			      dp_txrx_idx_count(0x0002u, 0x0000u, DP_TXRX_TX_RING_DEPTH) == DP_TXRX_EARG &&
+			      dp_txrx_idx_count(0x0004u, 0x0000u, DP_TXRX_TX_RING_DEPTH) == DP_TXRX_EFORMAT);
+		check("A106c-fix B1 error vectors: never reclaim on a count error",
+			      old_gate4 == 1 &&
+			      hdtx_idx_count_ref(0x0040u, 0x0000u) < 0 &&
+			      hdtx_idx_count_ref(0x0001u, 0x0003u) < 0 &&
+			      hdtx_idx_count_ref(0x8003u, 0x0000u) < 0 &&
+			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x0040u, 0x0000u), 4u) == 0 &&
+			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x0001u, 0x0003u), 4u) == 0 &&
+			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x8003u, 0x0000u), 16u) == 0);
+		check("A106c-fix B1 valid distances still reclaim (incl. 2 and 4)",
+			      hdtx_idx_count_ref(0x0000u, 0x0000u) == 0 &&
+			      hdtx_idx_count_ref(0x0002u, 0x0000u) == 2 &&
+			      hdtx_idx_count_ref(0x0004u, 0x0000u) == 4 &&
+			      hdtx_idx_count_ref(0x8000u, 0x0000u) == 64 &&
+			      hdtx_idx_count_ref(0x8002u, 0x8000u) == 2 &&
+			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x0002u, 0x0000u), 2u) &&
+			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x0004u, 0x0000u), 4u) &&
+			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x0002u, 0x0000u), 1u) == 0 &&
+			      hdtx_reclaim_gate_ref(hdtx_idx_count_ref(0x8000u, 0x0000u), 16u) == 0);
+	}
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

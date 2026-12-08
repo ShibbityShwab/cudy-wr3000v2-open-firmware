@@ -1,0 +1,10 @@
+== A106c pins (A106c-fix amended: audit round380-a106c-verify B1)
+module ffc47b03724d2341c54ab02e98eff3890b3b0d162a48f5e6b55b8efeb56da187 size 2183036 params 110
+deploy 1a3b3463d948f4261fa0ccf6973f3563c645ad5c191f4dc110019ad978700747 size 665356
+patch 0077 e80ac8727f4d8e25a7a9e8819e7ae2f81e6505357517bc66b077c363548a4516 size 15531 lines 382 hunks 27 files 1 (hi5622_data_tx.c, +168/-14)
+base hi5622_data_tx.c 0d0cd465c1315cad7adf8fe0562e59093b405e3e4f516900b950be4d5a97d611
+new  hi5622_data_tx.c d533c65fdfd53f8824db7d0f1f27fb0155da29b7b0b02a3926be166d2e57df3e
+KAT_RC=0 (28/28 blocks; A68 28/28 incl. A106c-fix B1 error-domain vectors + wrapper source guard; tools/stockparity_kat_a68.c sha b00e816c9743f3b156a3d44b8bdc8c3cf2c5edf1532cf2b21157c41351877438)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A106c-dp-quarantine-reclaim.md sha256 074d674e83e1d96bcabf0ba67c214b3bbd3f2a2435499d0745351172c4c01937 size 13799
+audit read round380-a106c-verify.md sha256 47be785a7ae3c33f8b45041fdcdd58935045f82720528416344e958b9f67c8a5 (B1)

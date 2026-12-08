@@ -1,0 +1,382 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -117,6 +117,12 @@
+  * host memory at post time; no wire/behavior change). */
+ #define HDTX_LAST_MPDU_SNAP	64u
+ 
++/* A106c (2026-12-08): bound the one-way quarantine ratchet at half of the
++ * slot pool.  The proof-based reclaim below is the only way back, so at most
++ * HDTX_QUARANTINE_MAX slots can ever be device-owned (the submit path stays
++ * usable; the cap is counted and the lane fails closed on overflow). */
++#define HDTX_QUARANTINE_MAX	8u
++
+ /* Documentation-example STA address (locally administered); the probe frame
+  * destination.  Never a per-unit address. */
+ static const u8 hdtx_doc_sta[ETH_ALEN] = { 0x02, 0x00, 0x68, 0x69, 0x35, 0x02 };
+@@ -238,8 +244,10 @@
+ 	u16		fifo[HDTX_POOL_DEPTH];
+ 	u16		head;
+ 	u16		count;
++	u8		qcount;		/* A106c: quarantined slots of this bucket */
+ 	bool		rptr_valid;
+ 	u32		last_rptr;
++	u32		last_wptr;	/* A106c: last published wptr (user ring witness) */
+ 	u16		user;
+ };
+ 
+@@ -298,6 +306,9 @@
+ 	u32	dropped_stalled;	/* A32 P2: refused on the failed/stalled branch */
+ 	u32	recovered;		/* A32 P2: timeout recoveries */
+ 	u32	quarantined;		/* A32 P2: slots quarantined (never reused) */
++	u32	reclaimed;		/* A106c: quarantined slots returned on a reclaim proof */
++	u32	dropped_quarantined;	/* A106c: frames dropped by the quarantine cap */
++	u32	kick_starved;		/* A106c: notifies abandoned on a closed H2D lane */
+ 	u32	stray_completions;
+ 	u32	poll_errors;
+ 	u32	probe_posts;
+@@ -470,6 +481,76 @@
+ 	return NULL;
+ }
+ 
++/* A106c-fix (audit B1): dp_txrx_idx_count() reports argument/format errors as
++ * POSITIVE small codes (DP_TXRX_EARG = 2, DP_TXRX_EFORMAT = 4; the enum also
++ * carries ESHORT=1/EBOUNDS=3/EBUSY=5/EUNKNOWN=6).  Those values are
++ * numerically indistinguishable from a legitimate distance of 2 or 4, so a
++ * value comparison against the error enum is not a safe test (it would both
++ * miss errors and reject valid distances).  Validate the packed producer/
++ * consumer domain first so the helper cannot take any error branch, then
++ * require the returned distance to be inside [0, depth]; anything else is
++ * reported negative and the caller keeps the slots quarantined (fail closed). */
++static int hdtx_idx_count(u32 w, u32 r)
++{
++	u32 wp = w & 0x7fffu;
++	u32 rp = r & 0x7fffu;
++	int pending;
++
++	if (wp >= DP_TXRX_TX_RING_DEPTH || rp >= DP_TXRX_TX_RING_DEPTH)
++		return -ERANGE;	/* idx >= depth: the helper's EFORMAT domain */
++	if ((w & 0x8000u) == (r & 0x8000u)) {
++		if (wp < rp)
++			return -ERANGE;	/* consumer overtook producer: EFORMAT */
++	} else if (rp < wp) {
++		return -ERANGE;	/* distance would exceed depth: EFORMAT */
++	}
++	pending = dp_txrx_idx_count(w, r, DP_TXRX_TX_RING_DEPTH);
++	if (pending < 0 || (u32)pending > DP_TXRX_TX_RING_DEPTH)
++		return -ERANGE;	/* any unexpected error code is not a distance */
++	return pending;
++}
++
++/* A106c: proof-based reclaim of ONE bucket's quarantined slots.  A bucket's
++ * quarantined slots are all OLDER than its live FIFO: the recover event that
++ * quarantined them emptied the bucket FIFO and every later post is newer, and
++ * a ring is consumed in order.  So when the validated device un-consumed
++ * count hdtx_idx_count(w, r) above is <= the bucket's live count,
++ * no quarantined frame of the bucket can still be device-owned: clear the
++ * flags and hand the buffers back to the pool.  This is the ONLY place that
++ * un-quarantines a slot; it is called from the completion path with the
++ * (w, r) just polled for this bucket, under d->lock. */
++static unsigned int hdtx_reclaim_bucket(struct hi5622_data_tx *d, u8 b,
++					u32 w, u32 r)
++{
++	struct hdtx_bucket *bk = &d->ub[b];
++	unsigned int i, n;
++	int pending;
++
++	if (!bk->qcount)
++		return 0;
++	pending = hdtx_idx_count(w, r);
++	/* A106c-fix (audit B1): a negative count is an error-domain input,
++	 * never a distance; a pending count above the live count means a
++	 * quarantined frame may still be device-owned.  Keep every flag
++	 * (fail closed) in both cases. */
++	if (pending < 0 || (u32)pending > bk->count)
++		return 0;
++	n = bk->qcount;
++	for (i = 0; i < HDTX_POOL_DEPTH; i++) {
++		struct hdtx_slot *s = &d->slot[i];
++
++		if (!s->quarantined || s->bucket != b)
++			continue;
++		s->quarantined = false;
++	}
++	bk->qcount = 0;
++	if (n > d->quarantined)
++		n = d->quarantined;	/* defensive: never underflow the counter */
++	d->quarantined -= n;
++	d->reclaimed += n;
++	return n;
++}
++
+ /* A34: arm/disarm the peer queue key from the AP MLME work item (process
+  * context; the bind may allocate and write the user's 8 table cells).  Called
+  * with the station firmware user (AID) after a successful user_add g0 id7 and
+@@ -539,6 +620,8 @@
+ 	d->ub[1].head = 0;
+ 	d->ub[1].count = 0;
+ 	d->ub[1].rptr_valid = false;
++	d->ub[1].last_wptr = 0;
++	d->ub[1].last_rptr = 0;
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	dev_info(&ctx->pdev->dev,
+ 		 "data_tx: unicast data queue key armed on the station firmware user %u (second TX MSDU ring set bound, user 0 keeps multicast/unknown peers)\n",
+@@ -1541,7 +1624,9 @@
+ 		struct hdtx_bucket *bk = &d->ub[b];
+ 		u32 w = 0, r = 0, adv = 0;
+ 
+-		if (bk->count == 0u)
++		/* A106c: a quarantine-only bucket must still be sampled - the device
++		 * rptr read here is also the reclaim proof. */
++		if (bk->count == 0u && bk->qcount == 0u)
+ 			continue;
+ 		rc = hi5622_dp_tx_data_poll_user(c->ctx, bk->user, 0u, &w, &r);
+ 		if (rc)
+@@ -1549,6 +1634,7 @@
+ 		spin_lock_irqsave(&d->lock, flags);
+ 		if (!bk->rptr_valid) {
+ 			bk->last_rptr = r;
++			bk->last_wptr = w;
+ 			bk->rptr_valid = true;
+ 		} else if (hdtx_ring_advance(bk->last_rptr, r,
+ 					     DP_TXRX_TX_RING_DEPTH,
+@@ -1556,6 +1642,7 @@
+ 			d->poll_errors++;
+ 		} else {
+ 			bk->last_rptr = r;
++			bk->last_wptr = w;
+ 			if (adv > bk->count) {
+ 				d->stray_completions += adv - bk->count;
+ 				adv = bk->count;
+@@ -1603,6 +1690,10 @@
+ 				adv--;
+ 			}
+ 		}
++		/* A106c: the ONLY un-quarantine path.  The (w, r) just polled for
++		 * this bucket prove whether the device is past its quarantined
++		 * slots; see hdtx_reclaim_bucket(). */
++		hdtx_reclaim_bucket(d, b, w, r);
+ 		spin_unlock_irqrestore(&d->lock, flags);
+ 	}
+ 
+@@ -1627,7 +1718,7 @@
+ 				u8 qmsg[HDTX_POOL_DEPTH];
+ 				u8 qda[HDTX_POOL_DEPTH][ETH_ALEN];
+ 				u16 qlen[HDTX_POOL_DEPTH];
+-				unsigned int nq = 0, j;
++				unsigned int nq = 0, qn = 0, extra = 0, j;
+ 				int off;
+ 
+ 				for (i = 0; i < HDTX_POOL_DEPTH; i++) {
+@@ -1641,6 +1732,18 @@
+ 					ether_addr_copy(qda[nq], sl->da);
+ 					nq++;
+ 				}
++				/* A106c: cap the quarantine ratchet.  Slots past the cap are NOT
++				 * marked quarantined (their buffers are still device-owned), so
++				 * the lane fails closed instead: every later send is refused and
++				 * the overflow slot is never handed out again.  The net-stack
++				 * skbs are still returned. */
++				if (d->quarantined + nq > HDTX_QUARANTINE_MAX) {
++					extra = d->quarantined + nq - HDTX_QUARANTINE_MAX;
++					d->dropped_quarantined += extra;
++					dev_warn_once(d->dev,
++						      "data_tx: quarantine cap reached (%u of %u) - %u overflow slot(s) not quarantined; data-TX lane failed closed\n",
++						      d->quarantined, HDTX_QUARANTINE_MAX, extra);
++				}
+ 				for (j = 0; j < nq; j++) {
+ 					struct hdtx_slot *qs = &d->slot[idx[j]];
+ 
+@@ -1649,9 +1752,15 @@
+ 						freed[nfreed++] = qs->skb;
+ 					qs->skb = NULL;
+ 					qs->used = false;
++					if (j + extra >= nq)
++						continue;	/* cap overflow: lane fails closed below */
+ 					qs->quarantined = true;
++					d->ub[qs->bucket].qcount++;
++					qn++;
+ 				}
+-				d->quarantined += nq;
++				if (extra)
++					d->failed = true;
++				d->quarantined += qn;
+ 				d->recovered++;
+ 				d->timeouts++;
+ 				d->in_flight = 0;
+@@ -1666,7 +1775,7 @@
+ 				off = scnprintf(recover_log,
+ 						sizeof(recover_log),
+ 						"data_tx: recover: %u in-flight slot(s) quarantined (user-keyed lane) - DMA buffers never reused/freed this load; recovered=%u quarantined=%u:",
+-						nq, d->recovered,
++						qn, d->recovered,
+ 						d->quarantined);
+ 				for (j = 0; j < nq &&
+ 					    off < (int)sizeof(recover_log); j++)
+@@ -1700,7 +1809,7 @@
+ 			}
+ 		}
+ 	}
+-	rearm = (!d->stalled && d->in_flight > 0u);
++	rearm = (!d->stalled && (d->in_flight > 0u || d->quarantined > 0u));
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 
+ 	hdtx_free_skbs(freed, nfreed);
+@@ -1829,7 +1938,7 @@
+ 				u8 qmsg[HDTX_POOL_DEPTH];
+ 				u8 qda[HDTX_POOL_DEPTH][ETH_ALEN];
+ 				u16 qlen[HDTX_POOL_DEPTH];
+-				unsigned int nq = 0, j;
++				unsigned int nq = 0, qn = 0, extra = 0, j;
+ 				u16 pos = d->head;
+ 				int off;
+ 
+@@ -1843,6 +1952,15 @@
+ 					nq++;
+ 					pos = hdtx_next_slot(d, pos);
+ 				}
++				/* A106c: same cap as the user-keyed lane; on the accepted line every
++				 * slot belongs to bucket 0. */
++				if (d->quarantined + nq > HDTX_QUARANTINE_MAX) {
++					extra = d->quarantined + nq - HDTX_QUARANTINE_MAX;
++					d->dropped_quarantined += extra;
++					dev_warn_once(d->dev,
++						      "data_tx: quarantine cap reached (%u of %u) - %u overflow slot(s) not quarantined; data-TX lane failed closed\n",
++						      d->quarantined, HDTX_QUARANTINE_MAX, extra);
++				}
+ 				for (j = 0; j < nq; j++) {
+ 					struct hdtx_slot *qs =
+ 						&d->slot[idx[j]];
+@@ -1852,9 +1970,15 @@
+ 						freed[nfreed++] = qs->skb;
+ 					qs->skb = NULL;
+ 					qs->used = false;
++					if (j + extra >= nq)
++						continue;	/* cap overflow: lane fails closed below */
+ 					qs->quarantined = true;
++					d->ub[0].qcount++;
++					qn++;
+ 				}
+-				d->quarantined += nq;
++				if (extra)
++					d->failed = true;
++				d->quarantined += qn;
+ 				d->recovered++;
+ 				d->timeouts++;
+ 				d->in_flight = 0;
+@@ -1864,7 +1988,7 @@
+ 				off = scnprintf(recover_log,
+ 						sizeof(recover_log),
+ 						"data_tx: recover: %u in-flight slot(s) quarantined - DMA buffers never reused/freed this load; net-stack skbs returned; lane stays usable (recovered=%u quarantined=%u):",
+-						nq, d->recovered, d->quarantined);
++						qn, d->recovered, d->quarantined);
+ 				for (j = 0; j < nq && off < (int)sizeof(recover_log); j++)
+ 					off += scnprintf(recover_log + off,
+ 							 sizeof(recover_log) - (size_t)off,
+@@ -1941,6 +2065,11 @@
+ {
+ 	if (!ctx || !ctx->hcc || !ctx->windows_programmed || !ctx->bar0)
+ 		return false;
++	/* A106c: the core closes the H2D lane permanently after its own announce
++	 * timeout; out[0] is device-owned and no host action can reopen it, so a
++	 * closed lane is never "ready" and must fail fast (-ENETDOWN). */
++	if (ctx->hcc->hcc.core.h2d_lane_closed)
++		return false;
+ 	if (ctx->hcc->hcc.core.mbox_inflight)
+ 		return false;
+ 	return readl(ctx->bar0 + hi5622_io_bar0(HI5622_CA_H2D_PENDING)) == 0u;
+@@ -1951,6 +2080,10 @@
+ 	int i;
+ 
+ 	for (i = 0; i < 40; i++) {
++		/* A106c: fail fast - a closed lane is terminal for this module
++		 * load (A105 spent 35.6 s re-waiting a dead wire). */
++		if (ctx && ctx->hcc && ctx->hcc->hcc.core.h2d_lane_closed)
++			return -ENETDOWN;
+ 		if (hdtx_wire_ready(ctx))
+ 			return 0;
+ 		msleep(5);
+@@ -1971,6 +2104,19 @@
+ 		return;
+ 	if (!c || !c->ctx)
+ 		return;
++	/* A106c: a closed H2D lane is terminal - retire the notify cadence
++	 * instead of spinning the 20 ms drain against a device-owned out[0].
++	 * The unsent notifications are counted as starved. */
++	if (c->ctx->hcc && c->ctx->hcc->hcc.core.h2d_lane_closed) {
++		d->kick_starved += d->notify_pending;
++		d->notify_pending = 0u;
++		d->kick_phase = 3u;
++		d->kick_err = -ENETDOWN;
++		dev_warn_once(d->dev,
++			      "data_tx: H2D lane closed - TX-schedule notify cadence retired (starved=%u)\n",
++			      d->kick_starved);
++		return;
++	}
+ 	if (hi5622_data_tx_notify_mode) {
+ 		/* A40 per-push cadence: switch once per association, then one
+ 		 * notify per user-keyed post (pending count), stopped when the
+@@ -2288,6 +2434,7 @@
+ 	unsigned long flags;
+ 	int n = 0;
+ 	unsigned int i;
++	u32 busy, free_slots;
+ 
+ 	if (!c || !buf)
+ 		return -EINVAL;
+@@ -2300,6 +2447,10 @@
+ 	if (len == 0)
+ 		return 0;
+ 	spin_lock_irqsave(&d->lock, flags);
++	/* A106c: the true free count (the old formula lied while slots were
++	 * quarantined: it printed free=16 with 16/16 device-owned). */
++	busy = (u32)d->in_flight + d->quarantined;
++	free_slots = busy < HDTX_POOL_DEPTH ? HDTX_POOL_DEPTH - busy : 0u;
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+ 			       "data-tx: data_tx=%u peer_required=%u protect=%u timeout_ms=%u stalled=%u failed=%u pool=%u in_flight=%u free=%u ap_ready=%u\n",
+@@ -2308,11 +2459,11 @@
+ 			       hi5622_data_tx_timeout_ms,
+ 			       d->stalled ? 1u : 0u, d->failed ? 1u : 0u,
+ 			       HDTX_POOL_DEPTH, d->in_flight,
+-			       (unsigned int)(HDTX_POOL_DEPTH - d->in_flight),
++			       free_slots,
+ 			       hi5622_data_tx_ap_ready ? 1u : 0u);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx tx: posts=%u completed=%u protected=%u unprotected=%u dropped(off=%u gate=%u peer=%u unauth=%u big=%u short=%u nonlin=%u full=%u preattach=%u stalled=%u) timeouts=%u recovered=%u quarantined=%u stray=%u poll_errors=%u probes=%u\n",
++			       "data-tx tx: posts=%u completed=%u protected=%u unprotected=%u dropped(off=%u gate=%u peer=%u unauth=%u big=%u short=%u nonlin=%u full=%u preattach=%u stalled=%u) timeouts=%u recovered=%u quarantined=%u stray=%u poll_errors=%u probes=%u reclaimed=%u qcount=%u dropped_quarantined=%u u1t0_w=%u u1t0_r=%u\n",
+ 			       d->posts, d->completed, d->protected_tx,
+ 			       d->unprotected_tx, d->dropped_off,
+ 			       d->dropped_gate, d->dropped_peer,
+@@ -2322,7 +2473,10 @@
+ 			       d->dropped_stalled, d->timeouts,
+ 			       d->recovered, d->quarantined,
+ 			       d->stray_completions, d->poll_errors,
+-			       d->probe_posts);
++			       d->probe_posts, d->reclaimed,
++			       (unsigned int)(d->ub[0].qcount + d->ub[1].qcount),
++			       d->dropped_quarantined, d->ub[1].last_wptr,
++			       d->ub[1].last_rptr);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+ 			       "data-tx eapol: posts=%u tx=%u msg1=%u msg3=%u 4_4_like=%u (posts = EAPOL frames submitted; tx/msg1/msg3 = completed; not used to authorize - hostapd .change_station owns AUTHORIZED)\n",
+@@ -2351,7 +2505,7 @@
+ 			       d->rate_probe_reported ? 1u : 0u);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u retries=%u err=%d} (cells/entries/txba in dp_tx_status)\n",
++			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u starved=%u retries=%u err=%d} (cells/entries/txba in dp_tx_status)\n",
+ 			       hi5622_data_tx_user, d->peer_user,
+ 			       d->peer_bound ? 1u : 0u, d->peer_binds,
+ 			       d->peer_busy, d->dropped_user_unbound,
+@@ -2360,8 +2514,8 @@
+ 			       hi5622_data_tx_kick, hi5622_data_tx_notify_mode,
+ 			       d->kick_phase, d->kick_switch_sent ? 1u : 0u,
+ 			       d->kick_frames, d->kick_notifies,
+-			       d->notify_pending, d->kick_retries,
+-			       d->kick_err);
++			       d->notify_pending, d->kick_starved,
++			       d->kick_retries, d->kick_err);
+ 	/* A102 read-only deciders (decode a101-hal-req-user-count [V]): the
+ 	 * firmware TXQ pump copies the host table into fw RAM; these CA reads
+ 	 * let a fire prove the pump/tally state.  Same window/armed gate as the
