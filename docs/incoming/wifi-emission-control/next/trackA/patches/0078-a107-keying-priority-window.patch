@@ -1,0 +1,285 @@
+--- a/hi5622_driver.h
++++ b/hi5622_driver.h
+@@ -10,6 +10,7 @@
+ #ifndef _HI5622_DRIVER_H
+ #define _HI5622_DRIVER_H
+ 
++#include <linux/atomic.h>
+ #include <linux/bitops.h>
+ #include <linux/completion.h>
+ #include <linux/device.h>
+@@ -95,10 +96,32 @@
+ 	/* vendor host record g_dmac_to_hmac_read_msg[2] (0x64 B stride) */
+ 	u8			read_msg[2][HI5622_FW_REC_LEN];
+ 
++	/* A107 (round380 fire): H2D priority window - entered by the AP-MLME
++	 * AUTHORIZED re-post workfn while it posts the station-keying subframes.
++	 * Non-essential/periodic H2D posters (EAPOL mirror, keepalive, AP-MLME
++	 * probe responses) skip their post while the window is held so they
++	 * cannot take the single HCC announce slot from the keying sequence.
++	 * The window is time-bounded in hi5622_h2d_priority_active(). */
++	atomic_t		h2d_priority;		/* 0 = window off, 1 = held */
++	unsigned long		h2d_priority_j;		/* jiffies at window entry */
++	u32			h2d_priority_entries;	/* window open count */
++	u32			h2d_priority_long;	/* leaves observed > 300 ms */
++	u32			prio_skipped_mirror;	/* EAPOL-mirror posts skipped */
++	u32			prio_skipped_keepalive;	/* keepalive posts skipped */
++	u32			prio_skipped_probe;	/* probe responses skipped */
++
+ 	/* doorbell send path serialization (H2D) */
+ 	spinlock_t		doorbell_lock;
+ };
+ 
++/* A107 H2D priority window helpers (implemented in hi5622_ap_mlme.c).  Only
++ * the AUTHORIZED re-post workfn enters/leaves the window; every other H2D
++ * poster tests hi5622_h2d_priority_active() and defers its non-essential
++ * post with a counted skip. */
++void hi5622_h2d_priority_enter(struct hi5622_pci *ctx, const char *reason);
++void hi5622_h2d_priority_leave(struct hi5622_pci *ctx);
++bool hi5622_h2d_priority_active(struct hi5622_pci *ctx);
++
+ /* ---------------------------------------------------------------------
+  * Address translation: device CA -> host BAR0 offset, range-checked.
+  *
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -643,6 +643,89 @@
+ 	return -ETIMEDOUT;
+ }
+ 
++/* A107 (round380 fire): H2D priority window.  The AUTHORIZED re-post holds
++ * it while it posts the three station-keying subframes; the non-essential
++ * H2D posters test hi5622_h2d_priority_active() and defer with a counted
++ * skip.  The window is time-bounded so a stalled owner can never suppress
++ * the wire for longer than ~half a second. */
++#define HAP_PRIO_MAX_MS		500u	/* hard cap: active() reports false after this */
++#define HAP_PRIO_LONG_MS	300u	/* diagnostic: a hold longer than this is logged */
++
++void hi5622_h2d_priority_enter(struct hi5622_pci *ctx, const char *reason)
++{
++	if (!ctx)
++		return;
++	ctx->h2d_priority_entries++;
++	ctx->h2d_priority_j = jiffies;
++	atomic_set(&ctx->h2d_priority, 1);
++	if (ctx->h2d_priority_entries == 1u)
++		dev_info(&ctx->pdev->dev,
++			 "ap_mlme: H2D priority window opened (%s) - non-essential H2D posts are deferred until the AUTHORIZED re-post finishes\n",
++			 reason ? reason : "repost");
++}
++
++void hi5622_h2d_priority_leave(struct hi5622_pci *ctx)
++{
++	unsigned long held;
++
++	if (!ctx)
++		return;
++	if (atomic_xchg(&ctx->h2d_priority, 0) == 0)
++		return;	/* already off (e.g. the ap_down safety release) */
++	held = jiffies - ctx->h2d_priority_j;
++	if (jiffies_to_msecs(held) > HAP_PRIO_LONG_MS) {
++		ctx->h2d_priority_long++;
++		dev_info_once(&ctx->pdev->dev,
++			      "ap_mlme: H2D priority window held %u ms (> %u ms) - non-essential H2D posts were deferred for that long\n",
++			      jiffies_to_msecs(held), HAP_PRIO_LONG_MS);
++	}
++}
++
++bool hi5622_h2d_priority_active(struct hi5622_pci *ctx)
++{
++	if (!ctx || !atomic_read(&ctx->h2d_priority))
++		return false;
++	if (time_after(jiffies, ctx->h2d_priority_j +
++		       msecs_to_jiffies(HAP_PRIO_MAX_MS)))
++		return false;	/* fail-open safety: never suppress > ~500 ms */
++	return true;
++}
++
++/* A107: post the missing AUTHORIZED re-post subframes back-to-back while the
++ * H2D priority window is held.  Each subframe is preceded by the A106a
++ * wire-ready wait (no announce/gap pending, lane open) and
++ * hi5622_frame_post() itself waits for its own announce to be consumed
++ * before returning (its step 4), so the next subframe always starts from a
++ * consumed announce.  *mask is updated only for a subframe that committed;
++ * -ENETDOWN means the H2D lane closed (fail fast at the caller). */
++static int hap_auth_repost_subframes(const u8 *mac, u16 aid, u8 *mask)
++{
++	int rc = 0;
++
++	if (!(*mask & 0x1u)) {
++		rc = hap_wait_wire_ready(hap.ctx);
++		if (!rc)
++			rc = hap_post_user_add(mac, aid, 0);
++		if (!rc)
++			*mask |= 0x1u;
++	}
++	if (!rc && !(*mask & 0x2u)) {
++		rc = hap_wait_wire_ready(hap.ctx);
++		if (!rc)
++			rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_ASSOC);
++		if (!rc)
++			*mask |= 0x2u;
++	}
++	if (!rc && !(*mask & 0x4u)) {
++		rc = hap_wait_wire_ready(hap.ctx);
++		if (!rc)
++			rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_FT);
++		if (!rc)
++			*mask |= 0x4u;
++	}
++	return rc;
++}
++
+ static void hap_auth_repost_workfn(struct work_struct *work)
+ {
+ 	struct delayed_work *dw = to_delayed_work(work);
+@@ -677,7 +760,16 @@
+ 	mask = hap.auth_repost_mask;
+ 	mutex_unlock(&hap.lock);
+ 
++	/* A107: the first wire-ready wait stays OUTSIDE the priority window (the
++	 * wait may take up to its 1 s bound; the window must never be held that
++	 * long).  When the wire is ready, hold the window only around the
++	 * back-to-back subframe posts and release it on every path. */
+ 	rc = hap_wait_wire_ready(hap.ctx);
++	if (!rc) {
++		hi5622_h2d_priority_enter(hap.ctx, "ap-mlme-auth-repost");
++		rc = hap_auth_repost_subframes(mac, aid, &mask);
++		hi5622_h2d_priority_leave(hap.ctx);
++	}
+ 	if (rc == -ENETDOWN) {
+ 		mutex_lock(&hap.lock);
+ 		hap.auth_repost_lane_closed = 1u;
+@@ -690,21 +782,6 @@
+ 			 mac, aid, rc);
+ 		return;
+ 	}
+-	if (!rc && !(mask & 0x1u)) {
+-		rc = hap_post_user_add(mac, aid, 0);
+-		if (!rc)
+-			mask |= 0x1u;
+-	}
+-	if (!rc && !(mask & 0x2u)) {
+-		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_ASSOC);
+-		if (!rc)
+-			mask |= 0x2u;
+-	}
+-	if (!rc && !(mask & 0x4u)) {
+-		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_FT);
+-		if (!rc)
+-			mask |= 0x4u;
+-	}
+ 	mutex_lock(&hap.lock);
+ 	hap.auth_repost_mask = mask;
+ 	hap.last_err = rc;
+@@ -769,7 +846,10 @@
+ 	hap.auth_repost_aid = aid;
+ 	memcpy(hap.auth_repost_mac, mac, ETH_ALEN);
+ 	hap.auth_repost_mask = 0u;
+-	schedule_delayed_work(&hap.auth_repost_work, msecs_to_jiffies(200));
++	/* A107: post at the AUTHORIZED edge while the wire is healthy - the
++	 * A106b +200 ms first delay let the mirror/keepalive burst win the
++	 * announce slot in the round380 fire. */
++	schedule_delayed_work(&hap.auth_repost_work, 0);
+ 	mutex_unlock(&hap.lock);
+ 	return 0;
+ }
+@@ -1362,6 +1442,12 @@
+ 		hap.probe_bad++;
+ 		return;
+ 	}
++	/* A107: defer the non-essential probe response while the AUTHORIZED
++	 * re-post holds the H2D priority window (the client retries). */
++	if (hap.ctx && hi5622_h2d_priority_active(hap.ctx)) {
++		hap.ctx->prio_skipped_probe++;
++		return;
++	}
+ 	sa = f->mpdu + 10;	/* addr2 = the probing station */
+ 	rc = hap_build_ap_ies(ies, sizeof(ies), hap.beacon_ies,
+ 			      hap.beacon_ies_len, &ie_len);
+@@ -2415,6 +2501,7 @@
+ 	memset(hap.auth_repost_mac, 0, sizeof(hap.auth_repost_mac));
+ 	mutex_unlock(&hap.lock);
+ (cancel_delayed_work_sync(&hap.auth_repost_work));
++	hi5622_h2d_priority_leave(hap.ctx);	/* A107: release in all paths */
+ 	if (c) {
+ 		mutex_lock(&c->lock);
+ 		c->sta_ops_ap_dev = NULL;
+@@ -2516,7 +2603,7 @@
+ 		      hap.beacon_ies_len);
+ 	if (n > 0 && (size_t)n < len) {
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u mask=0x%x lane_closed=%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u hook{change=%u auth=%u on=%u found=%u repost=%u staflip=%u} last_err=%d\n",
++				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u mask=0x%x lane_closed=%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u hook{change=%u auth=%u on=%u found=%u repost=%u staflip=%u} prio=0x%x entries=%u long=%u skip{mirror=%u ka=%u probe=%u} last_err=%d\n",
+ 				  hap.auth_rsp_tx, hap.auth_refused,
+ 				  hap.auth_tx_refused, hap.assoc_rsp_tx,
+ 				  hap.assoc_noauth, hap.assoc_user_add,
+@@ -2535,6 +2622,12 @@
+ 				  hi5622_ap_mlme_hook_change_found,
+ 				  hi5622_ap_mlme_hook_republish_calls,
+ 				  hi5622_ap_mlme_staflip_republish_calls,
++				  hap.ctx && hi5622_h2d_priority_active(hap.ctx) ? 1u : 0u,
++				  hap.ctx ? hap.ctx->h2d_priority_entries : 0u,
++				  hap.ctx ? hap.ctx->h2d_priority_long : 0u,
++				  hap.ctx ? hap.ctx->prio_skipped_mirror : 0u,
++				  hap.ctx ? hap.ctx->prio_skipped_keepalive : 0u,
++				  hap.ctx ? hap.ctx->prio_skipped_probe : 0u,
+ 				  hap.last_err);
+ 		if (m > 0)
+ 			n += m;
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -1019,6 +1019,15 @@
+ 	if (!d || !d->c || !d->c->ctx)
+ 		return;
+ 	ctx = d->c->ctx;
++	/* A107: while the AUTHORIZED re-post holds the H2D priority window the
++	 * class-5 mirror is non-essential - skip the post (counted) and drop the
++	 * pending copy; the data path itself is not affected. */
++	if (hi5622_h2d_priority_active(ctx)) {
++		ctx->prio_skipped_mirror++;
++		d->eapol_mirror_pending = false;
++		hdtx_mirror.reason = 6u;	/* 6 = deferred by the A107 window */
++		return;
++	}
+ 	len = d->eapol_mirror_len;
+ 	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
+ 		d->eapol_mirror_pending = false;
+@@ -2461,7 +2470,7 @@
+ 			       hi5622_data_tx_ap_ready ? 1u : 0u);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx tx: posts=%u completed=%u protected=%u unprotected=%u dropped(off=%u gate=%u peer=%u unauth=%u big=%u short=%u nonlin=%u full=%u preattach=%u stalled=%u) timeouts=%u recovered=%u quarantined=%u stray=%u poll_errors=%u probes=%u reclaimed=%u qcount=%u dropped_quarantined=%u u1t0_w=%u u1t0_r=%u\n",
++			       "data-tx tx: posts=%u completed=%u protected=%u unprotected=%u dropped(off=%u gate=%u peer=%u unauth=%u big=%u short=%u nonlin=%u full=%u preattach=%u stalled=%u) timeouts=%u recovered=%u quarantined=%u stray=%u poll_errors=%u probes=%u reclaimed=%u qcount=%u dropped_quarantined=%u u1t0_w=%u u1t0_r=%u prio_skip_mirror=%u\n",
+ 			       d->posts, d->completed, d->protected_tx,
+ 			       d->unprotected_tx, d->dropped_off,
+ 			       d->dropped_gate, d->dropped_peer,
+@@ -2474,7 +2483,9 @@
+ 			       d->probe_posts, d->reclaimed,
+ 			       (unsigned int)(d->ub[0].qcount + d->ub[1].qcount),
+ 			       d->dropped_quarantined, d->ub[1].last_wptr,
+-			       d->ub[1].last_rptr);
++			       d->ub[1].last_rptr,
++			       (d->c && d->c->ctx) ?
++				       d->c->ctx->prio_skipped_mirror : 0u);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+ 			       "data-tx eapol: posts=%u tx=%u msg1=%u msg3=%u 4_4_like=%u (posts = EAPOL frames submitted; tx/msg1/msg3 = completed; not used to authorize - hostapd .change_station owns AUTHORIZED)\n",
+--- a/hi5622_keepalive.c
++++ b/hi5622_keepalive.c
+@@ -54,6 +54,15 @@
+ 	(void)w;
+ 	if (!ctx || !ctx->cfg)
+ 		return;
++	/* A107: defer the periodic keep-alive post while the AUTHORIZED re-post
++	 * holds the H2D priority window; keep the cadence by rescheduling. */
++	if (hi5622_h2d_priority_active(ctx)) {
++		ctx->prio_skipped_keepalive++;
++		if (hi5622_keepalive_ms)
++			schedule_delayed_work(&hi5622_keepalive_work,
++					      msecs_to_jiffies(hi5622_keepalive_ms));
++		return;
++	}
+ 	c = ctx->cfg;
+ 	if (!c->wiphy || !c->vap_wdev[0] || !c->vap_dev[0])
+ 		return;

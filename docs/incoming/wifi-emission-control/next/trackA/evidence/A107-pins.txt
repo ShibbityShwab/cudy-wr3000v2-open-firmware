@@ -1,0 +1,12 @@
+== A107 pins (H2D priority/quiet window for the AUTHORIZED station-keying family)
+module cdb1c9adf754359774ae2b96464e04971e92ee710732f4a32b774f00f957e31b size 2192112 params 110
+deploy 7de12c7cea33b5f33e47940e5278463e7a419fa9546871b8429cb268fc71ca7e size 668456
+patch 0078 a67656afcd6c134fad8a4787a85c579eac7c1692a08aa99f7ada6a2ac1640778 size 11709 lines 285 hunks 14 files 4 (hi5622_driver.h, hi5622_ap_mlme.c, hi5622_data_tx.c, hi5622_keepalive.c; +155/-19)
+new  hi5622_data_tx.c 8e5dcadae64c5f72a023759bf0a0f1b79533a4d2a63f080e50ad6a6cca87f23f
+new  hi5622_ap_mlme.c a7072e05c346232a8cea0ae5ff127a4a51abc779c3556d9a638b64fb0d2bbc08
+new  hi5622_driver.h df50978d9996d7d2142bc8e77344584d86a5071d57fda1b9f831443f9af92f20
+new  hi5622_keepalive.c bc33757c45c3f67c8e03eb87480f616604c247c33ff865b8d36b366dc26386f3
+KAT_RC=0 (28/28 blocks; A68 31/31 incl. A107 guard; tools/stockparity_kat_a68.c sha 297e3cd892cb5ae472e62b37fec98bf8ecb086372d0ea9cda9e2671906b3d924)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A107-keying-priority-window.md sha256 b890b6182650b7cd064bd42fed22b2d7fd100db2ed24ac4db51907e815cc2dbc size 11328
+fire read: build/linux-kbuild/waves/round380-a106c/{fire.log,a28/dmesg.txt,a28/h2d_status.txt,a28/cfg80211_status.txt} (VALID A33 PASS-FULL; lane closed after user_add announce stall, auth_repost 2/0 fail=1 mask=0x1)

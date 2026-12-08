@@ -82,6 +82,7 @@ int main(void)
 	char hx[200], *dt = slurp("hi5622_data_tx.c"), *ky = slurp("hi5622_keys.c"), *hd = slurp("h2d_send.c"), *so = slurp("hi5622_sta_ops.c"),
 	     *fh = slurp("h2d_frames.h"), *fc = slurp("h2d_frames.c"),
 	     *am = slurp("hi5622_ap_mlme.c"), *op8 = slurp("hi5622_cfg80211_ops.c"),
+	     *dh = slurp("hi5622_driver.h"), *ka = slurp("hi5622_keepalive.c"),
 	     *sl = slurp("h2d_send_logic.c"), *fp = slurp("hi5622_frame_post.c"), *dt2 = slurp("hi5622_data_tx.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
@@ -281,6 +282,23 @@ int main(void)
 		      strstr(so, "hi5622_ap_mlme_staflip_republish_calls++") != NULL &&
 		      strstr(so, "!was_authorized && s->authorized && s->aid") != NULL &&
 		      strstr(so, "hi5622_ap_mlme_authorized_republish(c, mac, repost_aid)") != NULL);
+	check("A107 H2D priority window (enter/leave symmetry + skips)",
+		      strstr(dh, "atomic_t\t\th2d_priority;") != NULL &&
+		      strstr(dh, "u32\t\t\tprio_skipped_mirror;") != NULL &&
+		      strstr(dh, "void hi5622_h2d_priority_enter(struct hi5622_pci *ctx, const char *reason);") != NULL &&
+		      strstr(dh, "bool hi5622_h2d_priority_active(struct hi5622_pci *ctx);") != NULL &&
+		      count_occ(am, "void hi5622_h2d_priority_enter(") == 1 &&
+		      count_occ(am, "void hi5622_h2d_priority_leave(") == 1 &&
+		      count_occ(am, "hi5622_h2d_priority_enter(hap.ctx, \"ap-mlme-auth-repost\");") == 1 &&
+		      count_occ(am, "hi5622_h2d_priority_leave(hap.ctx);") == 2 &&
+		      strstr(am, "hap_auth_repost_subframes(mac, aid, &mask)") != NULL &&
+		      strstr(am, "schedule_delayed_work(&hap.auth_repost_work, 0);") != NULL &&
+		      strstr(am, "HAP_PRIO_MAX_MS\t\t500u") != NULL &&
+		      strstr(am, "prio_skipped_probe++") != NULL &&
+		      strstr(am, "prio=0x%x entries=%u long=%u skip{mirror=%u ka=%u probe=%u}") != NULL &&
+		      strstr(dt, "hi5622_h2d_priority_active(ctx)") != NULL &&
+		      strstr(dt, "prio_skipped_mirror++") != NULL &&
+		      strstr(ka, "prio_skipped_keepalive++") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
