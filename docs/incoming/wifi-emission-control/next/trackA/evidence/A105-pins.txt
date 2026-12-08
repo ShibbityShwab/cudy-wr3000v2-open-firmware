@@ -1,0 +1,6 @@
+== A105 pins
+module 5810594ae165c290516dd9deed435d43762ac494953dbc202a1e40486d9e8d2d size 2176372 params 110
+deploy 809582407c418d3f7f3da54847057e0598d22ef71d8d20678aea05566f120560 size 662200
+patch 0074 bfa5440ff3cadc7369c89a9e2c55e3ed267b056e006d72808d05b94ea9782ba7 size 5852 lines 195 hunks 6 files 1
+KAT_RC=0 19/19; harness 55/55; CC warnings 0; two builds identical
+report A105-auth-repost-deferred.md sha256 912ce7b7448442856c0e6d2a146c16113aa9c53ca4d6e088c53f29c2e247625f
