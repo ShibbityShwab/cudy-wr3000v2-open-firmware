@@ -736,6 +736,22 @@ int main(void)
 	      am && strstr(am, "A118-fix4: the cached (Re)Assoc Request IEs are KEPT") != NULL &&
 	      soc && strstr(soc, "host-only remove (firmware context + assoc IEs kept for hostapd's re-add)") != NULL &&
 	      soc && strstr(soc, "sta_ops_sme_del_hostonly++;") != NULL);
+	/* ---- A118-fix5 guards (round394): the 0x00E3 rate-vector config must be
+	 * retryable (a transient commit-recheck -EBUSY must NOT consume the
+	 * one-shot), applied PER STATION in host-SME mode, and re-applied by the
+	 * fast-path re-add / AUTHORIZED republish; without user+0x32A bits0/2 and
+	 * u16 user+0x328=0x0EFF the TX descriptor rate word is 0 and the MAC
+	 * completes frames without a PPDU (EAPOL msg1 never radiates). */
+	check("A118-fix5 rate-vector 0x00E3 retryable + per-station in host-SME",
+	      am && strstr(am, "A118-fix5: one 0x00E3 post sequence with pre-commit retries") != NULL &&
+	      am && strstr(am, "hap_post_rate_vector_cfg_sta") != NULL &&
+	      am && strstr(am, "s->rate_cfg_done = true;") != NULL &&
+	      am && strstr(am, "hap.assoc_rate_cfg_retries++;") != NULL &&
+	      am && strstr(am, "rate_cfg_ok=%u rate_cfg_fail=%u rate_cfg_retries=%u") != NULL &&
+	      am && strstr(am, "one-shot is consumed only on SUCCESS") != NULL &&
+	      am && strstr(am, "re-add also applies the per-station rate-vector") != NULL &&
+	      am && strstr(am, "last chance to apply the per-station rate-vector") != NULL &&
+	      am && strstr(am, "hap_rate_vector_cfg_gate(hi5622_ap_mlme_rate_vector_cfg, &sent)") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

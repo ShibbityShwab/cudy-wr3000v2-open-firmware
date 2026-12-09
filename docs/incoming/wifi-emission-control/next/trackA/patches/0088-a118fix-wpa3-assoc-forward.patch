@@ -9,7 +9,20 @@
  
  unsigned int hi5622_ap_mlme_user_cfg;
  module_param_named(ap_mlme_user_cfg, hi5622_ap_mlme_user_cfg, uint, 0644);
-@@ -279,6 +279,9 @@
+@@ -237,6 +237,12 @@
+ 	u8	fw_keying_mask;	/* A108: keying subframes committed at assoc:
+ 				 * bit0 g0/id7 user_add, bit1 0x07D2 state 1,
+ 				 * bit2 0x07D2 state 3 (resume-only re-post) */
++	/* A118-fix5: the one-shot rate-vector config key 0x00E3 was applied for
++	 * THIS station's firmware user (user+0x32A bits0/2, u16 user+0x328 =
++	 * 0x0EFF).  Per-station, because the host-SME lifecycle creates users
++	 * after the module-load one-shot may already have been consumed, and a
++	 * failed post must stay retryable. */
++	bool	rate_cfg_done;
+ };
+ 
+ struct hap_mlme {
+@@ -279,6 +285,9 @@
  	u32	assoc_asoc_syn, assoc_rsp_tx, assoc_tx_refused, assoc_host;
  	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
  	u32	assoc_user_cfg, assoc_user_cfg_refused;
@@ -19,7 +32,16 @@
  	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
  	u32	assoc_band_ctx_320;	/* A99 0x320 (strict-range no-op) posts */
  	u32	assoc_band_ctx_322;	/* A103 0x322 per-TID validity posts */
-@@ -330,6 +333,116 @@
+@@ -296,6 +305,8 @@
+ 	u8	auth_repost_mac[6];
+ 	/* A55f: the default-off 0x00E3 rate-vector config-key post */
+ 	u32	assoc_rate_cfg, assoc_rate_cfg_refused;
++	/* A118-fix5: pre-commit -EBUSY retries of the 0x00E3 / 0x014D posts. */
++	u32	assoc_rate_cfg_retries;
+ 	u32	rate_cfg_oneshot;
+ 	/* A56: allowlisted 0x014D rate-context-init lever (default off via
+ 	 * rate_vector_cfg=1) - at most one batch per load, never retried. */
+@@ -330,6 +341,116 @@
  u32 hi5622_ap_mlme_hook_republish_calls;	/* re-post requests from the hook */
  u32 hi5622_ap_mlme_staflip_republish_calls;	/* re-post requests from the sta_ops 0->1 trigger */
  
@@ -136,7 +158,181 @@
  static struct hap_rxq_entry hap_q[HAP_QUEUE_DEPTH];
  static spinlock_t hap_q_lock;
  static unsigned int hap_q_head;
-@@ -2200,6 +2313,262 @@
+@@ -834,6 +955,11 @@
+ 		 mac, aid, tries, mask);
+ }
+ 
++/* A118-fix5: defined below (the rate-vector family); the AUTHORIZED republish
++ * uses it for the per-station 0x00E3 rescue. */
++static void hap_post_rate_vector_cfg_sta(const u8 *sta,
++					 struct hap_sta_entry *s);
++
+ int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
+ 					const u8 *mac, u16 aid)
+ {
+@@ -865,6 +991,11 @@
+ 		return 0;	/* one-shot per station */
+ 	}
+ 	if (stored == 0x7u) {
++		/* A118-fix5: last chance to apply the per-station rate-vector
++		 * config before the data burst (a refused 0x00E3 at assoc must
++		 * not leave the TX rate word zero forever). */
++		if (hap_mlme_host_sme(hi5622_ap_mlme) && st)
++			hap_post_rate_vector_cfg_sta(mac, st);
+ 		/* Nothing left to post: record the one-shot outcome and return
+ 		 * without scheduling the workfn (no H2D frame, no priority
+ 		 * window).  attempts stays 0 - the expected A108 decider. */
+@@ -1883,7 +2014,7 @@
+ {
+ 	u8 body[26];
+ 	u32 live_user_ca = 0u, val;
+-	unsigned int i;
++	unsigned int i, attempt;
+ 	int rc;
+ 
+ 	if (hi5622_ap_mlme_rate_vector_cfg != 1u)
+@@ -1920,12 +2051,25 @@
+ 		if (hap_build_ctx_init_body((char *)body, hap_ctx_init_addr[i],
+ 					    val) != 26u)
+ 			break;
+-		rc = hap_post_cfg_frame_ex("ap_mlme_ctx_init",
+-					   0x014du, body, 26u, 4u, 0x00u);
++		/* A118-fix5: a pre-commit -EBUSY (commit recheck: an in-flight
++		 * H2D message) is transient; retry the frame like the 0x00E3
++		 * post (round394 lost 0x00E3 this way). */
++		for (attempt = 0; attempt < 3u; attempt++) {
++			if (attempt) {
++				hap.assoc_rate_cfg_retries++;
++				msleep(5);
++			}
++			rc = hap_post_cfg_frame_ex("ap_mlme_ctx_init",
++						   0x014du, body, 26u, 4u, 0x00u);
++			if (!rc)
++				break;
++			if (rc != -EBUSY && rc != -EAGAIN)
++				break;
++		}
+ 		if (rc) {
+ 			hap.ctx_init_state = 4u;
+ 			dev_warn(&hap.ctx->pdev->dev,
+-				 "ctx-init: post-failed frame=%u addr=0x%08x rc=%d (no retry)\n",
++				 "ctx-init: post-failed frame=%u addr=0x%08x rc=%d (retryable)\n",
+ 				 i, hap_ctx_init_addr[i], rc);
+ 			hap_witness_ctx_init();
+ 			return;
+@@ -1955,16 +2099,49 @@
+ 	*posted = hap.ctx_init_posted;
+ }
+ 
+-static void hap_post_rate_vector_cfg(const u8 *sta)
++/* A118-fix5: one 0x00E3 post sequence with pre-commit retries.  The round394
++ * fire showed the decisive failure:
++ *   frame post 'ap_mlme_rate_vector_cfg': commit recheck failed (inflight=0x8)
++ *   -> -EBUSY, and the one-shot gate had already been consumed, so the config
++ *   was lost for the rest of the module load.
++ * Without user+0x32A bits0/bit2 and u16 user+0x328=0x0EFF the firmware
++ * FUN_000D6326 returns a ZERO TX rate word, the TX descriptor goes out rateless
++ * (desc+0xCC=0) and the MAC completes the frame without a PPDU - exactly the
++ * round394 "EAPOL msg1 completed by the firmware but never on air". */
++static int hap_post_rate_vector_cfg_raw(const u8 *sta)
+ {
+ 	u8 body[20];
++	unsigned int attempt;
++	int rc = -EAGAIN;
++
++	hap_build_rate_vector_body(body, sta);
++	for (attempt = 0; attempt < 3u; attempt++) {
++		if (attempt) {
++			hap.assoc_rate_cfg_retries++;
++			msleep(5);
++		}
++		rc = hap_post_cfg_frame("ap_mlme_rate_vector_cfg", 0x00e3u,
++					body, (u16)sizeof(body));
++		if (!rc)
++			break;
++		if (rc != -EBUSY && rc != -EAGAIN)
++			break;
++	}
++	return rc;
++}
++
++/* In-driver AP MLME assoc path (ap_mlme=1, the accepted WPA2 line): one 0x00E3
++ * per module load.  A118-fix5: the one-shot is consumed only on SUCCESS, so a
++ * transient post refusal stays retryable (the accepted success path posts the
++ * same single frame at the same place - unchanged). */
++static void hap_post_rate_vector_cfg(const u8 *sta)
++{
+ 	unsigned int sent = hap.rate_cfg_oneshot;
+ 	int rc;
+ 
+ 	if (hi5622_ap_mlme_rate_vector_cfg == 0u)
+ 		return;
+ 	rc = hap_rate_vector_cfg_gate(hi5622_ap_mlme_rate_vector_cfg, &sent);
+-	hap.rate_cfg_oneshot = sent;
+ 	if (rc == 1)
+ 		return;
+ 	if (rc < 0) {
+@@ -1974,21 +2151,55 @@
+ 			 hi5622_ap_mlme_rate_vector_cfg);
+ 		return;
+ 	}
+-	hap_build_rate_vector_body(body, sta);
+-	rc = hap_post_cfg_frame("ap_mlme_rate_vector_cfg", 0x00e3u, body,
+-				(u16)sizeof(body));
++	rc = hap_post_rate_vector_cfg_raw(sta);
+ 	if (rc) {
+ 		hap.assoc_rate_cfg_refused++;
+ 		dev_warn(&hap.ctx->pdev->dev,
+-			 "ap_mlme: rate-vector config-key 0x00E3 NOT posted (%d) - association continues (fail-closed)\n",
++			 "ap_mlme: rate-vector config-key 0x00E3 NOT posted (%d) - retryable (one-shot NOT consumed)\n",
+ 			 rc);
+ 		return;
+ 	}
++	hap.rate_cfg_oneshot = 1u;
+ 	hap.assoc_rate_cfg++;
+ 	dev_info(&hap.ctx->pdev->dev,
+ 		 "ap_mlme: rate-vector config-key 0x00E3 posted (user+0x32A bit0/bit2, u16 user+0x328=0x0EFF; one-shot)\n");
+ }
+ 
++/* A118-fix5 (ap_mlme=2 host userspace AP-SME): per-station 0x00E3.  hostapd's
++ * station lifecycle creates users long after the module-load one-shot may have
++ * been consumed (and a refused post must be retried on the next station
++ * add/resume or at AUTHORIZED).  The flag lives on the station entry, so a
++ * fast-path re-add and the A104 AUTHORIZED republish still apply it. */
++static void hap_post_rate_vector_cfg_sta(const u8 *sta, struct hap_sta_entry *s)
++{
++	int rc;
++
++	if (hi5622_ap_mlme_rate_vector_cfg == 0u || !sta || !s ||
++	    s->rate_cfg_done)
++		return;
++	if (hi5622_ap_mlme_rate_vector_cfg > 1u) {
++		hap.assoc_rate_cfg_refused++;
++		dev_warn(&hap.ctx->pdev->dev,
++			 "ap_mlme: rate_vector_cfg=%u invalid (>1) - no per-station 0x00E3 post\n",
++			 hi5622_ap_mlme_rate_vector_cfg);
++		return;
++	}
++	rc = hap_post_rate_vector_cfg_raw(sta);
++	if (rc) {
++		hap.assoc_rate_cfg_refused++;
++		dev_warn(&hap.ctx->pdev->dev,
++			 "ap_mlme: rate-vector config-key 0x00E3 for %pM AID %u NOT posted (%d) - retryable, TX rate word stays 0 (the MAC will not radiate)\n",
++			 sta, s->aid, rc);
++		return;
++	}
++	s->rate_cfg_done = true;
++	hap.rate_cfg_oneshot = 1u;
++	hap.assoc_rate_cfg++;
++	dev_info(&hap.ctx->pdev->dev,
++		 "ap_mlme: rate-vector config-key 0x00E3 applied for %pM AID %u (user+0x32A bit0/bit2, u16 user+0x328=0x0EFF -> TX rate word 0x0EFF)\n",
++		 sta, s->aid);
++}
++
+ static void hap_handle_assoc(struct himg2_rx_frame *f)
+ {
+ 	struct hap_assoc_req req;
+@@ -2200,6 +2411,267 @@
  		 hap.assoc_rsp_tx, hap.rx_auth, hap.rx_assoc);
  }
  
@@ -216,6 +412,11 @@
 +	mutex_lock(&hap.lock);
 +	s = hap_sta_find(mac, false);
 +	if (hap.up && hap.ctx && s && (s->fw_keying_mask & 0x7u) == 0x7u) {
++		/* A118-fix5: the re-add also applies the per-station rate-vector
++		 * config when the user never received it (round394: the one-shot
++		 * 0x00E3 post was refused with -EBUSY and lost, leaving the TX
++		 * rate word zero for the whole station lifetime). */
++		hap_post_rate_vector_cfg_sta(mac, s);
 +		s->associated = true;
 +		s->host_notified = true;
 +		mutex_unlock(&hap.lock);
@@ -316,7 +517,7 @@
 +				hap.assoc_user_cfg++;
 +			}
 +		}
-+		hap_post_rate_vector_cfg(mac);
++		hap_post_rate_vector_cfg_sta(mac, s);
 +		hap_post_rate_ctx_init();
 +		s->associated = true;
 +		s->host_notified = true;	/* hostapd is the SME and knows */
@@ -399,7 +600,7 @@
  static void hap_handle_teardown(struct himg2_rx_frame *f, u8 subtype)
  {
  	const u8 *mac = f->addr2;
-@@ -2384,6 +2753,17 @@
+@@ -2384,6 +2856,17 @@
  	int type;
  	bool is_auth = false;
  
@@ -417,7 +618,7 @@
  	if (!hap_mlme_gate(hi5622_ap_mlme)) {
  		hap.rx_rj_gate++;
  		return 0;
-@@ -2508,10 +2888,12 @@
+@@ -2508,10 +2991,12 @@
  	bool found = false;
  	unsigned int i;
  
@@ -433,7 +634,7 @@
  			     hi5622_ap_mlme);
  		return 0;
  	}
-@@ -2571,10 +2953,15 @@
+@@ -2571,10 +3056,15 @@
  				 HAP_MGMT_FILTER_BITS);
  	}
  	dev_info(&c->ctx->pdev->dev,
@@ -451,13 +652,13 @@
  	/* A64: the ap_mlme=1 line actually starts the AP here (the scan
  	 * start_ap success hook is not the exercised path in that line); open
  	 * the bounded early RX arm+drain window from this common AP-UP point.
-@@ -2777,6 +3164,25 @@
+@@ -2777,6 +3267,28 @@
  		if (m > 0)
  			n += m;
  	}
 +	if (n > 0 && (size_t)n < len) {
 +		int m = scnprintf(buf + n, len - (size_t)n,
-+				  "ap-mlme host-sme: mode=%u (2=host userspace AP-SME) rx_host_sme=%u rx_assoc_fwd=%u fw_sta_ok=%u fw_sta_fail=%u fw_resume=%u cache_ok=%u cache_miss=%u cache_evict=%u teardown=%u unassoc_add=%u assoc_prov=%u add_fast=%u add_retries=%u\n",
++				  "ap-mlme host-sme: mode=%u (2=host userspace AP-SME) rx_host_sme=%u rx_assoc_fwd=%u fw_sta_ok=%u fw_sta_fail=%u fw_resume=%u cache_ok=%u cache_miss=%u cache_evict=%u teardown=%u unassoc_add=%u assoc_prov=%u add_fast=%u add_retries=%u rate_cfg_ok=%u rate_cfg_fail=%u rate_cfg_retries=%u\n",
 +				  hi5622_ap_mlme, hap.rx_host_sme,
 +				  hi5622_ap_mlme_host_sme_fwd,
 +				  hi5622_ap_mlme_host_sme_fw_ok,
@@ -470,7 +671,10 @@
 +				  hi5622_ap_mlme_host_sme_unassoc_add,
 +				  hi5622_ap_mlme_host_sme_assoc_prov,
 +				  hi5622_ap_mlme_host_sme_add_fast,
-+				  hi5622_ap_mlme_host_sme_add_retries);
++				  hi5622_ap_mlme_host_sme_add_retries,
++				  hap.assoc_rate_cfg,
++				  hap.assoc_rate_cfg_refused,
++				  hap.assoc_rate_cfg_retries);
 +		if (m > 0)
 +			n += m;
 +	}
