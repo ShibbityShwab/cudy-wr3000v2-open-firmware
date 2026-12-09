@@ -420,7 +420,17 @@ int main(void)
 		      strstr(dt, "h2d_build_cfg_0516(pf, 0u, 0u, 0u, &herr)") != NULL &&
 		      strstr(dt, "wedge_recover=%d recov_sent=%u recov_ok=%u recov_fail=%u") != NULL &&
 		      strstr(dt, "restart{b146c=%u/%u pl1a00=0x%08x/0x%08x") != NULL &&
-		      count_occ(dt, "0x0515") == 0);
+		      count_occ(dt, "0x0515") == 0 &&
+		/* A115-fix (audit round389 B1): the dfd>=cap pre-wedge classification
+		 * is independent of the later -EALREADY rc. */
+      strstr(dt, "bool pre_wedge = false;") != NULL &&
+      strstr(dt, "if (db >= HDTX_DP_PROBE_CAP)\n\t\tpre_wedge = true;") != NULL &&
+      strstr(dt, "wedge = !pass && (pre_wedge ||") != NULL &&
+		/* A115-fix (audit N1): a body_len outside the two decoded lengths is an
+		 * EALG refusal before the envelope check (legacy A49 vector stays 55/55;
+		 * the updated vector adds the 0x0516 accept/GET/restore/id checks). */
+      strstr(dfc, "if (body_len != H2D_ALG_BODY_LEN &&") != NULL &&
+      strstr(dfc, "body_len != H2D_ALG_TEARDOWN_BODY_LEN)") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

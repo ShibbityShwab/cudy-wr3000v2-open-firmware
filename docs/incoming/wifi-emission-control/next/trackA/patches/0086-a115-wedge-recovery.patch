@@ -101,16 +101,17 @@
  /* A112: post exactly ONE 64-B plaintext MSDU on the DP lane uid1/TID0 through
   * the normal publish path (diagnostic == 2 marks the probe so it bypasses the
   * A112 cap and the class-5 mirror).  Return 0 when committed. */
-@@ -1802,7 +1875,7 @@
+@@ -1802,7 +1875,8 @@
  	u32 ra, da, pa, sa;
  	unsigned int i, tries;
  	u32 ms;
 -	bool posted = false, after_ok = false;
 +	bool posted = false, after_ok = false, is_reprobe, pass, wedge;
++	bool pre_wedge = false;
  	int rc = -ENODEV;
  
  	spin_lock_irqsave(&d->lock, flags);
-@@ -1811,6 +1884,12 @@
+@@ -1811,6 +1885,12 @@
  		return;
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -123,7 +124,19 @@
  	/* D5 before: read-only snapshot.  Wait (<=100 ms) for dfd==0 so the
  	 * PASS criterion (dfd returns to 0) is unambiguous; dfd>=2 is the
  	 * firmware WEDGE without dropping a single probe post (one-post rule). */
-@@ -1871,25 +1950,124 @@
+@@ -1823,6 +1903,11 @@
+ 			if (hdtx_dp_probe_snapshot(d, &rb, &db, &pb, &sb))
+ 				break;
+ 		}
++	/* A115-fix (audit round389 B1): classify the dfd>=cap pre-wedge
++	 * INDEPENDENTLY of the later -EALREADY rc, so the dfd=2 dud (no post
++	 * possible) still takes the one-shot cfg 0x0516 recovery path. */
++	if (db >= HDTX_DP_PROBE_CAP)
++		pre_wedge = true;
+ 	if (!rc && db != 0u)
+ 		rc = -EALREADY;	/* dfd not draining: WEDGE before any post */
+ 	/* A112-fix (audit round386 B1/B2): the after values START at the before
+@@ -1871,25 +1956,124 @@
  	d->dp_probe_prod_after = pa;
  	d->dp_probe_st_before = sb;
  	d->dp_probe_st_after = sa;
@@ -135,7 +148,7 @@
 +	/* A115: the WEDGE classification (A112 fail paths): dfd already at the
 +	 * firmware 2-node cap before the probe, or a post whose rptr advanced
 +	 * while dfd stayed sticky / the status register stayed frozen. */
-+	wedge = !pass && ((!rc && db >= HDTX_DP_PROBE_CAP) ||
++	wedge = !pass && (pre_wedge ||
 +			  (posted && after_ok && (u16)(ra - rb) >= 1u));
 +	if (pass) {
 +		spin_lock_irqsave(&d->lock, flags);
@@ -263,7 +276,7 @@
  }
  
  /* A114: one-shot kick used by BOTH probe triggers (the AUTHORIZED edge and the
-@@ -3177,7 +3355,7 @@
+@@ -3177,7 +3361,7 @@
  				       u0a, u0b, u0c);
  		if (n < (int)len)
  			n += scnprintf(buf + n, len - (size_t)n,
@@ -272,7 +285,7 @@
  				       d->dp_probe_state, d->dp_probe_posts,
  				       d->dp_probe_pass, d->dp_probe_fail,
  				       d->dp_probe_nofetch, d->dp_probe_cap_drop,
-@@ -3188,7 +3366,19 @@
+@@ -3188,7 +3372,19 @@
  					     d->dp_probe_rptr_before),
  				       d->dp_probe_dfd_before, d->dp_probe_dfd_after,
  				       d->dp_probe_prod_before, d->dp_probe_prod_after,
@@ -305,12 +318,17 @@
   * firmware user (the AID posted by user_add g0 id7) after a successful
 --- a/h2d_frames.c
 +++ b/h2d_frames.c
-@@ -217,12 +217,26 @@
+@@ -217,12 +217,32 @@
  	if (h2d_get16(f->payload + 8) != H2D_ALG_TYPE)
  		return H2D_EALG;
  	body_len = h2d_get16(f->payload + 0x0au);
 -	if (body_len != H2D_ALG_BODY_LEN)
--		return H2D_EALG;
++	/* A115-fix (audit N1): a body_len outside the two decoded lengths is
++	 * still an id/length (EALG) refusal exactly as the A48 legacy host
++	 * vector expects, before the envelope-length consistency check. */
++	if (body_len != H2D_ALG_BODY_LEN &&
++	    body_len != H2D_ALG_TEARDOWN_BODY_LEN)
+ 		return H2D_EALG;
  	if ((u32)f->payload_len != (u32)H2D_ALG_PREFIX_LEN + body_len +
  				    (u32)H2D_ALG_PAD_LEN)
  		return H2D_ELEN;
@@ -334,7 +352,7 @@
  	if (key == H2D_ALG_CFG_SEL) {
  		/* 0x2BD: body[2] = action (0 = set; a get would only read the
  		 * selector), body[0xA] = new selector class (0..7). */
-@@ -624,6 +638,25 @@
+@@ -624,6 +644,25 @@
  				      data, len, tail, err);
  }
  
