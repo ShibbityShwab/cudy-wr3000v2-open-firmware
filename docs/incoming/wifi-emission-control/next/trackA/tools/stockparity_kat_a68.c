@@ -796,7 +796,7 @@ int main(void)
 	 * fail_rc=-16 fail_stage=post) and never retry a committed post (A115);
 	 * the EAPOL post's TXQ key (user/tid/ring wptr) is a first-class decider. */
 	check("A118-fix7 direct-EAPOL mirror pre-commit retry + EAPOL TXQ decider",
-	      dt && strstr(dt, "A118-fix7: the class-5 direct mirror is the EAPOL msg1 carrier") != NULL &&
+	      dt && strstr(dt, "A118-fix7/9/10: the class-5 direct mirror is the EAPOL msg1") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.post_retries++;") != NULL &&
 	      dt && strstr(dt, "hi5622_frame_post_phase(ctx, wire, wire_len,") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.post_committed++;") != NULL &&
@@ -819,10 +819,30 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.prio_wait_ms += waited;") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.prio_skips++;") != NULL &&
 	      dt && strstr(dt, "EAPOL mirror dropped - A107 H2D priority window still active after") != NULL &&
-	      dt && strstr(dt, "A118-fix9: retry budget raised 3 -> 5 attempts") != NULL &&
-	      dt && strstr(dt, "attempt < 5u") != NULL &&
-	      dt && strstr(dt, "A115 still forbids retrying a COMMITTED post") != NULL &&
+	      /* fix10 superseded the fix9 5-attempt budget with an 8-attempt
+	       * budget that keeps the same A115 committed-post rule (pinned by
+	       * the A118-fix10 guard below). */
+	      dt && strstr(dt, "A115: a COMMITTED post is never retried") != NULL &&
 	      hd && strstr(hd, "prio_waits=%u prio_wait_ms=%u prio_skips=%u") != NULL);
+	/* ---- A118-fix10 guards (round401): the class-5 direct EAPOL mirror must
+	 * carry a read-only direct-leg TX-status witness (D2H 0x01F3 proxy: base at
+	 * each committed post + delta/seen/ms), a longer bounded pre-commit budget
+	 * (8 attempts, 3-8 ms) with committed-post-never-retried (A115), and a
+	 * bounded deterministic fallback: re-post the same direct frame once when
+	 * no 0x01F3 event follows a committed unicast unprotected EAPOL post. */
+	check("A118-fix10 direct-EAPOL TX-status witness + 8-attempt retry + 0x01F3 fallback",
+	      dt && strstr(dt, "A118-fix10: one bounded pre-commit post sequence") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror_post_wire") != NULL &&
+	      dt && strstr(dt, "for (attempt = 0; attempt < 8u; attempt++)") != NULL &&
+	      dt && strstr(dt, "u32 txbase = hi5622_mgmt_tx_status_count();") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.txdone_base = txbase;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.txdone_seen++;") != NULL &&
+	      dt && strstr(dt, "HDTX_MIRROR_TXDONE_WAIT_MS") != NULL &&
+	      dt && strstr(dt, "HDTX_MIRROR_FALLBACK_MAX") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.fallback_reposts++;") != NULL &&
+	      dt && strstr(dt, "no 0x01F3 direct-leg status within %u ms") != NULL &&
+	      dt && strstr(dt, "extern u32 hi5622_mgmt_tx_status_count(void);") != NULL &&
+	      hd && strstr(hd, "txdone_posts=%u txdone_total=%u txdone_base=%u txdone_after=%u txdone_seen=%u txdone_ms=%u fallback_reposts=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -87,7 +87,7 @@ int main(void)
 	check("mirror defers via work", strstr(dt, "schedule_work(&d->eapol_mirror_work)") != NULL &&
 	      strstr(dt, "hi5622_frame_post_phase(ctx, wire, wire_len,") != NULL &&
 	      strstr(dt, "\"data_eapol_direct\"") != NULL &&
-	      strstr(dt, "A118-fix7: the class-5 direct mirror is the EAPOL msg1 carrier") != NULL);
+	      strstr(dt, "A118-fix7/9/10: the class-5 direct mirror is the EAPOL msg1") != NULL);
 	check("mirror witness row", strstr(dt, "hi5622_data_tx_mirror_witness") != NULL);
 	check("synthetic zero-nonce one-shot retired",
 	      strstr(ap, "synthetic zero-nonce one-shot msg1 is RETIRED") != NULL);
