@@ -1070,7 +1070,12 @@ int main(void)
 		      ok_fill && ok_plain && ok_parity &&
 		      mg && strstr(mg, "A118-fix21: in host userspace AP-SME mode") != NULL &&
 		      mg && strstr(mg, "mgmt_state.mgmt_fill_posts++") != NULL &&
-		      mg && strstr(mg, "mgmt_fill{posts=%u initial=%u body_bad=%u}") != NULL &&
+		      /* fix21b: own short line (the long mgmt row is truncated in the
+	       * A28 capture) */
+	      mg && strstr(mg, "mgmt_fill: posts=%u initial=%u body_bad=%u") != NULL &&
+	      /* fix21c: the short fill line is emitted BEFORE the long mgmt row */
+	      mg && strstr(mg, "A118-fix21c: emit the short fill line FIRST") != NULL &&
+	      mg && strstr(mg, "mg = mg;") == NULL &&
 		      mg && strstr(mg, "hi5622: mgmt_tx host-SME vendor class fill") != NULL &&
 		      mgl && strstr(mgl, "hi5622_mgmt_ctl_parity || p->ctl_fill") != NULL &&
 		      fapi && strstr(fapi, "ctl_fill") != NULL);

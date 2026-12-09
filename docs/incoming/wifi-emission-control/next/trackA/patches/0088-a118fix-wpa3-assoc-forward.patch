@@ -2294,13 +2294,14 @@
  	(void)ctx;
  	if (!buf || !len)
  		return -EINVAL;
- 	return scnprintf(buf, len,
+-	return scnprintf(buf, len,
 -			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u\n",
-+			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | mgmt_fill{posts=%u initial=%u body_bad=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
++	int n = scnprintf(buf, len,
++			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +854,21 @@
+@@ -616,7 +854,28 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
@@ -2308,9 +2309,6 @@
 +			 mgmt_state.tx_robust, mgmt_state.tx_protected,
 +			 mgmt_state.tx_build_errors, mgmt_state.tx_post_errors,
 +			 mgmt_state.tx_retries, mgmt_state.tx_retry_ok,
-+			 mgmt_state.mgmt_fill_posts,
-+			 mgmt_state.mgmt_fill_initial,
-+			 mgmt_state.mgmt_fill_body_bad,
 +			 (unsigned int)mgmt_state.tx_err_subtype,
 +			 (unsigned int)mgmt_state.tx_err_len,
 +			 mgmt_state.tx_err_rc,
@@ -2320,6 +2318,16 @@
 +			 mgmt_state.rx_sme_assoc,
 +			 mgmt_state.rx_sme_auth_other,
 +			 mgmt_state.rx_sme_dumps);
++	/* A118-fix21b: the long mgmt row is truncated in the A28 capture, so the
++	 * fill deciders get their OWN short line right after it (the rung greps
++	 * 'mgmt_fill:' head -1). */
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
++			       "mgmt_fill: posts=%u initial=%u body_bad=%u\n",
++			       mgmt_state.mgmt_fill_posts,
++			       mgmt_state.mgmt_fill_initial,
++			       mgmt_state.mgmt_fill_body_bad);
++	return n;
  }
  
  void hi5622_mgmt_remove(struct hi5622_pci *ctx)

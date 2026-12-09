@@ -1,29 +1,25 @@
-A118-fix (amended for round413/fix21) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round413/fix21b) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix21, round413 pins)
-  module 4989b0b34f0f425f8c5f5e9fc0988a7e0411aa87f0b73d0164a65b28a04e2f29 2285420 B 111 params
-  deploy 3f82f69e9a9948ffd26f3b2985e2b00cfb08fca779b3c98e13e0c2071616cdba  707652 B
-  builds /tmp/a118fix21/build2|build3 -> evidence build/audit/a118fix21/build{1,2}.log
+NEW (A118-fix21b, round413 pins)
+  module cea44588e30c989771a8f81fb6dc883dba09802202d94a5bb1a035e57edbc044 2285552 B 111 params
+  deploy b5b41a1806c7540974016efe33a2ab03b18a3ba3991135884ecadfa1f554f75b  707740 B
+  builds /tmp/a118fix21b/build2|build3 -> evidence build/audit/a118fix21b/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 56759b7c315dcc0a372982777a3a839c636111d2f89a7a1c4b1f6a9bef9489f3
-         118751 B, 2856 lines, 88 hunks, 18 files, +2006/-112 lines
-  forward/reverse: build/audit/a118fix21/fwd-rev-check.txt
+  sha256 19d86021cae50b4af8966976d7d0a7788f44adf0bb2c077067a66d8fc8567a18
+         119072 B, 2864 lines, 88 hunks, 18 files, +2014/-113 lines
+  forward/reverse: build/audit/a118fix21b/fwd-rev-check.txt
 
-CHANGED (fix21)
-  hi5622_mgmt_logic.h/.c: himg_tx_params.ctl_fill; builder fill condition
-  hi5622_mgmt_ctl_parity || p->ctl_fill (mgmt_ctl_parity stays 0 on the accepted line).
-  hi5622_mgmt.c: ap_mlme=2 host-SME gate sets p.ctl_fill; post-build body sanity
-  (mgmt_fill_body_bad) + mgmt_fill_posts/initial deciders in the mgmt: row + rate-limited dmesg.
-  hi5622_frames_api.h + hi5622_vapscan_provider.c: ctl_fill passthrough.
-  KAT A68 +1 vector (74/74): fill-on -> ctl[4]=1/ctl[5]=subtype with body unchanged; fill-off+parity0
-  -> ctl 0; parity=1 path still works.
+CHANGED (fix21b): hi5622_mgmt.c - the mgmt_fill{posts,initial,body_bad} deciders moved OUT of the long
+  cfg80211 mgmt: row (truncated in the A28 capture) into their OWN short line:
+  "mgmt_fill: posts=%u initial=%u body_bad=%u" emitted right after the mgmt row.
+  Everything else from fix21 unchanged (per-frame ctl_fill routing via himg_tx_params /
+  hi5622_mgmt_tx_params / vapscan bridge, builder condition hi5622_mgmt_ctl_parity || p->ctl_fill,
+  host-SME ap_mlme=2 gate, body-sanity guard mgmt_fill_body_bad, rate-limited dmesg, parity/params).
 
-EVIDENCE (round412 smoke, prior wave): A69 A50MON tag=end frames=188 beacons=120 ap_beacons=43 data=1
-  fromds=1 eapol_to_client=0 mgmt_to_client=33 auth_to_client=2 auth_from_client=20
-  assocresp_to_client=0 our_bss_mgmt=34; hostapd posted EAPOL msg1 4x, client never associated.
-  fix21 applies the A27 class fill that made EAPOL radiate (round405 eapol_to_client=1) to the host-SME
-  MGMT TX path.
+TESTS: KAT 28/28 (A68 74/74 - fix21 vector kept, guard updated for the separate line; A60 PASS;
+  A56 24/24); harness 55/55; fwd/rev identical.
 
-TESTS: KAT 28/28 (A68 74/74; A60 PASS; A56 24/24); harness 55/55; fwd/rev identical.
+FIRE-READ: grep -a 'mgmt_fill:' on the A28 cfg80211_status output -> posts>0 initial>0 body_bad=0 during
+  the SAE window; A69 auth_to_client should rise towards auth_from_client (round412: 2 vs 20).
