@@ -1,148 +1,118 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round404; module eb1d3de5)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round405 + audit B1; module 619c91a7)
 
 STATUS: host-only driver change (NO firmware/device/box contact).  Base tree = A118 (module
-6de1b06c..., 111 params, patch 0087 sha 67c1f379).  Current module **eb1d3de5...** (2,275,324 B, 111
-params); strip-debug deploy **d79061c4...** (705,040 B).  NO new module parameter: the existing ap_mlme
-parameter gains the value **2** (host userspace AP-SME mode); params stay 111 and every ap_mlme=0/1 path
-is unchanged.  Patch 0088 (amended thirteen times, sha **4431d781...**, 102,420 B / 2480 lines / 78 hunks /
-14 files, +1714/-111) covers the mode-2 glue and the fire/audit-driven fixes 391..404.  Read first: the
-A118 report, A27-auth-rsp-tx-decode, A55f/A55g/A55h/A55j/A59/A60/A96/A99/A103/A107/A110/A111/A112 reports
-and the fire records.
+6de1b06c..., 111 params).  Current module **619c91a7...** (2,278,200 B, 111 params); strip-debug deploy
+**d7e588c8...** (705,820 B).  NO new module parameter: the existing ap_mlme parameter value **2** selects
+host userspace AP-SME mode; params stay 111 and every ap_mlme=0/1 path is unchanged.  Patch 0088 (sha
+**65e6f972...**, 106,681 B / 2568 lines / 78 hunks / 14 files, +1802/-111) covers the mode-2 glue and the
+fire/audit-driven fixes 391..405 + audit B1 (fix14b).  Read first: the A118 report,
+A27-auth-rsp-tx-decode, A55f/A55g/A55h/A55j/A59/A60/A96/A99/A103/A107/A110/A111/A112 reports and the
+fire records.
 
-## 0. Verdict chain (390 -> 404) and this amendment
+## 0. Verdict chain (390 -> 405) and this amendment
 
 390..402: SAE forwarding -> ap_mlme=2 host userspace AP SME; auth-time pre-add; mgmt-TX retry/witness;
 always-succeed station lifecycle; rate-vector config; per-user cfg completeness (+audit B1); direct-EAPOL
-mirror retry/TXQ deciders; mirror priority-window wait; global-then-per-frame 0x01F3 TX-status
-(fix11/11b, exact decode per A27 + live bodyprefix); round398 is the ONE boot that radiated the WPA3
-EAPOL msg1 (A69 eapol_to_client=2, verified 153-B FromDS pcap).
+mirror retry/TXQ deciders; mirror priority-window wait; 0x01F3 TX-status (diagnostic, exact decode).
+Round398 is the ONE earlier boot that radiated the WPA3 EAPOL msg1.  Fix13 found the foreign-BSS pcap
+issue and - crucially - the **A27 g0-id6 vendor class fill** (ctl[4]=0x01, ctl[5]=(frame[0]>>4)&0x0f) on
+the FALLBACK re-post; **round405 attempt2 made the EAPOL msg1 RADIATE** (A69 eapol_to_client=1,
+fromds_client=1, min=max=153, ctlfill_posts=4, monitor valid).  Client still did not process it
+(PMKSA-cache/desync; lead's wrapper client-restart loop in parallel).
 
-**Round404 (fix12): both carriers count success but no EAPOL PPDU appears.**  direct-eapol
-post_ok=7 post_committed=11 fallback_reposts=4 (unconditional fallback maxed out), txframe_uid=0
-txframe_fc=0x08, last frame 153-B FromDS EAPOL to the client, deciders coherent; A69 monitor valid; A33
-PASS-STEP; client never logged msg1.
+**Fix14:** apply the same fill to the **INITIAL** direct EAPOL mirror post in host-SME mode so the FIRST
+msg1 radiates deterministically; deciders ctlfill_posts/ctlfill_initial/ctlfill_fallback/ctlfill_body_bad
+plus a fill-vs-frame sanity check; bounded fallback retained (max 4/fire) as the second transmission; DP
+kick decider kept; retry/prio/committed-safe unchanged.
 
-**Finding (this amendment) - the "radiating protected multicast" baseline is a foreign BSS. [V]**  The
-lead's pcap decode of the 8 protected FromDS frames was re-verified frame by frame here: ALL EIGHT are
-from a **foreign BSS** - a2/a3 = 9e:fa:96:1e:82:b4 / 9c:fa:96:2e:82:b0 (7 x 1548-B to ff:ff:ff:ff:ff:ff)
-and 9e:fa:96:9e:82:b4 / 64:20:e3:8e:7f:aa (1 x 80-B to 01:00:5e:00:00:01) - none carries our AP BSSID
-02:00:68:69:35:01, and the client MAC 14:ac:60:46:83:9d is not an address of any of them.  So round404
-provides NO evidence that our MAC transmits FromDS data at all in that boot: our AP emitted only beacons
-(mgmt) in the capture, and the A69 fromds/prot_data counters count foreign-BSS traffic by design.  The
-requested class/descriptor comparison against radiating frames therefore cannot be made from round404;
-the radiating reference remains round398 (verified our-BSS 153-B FromDS EAPOL).
-
-**Fix (fix13, bounded experiment + deciders; Protected bit untouched - a protected EAPOL mirror is
-useless before the PTK):**
-1. **Alternate-class experiment:** in host-SME mode only, the **unconditional bounded fallback re-post**
-   of a unicast unprotected EAPOL mirror now carries the vendor g0-id6 TX-control class fill (A27
-   `ctl[4]=0x01`, `ctl[5]=(frame[0]>>4)&0x0f` = data class 0), while the **initial** post keeps the
-   accepted-style (no fill).  One fire therefore tests BOTH class paths for the same frame; counter
-   `ctlfill_posts` and a rate-limited dmesg line (`ctlfill=%u`) record which re-post used it.  The
-   module parameter `mgmt_ctl_parity` stays 0 (accepted line unchanged); the fill is applied to the
-   copied wire of this one experiment frame only.
-2. **DP-path kick decider:** each DP-path EAPOL post that arms the A38 TX-schedule kick now increments
-   `d->eapol_kick_posts`, exposed in the a34 row as `eapol{... kick=%u}` - this answers whether the
-   per-user EAPOL posts drive the kick handler (round403 `notify_sent=1 handler_runs=2` vs round398
-   `notify_sent=4 handler_runs=5`).
-3. The 0x01F3 per-frame decode stays **diagnostic only** (no demonstrated per-frame completion for the
-   direct DATA leg; round404 `txframe_events=0 txframe_match=0 txframe_lastid=2 txframe_lastuser=0xff00`).
-4. Bounded/committed-safe retained: 8-attempt pre-commit retry (3-8 ms, committed never retried, A115),
-   60 ms A107 priority wait, unconditional fallback max 4/fire, duplicate EAPOL harmless (hostapd retry
-   dedup/replay).  Data path unchanged; ap_mlme=0/1 + WPA2 unchanged; params 111.
+**Fix14b (this amendment, audit B1):** the fix14 fill/body sanity check read the WRONG frame offset - it
+looked for the LLC 0xaaaa at frame offset +6/+7, but an 802.11 EAPOL mirror MPDU has the 24-byte data
+header first, so the LLC/SNAP 0xaaaa is at frame offset **24/25** (+6/+7 are addr1 bytes).  Every normal
+EAPOL frame would therefore false-positive fill_body_mismatch.  The check is now a portable, host-KATed
+guard `himg_tx_ctl_fill_body_ok()` that compares the WHOLE frame prefix against the host MPDU snapshot
+and additionally requires the snapshot's LLC 0xaaaa at offset 24; the A68 KAT has a real 24-byte-header
+vector (positive), a corrupted-wire-byte negative and a corrupted-LLC negative.
 
 ## 1. Fire evidence summary
 
 | fire | module | result | reading |
 | --- | --- | --- | --- |
-| round398-a118fix7 | 19714a4b | **WPA3 EAPOL msg1 ON AIR** (A69 eapol_to_client=2, verified 153-B FromDS pcap, our BSSID) | the direct mirror carrier works in that boot |
-| round400-a118fix8 | 19714a4b (CLIENT_EARLY=0) | msg1 posted+completed, not on air | A107 priority-window early-drop (fix9) |
-| round401/402 | 2eb6fb1c / 770f01e6 | committed direct posts, no air; witness fixes | fix10/fix11 |
-| round403-a118fix11b | a4beee62 | post_ok=3 post_committed=4 fallback_reposts=1; 0x01F3 event frame_id 0/user 0 (no per-frame completion); DP copy dropped(peer)=2 | fix12: diagnostic-only 0x01F3 + unconditional fallback |
-| round404-a118fix12 | 24725d25 | post_ok=7 post_committed=11 fallback_reposts=4 (max); no EAPOL on air; **all 8 captured FromDS data frames are FOREIGN-BSS** (no baseline) | fix13: alternate-class experiment + kick decider; pcap correction recorded |
-| next (round405-a118fix13) | **eb1d3de5** | acceptance: ctlfill_posts>0 with the alternate-class re-post, kick decider visible; EAPOL msg1 on air from a verified our-BSSID monitor window; client msg1/msg2; hostapd msg3; 4-way/AP-STA-CONNECTED/AUTHORIZED found=1/client CTRL-EVENT-CONNECTED | section 4 |
+| round398-a118fix7 | 19714a4b | WPA3 EAPOL msg1 ON AIR (our BSSID, 153-B FromDS) | direct mirror carrier works |
+| round404-a118fix12 | 24725d25 | fallback maxed, no air; "protected multicast" frames were FOREIGN-BSS | fix13 experiment + pcap correction |
+| round405-a118fix13 | eb1d3de5 | class fill on FALLBACK -> msg1 RADIATED (eapol_to_client=1, 153-B); client did not process (PMKSA desync) | fix14: fill the INITIAL post |
+| next round406 | **619c91a7** | initial post filled + body sanity true; msg1 on air from the INITIAL post; client msg1/msg2 (wrapper restart loop); hostapd msg3; 4-way/AP-STA-CONNECTED/AUTHORIZED found=1/client CTRL-EVENT-CONNECTED | section 4 |
 
-## 2. Implementation (patch 0088: 14 files, +1714/-111 lines, 78 hunks)
+## 2. Implementation (patch 0088: 14 files, +1802/-111 lines, 78 hunks)
 
 * hi5622_ap_mlme_logic.h/.c: HAP_MLME_HOST_SME 2u; gate exactly-1 for the WPA2 line unchanged.
-* hi5622_cfg80211.c: wiphy split - ap_mlme==1 keeps device AP SME; ap_mlme==2 advertises
-  FULL_AP_CLIENT_STATE only.
+* hi5622_cfg80211.c: wiphy split - ap_mlme==1 keeps device AP SME; ap_mlme==2 FULL_AP_CLIENT_STATE only.
 * hi5622_ap_mlme.c: host-SME mgmt forwarding + assoc-IE cache; provisioning helper (fast resume,
   pre-commit retries, user_add -> 0x07D2 1/3 -> per-user cfg family with retries for all six bodies +
-  the band-ctx family -> per-station 0x00E3 -> 0x014D); completeness flag with fast-path/AUTHORIZED
-  repair; sta_del keeps cache + firmware user; decider rows.
-* hi5622_mgmt.c/.h + hi5622_mgmt_logic.c/.h: 0x01F3 decode (exact fix11b), last-8 read-only ring,
-  labelled per-event dmesg (fix12) - diagnostic only.
+  band-ctx family -> per-station 0x00E3 -> 0x014D); completeness flag + fast-path/AUTHORIZED repair;
+  sta_del keeps cache + firmware user; decider rows.
+* hi5622_mgmt.c/.h + hi5622_mgmt_logic.c/.h: 0x01F3 decode (exact, fix11b), last-8 ring, labelled dmesg
+  (diagnostic only); **fix14b portable fill/body sanity guard himg_tx_ctl_fill_body_ok()** with the
+  LLC offset documented as 24 (B1 bug fixed).
 * hi5622_rx_parse.c: mode 2 skips the rx_parse mgmt duplicate delivery.
 * hi5622_sta_ops.c: host-SME always-succeed station lifecycle + decider row.
-* hi5622_data_tx.c/.h + h2d_send.c: class-5 direct EAPOL mirror - 8-attempt pre-commit retry,
-  60 ms A107 wait, rotating cookie, 0x01F3 correlation diagnostics, **unconditional bounded fallback
-  with the vendor ctl class fill on the re-post (fix13)**, uid/fc/kick deciders, shared
-  `struct hdtx_mirror_diag` in hi5622_data_tx.h, A34 eapol{... kick} and probe_state/peer_drop rows.
-* No firmware/register writes beyond the existing H2D posts; no new parameter; params 111;
-  ap_mlme=0/1 unchanged.
+* hi5622_data_tx.c/.h + h2d_send.c: class-5 direct EAPOL mirror - 8-attempt pre-commit retry (committed
+  never retried, A115), 60 ms A107 priority wait, rotating cookie, 0x01F3 correlation diagnostics,
+  **A27 vendor class fill on BOTH the initial post and the fallback re-post (fix14/fix14b)** with
+  ctlfill_posts/initial/fallback/body_bad deciders and the portable frame-region sanity guard,
+  unconditional bounded fallback (max 4/fire), uid/fc/kick deciders, shared `struct hdtx_mirror_diag`
+  in hi5622_data_tx.h, A34 eapol{... kick} + probe_state/peer_drop rows.
+* No firmware/register writes beyond the existing H2D posts; no new parameter; params 111.
 
 ## 3. Configs, fire line, capture deltas
 
 hostapd WPA3-SAE config and wpa_supplicant SAE profile unchanged from A118 (key_mgmt=SAE,
 ieee80211w=2, sae_pwe=0, psk="CHANGEME-lab-only!").  Fire line = the audited A33 line with ONE delta:
-**AP_MLME=2**; round398's line (CLIENT_EARLY=1) is the radiating template.  Wrapper deltas: (a) A28
-identity gates expect ap_mlme=2; (b) **A69 must filter to our BSSID/client for the data census** - the
-round404 pcap proved foreign-BSS FromDS frames inflate fromds/prot_data and can be mistaken for our
-MAC's transmissions (keep the reported counters but decode the pcap addresses); (c) print the
-direct-eapol post/prio/txdone/txframe/fallback/ctlfill deciders, the a34 eapol{... kick} decider and
-data-tx eapol probe_state/peer_drop; (d) keep the labelled 0x01F3 dmesg stream and the hostapd -s
-capture.
+**AP_MLME=2**; round398's line (CLIENT_EARLY=1) is the radiating template.  Wrapper: (a) A28 identity
+gates expect ap_mlme=2; (b) restrict the A69 data census to our BSSID/client (round404 fromds counters
+were foreign-BSS); (c) print direct-eapol post/prio/txdone/txframe/fallback/ctlfill deciders, a34
+eapol{... kick}, data-tx eapol probe_state/peer_drop; (d) keep the labelled 0x01F3 dmesg stream and the
+hostapd -s capture; (e) the client-restart-on-TEMP-DISABLED loop (lead) covers the PMKSA desync.
 
-## 4. Expected first-fire reads (round405-a118fix13, in order)
+## 4. Expected first-fire reads (round406, in order)
 
-1. SAE completes; provisioning rows complete (A37 cfg_posts=6 cfg_refused=0 incomplete=0; rate cfg ok).
-2. **Alternate-class experiment:** direct-eapol row must show `fallback_reposts>=1` and
-   **`ctlfill_posts>=1`** (the fallback re-posts carry ctl[4]=1/ctl[5]=0x0), with the dmesg lines
-   `direct EAPOL mirror re-posted ... ctlfill=1 ...`; the initial post stays unfilled.  Comparison
-   across the two class paths is then direct: if the filled re-post appears on air while the unfilled
-   does not (or vice versa), the class path is identified; if neither appears with a verified our-BSSID
-   capture, the direct data-type carrier is host-side unservable and the DP carrier is the only lever.
-3. **DP kick decider:** a34 row `eapol{user=1 tid=0 wptr=N kick=K}` - K>0 proves the DP-path EAPOL
-   posts armed the A38 kick; combine with the h2d row's notify_sent/handler_runs to judge whether the
-   firmware TX-schedule handler ran for the per-user EAPOL.
-4. **EAPOL msg1 on air (primary):** client logs "EAPOL-Key msg 1/4" and sends msg2; from a monitor
-   window restricted to our BSSID, a 153-B FromDS EAPOL to 14:ac:60:46:83:9d (round398 reference).
-   Then hostapd receives msg2 and sends **msg 3/4**; 4-way completes: hostapd PTKINITDONE /
+1. SAE completes; provisioning complete (A37 cfg_posts=6 cfg_refused=0 incomplete=0; rate cfg ok).
+2. **Initial-post fill:** direct-eapol row **ctlfill_initial>=1** (first post filled), ctlfill_fallback>=1,
+   ctlfill_posts=initial+fallback, **ctlfill_body_bad=0** (the fix14b guard now reads the right offsets:
+   frame region identical to the host MPDU; LLC 0xaaaa at frame offset 24, so no false positive), dmesg
+   `direct EAPOL initial post ctlfill=N (ctl[4]=0x01 ctl[5]=0x00 frame_fc=0x08 len=153)`.
+3. **EAPOL msg1 on air from the INITIAL post:** A69 restricted to our BSSID shows the 153-B FromDS EAPOL
+   to the client in the first-msg1 window; client logs "EAPOL-Key msg 1/4" and sends msg2 (with the
+   wrapper restart loop).
+4. hostapd receives msg2 and sends **"Send EAPOL-Key msg 3/4"**; 4-way completes: hostapd PTKINITDONE /
    **AP-STA-CONNECTED**, change **AUTHORIZED found=1** (A104 repost), client **CTRL-EVENT-CONNECTED**,
    then A69 protected mgmt.
-5. Failure discrimination: `ctlfill_posts=0` -> the experiment did not run (check host-SME mode gate);
-   filled and unfilled both committed and no our-BSSID PPDU -> firmware/MAC class-5 data-type consumer
-   is the wall (next decode, not a driver retry); DP deciders `peer_drop>0` -> station-table churn on
-   the DP carrier; `probe_state=3` -> A112 DP wedge policy.
+5. Discrimination: ctlfill_initial=0 -> host-SME gate/path; **ctlfill_body_bad>0 -> guard bug (must be 0
+   now; if it ever fires, inspect the offsets/len)**; msg1 on air + client ignores -> client PMKSA desync
+   (wrapper loop); no msg1 with initial+fallback filled -> firmware/MAC class-5 data-type consumer.
 
 ## 5. Risks (honest list)
 
-1. The alternate-class fill is applied only to the copied wire of the fallback re-post in host-SME mode;
-   the module parameter and the accepted line are untouched.  Whether the firmware queue manager
-   overwrites ctl[4]/ctl[5] at enqueue (the A27 caveat) is exactly what the experiment tests.
-2. The Protected bit is deliberately NOT set (a protected EAPOL mirror is useless before the PTK).
-3. The 0x01F3 stream remains diagnostic; no per-frame completion is claimed for the direct DATA leg.
-4. Round404's "protected multicast" evidence is foreign-BSS - the report records this correction so the
-   next analysis does not build on a false baseline.
-5. Data-plane wedge (A115) orthogonal; flags mirrored, not enforced; A69 HW MMIE [U]; RX MMIE validation
-   absent (bring-up); hostapd -s capture required (CONFIG_DEBUG_FILE off in the box build).
+1. The fill is a TX-control class byte change only; the 802.11 frame body is unchanged (portable guard +
+   body_bad counter, vector-tested positive/negative).
+2. Fallback stays (max 4/fire) as the second transmission; duplicates harmless for EAPOL, monitor may
+   see two 153-B copies.
+3. Client PMKSA-cache/desync is out of driver scope; wrapper restart loop mitigates.
+4. Data-plane wedge (A115) orthogonal; flags mirrored, not enforced; A69 HW MMIE [U]; RX MMIE validation
+   absent; hostapd -s capture required.
 
 ## 6. Tests / verification pins (host-only)
 
 * Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=111,
   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8.
-  module   **eb1d3de5547b25559aee2999a981921315099ad6cd1317214eec32f7080c098c 2275324 B**
-  deploy   **d79061c4d397826132270ca1bcbc752782473bfac6e1a2a208b7e8e400e79b23  705040 B**
-* Built-module checks: alternate-class fill strings, ctlfill_posts row field, eapol kick decider and the
-  host-SME gate are in the .ko; modinfo parm count 111 (no new parameter).
-* KAT suite: KAT_RC=0, 28/28 blocks PASS; A68 **70/70** (new A118-fix13 guard: host-SME gated ctl fill on
-  the fallback re-post, ctlfill counter/row, EAPOL kick decider; fix7 guard adjusted for the extended
-  a34 row), A60 KAT PASS, A56 ctx-init 24/24.
+  module   **619c91a75655397b3fab3489c4f66c479eeb5374533dee14d0602e76247b2b66 2278200 B**
+  deploy   **d7e588c8165f8babd7d97e6a424aeced05c3f0515e6ac35e112ac11020b81438  705820 B**
+* KAT suite: KAT_RC=0, 28/28 blocks PASS; A68 **72/72** (new A118-fix14b vector: real 24-byte 802.11
+  header + LLC 0xaaaa at frame offset 24 -> guard passes; corrupted wire byte -> fails; corrupted LLC ->
+  fails; fixes the fix14 offset bug), A60 KAT PASS, A56 ctx-init 24/24.
 * Host frame/gate harness: 55/55 PASS (sha256 cffd1e64...).
-* Patch 0088 (amended in place): 102,420 B, 2480 lines, 78 hunks, 14 files, +1714/-111; forward/reverse
+* Patch 0088 (amended in place): 106,681 B, 2568 lines, 78 hunks, 14 files, +1802/-111; forward/reverse
   identical via git apply --check/apply/-R (fwd == new tree, rev == base tree) - transcript
-  build/audit/a118fix13/fwd-rev-check.txt.
+  build/audit/a118fix14b/fwd-rev-check.txt.
 
 ## 7. Scope / untouched
 
@@ -152,18 +122,17 @@ firewall/box change, no commit.  Params 111; ap_mlme=0/1 unchanged; data path un
 
 ## 8. Pins
 
-base (A118) module 6de1b06c... 2230844 B; base patch 0087 67c1f379...
-round391 dd4d01d3...; round392 11eccc77...; round393 b4b448fe...; round394 59b3fb3b...;
-round395 aa3fab70...; fix6b 03ac22f9... 2261680 B; fix7 19714a4b... 2262904 B; fix9 2eb6fb1c...
-2263976 B; fix10 770f01e6... 2266732 B; fix11 16fad579... 2273160 B; fix11b a4beee62... 2273808 B;
-fix12 24725d25... 2274408 B (patch 0088 50c95af4...)
-new module  eb1d3de5547b25559aee2999a981921315099ad6cd1317214eec32f7080c098c 2275324 B 111 params
-new deploy  d79061c4d397826132270ca1bcbc752782473bfac6e1a2a208b7e8e400e79b23  705040 B
-patch 0088  4431d7815336bf441f3a6bd40d1e9ff0eb5bc716b3ed997c321fa25a0ecd0651 102420 B
-            2480 lines 78 hunks 14 files +1714/-111
-new file hashes: hi5622_data_tx.c 53da6b11...11da26; hi5622_data_tx.h 0a79f495...e8229b3;
-  h2d_send.c 458596bc...25ae47a.
-KAT 28/28 blocks PASS (A68 70/70; A60 PASS; A56 24/24); host harness 55/55 PASS.
+base (A118) module 6de1b06c... 2230844 B; patch 0087 67c1f379...
+round391..fix13 as pinned before; fix13 eb1d3de5... (round405 attempt2: msg1 RADIATED via fallback fill);
+fix14 f8e22a7c... (initial-post fill)
+new module  619c91a75655397b3fab3489c4f66c479eeb5374533dee14d0602e76247b2b66 2278200 B 111 params
+new deploy  d7e588c8165f8babd7d97e6a424aeced05c3f0515e6ac35e112ac11020b81438  705820 B
+patch 0088  65e6f9724c25f9eb006cbc03365e08c5ee54ab16cf15c2f7b857cbee1822ba62 106681 B
+            2568 lines 78 hunks 14 files +1802/-111
+new file hashes: hi5622_data_tx.c 786dca3d...542339ad (fix14b guard call);
+  hi5622_mgmt_logic.c e8bcd349...bff6642b; hi5622_mgmt_logic.h 9683ce21...b92c2879;
+  others as pinned before.
+KAT 28/28 blocks PASS (A68 72/72; A60 PASS; A56 24/24); host harness 55/55 PASS.
 References pinned: A118 report; A27-auth-rsp-tx-decode; A55f/A55g/A55h/A55j/A59/A60/A96/A99/A103/A107/
 A110/A111/A112 reports; A116a sha b9c2f584; A116b sha 455e25b4; A79 sha 59d7e191; firmware F1b sha
 bac39a19; box hostapd full/mbedtls sha fef44f3b (CONFIG_DEBUG_FILE off, CONFIG_DEBUG_SYSLOG on);

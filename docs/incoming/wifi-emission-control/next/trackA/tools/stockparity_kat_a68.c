@@ -942,6 +942,62 @@ int main(void)
 	      dt && strstr(dt, "#include \"hi5622_ap_mlme.h\"") != NULL &&
 	      dth && strstr(dth, "ctlfill_posts") != NULL &&
 	      hd && strstr(hd, "txframe_nomatch=%u ctlfill_posts=%u") != NULL);
+	/* ---- A118-fix14 guards (round405): the A27 g0-id6 vendor class fill
+	 * (ctl[4]=0x01 / ctl[5]=(frame[0]>>4)&0x0f) that made the FALLBACK re-post
+	 * radiate is now applied to the INITIAL direct EAPOL mirror post too
+	 * (host-SME mode only; mgmt_ctl_parity stays 0), with separate
+	 * ctlfill_posts/ctlfill_initial/ctlfill_fallback deciders and a
+	 * fill-vs-frame sanity check that must not disturb the 802.11 body. */
+	check("A118-fix14 initial-post vendor class fill + fill/body sanity + deciders",
+	      dt && strstr(dt, "A118-fix14 (round405): the A27 g0-id6 vendor class fill") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.ctlfill_posts++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.ctlfill_initial++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.ctlfill_fallback++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.fill_body_mismatch++;") != NULL &&
+	      dt && strstr(dt, "direct EAPOL initial post ctlfill=%u") != NULL &&
+	      dt && strstr(dt, "himg_tx_ctl_fill_body_ok(wire, wire_len, snap,") != NULL &&
+	      dth && strstr(dth, "ctlfill_initial") != NULL &&
+	      dth && strstr(dth, "fill_body_mismatch") != NULL &&
+	      hd && strstr(hd, "ctlfill_posts=%u ctlfill_initial=%u ctlfill_fallback=%u ctlfill_body_bad=%u") != NULL);
+	/* ---- A118-fix14b (audit B1): the A27 ctl fill may only touch the 48-byte
+	 * vendor TX control block; the frame region must equal the host MPDU
+	 * snapshot.  The LLC/SNAP 0xaaaa of a data EAPOL MPDU is at frame offset
+	 * 24 (after the 24-byte 802.11 header) - NOT at +6/+7 (addr1 bytes), the
+	 * fix14 check bug that false-positived. */
+	{
+		const size_t foff = 12u + 48u;	/* HIMG_HCC_HDR_LEN + ctl len */
+		u8 wire[12u + 48u + 40u];
+		u8 snap[40];
+		int ok_pos, ok_hdr_bad, ok_llc_bad;
+
+		memset(wire, 0, sizeof(wire));
+		memset(snap, 0, sizeof(snap));
+		/* real data MPDU prefix: FC 08 02 (data, FromDS), addrs, seq,
+		 * then LLC/SNAP aa aa 03 00 00 00 88 8e at offset 24. */
+		snap[0] = 0x08; snap[1] = 0x02;
+		snap[4] = 0x14; snap[5] = 0xac; snap[6] = 0x60;
+		snap[10] = 0x02; snap[16] = 0x02;
+		snap[22] = 0x60;
+		snap[24] = 0xaa; snap[25] = 0xaa; snap[26] = 0x03;
+		snap[29] = 0x88; snap[30] = 0x8e;
+		memcpy(wire + foff, snap, sizeof(snap));
+		ok_pos = himg_tx_ctl_fill_body_ok(wire, sizeof(wire), snap,
+						  sizeof(snap), foff) == 0;
+		/* negative 1: a wire byte in the frame region differs (as if the
+		 * fill or a bug touched the body) */
+		wire[foff + 10u] ^= 0xff;
+		ok_hdr_bad = himg_tx_ctl_fill_body_ok(wire, sizeof(wire), snap,
+						      sizeof(snap), foff) != 0;
+		wire[foff + 10u] ^= 0xff;
+		/* negative 2: LLC corrupted in the snapshot (wrong offset would
+		 * also be caught: snap[+6] is addr1, not the LLC) */
+		snap[24] = 0x00;
+		ok_llc_bad = himg_tx_ctl_fill_body_ok(wire, sizeof(wire), snap,
+						      sizeof(snap), foff) != 0;
+		check("A118-fix14b fill/body sanity guard (LLC 0xaaaa at frame offset 24)",
+		      ok_pos && ok_hdr_bad && ok_llc_bad &&
+		      HIMG_EAPOL_LLC_OFF == 24u);
+	}
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
