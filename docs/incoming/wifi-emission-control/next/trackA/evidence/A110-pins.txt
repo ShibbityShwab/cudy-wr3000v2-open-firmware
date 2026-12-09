@@ -1,0 +1,10 @@
+== A110 pins (corrected mctx witness + read-only DP-push deciders D1/D2/D3)
+module 32cd56f9e0ca501294756bdb98fccbc62a25e16a9179c0e10d285b468130334c size 2200296 params 110
+deploy 654d24794a3e89f34bbb964324f089541b8d5a84157d9ac964ec234459bc2a4b size 672496
+patch 0081 9910786596912f90b227d6e5319a83f40e076f31a7f236a9877e7c3b22504613 size 9102 lines 196 hunks 3 files 1 (hi5622_data_tx.c; +124/-45)
+base hi5622_data_tx.c 07424d652ddb057c491a2805929b1f23efd7c54e1aec8d8ece9479ca9cc6294d
+new  hi5622_data_tx.c cb805251e15e42eb8e6306655ec9cdb0e7acaece1ea633405b50c2d0fb36a96f
+KAT_RC=0 (28/28 blocks; A68 34/34 incl. A110 guard; tools/stockparity_kat_a68.c sha 956f29771f463abdd58ca02f00cc7bf57ffd2ce3260acf9f1746b71b1799f03e)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A110-push-deciders.md sha256 cc960aa8f2e77f1c16aafa7448f71d4a74b216bbd2a3631df71fbf7581cb9474 size 9223
+decode read: build/audit/a110-dp-onair-decode.md sha256 129bbb78043bf36cf7047322a8a94168ed1c37ec9e4fc5f2ca2c09fead8533ef (58 lines) + extracts 01-03 (Q1 mctx decider bug; Q2 DP fetched but no MAC request, class-ring push FUN_000a7044)

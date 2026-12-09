@@ -1,0 +1,196 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -309,6 +309,15 @@
+ 	u16	peer_gate_aid_last;
+ 	u16	peer_gate_user_last;
+ 	u8	peer_gate_bound_last;
++	/* A110 read-only DP-push deciders: host-side deltas between two status
++	 * prints (the firmware is only read - no firmware writes). */
++	u32	d1_sched_prev;		/* scheduler stats [+0] at last print */
++	u32	d1_sched_delta;
++	u32	d2_prod_prev;		/* per-link AC0 ring producer at last print */
++	u32	d2_prod_delta;
++	u32	d3_rptr_prev;		/* DP MSDU cell device rptr at last print */
++	u32	d3_rptr_delta;
++	bool	push_snap_valid;
+ 	u32	dropped_big;
+ 	u32	dropped_short;
+ 	u32	dropped_nonlinear;
+@@ -2605,50 +2614,113 @@
+ 		u32 vu2 = hi5622_fw_ram_read(d->c->ctx, 0x15CB00u);
+ 		u32 so = hi5622_fw_ram_read(d->c->ctx, 0x15E408u);
+ 		u32 rec0 = 0xdeadbeefu, rec1 = 0u, ac, c4, c5;
+-		/* A109 read-only decider (decode build/audit/a109-station-
+-		 * record-decode.md [V]): the per-VAP link record is written only
+-		 * by the g0/id1 key-0x0064 VAP-create at AP start, at
+-		 * perlink+4*(slot+0x54) (slot 0 -> perlink+0x150); the slot
+-		 * id is the byte+2 of
+-		 * the object at mctx+0x4AC and the per-link base is
+-		 * mctx+0x4B0.  Address exactly that chain - the old +0x190 row
+-		 * is the id-0x40 slot and cannot prove the record missing. */
+-		u32 mctx = hi5622_fw_ram_read(d->c->ctx, 0x00119758u);
+-		u32 helper = 0u, perlink = 0u, off = 0u, rec = 0u, rec190 = 0u;
+-		u32 b2 = 0u, b5 = 0u;
+-
+-		if (mctx && mctx != 0xffffffffu) {
++		/* A110 read-only deciders (decode build/audit/a110-dp-onair-
++		 * decode.md [V]): (Q1) the A109 row READ the fixed object address
++		 * instead of resolving mctx - mctx = u32[0x171458] + u16[0x172504];
++		 * then bandobj = mctx+0x4B8, perlink_a = mctx+0x4B0,
++		 * perlink_b = bandobj+0x1A00, helper = mctx+0x4AC.  (Q2) D1/D2/D3
++		 * are the read-only DP-push deciders (no wire/gate change). */
++		u32 slot0 = hi5622_fw_ram_read(d->c->ctx, 0x00171458u);
++		u32 base = hi5622_fw_ram_read(d->c->ctx, 0x00172504u) & 0xffffu;
++		u32 mctx = slot0 + base;
++		u32 bandobj = 0u, perlink_a = 0u, perlink_b = 0u;
++		u32 helper = 0u, b2 = 0u, b5 = 0u, off = 0u;
++		u32 rec = 0u, rec190 = 0u, recb2 = 0u, recb5 = 0u;
++		u32 d6d = 0u, sched0 = 0u, sched4 = 0u, sched8 = 0u, sched_err = 0u;
++		u32 band14 = 0u, ctrl = 0u, idxw = 0u, cons = 0u, prod = 0u;
++		u32 ctrl_base = 0u, db_ca = 0u, st_ca = 0u, db_val = 0u;
++		u32 st_val = 0u, dfd = 0u, head = 0u, tail = 0u;
++		u32 m0 = 0u, m1 = 0u, m2 = 0u;
++		u32 d1_delta = 0u, d2_delta = 0u, d3_delta = 0u;
++
++		if (mctx >= 0x00100000u && mctx <= 0x0217ffffu) {
++			bandobj = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4B8u);
++			perlink_a = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4B0u);
++			if (bandobj && bandobj != 0xffffffffu)
++				perlink_b = hi5622_fw_ram_read(d->c->ctx,
++							       bandobj + 0x1A00u);
+ 			helper = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4ACu);
+-			if (helper && helper != 0xffffffffu) {
+-				u32 w0 = hi5622_reg_read_ca(d->c->ctx, helper);
+-				u32 w1 = hi5622_reg_read_ca(d->c->ctx, helper + 4u);
+-
+-				b2 = (w0 >> 16) & 0xffu;
+-				b5 = (w1 >> 8) & 0xffu;
+-				perlink = hi5622_fw_ram_read(d->c->ctx,
+-							     mctx + 0x4B0u);
+-				if (perlink && perlink != 0xffffffffu) {
+-					u32 idx;
+-
+-					/* valid decode ids: 0..0x1B raw, 0x40..0x4B
+-					 * normalized -0x30; anything else is not a
+-					 * slot (skip the offset, keep the row). */
+-					if (b2 <= 0x1bu)
+-						idx = b2;
+-					else if (b2 >= 0x40u && b2 <= 0x4bu)
+-						idx = b2 - 0x30u;
+-					else
+-						idx = 0xffu;
+-					if (idx != 0xffu) {
+-						off = 4u * (idx + 0x54u);
+-						rec = hi5622_fw_ram_read(
+-							d->c->ctx, perlink + off);
+-					}
+-					rec190 = hi5622_fw_ram_read(
+-						d->c->ctx, perlink + 0x190u);
+-				}
++		}
++		if (helper && helper != 0xffffffffu) {
++			u32 w0 = hi5622_reg_read_ca(d->c->ctx, helper);
++			u32 w1 = hi5622_reg_read_ca(d->c->ctx, helper + 4u);
++
++			b2 = (w0 >> 16) & 0xffu;
++			b5 = (w1 >> 8) & 0xffu;
++		}
++		if (perlink_a && perlink_a != 0xffffffffu) {
++			/* valid decode ids: 0..0x1B raw, 0x40..0x4B normalized -0x30;
++			 * anything else is not a slot (skip the offset, keep the row). */
++			if (b2 <= 0x1bu || (b2 >= 0x40u && b2 <= 0x4bu)) {
++				u32 idx = (b2 <= 0x1bu) ? b2 : b2 - 0x30u;
++
++				off = 4u * (idx + 0x54u);
++				rec = hi5622_fw_ram_read(d->c->ctx,
++							 perlink_a + off);
+ 			}
++			rec190 = hi5622_fw_ram_read(d->c->ctx,
++						    perlink_a + 0x190u);
+ 		}
++		if (rec && rec != 0xffffffffu) {
++			u32 rw0 = hi5622_reg_read_ca(d->c->ctx, rec);
++			u32 rw1 = hi5622_reg_read_ca(d->c->ctx, rec + 4u);
++
++			recb2 = (rw0 >> 16) & 0xffu;
++			recb5 = (rw1 >> 8) & 0xffu;
++		}
++		/* D1 (read-only): per-band scheduler stats FUN_0008F120 writes
++		 * {success counter [+0], last-run error bits [+0xC]: 1 = submit
++		 * ok, 2 = alloc, 4 = HAL build, 8 = uid->user, 0x20 post-miss}.
++		 * The base is selected by u8[bandobj+0xD6D]. */
++		if (bandobj && bandobj != 0xffffffffu) {
++			u32 saddr = 0x001675ACu;
++			u32 w = hi5622_fw_ram_read(d->c->ctx, bandobj + 0xD6Cu);
++
++			d6d = (w >> 8) & 0xffu;
++			saddr += d6d * 0x10u;
++			sched0 = hi5622_fw_ram_read(d->c->ctx, saddr);
++			sched4 = hi5622_fw_ram_read(d->c->ctx, saddr + 4u);
++			sched8 = hi5622_fw_ram_read(d->c->ctx, saddr + 8u);
++			sched_err = hi5622_fw_ram_read(d->c->ctx, saddr + 0xCu);
++			band14 = hi5622_fw_ram_read(d->c->ctx,
++						    bandobj + 0x14u) & 0xffu;
++			/* band[0xDFD] = AC0 outstanding count, byte in word
++			 * bandobj+0xDFC; band[0xDF4]/[0xDF8] = AC0 list head/tail. */
++			dfd = (hi5622_fw_ram_read(d->c->ctx,
++						  bandobj + 0xDFCu) >> 8) & 0xffu;
++			head = hi5622_fw_ram_read(d->c->ctx, bandobj + 0xDF4u);
++			tail = hi5622_fw_ram_read(d->c->ctx, bandobj + 0xDF8u);
++		}
++		/* D2 (read-only): per-link AC0 class ring ctrl at perlink+0x410:
++		 * +8 word = u16 consumer shadow / u16 producer, +0xC base,
++		 * +0x10 doorbell CA, +0x14 status CA; plus the two CAs' values. */
++		if (perlink_a && perlink_a != 0xffffffffu) {
++			ctrl = perlink_a + 0x410u;
++			idxw = hi5622_fw_ram_read(d->c->ctx, ctrl + 8u);
++			cons = idxw & 0xffffu;
++			prod = (idxw >> 16) & 0xffffu;
++			ctrl_base = hi5622_fw_ram_read(d->c->ctx, ctrl + 0xCu);
++			db_ca = hi5622_fw_ram_read(d->c->ctx, ctrl + 0x10u);
++			st_ca = hi5622_fw_ram_read(d->c->ctx, ctrl + 0x14u);
++			db_val = hi5622_reg_read_ca(d->c->ctx, 0x40044064u);
++			st_val = hi5622_reg_read_ca(d->c->ctx, 0x4004C024u);
++		}
++		/* D3 (read-only): the user1/TID0 DP MSDU-table cell
++		 * {ring_devva, published wptr, device rptr} at CA
++		 * 0x01060850 + 12*(tid + 8*user) = +12*8. */
++		m0 = hi5622_reg_read_ca(d->c->ctx, 0x01060850u + 96u);
++		m1 = hi5622_reg_read_ca(d->c->ctx, 0x01060850u + 100u);
++		m2 = hi5622_reg_read_ca(d->c->ctx, 0x01060850u + 104u);
++		/* Deltas across two status prints (host-memory snapshot only). */
++		if (d->push_snap_valid) {
++			d1_delta = sched0 - d->d1_sched_prev;
++			d2_delta = (u16)(prod - (u16)d->d2_prod_prev);
++			d3_delta = m2 - d->d3_rptr_prev;
++		}
++		d->d1_sched_prev = sched0;
++		d->d2_prod_prev = prod;
++		d->d3_rptr_prev = m2;
++		d->push_snap_valid = true;
+ 		if (so && so != 0xffffffffu) {
+ 			rec0 = hi5622_fw_ram_read(d->c->ctx, so + 0x190u);
+ 			rec1 = hi5622_fw_ram_read(d->c->ctx, so + 0x194u);
+@@ -2658,11 +2730,18 @@
+ 		c5 = hi5622_fw_ram_read(d->c->ctx, 0x175014u);
+ 		if (n < (int)len)
+ 			n += scnprintf(buf + n, len - (size_t)n,
+-				       "data-tx fw-submit: class=0x%08x/%u vap_f1=0x%08x vap_uid=0x%08x/0x%08x S=0x%08x station_rec0=0x%08x station_rec1=0x%08x vap_4ac=0x%08x ac=0x%02x ring_ctl4=0x%08x ring_ctl5=0x%08x mctx=0x%08x helper=0x%08x b2=0x%02x b5=0x%02x perlink=0x%08x off=0x%x rec=0x%08x rec190=0x%08x\n",
++				       "data-tx fw-submit: class=0x%08x/%u vap_f1=0x%08x vap_uid=0x%08x/0x%08x S=0x%08x station_rec0=0x%08x station_rec1=0x%08x vap_4ac=0x%08x ac=0x%02x ring_ctl4=0x%08x ring_ctl5=0x%08x slot0=0x%08x base=0x%08x mctx=0x%08x bandobj=0x%08x perlink_a=0x%08x perlink_b=0x%08x helper=0x%08x b2=0x%02x b5=0x%02x off=0x%x rec=0x%08x rec190(slot0x40)=0x%08x recb2=0x%02x recb5=0x%02x\n",
+ 				       cls, (cls >> 16) & 0xffu, vf1, vu1, vu2, so,
+-				       rec0, rec1, ac, ac & 0xffu, c4, c5,
+-				       mctx, helper, b2, b5, perlink, off, rec,
+-				       rec190);
++				       rec0, rec1, ac, ac & 0xffu, c4, c5, slot0, base,
++				       mctx, bandobj, perlink_a, perlink_b, helper, b2, b5,
++				       off, rec, rec190, recb2, recb5);
++		if (n < (int)len)
++			n += scnprintf(buf + n, len - (size_t)n,
++				       "data-tx fw-push: D1 d6d=%u sched=0x%08x dSched=%u sched4=0x%08x sched8=0x%08x err=0x%08x | D2 band14=%u perlink_pub=0x%08x ctrl{cons=%u prod=%u dProd=%u base=0x%08x dbca=0x%08x stca=0x%08x db=0x%08x st=0x%08x dfd=%u head=0x%08x tail=0x%08x} | D3 msdu={0x%08x,0x%08x,0x%08x} wptr=%u rptr=%u dRptr=%u\n",
++				       d6d, sched0, d1_delta, sched4, sched8, sched_err,
++				       band14, perlink_b, cons, prod, d2_delta, ctrl_base,
++				       db_ca, st_ca, db_val, st_val, dfd, head, tail,
++				       m0, m1, m2, m1 & 0xffffu, m2 & 0xffffu, d3_delta);
+ 	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;

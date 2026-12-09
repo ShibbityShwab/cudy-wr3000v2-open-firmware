@@ -316,13 +316,28 @@ int main(void)
 		      strstr(dt, "helper = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4ACu);") != NULL &&
 		      strstr(dt, "off = 4u * (idx + 0x54u);") != NULL &&
 		      strstr(dt, "rec190 = hi5622_fw_ram_read(") != NULL &&
-		      strstr(dt, "mctx=0x%08x helper=0x%08x b2=0x%02x b5=0x%02x perlink=0x%08x off=0x%x rec=0x%08x rec190=0x%08x") != NULL &&
+		      strstr(dt, "mctx=0x%08x bandobj=0x%08x perlink_a=0x%08x") != NULL &&
 		      strstr(dt, "peer_drop_da_last") != NULL &&
 		      strstr(dt, "peer_gate_find_ok++") != NULL &&
 		      strstr(dt, "peer_gate_find_fail++") != NULL &&
 		      strstr(dt, "peer_gate_unauth++") != NULL &&
 		      strstr(dt, "peer_gate{find_ok=%u find_fail=%u unauth=%u aid=%u bound=%u user=%u lastda=%pM}") != NULL &&
 		      strstr(dt, "peer gate drop DA %pM") != NULL);
+	check("A110 corrected mctx witness + DP-push deciders D1/D2/D3",
+		      strstr(dt, "slot0 = hi5622_fw_ram_read(d->c->ctx, 0x00171458u);") != NULL &&
+		      strstr(dt, "base = hi5622_fw_ram_read(d->c->ctx, 0x00172504u) & 0xffffu;") != NULL &&
+		      strstr(dt, "mctx = slot0 + base;") != NULL &&
+		      strstr(dt, "perlink_b = hi5622_fw_ram_read(d->c->ctx,") != NULL &&
+		      strstr(dt, "slot0=0x%08x base=0x%08x mctx=0x%08x bandobj=0x%08x perlink_a=0x%08x perlink_b=0x%08x") != NULL &&
+		      strstr(dt, "rec190(slot0x40)=") != NULL &&
+		      strstr(dt, "data-tx fw-push: D1 d6d=%u sched=0x%08x dSched=%u") != NULL &&
+		      strstr(dt, "0x001675ACu") != NULL &&
+		      strstr(dt, "bandobj + 0xD6Cu") != NULL &&
+		      strstr(dt, "band14=%u perlink_pub=0x%08x") != NULL &&
+		      strstr(dt, "0x01060850u + 96u") != NULL &&
+		      strstr(dt, "d2_delta = (u16)(prod - (u16)d->d2_prod_prev);") != NULL &&
+		      strstr(dt, "d3_delta = m2 - d->d3_rptr_prev;") != NULL &&
+		      count_occ(dt, "0x00119758u") == 0);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
