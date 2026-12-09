@@ -1172,7 +1172,7 @@ int main(void)
 		check("A118-fix22 host-SME EAPOL via MGMT TX path (data builder fill + frame bytes intact + host-SME gated call)",
 		      ok_build && ok_body && ok_plain &&
 		      dt && strstr(dt, "A118-fix22 (round413)") != NULL &&
-		      dt && strstr(dt, "hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len)") != NULL &&
+		      dt && strstr(dt, "hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len") != NULL &&
 		      mg && strstr(mg, "hi5622_mgmt_tx_eapol_host_sme") != NULL &&
 		      mg && strstr(mg, "hp.ctl_fill = 1u;") != NULL &&
 		      mg && strstr(mg, "himg_build_hcc_mgmt_tx_data(wire, sizeof(wire), &wire_len, &hp)") != NULL &&
@@ -1180,6 +1180,18 @@ int main(void)
 		      mg && strstr(mg, "if (committed) {") != NULL &&
 		      mg && strstr(mg, "mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u") != NULL);
 	}
+	/* ---- A118-fix23: the WPA2 accepted line's radiated msg1 went through the DP
+	 * path queued on the STATION's firmware user (attempt7 user=2); the host-SME
+	 * class-5 mirror used user 0 (0x0fff, no user context) and the MAC does not
+	 * emit DATA-class frames without it.  Attach the bound station user to the
+	 * unprotected unicast EAPOL mirrors and to the mgmt-path EAPOL carrier. */
+	check("A118-fix23 EAPOL carriers carry the station user (class-5 mirror + mgmt-path msg carrier)",
+	      dt && strstr(dt, "A118-fix23") != NULL &&
+	      dt && strstr(dt, "(dec.protect || is_eapol)") != NULL &&
+	      dt && strstr(dt, "hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len,\n\t\t\t\t\t\t\td->eapol_mirror_user)") != NULL &&
+	      mg && strstr(mg, "hp.user_id = user_id;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.eapol_last_user = user_id;") != NULL &&
+	      mg && strstr(mg, "body_bad=%u user=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

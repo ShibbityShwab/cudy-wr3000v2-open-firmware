@@ -1,70 +1,69 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round414/fix22; module 17058576)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round415/fix23; module 48c60d69)
 
 STATUS: host-only driver change (NO firmware/device/box contact).  Base tree = A118 (module
-6de1b06c...).  Current module **17058576...** (2,288,736 B, 111 params); strip-debug deploy
-**0558e820...** (709,964 B).  NO new module parameter; params 111; ap_mlme=0/1 + WPA2 unchanged.
-Patch 0088 (sha **1ba42bb8...**, 126,872 B / 3058 lines / 88 hunks / 18 files, +2206/-113).
+6de1b06c...).  Current module **48c60d69...** (2,288,668 B, 111 params); strip-debug deploy
+**3626ba85...** (709,928 B).  NO new module parameter; params 111; ap_mlme=0/1 + WPA2 unchanged.
+Patch 0088 (sha **c1562f7d...**, 128,136 B / 3086 lines / 89 hunks / 18 files, +2225/-114).
 
-## 0. Round413 fire evidence and this amendment
+## 0. Round414 smoke evidence and this amendment
 
-The round413 fire (fix21d) proved the **host-SME MGMT TX path works**:
-* `mgmt_fill: posts=15 initial=15 body_bad=0 auth=2 assoc=2 action=0 other=11` (own short line) -
-  the A27 g0-id6 class fill applies to the mgmt frames and the fix21d body guard is clean;
-* A69: `auth_to_client=2` (the SAE auth responses and assoc response radiate; hostapd logs
-  **Frame TX status ack=1**), `our_bss_mgmt` consistent;
-* hostapd processes the association: **hostapd_new_assoc_sta**, sends **EAPOL msg1 "RSN: Message 1/4
-  PMKID from SAE"**, and the client-side DEL_STATION is host-only (mode-2 semantics);
-* but **A69 `eapol_to_client=0`** - the msg1 DATA frames still do not radiate, even though the
-  class-5 direct mirror commits (post-state deciders from round409/412 unchanged).
+Round414 smoke (fix22): A28 MGMT EAPOL `mgmt_eapol: posts=4 ok=4 committed=4 fail=0 retries=0
+body_bad=0`; A28 MGMT FILL `posts=15 body_bad=0 auth=2 assoc=1 other=12`; A69 **eapol_to_client=0**
+(no 153-B FromDS EAPOL to the client), auth_to_client=2 vs auth_from_client=20; hostapd capture
+43,836 B (assoc + "RSN: Message 1/4 PMKID from SAE").  So the mgmt-path EAPOL carrier commits but the
+MAC does not emit the DATA-shape frame, while mgmt-class frames radiate.
 
-**Fix22:** route the host-SME-protected EAPOL msg1 (and msg3 if present) through the **PROVEN MGMT TX
-path** instead of relying only on the class-5 data mirror.  When the data-tx direct-mirror work sees an
-unprotected unicast EAPOL MPDU in **ap_mlme=2 host-SME mode**, it additionally posts the SAME 153-byte
-FromDS data MPDU through `hi5622_mgmt_tx_eapol_host_sme()`:
-* built with `himg_build_hcc_mgmt_tx_data()` (the g0-id6 data variant) with the **A27 class fill**
-  (`ctl[4]=0x01`, `ctl[5]=(frame[0]>>4)&0x0f` = data class 0) - the same control-block shape that made the
-  auth/assoc responses and the earlier EAPOL fallback re-posts radiate;
-* posted through the same fail-closed `hi5622_frame_post_phase()` carrier as .mgmt_tx, with **bounded
-  3-attempt pre-commit retries** and **A115 committed-never-retried** - no unbounded retry loop;
-* **body-sanity guarded** with `himg_tx_ctl_fill_body_ok()`: only the 48-byte vendor ctl block may
-  differ; the EAPOL bytes (LLC/SNAP 0xaaaa at frame offset 24) must be identical
-  (`eapol_body_bad` must stay 0);
-* deciders on their own short cfg80211_status line (emitted before the long mgmt row, fix21c rule):
+**State comparison (task 1):**
+* The in-driver WPA2 accepted line and the host-SME path post the SAME per-station firmware context at
+  assoc: g0-id7 user_add, then 0x07D2 asoc states 1 and 3 (HSOP_ASOC_STATE_ASSOC=1,
+  HSOP_ASOC_STATE_FT=3), the per-user cfg family, rate-vector cfg and rate-context init (A118 fix2/3/5).
+  No additional "authorized"/data-enable 0x07D2 state exists in the decoded family to add (the firmware
+  worker writes body[2] to user+0x3d; states 1/3 are the only decoded ones).
+* The functional difference is the **station firmware USER attached to the TX**:
+  - the WPA2 accepted line's radiated msg1 went through the DP path where `tx_user = station AID`
+    (A34 per-user queue; the known-good attempt7 capture shows `A55 DIRECT-EAPOL ... user=2`);
+  - the host-SME class-5 EAPOL mirror set its user ONLY for PROTECTED frames (A70 rule) - unprotected
+    msg1 got user 0, which the builder maps to **0x0fff (no user context)**; the mgmt-path EAPOL carrier
+    (fix22) also hard-coded user 0.  A DATA-class frame without the station user context is not emitted
+    by the MAC for this firmware; mgmt-class frames do not need it.  This is exactly the
+    attempt7-vs-host-SME difference (item 3 of the task).
 
-      mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u
+**Fix23:** attach the bound station firmware user (AID) to the unprotected unicast EAPOL carriers:
+* the class-5 mirror FIFO entry now stores `d->peer_user` for unprotected unicast EAPOL too (was only
+  for protected frames), so the mirror builds with `p.user_id = station user` (was 0 -> 0x0fff);
+* the mgmt-path EAPOL carrier takes a `user_id` argument and sets `hp.user_id` from the same bound user;
+* deciders: the short line is now
+  `mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u user=%u`
+  (user = AID used), and the direct-eapol row's `last_enq_user` becomes the same nonzero station user.
+* everything else from fix21/21b/21c/21d/22 is unchanged (per-frame ctl_fill, host-SME gate, body-sanity
+  guard, bounded 3-attempt pre-commit retries, committed-safe A115, class-5 fill/re-post policy,
+  mgmt_ctl_parity/params, no extra firmware/register writes).
 
-  plus a rate-limited dmesg line.  The existing class-5 direct mirror + extended bounded re-post
-  fallback (fix17) stays unchanged as the second carrier; mgmt_ctl_parity/params untouched; no extra
-  firmware/register writes.
+## 1. Expected first-fire reads (round415, in order)
 
-## 1. Expected first-fire reads (round414, in order)
+1. `data-tx a34 eapol{user=<AID> ...}` / direct-eapol `last_enq_user=<AID> last_enq_len=153` and
+   `mgmt_eapol: posts>0 ok>0 committed>0 fail=0 body_bad=0 **user=<AID>**` during the msg1 window -
+   the EAPOL carriers now carry the station user (AID) rather than 0.
+2. **A69: `eapol_to_client>=1`** with a 153-B FromDS EAPOL to the client; client logs **EAPOL-Key
+   msg 1/4** and sends msg2.
+3. hostapd receives msg2 -> **msg 3/4**; 4-way completes -> **AP-STA-CONNECTED**, **AUTHORIZED
+   found=1**, client **CTRL-EVENT-CONNECTED**, A69 protected mgmt.
+4. Discrimination: user=0 still => `d->peer_bound/peer_user` not set at msg1 (station lifecycle
+   churn; check a34 peer_gate and the add/remove timing); user=<AID> but no air on either carrier =>
+   the firmware user context exists but the DATA-class TX path still refuses pre-4-way (next: decode the
+   firmware data-class consumer/per-user TXQ state); air + client ignores => PMKSA desync (wrapper loop).
 
-1. `mgmt_eapol: posts>0 ok>0 committed>0 fail=0 retries<...> body_bad=0` during the hostapd msg1 window
-   (the EAPOL MPDU posted through the mgmt carrier); the class-5 mirror deciders keep their usual values
-   (second carrier).
-2. **A69: `eapol_to_client>=1`** with a 153-B FromDS EAPOL frame to the client (this is the gap the fire
-   must close) and `fromds_client_min=max=153`; the client logs **EAPOL-Key msg 1/4** and sends msg2.
-3. hostapd receives msg2 and sends **msg 3/4**; the 4-way completes: hostapd **PTKINITDONE /
-   AP-STA-CONNECTED**, change **AUTHORIZED found=1** (A104 repost), client **CTRL-EVENT-CONNECTED**,
-   then A69 protected mgmt.
-4. Discrimination: `mgmt_eapol_posts=0` => call site not reached (host-SME gate/association state);
-   `body_bad>0` => EAPOL bytes corrupted (must be 0); posts>0 committed>0 but no air => even the mgmt
-   carrier's post state is boot-dependent for data-shape frames (compare the direct-eapol post_state
-   deciders and the mgmt ack evidence); air but client ignores msg1 => client PMKSA desync (wrapper
-   restart loop).
-
-## 2. Implementation (patch 0088: 18 files, +2206/-113 lines, 88 hunks)
+## 2. Implementation (patch 0088: 18 files, +2225/-114 lines, 89 hunks)
 
 * hi5622_ap_mlme_logic.h/.c, hi5622_cfg80211.c, hi5622_ap_mlme.c, hi5622_sta_ops.c, hi5622_rx_parse.c:
   host userspace AP-SME mode, provisioning, lifecycle, deciders (fixes 1..17).
 * hi5622_mgmt_logic.h/.c: per-frame `ctl_fill`; builder fill condition
-  `hi5622_mgmt_ctl_parity || p->ctl_fill`; exact 0x01F3 decode; fill/body guards (fix14b/fix21d).
-* hi5622_mgmt.c/.h: host-SME gate sets `p.ctl_fill`; body sanity; mgmt_fill + **fix22
-  `hi5622_mgmt_tx_eapol_host_sme()`** (g0-id6 data carrier with A27 fill, bounded 3-attempt post,
-  committed-safe, body guard) + `mgmt_eapol` deciders/dmesg.
-* hi5622_data_tx.c/.h + h2d_send.c + hi5622_frame_post.c/.h: direct EAPOL mirror (class-5) with A27
-  fill on the initial post and extended bounded re-posts (3/frame, 6/fire), post-time state deciders
-  (fix17); **fix22 call site** in the mirror work (host-SME gate).
+  `hi5622_mgmt_ctl_parity || p->ctl_fill`; exact 0x01F3 decode; fill/body guards.
+* hi5622_mgmt.c/.h: host-SME gate; body sanity; `mgmt_fill`/`mgmt_eapol` short status lines;
+  fix22 mgmt-path EAPOL carrier with **fix23 station user** (`user_id` argument).
+* hi5622_data_tx.c/.h + h2d_send.c + hi5622_frame_post.c/.h: direct EAPOL mirror (class-5) with A27 fill,
+  extended bounded re-posts, post-time state deciders; **fix23: unprotected unicast EAPOL mirrors carry
+  the bound station user**.
 * hi5622_frames_api.h + hi5622_vapscan_provider.c: `ctl_fill` passthrough.
 * No new parameter; params 111; no extra firmware/register writes.
 
@@ -72,23 +71,31 @@ FromDS data MPDU through `hi5622_mgmt_tx_eapol_host_sme()`:
 
 * Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=111,
   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8.
-  module   **170585763cf66457f01d323a4396858acad0e06d2d192bf7db366fc2d98d058e 2288736 B**
-  deploy   **0558e820ec8f116bef8a481122185c42c527e90a4655a13bfab313bd65e2d690  709964 B**
-* KAT: 28/28 blocks PASS; A68 **76/76** (new A118-fix22 vector: a real 153-byte FromDS EAPOL data
-  MPDU builds through the data builder with the fill on, keeps every frame byte and LLC 0xaaaa at 24,
-  data class ctl[5]=0; plain build without fill; source pins for the host-SME gated call, bounded
-  retries, committed-safe branch and the mgmt_eapol line), A60 PASS, A56 24/24.
+  module   **48c60d69351d119bb7fab1f30d1609c12d911f70a653fa234c436456d525186a 2288668 B**
+  deploy   **3626ba850cd5b8ca01276189c4071f72453b0c143a3ddf44279fa73d92bc5658  709928 B**
+* KAT: 28/28 blocks PASS; A68 **77/77** (fix22 vector + new A118-fix23 guard: station user on both
+  EAPOL carriers, mgmt_eapol user decider), A60 PASS, A56 24/24.
 * Host harness: 55/55 PASS.
-* Patch 0088: 126,872 B, 3058 lines, 88 hunks, 18 files, +2206/-113; forward/reverse identical
-  (git apply --check/apply/-R) - build/audit/a118fix22/.
+* Patch 0088: 128,136 B, 3086 lines, 89 hunks, 18 files, +2225/-114; forward/reverse identical
+  (git apply --check/apply/-R) - build/audit/a118fix23/.
 
 ## 4. Pins
 
-new module  170585763cf66457f01d323a4396858acad0e06d2d192bf7db366fc2d98d058e 2288736 B 111 params
-new deploy  0558e820ec8f116bef8a481122185c42c527e90a4655a13bfab313bd65e2d690  709964 B
-patch 0088  1ba42bb83256c9fe9a9ffe280b16f31bd3c43bfa377109cf0c176af4db011e8f 126872 B
-            3058 lines 88 hunks 18 files +2206/-113
-KAT 28/28 (A68 76/76; A60 PASS; A56 24/24); harness 55/55.
+new module  48c60d69351d119bb7fab1f30d1609c12d911f70a653fa234c436456d525186a 2288668 B 111 params
+new deploy  3626ba850cd5b8ca01276189c4071f72453b0c143a3ddf44279fa73d92bc5658  709928 B
+patch 0088  c1562f7df0645ea9f7e27491033f7396cd9875077ff22a87365f6c94b1debc82 128136 B
+            3086 lines 89 hunks 18 files +2225/-114
+KAT 28/28 (A68 77/77; A60 PASS; A56 24/24); harness 55/55.
 References: A118 report; A27-auth-rsp-tx-decode; A55f/A55g/A55h/A55j/A59/A60/A96/A99/A103/A107/A110/
 A111/A112 reports; firmware F1b sha bac39a19; box hostapd full/mbedtls sha fef44f3b; hostapd
 2026.08.07~831364bf.
+
+## 5. Recommendation to the lead
+
+Fix23 is a small additive change on top of fix22 (station user attached to the two EAPOL carriers +
+deciders; everything else unchanged) and the full package is built/tested/patched.  Recommend:
+(a) keep the staged round414 **fix22** package intact as the fallback comparison boot;
+(b) audit and fire **fix23 (48c60d69)** as round415 - it subsumes fix22 and adds the one measured
+difference (user=2 vs user=0); if audit bandwidth prefers the staged fix22 boot first, fix23 can follow
+immediately in the same session without blocking.  Either way the class-5/mgmt EAPOL deciders
+(post_state + user) make the radiating vs non-radiating comparison explicit.

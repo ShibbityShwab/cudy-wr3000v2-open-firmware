@@ -1468,7 +1468,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1346,28 @@
+@@ -1176,6 +1346,29 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1487,7 +1487,8 @@
 +	 * unchanged.  ap_mlme=2 host-SME only. */
 +	if (is_uni_eapol && hi5622_ap_mlme &&
 +	    hap_mlme_host_sme(hi5622_ap_mlme)) {
-+		int mrc = hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len);
++		int mrc = hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len,
++							d->eapol_mirror_user);
 +
 +		if (mrc)
 +			dev_info_ratelimited(&ctx->pdev->dev,
@@ -1497,7 +1498,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1390,223 @@
+@@ -1198,12 +1391,223 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1723,7 +1724,27 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1758,6 +2161,14 @@
+@@ -1582,8 +1986,18 @@
+ 				memcpy(e->mpdu, mpdu, mpdu_len);
+ 				e->len = (u16)mpdu_len;
+ 				e->protected = dec.protect ? 1u : 0u;
++				/* A118-fix23: the WPA2 accepted line's msg1
++				 * radiated through the DP path queued on the
++				 * STATION's firmware user (attempt7 user=2),
++				 * while the class-5 mirror used user 0
++				 * (0x0fff, no user) - the MAC drops DATA-class
++				 * frames without a user context.  Attach the
++				 * bound station user to unprotected unicast
++				 * EAPOL mirrors too (msg1/msg3 pre-4-way), so
++				 * both the class-5 mirror and the mgmt-path
++				 * EAPOL carrier carry it. */
+ 				e->user = (hi5622_data_tx_user && d->peer_bound &&
+-					   dec.protect &&
++					   (dec.protect || is_eapol) &&
+ 					   !is_multicast_ether_addr(mpdu + 4u)) ?
+ 					  d->peer_user : 0u;
+ 				d->eapol_mirror_head = next;
+@@ -1758,6 +2172,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1738,7 +1759,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2181,13 @@
+@@ -1770,8 +2192,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1753,7 +1774,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3120,9 +3536,10 @@
+@@ -3120,9 +3547,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1766,7 +1787,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3563,7 @@
+@@ -3146,7 +3574,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1775,7 +1796,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3574,8 @@
+@@ -3157,6 +3585,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -1976,7 +1997,7 @@
  #include "hi5622_frame_post.h"
  #include "hi5622_frames_api.h"
  #include "hi5622_mgmt.h"
-@@ -94,6 +97,45 @@
+@@ -94,6 +97,46 @@
  	u32		tx_posts;
  	u32		tx_refused;
  	u32		tx_errors;
@@ -2007,6 +2028,7 @@
 +	u32		eapol_fail;
 +	u32		eapol_retries;
 +	u32		eapol_body_bad;
++	u16		eapol_last_user;	/* A118-fix23: station user on the carrier */
 +	u8		tx_err_subtype;
 +	u16		tx_err_len;
 +	int		tx_err_rc;
@@ -2022,7 +2044,7 @@
  	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
  	 * deauth/disassoc/action requests; tx_protected counts the subset sent
  	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
-@@ -101,6 +143,12 @@
+@@ -101,6 +144,12 @@
  	u32		tx_robust;
  	u32		tx_protected;
  	u32		tx_status_events;	/* observed 0x01F3 config-syn */
@@ -2035,7 +2057,7 @@
  	u32		rx_events;		/* valid id-13 frames decoded */
  	u32		rx_delivered;
  	u32		rx_malformed;
-@@ -137,6 +185,7 @@
+@@ -137,6 +186,7 @@
  
  static struct hi5622_mgmt_state mgmt_state = {
  	.lock = __MUTEX_INITIALIZER(mgmt_state.lock),
@@ -2043,7 +2065,7 @@
  };
  
  /* The corrected carrier (sibling-gpl task-151) carries the 802.11 frame
-@@ -150,6 +199,7 @@
+@@ -150,6 +200,7 @@
  	return (u16)((u16)p[0] | ((u16)p[1] << 8));
  }
  
@@ -2051,7 +2073,7 @@
  /* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
   * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
   * Returns NULL when cfg80211 has not recorded one (before start_ap). */
-@@ -271,6 +321,13 @@
+@@ -271,6 +322,13 @@
  	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
  	if (p.protect)
  		mgmt_state.tx_protected++;
@@ -2065,7 +2087,7 @@
  	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
  	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
  	 * build the pair from one value - never "band" and "dst" separately. */
-@@ -279,16 +336,101 @@
+@@ -279,16 +337,101 @@
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
  		mgmt_state.tx_errors++;
@@ -2175,7 +2197,7 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
-@@ -419,6 +561,43 @@
+@@ -419,6 +562,43 @@
  	if (syn != HIMG_SYN_MGMT_TX_STATUS)
  		return false;
  	mgmt_state.tx_status_events++;
@@ -2219,7 +2241,7 @@
  	/* [U] body layout: log the prefix so the next lane can pin it.  Never
  	 * used for the cfg80211 status (see the completion policy). */
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -546,6 +725,41 @@
+@@ -546,6 +726,41 @@
  				     info_len, wire_len);
  	}
  	mgmt_state.rx_events++;
@@ -2261,7 +2283,7 @@
  	if (!hi5622_mgmt_rx)
  		return;		/* count only (fail-closed default) */
  	c = ctx->cfg;
-@@ -579,12 +793,26 @@
+@@ -579,12 +794,26 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -2291,7 +2313,7 @@
  	mgmt_state.rx_delivered++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -593,13 +821,159 @@
+@@ -593,13 +822,165 @@
  			     rx.frame_len);
  }
  
@@ -2341,7 +2363,7 @@
 + * bytes are verified against the original MPDU (only the vendor ctl block
 + * changes) - body_bad must stay 0. */
 +int hi5622_mgmt_tx_eapol_host_sme(struct hi5622_pci *ctx, const u8 *mpdu,
-+				  size_t len)
++				  size_t len, u16 user_id)
 +{
 +	struct himg_tx_params hp;
 +	struct device *dev;
@@ -2359,7 +2381,12 @@
 +	hp.frame = mpdu;
 +	hp.frame_len = (himg_u16)len;
 +	hp.cookie = (himg_u16)(mgmt_state.seq++ & 0x0fu);
-+	hp.user_id = 0u;	/* auth/assoc-style: no station context needed */
++	/* A118-fix23: carry the bound station firmware user (AID) - the WPA2
++	 * accepted line's radiated msg1 used the station user; user 0 maps to
++	 * 0x0fff (no user) and the MAC does not emit DATA-class frames without
++	 * the station context. */
++	hp.user_id = user_id;
++	mgmt_state.eapol_last_user = user_id;
 +	hp.dst = 0u;
 +	hp.band = 0u;
 +	hp.hdr2 = 0u;
@@ -2442,18 +2469,19 @@
 +	 * own short line, before the long mgmt row (fix21c ordering rule). */
 +	if (n > 0 && n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
-+			       "mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u\n",
++			       "mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u user=%u\n",
 +			       mgmt_state.eapol_posts, mgmt_state.eapol_ok,
 +			       mgmt_state.eapol_committed, mgmt_state.eapol_fail,
 +			       mgmt_state.eapol_retries,
-+			       mgmt_state.eapol_body_bad);
++			       mgmt_state.eapol_body_bad,
++			       mgmt_state.eapol_last_user);
 +	if (n > 0 && n < (int)len) {
 +		n += scnprintf(buf + n, len - (size_t)n,
 +			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +990,20 @@
+@@ -616,7 +997,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
@@ -2490,7 +2518,7 @@
 + * msg1 radiates like the auth responses.  ap_mlme=2 host-SME only (caller
 + * gates it); returns 0 when a post committed. */
 +int hi5622_mgmt_tx_eapol_host_sme(struct hi5622_pci *ctx, const u8 *mpdu,
-+				  size_t len);
++				  size_t len, u16 user_id);
 +
  /* One-line counter summary for cfg80211_status (never NULL/negative). */
  int hi5622_mgmt_status(struct hi5622_pci *ctx, char *buf, size_t len);
