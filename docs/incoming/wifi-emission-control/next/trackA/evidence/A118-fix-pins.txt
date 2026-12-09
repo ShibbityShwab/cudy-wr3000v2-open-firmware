@@ -1,36 +1,25 @@
-A118-fix (amended for rounds 391-405 + audit B1) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
-===========================================================================================
-Date: 2026-12-10 (host clock).  Host-only lane: no device/fire/box contact.
-Tree: /home/shibbityshwab/stockparity/tree
-
-NEW (A118-fix14b, round406 pins)
-  module 619c91a75655397b3fab3489c4f66c479eeb5374533dee14d0602e76247b2b66 2278200 B 111 params
-  deploy d7e588c8165f8babd7d97e6a424aeced05c3f0515e6ac35e112ac11020b81438  705820 B (strip-debug)
-  builds: /tmp/a118fix14b/build2|build3 logs = evidence build/audit/a118fix14b/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111, .symtab/.strtab kept.
+A118-fix (amended for round409/fix17) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+=================================================================================
+NEW (A118-fix17, round409 pins)
+  module 86d2be04a26a81073f561f61428efb912c79c85b522584d389f6d2d2096bccff 2282768 B 111 params
+  deploy 1217e355c6200353f36325bee83fe65864cd65eaab089a6e6b8cd20f57853e6a  707008 B
+  builds /tmp/a118fix17/build2|build3 -> evidence build/audit/a118fix17/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 65e6f9724c25f9eb006cbc03365e08c5ee54ab16cf15c2f7b857cbee1822ba62
-         106681 B, 2568 lines, 78 hunks, 14 files, +1802/-111 lines
-  forward/reverse: build/audit/a118fix14b/fwd-rev-check.txt
+  sha256 4e85a0670a125c608bacc570e9a73043c9017f2af7b32e81da10c2bda56d757a
+         114235 B, 2762 lines, 83 hunks, 16 files, +1952/-111 lines
+  forward/reverse transcript build/audit/a118fix17/fwd-rev-check.txt
 
-SUPERSEDED: fix14 f8e22a7c... (initial fill, WRONG fill/body check offsets - audit B1);
-fix13 eb1d3de5... (round405 attempt2 msg1 RADIATED via the fallback re-post class fill).
+CHANGED (fix17)
+  hi5622_data_tx.c/.h: extended bounded re-post sequence (3 per frame: 20/50/50 ms, hard per-fire cap 6),
+  post-time state deciders (post_state{inflight,pending,out0,ready_ms,ap_ms}) + 4-deep outcome ring;
+  hi5622_frame_post.c/.h: read-only hi5622_frame_post_state_snapshot() fed from wait_ready;
+  h2d_send.c: row fields; KAT A68 +1 guard (73/73).
 
-CHANGED: hi5622_mgmt_logic.c e8bcd3496463605d095e41b5c9d8e074eec0a7c62e578995fc1707f7bff6642b;
-hi5622_mgmt_logic.h 9683ce2151cb62586cbf787f61a380abdd107d806e6c002dd1f2d796b92c2879
-(portable himg_tx_ctl_fill_body_ok guard, LLC offset 24); hi5622_data_tx.c
-786dca3d79d24db7b21ad6cef962fe331db50e54354934c56774651a542339ad (guard call).  Other fix14
-content unchanged.
+TESTS: KAT 28/28 (A68 73/73; A60 PASS; A56 24/24); harness 55/55; fwd/rev identical.
 
-TESTS
-  KAT: 28/28 blocks PASS; A68 72/72 (fix14b vector: real 24-byte 802.11 header + LLC 0xaaaa at offset
-       24 positive; corrupted wire byte negative; corrupted LLC negative); A60 PASS; A56 24/24.
-  harness: 55/55 PASS (cffd1e64...).
-
-NOTES
-  - fix14b: fix14's fill/body sanity check read the LLC at frame offset +6/+7 (addr1 bytes) and would
-    false-positive every EAPOL frame; the guard now compares the whole frame prefix against the host MPDU
-    snapshot and requires the snapshot LLC 0xaaaa at frame offset 24 (after the 24-byte data header) -
-    KAT-vectored.  Initial-post A27 class fill, ctlfill deciders/dmesg, bounded filled fallback, DP-kick,
-    retry/prio/committed-safe semantics, params 111, no extra firmware/register writes: unchanged.
+CONTEXT: radiation is boot-dependent (radiating 398/405/407; silent 400/401/402/404/406/408).
+  405 radiated via the A27 class fill on a FALLBACK re-post; 408 had ctlfill_initial=5 and
+  fallback_reposts=4 but no air.  fix17 extends the bounded extra transmissions and records the
+  post-time state so the next fire can separate radiating vs silent boots.

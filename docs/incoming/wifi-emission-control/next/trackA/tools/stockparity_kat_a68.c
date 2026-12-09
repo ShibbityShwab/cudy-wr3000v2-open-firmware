@@ -867,7 +867,7 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.txframe_match++;") != NULL &&
 	      /* fix12 made the fallback unconditional/bounded; the message is
 	       * pinned by the A118-fix12 guard below. */
-	      dt && strstr(dt, "unconditional bounded fallback") != NULL &&
+	      dt && strstr(dt, "bounded extra transmission") != NULL &&
 	      dt && strstr(dt, "HDTX_MIRROR_FALLBACK_MAX") != NULL &&
 	      dth && strstr(dth, "A118-fix7/9/10/11: read-only direct-path") != NULL &&
 	      dth && strstr(dth, "txframe_cookie") != NULL &&
@@ -921,7 +921,7 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.txframe_lastcookie =") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.txframe_uid = p.user_id;") != NULL &&
 	      dt && strstr(dt, "if (hdtx_mirror.fallback_reposts <") != NULL &&
-	      dt && strstr(dt, "unconditional bounded fallback") != NULL &&
+	      dt && strstr(dt, "bounded extra transmission") != NULL &&
 	      dt && strstr(dt, "probe_state=%u peer_drop=%u") != NULL &&
 	      dth && strstr(dth, "txframe_nomatch") != NULL &&
 	      hd && strstr(hd, "txframe_lastcookie=%u txframe_lastuser=%u txframe_uid=%u txframe_fc=0x%02x txframe_nomatch=%u") != NULL);
@@ -931,7 +931,7 @@ int main(void)
 	 * experiment (host-SME mode only; Protected bit untouched); the DP-path
 	 * EAPOL posts that arm the A38 kick are counted. */
 	check("A118-fix13 alternate-class ctl fill on fallback re-post + EAPOL kick decider",
-	      dt && strstr(dt, "A118-fix13 (bounded alternate-class experiment)") != NULL &&
+	      dt && strstr(dt, "rp < HDTX_MIRROR_REPOST_PER_FRAME") != NULL &&
 	      dt && strstr(dt, "hap_mlme_host_sme(hi5622_ap_mlme)") != NULL &&
 	      dt && strstr(dt, "ctl2[HIMG_CTL_TYPE_CLASS] = 0x01u;") != NULL &&
 	      dt && strstr(dt, "ctl2[HIMG_CTL_FRAME_CLASS] =") != NULL &&
@@ -998,6 +998,27 @@ int main(void)
 		      ok_pos && ok_hdr_bad && ok_llc_bad &&
 		      HIMG_EAPOL_LLC_OFF == 24u);
 	}
+	/* ---- A118-fix17 guards: the direct class-5 EAPOL radiation is boot-dependent
+	 * (radiating 398/405/407 vs silent 400/401/402/404/406/408), so the bounded
+	 * extra transmission is extended to 2-3 re-posts per frame (20/50/50 ms) with
+	 * a hard per-fire cap of 6, plus read-only post-time state deciders (frame-post
+	 * coalescing state, wire-ready poll ms, AP-ready-to-post ms, 4-deep outcome
+	 * ring).  A115 semantics kept: committed posts are never "retried". */
+	check("A118-fix17 extended bounded re-posts + post-time state correlation deciders",
+	      dt && strstr(dt, "A118-fix17: the direct class-5 EAPOL radiation is boot-dependent") != NULL &&
+	      dt && strstr(dt, "HDTX_MIRROR_REPOST_PER_FRAME	3u") != NULL &&
+	      dt && strstr(dt, "HDTX_MIRROR_REPOST_LATER_MS	50u") != NULL &&
+	      dt && strstr(dt, "HDTX_MIRROR_FALLBACK_MAX	6u") != NULL &&
+	      dt && strstr(dt, "hd tx_mirror.repost_later++") == NULL &&
+	      dt && strstr(dt, "hdtx_mirror.repost_later++;") != NULL &&
+	      dt && strstr(dt, "hi5622_frame_post_state_snapshot(&fst)") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.post_ring[") != NULL &&
+	      dt && strstr(dt, "post_state_ap_ms") != NULL &&
+	      fph && strstr(fph, "hi5622_frame_post_state_snapshot") != NULL &&
+	      fph && strstr(fph, "last_wait_ms") != NULL &&
+	      dth && strstr(dth, "post_state_inflight") != NULL &&
+	      dth && strstr(dth, "post_ring[HDTX_MIRROR_EV_RING]") != NULL &&
+	      hd && strstr(hd, "post_state{inflight=0x%x pending=0x%x out0=0x%08x ready_ms=%u ap_ms=%u} ring=%08x,%08x,%08x,%08x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
