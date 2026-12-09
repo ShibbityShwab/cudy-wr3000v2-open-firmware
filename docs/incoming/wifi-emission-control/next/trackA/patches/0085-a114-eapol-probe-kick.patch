@@ -1,0 +1,124 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -1388,13 +1388,24 @@
+ 	 * enables that op); that is the only "group protected" hint available
+ 	 * without a decoded key-state query. */
+ 	group_keys = hi5622_wpa_keys != 0 ? 1 : 0;
+-	rc = hdtx_decide_tx(diagnostic == 1 ? 0u : hi5622_data_tx_peer, is_mcast,
+-			    peer_found, peer_authorized, is_eapol,
++	/* A114-fix (audit round388 B1): the DP-fetch probe bypasses ONLY the
++	 * hostapd-dependent AUTHORIZATION decision - its whole point is the boot
++	 * where hostapd never delivers AUTHORIZED - but it must still target a
++	 * KNOWN, BOUND peer (explicit check below) and it must not weaken any
++	 * other gate.  Normal user data keeps peer_required = data_tx_peer. */
++	rc = hdtx_decide_tx((diagnostic == 1 || is_probe) ? 0u :
++			    hi5622_data_tx_peer, is_mcast,
++			    peer_found, peer_authorized, is_eapol || is_probe,
+ 			    hi5622_data_tx_protect, group_keys, &dec);
+ 	if (rc) {
+ 		d->last_err = -EINVAL;
+ 		return -EINVAL;
+ 	}
++	if (is_probe && (!peer_found || !d->peer_bound)) {
++		/* The probe may skip authorization, never the peer itself. */
++		d->last_err = -ENOENT;
++		return -ENOENT;
++	}
+ 	/* A112-fix N2: the DP-fetch probe is ALWAYS plaintext - force the
+ 	 * protect decision to 0 for the probe frame independently of the
+ 	 * data_tx_protect module setting (the probe exists to witness the DP
+@@ -1881,33 +1892,45 @@
+ 				 ms, posted ? 1u : 0u, rc, rb, ra, db, da, sa, pa);
+ }
+ 
++/* A114: one-shot kick used by BOTH probe triggers (the AUTHORIZED edge and the
++ * host-visible EAPOL 4-way completion).  The caller holds d->lock.  Works with
++ * AID 0 (the probe resolves the peer from its recorded MAC); dp_probe_state
++ * de-dups the two triggers so only one probe ever runs. */
++static void hdtx_dp_probe_kick_locked(struct hi5622_data_tx *d, const u8 *mac,
++				      u16 user)
++{
++	if (!d || !mac || !hi5622_data_tx_enable || !hi5622_data_tx_user)
++		return;
++	if (d->dp_probe_state != HDTX_DP_PROBE_NA)
++		return;	/* one probe per load/association */
++	ether_addr_copy(d->peer_mac, mac);
++	d->dp_probe_user = user;
++	d->dp_probe_state = HDTX_DP_PROBE_PENDING;
++	schedule_delayed_work(&d->dp_probe_work,
++			      msecs_to_jiffies(HDTX_DP_PROBE_DELAY_MS));
++}
++
+ /* A112: one-shot probe arm from the AP-MLME AUTHORIZED path (small hook in
+  * hi5622_ap_mlme.c hi5622_ap_mlme_authorized_republish): records the station
+- * MAC/AID, marks PENDING and schedules the 300 ms-delayed probe work.  Data
+- * posts are capped at the firmware 2-node bound until the probe PASSES. */
++ * MAC, marks PENDING and schedules the 300 ms-delayed probe work.  Data posts
++ * are capped at the firmware 2-node bound until the probe PASSES.  A114 adds
++ * the second (hostapd-independent) kick at the EAPOL 4-way completion below;
++ * the AID argument may be 0. */
+ void hi5622_data_tx_dp_probe_kick(struct hi5622_pci *ctx, const u8 *mac,
+-					  u16 user)
++				  u16 user)
+ {
+ 	struct hi5622_data_tx *d;
+ 	unsigned long flags;
+ 
+-	if (!ctx || !ctx->cfg || !mac || !user || !hi5622_data_tx_enable ||
++	if (!ctx || !ctx->cfg || !mac || !hi5622_data_tx_enable ||
+ 	    !hi5622_data_tx_user)
+ 		return;
+ 	d = ctx->cfg->data_tx;
+ 	if (!d)
+ 		return;
+ 	spin_lock_irqsave(&d->lock, flags);
+-	if (d->dp_probe_state != HDTX_DP_PROBE_NA) {
+-		spin_unlock_irqrestore(&d->lock, flags);
+-		return;	/* one probe per load/association */
+-	}
+-	ether_addr_copy(d->peer_mac, mac);
+-	d->dp_probe_user = user;
+-	d->dp_probe_state = HDTX_DP_PROBE_PENDING;
++	hdtx_dp_probe_kick_locked(d, mac, user);
+ 	spin_unlock_irqrestore(&d->lock, flags);
+-	schedule_delayed_work(&d->dp_probe_work,
+-				     msecs_to_jiffies(HDTX_DP_PROBE_DELAY_MS));
+ }
+ 
+ /* ------------------------------------------------------------------ */
+@@ -1988,8 +2011,16 @@
+ 					else if (slot->eapol_msg ==
+ 						 HDTX_EAPOL_MSG_3)
+ 						d->eapol_msg3++;
+-					if (slot->ptk_done_like)
++					if (slot->ptk_done_like) {
+ 						d->eapol_4_4_like++;
++						/* A114: second (hostapd-independent) probe kick
++						 * at the first host-visible 4-way completion.
++						 * The state machine de-dups it against the
++						 * AUTHORIZED edge and keeps it one-shot. */
++						if (d->eapol_4_4_like == 1u)
++							hdtx_dp_probe_kick_locked(d, slot->da,
++											  slot->user);
++					}
+ 					if (ndone < HDTX_POOL_DEPTH) {
+ 						done[ndone].eapol_msg =
+ 							slot->eapol_msg;
+@@ -2215,8 +2246,16 @@
+ 					else if (slot->eapol_msg ==
+ 						 HDTX_EAPOL_MSG_3)
+ 						d->eapol_msg3++;
+-					if (slot->ptk_done_like)
++					if (slot->ptk_done_like) {
+ 						d->eapol_4_4_like++;
++						/* A114: second (hostapd-independent) probe kick
++						 * at the first host-visible 4-way completion.
++						 * The state machine de-dups it against the
++						 * AUTHORIZED edge and keeps it one-shot. */
++						if (d->eapol_4_4_like == 1u)
++							hdtx_dp_probe_kick_locked(d, slot->da,
++											  slot->user);
++					}
+ 					if (ndone < HDTX_POOL_DEPTH) {
+ 						done[ndone].eapol_msg =
+ 							slot->eapol_msg;

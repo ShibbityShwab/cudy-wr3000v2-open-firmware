@@ -1,0 +1,10 @@
+== A114/A114-fix pins (second hostapd-independent probe kick + probe authorization-bypass)
+module 0d1404070ffbce1f551b8ab84992af69c4cbdc66f461c392ea11f70186c26803 size 2216076 params 110
+deploy c06236f16a0bbcff6dfd4ba4647d06127d3580bd6d72c90bc5e29d2ab393619b size 679676
+patch 0085 ebe153f9db6ff0ea869091635fba39883e27f8b3bd967b92e06a1d708d840eb2 size 5003 lines 124 hunks 4 files 1 (hi5622_data_tx.c; +56/-17)
+base hi5622_data_tx.c fca5f523d41db8631ae5cbd8fc7f3a8e1340d1f6407753611523b60e9d038cb5
+new  hi5622_data_tx.c 187ef2b40053c4f0e06164e525cd8b128b6cd07029eddf0cf6d0fd0883092993
+KAT_RC=0 (28/28 blocks; A68 38/38 incl. A114/A114-fix guard; tools/stockparity_kat_a68.c sha f3b7216a86b6d9b1de9d38c8fd55c8c0e6aa83af8707ce44bed1289bd95235fc)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A114-eapol-probe-kick.md sha256 7839053965c7c61bb4552c273080a8bacc67bd0d92924c428e7beaed39e25bd5 size 7771
+audit read: build/audit/round388-a114-verify.md sha256 a67d6615f7964d5c0850532896f1610ca950c55d7467baff854057f54882a87e (NO-GO B1: 4/4 kick probe refused by unauthorized peer gate)

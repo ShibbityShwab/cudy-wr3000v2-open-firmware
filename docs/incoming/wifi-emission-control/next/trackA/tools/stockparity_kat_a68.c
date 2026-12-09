@@ -358,7 +358,7 @@ int main(void)
 		      strstr(dt, "#define HDTX_DP_PROBE_DELAY_MS\t300u") != NULL &&
 		      strstr(dt, "#define HDTX_DP_PROBE_POST_TRIES\t3u") != NULL &&
 		      strstr(dt, "bool is_probe = diagnostic == 2;") != NULL &&
-		      strstr(dt, "diagnostic == 1 ? 0u : hi5622_data_tx_peer") != NULL &&
+		      strstr(dt, "(diagnostic == 1 || is_probe) ? 0u :") != NULL &&
 		      strstr(dt, "if (!is_probe && hi5622_data_tx_user &&") != NULL &&
 		      strstr(dt, "d->in_flight >= HDTX_DP_PROBE_CAP") != NULL &&
 		      strstr(dt, "d->dp_probe_cap_drop++") != NULL &&
@@ -390,6 +390,18 @@ int main(void)
 		      strstr(am, "if (is_auth)\n\t\t\thap.rx_auth_drop++;") != NULL &&
 		      strstr(am, "hap.rx_dropped++;\t/* printed as rx_parse_drop */") != NULL &&
 		      strstr(am, "rxq_full=%u rx_parse_drop=%u rx_auth_drop=%u rx_auth=%u rx_auth_ing=%u") != NULL);
+	check("A114 second (EAPOL 4-way completion) one-shot probe kick",
+		      strstr(dt, "static void hdtx_dp_probe_kick_locked(struct hi5622_data_tx *d, const u8 *mac,") != NULL &&
+		      strstr(dt, "hdtx_dp_probe_kick_locked(d, mac, user);") != NULL &&
+		      strstr(dt, "if (!d || !mac || !hi5622_data_tx_enable || !hi5622_data_tx_user)") != NULL &&
+		      count_occ(dt, "if (d->eapol_4_4_like == 1u)") == 2 &&
+		      count_occ(dt, "hdtx_dp_probe_kick_locked(d, slot->da,") == 2 &&
+		      count_occ(dt, "|| !user ||") == 0 &&
+		/* A114-fix (audit round388 B1): probe skips ONLY authorization; the
+		 * peer must exist/bind and normal data keeps peer_required. */
+      strstr(dt, "if (is_probe && (!peer_found || !d->peer_bound))") != NULL &&
+      strstr(dt, "is_eapol || is_probe") != NULL &&
+      strstr(dt, "hi5622_data_tx_peer, is_mcast,") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
