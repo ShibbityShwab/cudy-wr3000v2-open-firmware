@@ -1080,6 +1080,52 @@ int main(void)
 		      mgl && strstr(mgl, "hi5622_mgmt_ctl_parity || p->ctl_fill") != NULL &&
 		      fapi && strstr(fapi, "ctl_fill") != NULL);
 	}
+	/* ---- A118-fix21d guards: the fix21 body-sanity counter had ONE false
+	 * positive in the fix21c smoke (posts=14 initial=14 body_bad=1): a
+	 * PROTECTED robust mgmt frame where the builder legitimately sets the
+	 * Protected bit (frame[1] |= 0x40).  The guard now allows exactly that
+	 * bit for protect=1 frames (MMIE appended later by the MAC, not in the
+	 * wire copy), still rejects any body/length mismatch, and the short status
+	 * line carries per-subtype fill counters (auth/assoc/action/other). */
+	{
+		const size_t foff = (size_t)HIMG_MGMT_TX_FRAME_OFF;
+		u8 mf[30];
+		u8 mw[foff + 30u];
+		int ok_unprot, ok_prot, ok_unprot_protbit_bad, ok_body_bad,
+		    ok_short_bad;
+
+		memset(mf, 0, sizeof(mf));
+		mf[0] = 0xc0u;	/* deauth subtype 12 (robust mgmt) */
+		mf[1] = 0x00u;
+		mf[4] = 0x14u; mf[10] = 0x02u;
+		memset(mw, 0, sizeof(mw));
+		memcpy(mw + foff, mf, sizeof(mf));
+		ok_unprot = himg_mgmt_fill_body_ok(mw, sizeof(mw), mf,
+						   sizeof(mf), foff, 0u) == 0;
+		/* protected: builder sets frame[1] |= 0x40 in the wire copy */
+		mw[foff + 1u] |= 0x40u;
+		ok_prot = himg_mgmt_fill_body_ok(mw, sizeof(mw), mf,
+						 sizeof(mf), foff, 1u) == 0;
+		/* the same bit set without protect=1 must be rejected */
+		ok_unprot_protbit_bad = himg_mgmt_fill_body_ok(mw, sizeof(mw), mf,
+							       sizeof(mf), foff,
+							       0u) != 0;
+		mw[foff + 1u] &= (u8)~0x40u;
+		mw[foff + 10u] ^= 0xffu;
+		ok_body_bad = himg_mgmt_fill_body_ok(mw, sizeof(mw), mf,
+						     sizeof(mf), foff, 0u) != 0;
+		mw[foff + 10u] ^= 0xffu;
+		ok_short_bad = himg_mgmt_fill_body_ok(mw, sizeof(mw), mf, 24u,
+						      foff, 0u) != 0;
+		check("A118-fix21d mgmt fill body guard (protected-bit allowance + body/length negatives) + per-subtype counters",
+		      ok_unprot && ok_prot && ok_unprot_protbit_bad &&
+		      ok_body_bad && ok_short_bad &&
+		      mg && strstr(mg, "A118-fix21d: fill body-sanity guard") != NULL &&
+		      mg && strstr(mg, "himg_mgmt_fill_body_ok(wire, wire_len, params->buf") != NULL &&
+		      mg && strstr(mg, "mgmt_state.mgmt_fill_auth++") != NULL &&
+		      mg && strstr(mg, "body_bad=%u auth=%u assoc=%u action=%u other=%u") != NULL &&
+		      mgl && strstr(mgl, "A118-fix21d: MGMT-TX fill body-sanity guard") != NULL);
+	}
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

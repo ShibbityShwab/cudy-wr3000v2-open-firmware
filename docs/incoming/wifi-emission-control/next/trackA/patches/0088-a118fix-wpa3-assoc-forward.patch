@@ -1960,7 +1960,7 @@
  #include "hi5622_frame_post.h"
  #include "hi5622_frames_api.h"
  #include "hi5622_mgmt.h"
-@@ -94,6 +97,32 @@
+@@ -94,6 +97,38 @@
  	u32		tx_posts;
  	u32		tx_refused;
  	u32		tx_errors;
@@ -1978,6 +1978,12 @@
 +	u32		mgmt_fill_posts;
 +	u32		mgmt_fill_initial;
 +	u32		mgmt_fill_body_bad;
++	/* A118-fix21d: per-subtype fill counters so the fire can confirm which
++	 * mgmt frames get the fill (auth/SAE responses must be among them). */
++	u32		mgmt_fill_auth;		/* subtype 0x0b (SAE auth resp) */
++	u32		mgmt_fill_assoc;	/* subtype 0x00/0x01 */
++	u32		mgmt_fill_action;	/* subtype 0x0d */
++	u32		mgmt_fill_other;
 +	u8		tx_err_subtype;
 +	u16		tx_err_len;
 +	int		tx_err_rc;
@@ -1993,7 +1999,7 @@
  	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
  	 * deauth/disassoc/action requests; tx_protected counts the subset sent
  	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
-@@ -101,6 +130,12 @@
+@@ -101,6 +136,12 @@
  	u32		tx_robust;
  	u32		tx_protected;
  	u32		tx_status_events;	/* observed 0x01F3 config-syn */
@@ -2006,7 +2012,7 @@
  	u32		rx_events;		/* valid id-13 frames decoded */
  	u32		rx_delivered;
  	u32		rx_malformed;
-@@ -137,6 +172,7 @@
+@@ -137,6 +178,7 @@
  
  static struct hi5622_mgmt_state mgmt_state = {
  	.lock = __MUTEX_INITIALIZER(mgmt_state.lock),
@@ -2014,7 +2020,7 @@
  };
  
  /* The corrected carrier (sibling-gpl task-151) carries the 802.11 frame
-@@ -150,6 +186,7 @@
+@@ -150,6 +192,7 @@
  	return (u16)((u16)p[0] | ((u16)p[1] << 8));
  }
  
@@ -2022,7 +2028,7 @@
  /* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
   * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
   * Returns NULL when cfg80211 has not recorded one (before start_ap). */
-@@ -271,6 +308,13 @@
+@@ -271,6 +314,13 @@
  	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
  	if (p.protect)
  		mgmt_state.tx_protected++;
@@ -2036,7 +2042,7 @@
  	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
  	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
  	 * build the pair from one value - never "band" and "dst" separately. */
-@@ -279,16 +323,86 @@
+@@ -279,16 +329,101 @@
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
  		mgmt_state.tx_errors++;
@@ -2056,31 +2062,46 @@
 -		ack = true;
 -	} else {
 -		mgmt_state.tx_errors++;
-+	/* A118-fix21: fill body-sanity guard - the A27 class fill may edit only
-+	 * the 48-byte vendor TX control block; the 802.11 frame region must still
-+	 * equal the host's MPDU.  The LLC/SNAP 0xaaaa of a data frame is at
-+	 * offset 24, but management frames have no LLC at all, so the guard here
-+	 * compares the frame prefix against the caller's buffer (the portable
-+	 * himg_tx_ctl_fill_body_ok also requires an LLC magic for DATA mirrors -
-+	 * for mgmt frames use the plain prefix comparison below). */
++	/* A118-fix21d: fill body-sanity guard (portable, host-KATed).  The A27
++	 * class fill may edit only the 48-byte vendor TX control block; the
++	 * 802.11 frame region must equal the caller's MPDU.  For a PROTECTED
++	 * robust mgmt frame the builder legitimately sets the Protected bit
++	 * (frame[1] |= 0x40) - that one bit is allowed; the 16-byte MMIE is
++	 * appended by the firmware/MAC, not in this wire copy.  body_bad must
++	 * stay 0 for unprotected auth/assoc/SAE frames. */
 +	if (p.ctl_fill) {
++		u8 sub = (u8)((params->buf[0] >> 4) & 0x0fu);
++
 +		mgmt_state.mgmt_fill_posts++;
 +		mgmt_state.mgmt_fill_initial++;
-+		if (params->len <= 24u ||
-+		    wire_len < (size_t)HIMG_MGMT_TX_FRAME_OFF + (size_t)params->len ||
-+		    memcmp(wire + HIMG_MGMT_TX_FRAME_OFF, params->buf,
-+			   (size_t)params->len) != 0)
++		if (sub == 0x0bu)
++			mgmt_state.mgmt_fill_auth++;
++		else if (sub == 0x00u || sub == 0x01u)
++			mgmt_state.mgmt_fill_assoc++;
++		else if (sub == 0x0du)
++			mgmt_state.mgmt_fill_action++;
++		else
++			mgmt_state.mgmt_fill_other++;
++		if (himg_mgmt_fill_body_ok(wire, wire_len, params->buf,
++					   (size_t)params->len,
++					   (size_t)HIMG_MGMT_TX_FRAME_OFF,
++					   p.protect) != 0)
 +			mgmt_state.mgmt_fill_body_bad++;
 +		dev_info_ratelimited(&c->ctx->pdev->dev,
-+				     "hi5622: mgmt_tx host-SME vendor class fill ctlfill=%u subtype=0x%02x len=%u body_bad=%u (ctl[4]=0x%02x ctl[5]=0x%02x)\n",
++				     "hi5622: mgmt_tx host-SME vendor class fill ctlfill=%u subtype=0x%02x len=%u protect=%u body_bad=%u (ctl[4]=0x%02x ctl[5]=0x%02x) auth=%u assoc=%u action=%u other=%u\n",
 +				     mgmt_state.mgmt_fill_initial,
-+				     (unsigned int)((params->buf[0] >> 4) & 0x0fu),
++				     (unsigned int)sub,
 +				     (unsigned int)params->len,
++				     (unsigned int)(p.protect ? 1u : 0u),
 +				     mgmt_state.mgmt_fill_body_bad,
 +				     (unsigned int)wire[HIMG_HCC_HDR_LEN +
 +							HIMG_CTL_TYPE_CLASS],
 +				     (unsigned int)wire[HIMG_HCC_HDR_LEN +
-+							HIMG_CTL_FRAME_CLASS]);
++							HIMG_CTL_FRAME_CLASS],
++				     mgmt_state.mgmt_fill_auth,
++				     mgmt_state.mgmt_fill_assoc,
++				     mgmt_state.mgmt_fill_action,
++				     mgmt_state.mgmt_fill_other);
 +	}
 +	/* A118-fix3 (round392): a management frame that fails BEFORE the SR
 +	 * commit performed no device write, so it is safe to retry once or
@@ -2131,7 +2152,7 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
-@@ -419,6 +533,43 @@
+@@ -419,6 +554,43 @@
  	if (syn != HIMG_SYN_MGMT_TX_STATUS)
  		return false;
  	mgmt_state.tx_status_events++;
@@ -2175,7 +2196,7 @@
  	/* [U] body layout: log the prefix so the next lane can pin it.  Never
  	 * used for the cfg80211 status (see the completion policy). */
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -546,6 +697,41 @@
+@@ -546,6 +718,41 @@
  				     info_len, wire_len);
  	}
  	mgmt_state.rx_events++;
@@ -2217,7 +2238,7 @@
  	if (!hi5622_mgmt_rx)
  		return;		/* count only (fail-closed default) */
  	c = ctx->cfg;
-@@ -579,12 +765,26 @@
+@@ -579,12 +786,26 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -2247,7 +2268,7 @@
  	mgmt_state.rx_delivered++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -593,13 +793,62 @@
+@@ -593,13 +814,66 @@
  			     rx.frame_len);
  }
  
@@ -2302,17 +2323,21 @@
 +	 * buffer is near-full after the long mgmt row, so the previous
 +	 * append-after ordering left it empty in the A28 capture. */
 +	n = scnprintf(buf, len,
-+			       "mgmt_fill: posts=%u initial=%u body_bad=%u\n",
++			       "mgmt_fill: posts=%u initial=%u body_bad=%u auth=%u assoc=%u action=%u other=%u\n",
 +			       mgmt_state.mgmt_fill_posts,
 +			       mgmt_state.mgmt_fill_initial,
-+			       mgmt_state.mgmt_fill_body_bad);
++			       mgmt_state.mgmt_fill_body_bad,
++			       mgmt_state.mgmt_fill_auth,
++			       mgmt_state.mgmt_fill_assoc,
++			       mgmt_state.mgmt_fill_action,
++			       mgmt_state.mgmt_fill_other);
 +	if (n > 0 && n < (int)len) {
 +		n += scnprintf(buf + n, len - (size_t)n,
 +			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +865,20 @@
+@@ -616,7 +890,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
@@ -2372,7 +2397,7 @@
  		/* A27 5.2: restore the vendor fill the Dec-2 rewrite dropped.
  		 * ctl[4] = mpdu_num:7|netbuf_num:1 = 0x01 (one netbuf);
  		 * ctl[5] = the frame class = the 802.11 subtype.  The firmware
-@@ -612,6 +612,54 @@
+@@ -612,6 +612,80 @@
  	return 0;
  }
  
@@ -2424,12 +2449,38 @@
 +	return 0;
 +}
 +
++/* A118-fix21d: MGMT-TX fill body-sanity guard (portable, host-KATed). */
++int himg_mgmt_fill_body_ok(const himg_u8 *wire, size_t wire_len,
++			   const himg_u8 *frame, size_t frame_len,
++			   size_t frame_off, himg_u8 protect)
++{
++	size_t i;
++
++	if (!wire || !frame || frame_len <= 24u)
++		return -1;
++	if (frame_off > wire_len || frame_off + frame_len > wire_len)
++		return -1;
++	for (i = 0; i < frame_len; i++) {
++		/* fix21d: the Protected bit of a robust mgmt frame is set by the
++		 * builder itself (vendor parity) - allow exactly that bit. */
++		if (i == 1u && protect) {
++			if (wire[frame_off + i] !=
++			    (himg_u8)(frame[i] | 0x40u))
++				return -1;
++			continue;
++		}
++		if (wire[frame_off + i] != frame[i])
++			return -1;
++	}
++	return 0;
++}
++
  /* A59: public wrappers around the g0-id6 builder. */
  int himg_build_hcc_mgmt_tx(himg_u8 *wire, size_t cap, size_t *out_len,
  			   const struct himg_tx_params *p)
 --- a/hi5622_mgmt_logic.h
 +++ b/hi5622_mgmt_logic.h
-@@ -154,6 +154,38 @@
+@@ -154,6 +154,49 @@
   * fallback (hi5622_mgmt.c) - a real local fact from the fail-closed post
   * gate, which is what the corrected carrier's fire recipe runs on.
   * =================================================================== */
@@ -2465,10 +2516,21 @@
 +			     const himg_u8 *snap, size_t snap_len,
 +			     size_t frame_off);
 +
++/* A118-fix21d: MGMT-TX fill body-sanity guard (host-SME path).  The A27 class
++ * fill may edit only the 48-byte vendor TX control block; the 802.11 frame
++ * region must still equal the caller's MPDU, EXCEPT that for a PROTECTED
++ * robust mgmt frame (protect=1) the builder legitimately ORs 0x40 (Protected
++ * bit) into frame[1] - the firmware/MAC appends the 16-byte MMIE later, not in
++ * this wire copy.  Returns 0 when the frame body is intact, non-zero on a
++ * length or body mismatch. */
++int himg_mgmt_fill_body_ok(const himg_u8 *wire, size_t wire_len,
++			   const himg_u8 *frame, size_t frame_len,
++			   size_t frame_off, himg_u8 protect);
++
  #define HIMG_D2H_ID_CFG_SYN	3u	/* D2H config-syn family [V] */
  #define HIMG_SYN_MGMT_TX_STATUS	0x01f3u	/* vendor mgmt-TX status id [V] */
  #define HIMG_SYN_OFF		8u	/* u16 syn_id inside the payload [V] */
-@@ -225,6 +257,12 @@
+@@ -225,6 +268,12 @@
  	 * firmware mgmt TX descriptor builder CA 0xA7234 consumes the per-user
  	 * management-key state user+0x312/0x313 [V a116b/A27]). */
  	himg_u8		protect;	/* 1 = set the Protected bit on the built frame */
