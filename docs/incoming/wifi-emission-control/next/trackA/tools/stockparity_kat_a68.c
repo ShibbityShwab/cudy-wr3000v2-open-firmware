@@ -802,7 +802,8 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.post_committed++;") != NULL &&
 	      dt && strstr(dt, "A118-fix7: the EAPOL post's TXQ key/position") != NULL &&
 	      dt && strstr(dt, "d->eapol_tx_user = tx_user;") != NULL &&
-	      dt && strstr(dt, "eapol{user=%u tid=%u wptr=%u}") != NULL &&
+	      dt && strstr(dt, "eapol{user=%u tid=%u wptr=%u") != NULL &&
+	      dt && strstr(dt, "eapol{user=%u tid=%u wptr=%u") != NULL &&
 	      hd && strstr(hd, "post_retries=%u post_committed=%u") != NULL);
 	/* ---- A118-fix9 guards (round400): the class-5 EAPOL mirror must NEVER be
 	 * dropped early when the A107 H2D priority window is active - it waits
@@ -924,6 +925,23 @@ int main(void)
 	      dt && strstr(dt, "probe_state=%u peer_drop=%u") != NULL &&
 	      dth && strstr(dth, "txframe_nomatch") != NULL &&
 	      hd && strstr(hd, "txframe_lastcookie=%u txframe_lastuser=%u txframe_uid=%u txframe_fc=0x%02x txframe_nomatch=%u") != NULL);
+	/* ---- A118-fix13 guards (round404): the fallback re-post of a unicast
+	 * unprotected EAPOL direct mirror carries the vendor g0-id6 ctl fill
+	 * ctl[4]=1 / ctl[5]=frame class (A27) as a bounded alternate-class
+	 * experiment (host-SME mode only; Protected bit untouched); the DP-path
+	 * EAPOL posts that arm the A38 kick are counted. */
+	check("A118-fix13 alternate-class ctl fill on fallback re-post + EAPOL kick decider",
+	      dt && strstr(dt, "A118-fix13 (bounded alternate-class experiment)") != NULL &&
+	      dt && strstr(dt, "hap_mlme_host_sme(hi5622_ap_mlme)") != NULL &&
+	      dt && strstr(dt, "ctl2[HIMG_CTL_TYPE_CLASS] = 0x01u;") != NULL &&
+	      dt && strstr(dt, "ctl2[HIMG_CTL_FRAME_CLASS] =") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.ctlfill_posts++;") != NULL &&
+	      dt && strstr(dt, "ctlfill=%u events=%u match=%u") != NULL &&
+	      dt && strstr(dt, "d->eapol_kick_posts++;") != NULL &&
+	      dt && strstr(dt, "eapol{user=%u tid=%u wptr=%u kick=%u}") != NULL &&
+	      dt && strstr(dt, "#include \"hi5622_ap_mlme.h\"") != NULL &&
+	      dth && strstr(dth, "ctlfill_posts") != NULL &&
+	      hd && strstr(hd, "txframe_nomatch=%u ctlfill_posts=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

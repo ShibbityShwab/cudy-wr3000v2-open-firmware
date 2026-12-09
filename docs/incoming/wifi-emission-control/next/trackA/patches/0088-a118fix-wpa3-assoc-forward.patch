@@ -34,7 +34,7 @@
  					      &mct, &mcf, &mpn, &mkid, &muser, mhdr, &ucnt, &uuser, &unouser, &mcprot, &luser, &lprot, &lulen, &lufc, lup, &lvalid);
  		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
 -				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
-+				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s post_retries=%u post_committed=%u prio_waits=%u prio_wait_ms=%u prio_skips=%u txdone_posts=%u txdone_total=%u txdone_base=%u txdone_after=%u txdone_seen=%u txdone_ms=%u fallback_reposts=%u txframe_cookie=%u txframe_events=%u txframe_match=%u txframe_lastid=%08x txframe_users=%u txframe_ms=%u txframe_lastcookie=%u txframe_lastuser=%u txframe_uid=%u txframe_fc=0x%02x txframe_nomatch=%u last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s post_retries=%u post_committed=%u prio_waits=%u prio_wait_ms=%u prio_skips=%u txdone_posts=%u txdone_total=%u txdone_base=%u txdone_after=%u txdone_seen=%u txdone_ms=%u fallback_reposts=%u txframe_cookie=%u txframe_events=%u txframe_match=%u txframe_lastid=%08x txframe_users=%u txframe_ms=%u txframe_lastcookie=%u txframe_lastuser=%u txframe_uid=%u txframe_fc=0x%02x txframe_nomatch=%u ctlfill_posts=%u last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
  				 mstate == 1u ? "mirrored" :
  				 mstate == 2u ? "skipped" : "none",
  				 mcount, mprot, mnon, mct, mcf, mpn, mkid, muser, ucnt, uuser,
@@ -56,7 +56,7 @@
 +				 mdiag.txframe_users, mdiag.txframe_ms,
 +				 mdiag.txframe_lastcookie, mdiag.txframe_lastuser,
 +				 mdiag.txframe_uid, mdiag.txframe_fc,
-+				 mdiag.txframe_nomatch,
++				 mdiag.txframe_nomatch, mdiag.ctlfill_posts,
 +				 mdiag.last_enq_user,
  				 mdiag.last_enq_prot, mdiag.last_enq_len,
  				 40, mdiag.last_enq_hdr);
@@ -1173,7 +1173,7 @@
  	dev_info(&ctx->pdev->dev,
 --- a/hi5622_data_tx.c
 +++ b/hi5622_data_tx.c
-@@ -70,8 +70,10 @@
+@@ -70,8 +70,13 @@
  #include "hi5622_ba.h"
  /* A55h: in-window witness capture (read-only; h2d_send.c). */
  extern void hi5622_h2d_witness_capture(struct hi5622_pci *ctx);
@@ -1181,10 +1181,13 @@
  #include "hi5622_frame_post.h"
  #include "hi5622_mgmt_logic.h"
 +#include "hi5622_mgmt.h"	/* A118-fix11: 0x01F3 per-frame TX-status ring */
++#include "hi5622_ap_mlme.h"	/* A118-fix13: host-SME mode gate for the
++				 * bounded alternate-class experiment */
++#include "hi5622_ap_mlme_logic.h"
  #include "hi5622_data_tx_logic.h"
  #include "h2d_frames.h"
  #include "hi5622_driver.h"
-@@ -81,6 +83,20 @@
+@@ -81,6 +86,20 @@
  #define HDTX_RX_EARLY_MS	500u
  /* A74b: mirror ring depth 16 (one slot reserved => usable 8+; 8-frame bursts safe). */
  #define HDTX_MIRROR_FIFO_DEPTH	16u
@@ -1205,7 +1208,7 @@
  
  /* A112 (decode build/audit/a112-dp-fetch-stall-decode.md): witness-gated DP
   * enable - one 64-B plaintext MSDU through the DP lane uid1/TID0 before any
-@@ -422,6 +438,13 @@
+@@ -422,6 +441,16 @@
  	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
  	u32	eapol_tx;
  	u32	eapol_msg1;
@@ -1216,10 +1219,13 @@
 +	/* A118-fix11: 4-bit cookie stamped into each direct-EAPOL mirror post so
 +	 * the D2H 0x01F3 completion body can be matched per frame. */
 +	u16	mirror_cookie;
++	/* A118-fix13: DP-path EAPOL posts that armed the A38 kick (decider:
++	 * check whether the per-user EAPOL posts drive the TX-schedule handler). */
++	u32	eapol_kick_posts;
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +962,34 @@
+@@ -939,6 +968,36 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1251,10 +1257,12 @@
 +	u32 txframe_uid;
 +	u32 txframe_fc;
 +	u32 txframe_nomatch;
++	/* A118-fix13: bounded alternate-class experiment deciders. */
++	u32 ctlfill_posts;
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1039,6 @@
+@@ -988,21 +1047,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1276,7 +1284,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1056,41 @@
+@@ -1020,6 +1064,42 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1311,6 +1319,7 @@
 +		out->txframe_uid = hdtx_mirror.txframe_uid;
 +		out->txframe_fc = hdtx_mirror.txframe_fc;
 +		out->txframe_nomatch = hdtx_mirror.txframe_nomatch;
++		out->ctlfill_posts = hdtx_mirror.ctlfill_posts;
 +		out->txframe_ms = hdtx_mirror.txdone_posts ?
 +				  jiffies_to_msecs(jiffies -
 +						   hdtx_mirror.last_post_j) : 0u;
@@ -1318,7 +1327,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1186,37 @@
+@@ -1115,6 +1195,37 @@
  	return 0;
  }
  
@@ -1356,7 +1365,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1227,39 @@
+@@ -1125,19 +1236,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1403,7 +1412,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1298,12 @@
+@@ -1176,6 +1307,12 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1416,7 +1425,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1326,109 @@
+@@ -1198,12 +1335,129 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1503,9 +1512,29 @@
 +				if (hdtx_mirror.fallback_reposts <
 +				    HDTX_MIRROR_FALLBACK_MAX) {
 +					bool committed2 = false;
-+					int rc2 = hdtx_mirror_post_wire(
-+						ctx, wire, wire_len, &committed2);
++					u32 fill_used = 0u;
++					int rc2;
 +
++					/* A118-fix13 (bounded alternate-class experiment):
++					 * the fallback re-post carries the vendor g0-id6
++					 * ctl fill ctl[4]=1 / ctl[5]=frame class (A27),
++					 * testing the firmware CB class path for the
++					 * data-type direct frame while the initial post
++					 * stays the accepted style.  The Protected bit is
++					 * NOT touched (a protected EAPOL mirror is useless
++					 * before the PTK exists). */
++					if (hi5622_ap_mlme &&
++					    hap_mlme_host_sme(hi5622_ap_mlme)) {
++						u8 *ctl2 = wire + HIMG_HCC_HDR_LEN;
++
++						ctl2[HIMG_CTL_TYPE_CLASS] = 0x01u;
++						ctl2[HIMG_CTL_FRAME_CLASS] =
++							(u8)((snap[0] >> 4) & 0x0fu);
++						fill_used = 1u;
++						hdtx_mirror.ctlfill_posts++;
++					}
++					rc2 = hdtx_mirror_post_wire(
++						ctx, wire, wire_len, &committed2);
 +					if (!rc2 && committed2) {
 +						hdtx_mirror.fallback_reposts++;
 +						hdtx_mirror.post_committed++;
@@ -1515,10 +1544,10 @@
 +						hdtx_mirror.last_post_j =
 +							jiffies;
 +						dev_info_ratelimited(&ctx->pdev->dev,
-+								     "data_tx: direct EAPOL mirror re-posted (unconditional bounded fallback) cookie 0x%x uid=0x%04x len=%u events=%u match=%u (fallback_reposts=%u)\n",
++								     "data_tx: direct EAPOL mirror re-posted (unconditional bounded fallback) cookie 0x%x uid=0x%04x len=%u ctlfill=%u events=%u match=%u (fallback_reposts=%u)\n",
 +								     p.cookie & 0x0fu,
 +								     p.user_id, (unsigned int)len,
-+								     posts_events,
++								     fill_used, posts_events,
 +								     hdtx_mirror.txframe_match,
 +								     hdtx_mirror.fallback_reposts);
 +					}
@@ -1528,7 +1557,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1758,6 +1983,14 @@
+@@ -1758,6 +2012,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1543,7 +1572,22 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -3120,9 +3353,10 @@
+@@ -1770,8 +2032,13 @@
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	if (rc)
+ 		return rc;
+-	if (need_kick)
++	if (need_kick) {
++		/* A118-fix13: count the DP-path EAPOL posts that armed the A38
++		 * TX-schedule kick (handler-run decider). */
++		if (is_eapol)
++			d->eapol_kick_posts++;
+ 		schedule_delayed_work(&d->kick, 0);
++	}
+ 	queue_delayed_work(system_wq, &d->poll,
+ 			   msecs_to_jiffies(HDTX_POLL_MS));
+ 	return 0;
+@@ -3120,9 +3387,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1556,27 +1600,27 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3380,7 @@
+@@ -3146,7 +3414,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
 -			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u starved=%u retries=%u err=%d} peer_gate{find_ok=%u find_fail=%u unauth=%u aid=%u bound=%u user=%u lastda=%pM} (cells/entries/txba in dp_tx_status)\n",
-+			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u starved=%u retries=%u err=%d} eapol{user=%u tid=%u wptr=%u} peer_gate{find_ok=%u find_fail=%u unauth=%u aid=%u bound=%u user=%u lastda=%pM} (cells/entries/txba in dp_tx_status)\n",
++			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u starved=%u retries=%u err=%d} eapol{user=%u tid=%u wptr=%u kick=%u} peer_gate{find_ok=%u find_fail=%u unauth=%u aid=%u bound=%u user=%u lastda=%pM} (cells/entries/txba in dp_tx_status)\n",
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3391,8 @@
+@@ -3157,6 +3425,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
 +			       d->eapol_tx_user, d->eapol_tx_tid,
-+			       d->eapol_tx_wptr,
++			       d->eapol_tx_wptr, d->eapol_kick_posts,
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
 --- a/hi5622_data_tx.h
 +++ b/hi5622_data_tx.h
-@@ -83,4 +83,59 @@
+@@ -83,4 +83,66 @@
  struct hi5622_cfg80211;
  void hi5622_data_tx_rx_early_start(struct hi5622_cfg80211 *c);
  
@@ -1631,6 +1675,13 @@
 +	u32 txframe_uid;	/* user_id argument of the last direct post */
 +	u32 txframe_fc;		/* 802.11 FC byte0 of the last direct post */
 +	u32 txframe_nomatch;	/* posts with decoded events but no cookie match */
++	/* A118-fix13: bounded alternate-class experiment - fallback re-posts of a
++	 * unicast unprotected EAPOL mirror carry the vendor g0-id6 ctl fill
++	 * ctl[4]=1 / ctl[5]=frame class (A27) to test whether the firmware CB
++	 * path serves the data-type direct frame; the initial post stays the
++	 * accepted-style (no fill).  The protected bit is NEVER touched (a
++	 * protected EAPOL mirror is useless before the PTK exists). */
++	u32 ctlfill_posts;	/* fallback re-posts posted WITH the vendor fill */
 +};
 +void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
 +void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
