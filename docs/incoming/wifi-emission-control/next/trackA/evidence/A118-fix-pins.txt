@@ -1,31 +1,28 @@
-A118-fix (amended for round418/fix26) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round419/fix27) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix26, round418 pins)
-  module b5c9c8f2c03ff566ae2d4af24875457f32b010b32470cb4b8b829957dab60bf0 2291088 B 111 params
-  deploy abd2f146f20b3775c2abc44cf7e18e2a5bf8eee39ca399cd856995c045a5036f  711152 B
-  builds /tmp/a118fix26/build2|build3 -> evidence build/audit/a118fix26/build{1,2}.log
+NEW (A118-fix27, round419 pins)
+  module a519ff2d734ac82b3d4bda01e5e32c0d1117dbcdc01e1606008a46d37498c5da 2292552 B 111 params
+  deploy 76ca9e7ab4506b3e5d897af27ea1d15c162fc15e011334d23801aaac7c5671c2  711916 B
+  builds /tmp/a118fix27/build2|build3 -> evidence build/audit/a118fix27/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 f662165d0af3f93a7135d776d99bb32a928085ad6dcbd7ea2517f77c3f9cddf1
-         133567 B, 3223 lines, 94 hunks, 20 files, +2310/-119 lines
-  forward/reverse: build/audit/a118fix26/fwd-rev-check.txt
-  (hi5622_scan.c/.h now included for the bounded start_ap retry)
+  sha256 790f231f1821b8c3b3edcb15d67afa44869e4b8315b0d01c8375e6907c077885
+         136125 B, 3290 lines, 94 hunks, 20 files, +2377/-119 lines
+  forward/reverse: build/audit/a118fix27/fwd-rev-check.txt
 
-FIX26 (A) bounded start_ap G18 retry: when the ap_cfg's chained config_syn ack is missing (G18
-  timeout during start_ap, before AP-ENABLED) the driver re-posts the AP config frame group
-  (ap_ssid/ap_auth/ap_cfg) at most TWICE (explicit bounded idempotent config retransmissions,
-  committed-safe), re-observes G18 after each, logs "start_ap G18 retry N/2 ..."; deciders
-  hi5622_scan_g18_retries / hi5622_scan_g18_last_rc (getters) exposed in the txclass line.
-FIX26 (B) txclass boot-class deciders line in data-tx status:
-  "txclass: prb=%u ring=%u/%u done=%u ev=%u prio=%u g18r=%u g18rc=%d"
-  (A112 probe state, bound-user DP ring rptr/wptr, TX-done count, 0x01F3 events, A107 priority,
-  bounded G18 retries/last rc) - the direct-eapol deciders were IDENTICAL between the radiating
-  round416 attempt2 and the silent round417 attempt3, so these samples must separate the boot class.
+FIX27: bounded DELIVERY DUPLICATION of the host-SME mgmt frames that decide a first association -
+  committed auth responses (subtype 0x0b) and assoc responses (0x00/0x01/0x10) are re-posted up to 2
+  extra times (5-10 ms apart) with the SAME wire copy/seq_ctrl (client de-duplicates by seq); gated to
+  ap_mlme=2 host-SME + those subtypes; committed-safe (explicit additional transmissions, never a
+  re-commit after A115 committed); deciders "mgmt_dup: posts=%u skip=%u fail=%u" (own compact line,
+  emitted first) + rate-limited dmesg.
+RATIONALE/evidence: client-assoc-failing boots show auth_from_client=20 vs auth_to_client=2,
+  assocresp_to_client=0 while hostapd mgmt TX paths work - partial mgmt delivery is the assoc blocker.
 
-TESTS: KAT 28/28 (A68 78/78 incl. the fix26 guard; A60 PASS; A56 24/24); harness 55/55; fwd/rev
+TESTS: KAT 28/28 (A68 79/79 incl. the fix27 guard; A60 PASS; A56 24/24); harness 55/55; fwd/rev
   identical.
 
-FIRE-READ: AP start no longer duds (retry log + ap_ready=1/prepatch=0); txclass line present on every
-  boot and compared between radiating/silent; on a radiating boot A69 eapol_to_client>=1 -> client
-  msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / CTRL-EVENT-CONNECTED.
+FIRE-READ: mgmt_dup posts>0 during the assoc window; A69 auth_to_client rises towards
+  auth_from_client and assocresp_to_client>0; client associates; then msg1/msg2 -> hostapd msg3 ->
+  AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.  Repeat fires allowed.

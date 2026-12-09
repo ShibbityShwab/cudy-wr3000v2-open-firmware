@@ -1211,6 +1211,20 @@ int main(void)
 	      dt && strstr(dt, "A118-fix26: compact boot-class deciders") != NULL &&
 	      dt && strstr(dt, "txclass: prb=%u ring=%u/%u done=%u ev=%u prio=%u g18r=%u g18rc=%d") != NULL &&
 	      dt && strstr(dt, "hi5622_scan_g18_retries_get()") != NULL);
+	/* ---- A118-fix27 guards: bounded DELIVERY DUPLICATION of the host-SME mgmt
+	 * frames that decide a first association (auth resp 0x0b, assoc resp
+	 * 0x00/0x01/0x10) - up to 2 extra committed-safe posts of the same wire
+	 * copy/seq, host-SME + subtype gated, no re-commit after A115 committed. */
+	check("A118-fix27 bounded host-SME mgmt delivery duplication (2/frame, gated, deciders)",
+	      mg && strstr(mg, "A118-fix27: bounded DELIVERY DUPLICATION") != NULL &&
+	      mg && strstr(mg, "for (dup = 0u; dup < 2u; dup++)") != NULL &&
+	      mg && strstr(mg, "hap_mlme_host_sme(hi5622_ap_mlme)") != NULL &&
+	      mg && strstr(mg, "mgmt_state.mgmt_dup_posts++") != NULL &&
+	      mg && strstr(mg, "mgmt_state.mgmt_dup_skip++") != NULL &&
+	      mg && strstr(mg, "mgmt_state.mgmt_dup_fail++") != NULL &&
+	      mg && strstr(mg, "\"mgmt_tx_dup\"") != NULL &&
+	      mg && strstr(mg, "host-SME mgmt delivery duplication subtype=0x%02x") != NULL &&
+	      mg && strstr(mg, "mgmt_dup: posts=%u skip=%u fail=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -2020,7 +2020,7 @@
  #include "hi5622_frame_post.h"
  #include "hi5622_frames_api.h"
  #include "hi5622_mgmt.h"
-@@ -94,6 +97,46 @@
+@@ -94,6 +97,52 @@
  	u32		tx_posts;
  	u32		tx_refused;
  	u32		tx_errors;
@@ -2044,6 +2044,12 @@
 +	u32		mgmt_fill_assoc;	/* subtype 0x00/0x01 */
 +	u32		mgmt_fill_action;	/* subtype 0x0d */
 +	u32		mgmt_fill_other;
++	/* A118-fix27: bounded delivery duplication of the host-SME mgmt frames
++	 * that decide a first association (auth response 0x0b, assoc response
++	 * 0x00/0x01/0x10): up to 2 extra committed-safe posts. */
++	u32		mgmt_dup_posts;
++	u32		mgmt_dup_skip;
++	u32		mgmt_dup_fail;
 +	/* A118-fix22: EAPOL msg1 carrier through the proven MGMT TX path. */
 +	u32		eapol_posts;
 +	u32		eapol_ok;
@@ -2067,7 +2073,7 @@
  	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
  	 * deauth/disassoc/action requests; tx_protected counts the subset sent
  	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
-@@ -101,6 +144,12 @@
+@@ -101,6 +150,12 @@
  	u32		tx_robust;
  	u32		tx_protected;
  	u32		tx_status_events;	/* observed 0x01F3 config-syn */
@@ -2080,7 +2086,7 @@
  	u32		rx_events;		/* valid id-13 frames decoded */
  	u32		rx_delivered;
  	u32		rx_malformed;
-@@ -137,6 +186,7 @@
+@@ -137,6 +192,7 @@
  
  static struct hi5622_mgmt_state mgmt_state = {
  	.lock = __MUTEX_INITIALIZER(mgmt_state.lock),
@@ -2088,7 +2094,7 @@
  };
  
  /* The corrected carrier (sibling-gpl task-151) carries the 802.11 frame
-@@ -150,6 +200,7 @@
+@@ -150,6 +206,7 @@
  	return (u16)((u16)p[0] | ((u16)p[1] << 8));
  }
  
@@ -2096,7 +2102,7 @@
  /* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
   * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
   * Returns NULL when cfg80211 has not recorded one (before start_ap). */
-@@ -271,6 +322,13 @@
+@@ -271,6 +328,13 @@
  	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
  	if (p.protect)
  		mgmt_state.tx_protected++;
@@ -2110,7 +2116,7 @@
  	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
  	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
  	 * build the pair from one value - never "band" and "dst" separately. */
-@@ -279,16 +337,101 @@
+@@ -279,16 +343,154 @@
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
  		mgmt_state.tx_errors++;
@@ -2208,6 +2214,59 @@
 +			ck = (u64)p.seq;
 +			*cookie = ck;
 +			ack = true;
++			/* A118-fix27: bounded DELIVERY DUPLICATION for the first
++			 * association on the host-SME line.  A69 census: the client
++			 * kernel's auth/assoc attempts time out because only a small
++			 * fraction of the AP's auth responses reach it
++			 * (auth_from_client=20 vs auth_to_client=2,
++			 * assocresp_to_client=0).  Re-post each COMMITTED auth/
++			 * assoc-response MPDU up to 2 extra times, 5-10 ms apart,
++			 * with the SAME wire copy/seq_ctrl (the client de-duplicates
++			 * by transaction/seq).  Explicit bounded additional
++			 * transmissions - never a re-commit after A115 committed, no
++			 * unbounded loop.  ap_mlme=2 host-SME + first-assoc subtypes
++			 * only. */
++			{
++				u8 dup_sub = (u8)((params->buf[0] >> 4) & 0x0fu);
++
++				if (!hap_mlme_host_sme(hi5622_ap_mlme)) {
++					/* mode 1 (WPA2 accepted line): unchanged */
++				} else if (dup_sub != 0x0bu &&
++					   dup_sub != 0x00u &&
++					   dup_sub != 0x01u &&
++					   dup_sub != 0x10u) {
++					mgmt_state.mgmt_dup_skip++;
++				} else {
++					unsigned int dup;
++
++					for (dup = 0u; dup < 2u; dup++) {
++						bool dc = false;
++						int drc;
++
++						usleep_range(5000, 10000);
++						drc = hi5622_frame_post_phase(
++							c->ctx, wire, wire_len,
++							"mgmt_tx_dup", NULL, &dc);
++						if (!drc || dc) {
++							/* committed (or already
++							 * on the firmware queue):
++							 * count, do not retry. */
++							mgmt_state.mgmt_dup_posts++;
++							if (drc)
++								break;
++							continue;
++						}
++						mgmt_state.mgmt_dup_fail++;
++						if (drc != -EBUSY && drc != -EAGAIN)
++							break;
++					}
++					dev_info_ratelimited(&c->ctx->pdev->dev,
++							     "cfg80211: host-SME mgmt delivery duplication subtype=0x%02x: dup_posts=%u dup_fail=%u (bounded 2/frame, same wire/seq, committed-safe)\n",
++							     (unsigned int)dup_sub,
++							     mgmt_state.mgmt_dup_posts,
++							     mgmt_state.mgmt_dup_fail);
++				}
++			}
 +		} else {
 +			mgmt_state.tx_errors++;
 +			mgmt_state.tx_post_errors++;
@@ -2220,7 +2279,7 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
-@@ -419,6 +562,43 @@
+@@ -419,6 +621,43 @@
  	if (syn != HIMG_SYN_MGMT_TX_STATUS)
  		return false;
  	mgmt_state.tx_status_events++;
@@ -2264,7 +2323,7 @@
  	/* [U] body layout: log the prefix so the next lane can pin it.  Never
  	 * used for the cfg80211 status (see the completion policy). */
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -546,6 +726,41 @@
+@@ -546,6 +785,41 @@
  				     info_len, wire_len);
  	}
  	mgmt_state.rx_events++;
@@ -2306,7 +2365,7 @@
  	if (!hi5622_mgmt_rx)
  		return;		/* count only (fail-closed default) */
  	c = ctx->cfg;
-@@ -579,12 +794,26 @@
+@@ -579,12 +853,26 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -2336,7 +2395,7 @@
  	mgmt_state.rx_delivered++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -593,13 +822,166 @@
+@@ -593,13 +881,174 @@
  			     rx.frame_len);
  }
  
@@ -2480,7 +2539,15 @@
 +	/* A118-fix21c: emit the short fill line FIRST - the cfg80211 status
 +	 * buffer is near-full after the long mgmt row, so the previous
 +	 * append-after ordering left it empty in the A28 capture. */
++	/* A118-fix27: bounded mgmt delivery-duplication deciders (own short
++	 * line, emitted first like the other compact rows). */
 +	n = scnprintf(buf, len,
++		      "mgmt_dup: posts=%u skip=%u fail=%u\n",
++		      mgmt_state.mgmt_dup_posts,
++		      mgmt_state.mgmt_dup_skip,
++		      mgmt_state.mgmt_dup_fail);
++	if (n > 0 && n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
 +			       "mgmt_fill: posts=%u initial=%u body_bad=%u auth=%u assoc=%u action=%u other=%u\n",
 +			       mgmt_state.mgmt_fill_posts,
 +			       mgmt_state.mgmt_fill_initial,
@@ -2505,7 +2572,7 @@
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +998,20 @@
+@@ -616,7 +1065,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
