@@ -1,111 +1,84 @@
-A118-fix (amended for round391 + round392) - WPA3-SAE in ap_mlme=2 host userspace AP-SME mode
-=================================================================================================
+A118-fix (amended for round391 + round392 + round393) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+=====================================================================================================
 Date: 2026-12-09 (host clock).  Host-only lane: no device/fire/box contact.
 Tree: /home/shibbityshwab/stockparity/tree
 Kernel: openwrt-lab-upstream-target/.../linux-6.18.60 (vermagic 6.18.60 SMP mod_unload ARMv7 p2v8)
 
-NEW (A118-fix3, round393 pins)
-  module b4b448fe27de52c8a5c2a3e810fad1d754046d70ed30e4196a451ae65bd47000 2251340 B 111 params
-  deploy f6ef20505800785b1b04ab9b1e946d5bd1acb39dbad9ed7d2d96aefa79cfea3a  694944 B (strip-debug)
+NEW (A118-fix4, round394 pins)
+  module 59b3fb3bfd4fc781916b855fd15b2b99f7562d4a5912c833b4865d99299f464e 2255620 B 111 params
+  deploy 1f4f0e0c4e98a3efa49edc170d019e9cad5631c4a6ca0ef5b818d814bc517e52  697192 B (strip-debug)
   builds: two clean builds byte-identical (tools/build.sh, separate OUT dirs):
-    /tmp/a118fix3/build2/02-clean-build.log  (evidence build/audit/a118fix3/build1.log)
-    /tmp/a118fix3/build3/02-clean-build.log  (evidence build/audit/a118fix3/build2.log)
+    /tmp/a118fix4/build2/02-clean-build.log  (evidence build/audit/a118fix4/build1.log)
+    /tmp/a118fix4/build3/02-clean-build.log  (evidence build/audit/a118fix4/build2.log)
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111, .symtab/.strtab kept.
 
 PATCH 0088 (amended in place; base = the A118 tree state)
   path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0088-a118fix-wpa3-assoc-forward.patch
-  sha256 13e7cbecc74b85e3d6278c51ce6a83aeaa4a84940fe559b85413f5b8f6f82dd2
-         41965 B, 1039 lines, 29 hunks, 8 files, +763/-38 lines
+  sha256 a91e8d3d97930cde63812d821d07f78741846aa73229dd481cf4a1222856aca7
+         50383 B, 1211 lines, 32 hunks, 8 files, +914/-38 lines
   files: hi5622_ap_mlme.c hi5622_ap_mlme.h hi5622_ap_mlme_logic.c hi5622_ap_mlme_logic.h
          hi5622_cfg80211.c hi5622_mgmt.c hi5622_rx_parse.c hi5622_sta_ops.c
   forward/reverse: git apply --check/apply/-R, forward == new tree, reverse == base tree
-         (transcript build/audit/a118fix3/fwd-rev-check.txt)
+         (transcript build/audit/a118fix4/fwd-rev-check.txt)
 
 SUPERSEDED PINS
-  A118 base         module 6de1b06c402bef5416f746fe940e3f7974b69dc6aaa56505edf31d89b16c33c2 2230844 B
-                    deploy a20df192b6d9e29c2c72deb8bdbbd53ff7e42f3b10fe79158b91e08ecd77bf5b 685080 B
-                    patch 0087 sha 67c1f37991b8271ec4d77701a381ba5b7c1c4d714f702c7dd447ecb0b9b01f7b
-  round391 module   dd4d01d3af8721f2ae2f687a10995967a0e4fa353343eea87c917401f32a7a80 2246184 B
-                    deploy 5803413860804ef74e21474dea6a328802ef50b7829cb8d57d6aafc7ddd99670 692312 B
-                    patch 0088 sha fd33ff2d... (29163 B)
-  round392 module   11eccc778d38fbe0802e991e849125517807bd23329de294ce78281167ea6146 2248832 B
-                    deploy 81a71247a409a941c88d86c21fd35efa2bb2faa404927be786fbeb0a21a32e83 693944 B
-                    patch 0088 sha 9fda841b... (34620 B)
+  A118 base        module 6de1b06c... 2230844 B; deploy a20df192... 685080 B;
+                   patch 0087 sha 67c1f37991b8271ec4d77701a381ba5b7c1c4d714f702c7dd447ecb0b9b01f7b
+  round391 module  dd4d01d3af8721f2ae2f687a10995967a0e4fa353343eea87c917401f32a7a80 2246184 B
+  round392 module  11eccc778d38fbe0802e991e849125517807bd23329de294ce78281167ea6146 2248832 B
+  round393 module  b4b448fe27de52c8a5c2a3e810fad1d754046d70ed30e4196a451ae65bd47000 2251340 B
+  (their patch 0088 shas: fd33ff2d... / 9fda841b... / 13e7cbec...)
 
 CHANGED FILE HASHES (base A118 -> new)
-  hi5622_ap_mlme.c        45c0d1dcc4eb05822521c45c08f15deabbe8be770d7b8d875f098321346b2b8c
-                        -> 3bb92184c85316c211189a5f48ddb9fdfe048374286b88dac913c6641b6d4935
-  hi5622_ap_mlme.h        3ac393fed7a1f1e00095173ad46385b9ed4ebbe4484766292cff29adb8d5ee1e
-                        -> 8fc33667d200e137b8c39d5e751b38d964a02f6f2da9df5b2e829d3d8a3faed8
-  hi5622_ap_mlme_logic.c  02574068a991de9d41dd809d8d139e1e0909c90654a153037de02f83572d1ab4
-                        -> 8ccf6b634ef4296d7c565e44dbeddc16c54b4e221af1256a7cbacae05f39b5bd
-  hi5622_ap_mlme_logic.h  93af658ba83350bd8d84c1db6b31cf2e2c632c083d23bdf7deafb9d373b41ed2
-                        -> 36c0ae296768621c78fda999b403cfe228aebc28f83297a8f5db4e7dff7d7969
-  hi5622_cfg80211.c       b54798bea3753d2e48b884e072aef7bc0c263435183faab754584a764555c536
-                        -> 9569a3e3e837c65180b500bc7d86154513df9e7dc3932bb208910fdee15ea378
-  hi5622_mgmt.c           fff46ef6b6b6994a5c6528aefbb22ad96543e07d61a7b4cb49c2f410bfa2d62f
-                        -> 11c7a2987c051a36901d9972cddecde64849c76466c6b02bc7150ef19261f417
-  hi5622_rx_parse.c       eec47842bdcb3945ebf3a950dada378de06f68d29e40da41941ca4d8d630b828
-                        -> 59675009c630ed5d682476a98f61ce19e4871fffa245bb84ec0a76d888730c23
-  hi5622_sta_ops.c        54c0195de68fad40031186dc4eff56a89e19e48bbf3e2a080a6ad5acda522f71
-                        -> 0a300287e7b0663aacb86517f2602bb7e88107ffba657d5876137c43803124bd
+  hi5622_ap_mlme.c        45c0d1dc...2b8c -> 1d96a519d94d3cca930056ea70348f787f8b9aae46e03c4882ec277d78b072d3
+  hi5622_ap_mlme.h        3ac393fe...ee1e -> c93d20b7f650a626e93ed07b7d34c6dbe37b614ad136dc3fe19561023d3a4bea
+  hi5622_ap_mlme_logic.c  02574068...1ab4 -> 8ccf6b634ef4296d7c565e44dbeddc16c54b4e221af1256a7cbacae05f39b5bd
+  hi5622_ap_mlme_logic.h  93af658b...1ed2 -> 36c0ae296768621c78fda999b403cfe228aebc28f83297a8f5db4e7dff7d7969
+  hi5622_cfg80211.c       b54798be...c536 -> 9569a3e3e837c65180b500bc7d86154513df9e7dc3932bb208910fdee15ea378
+  hi5622_mgmt.c           fff46ef6...d62f -> 11c7a2987c051a36901d9972cddecde64849c76466c6b02bc7150ef19261f417
+  hi5622_rx_parse.c       eec47842...b828 -> 59675009c630ed5d682476a98f61ce19e4871fffa245bb84ec0a76d888730c23
+  hi5622_sta_ops.c        54c0195d...2f71 -> 50b3ffb2e711abfaa54e77a45574df62cadec040b65cc285f68e89131da0ed2b
 
 TESTS
-  KAT: OUT=/tmp/a118fix3/kat bash /home/shibbityshwab/stockparity/tools/run-kat.sh -> rc 0,
-       28/28 blocks PASS; A68 58/58 (+2 A118-fix3 guards: mgmt_tx pre-commit retry + failure-class
-       deciders; host-SME forwarded-frame witness).  Logs build/audit/a118fix3/kat-run.log, kat-a68.txt.
+  KAT: OUT=/tmp/a118fix4/kat bash /home/shibbityshwab/stockparity/tools/run-kat.sh -> rc 0,
+       28/28 blocks PASS; A68 60/60 (+2 A118-fix4 guards: lifecycle always succeeds / remove-re-add churn
+       keeps cache+user).  Logs build/audit/a118fix4/kat-run.log, kat-a68.txt.
   harness: 55 passed, 0 failed (sha256 cffd1e64c021daac5300fc045034c714c3ed8f1ca90c3a1d0f5130ef7c8620d3).
 
-ROUND392 FIRE EVIDENCE (module 11eccc77, ap_mlme=2) - the analysis behind this amendment
-  - mgmt RX worked: rx_events=17 delivered=17, id13 census 11x191 (probe) + 3x128 (SAE commit) +
-    3x64 (SAE confirm); filter_posts=7 filter_errors=0 filter_bitmap=0x3c15.
-  - auth-time pre-add accepted: host-sme row unassoc_add=2 fw_sta_fail=0 (round391 status-17 fixed;
-    the client log has no denied-authentication line).
-  - The SAE exchange ran: 71.497 RX auth 128 (client commit) -> 71.686 TX auth 128 (hostapd SAE commit
-    response, cookie 8; client received it and derived the PMK) -> 71.745 RX auth 64 (client confirm)
-    -> 71.922 TX auth 30 transaction=2 status=1 (hostapd SAE confirm rejection, cookie 10) -> client
-    CTRL-EVENT-AUTH-REJECT status_code=1; later attempts timed out.
-  - mgmt TX: posts=15 refused=0 errors=2 tx_status_0x1f3=28; cookies 9 and 12 absent = two hostapd
-    management requests refused by the pre-commit frame-post gate (now retried and classified).
-  - Why hostapd debug was missing: box hostapd full/mbedtls sha fef44f3b... (1,618,388 B) is built
-    WITHOUT CONFIG_DEBUG_FILE (no wpa_debug_open_file strings) and WITH CONFIG_DEBUG_SYSLOG; -f writes
-    nothing and -B discards stdout.  round393 capture recipe (wrapper delta; wave files are the lead's):
-      pkill -x hostapd; rm -f /tmp/hostapd-dd.log
-      (logread -f > /tmp/hostapd-dd.log 2>/dev/null &) ; HPID=$!
-      /usr/sbin/hostapd -B -s -t -dd -P /var/run/hi5622-hostapd.pid /etc/hi5622/hostapd-wpa2.conf 2>&1
-      HAPD=$?; sleep 1; tail -39 /tmp/hostapd-dd.log
-      # after the client window:
-      grep -aE "hostapd|wlan0" /tmp/hostapd-dd.log > "$W/hostapd-dd.log"
-      grep -aE "SAE|authentication: STA|AP-STA|Could not add STA|assoc" "$W/hostapd-dd.log" | tail -200
-      kill $HPID 2>/dev/null
-    (-s = log to syslog; fallback: run hostapd in the foreground, stdout is line-buffered by
-    wpa_debug_setup_stdout, so lines persist; poll for "AP-ENABLED" instead of the exit code.)
-
-A118-FIX3 DRIVER CHANGES (in file hi5622_mgmt.c + the hi5622_ap_mlme_verbose extern in hi5622_ap_mlme.h)
-  1. .mgmt_tx posts through hi5622_frame_post_phase() and retries up to 3 attempts ONLY while the
-     failure happened before the SR commit (-EBUSY/-EAGAIN); a COMMITTED post is never retried (A115).
-  2. failure-class deciders: tx_build_errors/tx_post_errors/tx_retries/tx_retry_ok + last failing
-     subtype/len/rc/committed, printed as txerr{build=.. post=.. retries=.. retry_ok=.. last_sub=0x..
-     last_len=.. last_rc=.. committed=..} in the mgmt status row.
-  3. host-SME forwarded-frame witness: commit (0x0b len>=100) / confirm (0x0b len 56..79) / assoc
-     (0x00/0x02) class counters in the host-sme row (host_sme_rx{commit= confirm= assoc= other= dumps=})
-     and, with the existing ap_mlme_verbose=1 (no new parameter), a bounded hexdump (first 64 B) of the
-     first 8 auth/assoc MPDUs as "cfg80211: host-SME mgmt RX witness n/8: subtype ... <hex>".
-  No new module parameter; params 111; ap_mlme=0/1 unchanged.
+ROUND393 FIRE ROOT CAUSE (evidence, for the record)
+  - SAE completed both sides (hostapd syslog: Nothing->Committed, peer-send-confirm 1, Committed->
+    Confirmed, Confirmed->Accepted, RSN: Cache PMK from SAE); the association request reached hostapd
+    and hostapd sent the assoc response (frame TX status ack=1).
+  - Station lifecycle failed:
+      assoc #1 SET_STATION aid=1 flags set=0xbc mask=0xbc -> result -16 (EBUSY): one provisioning frame
+        post hit the transient gate; no retry in the helper;
+      assoc #2 NEW_STATION -> our add provisioned fully (~2 s) -> success;
+      assoc #3 (retransmission) DEL_STATION ->0 then NEW_STATION -> result -2 (ENOENT): our del had
+        cleared the cached assoc IEs and the helper re-provisioned instead of resuming;
+      handle_assoc_cb then ran ap_sta_bind_vlan -> NL80211_ATTR_STA_VLAN failed -2 (our change_station
+        -ENOENT for the unknown station) -> goto handle_ml -> hostapd_new_assoc_sta() skipped ->
+        no wpa_auth_sta_associated() -> no EAPOL msg1 (A33 eapol_posts=0).
+    Driver rows: fw_sta_ok=1 fw_sta_fail=2 fw_resume=1 cache_ok=2 cache_miss=1; stations=0 added=1
+    deleted=1 refused=3; hook{change=2}; mgmt posts=18 errors=0.
+  - A118-fix4: cache is peek/kept across del + firmware user kept; helper fast resume (mask 0x7 = no
+    post) + pre-commit -EBUSY retries; add always succeeds (dup update / degraded fallback); change
+    always succeeds (find/auto-create/update for VLAN/flags/AID); del host-only (no wire teardown);
+    new deciders (host-sme add_fast/add_retries, sta-ops host-sme add/change/del row).
 
 MODE / DECIDER SUMMARY
   ap_mlme=0: byte-identical default (unchanged).
   ap_mlme=1: accepted WPA2 line, in-driver AP MLME, device AP SME advertised (unchanged).
   ap_mlme=2: host userspace AP-SME mode (wiphy without device AP SME, full mgmt forwarding, assoc-IE
-    cache, auth-time pre-add host-only, assoc-time .change_station provisioning, no cfg80211_new_sta).
-  Fire line delta vs round390-a118: AP_MLME=2 only; hostapd/client configs unchanged from A118
-  (WPA3-SAE, ieee80211w=2, sae_pwe=0, psk="CHANGEME-lab-only").  A28 gate caveats: expect ap_mlme=2;
-  the in-driver auth_rsp_tx/assoc_rsp_tx/probe_posts rows are 0 by design in mode 2.
+    cache, auth-time pre-add host-only, assoc-time provisioning, always-success station lifecycle, no
+    cfg80211_new_sta).  Fire line delta vs round390-a118: AP_MLME=2 only; hostapd/client configs
+    unchanged from A118 (WPA3-SAE, ieee80211w=2, sae_pwe=0, psk="CHANGEME-lab-only").
+  A28 gate caveats: expect ap_mlme=2; the in-driver auth_rsp_tx/assoc_rsp_tx/probe_posts rows are 0 by
+  design in mode 2; print the host-sme + sta-ops host-sme rows in the A28 pack (round393 box-out only
+  carried the first three ap-mlme rows).
+  Hostapd -dd capture (round393 recipe works): hostapd -B -s -t -dd ... + logread -f streaming to
+  /tmp/hostapd-dd.log, then grep the SAE/STA/assoc lines into the wave dir.
 
 REFERENCES
   A118 report next/trackA/A118-wpa3-sae-pmf-bringup.md; DECISIONS D189; A116a sha b9c2f584; A116b sha
   455e25b4; A79 sha 59d7e191; A27 sha f355a650; firmware F1b sha bac39a19; box hostapd full/mbedtls
-  sha fef44f3b... (CONFIG_DEBUG_FILE off, CONFIG_DEBUG_SYSLOG on); hostapd 2026.08.07~831364bf
-  (driver_nl80211 nl80211_mgmt_subscribe_ap + UNASSOC_STA workaround; ieee802_11.c handle_auth/
-  ap_sta_re_add/handle_auth_sae/add_associated_sta; sae.c sae_check_confirm; wpa_debug.c file/syslog
-  logging; status 17 = include/linux/ieee80211.h:1487).
+  sha fef44f3b... (CONFIG_DEBUG_FILE off, CONFIG_DEBUG_SYSLOG on); hostapd 2026.08.07~831364bf.

@@ -19,7 +19,7 @@
  	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
  	u32	assoc_band_ctx_320;	/* A99 0x320 (strict-range no-op) posts */
  	u32	assoc_band_ctx_322;	/* A103 0x322 per-TID validity posts */
-@@ -330,6 +333,113 @@
+@@ -330,6 +333,116 @@
  u32 hi5622_ap_mlme_hook_republish_calls;	/* re-post requests from the hook */
  u32 hi5622_ap_mlme_staflip_republish_calls;	/* re-post requests from the sta_ops 0->1 trigger */
  
@@ -74,6 +74,9 @@
 + * provisions done from .change_station. */
 +u32 hi5622_ap_mlme_host_sme_unassoc_add;
 +u32 hi5622_ap_mlme_host_sme_assoc_prov;
++/* A118-fix4: hostapd's remove/re-add churn handling. */
++u32 hi5622_ap_mlme_host_sme_add_fast;	/* complete-context re-add, no post */
++u32 hi5622_ap_mlme_host_sme_add_retries;	/* -EBUSY pre-commit retries */
 +
 +/* Cache the (Re)Assoc Request IEs of one forwarded association frame.
 + * Called from hi5622_mgmt_deliver() on the HCC service thread: spinlock,
@@ -133,7 +136,7 @@
  static struct hap_rxq_entry hap_q[HAP_QUEUE_DEPTH];
  static spinlock_t hap_q_lock;
  static unsigned int hap_q_head;
-@@ -2200,6 +2310,223 @@
+@@ -2200,6 +2313,262 @@
  		 hap.assoc_rsp_tx, hap.rx_auth, hap.rx_assoc);
  }
  
@@ -169,7 +172,14 @@
 +		memcpy(ies, e->ies, e->ies_len);
 +		*ies_len = e->ies_len;
 +		*rssi = e->rssi;
-+		e->used = false;
++		/* A118-fix4: this is a PEEK, not a consume.  hostapd's
++		 * add_associated_sta() removes and re-adds the station on every
++		 * (re)association attempt and on assoc-request retransmissions;
++		 * the (Re)Assoc Request IEs must survive that churn (round393:
++		 * the remove cleared the cache and the following NEW_STATION was
++		 * refused with -ENOENT).  The entry is only replaced by the next
++		 * (Re)Assoc Request for the same MAC or dropped by the AP-down
++		 * flush. */
 +		hi5622_ap_mlme_host_sme_cache_ok++;
 +		rc = 0;
 +		break;
@@ -190,12 +200,34 @@
 +	size_t ies_len = 0;
 +	s8 rssi = (s8)HSOP_DEFAULT_RSSI;
 +	u8 mask;
-+	int rc;
++	int rc, attempt;
 +
 +	if (!hap_mlme_host_sme(hi5622_ap_mlme))
 +		return -EOPNOTSUPP;
 +	if (!c || !c->ctx || !mac || !aid)
 +		return -EINVAL;
++	/* A118-fix4 fast path: hostapd's add_associated_sta() removes and re-adds
++	 * the station on every assoc-request retransmission (the round393 log:
++	 * DEL_STATION then NEW_STATION for the same MAC).  When the firmware
++	 * context is already complete (mask 0x7) the re-add is pure host-side
++	 * bookkeeping: no device frame, no cache read and no multi-second post
++	 * latency - the round393 -16 SET_STATION and -2 NEW_STATION failures
++	 * both came from re-provisioning instead of resuming. */
++	mutex_lock(&hap.lock);
++	s = hap_sta_find(mac, false);
++	if (hap.up && hap.ctx && s && (s->fw_keying_mask & 0x7u) == 0x7u) {
++		s->associated = true;
++		s->host_notified = true;
++		mutex_unlock(&hap.lock);
++		hi5622_ap_mlme_host_sme_add_fast++;
++		hi5622_ap_mlme_host_sme_fw_resume++;
++		hi5622_data_tx_peer_set(c->ctx, aid);
++		dev_info(&c->ctx->pdev->dev,
++			 "ap_mlme: host-SME station %pM AID %u re-add resumed (context already complete, mask=0x7): no firmware post, hostapd's station lifecycle continues\n",
++			 mac, aid);
++		return 0;
++	}
++	mutex_unlock(&hap.lock);
 +	rc = hap_host_sme_take_cache(mac, ies, sizeof(ies), &ies_len, &rssi);
 +	/* The g0-id7 user_add body carries the vendor RSSI encoding (dBm + 100
 +	 * clamped to 0..100; 100 when unknown), the same transform
@@ -218,80 +250,93 @@
 +			 mac, aid);
 +		return rc;
 +	}
-+	mutex_lock(&hap.lock);
-+	if (!hap.up || !hap.ctx) {
-+		mutex_unlock(&hap.lock);
-+		hi5622_ap_mlme_host_sme_fw_fail++;
-+		return -ENODEV;
-+	}
-+	s = hap_sta_find(mac, false);
-+	if (!s) {
-+		s = hap_sta_alloc(mac, aid);
-+		if (!s) {
++	/* A118-fix4: a transient frame-post refusal (-EBUSY, no device write)
++	 * must not kill hostapd's station add - round393 attempt #1 failed the
++	 * SET_STATION with -16 because one of these posts hit the gate.  The
++	 * mask makes the sequence resume-only, so retrying never doubles a
++	 * firmware commit. */
++	for (attempt = 0; ; attempt++) {
++		if (attempt) {
++			hi5622_ap_mlme_host_sme_add_retries++;
++			msleep(5);
++		}
++		mutex_lock(&hap.lock);
++		if (!hap.up || !hap.ctx) {
 +			mutex_unlock(&hap.lock);
 +			hi5622_ap_mlme_host_sme_fw_fail++;
-+			return -ENOSPC;
++			return -ENODEV;
 +		}
-+	}
-+	if (s->aid != aid)
-+		s->aid = aid;
-+	mask = s->fw_keying_mask & 0x7u;
-+	if (mask)
-+		hi5622_ap_mlme_host_sme_fw_resume++;
-+	if (!(mask & 0x1u)) {
-+		rc = hap_post_user_add(mac, aid, rssi);
-+		if (rc)
-+			goto fail;
-+		mask |= 0x1u;
-+		s->fw_user = true;
-+		hi5622_data_tx_peer_set(hap.ctx, aid);
-+	}
-+	if (!(mask & 0x2u)) {
-+		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_ASSOC);
-+		if (rc)
-+			goto fail;
-+		mask |= 0x2u;
-+	}
-+	if (!(mask & 0x4u)) {
-+		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_FT);
-+		if (rc)
-+			goto fail;
-+		mask |= 0x4u;
-+	}
-+	s->fw_keying_mask = mask;
-+	/* Same order as the accepted in-driver assoc path: per-user config
-+	 * family (behind the existing ap_mlme_user_cfg parameter), then the
-+	 * rate vector cfg and the one-shot rate-context-init batch.  Their
-+	 * failures are auxiliary and do not fail the association. */
-+	if (hi5622_ap_mlme_user_cfg) {
-+		rc = hap_post_user_cfg(aid, mac, ies, (u32)ies_len);
-+		if (rc) {
-+			hap.assoc_user_cfg_refused++;
-+			dev_warn(&c->ctx->pdev->dev,
-+				 "ap_mlme: host-SME per-user config family AID %u NOT posted (%d)\n",
-+				 aid, rc);
-+		} else {
-+			hap.assoc_user_cfg++;
++		s = hap_sta_find(mac, false);
++		if (!s) {
++			s = hap_sta_alloc(mac, aid);
++			if (!s) {
++				mutex_unlock(&hap.lock);
++				hi5622_ap_mlme_host_sme_fw_fail++;
++				return -ENOSPC;
++			}
 +		}
++		if (s->aid != aid)
++			s->aid = aid;
++		mask = s->fw_keying_mask & 0x7u;
++		rc = 0;
++		if (!(mask & 0x1u)) {
++			rc = hap_post_user_add(mac, aid, rssi);
++			if (rc)
++				goto retry_or_fail;
++			mask |= 0x1u;
++			s->fw_user = true;
++			hi5622_data_tx_peer_set(hap.ctx, aid);
++		}
++		if (!(mask & 0x2u)) {
++			rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_ASSOC);
++			if (rc)
++				goto retry_or_fail;
++			mask |= 0x2u;
++		}
++		if (!(mask & 0x4u)) {
++			rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_FT);
++			if (rc)
++				goto retry_or_fail;
++			mask |= 0x4u;
++		}
++		s->fw_keying_mask = mask;
++		/* Same order as the accepted in-driver assoc path: per-user
++		 * config family (behind the existing ap_mlme_user_cfg
++		 * parameter), then the rate vector cfg and the one-shot
++		 * rate-context-init batch.  Failures are auxiliary and do not
++		 * fail the association. */
++		if (hi5622_ap_mlme_user_cfg) {
++			rc = hap_post_user_cfg(aid, mac, ies, (u32)ies_len);
++			if (rc) {
++				hap.assoc_user_cfg_refused++;
++				dev_warn(&c->ctx->pdev->dev,
++					 "ap_mlme: host-SME per-user config family AID %u NOT posted (%d)\n",
++					 aid, rc);
++			} else {
++				hap.assoc_user_cfg++;
++			}
++		}
++		hap_post_rate_vector_cfg(mac);
++		hap_post_rate_ctx_init();
++		s->associated = true;
++		s->host_notified = true;	/* hostapd is the SME and knows */
++		mutex_unlock(&hap.lock);
++		hi5622_ap_mlme_host_sme_fw_ok++;
++		dev_info(&c->ctx->pdev->dev,
++			 "ap_mlme: host-SME station %pM AID %u provisioned (mask=0x%x, %zu assoc-IE bytes, rssi %d, attempt %d): g0 id7 user_add + 0x07D2 states 1/3; no assoc response and no cfg80211_new_sta - hostapd is the AP SME\n",
++			 mac, aid, mask, ies_len, (int)rssi, attempt + 1);
++		return 0;
++retry_or_fail:
++		s->fw_keying_mask = mask;
++		mutex_unlock(&hap.lock);
++		if (attempt < 2 && rc == -EBUSY)
++			continue;	/* transient pre-commit refusal - retry */
++		hi5622_ap_mlme_host_sme_fw_fail++;
++		dev_warn(&c->ctx->pdev->dev,
++			 "ap_mlme: host-SME station %pM AID %u firmware context NOT completed (%d, mask=0x%x, attempt %d)\n",
++			 mac, aid, rc, mask, attempt + 1);
++		return rc;
 +	}
-+	hap_post_rate_vector_cfg(mac);
-+	hap_post_rate_ctx_init();
-+	s->associated = true;
-+	s->host_notified = true;	/* hostapd is the SME and already knows */
-+	mutex_unlock(&hap.lock);
-+	hi5622_ap_mlme_host_sme_fw_ok++;
-+	dev_info(&c->ctx->pdev->dev,
-+		 "ap_mlme: host-SME station %pM AID %u provisioned (mask=0x%x, %zu assoc-IE bytes, rssi %d): g0 id7 user_add + 0x07D2 states 1/3; no assoc response and no cfg80211_new_sta - hostapd is the AP SME\n",
-+		 mac, aid, mask, ies_len, (int)rssi);
-+	return 0;
-+fail:
-+	s->fw_keying_mask = mask;
-+	mutex_unlock(&hap.lock);
-+	hi5622_ap_mlme_host_sme_fw_fail++;
-+	dev_warn(&c->ctx->pdev->dev,
-+		 "ap_mlme: host-SME station %pM AID %u firmware context NOT completed (%d, mask=0x%x) - the association will not be confirmed (fail closed)\n",
-+		 mac, aid, rc, mask);
-+	return rc;
 +}
 +
 +/* A118-fix2: 1 = the firmware per-station context for this MAC is already
@@ -318,17 +363,14 @@
 +void hi5622_ap_mlme_host_sme_sta_del(const u8 *mac)
 +{
 +	struct hap_sta_entry *s;
-+	unsigned int i;
 +
 +	if (!hap_mlme_host_sme(hi5622_ap_mlme) || !mac)
 +		return;
-+	spin_lock_bh(&hap_host_sme_lock);
-+	for (i = 0; i < HAP_HOST_SME_CACHE_N; i++) {
-+		if (hap_host_sme_req[i].used &&
-+		    memcmp(hap_host_sme_req[i].mac, mac, ETH_ALEN) == 0)
-+			hap_host_sme_req[i].used = false;
-+	}
-+	spin_unlock_bh(&hap_host_sme_lock);
++	/* A118-fix4: the cached (Re)Assoc Request IEs are KEPT (hostapd's
++	 * FAILED-2 pattern: DEL_STATION then NEW_STATION in the same assoc
++	 * handling).  Only the hap mirror is marked unassociated; the firmware
++	 * user record is kept as well (A108 resume: the re-add is a fast
++	 * no-post resume). */
 +	mutex_lock(&hap.lock);
 +	s = hap_sta_find(mac, false);
 +	if (s)
@@ -357,7 +399,7 @@
  static void hap_handle_teardown(struct himg2_rx_frame *f, u8 subtype)
  {
  	const u8 *mac = f->addr2;
-@@ -2384,6 +2711,17 @@
+@@ -2384,6 +2753,17 @@
  	int type;
  	bool is_auth = false;
  
@@ -375,7 +417,7 @@
  	if (!hap_mlme_gate(hi5622_ap_mlme)) {
  		hap.rx_rj_gate++;
  		return 0;
-@@ -2508,10 +2846,12 @@
+@@ -2508,10 +2888,12 @@
  	bool found = false;
  	unsigned int i;
  
@@ -391,7 +433,7 @@
  			     hi5622_ap_mlme);
  		return 0;
  	}
-@@ -2571,10 +2911,15 @@
+@@ -2571,10 +2953,15 @@
  				 HAP_MGMT_FILTER_BITS);
  	}
  	dev_info(&c->ctx->pdev->dev,
@@ -409,13 +451,13 @@
  	/* A64: the ap_mlme=1 line actually starts the AP here (the scan
  	 * start_ap success hook is not the exercised path in that line); open
  	 * the bounded early RX arm+drain window from this common AP-UP point.
-@@ -2777,6 +3122,23 @@
+@@ -2777,6 +3164,25 @@
  		if (m > 0)
  			n += m;
  	}
 +	if (n > 0 && (size_t)n < len) {
 +		int m = scnprintf(buf + n, len - (size_t)n,
-+				  "ap-mlme host-sme: mode=%u (2=host userspace AP-SME) rx_host_sme=%u rx_assoc_fwd=%u fw_sta_ok=%u fw_sta_fail=%u fw_resume=%u cache_ok=%u cache_miss=%u cache_evict=%u teardown=%u unassoc_add=%u assoc_prov=%u\n",
++				  "ap-mlme host-sme: mode=%u (2=host userspace AP-SME) rx_host_sme=%u rx_assoc_fwd=%u fw_sta_ok=%u fw_sta_fail=%u fw_resume=%u cache_ok=%u cache_miss=%u cache_evict=%u teardown=%u unassoc_add=%u assoc_prov=%u add_fast=%u add_retries=%u\n",
 +				  hi5622_ap_mlme, hap.rx_host_sme,
 +				  hi5622_ap_mlme_host_sme_fwd,
 +				  hi5622_ap_mlme_host_sme_fw_ok,
@@ -426,7 +468,9 @@
 +				  hi5622_ap_mlme_host_sme_cache_evict,
 +				  hi5622_ap_mlme_host_sme_teardown,
 +				  hi5622_ap_mlme_host_sme_unassoc_add,
-+				  hi5622_ap_mlme_host_sme_assoc_prov);
++				  hi5622_ap_mlme_host_sme_assoc_prov,
++				  hi5622_ap_mlme_host_sme_add_fast,
++				  hi5622_ap_mlme_host_sme_add_retries);
 +		if (m > 0)
 +			n += m;
 +	}
@@ -465,7 +509,7 @@
  /* HCC delivery hook, called by hi5622_hcc_deliver() for EVERY frame on both
   * receive paths, before the legacy mgmt/rx_parse hooks.
   * Returns 1 when the MLME owns the frame (the caller must NOT run the
-@@ -93,4 +103,33 @@
+@@ -93,4 +103,35 @@
  int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
  					const u8 *mac, u16 aid);
  
@@ -497,6 +541,8 @@
 +extern u32 hi5622_ap_mlme_host_sme_teardown;
 +extern u32 hi5622_ap_mlme_host_sme_unassoc_add;
 +extern u32 hi5622_ap_mlme_host_sme_assoc_prov;
++extern u32 hi5622_ap_mlme_host_sme_add_fast;
++extern u32 hi5622_ap_mlme_host_sme_add_retries;
 +
  #endif /* _HI5622_AP_MLME_H */
 --- a/hi5622_ap_mlme_logic.c
@@ -816,7 +862,29 @@
  		 * conversion, the station-table authorization and the eapol_rx
 --- a/hi5622_sta_ops.c
 +++ b/hi5622_sta_ops.c
-@@ -266,6 +266,21 @@
+@@ -41,6 +41,21 @@
+  * row; counts re-post requests from the 0->1 AUTHORIZED edge trigger). */
+ extern u32 hi5622_ap_mlme_staflip_republish_calls;
+ 
++/* A118-fix4 (ap_mlme=2 host userspace AP-SME): station-lifecycle deciders.
++ * hostapd's FULL_AP_CLIENT_STATE flow pre-adds at Authentication time and then
++ * removes/re-adds the station on every assoc-request retransmission, so the
++ * add/change/del ops must always succeed and keep one consistent host-side
++ * entry.  These counters are printed in the sta-ops status row. */
++static u32 sta_ops_sme_add_ok;
++static u32 sta_ops_sme_add_dup;
++static u32 sta_ops_sme_add_degraded;
++static u32 sta_ops_sme_change_ok;
++static u32 sta_ops_sme_change_autocreate;
++static u32 sta_ops_sme_change_degraded;
++static u32 sta_ops_sme_del_hostonly;
++static int sta_ops_sme_last_add_rc;
++static int sta_ops_sme_last_change_rc;
++
+ /* 0 = fail closed (default), 1 = enable the cfg80211 station ops. */
+ unsigned int hi5622_sta_ops_enable;
+ module_param_named(sta_ops, hi5622_sta_ops_enable, uint, 0644);
+@@ -266,6 +281,21 @@
  	sinfo->sta_flags.set = s->flags_set;
  }
  
@@ -838,7 +906,7 @@
  int hi5622_sta_ops_add(struct hi5622_cfg80211 *c, struct net_device *dev,
  		       const u8 *mac, struct station_parameters *params)
  {
-@@ -288,6 +303,87 @@
+@@ -288,6 +318,105 @@
  	slot = hsop_vap_slot(c, dev);
  	if (slot < 0)
  		return slot;
@@ -884,36 +952,54 @@
 +					     mac);
 +			return 0;
 +		}
-+		mutex_lock(&c->lock);
-+		if (hsop_sta_find(&c->sta_table, mac)) {
-+			c->sta_table.stats.dup_updates++;
-+			mutex_unlock(&c->lock);
-+			return -EEXIST;
-+		}
-+		mutex_unlock(&c->lock);
++		/* A118-fix4: a valid STA add ALWAYS succeeds in mode 2.
++		 * hostapd's add_associated_sta() removes and re-adds the station
++		 * on every assoc-request retransmission (round393: DEL_STATION
++		 * then NEW_STATION for the same MAC).  A duplicate entry is
++		 * accepted as an update, and a firmware-context failure is
++		 * degraded to a host-only entry (deciders add_degraded /
++		 * fw_sta_fail) instead of returning -ENOENT/-EBUSY to cfg80211:
++		 * a -2 there aborts hostapd's handle_assoc_cb at the
++		 * ap_sta_bind_vlan() step (goto handle_ml) and the 4-way never
++		 * starts - the round393 wall. */
 +		rc = hi5622_ap_mlme_host_sme_sta_add(c, params->aid, mac);
 +		if (rc) {
-+			mutex_lock(&c->lock);
-+			c->sta_table.stats.refused++;
-+			mutex_unlock(&c->lock);
++			sta_ops_sme_add_degraded++;
 +			dev_warn(&c->ctx->pdev->dev,
-+				 "sta_ops: .add_station %pM AID %u: host-SME firmware context NOT provisioned (%d) - the association is refused (fail closed)\n",
++				 "sta_ops: .add_station %pM AID %u: host-SME firmware context NOT provisioned (%d) - accepting a degraded host-only entry so hostapd's station lifecycle continues (decider: add_degraded/fw_sta_fail)\n",
 +				 mac, params->aid, rc);
-+			return rc;
++		} else {
++			hi5622_ap_mlme_host_sme_assoc_prov++;
 +		}
 +		mutex_lock(&c->lock);
-+		rc = hsop_sta_add(&c->sta_table, mac, params->aid,
-+				  params->sta_flags_mask,
-+				  params->sta_flags_set);
-+		if (!rc) {
-+			st = hsop_sta_find(&c->sta_table, mac);
-+			if (st)
-+				hsop_mirror_flags(st, params);
-+			c->sta_ops_ap_dev = dev;
++		st = hsop_sta_find(&c->sta_table, mac);
++		if (!st) {
++			rc = hsop_sta_add(&c->sta_table, mac, params->aid,
++					  params->sta_flags_mask,
++					  params->sta_flags_set);
++			if (rc) {
++				c->sta_table.stats.refused++;
++				sta_ops_sme_add_degraded++;
++				sta_ops_sme_last_add_rc = rc;
++				mutex_unlock(&c->lock);
++				dev_warn(&c->ctx->pdev->dev,
++					 "sta_ops: .add_station %pM AID %u: host station table add failed (%d) - accepted (cfg80211-visible success, no state)\n",
++					 mac, params->aid, rc);
++				return 0;
++			}
++		} else {
++			c->sta_table.stats.dup_updates++;
++			sta_ops_sme_add_dup++;
++			if (st->aid != params->aid)
++				st->aid = params->aid;
 +		}
++		st = hsop_sta_find(&c->sta_table, mac);
++		if (st)
++			hsop_mirror_flags(st, params);
++		c->sta_ops_ap_dev = dev;
 +		mutex_unlock(&c->lock);
-+		if (rc)
-+			return rc;
++		sta_ops_sme_add_ok++;
++		sta_ops_sme_last_add_rc = 0;
 +		dev_info(&c->ctx->pdev->dev,
 +			 "sta_ops: STA %pM added via host userspace AP SME (AID %u, vap %d, band %u): firmware context provisioned from the cached (Re)Assoc Request IEs; hostapd answers the assoc and starts the 4-way (stations=%u)\n",
 +			 mac, params->aid, slot, c->band,
@@ -926,7 +1012,7 @@
  	mutex_lock(&c->lock);
  	existing = hsop_sta_find(&c->sta_table, mac);
  	if (existing) {
-@@ -323,16 +419,8 @@
+@@ -323,16 +452,8 @@
  		return rc;
  	}
  	existing = hsop_sta_find(&c->sta_table, mac);
@@ -945,7 +1031,7 @@
  	c->sta_ops_ap_dev = dev;
  	mutex_unlock(&c->lock);
  	dev_info(&c->ctx->pdev->dev,
-@@ -363,6 +451,69 @@
+@@ -363,6 +484,100 @@
  		return -EINVAL;
  	if (!hsop_is_ap_dev(dev))
  		return -EOPNOTSUPP;
@@ -960,62 +1046,127 @@
 +	 * 0x07D2 asoc states + the per-user config/rate family), resume-only.
 +	 * On failure the association is refused (hostapd fails the station add
 +	 * and answers the assoc with a failure status): fail closed. */
-+	if (hap_mlme_host_sme(hi5622_ap_mlme) &&
-+	    (params->sta_flags_set & (1u << NL80211_STA_FLAG_ASSOCIATED))) {
++	if (hap_mlme_host_sme(hi5622_ap_mlme)) {
 +		u16 aid = params->aid;
++		bool assoc = (params->sta_flags_set &
++			      (1u << NL80211_STA_FLAG_ASSOCIATED)) != 0;
 +		bool need;
 +
-+		need = !hi5622_ap_mlme_host_sme_has_ctx(mac);
 +		mutex_lock(&c->lock);
 +		s = hsop_sta_find(&c->sta_table, mac);
-+		if (s && !aid)
++		if (s && s->aid)
 +			aid = s->aid;
-+		need = need || !s;
 +		mutex_unlock(&c->lock);
-+		if (!aid) {
-+			mutex_lock(&c->lock);
-+			c->sta_table.stats.refused++;
-+			mutex_unlock(&c->lock);
-+			return -EINVAL;
-+		}
++		if (!aid)
++			aid = 1u;	/* hostapd's UNASSOC_STA workaround aid */
++		need = assoc && !hi5622_ap_mlme_host_sme_has_ctx(mac);
 +		if (need) {
 +			rc = hi5622_ap_mlme_host_sme_sta_add(c, aid, mac);
 +			if (rc) {
-+				mutex_lock(&c->lock);
-+				c->sta_table.stats.refused++;
-+				mutex_unlock(&c->lock);
++				sta_ops_sme_change_degraded++;
 +				dev_warn(&c->ctx->pdev->dev,
-+					 "sta_ops: .change_station %pM AID %u: assoc-time host-SME firmware context NOT provisioned (%d) - the association is refused (fail closed)\n",
++					 "sta_ops: .change_station %pM AID %u: host-SME firmware context NOT provisioned (%d) - accepting a degraded host-only update so hostapd's lifecycle continues\n",
 +					 mac, aid, rc);
-+				return rc;
-+			}
-+			hi5622_ap_mlme_host_sme_assoc_prov++;
-+			mutex_lock(&c->lock);
-+			s = hsop_sta_find(&c->sta_table, mac);
-+			if (!s) {
-+				rc = hsop_sta_add(&c->sta_table, mac, aid,
-+						  params->sta_flags_mask,
-+						  params->sta_flags_set);
 +			} else {
-+				if (s->aid != aid)
-+					s->aid = aid;
-+				rc = 0;
++				hi5622_ap_mlme_host_sme_assoc_prov++;
 +			}
-+			if (!rc)
-+				c->sta_ops_ap_dev = dev;
-+			mutex_unlock(&c->lock);
-+			if (rc)
-+				return rc;
-+			dev_info(&c->ctx->pdev->dev,
-+				 "sta_ops: STA %pM assoc-time update (AID %u): firmware context provisioned from the cached assoc IEs; provisioning done (%u)\n",
-+				 mac, aid,
-+				 hi5622_ap_mlme_host_sme_assoc_prov);
 +		}
++		/* A118-fix4: always leave a consistent host-side entry.  A station
++		 * that hostapd addresses without a prior successful add (its
++		 * remove/re-add churn, the VLAN SET_STATION, a flags update after
++		 * the re-add) is auto-created/updated here - NEVER -ENOENT: that
++		 * return aborts hostapd's handle_assoc_cb at ap_sta_bind_vlan()
++		 * (round393: NL80211_ATTR_STA_VLAN -2 -> goto handle_ml -> no
++		 * 4-way, no EAPOL msg1). */
++		mutex_lock(&c->lock);
++		s = hsop_sta_find(&c->sta_table, mac);
++		if (!s) {
++			rc = hsop_sta_add(&c->sta_table, mac, aid,
++					  params->sta_flags_mask,
++					  params->sta_flags_set);
++			if (rc)
++				sta_ops_sme_change_degraded++;
++			else
++				sta_ops_sme_change_autocreate++;
++			s = hsop_sta_find(&c->sta_table, mac);
++		} else if (aid && s->aid != aid) {
++			s->aid = aid;	/* hostapd AID update */
++		}
++		was_authorized = s ? (s->authorized != 0) : 0;
++		if (s) {
++			rc = hsop_sta_update(&c->sta_table, mac,
++					     params->sta_flags_mask,
++					     params->sta_flags_set);
++			if (!rc) {
++				s->authorized = (int)hsop_flag_authorized(
++					s->flags_mask, s->flags_set);
++				s->authenticated = (int)hsop_flag_authenticated(
++					s->flags_mask, s->flags_set);
++				s->associated = (int)hsop_flag_associated(
++					s->flags_mask, s->flags_set);
++				if (params->sta_flags_mask &
++				    (1u << NL80211_STA_FLAG_MFP))
++					s->mfp = (int)hsop_flag_mfp(
++						params->sta_flags_mask,
++						params->sta_flags_set);
++				if (!was_authorized && s->authorized && s->aid)
++					repost_aid = s->aid;
++			}
++		}
++		c->sta_ops_ap_dev = dev;
++		mutex_unlock(&c->lock);
++		sta_ops_sme_change_ok++;
++		sta_ops_sme_last_change_rc = 0;
++		if (s)
++			dev_info(&c->ctx->pdev->dev,
++				 "sta_ops: CHANGE_STATION %pM: authorized=%d authenticated=%d associated=%d mfp=%d (host-side flag mirror)\n",
++				 mac, s->authorized, s->authenticated,
++				 s->associated, s->mfp);
++		if (repost_aid && hi5622_ap_mlme) {
++			hi5622_ap_mlme_staflip_republish_calls++;
++			(void)hi5622_ap_mlme_authorized_republish(c, mac,
++								  repost_aid);
++		}
++		return 0;
 +	}
  	mutex_lock(&c->lock);
  	s = hsop_sta_find(&c->sta_table, mac);
  	if (!s) {
-@@ -442,7 +593,9 @@
+@@ -426,6 +641,33 @@
+ 	slot = hsop_vap_slot(c, dev);
+ 	if (slot < 0)
+ 		return slot;
++	/* A118-fix4 (ap_mlme=2 host userspace AP-SME): hostapd's
++	 * add_associated_sta() removes the station before re-adding it on every
++	 * assoc-request retransmission.  That remove is HOST-ONLY: the firmware
++	 * user context and the cached (Re)Assoc Request IEs are kept so the
++	 * following NEW_STATION is an immediate fast-path resume (A108), and no
++	 * user_del/kick wire frame is posted - a wire teardown here would tear
++	 * down the context hostapd is about to re-add (round393: the kick
++	 * committed in the middle of the remove/re-add cycle). */
++	if (hap_mlme_host_sme(hi5622_ap_mlme) && params->mac) {
++		mutex_lock(&c->lock);
++		s = hsop_sta_find(&c->sta_table, params->mac);
++		if (!s) {
++			c->sta_table.stats.unknown_del++;
++			mutex_unlock(&c->lock);
++			return -ENOENT;
++		}
++		memcpy(mac, s->mac, 6);
++		aid = s->aid;
++		(void)hsop_sta_del(&c->sta_table, mac);
++		mutex_unlock(&c->lock);
++		hi5622_ap_mlme_host_sme_sta_del(mac);
++		sta_ops_sme_del_hostonly++;
++		dev_info(&c->ctx->pdev->dev,
++			 "sta_ops: DEL_STATION %pM (AID %u): host-only remove (firmware context + assoc IEs kept for hostapd's re-add)\n",
++			 mac, aid);
++		return 0;
++	}
+ 	mutex_lock(&c->lock);
+ 	band = c->band;
+ 	vap_id = (u8)slot;
+@@ -442,7 +684,9 @@
  	dev_info_ratelimited(&c->ctx->pdev->dev,
  			     "sta-ops: station deleted mac=%pM t=%llds (A63 timeline)\n",
  			     mac, ktime_get_boottime_seconds());
@@ -1026,7 +1177,7 @@
  	}
  	s = hsop_sta_find(&c->sta_table, params->mac);
  	if (!s) {
-@@ -475,6 +628,10 @@
+@@ -475,6 +719,10 @@
  	}
  	(void)hsop_sta_del(&c->sta_table, mac);
  	mutex_unlock(&c->lock);
@@ -1037,3 +1188,24 @@
  	dev_info(&c->ctx->pdev->dev,
  		 "sta_ops: DEL_STATION %pM (AID %u, subtype %u, reason %u): kick%s; host table=%u\n",
  		 mac, aid, params->subtype, params->reason_code,
+@@ -739,6 +987,20 @@
+ 		      c->sta_table.stats.deleted, c->sta_table.stats.refused);
+ 	if (n > 0 && (size_t)n < len) {
+ 		int m = scnprintf(buf + n, len - (size_t)n,
++				  "sta-ops host-sme: add_ok=%u add_dup=%u add_degraded=%u last_add_rc=%d | change_ok=%u change_autocreate=%u change_degraded=%u last_change_rc=%d | del_hostonly=%u\n",
++				  sta_ops_sme_add_ok, sta_ops_sme_add_dup,
++				  sta_ops_sme_add_degraded,
++				  sta_ops_sme_last_add_rc,
++				  sta_ops_sme_change_ok,
++				  sta_ops_sme_change_autocreate,
++				  sta_ops_sme_change_degraded,
++				  sta_ops_sme_last_change_rc,
++				  sta_ops_sme_del_hostonly);
++		if (m > 0)
++			n += m;
++	}
++	if (n > 0 && (size_t)n < len) {
++		int m = scnprintf(buf + n, len - (size_t)n,
+ 				  "sta-ops wire: user_add=%u asoc_syn=%u kick=%u user_del=%u; rx frames=%u eapol=%u delivered=%u dropped=%u bad=%u data_eth=%u last_et=0x%04x last_len=%u; xmit_dropped=%u\n",
+ 				  c->sta_ops_user_add, c->sta_ops_asoc_syn,
+ 				  c->sta_ops_kick, c->sta_ops_user_del,

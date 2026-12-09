@@ -691,7 +691,7 @@ int main(void)
 	      soc && strstr(soc, "status 17") != NULL);
 	check("A118-fix2 assoc-time .change_station provisions the fw context",
 	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_has_ctx(mac)") != NULL &&
-	      soc && strstr(soc, "assoc-time host-SME firmware context NOT provisioned") != NULL &&
+	      soc && strstr(soc, "host-SME firmware context NOT provisioned (%d) - accepting a degraded host-only update") != NULL &&
 	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_assoc_prov++;") != NULL &&
 	      soc && strstr(soc, "NL80211_STA_FLAG_ASSOCIATED") != NULL &&
 	      am && strstr(am, "int hi5622_ap_mlme_host_sme_has_ctx(const u8 *mac)") != NULL &&
@@ -716,6 +716,26 @@ int main(void)
 	      mg && strstr(mg, "mgmt_state.rx_sme_dumps < 8u") != NULL &&
 	      mg && strstr(mg, "host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}") != NULL &&
 	      amh && strstr(amh, "extern unsigned int hi5622_ap_mlme_verbose;") != NULL);
+	/* ---- A118-fix4 guards (round393): the ap_mlme=2 station lifecycle must
+	 * always succeed across hostapd's remove/re-add churn - fast resume of a
+	 * complete context, pre-commit retries, host-only del keeping the cache
+	 * and firmware user, and the always-success add/change with degraded
+	 * fallbacks instead of -ENOENT. */
+	check("A118-fix4 host-SME station lifecycle always succeeds (fast resume + retry)",
+	      am && strstr(am, "A118-fix4: a transient frame-post refusal") != NULL &&
+	      am && strstr(am, "re-add resumed (context already complete, mask=0x7)") != NULL &&
+	      am && strstr(am, "if (attempt < 2 && rc == -EBUSY)") != NULL &&
+	      am && strstr(am, "add_fast=%u add_retries=%u") != NULL &&
+	      soc && strstr(soc, "accepting a degraded host-only entry so hostapd's station lifecycle continues") != NULL &&
+	      soc && strstr(soc, "accepting a degraded host-only update so hostapd's lifecycle continues") != NULL &&
+	      soc && strstr(soc, "sta-ops host-sme: add_ok=%u add_dup=%u add_degraded=%u last_add_rc=%d") != NULL &&
+	      soc && strstr(soc, "sta_ops_sme_change_autocreate++;") != NULL &&
+	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_sta_add(c, aid, mac);") != NULL);
+	check("A118-fix4 hostapd remove/re-add churn keeps the cache and firmware user",
+	      am && strstr(am, "A118-fix4: this is a PEEK, not a consume") != NULL &&
+	      am && strstr(am, "A118-fix4: the cached (Re)Assoc Request IEs are KEPT") != NULL &&
+	      soc && strstr(soc, "host-only remove (firmware context + assoc IEs kept for hostapd's re-add)") != NULL &&
+	      soc && strstr(soc, "sta_ops_sme_del_hostonly++;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
