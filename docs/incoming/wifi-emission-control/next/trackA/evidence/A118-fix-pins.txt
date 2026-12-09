@@ -1,37 +1,25 @@
-A118-fix (amended for round415/fix23) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round416/fix24) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix23, round415 pins)
-  module 48c60d69351d119bb7fab1f30d1609c12d911f70a653fa234c436456d525186a 2288668 B 111 params
-  deploy 3626ba850cd5b8ca01276189c4071f72453b0c143a3ddf44279fa73d92bc5658  709928 B
-  builds /tmp/a118fix23/build2|build3 -> evidence build/audit/a118fix23/build{1,2}.log
+NEW (A118-fix24, round416 pins)
+  module a3ab43c8714b55f363e2bcd16415853deae5b8202a23de905e699531e0737855 2288888 B 111 params
+  deploy 0e314bc66e20d880b23cb0fbae1566d062f06101290340e27e60b0877bc004ac  709996 B
+  builds /tmp/a118fix24/build2|build3 -> evidence build/audit/a118fix24/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 c1562f7df0645ea9f7e27491033f7396cd9875077ff22a87365f6c94b1debc82
-         128136 B, 3086 lines, 89 hunks, 18 files, +2225/-114 lines
-  forward/reverse: build/audit/a118fix23/fwd-rev-check.txt
+  sha256 284cc88ea4ccf1ba66cb3025a205e209ace0820b1dfcbcd779138ce826f1254d
+         128396 B, 3087 lines, 89 hunks, 18 files, +2228/-113 lines
+  forward/reverse: build/audit/a118fix24/fwd-rev-check.txt
 
-ROUND414 EVIDENCE: fix22 mgmt-path EAPOL carrier commits (mgmt_eapol posts=4 ok=4 committed=4
-  body_bad=0) but A69 eapol_to_client=0; mgmt frames radiate (mgmt_fill posts=15 body_bad=0 auth=2
-  assoc=1); hostapd assoc + Message 1/4 PMKID from SAE.
-STATE COMPARISON: both paths post g0-id7 user_add + 0x07D2 asoc states 1/3 + per-user cfg + rate cfg
-  (same family; no extra decoded authorized/data-enable state exists).  The measured difference is the
-  station firmware USER on the TX: WPA2 attempt7 radiated msg1 with the DP station user (user=2) while
-  the host-SME class-5 mirror used user 0 only for protected frames and the fix22 mgmt EAPOL carrier
-  hard-coded user 0 -> 0x0fff (no user context); the MAC does not emit DATA-class frames without it.
-FIX23: attach the bound station user (AID) to the unprotected unicast EAPOL carriers - class-5 mirror
-  FIFO entry (was protected-only) and the mgmt-path EAPOL carrier (new user_id argument / hp.user_id);
-  decider: "mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u user=%u" and the
-  direct-eapol last_enq_user.  Everything else from fix21..fix22 unchanged (fill, guards, bounded
-  retries, committed-safe, class-5 re-post policy, parity/params).
+CONTROLLED REVERT (fix24): fix23 station-user attach reverted on BOTH EAPOL carriers (class-5 mirror
+  FIFO entry back to protected-only user; fix22 mgmt-path carrier call passes 0u -> 0x0fff), restoring
+  the exact fix17/fix21d carrier behaviour that radiated in rounds 405/407/409.  Deciders kept and now
+  report user=0 (mgmt_eapol ... user=%u and direct-eapol last_enq_user/txframe_uid).
+POST-LEVEL COMPARISON: round409 fix17 RADIATING txframe_uid=0 last_enq_user=0; round412 fix20 silent
+  uid=0 user=0; round415 fix23 attempt1 silent uid=1 user=1.  Deciders otherwise identical -> user
+  attach was the only difference; fix23's two attempts were silent.
+TESTS: KAT 28/28 (A68 77/77; A60 PASS; A56 24/24); harness 55/55; fwd/rev identical.
 
-TESTS: KAT 28/28 (A68 77/77 incl. fix22 vector + fix23 user guard; A60 PASS; A56 24/24);
-  harness 55/55; fwd/rev identical.
-
-FIRE-READ: last_enq_user / mgmt_eapol user = AID (nonzero) in the msg1 window; A69 eapol_to_client>=1
-  (153-B FromDS); client EAPOL-Key msg 1/4 -> msg2 -> hostapd msg 3/4 -> AP-STA-CONNECTED /
-  AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
-
-RECOMMENDATION: keep the staged round414 fix22 package intact as fallback; audit+fire fix23 as round415
-  (subsumes fix22, one measured delta = station user on the EAPOL carriers); fix23 can follow fix22
-  immediately without blocking if audit prefers.
+FIRE-READ: txframe_uid=0 and mgmt_eapol user=0 confirm the revert; A69 eapol_to_client>=1 (153-B
+  FromDS) on a radiating boot; client EAPOL-Key msg 1/4 -> msg2 -> hostapd msg 3/4 -> AP-STA-CONNECTED
+  / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.  Repeat attempts allowed (boot-dependent).

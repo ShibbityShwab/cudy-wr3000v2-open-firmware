@@ -1468,7 +1468,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1346,29 @@
+@@ -1176,6 +1346,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1487,8 +1487,9 @@
 +	 * unchanged.  ap_mlme=2 host-SME only. */
 +	if (is_uni_eapol && hi5622_ap_mlme &&
 +	    hap_mlme_host_sme(hi5622_ap_mlme)) {
-+		int mrc = hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len,
-+							d->eapol_mirror_user);
++		/* A118-fix24: user 0 (0x0fff) - the fix17/fix21d carrier
++		 * behaviour that radiated in rounds 405/407/409. */
++		int mrc = hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len, 0u);
 +
 +		if (mrc)
 +			dev_info_ratelimited(&ctx->pdev->dev,
@@ -1498,7 +1499,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1391,223 @@
+@@ -1198,12 +1392,223 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1724,27 +1725,26 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,8 +1986,18 @@
+@@ -1582,6 +1987,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
-+				/* A118-fix23: the WPA2 accepted line's msg1
-+				 * radiated through the DP path queued on the
-+				 * STATION's firmware user (attempt7 user=2),
-+				 * while the class-5 mirror used user 0
-+				 * (0x0fff, no user) - the MAC drops DATA-class
-+				 * frames without a user context.  Attach the
-+				 * bound station user to unprotected unicast
-+				 * EAPOL mirrors too (msg1/msg3 pre-4-way), so
-+				 * both the class-5 mirror and the mgmt-path
-+				 * EAPOL carrier carry it. */
++				/* A118-fix24 (controlled revert of fix23): the
++				 * post-level comparison showed user=AID only in the
++				 * SILENT boots (round415 fix23 attempt1 txframe_uid=1
++				 * last_enq_user=1) vs user=0 in both the radiating
++				 * (round409 fix17) and the silent (round412 fix20)
++				 * boots - the deciders cannot separate radiating vs
++				 * silent, so the station-user attach is reverted for
++				 * BOTH EAPOL carriers to the exact fix17/fix21d
++				 * carrier behaviour (unprotected EAPOL mirror posts
++				 * with user 0 -> 0x0fff, the class-5 direct shape that
++				 * radiated in rounds 405/407/409).  The deciders keep
++				 * reporting the user so the fire can confirm 0. */
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
--					   dec.protect &&
-+					   (dec.protect || is_eapol) &&
+ 					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
- 					  d->peer_user : 0u;
- 				d->eapol_mirror_head = next;
-@@ -1758,6 +2172,14 @@
+@@ -1758,6 +2175,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1759,7 +1759,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2192,13 @@
+@@ -1770,8 +2195,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1774,7 +1774,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3120,9 +3547,10 @@
+@@ -3120,9 +3550,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1787,7 +1787,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3574,7 @@
+@@ -3146,7 +3577,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1796,7 +1796,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3585,8 @@
+@@ -3157,6 +3588,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -2313,7 +2313,7 @@
  	mgmt_state.rx_delivered++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -593,13 +822,165 @@
+@@ -593,13 +822,166 @@
  			     rx.frame_len);
  }
  
@@ -2381,10 +2381,11 @@
 +	hp.frame = mpdu;
 +	hp.frame_len = (himg_u16)len;
 +	hp.cookie = (himg_u16)(mgmt_state.seq++ & 0x0fu);
-+	/* A118-fix23: carry the bound station firmware user (AID) - the WPA2
-+	 * accepted line's radiated msg1 used the station user; user 0 maps to
-+	 * 0x0fff (no user) and the MAC does not emit DATA-class frames without
-+	 * the station context. */
++	/* A118-fix24 (controlled revert of fix23): post with user 0 = 0x0fff,
++	 * the exact fix21d/fix22 carrier behaviour that radiated in rounds
++	 * 405/407 (fix23's station-user attach was only present in the SILENT
++	 * boots).  The user_id argument and the decider stay so the fire can
++	 * confirm user=0. */
 +	hp.user_id = user_id;
 +	mgmt_state.eapol_last_user = user_id;
 +	hp.dst = 0u;
@@ -2481,7 +2482,7 @@
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +997,20 @@
+@@ -616,7 +998,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
