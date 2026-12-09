@@ -9,7 +9,7 @@
  
  unsigned int hi5622_ap_mlme_user_cfg;
  module_param_named(ap_mlme_user_cfg, hi5622_ap_mlme_user_cfg, uint, 0644);
-@@ -237,6 +237,12 @@
+@@ -237,6 +237,17 @@
  	u8	fw_keying_mask;	/* A108: keying subframes committed at assoc:
  				 * bit0 g0/id7 user_add, bit1 0x07D2 state 1,
  				 * bit2 0x07D2 state 3 (resume-only re-post) */
@@ -19,29 +19,40 @@
 +	 * after the module-load one-shot may already have been consumed, and a
 +	 * failed post must stay retryable. */
 +	bool	rate_cfg_done;
++	/* A118-fix6: the whole per-user config family (5 bodies + 0x0077) and
++	 * the band-ctx family were accepted for this station's firmware user.
++	 * A lost body (transient pre-commit refusal) is repaired by the
++	 * fast-path re-add from the cached assoc IEs. */
++	bool	user_cfg_done;
  };
  
  struct hap_mlme {
-@@ -279,6 +285,9 @@
+@@ -279,6 +290,12 @@
  	u32	assoc_asoc_syn, assoc_rsp_tx, assoc_tx_refused, assoc_host;
  	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
  	u32	assoc_user_cfg, assoc_user_cfg_refused;
++	/* A118-fix6b: families returned incomplete (per-user body or band-ctx
++	 * body lost after the pre-commit retries). */
++	u32	assoc_user_cfg_incomplete;
 +	/* A118-fix (ap_mlme=2 host userspace AP-SME mode): every g1-id13 frame
 +	 * left to the legacy cfg80211 delivery path (never claimed). */
 +	u32	rx_host_sme;
  	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
  	u32	assoc_band_ctx_320;	/* A99 0x320 (strict-range no-op) posts */
  	u32	assoc_band_ctx_322;	/* A103 0x322 per-TID validity posts */
-@@ -296,6 +305,8 @@
+@@ -296,6 +313,11 @@
  	u8	auth_repost_mac[6];
  	/* A55f: the default-off 0x00E3 rate-vector config-key post */
  	u32	assoc_rate_cfg, assoc_rate_cfg_refused;
 +	/* A118-fix5: pre-commit -EBUSY retries of the 0x00E3 / 0x014D posts. */
 +	u32	assoc_rate_cfg_retries;
++	/* A118-fix6: pre-commit -EBUSY retries of the per-user config family
++	 * (0x07D7/0x07D1/0x07D5/0x07D3/0x07D4 + 0x0077) and the band-ctx family. */
++	u32	cfg_post_retries;
  	u32	rate_cfg_oneshot;
  	/* A56: allowlisted 0x014D rate-context-init lever (default off via
  	 * rate_vector_cfg=1) - at most one batch per load, never retried. */
-@@ -330,6 +341,116 @@
+@@ -330,6 +352,117 @@
  u32 hi5622_ap_mlme_hook_republish_calls;	/* re-post requests from the hook */
  u32 hi5622_ap_mlme_staflip_republish_calls;	/* re-post requests from the sta_ops 0->1 trigger */
  
@@ -99,6 +110,7 @@
 +/* A118-fix4: hostapd's remove/re-add churn handling. */
 +u32 hi5622_ap_mlme_host_sme_add_fast;	/* complete-context re-add, no post */
 +u32 hi5622_ap_mlme_host_sme_add_retries;	/* -EBUSY pre-commit retries */
++u32 hi5622_ap_mlme_host_sme_cfg_rescue;	/* A118-fix6: family repaired on re-add */
 +
 +/* Cache the (Re)Assoc Request IEs of one forwarded association frame.
 + * Called from hi5622_mgmt_deliver() on the HCC service thread: spinlock,
@@ -158,7 +170,7 @@
  static struct hap_rxq_entry hap_q[HAP_QUEUE_DEPTH];
  static spinlock_t hap_q_lock;
  static unsigned int hap_q_head;
-@@ -834,6 +955,11 @@
+@@ -834,6 +967,17 @@
  		 mac, aid, tries, mask);
  }
  
@@ -166,11 +178,57 @@
 + * uses it for the per-station 0x00E3 rescue. */
 +static void hap_post_rate_vector_cfg_sta(const u8 *sta,
 +					 struct hap_sta_entry *s);
++/* A118-fix6b: defined below (the per-user config family); the AUTHORIZED
++ * republish uses them to repair an INCOMPLETE family for the data phase. */
++static int hap_host_sme_take_cache(const u8 *mac, u8 *ies, size_t cap,
++				   size_t *ies_len, s8 *rssi);
++static int hap_post_user_cfg(u16 aid, const u8 *sta, const u8 *ies,
++			     u32 ies_len);
 +
  int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
  					const u8 *mac, u16 aid)
  {
-@@ -865,6 +991,11 @@
+@@ -859,12 +1003,51 @@
+ 	st = hap_sta_find(mac, false);
+ 	if (st && st->aid == aid)
+ 		stored = st->fw_keying_mask & 0x7u;
++	/* A118-fix6b: AUTHORIZED-edge repair of an INCOMPLETE per-user cfg
++	 * family (the fast-path re-add normally repairs it before hostapd's
++	 * msg1; this covers an AUTHORIZED that arrives while a band-ctx/user-cfg
++	 * body is still missing, so the data phase is not attempted with an
++	 * incomplete user record).  The cache read is taken with hap.lock
++	 * released (it locks internally); the post itself does not hold it. */
++	if (hap_mlme_host_sme(hi5622_ap_mlme) && hi5622_ap_mlme_user_cfg &&
++	    st && st->aid == aid && !st->user_cfg_done) {
++		u8 cies[HAP_IE_BLOB_MAX];
++		size_t cies_len = 0;
++		s8 crssi = (s8)HSOP_DEFAULT_RSSI;
++		int crc = -ENOENT;
++
++		mutex_unlock(&hap.lock);
++		if (hap_host_sme_take_cache(mac, cies, sizeof(cies),
++					    &cies_len, &crssi) == 0)
++			crc = hap_post_user_cfg(aid, mac, cies,
++						(u32)cies_len);
++		mutex_lock(&hap.lock);
++		if (!hap.up || !hap.ctx) {
++			mutex_unlock(&hap.lock);
++			return -ENODEV;
++		}
++		st = hap_sta_find(mac, false);
++		if (st && st->aid == aid && crc == 0) {
++			st->user_cfg_done = true;
++			hi5622_ap_mlme_host_sme_cfg_rescue++;
++		}
++		dev_info(&c->ctx->pdev->dev,
++			 "ap_mlme: AUTHORIZED per-user family repair %pM AID %u %s (cfg_posts=%u cfg_refused=%u cfg_retries=%u incomplete=%u)\n",
++			 mac, aid, crc == 0 ? "done" : "FAILED",
++			 hap.assoc_user_cfg, hap.assoc_user_cfg_refused,
++			 hap.cfg_post_retries, hap.assoc_user_cfg_incomplete);
++	}
+ 	if (hap.auth_repost_done &&
+ 	    memcmp(hap.auth_repost_mac, mac, ETH_ALEN) == 0) {
+ 		mutex_unlock(&hap.lock);
  		return 0;	/* one-shot per station */
  	}
  	if (stored == 0x7u) {
@@ -182,7 +240,176 @@
  		/* Nothing left to post: record the one-shot outcome and return
  		 * without scheduling the workfn (no H2D frame, no priority
  		 * window).  attempts stays 0 - the expected A108 decider. */
-@@ -1883,7 +2014,7 @@
+@@ -925,6 +1108,7 @@
+ 		 H2D_ALG_PAD_LEN];
+ 	size_t total = sizeof(wire);
+ 	u8 *b = wire;
++	unsigned int attempt;
+ 	int rc;
+ 
+ 	if (!what || !body || body_len != H2D_ALG_BODY_LEN ||
+@@ -950,7 +1134,21 @@
+ 	memcpy(b + H2D_HDR_LEN + H2D_ALG_PREFIX_LEN, body, body_len);
+ 	memset(b + H2D_HDR_LEN + H2D_ALG_PREFIX_LEN + body_len,
+ 	       HSOP_CFG_PAD_VALUE, H2D_ALG_PAD_LEN);
+-	rc = hi5622_frame_post(hap.ctx, wire, total, what, NULL);
++	/* A118-fix6: same pre-commit retry as the per-user cfg family - the
++	 * 0x2BD/0x320/0x321/0x322 band-ctx posts set the per-(band,vap) TX
++	 * user MAC and the TID validity; losing one leaves the MAC without the
++	 * user TX binding while the ring entries are still consumed. */
++	for (attempt = 0; attempt < 3u; attempt++) {
++		if (attempt) {
++			hap.cfg_post_retries++;
++			msleep(5);
++		}
++		rc = hi5622_frame_post(hap.ctx, wire, total, what, NULL);
++		if (!rc)
++			break;
++		if (rc != -EBUSY && rc != -EAGAIN)
++			break;
++	}
+ 	return rc;
+ }
+ 
+@@ -1012,6 +1210,33 @@
+ 				     (u8)(hap.vap_id & 0x0fu), 0xffu);
+ }
+ 
++/* A118-fix6: a pre-commit refusal (-EBUSY commit-recheck / -EAGAIN notify
++ * window) must not lose a per-user context body.  The known-good fires post
++ * the whole family (A37 cfg_posts=6 cfg_refused=0); the round395 host-SME
++ * provisioning refused 2 of them (cfg_posts=5 cfg_refused=2) and the MAC then
++ * fetched/consumed the EAPOL data nodes (u1t0_w=r=5, tx completed=5) without
++ * emitting a PPDU.  A refused frame performs no device write, so retrying the
++ * exact same bytes is safe; only the transient classes are retried. */
++static int hap_post_cfg_frame_retry(const char *what, u16 key,
++				    const u8 *body, u16 body_len)
++{
++	int rc = -EAGAIN;
++	unsigned int attempt;
++
++	for (attempt = 0; attempt < 3u; attempt++) {
++		if (attempt) {
++			hap.cfg_post_retries++;
++			msleep(5);
++		}
++		rc = hap_post_cfg_frame(what, key, body, body_len);
++		if (!rc)
++			break;
++		if (rc != -EBUSY && rc != -EAGAIN)
++			break;
++	}
++	return rc;
++}
++
+ static unsigned int hap_collect_rates(const u8 *ies, u32 ies_len, u8 *rates)
+ {
+ 	unsigned int n = 0;
+@@ -1036,6 +1261,21 @@
+ 	return n;
+ }
+ 
++/* A118-fix6b (audit B1): a refused band-ctx body is part of the per-user
++ * context family, not an auxiliary side note.  The band-ctx failure paths used
++ * to only bump assoc_band_ctx_refused + hap.last_err, so hap_post_user_cfg()
++ * still returned first_err == 0 when the 0x320 TX-user-MAC / 0x322 TID-validity
++ * bodies were lost after the retries; the callers then set user_cfg_done=true
++ * and the fast-path/AUTHORIZED repair was skipped exactly in the no-PPDU case
++ * this fix targets.  Every band-ctx failure now marks the family incomplete. */
++static void hap_band_ctx_note_fail(int *first_err, int brc)
++{
++	hap.assoc_band_ctx_refused++;
++	hap.last_err = brc;
++	if (first_err && !*first_err)
++		*first_err = brc;
++}
++
+ static int hap_post_user_cfg(u16 aid, const u8 *sta, const u8 *ies,
+ 			     u32 ies_len)
+ {
+@@ -1187,8 +1427,8 @@
+ 		default:
+ 			break;
+ 		}
+-		rc = hap_post_cfg_frame("ap_mlme_user_cfg", keys[k], body,
+-					body_len);
++		rc = hap_post_cfg_frame_retry("ap_mlme_user_cfg", keys[k], body,
++					      body_len);
+ 		if (rc) {
+ 			hap.assoc_user_cfg_refused++;
+ 			hap.last_err = rc;
+@@ -1212,8 +1452,8 @@
+ 			sv[1] = (u8)(aid >> 8);
+ 			sv[2] = 0u;	/* uapsd   */
+ 			sv[3] = 0u;	/* txopps  */
+-			rc = hap_post_cfg_frame("ap_mlme_sta_vap_info",
+-						0x0077u, sv, 4u);
++			rc = hap_post_cfg_frame_retry("ap_mlme_sta_vap_info",
++						      0x0077u, sv, 4u);
+ 			if (rc) {
+ 				hap.assoc_user_cfg_refused++;
+ 				hap.last_err = rc;
+@@ -1245,10 +1485,9 @@
+ 					H2D_ALG_CFG_SEL, body,
+ 					H2D_ALG_BODY_LEN);
+ 		if (brc) {
+-			hap.assoc_band_ctx_refused++;
+-			hap.last_err = brc;
++			hap_band_ctx_note_fail(&first_err, brc);
+ 			dev_warn(&hap.ctx->pdev->dev,
+-				 "ap_mlme: band_ctx cfg-param 0x2BD AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 "ap_mlme: band_ctx cfg-param 0x2BD AID %u NOT posted (%d) - per-user family marked INCOMPLETE (assoc continues; the re-add repairs)\n",
+ 				 aid, brc);
+ 		} else {
+ 			hap.assoc_band_ctx++;
+@@ -1268,10 +1507,9 @@
+ 					H2D_ALG_CFG_USERMAC, body,
+ 					H2D_ALG_BODY_LEN);
+ 		if (brc) {
+-			hap.assoc_band_ctx_refused++;
+-			hap.last_err = brc;
++			hap_band_ctx_note_fail(&first_err, brc);
+ 			dev_warn(&hap.ctx->pdev->dev,
+-				 "ap_mlme: band_ctx cfg-param 0x320 (user MAC) AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 "ap_mlme: band_ctx cfg-param 0x320 (user MAC) AID %u NOT posted (%d) - per-user family marked INCOMPLETE (assoc continues; the re-add repairs)\n",
+ 				 aid, brc);
+ 		} else {
+ 			hap.assoc_band_ctx++;
+@@ -1287,10 +1525,9 @@
+ 					H2D_ALG_CFG_MAC, body,
+ 					H2D_ALG_BODY_LEN);
+ 		if (brc) {
+-			hap.assoc_band_ctx_refused++;
+-			hap.last_err = brc;
++			hap_band_ctx_note_fail(&first_err, brc);
+ 			dev_warn(&hap.ctx->pdev->dev,
+-				 "ap_mlme: band_ctx cfg-param 0x321 AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 "ap_mlme: band_ctx cfg-param 0x321 AID %u NOT posted (%d) - per-user family marked INCOMPLETE (assoc continues; the re-add repairs)\n",
+ 				 aid, brc);
+ 		} else {
+ 			hap.assoc_band_ctx++;
+@@ -1308,16 +1545,17 @@
+ 					H2D_ALG_CFG_VALID, body,
+ 					H2D_ALG_BODY_LEN);
+ 		if (brc) {
+-			hap.assoc_band_ctx_refused++;
+-			hap.last_err = brc;
++			hap_band_ctx_note_fail(&first_err, brc);
+ 			dev_warn(&hap.ctx->pdev->dev,
+-				 "ap_mlme: band_ctx cfg-param 0x322 (validity TID0) AID %u NOT posted (%d) - continuing (assoc not aborted)\n",
++				 "ap_mlme: band_ctx cfg-param 0x322 (validity TID0) AID %u NOT posted (%d) - per-user family marked INCOMPLETE (assoc continues; the re-add repairs)\n",
+ 				 aid, brc);
+ 		} else {
+ 			hap.assoc_band_ctx++;
+ 			hap.assoc_band_ctx_322++;
+ 		}
+ 	}
++	if (first_err)
++		hap.assoc_user_cfg_incomplete++;
+ 	return first_err;
+ }
+ 
+@@ -1883,7 +2121,7 @@
  {
  	u8 body[26];
  	u32 live_user_ca = 0u, val;
@@ -191,7 +418,7 @@
  	int rc;
  
  	if (hi5622_ap_mlme_rate_vector_cfg != 1u)
-@@ -1920,12 +2051,25 @@
+@@ -1920,12 +2158,25 @@
  		if (hap_build_ctx_init_body((char *)body, hap_ctx_init_addr[i],
  					    val) != 26u)
  			break;
@@ -220,7 +447,7 @@
  				 i, hap_ctx_init_addr[i], rc);
  			hap_witness_ctx_init();
  			return;
-@@ -1955,16 +2099,49 @@
+@@ -1955,16 +2206,49 @@
  	*posted = hap.ctx_init_posted;
  }
  
@@ -272,7 +499,7 @@
  	if (rc == 1)
  		return;
  	if (rc < 0) {
-@@ -1974,21 +2151,55 @@
+@@ -1974,21 +2258,55 @@
  			 hi5622_ap_mlme_rate_vector_cfg);
  		return;
  	}
@@ -332,7 +559,7 @@
  static void hap_handle_assoc(struct himg2_rx_frame *f)
  {
  	struct hap_assoc_req req;
-@@ -2200,6 +2411,267 @@
+@@ -2200,6 +2518,303 @@
  		 hap.assoc_rsp_tx, hap.rx_auth, hap.rx_assoc);
  }
  
@@ -412,13 +639,46 @@
 +	mutex_lock(&hap.lock);
 +	s = hap_sta_find(mac, false);
 +	if (hap.up && hap.ctx && s && (s->fw_keying_mask & 0x7u) == 0x7u) {
-+		/* A118-fix5: the re-add also applies the per-station rate-vector
-+		 * config when the user never received it (round394: the one-shot
-+		 * 0x00E3 post was refused with -EBUSY and lost, leaving the TX
-+		 * rate word zero for the whole station lifetime). */
-+		hap_post_rate_vector_cfg_sta(mac, s);
-+		s->associated = true;
-+		s->host_notified = true;
++		bool need_cfg = hi5622_ap_mlme_user_cfg && !s->user_cfg_done;
++		u16 cfgaid = s->aid;
++
++		mutex_unlock(&hap.lock);
++		if (need_cfg && aid) {
++			/* A118-fix6: repair an INCOMPLETE per-user config family
++			 * from the cached assoc IEs (round395 refused 2 of the
++			 * bodies on the first attempt; the re-add runs before
++			 * hostapd's msg1).  Duplicate cfg bodies are idempotent
++			 * config writes - unlike the g0/id7 user_add dispatch
++			 * that must never be repeated (A108). */
++			if (hap_host_sme_take_cache(mac, ies, sizeof(ies),
++						    &ies_len, &rssi) == 0) {
++				rc = hap_post_user_cfg(cfgaid, mac, ies,
++						       (u32)ies_len);
++				mutex_lock(&hap.lock);
++				s = hap_sta_find(mac, false);
++				if (s && !rc) {
++					s->user_cfg_done = true;
++					hi5622_ap_mlme_host_sme_cfg_rescue++;
++				}
++				mutex_unlock(&hap.lock);
++				dev_info(&c->ctx->pdev->dev,
++					 "ap_mlme: host-SME station %pM AID %u per-user config family %s on the re-add (cfg_posts=%u cfg_refused=%u cfg_retries=%u)\n",
++					 mac, cfgaid, rc ? "REPAIR FAILED" : "repaired",
++					 hap.assoc_user_cfg,
++					 hap.assoc_user_cfg_refused,
++					 hap.cfg_post_retries);
++			}
++		}
++		mutex_lock(&hap.lock);
++		s = hap_sta_find(mac, false);
++		if (s) {
++			/* A118-fix5: the re-add also applies the per-station rate-vector config when the user never
++			 * received it (round394: the one-shot 0x00E3 post was refused with -EBUSY and lost, leaving
++			 * the TX rate word zero). */
++			hap_post_rate_vector_cfg_sta(mac, s);
++			s->associated = true;
++			s->host_notified = true;
++		}
 +		mutex_unlock(&hap.lock);
 +		hi5622_ap_mlme_host_sme_add_fast++;
 +		hi5622_ap_mlme_host_sme_fw_resume++;
@@ -511,11 +771,14 @@
 +			if (rc) {
 +				hap.assoc_user_cfg_refused++;
 +				dev_warn(&c->ctx->pdev->dev,
-+					 "ap_mlme: host-SME per-user config family AID %u NOT posted (%d)\n",
-+					 aid, rc);
++					 "ap_mlme: host-SME per-user config family AID %u INCOMPLETE (%d, cfg_posts=%u cfg_refused=%u) - the fast-path re-add will repair it before msg1\n",
++					 aid, rc, hap.assoc_user_cfg,
++					 hap.assoc_user_cfg_refused);
 +			} else {
-+				hap.assoc_user_cfg++;
++				s->user_cfg_done = true;
 +			}
++		} else {
++			s->user_cfg_done = true;	/* family disabled */
 +		}
 +		hap_post_rate_vector_cfg_sta(mac, s);
 +		hap_post_rate_ctx_init();
@@ -600,7 +863,7 @@
  static void hap_handle_teardown(struct himg2_rx_frame *f, u8 subtype)
  {
  	const u8 *mac = f->addr2;
-@@ -2384,6 +2856,17 @@
+@@ -2384,6 +2999,17 @@
  	int type;
  	bool is_auth = false;
  
@@ -618,7 +881,7 @@
  	if (!hap_mlme_gate(hi5622_ap_mlme)) {
  		hap.rx_rj_gate++;
  		return 0;
-@@ -2508,10 +2991,12 @@
+@@ -2508,10 +3134,12 @@
  	bool found = false;
  	unsigned int i;
  
@@ -634,7 +897,7 @@
  			     hi5622_ap_mlme);
  		return 0;
  	}
-@@ -2571,10 +3056,15 @@
+@@ -2571,10 +3199,15 @@
  				 HAP_MGMT_FILTER_BITS);
  	}
  	dev_info(&c->ctx->pdev->dev,
@@ -652,13 +915,31 @@
  	/* A64: the ap_mlme=1 line actually starts the AP here (the scan
  	 * start_ap success hook is not the exercised path in that line); open
  	 * the bounded early RX arm+drain window from this common AP-UP point.
-@@ -2777,6 +3267,28 @@
+@@ -2754,7 +3387,7 @@
+ 		u8 wnrates = 0;
+ 		int wrc = hap_user_rate_witness(&waid, &wnrates);
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u band_ctx=%u/%u band_ctx_320=%u band_ctx_322=%u (fw user+0x29, A36 b29)\n",
++				  "ap-mlme user_cfg w: param=%u aid=%u nrates=0x%02x %s cfg_posts=%u cfg_refused=%u cfg_retries=%u incomplete=%u band_ctx=%u/%u band_ctx_320=%u band_ctx_322=%u (fw user+0x29, A36 b29)\n",
+ 				  hi5622_ap_mlme_user_cfg,
+ 				  wrc == 0 ? (unsigned int)waid : 0u,
+ 				  wrc == 0 ? (unsigned int)wnrates : 0u,
+@@ -2763,6 +3396,8 @@
+ 				  "SKIPPED-window",
+ 				  hap.assoc_user_cfg,
+ 				  hap.assoc_user_cfg_refused,
++				  hap.cfg_post_retries,
++				  hap.assoc_user_cfg_incomplete,
+ 				  hap.assoc_band_ctx,
+ 				  hap.assoc_band_ctx_refused,
+ 				  hap.assoc_band_ctx_320,
+@@ -2777,6 +3412,30 @@
  		if (m > 0)
  			n += m;
  	}
 +	if (n > 0 && (size_t)n < len) {
 +		int m = scnprintf(buf + n, len - (size_t)n,
-+				  "ap-mlme host-sme: mode=%u (2=host userspace AP-SME) rx_host_sme=%u rx_assoc_fwd=%u fw_sta_ok=%u fw_sta_fail=%u fw_resume=%u cache_ok=%u cache_miss=%u cache_evict=%u teardown=%u unassoc_add=%u assoc_prov=%u add_fast=%u add_retries=%u rate_cfg_ok=%u rate_cfg_fail=%u rate_cfg_retries=%u\n",
++				  "ap-mlme host-sme: mode=%u (2=host userspace AP-SME) rx_host_sme=%u rx_assoc_fwd=%u fw_sta_ok=%u fw_sta_fail=%u fw_resume=%u cache_ok=%u cache_miss=%u cache_evict=%u teardown=%u unassoc_add=%u assoc_prov=%u add_fast=%u add_retries=%u rate_cfg_ok=%u rate_cfg_fail=%u rate_cfg_retries=%u cfg_retries=%u cfg_rescue=%u\n",
 +				  hi5622_ap_mlme, hap.rx_host_sme,
 +				  hi5622_ap_mlme_host_sme_fwd,
 +				  hi5622_ap_mlme_host_sme_fw_ok,
@@ -674,7 +955,9 @@
 +				  hi5622_ap_mlme_host_sme_add_retries,
 +				  hap.assoc_rate_cfg,
 +				  hap.assoc_rate_cfg_refused,
-+				  hap.assoc_rate_cfg_retries);
++				  hap.assoc_rate_cfg_retries,
++				  hap.cfg_post_retries,
++				  hi5622_ap_mlme_host_sme_cfg_rescue);
 +		if (m > 0)
 +			n += m;
 +	}
@@ -713,7 +996,7 @@
  /* HCC delivery hook, called by hi5622_hcc_deliver() for EVERY frame on both
   * receive paths, before the legacy mgmt/rx_parse hooks.
   * Returns 1 when the MLME owns the frame (the caller must NOT run the
-@@ -93,4 +103,35 @@
+@@ -93,4 +103,36 @@
  int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
  					const u8 *mac, u16 aid);
  
@@ -747,6 +1030,7 @@
 +extern u32 hi5622_ap_mlme_host_sme_assoc_prov;
 +extern u32 hi5622_ap_mlme_host_sme_add_fast;
 +extern u32 hi5622_ap_mlme_host_sme_add_retries;
++extern u32 hi5622_ap_mlme_host_sme_cfg_rescue;
 +
  #endif /* _HI5622_AP_MLME_H */
 --- a/hi5622_ap_mlme_logic.c

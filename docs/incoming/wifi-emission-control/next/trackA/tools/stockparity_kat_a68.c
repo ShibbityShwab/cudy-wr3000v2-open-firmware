@@ -752,6 +752,44 @@ int main(void)
 	      am && strstr(am, "re-add also applies the per-station rate-vector") != NULL &&
 	      am && strstr(am, "last chance to apply the per-station rate-vector") != NULL &&
 	      am && strstr(am, "hap_rate_vector_cfg_gate(hi5622_ap_mlme_rate_vector_cfg, &sent)") != NULL);
+	/* ---- A118-fix6 guards (round395): the per-user config family must be
+	 * retried on a transient pre-commit refusal (known-good fires post all
+	 * bodies: A37 cfg_posts=6 cfg_refused=0; round395 refused 2 and the MAC
+	 * fetched/consumed the EAPOL nodes without a PPDU), the band-ctx family
+	 * must use the same retry, and an INCOMPLETE family must be repaired by
+	 * the fast-path re-add from the cached assoc IEs. */
+	check("A118-fix6 per-user cfg family retried + repaired on re-add",
+	      am && strstr(am, "A118-fix6: a pre-commit refusal") != NULL &&
+	      am && strstr(am, "hap_post_cfg_frame_retry") != NULL &&
+	      am && strstr(am, "cfg_posts=%u cfg_refused=%u cfg_retries=%u") != NULL &&
+	      am && strstr(am, "cfg_retries=%u cfg_rescue=%u") != NULL &&
+	      am && strstr(am, "A118-fix6: repair an INCOMPLETE per-user config family") != NULL &&
+	      am && strstr(am, "A118-fix6: same pre-commit retry as the per-user cfg family") != NULL &&
+	      am && strstr(am, "bool\tuser_cfg_done;") != NULL &&
+	      am && strstr(am, "hi5622_ap_mlme_host_sme_cfg_rescue++") != NULL &&
+	      am && strstr(am, "hap_post_cfg_frame_retry(\"ap_mlme_user_cfg\"") != NULL &&
+	      am && strstr(am, "hap_post_cfg_frame_retry(\"ap_mlme_sta_vap_info\"") != NULL);
+	/* ---- A118-fix6b (audit B1): a band-ctx body lost after the pre-commit
+	 * retries must fail the WHOLE per-user family, otherwise the callers set
+	 * user_cfg_done and the fast-path/AUTHORIZED repair is skipped exactly in
+	 * the no-PPDU case (the 0x320 TX-user-MAC / 0x322 TID-validity bodies
+	 * missing).  This KAT case models the retry-exhausted branch by pinning:
+	 * all four band-ctx failure sites -> hap_band_ctx_note_fail(&first_err,...);
+	 * the helper's *first_err write; the incomplete counter; the success-only
+	 * user_cfg_done gates (3 x "s->user_cfg_done = true;"); the fast-path
+	 * repair gate (!user_cfg_done) and the AUTHORIZED repair gate. */
+	check("A118-fix6b retry-exhausted band-ctx failure fails the family + triggers the rescue",
+	      am && strstr(am, "static void hap_band_ctx_note_fail(int *first_err, int brc)") != NULL &&
+	      am && strstr(am, "*first_err = brc;") != NULL &&
+	      am && count_occ(am, "hap_band_ctx_note_fail(&first_err, brc);") == 4 &&
+	      am && strstr(am, "if (first_err)") != NULL &&
+	      am && strstr(am, "hap.assoc_user_cfg_incomplete++;") != NULL &&
+	      am && count_occ(am, "per-user family marked INCOMPLETE") == 4 &&
+	      am && count_occ(am, "s->user_cfg_done = true;") == 3 &&
+	      am && strstr(am, "A118-fix6: repair an INCOMPLETE per-user config family") != NULL &&
+	      am && strstr(am, "!st->user_cfg_done") != NULL &&
+	      am && strstr(am, "A118-fix6b: AUTHORIZED-edge repair of an INCOMPLETE per-user cfg") != NULL &&
+	      am && strstr(am, "incomplete=%u band_ctx=%u/%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
