@@ -804,6 +804,25 @@ int main(void)
 	      dt && strstr(dt, "d->eapol_tx_user = tx_user;") != NULL &&
 	      dt && strstr(dt, "eapol{user=%u tid=%u wptr=%u}") != NULL &&
 	      hd && strstr(hd, "post_retries=%u post_committed=%u") != NULL);
+	/* ---- A118-fix9 guards (round400): the class-5 EAPOL mirror must NEVER be
+	 * dropped early when the A107 H2D priority window is active - it waits
+	 * (bounded 20 x 2 ms) and posts normally; only a window held past the
+	 * bound falls back to the counted skip with a rate-limited diagnostic.
+	 * The pre-commit retry budget is raised to 5 attempts; a COMMITTED post
+	 * is still never retried (A115). */
+	check("A118-fix9 mirror bounded-prio-wait (never early drop) + 5-attempt committed-safe retry",
+	      dt && strstr(dt, "A118-fix9: bounded wait for the A107 H2D priority window") != NULL &&
+	      dt && strstr(dt, "HDTX_MIRROR_PRIO_WAIT_MS") != NULL &&
+	      dt && strstr(dt, "HDTX_MIRROR_PRIO_SLEEP_MS") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.prio_waits++;") != NULL &&
+	      dt && strstr(dt, "while (waited < HDTX_MIRROR_PRIO_WAIT_MS &&") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.prio_wait_ms += waited;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.prio_skips++;") != NULL &&
+	      dt && strstr(dt, "EAPOL mirror dropped - A107 H2D priority window still active after") != NULL &&
+	      dt && strstr(dt, "A118-fix9: retry budget raised 3 -> 5 attempts") != NULL &&
+	      dt && strstr(dt, "attempt < 5u") != NULL &&
+	      dt && strstr(dt, "A115 still forbids retrying a COMMITTED post") != NULL &&
+	      hd && strstr(hd, "prio_waits=%u prio_wait_ms=%u prio_skips=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -1,31 +1,37 @@
 --- a/h2d_send.c
 +++ b/h2d_send.c
-@@ -87,6 +87,9 @@
+@@ -87,6 +87,13 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
 +	/* A118-fix7: mirror post pre-commit retries / committed outcome. */
 +	u32 post_retries;
 +	u32 post_committed;
++	/* A118-fix9: bounded wait for the A107 H2D priority window. */
++	u32 prio_waits;
++	u32 prio_wait_ms;
++	u32 prio_skips;
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -1992,7 +1995,7 @@
+@@ -1992,7 +1999,7 @@
  					      &mreason, &mnon, &met, &mprot,
  					      &mct, &mcf, &mpn, &mkid, &muser, mhdr, &ucnt, &uuser, &unouser, &mcprot, &luser, &lprot, &lulen, &lufc, lup, &lvalid);
  		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
 -				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
-+				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s post_retries=%u post_committed=%u last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s post_retries=%u post_committed=%u prio_waits=%u prio_wait_ms=%u prio_skips=%u last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
  				 mstate == 1u ? "mirrored" :
  				 mstate == 2u ? "skipped" : "none",
  				 mcount, mprot, mnon, mct, mcf, mpn, mkid, muser, ucnt, uuser,
-@@ -2000,7 +2003,9 @@
+@@ -2000,7 +2007,11 @@
  				 met, mdst, mreason, 40, mhdr, fmax, dfull,
  				 mdiag.enq_uni_prot, mdiag.enq_mcast_prot, mdiag.enq_unprot,
  				 mdiag.post_ok, mdiag.build_fail, mdiag.frame_post_fail,
 -				 mdiag.fail_first_rc, mstage, mdiag.last_enq_user,
 +				 mdiag.fail_first_rc, mstage,
 +				 mdiag.post_retries, mdiag.post_committed,
++				 mdiag.prio_waits, mdiag.prio_wait_ms,
++				 mdiag.prio_skips,
 +				 mdiag.last_enq_user,
  				 mdiag.last_enq_prot, mdiag.last_enq_len,
  				 40, mdiag.last_enq_hdr);
@@ -1142,7 +1148,20 @@
  	dev_info(&ctx->pdev->dev,
 --- a/hi5622_data_tx.c
 +++ b/hi5622_data_tx.c
-@@ -422,6 +422,10 @@
+@@ -81,6 +81,12 @@
+ #define HDTX_RX_EARLY_MS	500u
+ /* A74b: mirror ring depth 16 (one slot reserved => usable 8+; 8-frame bursts safe). */
+ #define HDTX_MIRROR_FIFO_DEPTH	16u
++/* A118-fix9: bounded wait for the A107 H2D priority window to clear before a
++ * class-5 mirror post (20 x 2 ms = 40 ms; the window is short).  Only a window
++ * held longer than the bound falls back to the counted skip - the mirror frame
++ * is never dropped early. */
++#define HDTX_MIRROR_PRIO_WAIT_MS	40u
++#define HDTX_MIRROR_PRIO_SLEEP_MS	2u
+ 
+ /* A112 (decode build/audit/a112-dp-fetch-stall-decode.md): witness-gated DP
+  * enable - one 64-B plaintext MSDU through the DP lane uid1/TID0 before any
+@@ -422,6 +428,10 @@
  	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
  	u32	eapol_tx;
  	u32	eapol_msg1;
@@ -1153,36 +1172,88 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +943,9 @@
+@@ -939,6 +949,13 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
 +	/* A118-fix7: mirror post pre-commit retries / committed outcome. */
 +	u32 post_retries;
 +	u32 post_committed;
++	/* A118-fix9: bounded wait for the A107 H2D priority window. */
++	u32 prio_waits;
++	u32 prio_wait_ms;
++	u32 prio_skips;
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -997,6 +1004,9 @@
+@@ -997,6 +1014,13 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
 +	/* A118-fix7: mirror post pre-commit retries / committed outcome. */
 +	u32 post_retries;
 +	u32 post_committed;
++	/* A118-fix9: bounded wait for the A107 H2D priority window. */
++	u32 prio_waits;
++	u32 prio_wait_ms;
++	u32 prio_skips;
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -1020,6 +1030,8 @@
+@@ -1020,6 +1044,11 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
 +	out->post_retries = hdtx_mirror.post_retries;
 +	out->post_committed = hdtx_mirror.post_committed;
++	out->prio_waits = hdtx_mirror.prio_waits;
++	out->prio_wait_ms = hdtx_mirror.prio_wait_ms;
++	out->prio_skips = hdtx_mirror.prio_skips;
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1202,8 +1214,32 @@
+@@ -1130,14 +1159,33 @@
+ 	if (!d || !d->c || !d->c->ctx)
+ 		return;
+ 	ctx = d->c->ctx;
+-	/* A107: while the AUTHORIZED re-post holds the H2D priority window the
+-	 * class-5 mirror is non-essential - skip the post (counted) and drop the
+-	 * pending copy; the data path itself is not affected. */
++	/* A118-fix9: the A107 priority window (AUTHORIZED re-post) is short, but
++	 * round400 showed a mirror post can hit it.  NEVER drop the frame early:
++	 * wait (bounded, 20 x 2 ms = 40 ms) for the window to clear and post
++	 * normally.  This function runs in the mirror workfn (process context)
++	 * and may sleep.  Only a window held beyond the bound falls back to the
++	 * counted skip (A107 fallback kept). */
+ 	if (hi5622_h2d_priority_active(ctx)) {
+-		ctx->prio_skipped_mirror++;
+-		d->eapol_mirror_pending = false;
+-		hdtx_mirror.reason = 6u;	/* 6 = deferred by the A107 window */
+-		return;
++		unsigned int waited = 0u;
++
++		hdtx_mirror.prio_waits++;
++		while (waited < HDTX_MIRROR_PRIO_WAIT_MS &&
++		       hi5622_h2d_priority_active(ctx)) {
++			msleep(HDTX_MIRROR_PRIO_SLEEP_MS);
++			waited += HDTX_MIRROR_PRIO_SLEEP_MS;
++		}
++		hdtx_mirror.prio_wait_ms += waited;
++		if (hi5622_h2d_priority_active(ctx)) {
++			ctx->prio_skipped_mirror++;
++			hdtx_mirror.prio_skips++;
++			d->eapol_mirror_pending = false;
++			hdtx_mirror.reason = 6u;	/* 6 = deferred by the A107 window */
++			dev_warn_ratelimited(&ctx->pdev->dev,
++					     "data_tx: EAPOL mirror dropped - A107 H2D priority window still active after %u ms (prio_waits=%u prio_skips=%u) - the mirror cannot post\n",
++					     waited, hdtx_mirror.prio_waits,
++					     hdtx_mirror.prio_skips);
++			return;
++		}
+ 	}
+ 	len = d->eapol_mirror_len;
+ 	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
+@@ -1202,8 +1250,34 @@
  					 &wire_len, &p);
  	build_rc = rc;
  	if (!rc) {
@@ -1198,7 +1269,9 @@
 +		bool committed = false;
 +
 +		rc = -EAGAIN;
-+		for (attempt = 0; attempt < 3u; attempt++) {
++		/* A118-fix9: retry budget raised 3 -> 5 attempts (2-5 ms apart);
++		 * A115 still forbids retrying a COMMITTED post. */
++		for (attempt = 0; attempt < 5u; attempt++) {
 +			if (attempt) {
 +				hdtx_mirror.post_retries++;
 +				usleep_range(2000, 5000);
@@ -1217,7 +1290,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1758,6 +1794,14 @@
+@@ -1758,6 +1832,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1232,7 +1305,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -3146,7 +3190,7 @@
+@@ -3146,7 +3228,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1241,7 +1314,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3201,8 @@
+@@ -3157,6 +3239,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
