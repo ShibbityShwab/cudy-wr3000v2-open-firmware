@@ -790,6 +790,20 @@ int main(void)
 	      am && strstr(am, "!st->user_cfg_done") != NULL &&
 	      am && strstr(am, "A118-fix6b: AUTHORIZED-edge repair of an INCOMPLETE per-user cfg") != NULL &&
 	      am && strstr(am, "incomplete=%u band_ctx=%u/%u") != NULL);
+	/* ---- A118-fix7 guards (round397): the class-5 direct EAPOL mirror - the
+	 * only carrier proven to reach a client on this line (A59b/A60) - must
+	 * retry a transient pre-commit H2D refusal (round397: post_fail=2
+	 * fail_rc=-16 fail_stage=post) and never retry a committed post (A115);
+	 * the EAPOL post's TXQ key (user/tid/ring wptr) is a first-class decider. */
+	check("A118-fix7 direct-EAPOL mirror pre-commit retry + EAPOL TXQ decider",
+	      dt && strstr(dt, "A118-fix7: the class-5 direct mirror is the EAPOL msg1 carrier") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.post_retries++;") != NULL &&
+	      dt && strstr(dt, "hi5622_frame_post_phase(ctx, wire, wire_len,") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.post_committed++;") != NULL &&
+	      dt && strstr(dt, "A118-fix7: the EAPOL post's TXQ key/position") != NULL &&
+	      dt && strstr(dt, "d->eapol_tx_user = tx_user;") != NULL &&
+	      dt && strstr(dt, "eapol{user=%u tid=%u wptr=%u}") != NULL &&
+	      hd && strstr(hd, "post_retries=%u post_committed=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

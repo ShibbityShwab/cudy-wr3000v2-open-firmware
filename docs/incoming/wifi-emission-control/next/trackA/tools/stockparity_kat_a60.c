@@ -81,8 +81,13 @@ int main(void)
 	check("mirror gate = all data incl protected (A67)",
 	      strstr(dt, "A67/A74: mirror ALL data frames") != NULL &&
 	      strstr(dt, "hi5622_data_tx_notify_mode == 2u") != NULL);
+	/* A118-fix7: the mirror post is now a pre-commit retry loop around
+	 * hi5622_frame_post_phase() (never retries a committed post); the
+	 * carrier/name are unchanged. */
 	check("mirror defers via work", strstr(dt, "schedule_work(&d->eapol_mirror_work)") != NULL &&
-	      strstr(dt, "hi5622_frame_post(ctx, wire, wire_len, \"data_eapol_direct\"") != NULL);
+	      strstr(dt, "hi5622_frame_post_phase(ctx, wire, wire_len,") != NULL &&
+	      strstr(dt, "\"data_eapol_direct\"") != NULL &&
+	      strstr(dt, "A118-fix7: the class-5 direct mirror is the EAPOL msg1 carrier") != NULL);
 	check("mirror witness row", strstr(dt, "hi5622_data_tx_mirror_witness") != NULL);
 	check("synthetic zero-nonce one-shot retired",
 	      strstr(ap, "synthetic zero-nonce one-shot msg1 is RETIRED") != NULL);

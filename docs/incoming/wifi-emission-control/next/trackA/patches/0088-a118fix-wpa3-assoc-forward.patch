@@ -1,3 +1,35 @@
+--- a/h2d_send.c
++++ b/h2d_send.c
+@@ -87,6 +87,9 @@
+ 	u32 frame_post_fail;
+ 	int fail_first_rc;
+ 	u8 fail_stage;
++	/* A118-fix7: mirror post pre-commit retries / committed outcome. */
++	u32 post_retries;
++	u32 post_committed;
+ 	u16 last_enq_user;
+ 	u8 last_enq_prot;
+ 	u16 last_enq_len;
+@@ -1992,7 +1995,7 @@
+ 					      &mreason, &mnon, &met, &mprot,
+ 					      &mct, &mcf, &mpn, &mkid, &muser, mhdr, &ucnt, &uuser, &unouser, &mcprot, &luser, &lprot, &lulen, &lufc, lup, &lvalid);
+ 		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
+-				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s post_retries=%u post_committed=%u last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
+ 				 mstate == 1u ? "mirrored" :
+ 				 mstate == 2u ? "skipped" : "none",
+ 				 mcount, mprot, mnon, mct, mcf, mpn, mkid, muser, ucnt, uuser,
+@@ -2000,7 +2003,9 @@
+ 				 met, mdst, mreason, 40, mhdr, fmax, dfull,
+ 				 mdiag.enq_uni_prot, mdiag.enq_mcast_prot, mdiag.enq_unprot,
+ 				 mdiag.post_ok, mdiag.build_fail, mdiag.frame_post_fail,
+-				 mdiag.fail_first_rc, mstage, mdiag.last_enq_user,
++				 mdiag.fail_first_rc, mstage,
++				 mdiag.post_retries, mdiag.post_committed,
++				 mdiag.last_enq_user,
+ 				 mdiag.last_enq_prot, mdiag.last_enq_len,
+ 				 40, mdiag.last_enq_hdr);
+ 	}
 --- a/hi5622_ap_mlme.c
 +++ b/hi5622_ap_mlme.c
 @@ -69,7 +69,7 @@
@@ -1108,6 +1140,116 @@
  	}
  	wiphy->mgmt_stypes = hi5622_mgmt_stypes;
  	dev_info(&ctx->pdev->dev,
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -422,6 +422,10 @@
+ 	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
+ 	u32	eapol_tx;
+ 	u32	eapol_msg1;
++	/* A118-fix7: last EAPOL post's TXQ key (user/tid/wptr witness only). */
++	u16	eapol_tx_user;
++	u16	eapol_tx_tid;
++	u32	eapol_tx_wptr;
+ 	u32	eapol_msg3;
+ 	u32	eapol_4_4_like;
+ 	u32	protected_tx;
+@@ -939,6 +943,9 @@
+ 	u32 frame_post_fail;
+ 	int fail_first_rc;
+ 	u8 fail_stage;
++	/* A118-fix7: mirror post pre-commit retries / committed outcome. */
++	u32 post_retries;
++	u32 post_committed;
+ 	u16 last_enq_user;
+ 	u8 last_enq_prot;
+ 	u16 last_enq_len;
+@@ -997,6 +1004,9 @@
+ 	u32 frame_post_fail;
+ 	int fail_first_rc;
+ 	u8 fail_stage;
++	/* A118-fix7: mirror post pre-commit retries / committed outcome. */
++	u32 post_retries;
++	u32 post_committed;
+ 	u16 last_enq_user;
+ 	u8 last_enq_prot;
+ 	u16 last_enq_len;
+@@ -1020,6 +1030,8 @@
+ 	out->frame_post_fail = hdtx_mirror.frame_post_fail;
+ 	out->fail_first_rc = hdtx_mirror.fail_first_rc;
+ 	out->fail_stage = hdtx_mirror.fail_stage;
++	out->post_retries = hdtx_mirror.post_retries;
++	out->post_committed = hdtx_mirror.post_committed;
+ 	out->last_enq_user = hdtx_mirror.last_enq_user;
+ 	out->last_enq_prot = hdtx_mirror.last_enq_prot;
+ 	out->last_enq_len = hdtx_mirror.last_enq_len;
+@@ -1202,8 +1214,32 @@
+ 					 &wire_len, &p);
+ 	build_rc = rc;
+ 	if (!rc) {
+-		rc = hi5622_frame_post(ctx, wire, wire_len, "data_eapol_direct",
+-				       NULL);
++		/* A118-fix7: the class-5 direct mirror is the EAPOL msg1 carrier
++		 * that is proven to reach a client on this line (A59b/A60); a
++		 * transient pre-commit H2D refusal must not lose it.  round397:
++		 * post_fail=2 fail_rc=-16 fail_stage=post (the 81.5-82.5 s
++		 * announce_inflight congestion window).  A115 rule kept: a
++		 * COMMITTED post is never retried. */
++		unsigned int attempt;
++		bool committed = false;
++
++		rc = -EAGAIN;
++		for (attempt = 0; attempt < 3u; attempt++) {
++			if (attempt) {
++				hdtx_mirror.post_retries++;
++				usleep_range(2000, 5000);
++			}
++			committed = false;
++			rc = hi5622_frame_post_phase(ctx, wire, wire_len,
++						     "data_eapol_direct", NULL,
++						     &committed);
++			if (!rc || committed)
++				break;
++			if (rc != -EBUSY && rc != -EAGAIN)
++				break;
++		}
++		if (!rc && committed)
++			hdtx_mirror.post_committed++;
+ 		frame_rc = rc;
+ 	}
+ 	kfree(wire);
+@@ -1758,6 +1794,14 @@
+ 	d->last_fc = slot->fc;
+ 	d->last_seq = seq;
+ 	d->last_eapol_msg = slot->eapol_msg;
++	if (is_eapol) {
++		/* A118-fix7: the EAPOL post's TXQ key/position (the row the MAC
++		 * must serve): user 1 = the station's firmware user ring, tid 0,
++		 * wptr = the published MSDU-ring index. */
++		d->eapol_tx_user = tx_user;
++		d->eapol_tx_tid = (u16)p.tid;
++		d->eapol_tx_wptr = published;
++	}
+ 	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
+ 	 * (pure host-memory copy; the posted buffer/wire is untouched). */
+ 	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
+@@ -3146,7 +3190,7 @@
+ 			       d->rate_probe_reported ? 1u : 0u);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u starved=%u retries=%u err=%d} peer_gate{find_ok=%u find_fail=%u unauth=%u aid=%u bound=%u user=%u lastda=%pM} (cells/entries/txba in dp_tx_status)\n",
++			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u starved=%u retries=%u err=%d} eapol{user=%u tid=%u wptr=%u} peer_gate{find_ok=%u find_fail=%u unauth=%u aid=%u bound=%u user=%u lastda=%pM} (cells/entries/txba in dp_tx_status)\n",
+ 			       hi5622_data_tx_user, d->peer_user,
+ 			       d->peer_bound ? 1u : 0u, d->peer_binds,
+ 			       d->peer_busy, d->dropped_user_unbound,
+@@ -3157,6 +3201,8 @@
+ 			       d->kick_frames, d->kick_notifies,
+ 			       d->notify_pending, d->kick_starved,
+ 			       d->kick_retries, d->kick_err,
++			       d->eapol_tx_user, d->eapol_tx_tid,
++			       d->eapol_tx_wptr,
+ 			       d->peer_gate_find_ok, d->peer_gate_find_fail,
+ 			       d->peer_gate_unauth, d->peer_gate_aid_last,
+ 			       d->peer_gate_bound_last, d->peer_gate_user_last,
 --- a/hi5622_mgmt.c
 +++ b/hi5622_mgmt.c
 @@ -31,6 +31,7 @@
