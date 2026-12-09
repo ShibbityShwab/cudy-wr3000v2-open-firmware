@@ -1,25 +1,29 @@
-A118-fix (amended for round409/fix17) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round413/fix21) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix17, round409 pins)
-  module 86d2be04a26a81073f561f61428efb912c79c85b522584d389f6d2d2096bccff 2282768 B 111 params
-  deploy 1217e355c6200353f36325bee83fe65864cd65eaab089a6e6b8cd20f57853e6a  707008 B
-  builds /tmp/a118fix17/build2|build3 -> evidence build/audit/a118fix17/build{1,2}.log
+NEW (A118-fix21, round413 pins)
+  module 4989b0b34f0f425f8c5f5e9fc0988a7e0411aa87f0b73d0164a65b28a04e2f29 2285420 B 111 params
+  deploy 3f82f69e9a9948ffd26f3b2985e2b00cfb08fca779b3c98e13e0c2071616cdba  707652 B
+  builds /tmp/a118fix21/build2|build3 -> evidence build/audit/a118fix21/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 4e85a0670a125c608bacc570e9a73043c9017f2af7b32e81da10c2bda56d757a
-         114235 B, 2762 lines, 83 hunks, 16 files, +1952/-111 lines
-  forward/reverse transcript build/audit/a118fix17/fwd-rev-check.txt
+  sha256 56759b7c315dcc0a372982777a3a839c636111d2f89a7a1c4b1f6a9bef9489f3
+         118751 B, 2856 lines, 88 hunks, 18 files, +2006/-112 lines
+  forward/reverse: build/audit/a118fix21/fwd-rev-check.txt
 
-CHANGED (fix17)
-  hi5622_data_tx.c/.h: extended bounded re-post sequence (3 per frame: 20/50/50 ms, hard per-fire cap 6),
-  post-time state deciders (post_state{inflight,pending,out0,ready_ms,ap_ms}) + 4-deep outcome ring;
-  hi5622_frame_post.c/.h: read-only hi5622_frame_post_state_snapshot() fed from wait_ready;
-  h2d_send.c: row fields; KAT A68 +1 guard (73/73).
+CHANGED (fix21)
+  hi5622_mgmt_logic.h/.c: himg_tx_params.ctl_fill; builder fill condition
+  hi5622_mgmt_ctl_parity || p->ctl_fill (mgmt_ctl_parity stays 0 on the accepted line).
+  hi5622_mgmt.c: ap_mlme=2 host-SME gate sets p.ctl_fill; post-build body sanity
+  (mgmt_fill_body_bad) + mgmt_fill_posts/initial deciders in the mgmt: row + rate-limited dmesg.
+  hi5622_frames_api.h + hi5622_vapscan_provider.c: ctl_fill passthrough.
+  KAT A68 +1 vector (74/74): fill-on -> ctl[4]=1/ctl[5]=subtype with body unchanged; fill-off+parity0
+  -> ctl 0; parity=1 path still works.
 
-TESTS: KAT 28/28 (A68 73/73; A60 PASS; A56 24/24); harness 55/55; fwd/rev identical.
+EVIDENCE (round412 smoke, prior wave): A69 A50MON tag=end frames=188 beacons=120 ap_beacons=43 data=1
+  fromds=1 eapol_to_client=0 mgmt_to_client=33 auth_to_client=2 auth_from_client=20
+  assocresp_to_client=0 our_bss_mgmt=34; hostapd posted EAPOL msg1 4x, client never associated.
+  fix21 applies the A27 class fill that made EAPOL radiate (round405 eapol_to_client=1) to the host-SME
+  MGMT TX path.
 
-CONTEXT: radiation is boot-dependent (radiating 398/405/407; silent 400/401/402/404/406/408).
-  405 radiated via the A27 class fill on a FALLBACK re-post; 408 had ctlfill_initial=5 and
-  fallback_reposts=4 but no air.  fix17 extends the bounded extra transmissions and records the
-  post-time state so the next fire can separate radiating vs silent boots.
+TESTS: KAT 28/28 (A68 74/74; A60 PASS; A56 24/24); harness 55/55; fwd/rev identical.

@@ -1929,6 +1929,18 @@
  /* Read-only status (sysfs). */
  int hi5622_frame_post_status_line(char *buf, size_t len);
  
+--- a/hi5622_frames_api.h
++++ b/hi5622_frames_api.h
+@@ -393,6 +393,9 @@
+ 	 * builder refuses any other use).  The 802.11w MMIE is appended by the
+ 	 * firmware/MAC security engine - see hi5622_mgmt_logic.h. */
+ 	u8	protect;
++	/* A118-fix21: apply the A27 g0-id6 vendor class fill to this MGMT frame
++	 * (host-SME ap_mlme=2 only; the mgmt_ctl_parity parameter stays 0). */
++	u8	ctl_fill;
+ };
+ 
+ struct hi5622_frame_ops {
 --- a/hi5622_mgmt.c
 +++ b/hi5622_mgmt.c
 @@ -31,6 +31,7 @@
@@ -1939,15 +1951,16 @@
  #include <linux/dma-mapping.h>
  #include <linux/errno.h>
  #include <linux/kernel.h>
-@@ -42,6 +43,7 @@
+@@ -42,6 +43,8 @@
  
  #include "hi5622_driver.h"
  #include "hi5622_cfg80211.h"
 +#include "hi5622_ap_mlme.h"
++#include "hi5622_ap_mlme_logic.h"	/* A118-fix21: host-SME mode gate */
  #include "hi5622_frame_post.h"
  #include "hi5622_frames_api.h"
  #include "hi5622_mgmt.h"
-@@ -94,6 +96,26 @@
+@@ -94,6 +97,32 @@
  	u32		tx_posts;
  	u32		tx_refused;
  	u32		tx_errors;
@@ -1959,6 +1972,12 @@
 +	u32		tx_post_errors;
 +	u32		tx_retries;
 +	u32		tx_retry_ok;
++	/* A118-fix21 (round412): host-SME MGMT TX vendor class fill deciders.
++	 * The A69 census showed auth_to_client=2 vs auth_from_client=20 - the
++	 * same lossy class-5 symptom the A27 g0-id6 fill fixed for EAPOL. */
++	u32		mgmt_fill_posts;
++	u32		mgmt_fill_initial;
++	u32		mgmt_fill_body_bad;
 +	u8		tx_err_subtype;
 +	u16		tx_err_len;
 +	int		tx_err_rc;
@@ -1974,7 +1993,7 @@
  	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
  	 * deauth/disassoc/action requests; tx_protected counts the subset sent
  	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
-@@ -101,6 +123,12 @@
+@@ -101,6 +130,12 @@
  	u32		tx_robust;
  	u32		tx_protected;
  	u32		tx_status_events;	/* observed 0x01F3 config-syn */
@@ -1987,7 +2006,7 @@
  	u32		rx_events;		/* valid id-13 frames decoded */
  	u32		rx_delivered;
  	u32		rx_malformed;
-@@ -137,6 +165,7 @@
+@@ -137,6 +172,7 @@
  
  static struct hi5622_mgmt_state mgmt_state = {
  	.lock = __MUTEX_INITIALIZER(mgmt_state.lock),
@@ -1995,7 +2014,7 @@
  };
  
  /* The corrected carrier (sibling-gpl task-151) carries the 802.11 frame
-@@ -150,6 +179,7 @@
+@@ -150,6 +186,7 @@
  	return (u16)((u16)p[0] | ((u16)p[1] << 8));
  }
  
@@ -2003,7 +2022,21 @@
  /* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
   * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
   * Returns NULL when cfg80211 has not recorded one (before start_ap). */
-@@ -279,16 +309,60 @@
+@@ -271,6 +308,13 @@
+ 	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
+ 	if (p.protect)
+ 		mgmt_state.tx_protected++;
++	/* A118-fix21: in host userspace AP-SME mode (ap_mlme=2) apply the SAME
++	 * A27 g0-id6 vendor class fill that made the EAPOL direct mirror radiate
++	 * (round405 A69 eapol_to_client=1) to the MGMT TX path - auth/assoc/SAE
++	 * responses were mostly not on air (auth_to_client=2 vs
++	 * auth_from_client=20).  mgmt_ctl_parity stays 0 (accepted line). */
++	p.ctl_fill = (himg_u8)((hi5622_ap_mlme &&
++				hap_mlme_host_sme(hi5622_ap_mlme)) ? 1u : 0u);
+ 	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
+ 	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
+ 	 * build the pair from one value - never "band" and "dst" separately. */
+@@ -279,16 +323,86 @@
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
  		mgmt_state.tx_errors++;
@@ -2023,6 +2056,32 @@
 -		ack = true;
 -	} else {
 -		mgmt_state.tx_errors++;
++	/* A118-fix21: fill body-sanity guard - the A27 class fill may edit only
++	 * the 48-byte vendor TX control block; the 802.11 frame region must still
++	 * equal the host's MPDU.  The LLC/SNAP 0xaaaa of a data frame is at
++	 * offset 24, but management frames have no LLC at all, so the guard here
++	 * compares the frame prefix against the caller's buffer (the portable
++	 * himg_tx_ctl_fill_body_ok also requires an LLC magic for DATA mirrors -
++	 * for mgmt frames use the plain prefix comparison below). */
++	if (p.ctl_fill) {
++		mgmt_state.mgmt_fill_posts++;
++		mgmt_state.mgmt_fill_initial++;
++		if (params->len <= 24u ||
++		    wire_len < (size_t)HIMG_MGMT_TX_FRAME_OFF + (size_t)params->len ||
++		    memcmp(wire + HIMG_MGMT_TX_FRAME_OFF, params->buf,
++			   (size_t)params->len) != 0)
++			mgmt_state.mgmt_fill_body_bad++;
++		dev_info_ratelimited(&c->ctx->pdev->dev,
++				     "hi5622: mgmt_tx host-SME vendor class fill ctlfill=%u subtype=0x%02x len=%u body_bad=%u (ctl[4]=0x%02x ctl[5]=0x%02x)\n",
++				     mgmt_state.mgmt_fill_initial,
++				     (unsigned int)((params->buf[0] >> 4) & 0x0fu),
++				     (unsigned int)params->len,
++				     mgmt_state.mgmt_fill_body_bad,
++				     (unsigned int)wire[HIMG_HCC_HDR_LEN +
++							HIMG_CTL_TYPE_CLASS],
++				     (unsigned int)wire[HIMG_HCC_HDR_LEN +
++							HIMG_CTL_FRAME_CLASS]);
++	}
 +	/* A118-fix3 (round392): a management frame that fails BEFORE the SR
 +	 * commit performed no device write, so it is safe to retry once or
 +	 * twice - and hostapd's SAE Authentication responses are latency
@@ -2072,7 +2131,7 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
-@@ -419,6 +493,43 @@
+@@ -419,6 +533,43 @@
  	if (syn != HIMG_SYN_MGMT_TX_STATUS)
  		return false;
  	mgmt_state.tx_status_events++;
@@ -2116,7 +2175,7 @@
  	/* [U] body layout: log the prefix so the next lane can pin it.  Never
  	 * used for the cfg80211 status (see the completion policy). */
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -546,6 +657,41 @@
+@@ -546,6 +697,41 @@
  				     info_len, wire_len);
  	}
  	mgmt_state.rx_events++;
@@ -2158,7 +2217,7 @@
  	if (!hi5622_mgmt_rx)
  		return;		/* count only (fail-closed default) */
  	c = ctx->cfg;
-@@ -579,12 +725,26 @@
+@@ -579,12 +765,26 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -2188,7 +2247,7 @@
  	mgmt_state.rx_delivered++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -593,13 +753,51 @@
+@@ -593,13 +793,51 @@
  			     rx.frame_len);
  }
  
@@ -2237,11 +2296,11 @@
  		return -EINVAL;
  	return scnprintf(buf, len,
 -			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u\n",
-+			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
++			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | mgmt_fill{posts=%u initial=%u body_bad=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +814,18 @@
+@@ -616,7 +854,21 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
@@ -2249,6 +2308,9 @@
 +			 mgmt_state.tx_robust, mgmt_state.tx_protected,
 +			 mgmt_state.tx_build_errors, mgmt_state.tx_post_errors,
 +			 mgmt_state.tx_retries, mgmt_state.tx_retry_ok,
++			 mgmt_state.mgmt_fill_posts,
++			 mgmt_state.mgmt_fill_initial,
++			 mgmt_state.mgmt_fill_body_bad,
 +			 (unsigned int)mgmt_state.tx_err_subtype,
 +			 (unsigned int)mgmt_state.tx_err_len,
 +			 mgmt_state.tx_err_rc,
@@ -2290,6 +2352,15 @@
  void hi5622_mgmt_remove(struct hi5622_pci *ctx);
 --- a/hi5622_mgmt_logic.c
 +++ b/hi5622_mgmt_logic.c
+@@ -217,7 +217,7 @@
+ 	ctl[HIMG_CTL_HDR_LEN] = (himg_u8)HIMG_MGMT_TX_HDR_LEN;
+ 	ctl[HIMG_CTL_FLAGS] = (himg_u8)HIMG_CTL_FLAGS_VAL;
+ 	ctl[HIMG_CTL_COOKIE] = (himg_u8)((p->cookie & 0x0fu) << 4);
+-	if (hi5622_mgmt_ctl_parity) {
++	if (hi5622_mgmt_ctl_parity || p->ctl_fill) {
+ 		/* A27 5.2: restore the vendor fill the Dec-2 rewrite dropped.
+ 		 * ctl[4] = mpdu_num:7|netbuf_num:1 = 0x01 (one netbuf);
+ 		 * ctl[5] = the frame class = the 802.11 subtype.  The firmware
 @@ -612,6 +612,54 @@
  	return 0;
  }
@@ -2386,6 +2457,19 @@
  #define HIMG_D2H_ID_CFG_SYN	3u	/* D2H config-syn family [V] */
  #define HIMG_SYN_MGMT_TX_STATUS	0x01f3u	/* vendor mgmt-TX status id [V] */
  #define HIMG_SYN_OFF		8u	/* u16 syn_id inside the payload [V] */
+@@ -225,6 +257,12 @@
+ 	 * firmware mgmt TX descriptor builder CA 0xA7234 consumes the per-user
+ 	 * management-key state user+0x312/0x313 [V a116b/A27]). */
+ 	himg_u8		protect;	/* 1 = set the Protected bit on the built frame */
++	/* A118-fix21 (round412): host-SME MGMT TX vendor class fill.  1 = apply
++	 * the A27 g0-id6 fill (ctl[4]=0x01, ctl[5]=(frame[0]>>4)&0x0f) for this
++	 * frame WITHOUT touching the mgmt_ctl_parity parameter (stays 0 on the
++	 * accepted line).  The EAPOL direct mirror uses its own copy of the
++	 * fill, so its behavior is unchanged. */
++	himg_u8		ctl_fill;
+ };
+ 
+ struct himg_rx_frame {
 --- a/hi5622_rx_parse.c
 +++ b/hi5622_rx_parse.c
 @@ -37,6 +37,7 @@
@@ -2760,3 +2844,13 @@
  				  "sta-ops wire: user_add=%u asoc_syn=%u kick=%u user_del=%u; rx frames=%u eapol=%u delivered=%u dropped=%u bad=%u data_eth=%u last_et=0x%04x last_len=%u; xmit_dropped=%u\n",
  				  c->sta_ops_user_add, c->sta_ops_asoc_syn,
  				  c->sta_ops_kick, c->sta_ops_user_del,
+--- a/hi5622_vapscan_provider.c
++++ b/hi5622_vapscan_provider.c
+@@ -603,6 +603,7 @@
+ 	hp.band = p->band;
+ 	hp.hdr2 = p->hdr2;
+ 	hp.protect = p->protect; /* A118: PMF robust-mgmt Protected bit */
++	hp.ctl_fill = p->ctl_fill; /* A118-fix21: host-SME MGMT TX class fill */
+ 	rc = himg_build_hcc_mgmt_tx(wire, cap, out_len, &hp);
+ 	if (rc)
+ 		return rc;

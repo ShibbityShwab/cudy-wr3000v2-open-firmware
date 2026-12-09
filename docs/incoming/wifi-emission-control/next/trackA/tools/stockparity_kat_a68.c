@@ -1019,6 +1019,62 @@ int main(void)
 	      dth && strstr(dth, "post_state_inflight") != NULL &&
 	      dth && strstr(dth, "post_ring[HDTX_MIRROR_EV_RING]") != NULL &&
 	      hd && strstr(hd, "post_state{inflight=0x%x pending=0x%x out0=0x%08x ready_ms=%u ap_ms=%u} ring=%08x,%08x,%08x,%08x") != NULL);
+	/* ---- A118-fix21 guards (round412): the A69 census showed the host-SME
+	 * MGMT TX path is lossy in the same way the EAPOL mirror was
+	 * (auth_to_client=2 vs auth_from_client=20), so the same A27 g0-id6 vendor
+	 * class fill (ctl[4]=0x01, ctl[5]=(frame[0]>>4)&0x0f) is now applied to
+	 * host-SME MGMT frames (ap_mlme=2 only; mgmt_ctl_parity/params unchanged)
+	 * with a body-sanity guard and mgmt_fill deciders.  Both the builder
+	 * (parity OR per-frame ctl_fill) and the kernel gate are pinned. */
+	{
+		u8 mframe[HIMG_MGMT_TX_MIN_FRAME + 6u];
+		u8 mwire[HIMG_MGMT_TX_MAX_TOTAL];
+		struct himg_tx_params hp;
+		size_t mlen = 0;
+		int ok_fill, ok_plain, ok_parity;
+
+		memset(mframe, 0, sizeof(mframe));
+		mframe[0] = 0xb0u;	/* auth response subtype 11, version 0 */
+		mframe[4] = 0x14u; mframe[10] = 0x02u;
+		memset(&hp, 0, sizeof(hp));
+		hp.frame = mframe;
+		hp.frame_len = (u16)sizeof(mframe);
+		hp.dst = 0u;
+		hp.band = 0u;
+		hp.cookie = 1u;
+		hi5622_mgmt_ctl_parity = 0u;
+		hp.ctl_fill = 1u;
+		ok_fill = himg_build_hcc_mgmt_tx(mwire, sizeof(mwire), &mlen,
+						 &hp) == 0 &&
+			  mwire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS] == 0x01u &&
+			  mwire[HIMG_HCC_HDR_LEN + HIMG_CTL_FRAME_CLASS] ==
+				  (u8)((mframe[0] >> 4) & 0x0fu) &&
+			  memcmp(mwire + HIMG_MGMT_TX_FRAME_OFF, mframe,
+				 sizeof(mframe)) == 0;
+		/* same builder, no per-frame fill and parity 0: ctl stays 0
+		 * (accepted-line wire unchanged) */
+		hp.ctl_fill = 0u;
+		ok_plain = himg_build_hcc_mgmt_tx(mwire, sizeof(mwire), &mlen,
+						  &hp) == 0 &&
+			   mwire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS] == 0x00u &&
+			   memcmp(mwire + HIMG_MGMT_TX_FRAME_OFF, mframe,
+				  sizeof(mframe)) == 0;
+		/* the existing parity path still works (param semantics kept) */
+		hi5622_mgmt_ctl_parity = 1u;
+		ok_parity = himg_build_hcc_mgmt_tx(mwire, sizeof(mwire), &mlen,
+						   &hp) == 0 &&
+			    mwire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS] == 0x01u;
+		hi5622_mgmt_ctl_parity = 0u;
+		mg = mg;	/* keep the slurp used by the guard below */
+		check("A118-fix21 host-SME MGMT class fill (builder vector: fill on/plain/parity; body unchanged)",
+		      ok_fill && ok_plain && ok_parity &&
+		      mg && strstr(mg, "A118-fix21: in host userspace AP-SME mode") != NULL &&
+		      mg && strstr(mg, "mgmt_state.mgmt_fill_posts++") != NULL &&
+		      mg && strstr(mg, "mgmt_fill{posts=%u initial=%u body_bad=%u}") != NULL &&
+		      mg && strstr(mg, "hi5622: mgmt_tx host-SME vendor class fill") != NULL &&
+		      mgl && strstr(mgl, "hi5622_mgmt_ctl_parity || p->ctl_fill") != NULL &&
+		      fapi && strstr(fapi, "ctl_fill") != NULL);
+	}
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
