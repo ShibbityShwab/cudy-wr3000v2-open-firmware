@@ -1,264 +1,275 @@
-# A118-fix - WPA3-SAE association bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round391; module 11eccc77)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round392; module b4b448fe)
 
 STATUS: host-only driver change (NO firmware/device/box contact).  Base tree = A118 (module
-6de1b06c..., 2,230,844 B, 111 params, patch 0087 sha 67c1f379).  Current module **11eccc77...**
-(2,248,832 B, 111 params); strip-debug deploy **81a71247...** (693,944 B).  NO new module parameter:
+6de1b06c..., 2,230,844 B, 111 params, patch 0087 sha 67c1f379).  Current module **b4b448fe...**
+(2,251,340 B, 111 params); strip-debug deploy **f6ef2050...** (694,944 B).  NO new module parameter:
 the existing ap_mlme parameter gains the value **2** (host userspace AP-SME mode); params stay 111 and
-every ap_mlme=0/1 path is unchanged.  Patch 0088 (amended, sha **9fda841b...**, 34,620 B / 858 lines /
-23 hunks / 8 files) covers both the original mode-2 glue and the round391 auth-time-pre-add fix.
-Read first: the A118 report (next/trackA/A118-wpa3-sae-pmf-bringup.md) and the two fire records:
-round390-a118-diag (dev-SME line) and round391-a118fix (this mode).
+every ap_mlme=0/1 path is unchanged.  Patch 0088 (amended twice, sha **13e7cbec...**, 41,965 B / 1039
+lines / 29 hunks / 8 files, +763/-38) covers the mode-2 glue, the round391 auth-time-pre-add fix and the
+round392 mgmt-TX retry/decider/witness fix.  Read first: A118 report
+(next/trackA/A118-wpa3-sae-pmf-bringup.md) and the two fire records: round390-a118-diag (dev-SME line),
+round391-a118fix (mode 2, status-17), round392-a118fix2 (mode 2, SAE confirm reject).
 
-## 0. Verdict (what the fires proved and what this patch does)
+## 0. Verdict (what each fire proved and what remains)
 
-**round390 (A118 dev-SME).**  A118's SAE half worked (driver forwarded 2 auth frames, fwd=2; hostapd ran
-SAE; client "SAE completed - setting PMK for 4-way handshake") but the association never reached
-hostapd: the driver answered it in-driver (assoc_rsp_tx=1) and then returned early when the g0-id1
-0x07D2 asoc-state-1 post failed (the wire row's asoc_syn=1 is the FAILURE counter) before
-cfg80211_new_sta() (host=0), so hostapd never got NEW_STATION and never started the 4-way.
-Separately, in this configuration hostapd runs in **device AP-SME** mode (the A118 wiphy advertises
-WIPHY_FLAG_HAVE_AP_SME at ap_mlme=1) and its device-mode subscription registers only action frames +
-all Authentication frames (driver_nl80211.c nl80211_mgmt_subscribe_ap_dev_sme), so it never subscribes
-to Association Request and a forwarded assoc could not be delivered through cfg80211 anyway.  (A
-runtime detector cannot fix that: the AP-SME capability is fixed at wiphy_register and hostapd derives
-its SME mode from NL80211_ATTR_DEVICE_AP_SME; the suggested cfg80211_rx_mlme_mgmt() is station-mode-only
-- net/wireless/mlme.c:163-198 - and cannot carry an AP association.)
+**round390 (A118 dev-SME).**  SAE auth forwarding worked (A118), but the association never reached
+hostapd: the driver answered it in-driver and returned early when the g0-id1 0x07D2 asoc-state-1 post
+failed (asoc_syn=1 failure counter), before cfg80211_new_sta() (host=0); and the hostapd device-mode
+subscription never registers (Re)Association Request.  (cfg80211_rx_mlme_mgmt() is station-mode-only -
+net/wireless/mlme.c:163-198 - and cannot carry an AP association.)
 
-**Fix direction (per the lead):** make hostapd the userspace AP SME - the standard mac80211+hostapd
-split - selected by **ap_mlme=2** (load-time, because the wiphy capability must be decided at
-register time; using the existing parameter keeps params at 111):
-1. the wiphy does NOT advertise device AP SME and keeps NL80211_FEATURE_FULL_AP_CLIENT_STATE exactly as
-   mac80211 does; hostapd then subscribes Authentication, (Re)Association Request, Disassociation,
-   Deauthentication, Probe Request and Action frames (driver_nl80211.c nl80211_mgmt_subscribe_ap);
-2. the AP MLME never claims a management frame; the pre-existing hi5622_mgmt_deliver() forwards every
-   g1-id13 frame to cfg80211/hostapd (the rx_parse=2 mgmt duplicate is suppressed);
-3. the driver provisions the firmware per-station context (g0 id7 user_add + the two 0x07D2 asoc states
-   + the per-user config/rate family) from the (Re)Assoc Request IEs cached when that frame was
-   forwarded - single-source resume-only (A108) - and never sends an assoc response or cfg80211_new_sta;
-4. hostapd answers auth/assoc itself, runs the 4-way (EAPOL msg1 on the normal data path) and
-   authorizes the peer via .change_station; the A112 DP probe kick + A108 repost guard still run on the
-   AUTHORIZED edge (mask 0x7 makes the repost a no-op that only arms the probe).
+**Fix direction:** make hostapd the userspace AP SME via **ap_mlme=2** (load-time selector; the AP-SME
+wiphy capability is fixed at wiphy_register and hostapd derives its SME mode from
+NL80211_ATTR_DEVICE_AP_SME): no device AP SME in the wiphy (FULL_AP_CLIENT_STATE kept as mac80211
+does); the AP MLME never claims a frame; hi5622_mgmt_deliver forwards every g1-id13 frame to
+cfg80211/hostapd; the (Re)Assoc Request IEs are cached and the firmware per-station context is
+provisioned when hostapd creates the station; no in-driver assoc response and no cfg80211_new_sta().
 
-**round391 (first ap_mlme=2 fire):** the mgmt RX path itself was NOT the problem.  The fire's own
-deciders show it worked: cfg80211_status mgmt row `filter_posts=7 filter_errors=0 filter_bitmap=0x3c15 |
-rx_events=17 delivered=17 malformed=0`, dmesg "cfg80211: mgmt RX delivered (subtype 0x04 ...)" and
-"(subtype 0x0b ...)" for the client's probe/auth frames, and the AP-MLME row's zeros are **by design**
-(mode 2 never claims a frame, so its rx_auth/rx_auth_ing/fwd/deliver-gates counters stay 0 - that is not
-an RX failure).  The real blocker was downstream, at hostapd's FULL_AP_CLIENT_STATE **auth-time station
-pre-add** (see section 0b) - fixed in this amendment.
+**round391 (first ap_mlme=2 fire):** mgmt RX worked (rx_events=17 delivered=17), but hostapd rejected
+every SAE Authentication with status 17.  Root cause: hostapd's FULL_AP_CLIENT_STATE auth-time station
+PRE-ADD (ap_sta_re_add -> NEW_STATION for a not-yet-associated station, "UNASSOC_STA workaround" AID 1,
+no ASSOCIATED flag) demanded the assoc-IE cache, which cannot exist at auth time; ap_sta_re_add failed
+and hostapd answered status 17 (WLAN_STATUS_AP_UNABLE_TO_HANDLE_NEW_STA).
 
-## 0b. round391 root cause: hostapd's auth-time station PRE-ADD was refused -> status 17
+**Fix (round392 build):** the auth-time pre-add is accepted HOST-ONLY (no cache, no firmware context,
+no table entry - which also keeps .mgmt_tx at user 0x0fff for the SAE responses), and the firmware
+context is provisioned at the assoc-time .change_station (SET_STATION with ASSOCIATED + hostapd's AID)
+from the cache.  round392 CONFIRMED the fix: status row `unassoc_add=2 fw_sta_fail=0`, the client log
+has NO status-17 denial, and the client received hostapd's SAE commit response.
+
+**round392 (second ap_mlme=2 fire):** the full SAE exchange actually ran and the remaining wall is
+**hostapd's own SAE Confirm step**, not the driver's delivery:
+1. client SAE commit (128 B) delivered to hostapd at box-t 71.497;
+2. hostapd's SAE commit response (128 B) transmitted by the driver at 71.686 (cookie 8) and **received by
+   the client** ("SME: Authentication response ... status_code=0", IEs len 98; client derived the PMK);
+3. client SAE confirm (64 B) transmitted by the client and delivered to hostapd at 71.745;
+4. hostapd answered with a **30-byte Authentication frame transaction=2 status=1**
+   (WLAN_STATUS_UNSPECIFIED_FAILURE) at 71.922 (cookie 10) -> client `CTRL-EVENT-AUTH-REJECT ...
+   status_code=1`; later attempts timed out (some hostapd management requests were refused at the
+   driver's frame-post gate: posts=15 errors=2 - cookies 9 and 12 are missing from the TX log).
+So the mgmt TX/RX path is functional for unassociated SAE responses (the round391/earlier concern), and
+the driver now retries pre-commit refusals so those two dropped responses are recovered.  The decisive
+next instrument is **hostapd's own -dd log** (capture recipe in section 0c; it was never captured
+because the box hostapd build has CONFIG_DEBUG_FILE off and daemonizes).
+
+## 0b. round391 root cause detail (fixed and verified in round392)
 
 Because the mode-2 wiphy advertises NL80211_FEATURE_FULL_AP_CLIENT_STATE, hostapd's handle_auth() calls
-ap_sta_re_add() on the first Authentication frame (src/ap/ieee802_11.c), i.e. it issues
-NL80211_CMD_NEW_STATION for a station that is NOT associated yet.  driver_nl80211 makes that message
-legal through the documented "UNASSOC_STA workaround" (AID 1, no ASSOCIATED flag, comment in
-driver_nl80211.c: wpa_driver_nl80211_sta_add "cfg80211 validates that AID is non-zero, so we have to
-make this a non-zero value ... for a station that is still not associated").  The first revision of
-this patch refused that pre-add: the mode-2 .add_station branch required the (Re)Assoc Request IE cache,
-which by definition does not exist yet at Authentication time.  hostapd then:
+ap_sta_re_add() on the first Authentication frame (src/ap/ieee802_11.c), i.e. NL80211_CMD_NEW_STATION for
+a station that is not associated yet.  driver_nl80211 makes that message legal through its documented
+"UNASSOC_STA workaround": AID 1, no ASSOCIATED flag.  The first revision of this patch refused that
+pre-add (it required the (Re)Assoc Request IE cache, impossible at auth time), so hostapd hit
 
-    if (ap_sta_re_add(hapd, sta) < 0) {
-            resp = WLAN_STATUS_AP_UNABLE_TO_HANDLE_NEW_STA;   /* 17 */
-            goto fail;
-    }
+    if (ap_sta_re_add(hapd, sta) < 0) { resp = WLAN_STATUS_AP_UNABLE_TO_HANDLE_NEW_STA; goto fail; }
 
-so it answered the SAE Authentication with a 30-byte Authentication frame carrying status 17 - and the
-client never got past authentication (no SAE, no assoc, no 4-way).  The round391 artifacts say it in
-three independent places:
+and answered the SAE Authentication with status 17.  round391 evidence: client `denied authentication
+(status 17)`; driver `host-SME station 14:ac:60:46:83:9d AID 1 refused - no cached (Re)Assoc Request
+IEs` and `fw context NOT provisioned (-2)`, `fw_sta_fail=3 cache_miss=3`; mgmt TX `subtype 0x0b len
+30` (the status-17 reject).  The fix (host-only accept + assoc-time .change_station provisioning,
+has_ctx gate, counters unassoc_add/assoc_prov) is in this patch and was verified in round392
+(unassoc_add=2, no status-17).
 
-* client kernel log: `wlan0: 02:00:68:69:35:01 denied authentication (status 17)` (status 17 =
-  WLAN_STATUS_AP_UNABLE_TO_HANDLE_NEW_STA, include/linux/ieee80211.h:1487);
-* driver dmesg: `ap_mlme: host-SME station 14:ac:60:46:83:9d AID 1 refused - no cached (Re)Assoc
-  Request IEs` and `sta_ops: .add_station 14:ac:60:46:83:9d AID 1: host-SME firmware context NOT
-  provisioned (-2)` (twice);
-* cfg80211_status: `ap-mlme host-sme: mode=2 rx_host_sme=270 rx_assoc_fwd=0 fw_sta_ok=0 fw_sta_fail=3
-  cache_ok=0 cache_miss=3 teardown=1` and the driver's mgmt TX log `subtype 0x0b len 30` (the status-17
-  auth reject; SAE responses are not 30 bytes).
+## 0c. round392 evidence, the remaining wall, and the decisive next instrument
 
-The fix (this amendment):
+Exact timeline (driver dmesg; client supplicant log):
+- 71.497 RX auth 128 B  - client SAE commit delivered to cfg80211/hostapd
+- 71.686 TX auth 128 B  - hostapd SAE commit response posted by the driver (cookie 8, len 128 = 24 hdr
+                          + 6 auth hdr + 98 SAE commit); the client processed it and derived the PMK
+- 71.745 RX auth 64 B   - client SAE confirm delivered to hostapd
+- 71.922 TX auth 30 B   - hostapd reply to the confirm: transaction=2, **status=1**, no IEs (cookie 10)
+- (later attempts: TX auth 128 at 74.972 etc.; two hostapd management requests in the window were
+  refused by the driver frame-post gate: posts=15 errors=2, cookies 9 and 12 absent)
 
-1. **auth-time pre-add accepted host-only** (hi5622_sta_ops_add): in mode 2, a NEW_STATION whose flags
-   lack NL80211_STA_FLAG_ASSOCIATED is accepted as the hostapd pre-add - return 0, no host-table entry,
-   no firmware posts, no cache requirement, counter `unassoc_add`.  Keeping no table entry also keeps
-   .mgmt_tx's user id at 0x0fff for hostapd's SAE Authentication responses (the proven A118 auth
-   carrier); a table hit with an AID whose firmware user does not exist yet would divert them.
-2. **assoc-time provisioning in .change_station** (hi5622_sta_ops_change): hostapd's FULL_AP_CLIENT_STATE
-   flow uses SET_STATION for the associated station (add_associated_sta() with set=1, carrying
-   NL80211_STA_FLAG_ASSOCIATED and the hostapd AID; driver_nl80211 sends the AID attr in that case).
-   When the flag is set and the context is missing, the mode-2 change path calls the AP-MLME
-   provisioning helper (cache -> g0 id7 user_add + 0x07D2 states 1/3 + per-user config/rate family),
-   creates/updates the host station entry with hostapd's AID and arms c->sta_ops_ap_dev; failure
-   refuses the association (fail closed, hostapd answers the assoc with a failure status).  A new
-   `hi5622_ap_mlme_host_sme_has_ctx()` query (hap.lock, called outside c->lock) keeps repeated
-   SET_STATION calls from re-posting; counter `assoc_prov`.
-3. Everything else from the first revision is unchanged (wiphy capability split, never-claim delivery,
-   assoc-IE cache, rx_parse duplicate suppression, status row, A104/A108/A112 interactions).
+Status rows (round392, module 11eccc77):
+`mgmt: ... | posts=15 refused=0 errors=2 tx_status_0x1f3=28 | rx_events=17 delivered=17 ... |
+ id13_events=17 auth30=0 probe191=11 b24_39=0 b40_79=3 b80_159=3 b160_511=11`
+`ap-mlme host-sme: mode=2 ... rx_host_sme=270 rx_assoc_fwd=0 fw_sta_ok=0 fw_sta_fail=0 fw_resume=0
+ cache_ok=0 cache_miss=0 cache_evict=0 teardown=1 unassoc_add=2 assoc_prov=0`
+(b80_159 = three 128-B client commits; b40_79 = three 64-B client confirms; 11 probe requests.)
+posts=15 = 1 broadcast deauth + 11 probe responses + 2 SAE commit responses + 1 SAE status-1 reply;
+errors=2 = management TX requests refused before the SR commit (no device write) - the pre-fix code
+neither retried nor recorded their class.  `tx_status_0x1f3` counts observed 0x01F3 completion events,
+not failures.
 
-## 1. Fire evidence summary
+Interpretation: a plain SAE Confirm mismatch would be WLAN_STATUS_CHALLENGE_FAIL (15); status 1 is
+hostapd's UNSPECIFIED_FAILURE branch (e.g. `!sta->sae` / invalid state / failure raised before the
+confirm check).  Deciding between "Confirm mismatch" and "no SAE state for this STA" needs hostapd's own
+debug.  Why it was never captured: the box hostapd binary (full/mbedtls sha fef44f3b..., 1,618,388 B) is
+built **without CONFIG_DEBUG_FILE** (no wpa_debug_open_file/"Failed to open output file descriptor"
+strings; the repo hostapd-full.config has #CONFIG_DEBUG_FILE=y), and **with CONFIG_DEBUG_SYSLOG=y**;
+`-f` is accepted but writes nothing, and after -B the stdout debug is discarded.  Capture recipe for the
+round393 wrapper (wave files are the lead's; this is the recommended delta):
+
+    # AP start: syslog instead of the dead -f file (box build: CONFIG_DEBUG_SYSLOG=y)
+    pkill -x hostapd; rm -f /tmp/hostapd-dd.log
+    (logread -f > /tmp/hostapd-dd.log 2>/dev/null &) ; HPID=$!
+    /usr/sbin/hostapd -B -s -t -dd -P /var/run/hi5622-hostapd.pid /etc/hi5622/hostapd-wpa2.conf 2>&1
+    HAPD=$?; sleep 1; tail -39 /tmp/hostapd-dd.log
+
+    # after the client window (A28 pack): keep the whole hostapd debug in the wave dir
+    grep -aE "hostapd|wlan0" /tmp/hostapd-dd.log > "$W/hostapd-dd.log"
+    grep -aE "SAE|authentication: STA|AP-STA|Could not add STA|assoc" "$W/hostapd-dd.log" | tail -200
+    kill $HPID 2>/dev/null
+
+(-s = log to syslog; the binary contains wpa_debug_syslog/udebug symbols, so this is supported.  If
+logread is unavailable, start hostapd in the foreground and capture it: `/usr/sbin/hostapd -t -dd
+/etc/hi5622/hostapd-wpa2.conf > /tmp/hostapd-fg.log 2>&1 &` - wpa_debug_setup_stdout() makes stdout
+line-buffered, so lines persist; poll for "AP-ENABLED" instead of the exit code.)  The hostapd log then
+contains the SAE step lines ("SAE: Peer <mac> state=... auth_trans=...", "SAE: peer-send-confirm N",
+"SAE: Confirm mismatch" with received/calculated hexdumps, or "SAE: Unexpected Status Code"/"SAE: confirm
+before commit") - which is exactly the missing decider.
+
+## 1. Driver changes in this amendment (A118-fix3; files hi5622_mgmt.c, hi5622_ap_mlme.h)
+
+* **mgmt TX pre-commit retry**: .mgmt_tx now posts through hi5622_frame_post_phase() and retries up to
+  3 attempts only while the failure happened BEFORE the SR commit (-EBUSY/-EAGAIN; A115 rule kept: a
+  COMMITTED post is never retried).  round392's two dropped hostapd management frames were exactly this
+  class; a dropped SAE response costs a full SAE retry.
+* **mgmt TX failure-class deciders**: tx_build_errors / tx_post_errors / tx_retries / tx_retry_ok plus
+  last failing subtype/len/rc/committed, printed in the mgmt status row as
+  `txerr{build=.. post=.. retries=.. retry_ok=.. last_sub=0x.. last_len=.. last_rc=.. committed=..}`
+  (the round392 `errors=2` becomes attributable in the next fire).
+* **host-SME forwarded-frame witness**: in ap_mlme=2, delivered Authentication/(Re)Association frames are
+  classified (commit = 0x0b len >= 100, confirm = 0x0b len 56..79, assoc = 0x00/0x02) and counted in the
+  host-sme row (`host_sme_rx{commit= confirm= assoc= other= dumps=}`); with the existing
+  `ap_mlme_verbose=1` (wave value, no new parameter) the first 8 such MPDUs are hexdumped (first 64 B)
+  as `cfg80211: host-SME mgmt RX witness n/8: subtype ... fc=.. seq=.. <hex>`.  This proves byte-for-byte
+  what hostapd was handed, so an SAE "Confirm mismatch" can be localised (driver RX vs hostapd state).
+* Nothing else changed; the fix1/fix2 content (mode-2 glue, capability split, never-claim delivery,
+  assoc-IE cache, auth-time pre-add host-only, assoc-time provisioning) is unchanged.
+
+## 2. Fire evidence summary
 
 | fire | configuration | result | reading |
 | --- | --- | --- | --- |
-| round390-a118-diag | A118 module, ap_mlme=1 (device SME) | SAE auth completed, no assoc | in-driver assoc answered but host notify lost on the failed 0x07D2 post (asoc_syn=1 failure counter, host=0); hostapd device-mode never subscribes assoc |
-| round391-a118fix | module dd4d01d3, ap_mlme=2 | mgmt RX delivered 17/17 (filter ok 0x3c15, probe/auth forwarded), but hostapd rejected every SAE Authentication with status 17 | hostapd FULL_AP_CLIENT_STATE auth-time pre-add refused (no cached assoc IEs at auth time) -> the fix above |
-| next (round392-a118fix2) | module 11eccc77, ap_mlme=2 | acceptance: client SAE completes, assoc forwarded (rx_assoc_fwd>=1), assoc-time provision (assoc_prov>=1/fw_sta_ok>=1), 4-way, AP-STA-CONNECTED, A69 | see section 4 deciders |
+| round390-a118-diag | A118, ap_mlme=1 (device SME) | SAE auth completed, no assoc | in-driver assoc answered but host notify lost on the failed 0x07D2 post; device-mode never subscribes assoc |
+| round391-a118fix | dd4d01d3, ap_mlme=2 | mgmt RX 17/17, but every SAE Authentication answered status 17 | auth-time pre-add refused (cache required too early) |
+| round392-a118fix2 | 11eccc77, ap_mlme=2 | SAE commit response transmitted to the client; client confirm delivered; hostapd SAE confirm rejected status 1; 2 mgmt TX refusals | remaining wall is hostapd's SAE confirm step; driver retries+deciders+witness added here |
+| next round393-a118fix3 | b4b448fe, ap_mlme=2 | acceptance: hostapd SAE completes, assoc forwarded/provisioned, 4-way, AP-STA-CONNECTED, A69 | section 4 |
 
-Mode-2 AP-MLME counters are structurally zero (never claims); the authoritative RX deciders are the
-mgmt row (rx_events/delivered), the host-sme row (rx_host_sme/rx_assoc_fwd/cache/unassoc_add/assoc_prov),
-the dmesg "mgmt RX delivered"/"mgmt TX posted" lines, and hostapd/client logs.
-
-## 2. Implementation (patch 0088: 8 files, +638/-28 lines, 23 hunks)
-
-* **hi5622_ap_mlme_logic.h / .c**: `HAP_MLME_HOST_SME 2u`, `HAP_MLME_MAX 2u`, pure predicate
-  `hap_mlme_host_sme()` (exactly 2).  `hap_mlme_gate()` unchanged (exactly 1).
-* **hi5622_cfg80211.c**: wiphy split - ap_mlme==1 keeps the accepted device-AP-SME advertisement;
-  ap_mlme==2 advertises FULL_AP_CLIENT_STATE only and logs "DEVICE AP SME NOT advertised ...".
-* **hi5622_ap_mlme.c**:
-  - mode-2 deliver hook: never claim (rx_host_sme++), return 0 so the legacy mgmt/rx_parse hooks run;
-  - assoc-IE cache (4 entries, own spinlock, bounded 512-B IEs, evict-oldest; filled on the HCC thread);
-  - `hi5622_ap_mlme_host_sme_sta_add()`: single-source provisioning from the cache (RSSI vendor encoding,
-    resume-only mask 0x1/0x2/0x4, user_cfg family behind the existing ap_mlme_user_cfg parameter, rate
-    cfg + ctx-init, data_tx_peer_set, hap mirror associated/host_notified, mask=0x7);
-  - `hi5622_ap_mlme_host_sme_has_ctx()` (A118-fix2): context-provisioned query for .change_station;
-  - sta_del/flush cleanup (cache + mirror; firmware user kept, A108);
-  - ap_up accepts mode 1/2 (mode 2 keeps the start-AP machinery: hap state, 0x02EA filter 0x3c15, early
-    RX window, sta_ops AP netdev), mode-aware log;
-  - status row: `ap-mlme host-sme: mode=%u rx_host_sme=%u rx_assoc_fwd=%u fw_sta_ok=%u fw_sta_fail=%u
-    fw_resume=%u cache_ok=%u cache_miss=%u cache_evict=%u teardown=%u unassoc_add=%u assoc_prov=%u`.
-* **hi5622_mgmt.c**: caches (Re)Assoc Request IEs before cfg80211_rx_mgmt and counts delivered associ in
-  hi5622_ap_mlme_host_sme_fwd (rx_assoc_fwd).
-* **hi5622_rx_parse.c**: in mode 2 the rx_parse=2 mgmt branch is skipped (the legacy mgmt hook already
-  delivered the frame; no duplicate assoc/auth frame to hostapd).
-* **hi5622_sta_ops.c**:
-  - .add_station mode 2: auth-time pre-add (no ASSOCIATED flag) accepted host-only (unassoc_add);
-    an ASSOCIATED NEW_STATION still provisions from the cache (fail closed);
-  - .change_station mode 2: assoc-time provisioning when the ASSOCIATED flag arrives and the context is
-    missing (has_ctx gate, host table entry created/updated with hostapd's AID, assoc_prov), then the
-    normal flag mirror; AUTHORIZED edge still triggers the A104 one-shot republish;
-  - .del_station mode 2: cache/mirror cleanup (firmware user kept);
-  - static hsop_mirror_flags() holds the flag mirror; the ap_mlme=1 add path is code-identical in
-    behaviour (two firmware posts, unchanged).
-* **hi5622_ap_mlme.h**: host-SME API/deciders.
-* No firmware/register writes; no new module parameter; params 111; ap_mlme=0/1 unchanged.
+Mode-2 AP-MLME counters remain structurally zero (never claims); the authoritative RX deciders are the
+mgmt row (rx_events/delivered + host_sme_rx), the host-sme row (rx_host_sme/rx_assoc_fwd/cache/fw/
+unassoc_add/assoc_prov) and the driver dmesg TX/RX lines.
 
 ## 3. Bench/WPA3 configs and fire line
 
-hostapd/client configs unchanged from A118: hostapd WPA3-SAE (wpa_key_mgmt=SAE, ieee80211w=2, sae_pwe=0,
-BIP-CMAC-128), wpa_supplicant SAE profile (key_mgmt=SAE, ieee80211w=2, sae_pwe=0); hostapd detects
-device_ap_sme=0 by itself and subscribes the full AP mgmt set.  Fire line = the audited A33 line with a
-single delta: **AP_MLME=2** (insmod ap_mlme=2); all other values unchanged (fix=1 ctl=1 aid=0 dtg=1
-dtr=1 nl=1 dtm=2000 gap=20 keepalive=1000/0 stock_parity=1 vap_two_cycle=0 set_mac_twice=0 F1b
-CLIENT=1 CLIENT_EARLY=1 D2H_KICK_S=2 PAIRB=0 AUTHGATE=0 STOCK_SETMAC_ONCE=0 DATA_TX_USER=1
-DATA_TX_CCMP=1 AP_MLME_USER_CFG=1 DATA_TX_KICK=1 DATA_TX_NOTIFY_MODE=1 AP_MLME_STA_VAP_INFO=2
-AP_MLME_BAND_CTX=1 AP_MLME_USER_RATE_IE=5 stock_bw20_zero=1 rate_probe=2 rate_vector_cfg=1
-wedge_recover=1).  The module line already has mgmt_tx=1 mgmt_rx=1 mgmt_filter=1 wpa_keys=1 sta_ops=1
-eapol_rx=1 data_tx=1.  Wave-wrapper notes: (a) A28 identity gates that assert ap_mlme=1 must expect 2;
-(b) the in-driver gate rows that count auth_rsp_tx/assoc_rsp_tx/probe_posts are structurally INVALID in
-mode 2 (hostapd owns those frames - the driver rows are 0 by design); acceptance for this wave must be
-the client/hostapd/mgmt-TX deciders in section 4, not the A28 AUTH/ASSOC RESULT lines or the
-"no probe-response posts" gate.
+hostapd/client configs unchanged from A118: hostapd WPA3-SAE (wpa_key_mgmt=SAE, ieee80211w=2,
+sae_pwe=0, BIP-CMAC-128 default), wpa_supplicant SAE profile (key_mgmt=SAE, ieee80211w=2, sae_pwe=0,
+psk="CHANGEME-lab-only"); hostapd auto-detects device_ap_sme=0 and subscribes the full AP mgmt set.
+Fire line = the audited A33 line with ONE delta: **AP_MLME=2** (insmod ap_mlme=2); all other values
+unchanged (fix=1 ctl=1 aid=0 dtg=1 dtr=1 nl=1 dtm=2000 gap=20 keepalive=1000/0 stock_parity=1
+vap_two_cycle=0 set_mac_twice=0 F1b CLIENT=1 CLIENT_EARLY=1 D2H_KICK_S=2 PAIRB=0 AUTHGATE=0
+STOCK_SETMAC_ONCE=0 DATA_TX_USER=1 DATA_TX_CCMP=1 AP_MLME_USER_CFG=1 DATA_TX_KICK=1
+DATA_TX_NOTIFY_MODE=1 AP_MLME_STA_VAP_INFO=2 AP_MLME_BAND_CTX=1 AP_MLME_USER_RATE_IE=5
+stock_bw20_zero=1 rate_probe=2 rate_vector_cfg=1 wedge_recover=1).  Wave-wrapper deltas for round393:
+(a) A28 identity gates expect ap_mlme=2; (b) the in-driver A28 rows auth_rsp_tx/assoc_rsp_tx/probe_posts
+are structurally 0 in mode 2 (hostapd owns those frames) - do not gate on the A28 AUTH/ASSOC RESULT
+lines or the probe-response gate; (c) add the hostapd debug capture of section 0c; (d) print the new
+mgmt row `txerr{...}` and host-sme row `host_sme_rx{...}` in the capture pack (the rows are already in
+cfg80211_status).
 
-## 4. Expected first-fire reads (deciders, in order)
+## 4. Expected first-fire reads (round393, in order)
 
 1. Load: dmesg "cfg80211: DEVICE AP SME NOT advertised (ap_mlme=2 host userspace AP-SME mode)".
-2. start_ap: dmesg "ap_mlme: AP VAP ... UP (... mode=host-userspace-sme)"; hostapd -dd "nl80211:
-   Setup AP(wlan0) - device_ap_sme=0" and "nl80211: Subscribe to mgmt frames with AP handle"; mgmt row
-   filter_posts>0 filter_errors=0 filter_bitmap=0x3c15.
-3. client auth attempt: driver dmesg "cfg80211: mgmt RX delivered (subtype 0x0b ...)"; status row
-   rx_events/delivered increase; hostapd logs the Authentication processing (no status-17 denial).
-4. hostapd's FULL_AP_CLIENT_STATE pre-add: dmesg "sta_ops: unassociated (auth-time) station add <mac>
-   accepted host-only ..."; status `unassoc_add=1` (first revision showed 3 refused attempts and
-   fw_sta_fail=3 - that must be gone; fw_sta_fail stays 0 here).
-5. SAE completes: client "SAE authentication ... transaction 2 status 0" / "SAE completed - setting PMK
-   for 4-way handshake"; hostapd sends its Authentication frames via .mgmt_tx (driver dmesg "cfg80211:
-   mgmt TX posted (subtype 0x0b len <SAE payload> ...)" - not a 30-byte status-17 reject).
-6. assoc forwarded: driver dmesg "cfg80211: mgmt RX delivered (subtype 0x00 ...)", status
-   `rx_assoc_fwd>=1 cache_ok>=1`.
-7. assoc-time provision: dmesg "ap_mlme: host-SME station <mac> AID <aid> provisioned (mask=0x7, ...)"
-   and "sta_ops: STA <mac> assoc-time update (AID <aid>): firmware context provisioned ..."; status
-   `assoc_prov=1 fw_sta_ok=1 fw_sta_fail=0 fw_resume=0 cache_miss=0`; host table "stations=1".
-8. hostapd sends the assoc response through .mgmt_tx (driver "mgmt TX posted (subtype 0x01 ...)"), ACKs
-   it (cfg80211_mgmt_tx_status ack=true), starts the 4-way; AP-STA-CONNECTED after the 4-way.
-9. 4-way: hostapd PTKINITDONE, data-tx EAPOL msg1 posts>0; client CTRL-EVENT-CONNECTED (A33 PASS-FULL
-   criteria).
-10. hostapd authorizes: .change_station SET_STATION with AUTHORIZED (and ASSOCIATED) - driver change row
-    "authorized=1 authenticated=1 associated=1 mfp=1"; the A104 republish runs once and skips the wire
-    (mask already 0x7) while arming the A112 DP probe; cfg80211 hook found=1, hook auth/found>=1.
-11. A69: hostapd_cli deauthenticate <client> -> protected deauth (FC P bit set, host_len+16 MMIE) +
-    "mgmt TX posted (subtype 0x0c ... robust=1 protected=1 mfp=1)".
-12. Failure discrimination: no "host-SME station ... refused" lines expected; if they reappear, the pre-add
-    detector or the ASSOCIATED flag changed (check hostapd version/flow).  cache_miss>0 with
-    assoc_prov=0 -> the assoc request did not reach the forward path before hostapd's SET_STATION (or
-    mgmt_rx/filter failed: check the mgmt row).  status 17 in the client log = hostapd still failing the
-    station add; check the driver's add/change return values and dmesg lines.
+2. start_ap: hostapd device_ap_sme=0 + full subscription; mgmt row filter_bitmap=0x3c15 errors=0.
+3. **Auth-time pre-add**: dmesg "sta_ops: unassociated (auth-time) station add <mac> accepted host-only";
+   host-sme row `unassoc_add=1 fw_sta_fail=0` (a repeat of the round391 status-17 would show
+   fw_sta_fail/cache_miss instead - it must not).
+4. **SAE exchange**: dmesg "host-SME mgmt RX witness n/8: subtype 0x0b len 128 ..." (client commit),
+   then the hostapd log has "authentication: STA=<client> auth_alg=3 auth_transaction=1" and the SAE
+   state lines; driver TX row "mgmt TX posted (subtype 0x0b len 128 ...)"; client "SME: Authentication
+   response ... status_code=0" and "SAE completed - setting PMK for 4-way handshake" (that is the wall
+   down); then the client confirm is delivered: host-sme row `host_sme_rx{commit=1 confirm=1 ...}` and
+   the witness prints "subtype 0x0b len 64".  The hostapd log must now show the confirm handling:
+   `SAE: Peer ... state=Committed auth_trans=2`, `SAE: peer-send-confirm N`, and on success the AP
+   confirm response (subtype 0x0b len 64, status 0) is transmitted (client log IEs len 34 status 0, as
+   in round390).  If instead it prints "SAE: Confirm mismatch" the two hexdumps in that line plus our RX
+   witness identify the differing input; "SAE: Unexpected Status Code"/"confirm before commit" points at
+   hostapd's station/SAE state, and the STA add/remove lines around it show the cause.
+5. **mgmt TX health**: `txerr{build=0 post=0 retries=R retry_ok=K last_sub=.. last_len=.. last_rc=.. committed=0}`
+   - post=0 expected; retries/retry_ok may be >0 (transient pre-commit refusals recovered); any
+   post>0 with committed=1 is a hard H2D timeout (power-cycle class), not this bug.
+6. **Assoc forwarded/provisioned**: dmesg "mgmt RX delivered (subtype 0x00)" -> host-sme row
+   `rx_assoc_fwd>=1 cache_ok>=1`; driver "ap_mlme: host-SME station <mac> AID <aid> provisioned
+   (mask=0x7 ...)" + "sta_ops: STA <mac> assoc-time update (AID <aid>): firmware context provisioned";
+   row `assoc_prov=1 fw_sta_ok=1 fw_sta_fail=0 fw_resume=0 cache_miss=0`; hostapd sends the assoc
+   response via mgmt TX (subtype 0x01).
+7. **Hostapd/4-way**: AP-STA-CONNECTED; change AUTHORIZED found=1 (driver change row authorized=1
+   authenticated=1 associated=1 mfp=1; A104 republish skips the wire - mask 0x7 - and arms the A112 DP
+   probe); EAPOL msg1 posts>0; client CTRL-EVENT-CONNECTED.
+8. **A69**: hostapd_cli deauthenticate <client> -> protected deauth (P bit + host_len+16 MMIE) + "mgmt TX
+   posted (subtype 0x0c ... robust=1 protected=1 mfp=1)".
+9. Failure discrimination: no hostapd SAE lines at all -> check the capture plumbing first (section 0c) and
+   the mgmt row rx_events; SAE commit response not transmitted -> mgmt txerr; confirm delivered but no AP
+   reply -> hostapd SAE state (log); AP confirm response transmitted but client rejects -> compare the TX
+   content (client log) with hostapd's built frame; assoc request never forwarded -> cache/filter.
 
 ## 5. Risks (honest list)
 
-1. **First end-to-end hostapd userspace-AP-SME run on this driver** (round392).  Probe/auth/assoc
-   responses all go through .mgmt_tx now; the A27 auth-wall history says watch mgmt TX completion rows.
-2. **Generic station API gap in mode 2:** the auth-time pre-add is accepted with no host-table entry
-   (deliberate: keeps .mgmt_tx at user 0x0fff for SAE).  Between Authentication and Association,
-   .get_station/.dump_station for that MAC return -ENOENT.  hostapd's userspace-SME flow does not query
-   the station in that window (it creates it at handle_auth and only SET_STATIONs on assoc/authorize),
-   but any external nl80211 GET_STATION in that window will not see it - documented, not gated.
-3. **add_station/change_station latency:** the firmware provisioning runs synchronously inside hostapd's
-   SET_STATION, i.e. BEFORE hostapd sends the assoc response (hostapd calls add_associated_sta before
-   send_assoc_resp).  ~9 subframes with frame_gap_ms=20 delay the assoc response by a few hundred ms;
-   the client assoc timeout should absorb it, but watch for client assoc retries.  Mitigation if needed:
-   post user_add + the two asoc states synchronously and defer the user-cfg/rate family to an immediate
-   work (A104/A105 pattern).
-4. **Data-plane wedge** (A115) is orthogonal: ping/RX deciders still need a healthy boot; report the boot
-   type separately.
-5. **Device-SME path defect** (round390): on ap_mlme=1 the in-driver assoc path returns early after the
-   response when a g0-id1 0x07D2 post fails, before cfg80211_new_sta.  Unchanged/out of scope.
-6. **Flags are mirrored, not enforced** (as before): hostapd owns auth/assoc/authorized policy.
-7. **A69 HW MMIE append is still [U] on air** (RX MMIE validation absent) - unchanged bring-up caveat.
+1. **The remaining SAE wall may be hostapd-side.**  round392 shows the driver delivered the client's
+   commit and confirm and transmitted the AP commit response; hostapd itself emitted a status-1 SAE
+   reply.  The hostapd -dd log (section 0c) is the decisive instrument for round393; until it is read,
+   the cause (confirm mismatch vs missing SAE state) is [U].  If it is a Confirm mismatch, the next step
+   is byte-comparing the client's confirm (supplicant log) with our RX witness and the AP commit the
+   client used with hostapd's built frame - the driver currently logs TX lengths only, so a TX hexdump
+   witness may be added in a follow-up if needed.
+2. **mgmt TX retry adds bounded latency** (<= 2 x 2-5 ms sleeps) only on transient refusals; a COMMITTED
+   post is never retried (A115).
+3. **Partial client auth-frame RX delivery persists** (round392: 3 commits + 3 confirms reached hostapd
+   out of the client's ~8 attempts; firmware/MAC-level, unchanged by this patch).  One complete delivered
+   exchange is sufficient for SAE; the driver retry removes the hostapd-response drops on the TX side.
+4. **add_station/change_station latency**: the firmware provisioning runs synchronously inside hostapd's
+   assoc-time SET_STATION, before the assoc response; a few hundred ms with frame_gap_ms=20.  Client
+   assoc timeout should absorb it; mitigation (defer the user-cfg/rate family to immediate work) stays
+   available.
+5. **Data-plane wedge (A115)** is orthogonal: ping/RX deciders still need a healthy boot.
+6. **Flags mirrored, not enforced** (hostapd owns the policy); **A69 HW MMIE append still [U]**, RX MMIE
+   validation still absent (bring-up caveat).
+7. **Device-SME path defect** (round390, ap_mlme=1) unchanged/out of scope.
 
 ## 6. Tests / verification pins (host-only)
 
 * Two clean builds, byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=111,
-  vermagic 6.18.60 SMP mod_unload ARMv7 p2v8 (build/audit/a118fix2/build1.log = build2,
+  vermagic 6.18.60 SMP mod_unload ARMv7 p2v8 (build/audit/a118fix3/build1.log = build2,
   build2.log = build3).
-  module   **11eccc778d38fbe0802e991e849125517807bd23329de294ce78281167ea6146 2248832 B**
-  deploy   **81a71247a409a941c88d86c21fd35efa2bb2faa404927be786fbeb0a21a32e83  693944 B**
+  module   **b4b448fe27de52c8a5c2a3e810fad1d754046d70ed30e4196a451ae65bd47000 2251340 B**
+  deploy   **f6ef20505800785b1b04ab9b1e946d5bd1acb39dbad9ed7d2d96aefa79cfea3a 694944 B**
   (strip-debug, .symtab/.strtab kept, no .debug_*)
-* Built-module checks: new symbols hap_mlme_host_sme, hi5622_ap_mlme_host_sme_{cache,sta_add,has_ctx,
-  sta_del,flush} and the counters; new strings ("unassociated (auth-time) station add ...",
-  "assoc-time host-SME firmware context NOT provisioned", "unassoc_add=%u assoc_prov=%u"); modinfo parm
+* Built-module checks: new strings ("A115: never retry a committed post", txerr{...},
+  host_sme_rx{...}, "host-SME mgmt RX witness %u/8") and the pre-commit retry path present; modinfo parm
   count 111 (no new parameter).
-* KAT suite: KAT_RC=0, 28/28 blocks PASS; A68 block now **56/56** (was 54/54) with 2 new A118-fix2 guards
-  (auth-time pre-add accepted host-only; assoc-time .change_station provisioning + has_ctx + counters)
-  on top of the 5 A118-fix guards and all earlier A106a..A118 checks.
+* KAT suite: KAT_RC=0, 28/28 blocks PASS; A68 block now **58/58** (was 56/56) with 2 new A118-fix3 guards
+  (mgmt_tx pre-commit retry + failure-class deciders; host-SME forwarded-frame witness incl. classes and
+  the verbose witness) on top of the 5 A118-fix and 2 A118-fix2 guards and all earlier A106a..A118 checks.
 * Host frame/gate harness: 55/55 PASS (sha256 cffd1e64...).
-* Patch 0088 (amended in place): 34,620 B, 858 lines, 23 hunks, 8 files, +638/-28; forward/reverse
+* Patch 0088 (amended in place): 41,965 B, 1039 lines, 29 hunks, 8 files, +763/-38; forward/reverse
   byte-identical via git apply --check/apply/-R (fwd == new tree, rev == base A118 tree; diff excludes
-  only build products) - transcript build/audit/a118fix2/fwd-rev-check.txt.
+  only build products) - transcript build/audit/a118fix3/fwd-rev-check.txt.
 
 ## 7. Scope / untouched
 
-Only the 8 driver files (patch 0088) + lane tooling (A68 KAT source, run-kat.sh A68 link line) + report/
-pins/evidence.  No firmware write, no register write, no device/fire contact, no
-build/linux-kbuild/waves/ change, no firewall/box change, no commit.  Params 111; ap_mlme=0/1 unchanged.
+Only the 8 driver files (patch 0088) + lane tooling (A68 KAT source) + report/pins/evidence.  No firmware
+write, no register write, no device/fire contact, no build/linux-kbuild/waves/ change, no firewall/box
+change, no commit.  Params 111; ap_mlme=0/1 unchanged.
 
 ## 8. Pins
 
 base (A118) module 6de1b06c402bef5416f746fe940e3f7974b69dc6aaa56505edf31d89b16c33c2 2230844 B 111 params
 base (A118) deploy a20df192b6d9e29c2c72deb8bdbbd53ff7e42f3b10fe79158b91e08ecd77bf5b 685080 B
 base patch 0087     67c1f37991b8271ec4d77701a381ba5b7c1c4d714f702c7dd447ecb0b9b01f7b
-first-rev module    dd4d01d3af8721f2ae2f687a10995967a0e4fa353343eea87c917401f32a7a80 2246184 B
-  (round391 fire pins; superseded by this amendment)
-new module          11eccc778d38fbe0802e991e849125517807bd23329de294ce78281167ea6146 2248832 B 111 params
-new deploy          81a71247a409a941c88d86c21fd35efa2bb2faa404927be786fbeb0a21a32e83  693944 B
-patch 0088 (amended) 9fda841b89ee0b650cd5821dbed43fa6d8a8ae69eab642b1b7f7ac0e29d0ff2e 34620 B 858 lines
-                     23 hunks 8 files +638/-28
-new file hashes: hi5622_ap_mlme.c 3bb92184...6d4935; hi5622_ap_mlme.h 02a5ad73...e244fe1;
+round391 module     dd4d01d3af8721f2ae2f687a10995967a0e4fa353343eea87c917401f32a7a80 2246184 B
+round392 module     11eccc778d38fbe0802e991e849125517807bd23329de294ce78281167ea6146 2248832 B
+new module          b4b448fe27de52c8a5c2a3e810fad1d754046d70ed30e4196a451ae65bd47000 2251340 B 111 params
+new deploy          f6ef20505800785b1b04ab9b1e946d5bd1acb39dbad9ed7d2d96aefa79cfea3a  694944 B
+patch 0088 (amended) 13e7cbecc74b85e3d6278c51ce6a83aeaa4a84940fe559b85413f5b8f6f82dd2 41965 B
+                     1039 lines 29 hunks 8 files +763/-38
+new file hashes: hi5622_mgmt.c 11c7a298...61f417; hi5622_ap_mlme.h 8fc33667...a3faed8;
+  hi5622_ap_mlme.c 3bb92184...6d4935; hi5622_sta_ops.c 0a300287...3124bd;
   hi5622_ap_mlme_logic.c 8ccf6b63...39b5bd; hi5622_ap_mlme_logic.h 36c0ae29...7d7969;
-  hi5622_cfg80211.c 9569a3e3...15ea378; hi5622_mgmt.c e2852f12...462aa2;
-  hi5622_rx_parse.c 59675009...30730c23; hi5622_sta_ops.c 0a300287...3124bd.
-  (base hashes in the pins file / patch transcript.)
-KAT 28/28 blocks PASS (A68 56/56 incl. 5 A118-fix + 2 A118-fix2 guards); host harness 55/55 PASS.
+  hi5622_cfg80211.c 9569a3e3...15ea378; hi5622_rx_parse.c 59675009...30730c23.
+KAT 28/28 blocks PASS (A68 58/58 incl. 5+2+2 A118 guards); host harness 55/55 PASS.
 References pinned: A118 report; A116a sha b9c2f584; A116b sha 455e25b4; A79 sha 59d7e191; A27 sha
-f355a650; firmware F1b sha bac39a19; hostapd 2026.08.07~831364bf full/mbedtls (userspace-SME/pre-add
-source: driver_nl80211.c nl80211_mgmt_subscribe_ap / wpa_driver_nl80211_sta_add UNASSOC_STA workaround;
-ieee802_11.c handle_auth/ap_sta_re_add/add_associated_sta/handle_assoc_cb; sta_info.c ap_sta_re_add;
-hostapd.c:5779/5898 wpa_auth_sta_associated; status 17 = include/linux/ieee80211.h:1487).
+f355a650; firmware F1b sha bac39a19; box hostapd full/mbedtls sha fef44f3b (CONFIG_DEBUG_FILE off,
+CONFIG_DEBUG_SYSLOG on); hostapd 2026.08.07~831364bf sources (driver_nl80211 nl80211_mgmt_subscribe_ap,
+wpa_driver_nl80211_sta_add UNASSOC_STA workaround; ieee802_11.c handle_auth/ap_sta_re_add/
+handle_auth_sae/add_associated_sta; sae.c sae_check_confirm; wpa_debug.c wpa_debug_open_file/syslog).

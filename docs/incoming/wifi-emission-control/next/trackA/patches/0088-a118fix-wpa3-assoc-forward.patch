@@ -435,7 +435,7 @@
  
 --- a/hi5622_ap_mlme.h
 +++ b/hi5622_ap_mlme.h
-@@ -52,14 +52,20 @@
+@@ -52,16 +52,26 @@
  
  #include <linux/types.h>
  
@@ -458,8 +458,14 @@
 + * sta_ops=0. */
  extern unsigned int hi5622_ap_mlme;
  
++/* ap_mlme_verbose parameter (defined in hi5622_ap_mlme.c), read by the mgmt
++ * bridge for the bounded host-SME forwarded-frame witness (A118-fix3). */
++extern unsigned int hi5622_ap_mlme_verbose;
++
  /* HCC delivery hook, called by hi5622_hcc_deliver() for EVERY frame on both
-@@ -93,4 +99,33 @@
+  * receive paths, before the legacy mgmt/rx_parse hooks.
+  * Returns 1 when the MLME owns the frame (the caller must NOT run the
+@@ -93,4 +103,33 @@
  int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
  					const u8 *mac, u16 aid);
  
@@ -570,7 +576,15 @@
  	dev_info(&ctx->pdev->dev,
 --- a/hi5622_mgmt.c
 +++ b/hi5622_mgmt.c
-@@ -42,6 +42,7 @@
+@@ -31,6 +31,7 @@
+  * read-only: decode + cfg80211 notification for frames the device already
+  * staged.
+  */
++#include <linux/delay.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/errno.h>
+ #include <linux/kernel.h>
+@@ -42,6 +43,7 @@
  
  #include "hi5622_driver.h"
  #include "hi5622_cfg80211.h"
@@ -578,7 +592,145 @@
  #include "hi5622_frame_post.h"
  #include "hi5622_frames_api.h"
  #include "hi5622_mgmt.h"
-@@ -579,12 +580,26 @@
+@@ -94,6 +96,26 @@
+ 	u32		tx_posts;
+ 	u32		tx_refused;
+ 	u32		tx_errors;
++	/* A118-fix3 (round392): split the failure classes and remember the last
++	 * failing request so the status row carries the deciders.  A management
++	 * frame that fails BEFORE the SR commit performed no device write and is
++	 * safe to retry (A115: a COMMITTED post must never be retried). */
++	u32		tx_build_errors;
++	u32		tx_post_errors;
++	u32		tx_retries;
++	u32		tx_retry_ok;
++	u8		tx_err_subtype;
++	u16		tx_err_len;
++	int		tx_err_rc;
++	bool		tx_err_committed;
++	/* A118-fix3: ap_mlme=2 host userspace AP-SME forwarded-frame classes
++	 * (commit = 0x0b len >= 100, confirm = 0x0b len 56..79, assoc = 0x00/0x02)
++	 * and the bounded verbose RX witness (exact MPDU bytes handed to hostapd). */
++	u32		rx_sme_auth_commit;
++	u32		rx_sme_auth_confirm;
++	u32		rx_sme_assoc;
++	u32		rx_sme_auth_other;
++	u32		rx_sme_dumps;
+ 	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
+ 	 * deauth/disassoc/action requests; tx_protected counts the subset sent
+ 	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
+@@ -279,16 +301,60 @@
+ 	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
+ 	if (rc) {
+ 		mgmt_state.tx_errors++;
++		mgmt_state.tx_build_errors++;
++		mgmt_state.tx_err_subtype =
++			(u8)((params->buf[0] >> 4) & 0x0fu);
++		mgmt_state.tx_err_len = (u16)params->len;
++		mgmt_state.tx_err_rc = rc;
++		mgmt_state.tx_err_committed = false;
+ 		goto out_unlock;
+ 	}
+-	rc = hi5622_frame_post(c->ctx, wire, wire_len, "mgmt_tx", NULL);
+-	if (!rc) {
+-		mgmt_state.tx_posts++;
+-		ck = (u64)p.seq;
+-		*cookie = ck;
+-		ack = true;
+-	} else {
+-		mgmt_state.tx_errors++;
++	/* A118-fix3 (round392): a management frame that fails BEFORE the SR
++	 * commit performed no device write, so it is safe to retry once or
++	 * twice - and hostapd's SAE Authentication responses are latency
++	 * critical (one dropped frame costs a full SAE retry: the round392
++	 * fire had posts=15 errors=2, i.e. two hostapd management requests
++	 * were refused at this exact gate).  A115 rule kept: a COMMITTED post
++	 * is never retried (the announce timeout may leave the frame on the
++	 * firmware queue). */
++	{
++		unsigned int attempt;
++		int last = -EAGAIN;
++		bool committed = false;
++
++		for (attempt = 0; attempt < 3u; attempt++) {
++			if (attempt) {
++				mgmt_state.tx_retries++;
++				usleep_range(2000, 5000);
++			}
++			committed = false;
++			last = hi5622_frame_post_phase(c->ctx, wire, wire_len,
++						       "mgmt_tx", NULL,
++						       &committed);
++			if (!last)
++				break;
++			if (committed)
++				break;	/* A115: never retry a committed post */
++			if (last != -EBUSY && last != -EAGAIN)
++				break;
++		}
++		rc = last;
++		if (!rc) {
++			mgmt_state.tx_posts++;
++			if (attempt)
++				mgmt_state.tx_retry_ok++;
++			ck = (u64)p.seq;
++			*cookie = ck;
++			ack = true;
++		} else {
++			mgmt_state.tx_errors++;
++			mgmt_state.tx_post_errors++;
++			mgmt_state.tx_err_subtype =
++				(u8)((params->buf[0] >> 4) & 0x0fu);
++			mgmt_state.tx_err_len = (u16)params->len;
++			mgmt_state.tx_err_rc = rc;
++			mgmt_state.tx_err_committed = committed;
++		}
+ 	}
+ out_unlock:
+ 	mutex_unlock(&mgmt_state.lock);
+@@ -546,6 +612,41 @@
+ 				     info_len, wire_len);
+ 	}
+ 	mgmt_state.rx_events++;
++	/* A118-fix3 (ap_mlme=2 host userspace AP-SME): classify the forwarded
++	 * Authentication/(Re)Association frames so the status row proves what
++	 * hostapd was handed: an SAE exchange is commit (0x0b, len >= 100) ->
++	 * confirm (0x0b, len 56..79); a missing confirm class while hostapd
++	 * rejects the exchange localises the fault to delivery, not hostapd.
++	 * The bounded witness prints the exact MPDU bytes for the first few
++	 * frames (verbose param only) so a hostapd "SAE: Confirm mismatch" can
++	 * be compared with the peer's frame dump. */
++	if (hap_mlme_host_sme(hi5622_ap_mlme) &&
++	    (rx.subtype == 0x0bu || rx.subtype == 0x00u || rx.subtype == 0x02u)) {
++		if (rx.subtype == 0x0bu) {
++			if (rx.frame_len >= 100u)
++				mgmt_state.rx_sme_auth_commit++;
++			else if (rx.frame_len >= 56u && rx.frame_len <= 79u)
++				mgmt_state.rx_sme_auth_confirm++;
++			else
++				mgmt_state.rx_sme_auth_other++;
++		} else {
++			mgmt_state.rx_sme_assoc++;
++		}
++		if (hi5622_ap_mlme_verbose && mgmt_state.rx_sme_dumps < 8u) {
++			u32 dump = rx.frame_len;
++
++			if (dump > 64u)
++				dump = 64u;
++			mgmt_state.rx_sme_dumps++;
++			dev_info(&ctx->pdev->dev,
++				 "cfg80211: host-SME mgmt RX witness %u/8: subtype 0x%02x len %u fc=0x%02x%02x seq=0x%04x %*phN\n",
++				 mgmt_state.rx_sme_dumps, rx.subtype,
++				 rx.frame_len, rx.frame[0], rx.frame[1],
++				 (unsigned int)((unsigned int)rx.frame[22] |
++						((unsigned int)rx.frame[23] << 8)),
++				 (int)dump, rx.frame);
++		}
++	}
+ 	if (!hi5622_mgmt_rx)
+ 		return;		/* count only (fail-closed default) */
+ 	c = ctx->cfg;
+@@ -579,12 +680,26 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -608,6 +760,35 @@
  	mgmt_state.rx_delivered++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
+@@ -599,7 +714,7 @@
+ 	if (!buf || !len)
+ 		return -EINVAL;
+ 	return scnprintf(buf, len,
+-			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u\n",
++			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
+ 			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
+ 			 mgmt_state.filter_posts, mgmt_state.filter_errors,
+ 			 (unsigned int)(mgmt_state.filter_valid ?
+@@ -616,7 +731,18 @@
+ 			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
+ 			 mgmt_state.rx_id13_min_wire,
+ 			 mgmt_state.rx_id13_max_wire,
+-			 mgmt_state.tx_robust, mgmt_state.tx_protected);
++			 mgmt_state.tx_robust, mgmt_state.tx_protected,
++			 mgmt_state.tx_build_errors, mgmt_state.tx_post_errors,
++			 mgmt_state.tx_retries, mgmt_state.tx_retry_ok,
++			 (unsigned int)mgmt_state.tx_err_subtype,
++			 (unsigned int)mgmt_state.tx_err_len,
++			 mgmt_state.tx_err_rc,
++			 mgmt_state.tx_err_committed ? 1u : 0u,
++			 mgmt_state.rx_sme_auth_commit,
++			 mgmt_state.rx_sme_auth_confirm,
++			 mgmt_state.rx_sme_assoc,
++			 mgmt_state.rx_sme_auth_other,
++			 mgmt_state.rx_sme_dumps);
+ }
+ 
+ void hi5622_mgmt_remove(struct hi5622_pci *ctx)
 --- a/hi5622_rx_parse.c
 +++ b/hi5622_rx_parse.c
 @@ -37,6 +37,7 @@

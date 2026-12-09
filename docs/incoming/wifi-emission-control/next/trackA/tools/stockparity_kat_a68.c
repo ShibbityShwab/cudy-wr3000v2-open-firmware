@@ -98,7 +98,8 @@ int main(void)
 	     *mglh = slurp("hi5622_mgmt_logic.h"), *fapi = slurp("hi5622_frames_api.h"),
 	     *vsp = slurp("hi5622_vapscan_provider.c"), *soc = slurp("hi5622_sta_ops.c"),
 	     *cfc = slurp("hi5622_cfg80211.c"), *aml = slurp("hi5622_ap_mlme_logic.c"),
-	     *amlh = slurp("hi5622_ap_mlme_logic.h"), *rp = slurp("hi5622_rx_parse.c");
+	     *amlh = slurp("hi5622_ap_mlme_logic.h"), *amh = slurp("hi5622_ap_mlme.h"),
+	     *rp = slurp("hi5622_rx_parse.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
 
@@ -696,6 +697,25 @@ int main(void)
 	      am && strstr(am, "int hi5622_ap_mlme_host_sme_has_ctx(const u8 *mac)") != NULL &&
 	      am && strstr(am, "unassoc_add=%u assoc_prov=%u") != NULL &&
 	      am && strstr(am, "hi5622_ap_mlme_host_sme_unassoc_add;") != NULL);
+	/* ---- A118-fix3 guards (round392): the mgmt_tx pre-commit retry /
+	 * failure-class deciders and the host-SME forwarded-frame witness that
+	 * make the next fire localise an SAE response drop to the driver. */
+	check("A118-fix3 mgmt_tx retries only pre-commit refusals and records the failure class",
+	      mg && strstr(mg, "A115: never retry a committed post") != NULL &&
+	      mg && strstr(mg, "hi5622_frame_post_phase(c->ctx, wire, wire_len,") != NULL &&
+	      mg && strstr(mg, "mgmt_state.tx_post_errors++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.tx_build_errors++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.tx_err_committed = committed;") != NULL &&
+	      mg && strstr(mg, "txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u}") != NULL &&
+	      mg && strstr(mg, "usleep_range(2000, 5000);") != NULL);
+	check("A118-fix3 host-SME forwarded-frame witness (commit/confirm/assoc classes)",
+	      mg && strstr(mg, "host-SME mgmt RX witness %u/8") != NULL &&
+	      mg && strstr(mg, "mgmt_state.rx_sme_auth_commit++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.rx_sme_auth_confirm++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.rx_sme_assoc++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.rx_sme_dumps < 8u") != NULL &&
+	      mg && strstr(mg, "host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}") != NULL &&
+	      amh && strstr(amh, "extern unsigned int hi5622_ap_mlme_verbose;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
