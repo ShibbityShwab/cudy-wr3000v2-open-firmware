@@ -2247,7 +2247,7 @@
  	mgmt_state.rx_delivered++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -593,13 +793,51 @@
+@@ -593,13 +793,62 @@
  			     rx.frame_len);
  }
  
@@ -2291,17 +2291,28 @@
 +
  int hi5622_mgmt_status(struct hi5622_pci *ctx, char *buf, size_t len)
  {
++	int n;
++
  	(void)ctx;
  	if (!buf || !len)
  		return -EINVAL;
 -	return scnprintf(buf, len,
 -			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u\n",
-+	int n = scnprintf(buf, len,
++	/* A118-fix21c: emit the short fill line FIRST - the cfg80211 status
++	 * buffer is near-full after the long mgmt row, so the previous
++	 * append-after ordering left it empty in the A28 capture. */
++	n = scnprintf(buf, len,
++			       "mgmt_fill: posts=%u initial=%u body_bad=%u\n",
++			       mgmt_state.mgmt_fill_posts,
++			       mgmt_state.mgmt_fill_initial,
++			       mgmt_state.mgmt_fill_body_bad);
++	if (n > 0 && n < (int)len) {
++		n += scnprintf(buf + n, len - (size_t)n,
 +			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +854,28 @@
+@@ -616,7 +865,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
@@ -2318,15 +2329,7 @@
 +			 mgmt_state.rx_sme_assoc,
 +			 mgmt_state.rx_sme_auth_other,
 +			 mgmt_state.rx_sme_dumps);
-+	/* A118-fix21b: the long mgmt row is truncated in the A28 capture, so the
-+	 * fill deciders get their OWN short line right after it (the rung greps
-+	 * 'mgmt_fill:' head -1). */
-+	if (n < (int)len)
-+		n += scnprintf(buf + n, len - (size_t)n,
-+			       "mgmt_fill: posts=%u initial=%u body_bad=%u\n",
-+			       mgmt_state.mgmt_fill_posts,
-+			       mgmt_state.mgmt_fill_initial,
-+			       mgmt_state.mgmt_fill_body_bad);
++	}
 +	return n;
  }
  
