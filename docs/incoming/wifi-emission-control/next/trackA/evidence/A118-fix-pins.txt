@@ -1,64 +1,67 @@
-A118-fix (amended for rounds 391-402 + audit B1) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for rounds 391-403) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 ===========================================================================================
 Date: 2026-12-10 (host clock).  Host-only lane: no device/fire/box contact.
 Tree: /home/shibbityshwab/stockparity/tree
 Kernel: openwrt-lab-upstream-target/.../linux-6.18.60 (vermagic 6.18.60 SMP mod_unload ARMv7 p2v8)
 
-NEW (A118-fix11b, round403 pins)
-  module a4beee62bd7c954fc11dfd0ce77f3cf6bf2802280acde26379da8a4cf94464e9 2273808 B 111 params
-  deploy b7dc62cb6cc4243843ba59eec996dd9d549607e137d2bf589e0a03423ec29f4c  704272 B (strip-debug)
+NEW (A118-fix12, round404 pins)
+  module 24725d25633287d531ccd80051dd52b44ff32cb4616304f2454ba693a4dcbc17 2274408 B 111 params
+  deploy 5757c5c9872367737f6242f6a160a74059d98938da23de025499384d187e9757  704792 B (strip-debug)
   builds: clean builds byte-identical (tools/build.sh, separate OUT dirs):
-    /tmp/a118fix11b/build2/02-clean-build.log  (evidence build/audit/a118fix11b/build1.log)
-    /tmp/a118fix11b/build3/02-clean-build.log  (evidence build/audit/a118fix11b/build2.log)
+    /tmp/a118fix12/build2/02-clean-build.log  (evidence build/audit/a118fix12/build1.log)
+    /tmp/a118fix12/build3/02-clean-build.log  (evidence build/audit/a118fix12/build2.log)
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111, .symtab/.strtab kept.
 
 PATCH 0088 (amended in place; base = the A118 tree state)
   path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0088-a118fix-wpa3-assoc-forward.patch
-  sha256 f619e2e9f6b0ec4d1703085974f1f8972a1bdfb67d191750cbd052f01db32b3a
-         97308 B, 2389 lines, 76 hunks, 14 files, +1642/-108 lines
+  sha256 50c95af471b7421e2227043a4ad113278bc73885338ebe9523c8e976f659ce65
+         100176 B, 2429 lines, 77 hunks, 14 files, +1672/-110 lines
   files: hi5622_ap_mlme.c hi5622_ap_mlme.h hi5622_ap_mlme_logic.c hi5622_ap_mlme_logic.h
          hi5622_cfg80211.c hi5622_mgmt.c hi5622_mgmt.h hi5622_mgmt_logic.c hi5622_mgmt_logic.h
          hi5622_rx_parse.c hi5622_sta_ops.c hi5622_data_tx.c hi5622_data_tx.h h2d_send.c
   forward/reverse: git apply --check/apply/-R, forward == new tree, reverse == base tree
-         (transcript build/audit/a118fix11b/fwd-rev-check.txt)
+         (transcript build/audit/a118fix12/fwd-rev-check.txt)
 
 SUPERSEDED PINS
   A118 base module 6de1b06c... 2230844 B; patch 0087 67c1f379...
   round391 dd4d01d3...; round392 11eccc77...; round393 b4b448fe...; round394 59b3fb3b...;
   round395 aa3fab70...; fix6b 03ac22f9... 2261680 B; fix7 19714a4b... 2262904 B (round398 msg1 ON AIR);
-  fix9 2eb6fb1c... 2263976 B; fix10 770f01e6... 2266732 B (patch 0088 696a1b93...);
-  fix11 16fad579... 2273160 B (patch 0088 d5bba7f6...).
+  fix9 2eb6fb1c... 2263976 B; fix10 770f01e6... 2266732 B; fix11 16fad579... 2273160 B;
+  fix11b a4beee62... 2273808 B (patch 0088 f619e2e9...).
 
-CHANGED FILE HASHES (fix11b delta)
-  hi5622_mgmt.c      e7cc95e0e597c99767bd5774f3dd160b8050c794892a36a5ee2dd57da4fa2be8
-  hi5622_mgmt.h      e5bdea0d89371d96e6416e502bd3068d24fc05a6282b6ecb994ed3f6427170a4  (unchanged
-                     from fix11)
-  hi5622_mgmt_logic.c 081986c60f21341b43bdaa52686ed57f4dc353c499fd47703153715c8dfe2c1b
-  hi5622_mgmt_logic.h 69824a4f6edcfb1a37e3e2d729bfea053923dc5ff582fedce74a99f80c3b1ae7
+CHANGED FILE HASHES (fix12 delta)
+  hi5622_data_tx.c 399c9b2d6d25c45ecbb487c0a0f9448763410ca18549139278270c9721d2187b
+  hi5622_data_tx.h 486d13475fb2f252133297c1d69bd564561bbd5331287bffd19f4dff29ad5f6a
+  h2d_send.c       741efc14bf2331417bfff7cfdf3ee7840f88e53e1e156643c0515346216e39d1
+  hi5622_mgmt.c    c30ef0ca1c8894b5bb01337615edd432f78527b62bb61b093543a7348ecfb09e
 
 TESTS
-  KAT: OUT=/tmp/a118fix11b/kat bash /home/shibbityshwab/stockparity/tools/run-kat.sh -> rc 0,
-       28/28 blocks PASS; A68 68/68 (new A118-fix11b vector: exact 0x01F3 8-byte body decode with the
-       cookie in the HIGH nibble, user at body+5, frame_id, junk-low-nibble masking, short-body
-       rejection and a stamped-cookie match; fix11 guard adjusted for the portable decoder);
-       A60 KAT PASS; A56 ctx-init 24/24.
+  KAT: OUT=/tmp/a118fix12/kat bash /home/shibbityshwab/stockparity/tools/run-kat.sh -> rc 0,
+       28/28 blocks PASS; A68 69/69 (new A118-fix12 guard: labelled 0x01F3 event stream,
+       diagnostic-only per-frame use, unconditional bounded fallback, uid/fc argument witness,
+       probe_state/peer_drop second-carrier deciders; fix11 guard adjusted); A60 KAT PASS;
+       A56 ctx-init 24/24.
   harness: 55 passed, 0 failed (sha256 cffd1e64c021daac5300fc045034c714c3ed8f1ca90c3a1d0f5130ef7c8620d3).
 
-AUDIT B1 (fix11b) - 0x01F3 DECODE CORRECTION
-  - live capture (round398/402 dmesg): "mgmt TX completion event observed (D2H g1 id3 syn_id 0x01f3,
-    bodyprefix 00 00 00 00 00 00 00 00 f3 01 08 00 02 00 00 00)" -> D2H payload =
-    [u32 0][u32 0][u16 syn][u16 len=8][8-byte body]; body starts at payload+12 (after syn AND len).
-  - A27 vendor decode (completion builder CA 0x91CD6-0x91D0A: ldrb cookie,[cb+8]; ldrh user,[cb+9])
-    pins body = {u32 frame_id; u8 cookie (HIGH nibble = 4-bit stamped cookie, low nibble unused);
-    u16 user at body+5}.
-  - fix11 read the body at syn+2 (the length field), the cookie from the LOW nibble and the user at
-    body+6, so a completion could never match the stamped cookie (txframe_match stayed 0 and the
-    fallback fired as if no status had arrived).  fix11b moves the decode into the portable
-    himg_decode_tx_status() (hi5622_mgmt_logic.c/.h), uses body offset payload+HIMG_SYN_OFF+4u, cookie
-    = body[4] >> 4, user = get16(body+5), frame_id = get32(body+0), and KATs the exact bytes.
-  - unchanged from fix11: single shared struct hdtx_mirror_diag in hi5622_data_tx.h, per-cookie 20 ms
-    wait + always-fire bounded fallback (max 4/fire), 8-attempt (3-8 ms) committed-safe retry, 60 ms
-    A107 priority wait, data path unchanged, no new param.
+ROUND403 EVIDENCE + FIX12 DESIGN (for the record)
+  - round403 (fix11b module a4beee62): direct-eapol post_ok=3 post_fail=0 post_committed=4
+    fallback_reposts=1 txframe_cookie=2 txframe_events=1 txframe_match=0 txframe_lastid=00000000
+    txframe_users=0 (decoders coherent: last_enq_user=0 last_enq_len=153 last_et=0x888e); A69 monitor
+    valid (ap_beacons=21) but data=0/fromds=0/eapol_to_client=0; A33 PASS-STEP eapol_posts=1 msg1=1;
+    client never logged msg1.  Conclusion: a real 0x01F3 event was decoded but it carried frame_id 0 /
+    user 0 / a non-matching cookie - the direct class-5 DATA EAPOL post has NO demonstrated per-frame
+    completion event.  0x01F3 is therefore kept as DIAGNOSTIC ONLY (labelled dmesg stream + newest
+    cookie/user/frame_id + txframe_nomatch).
+  - second carrier: round403's DP/class copy was also blocked - dropped(peer)=2 and peer_gate
+    find_fail=2 with the client MAC in the window (host-SME station-table churn: hostapd remove/re-add
+    vs our host-only del), and fewer user-keyed EAPOL posts meant fewer A38 kick notifies/scheduler runs
+    (notify_sent=1 handler_runs=2 vs round398 notify_sent=4 handler_runs=5 - a consequence of the missing
+    msg1 retries, not proven cause).  New deciders: data-tx eapol probe_state (A112) + peer_drop.
+  - fix12: unconditional bounded fallback (every committed unicast unprotected EAPOL mirror is re-posted
+    once after a 20 ms bound, max 4/fire, independent of 0x01F3); deterministic post-argument witness
+    (txframe_uid/txframe_fc; user_id 0 -> 0x0fff identical in the radiating round398 boot); labelled
+    0x01F3 event stream; txframe_nomatch; second-carrier deciders.  Retry 8 attempts/60 ms and
+    committed-post-never-retried retained; data path unchanged.
 
 MODE / DECIDER SUMMARY
   ap_mlme=0: byte-identical default (unchanged).  ap_mlme=1: accepted WPA2 line (unchanged).
@@ -69,8 +72,9 @@ MODE / DECIDER SUMMARY
   hostapd/client configs unchanged from A118 (WPA3-SAE, ieee80211w=2, sae_pwe=0,
   psk="CHANGEME-lab-only!").
   Deciders to read: direct-eapol post/prio/txdone/txframe/fallback row (txframe_cookie/events/match/
-  lastid/users/ms, fallback_reposts), a34 eapol{user,tid,wptr}, A37/user_cfg w, host-sme + sta-ops
-  host-sme rows; VERIFY the monitor A50 window before using A69.
+  lastcookie/lastuser/lastid/uid/fc/nomatch, fallback_reposts), data-tx eapol probe_state/peer_drop,
+  a34 eapol{user,tid,wptr}, A37/user_cfg w, host-sme + sta-ops host-sme rows; VERIFY the monitor A50
+  window before using A69; the labelled 0x01F3 dmesg stream gives the per-event correlation.
   Hostapd -dd capture: -s (CONFIG_DEBUG_SYSLOG=y) + logread -f streaming (CONFIG_DEBUG_FILE off in the
   box hostapd sha fef44f3b).
 

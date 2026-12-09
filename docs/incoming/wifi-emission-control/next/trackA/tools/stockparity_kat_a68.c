@@ -861,10 +861,12 @@ int main(void)
 	      mg && strstr(mg, "hi5622_mgmt_tx_status_snapshot") != NULL &&
 	      dt && strstr(dt, "A118-fix11: stamp a rotating 4-bit cookie") != NULL &&
 	      dt && strstr(dt, "p.cookie = (u16)(d->mirror_cookie++ & 0x0fu);") != NULL &&
-	      dt && strstr(dt, "A118-fix11: per-frame direct-leg status match") != NULL &&
+	      dt && strstr(dt, "A118-fix12: the direct class-5 DATA EAPOL post has") != NULL &&
 	      dt && strstr(dt, "hi5622_mgmt_tx_status_snapshot(ev, 8)") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.txframe_match++;") != NULL &&
-	      dt && strstr(dt, "no per-frame 0x01F3 status for cookie") != NULL &&
+	      /* fix12 made the fallback unconditional/bounded; the message is
+	       * pinned by the A118-fix12 guard below. */
+	      dt && strstr(dt, "unconditional bounded fallback") != NULL &&
 	      dt && strstr(dt, "HDTX_MIRROR_FALLBACK_MAX") != NULL &&
 	      dth && strstr(dth, "A118-fix7/9/10/11: read-only direct-path") != NULL &&
 	      dth && strstr(dth, "txframe_cookie") != NULL &&
@@ -904,6 +906,24 @@ int main(void)
 		check("A118-fix11b 0x01F3 body decode (cookie high nibble, user +5, frame_id) + stamped match",
 		      ok1 && ok2 && ok3 && ok4);
 	}
+	/* ---- A118-fix12 guards (round403): the direct class-5 DATA EAPOL post has
+	 * no demonstrated per-frame 0x01F3 completion (round403 decoded an event with
+	 * frame_id 0 / user 0 / a non-matching cookie), so 0x01F3 is diagnostic only
+	 * (labelled event stream + newest cookie/user/frame_id), the fallback is
+	 * UNCONDITIONAL and bounded (re-post once, max 4/fire), and the second
+	 * carrier's DP gate state (A112 probe state / peer-gate drops) is a decider. */
+	check("A118-fix12 0x01F3 diagnostic-only + unconditional bounded fallback + DP deciders",
+	      mg && strstr(mg, "A118-fix12: label the decoded stream") != NULL &&
+	      mg && strstr(mg, "0x01F3 direct-leg TX-status: frame_id=%u") != NULL &&
+	      dt && strstr(dt, "A118-fix12: the direct class-5 DATA EAPOL post has") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.txframe_nomatch++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.txframe_lastcookie =") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.txframe_uid = p.user_id;") != NULL &&
+	      dt && strstr(dt, "if (hdtx_mirror.fallback_reposts <") != NULL &&
+	      dt && strstr(dt, "unconditional bounded fallback") != NULL &&
+	      dt && strstr(dt, "probe_state=%u peer_drop=%u") != NULL &&
+	      dth && strstr(dth, "txframe_nomatch") != NULL &&
+	      hd && strstr(hd, "txframe_lastcookie=%u txframe_lastuser=%u txframe_uid=%u txframe_fc=0x%02x txframe_nomatch=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
