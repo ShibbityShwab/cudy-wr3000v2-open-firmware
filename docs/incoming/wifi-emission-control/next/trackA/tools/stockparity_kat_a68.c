@@ -1239,6 +1239,19 @@ int main(void)
 	      sc && strstr(sc, "return -EALREADY;") != NULL &&
 	      dt && strstr(dt, "A118-fix28: CLASS A green_ap MAC-arm deciders") != NULL &&
 	      dt && strstr(dt, "gap=%u gaprc=%d gapv=%u") != NULL);
+	/* ---- A118-fix30 guards: the CLASS A arm gate can refuse early with
+	 * -EAGAIN/-ENODATA (band object/VAP not valid yet) on the dud boots;
+	 * attempts are bounded to 2 per start_ap (early attempt + settled-point
+	 * retry) and the point is recorded (gapa decider + gate-refusal log). */
+	check("A118-fix30 bounded CLASS A arm retry (2 attempts/start_ap, gate-refusal decider)",
+	      sc && strstr(sc, "A118-fix30: bounded attempts (max 2 per start_ap)") != NULL &&
+	      sc && strstr(sc, "hi5622_scan_green_ap_attempts++") != NULL &&
+	      sc && strstr(sc, "hi5622_scan_green_ap_attempts < 2u") != NULL &&
+	      sc && strstr(sc, "green_ap CLASS A arm attempt %u: gate not ready") != NULL &&
+	      sc && strstr(sc, "A118-fix30: FIRST bounded CLASS A arm attempt") != NULL &&
+	      sc && strstr(sc, "A118-fix28/30: CLASS A MAC-arm detection") != NULL &&
+	      dt && strstr(dt, "gapa=%u") != NULL &&
+	      dt && strstr(dt, "hi5622_scan_green_ap_attempts_get()") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

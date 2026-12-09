@@ -1180,7 +1180,7 @@
  	dev_info(&ctx->pdev->dev,
 --- a/hi5622_data_tx.c
 +++ b/hi5622_data_tx.c
-@@ -70,8 +70,20 @@
+@@ -70,8 +70,21 @@
  #include "hi5622_ba.h"
  /* A55h: in-window witness capture (read-only; h2d_send.c). */
  extern void hi5622_h2d_witness_capture(struct hi5622_pci *ctx);
@@ -1198,10 +1198,11 @@
 +extern u32 hi5622_scan_green_ap_posts_get(void);
 +extern int hi5622_scan_green_ap_rc_get(void);
 +extern u32 hi5622_scan_green_ap_verified_get(void);
++extern u32 hi5622_scan_green_ap_attempts_get(void);
  #include "hi5622_data_tx_logic.h"
  #include "h2d_frames.h"
  #include "hi5622_driver.h"
-@@ -81,6 +93,28 @@
+@@ -81,6 +94,28 @@
  #define HDTX_RX_EARLY_MS	500u
  /* A74b: mirror ring depth 16 (one slot reserved => usable 8+; 8-frame bursts safe). */
  #define HDTX_MIRROR_FIFO_DEPTH	16u
@@ -1230,7 +1231,7 @@
  
  /* A112 (decode build/audit/a112-dp-fetch-stall-decode.md): witness-gated DP
   * enable - one 64-B plaintext MSDU through the DP lane uid1/TID0 before any
-@@ -283,9 +317,15 @@
+@@ -283,9 +318,15 @@
   * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
  bool hi5622_data_tx_ap_ready;
  
@@ -1246,7 +1247,7 @@
  }
  
  /* A34 (data_tx_user=1): one completion bucket per TX ring key the lane uses
-@@ -422,6 +462,16 @@
+@@ -422,6 +463,16 @@
  	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
  	u32	eapol_tx;
  	u32	eapol_msg1;
@@ -1263,7 +1264,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +989,49 @@
+@@ -939,6 +990,49 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1313,7 +1314,7 @@
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1081,6 @@
+@@ -988,21 +1082,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1335,7 +1336,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1098,54 @@
+@@ -1020,6 +1099,54 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1390,7 +1391,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1241,37 @@
+@@ -1115,6 +1242,37 @@
  	return 0;
  }
  
@@ -1428,7 +1429,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1282,39 @@
+@@ -1125,19 +1283,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1475,7 +1476,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1353,30 @@
+@@ -1176,6 +1354,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1506,7 +1507,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1399,223 @@
+@@ -1198,12 +1400,223 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1732,7 +1733,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +1994,18 @@
+@@ -1582,6 +1995,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -1751,7 +1752,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2182,14 @@
+@@ -1758,6 +2183,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1766,7 +1767,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2202,13 @@
+@@ -1770,8 +2203,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1781,7 +1782,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3120,9 +3557,10 @@
+@@ -3120,9 +3558,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1794,7 +1795,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3584,7 @@
+@@ -3146,7 +3585,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1803,7 +1804,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3595,8 @@
+@@ -3157,6 +3596,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -1812,7 +1813,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +3930,22 @@
+@@ -3490,6 +3931,23 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -1821,7 +1822,7 @@
 +	 * boots, so the fire compares these firmware/MAC TX-state values instead. */
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
-+			       "txclass: prb=%u ring=%u/%u done=%u ev=%u prio=%u g18r=%u g18rc=%d gap=%u gaprc=%d gapv=%u (read-only boot-class deciders: A112 DP-probe state, bound-user DP MSDU ring rptr/wptr, TX-done count, D2H 0x01F3 config-syn events, A107 H2D priority active, bounded start_ap G18 retries/last rc, CLASS A green_ap arm posts/rc/verified) \n",
++			       "txclass: prb=%u ring=%u/%u done=%u ev=%u prio=%u g18r=%u g18rc=%d gap=%u gaprc=%d gapv=%u gapa=%u (read-only boot-class deciders: A112 DP-probe state, bound-user DP MSDU ring rptr/wptr, TX-done count, D2H 0x01F3 config-syn events, A107 H2D priority active, bounded start_ap G18 retries/last rc, CLASS A green_ap arm posts/rc/verified) \n",
 +			       (unsigned int)d->dp_probe_state,
 +			       (unsigned int)d->ub[1].last_rptr,
 +			       (unsigned int)d->ub[1].last_wptr,
@@ -1831,7 +1832,8 @@
 +			       hi5622_scan_g18_last_rc_get(),
 +			       hi5622_scan_green_ap_posts_get(),
 +			       hi5622_scan_green_ap_rc_get(),
-+			       hi5622_scan_green_ap_verified_get());
++			       hi5622_scan_green_ap_verified_get(),
++			       hi5622_scan_green_ap_attempts_get());
  	return n;
  }
  
@@ -2882,7 +2884,7 @@
  }
  
  /* The vendor's synchronous per-message wait (wal_check_and_release_msg_resp):
-@@ -3590,6 +3613,103 @@
+@@ -3590,6 +3613,127 @@
   * failure or a band+0xDB8 miss refuses before the 0x0065.  The frame is
   * posted at most once per boot (the G15c repair and the regular step share
   * it). */
@@ -2897,6 +2899,10 @@
 +u32 hi5622_scan_green_ap_posts;
 +int hi5622_scan_green_ap_rc = -ENODATA;
 +u32 hi5622_scan_green_ap_verified;
++/* A118-fix30: bounded attempts (max 2 per start_ap) - the first may run
++ * before the band object/VAP exists (gate -EAGAIN/-ENODATA), so a second
++ * attempt runs later in the sequence. */
++u32 hi5622_scan_green_ap_attempts;
 +
 +u32 hi5622_scan_green_ap_posts_get(void)
 +{
@@ -2913,6 +2919,11 @@
 +	return hi5622_scan_green_ap_verified;
 +}
 +
++u32 hi5622_scan_green_ap_attempts_get(void)
++{
++	return hi5622_scan_green_ap_attempts;
++}
++
 +static int hi5622_scan_green_ap_class_a_arm(struct hi5622_pci *ctx,
 +					    struct device *dev, u8 *wire)
 +{
@@ -2924,17 +2935,32 @@
 +
 +	if (!ctx || !dev || !wire)
 +		return -EINVAL;
++	/* A118-fix30: attempt accounting (max 2/start_ap).  The function is
++	 * called zero/one/two times; each call is one bounded attempt. */
++	hi5622_scan_green_ap_attempts++;
 +	hi5622_band_start_read_state(ctx, &gst);
 +	/* CLASS A = the arm state exists but the MAC is not armed: the band
 +	 * object and VAP index are valid, yet the CA 0x4AF0C start marker is
 +	 * not 2 AND the B5/+0x64 start counter has not incremented (expected 1
 +	 * after a successful 0x0242). */
 +	if (!gst.has_bandobj ||
-+	    gst.vap_index == HI5622_BAND_START_STATE_NO_VAP)
-+		return -EAGAIN;	/* cannot arm (fail closed, no frame) */
++	    gst.vap_index == HI5622_BAND_START_STATE_NO_VAP) {
++		/* A118-fix30: record the gate refusal so txclass shows it (was
++		 * the stale initial -ENODATA, indistinguishable from "never
++		 * attempted"); the caller re-attempts later. */
++		hi5622_scan_green_ap_rc = -EAGAIN;
++		dev_info_ratelimited(dev,
++				     "cfg80211: green_ap CLASS A arm attempt %u: gate not ready (bandobj=%u vap=0x%02x) - will retry later (bounded 2)\n",
++				     hi5622_scan_green_ap_attempts,
++				     gst.has_bandobj ? 1u : 0u,
++				     (unsigned)gst.vap_index);
++		return -EAGAIN;	/* cannot arm yet (fail closed, no frame) */
++	}
 +	if (gst.started == HI5622_BAND_START_STATE_STARTED ||
-+	    gst.counter != 0u)
++	    gst.counter != 0u) {
++		hi5622_scan_green_ap_rc = -EALREADY;
 +		return -EALREADY;	/* MAC already armed */
++	}
 +	memset(&gplan, 0, sizeof(gplan));
 +	gplan.post = true;
 +	gplan.fallback = false;
@@ -2986,7 +3012,7 @@
  static int hi5622_scan_post_bcn_interval(struct hi5622_pci *ctx,
  					 struct device *dev, u8 *wire,
  					 const struct hi5622_ap_start_params *p)
-@@ -5653,8 +5773,41 @@
+@@ -5653,8 +5797,51 @@
  		 * it, when the repair consumed it the step is already done). */
  		if (vgp.post) {
  			bool bcn_restaged = false;
@@ -3026,25 +3052,39 @@
 +					}
 +				}
 +			}
++			/* A118-fix30: FIRST bounded CLASS A arm attempt right
++			 * after the G18 retry block (still inside the AP-start
++			 * sequence; the G15c gate below may abort before the
++			 * later attempt is reached).  The later call after the
++			 * vgp block is the second attempt; the total is bounded
++			 * to 2 per start_ap by the attempts counter. */
++			if (hi5622_scan_green_ap_attempts < 2u &&
++			    hi5622_scan_green_ap_verified == 0u)
++				(void)hi5622_scan_green_ap_class_a_arm(
++					c->ctx, wdev_dev, wire);
  			rc = hi5622_scan_g15c_gate(c->ctx, wdev_dev, wire, p,
  						   &bcn_restaged);
  			if (rc) {
-@@ -5670,6 +5823,12 @@
+@@ -5670,6 +5857,16 @@
  				}
  			}
  		}
-+		/* A118-fix28: CLASS A MAC-arm detection + bounded explicit green_ap
-+		 * post (once per start_ap, fail-closed).  Runs for band 0 too, so
-+		 * the beaconvar2g host step being absent cannot silently leave the
-+		 * MAC unarmed. */
-+		if (hi5622_scan_green_ap_class_a_arm(c->ctx, wdev_dev, wire) == 0)
++		/* A118-fix28/30: CLASS A MAC-arm detection + bounded explicit
++		 * green_ap post - the SECOND (and final) bounded attempt, at the
++		 * settled point after the band-start/G18/G15c block; the first
++		 * attempt runs earlier in case this path is aborted.  Runs for
++		 * band 0 too, so the beaconvar2g host step being absent cannot
++		 * silently leave the MAC unarmed. */
++		if (hi5622_scan_green_ap_attempts < 2u &&
++		    hi5622_scan_green_ap_verified == 0u &&
++		    hi5622_scan_green_ap_class_a_arm(c->ctx, wdev_dev, wire) == 0)
 +			posted++;
  		/* lane wifi-two-cycle (2026-11-28): the second (bind) cycle -
  		 * a kernel-side, no-frame step between the 0x0006 interval
  		 * re-stage and the key-0x0065.  The original create-first order
 --- a/hi5622_scan.h
 +++ b/hi5622_scan.h
-@@ -107,4 +107,13 @@
+@@ -107,4 +107,14 @@
  /* Read-only status (sysfs): provider, post gate and scan model. */
  int  hi5622_scan_status(struct hi5622_cfg80211 *c, char *buf, size_t len);
  
@@ -3056,6 +3096,7 @@
 +u32 hi5622_scan_green_ap_posts_get(void);
 +int hi5622_scan_green_ap_rc_get(void);
 +u32 hi5622_scan_green_ap_verified_get(void);
++u32 hi5622_scan_green_ap_attempts_get(void);
 +
  #endif /* _HI5622_SCAN_H */
 --- a/hi5622_sta_ops.c

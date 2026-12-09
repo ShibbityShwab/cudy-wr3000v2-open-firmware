@@ -1,36 +1,30 @@
-A118-fix (amended for round420/fix28) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round422/fix30) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix28, round420 pins)
-  module af4174c35bf65b4d86dc91046263c9cecb4181ef0de92f9e3a92d2acdc40d068 2296712 B 111 params
-  deploy bdfbb1a77aa4e00feb3c7d1b7b20a30980f637cea9d199bf3d86bdbe706cf66e  714236 B
-  builds /tmp/a118fix28/build2|build3 -> evidence build/audit/a118fix28/build{1,2}.log
+NEW (A118-fix30, round422 pins)
+  module acb4b799c9c757178fba43b33dd52c0b4e5839d9aaa5f4511127861d4b78e60b 2297724 B 111 params
+  deploy c3c66d83425567ab3a32fae66908ffd4d3b03444d77a8a1448695e3ad016628e  714892 B
+  builds /tmp/a118fix30/build2|build3 -> evidence build/audit/a118fix30/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 f361608a904ed127d072e88fc59d104803bbe74ed0efe78e830ba313cf8358a3
-         141263 B, 3419 lines, 96 hunks, 20 files, +2492/-119 lines
-  forward/reverse: build/audit/a118fix28/fwd-rev-check.txt
+  sha256 30184cdea812d71b3c25ef68764c9da955f38c408af8382fc1e7ac7afb5c77e2
+         143213 B, 3460 lines, 96 hunks, 20 files, +2533/-119 lines
+  forward/reverse: build/audit/a118fix30/fwd-rev-check.txt
 
-FIX28 (CLASS A MAC-arm): after the start_ap G18/G15c block, detect the CLASS A condition from the
-  decoded arm state (band object present, VAP index valid, state[1] != 2, B5/+0x64 start counter == 0)
-  and post the stock green_ap sync-start frame explicitly - the already-decoded key 0x0242 wire form
-  (hi5622_band_start_build PRIMARY, 33 B, module 0) through the phase-aware poster - bounded ONCE per
-  start_ap, fail-closed, with a 20 ms post-arm re-read (VERIFIED when state[1]==2 or counter!=0).
-  Runs for band 0 too, so an absent beaconvar2g host step cannot silently leave the MAC unarmed.
-  Deciders green_ap_posts/green_ap_rc/green_ap_verified (getters + txclass gap/gaprc/gapv fields) and
-  rate-limited dmesg.
+FIX30: bounded CLASS A green_ap arm retry - the arm gate can refuse early with -EAGAIN/-ENODATA
+  (band object/VAP not valid yet), so the driver now attempts the bounded 0x0242 arm TWICE per
+  start_ap: (1) right after the fix26 G18 retry block (before the G15c gate can abort), (2) at the
+  settled point after the band-start/G18/G15c block, only if the first did not post/verify.  Max 2
+  attempts total (counter-guarded, no unbounded loop), each a single bounded 0x0242 primary frame via
+  hi5622_frame_post_phase (29-call-site census preserved), fail-closed, 20 ms post-arm re-read
+  (VERIFIED when state[1]==2 or counter!=0).  Gate refusals now record -EAGAIN (no stale -ENODATA) and
+  log the attempt.  Deciders green_ap_posts/attempts/rc/verified in txclass
+  "gap=%u gaprc=%d gapv=%u gapa=%u" + rate-limited dmesg.
 
-ROUND419 EVIDENCE: bounded G18 retry fired twice (g18r=2 g18rc=0) but AP did not come up (ap_ready=0
-  preattach=6); decoder CLASS A (state exists, MAC NOT armed): B5+0x64 counter not 1, F1 state exists,
-  mctx+0x0C word 0x05020000 (mctx[0x0E]=2, expect 1); stock green_ap key 0x0242 -> CA 0x4AF0C is the
-  missing host step (beaconvar2g posts it for band 0, evidently did not run this boot).
+FULL KAT: run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
+  stock_setmac_once 87/87 PASS (29 frame-post call sites); A68 81/81; A60 PASS; A56 24/24; harness 55/55.
 
-TESTS: FULL run-kat.sh all 28 blocks = **exit 0**, 28/28 KAT: PASS, 0 FAIL (log
-  build/audit/a118fix28/fullkat.log), including **TrackA-5 stock_setmac_once 87/87 PASS** (the no-new-post
-  guard sees the accepted line's 29 hi5622_frame_post( call sites: the fix28 CLASS A arm uses the
-  phase-aware poster and the fix26 G18 retry reuses hi5622_scan_post_ap_seq_frames, so the census is
-  unchanged).  A68 80/80 (fix28 guard); A60 PASS; A56 24/24; harness 55/55; fwd/rev identical.
-
-FIRE-READ: "green_ap CLASS A arm posted ONCE ..." + "VERIFIED (state[1]=2 counter=1)" and txclass
-  gap=1 gaprc=0 gapv=1 on a dud-class boot; A33 ap_ready=1 preattach=0; then the association/EAPOL
-  chain on a radiating boot.
+FIRE-READ: gapa>=1 + "green_ap CLASS A arm attempt N" lines on dud-class boots; VERIFIED line and
+  gap=1 gaprc=0 gapv=1 on a successfully armed boot; A33 ap_ready=1 preattach=0; then the
+  association/EAPOL chain on a radiating boot.  Round420 (healthy, gaprc=-61) is consistent: the arm
+  is only needed/attempted when the MAC is not already armed.
