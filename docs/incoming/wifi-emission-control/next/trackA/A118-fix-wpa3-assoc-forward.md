@@ -73,9 +73,14 @@ the already-decoded stock 0x0242 message, not a raw register write.
   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8.
   module   **af4174c35bf65b4d86dc91046263c9cecb4181ef0de92f9e3a92d2acdc40d068 2296712 B**
   deploy   **bdfbb1a77aa4e00feb3c7d1b7b20a30980f637cea9d199bf3d86bdbe706cf66e  714236 B**
-* KAT: 28/28 blocks PASS; A68 **80/80** (new A118-fix28 guard: CLASS A detect + one bounded 0x0242 arm
-  + fail-closed + post-arm re-read + deciders; the accepted line's frame-post call-site census is kept -
-  the arm uses the phase-aware poster), A60 PASS, A56 24/24.  TrackA-5 no-new-post PASS.
+* KAT (FULL `run-kat.sh`, all 28 blocks): **FULL_KAT_RC=0, 28/28 blocks PASS, 0 FAIL** (log
+  build/audit/a118fix28/fullkat.log).  Includes **TrackA-5 stock_setmac_once 87/87 PASS** - the audit
+  blocker (scan.c 29 frame-post call-site census, got 30 in the fix27 package) is resolved: the fix28
+  CLASS A arm uses the phase-aware poster `hi5622_frame_post_phase()` (not counted by the guard) and
+  the fix26 bounded G18 retry reuses the existing `hi5622_scan_post_ap_seq_frames()` helper, so
+  hi5622_scan.c has exactly the accepted line's **29** `hi5622_frame_post(` call sites (verified by the
+  guard).  A68 **80/80** (new A118-fix28 guard: CLASS A detect + one bounded 0x0242 arm + fail-closed +
+  post-arm re-read + deciders), A60 PASS, A56 24/24.
 * Host harness: 55/55 PASS.
 * Patch 0088: 141,263 B, 3419 lines, 96 hunks, 20 files, +2492/-119; forward/reverse identical
   (git apply --check/apply/-R) - build/audit/a118fix28/.

@@ -25,8 +25,11 @@ ROUND419 EVIDENCE: bounded G18 retry fired twice (g18r=2 g18rc=0) but AP did not
   mctx+0x0C word 0x05020000 (mctx[0x0E]=2, expect 1); stock green_ap key 0x0242 -> CA 0x4AF0C is the
   missing host step (beaconvar2g posts it for band 0, evidently did not run this boot).
 
-TESTS: KAT 28/28 (A68 80/80 incl. the fix28 guard + TrackA-5 no-new-post PASS; A60 PASS; A56 24/24);
-  harness 55/55; fwd/rev identical.
+TESTS: FULL run-kat.sh all 28 blocks = **exit 0**, 28/28 KAT: PASS, 0 FAIL (log
+  build/audit/a118fix28/fullkat.log), including **TrackA-5 stock_setmac_once 87/87 PASS** (the no-new-post
+  guard sees the accepted line's 29 hi5622_frame_post( call sites: the fix28 CLASS A arm uses the
+  phase-aware poster and the fix26 G18 retry reuses hi5622_scan_post_ap_seq_frames, so the census is
+  unchanged).  A68 80/80 (fix28 guard); A60 PASS; A56 24/24; harness 55/55; fwd/rev identical.
 
 FIRE-READ: "green_ap CLASS A arm posted ONCE ..." + "VERIFIED (state[1]=2 counter=1)" and txclass
   gap=1 gaprc=0 gapv=1 on a dud-class boot; A33 ap_ready=1 preattach=0; then the association/EAPOL
