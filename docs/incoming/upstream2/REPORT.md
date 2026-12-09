@@ -33,7 +33,10 @@ checks that were not committed before.
 Installed by [`../upstream-dts/tools/assemble-target.sh`](../upstream-dts/tools/assemble-target.sh)
 (mapping: target-skeleton/README.md section 4). Manifest breakdown
 ([validation/assembly/target-manifest.tsv](validation/assembly/target-manifest.tsv),
-86 lines = header + 85 files):
+86 lines = header + 85 files; **2026-12-09 PR-1 refresh: regenerated to 82 files /
+83 lines from the current post-PR-gate tree, sha256 `91920260...` - see
+[validation/assembly/REFRESH-2026-12-09.md](validation/assembly/REFRESH-2026-12-09.md);
+the counts below are the historical 2026-11-26 assembly**):
 
 | group | files | destination |
 | --- | --- | --- |
@@ -190,7 +193,7 @@ Full provenance: [validation/image-build/build-config.txt](validation/image-buil
 
 | check | command (scratch) | result | log |
 | --- | --- | --- | --- |
-| sources -> tree assembly | `assemble-target.sh --check/--manifest/--verify` | PASS; 85 files; manifest byte-identical to task-238 | [validation/assembly/](validation/assembly/) |
+| sources -> tree assembly | `assemble-target.sh --check/--manifest/--verify` | PASS at the time: 85 files (2026-12-09: re-run from the current tree - 82 files, manifest `91920260...`, `--verify` OK) | [validation/assembly/](validation/assembly/), [REFRESH-2026-12-09.md](validation/assembly/REFRESH-2026-12-09.md) |
 | board DTS compile | `cpp` + `dtc` (GCC 16.2.1, DTC v1.8.1) | RC=0, 0 warnings, DTB 12,848 B `1c200daf...` | [validation/dts/build-evidence.txt](validation/dts/build-evidence.txt) |
 | board contract (24 checks) | `check-board-dts.py` on the compiled DTB | 24/24 PASS, 0 FAIL | [validation/dts/dts-check.log](validation/dts/dts-check.log) |
 | clean target rebuild | `make target/linux/clean` | CLEAN-RC=0 | [validation/image-build/clean.log](validation/image-build/clean.log) |
@@ -211,7 +214,8 @@ image is generated.
 ## 6. What this proves, and what it does not
 
 **Proves (host-only):** the target's single sources assemble into a complete
-OpenWrt target tree (85 files, byte-identical to their sources); the target
+OpenWrt target tree (82 files as of the 2026-12-09 refresh, byte-identical to their
+sources; 85 at the 2026-11-26 build); the target
 builds an image from a clean target rebuild, not just a schematic; the image
 carries a structurally validated kernel slice (gate magic, load/entry, slot
 budget), a two-volume UBI rootfs and an internally consistent sysupgrade

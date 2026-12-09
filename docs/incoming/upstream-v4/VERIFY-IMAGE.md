@@ -144,9 +144,14 @@ Post-build validation (independent read-back of the built bytes):
 
 The world log carries no compiler lines (V=s off), but the kernel compiled
 with `CONFIG_WERROR=y` and no `-Wno-error` softening in the build options, so
-any compiler warning in any file - including every series file - would have
-failed the build.  WORLD-RC=0 therefore proves zero warnings in this build
-configuration.  The `W=1`-level attribution remains the genfix2 record
+any **emitted** compiler warning in any file - including every series file -
+would have failed the build.  WORLD-RC=0 therefore proves zero emitted warnings
+in this build configuration.  **Mode caveat (added 2026-12-09, a119):** this is
+a `W=0` build, while the genfix2 compile record is `W=1`; the latter needed the
+three format families demoted for four pristine core files (the v2 form itself
+is warning-free at `W=1`).  The two records are consistent - see
+[VERIFY-COMPILE.md](VERIFY-COMPILE.md) "Format-Werror reconciliation" and
+`../../upstream/series-6.18/04-validation.md` section 34.  The `W=1`-level attribution remains the genfix2 record
 ([validation/compile-v2/warnings-itemized.txt](validation/compile-v2/warnings-itemized.txt):
 zero series warnings; the pristine-core format-family noise there is
 pre-existing and unchanged by this lane).

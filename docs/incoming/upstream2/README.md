@@ -36,8 +36,10 @@ patch series: they stay single-sourced in
 [`target-skeleton/`](../../../target-skeleton) and are installed into the
 OpenWrt tree by
 [`../upstream-dts/tools/assemble-target.sh`](../upstream-dts/tools/assemble-target.sh)
-(manifest: [../upstream-dts/validation/target-manifest.tsv](../upstream-dts/validation/target-manifest.tsv),
-86 lines / 85 installed files).
+(manifest: [validation/assembly/target-manifest.tsv](validation/assembly/target-manifest.tsv),
+83 lines / 82 installed files as of the 2026-12-09 PR-1 refresh - the 85-file
+2026-11-26 assembly is historical; see
+[validation/assembly/REFRESH-2026-12-09.md](validation/assembly/REFRESH-2026-12-09.md)).
 
 ## Honest boundary
 

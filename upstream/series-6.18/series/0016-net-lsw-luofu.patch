@@ -54,7 +54,7 @@ diff --git a/drivers/net/ethernet/hisilicon/Kconfig b/drivers/net/ethernet/hisil
 +	  port-id model has been verified against the running hardware.  The
 +	  board devicetree keeps the node disabled.  Say N unless you are
 +	  working on that port.
-+$
++
  endif # NET_VENDOR_HISILICON
 diff --git a/drivers/net/ethernet/hisilicon/Makefile b/drivers/net/ethernet/hisilicon/Makefile
 --- a/drivers/net/ethernet/hisilicon/Makefile
@@ -161,7 +161,7 @@ new file mode 100644
 + *   no request_irq()/devm_request_irq() at all. The WoE block is the only
 + *   interrupt consumer in that family and has no driver.
 + */
-+$
++
 +#include <linux/bitops.h>
 +#include <linux/clk.h>
 +#include <linux/device.h>
@@ -173,23 +173,23 @@ new file mode 100644
 +#include <linux/platform_device.h>
 +#include <linux/reset.h>
 +#include <linux/sizes.h>
-+$
++
 +/* The two window groups of the switch. */
 +#define LUOFU_LSW_DP_WINDOWS		5
 +#define LUOFU_LSW_PFE_WINDOWS		10
 +#define LUOFU_LSW_NUM_WINDOWS		\
 +	(LUOFU_LSW_DP_WINDOWS + LUOFU_LSW_PFE_WINDOWS)
-+$
++
 +/* Every register window of the block is 512 KiB. */
 +#define LUOFU_LSW_WINDOW_SIZE		SZ_512K
-+$
++
 +/*
 + * Two CRG gate clocks and four CRG reset lines are described by the vendor
 + * devicetree for the two switch sub-blocks.
 + */
 +#define LUOFU_LSW_NUM_CLOCKS		2
 +#define LUOFU_LSW_NUM_RESETS		4
-+$
++
 +/*
 + * Upper bound for the devicetree port count. The recovered queue-manager
 + * port table has 46 entries, so a port index that does not fit it could not
@@ -197,7 +197,7 @@ new file mode 100644
 + * on the software model, not a claim about the hardware port namespace.
 + */
 +#define LUOFU_LSW_MAX_PORTS		46
-+$
++
 +/**
 + * struct luofu_lsw_variant - match data of one supported SoC generation
 + * @hwver: register generation word the vendor devicetree carries
@@ -207,7 +207,7 @@ new file mode 100644
 +	u32 hwver;
 +	const char *name;
 +};
-+$
++
 +/**
 + * struct luofu_lsw_port - one switch port from the devicetree port model
 + * @index: devicetree port index (reg), ordering only
@@ -217,7 +217,7 @@ new file mode 100644
 +	u32 index;
 +	struct device_node *ethernet;
 +};
-+$
++
 +/**
 + * struct luofu_lsw - driver state
 + * @dev: device
@@ -237,12 +237,12 @@ new file mode 100644
 +	struct luofu_lsw_port ports[LUOFU_LSW_MAX_PORTS];
 +	unsigned int num_ports;
 +};
-+$
++
 +static const struct luofu_lsw_variant luofu_lsw_v250 = {
 +	.hwver = 0x250,
 +	.name = "v250",
 +};
-+$
++
 +/*
 + * The register windows in devicetree order (sorted by address). The names are
 + * the recorded register-block names of the vendor devicetree; the driver
@@ -252,19 +252,19 @@ new file mode 100644
 +	"dp", "ips", "fam", "pe", "eqm", "eps", "prbs", "pfe_glb",
 +	"pa", "ifc", "l2", "napt", "mcc", "opp", "pub",
 +};
-+$
++
 +static const char * const luofu_lsw_clock_names[LUOFU_LSW_NUM_CLOCKS] = {
 +	"lsw_dp_clk",
 +	"lsw_pfe_clk",
 +};
-+$
++
 +static const char * const luofu_lsw_reset_names[LUOFU_LSW_NUM_RESETS] = {
 +	"dp_logic",
 +	"dp_srst",
 +	"pfe_logic",
 +	"pfe_srst",
 +};
-+$
++
 +/*
 + * Resource validation. Everything here is a device-model lookup, a resource
 + * claim or an ioremap(); no register is read or written, the clocks are not
@@ -274,11 +274,11 @@ new file mode 100644
 +{
 +	struct platform_device *pdev = to_platform_device(lsw->dev);
 +	unsigned int i;
-+$
++
 +	for (i = 0; i < LUOFU_LSW_NUM_WINDOWS; i++) {
 +		const char *name = luofu_lsw_window_names[i];
 +		struct resource *res;
-+$
++
 +		res = platform_get_resource_byname(pdev, IORESOURCE_MEM, name);
 +		if (!res)
 +			return dev_err_probe(lsw->dev, -ENODEV,
@@ -290,7 +290,7 @@ new file mode 100644
 +					     name,
 +					     (unsigned long long)resource_size(res),
 +					     LUOFU_LSW_WINDOW_SIZE);
-+$
++
 +		lsw->window[i] = devm_platform_ioremap_resource_byname(pdev,
 +								      name);
 +		if (IS_ERR(lsw->window[i]))
@@ -299,14 +299,14 @@ new file mode 100644
 +					     "cannot map the %s window\n",
 +					     name);
 +	}
-+$
++
 +	return 0;
 +}
-+$
++
 +static int luofu_lsw_check_clocks(struct luofu_lsw *lsw)
 +{
 +	unsigned int i;
-+$
++
 +	for (i = 0; i < LUOFU_LSW_NUM_CLOCKS; i++) {
 +		lsw->clk[i] = devm_clk_get(lsw->dev, luofu_lsw_clock_names[i]);
 +		if (IS_ERR(lsw->clk[i]))
@@ -314,14 +314,14 @@ new file mode 100644
 +					     "missing %s clock\n",
 +					     luofu_lsw_clock_names[i]);
 +	}
-+$
++
 +	return 0;
 +}
-+$
++
 +static int luofu_lsw_check_resets(struct luofu_lsw *lsw)
 +{
 +	unsigned int i;
-+$
++
 +	for (i = 0; i < LUOFU_LSW_NUM_RESETS; i++) {
 +		lsw->reset[i] = devm_reset_control_get_exclusive(lsw->dev,
 +							 luofu_lsw_reset_names[i]);
@@ -331,20 +331,20 @@ new file mode 100644
 +					     "missing %s reset line\n",
 +					     luofu_lsw_reset_names[i]);
 +	}
-+$
++
 +	return 0;
 +}
-+$
++
 +static void luofu_lsw_ports_release(struct luofu_lsw *lsw)
 +{
 +	while (lsw->num_ports) {
 +		struct luofu_lsw_port *port = &lsw->ports[--lsw->num_ports];
-+$
++
 +		of_node_put(port->ethernet);
 +		port->ethernet = NULL;
 +	}
 +}
-+$
++
 +/*
 + * Parse the devicetree port model. The model is design-level: it describes
 + * which netdev each switch port will be attached to, but nothing here may be
@@ -358,16 +358,16 @@ new file mode 100644
 +		of_get_child_by_name(lsw->dev->of_node, "ethernet-ports");
 +	u64 seen = 0;
 +	int ret = 0;
-+$
++
 +	if (!ports)
 +		return dev_err_probe(lsw->dev, -EINVAL,
 +				     "missing ethernet-ports node\n");
-+$
++
 +	for_each_child_of_node_scoped(ports, child) {
 +		struct device_node *ethernet;
 +		unsigned int i;
 +		u32 index;
-+$
++
 +		ret = of_property_read_u32(child, "reg", &index);
 +		if (ret) {
 +			dev_err_probe(lsw->dev, ret,
@@ -375,7 +375,7 @@ new file mode 100644
 +				      child);
 +			goto out;
 +		}
-+$
++
 +		if (index >= LUOFU_LSW_MAX_PORTS) {
 +			ret = -EINVAL;
 +			dev_err_probe(lsw->dev, ret,
@@ -383,7 +383,7 @@ new file mode 100644
 +				      child, index, LUOFU_LSW_MAX_PORTS - 1);
 +			goto out;
 +		}
-+$
++
 +		if (seen & BIT_ULL(index)) {
 +			ret = -EINVAL;
 +			dev_err_probe(lsw->dev, ret,
@@ -391,14 +391,14 @@ new file mode 100644
 +				      child, index);
 +			goto out;
 +		}
-+$
++
 +		if (lsw->num_ports >= LUOFU_LSW_MAX_PORTS) {
 +			ret = -E2BIG;
 +			dev_err_probe(lsw->dev, ret,
 +				      "too many switch ports\n");
 +			goto out;
 +		}
-+$
++
 +		ethernet = of_parse_phandle(child, "ethernet", 0);
 +		if (!ethernet) {
 +			ret = -EINVAL;
@@ -407,7 +407,7 @@ new file mode 100644
 +				      child);
 +			goto out;
 +		}
-+$
++
 +		if (ethernet == lsw->dev->of_node) {
 +			dev_err_probe(lsw->dev, -EINVAL,
 +				      "%pOF: ethernet phandle points at the switch itself\n",
@@ -416,7 +416,7 @@ new file mode 100644
 +			ret = -EINVAL;
 +			goto out;
 +		}
-+$
++
 +		for (i = 0; i < lsw->num_ports; i++)
 +			if (lsw->ports[i].ethernet == ethernet)
 +				break;
@@ -428,36 +428,36 @@ new file mode 100644
 +			ret = -EINVAL;
 +			goto out;
 +		}
-+$
++
 +		lsw->ports[lsw->num_ports].index = index;
 +		lsw->ports[lsw->num_ports].ethernet = ethernet;
 +		lsw->num_ports++;
 +		seen |= BIT_ULL(index);
 +	}
-+$
++
 +	if (!lsw->num_ports) {
 +		ret = -EINVAL;
 +		dev_err_probe(lsw->dev, ret,
 +			      "ethernet-ports node has no port\n");
 +	}
-+$
++
 +out:
 +	if (ret)
 +		luofu_lsw_ports_release(lsw);
 +	return ret;
 +}
-+$
++
 +static int luofu_lsw_probe(struct platform_device *pdev)
 +{
 +	struct device *dev = &pdev->dev;
 +	struct luofu_lsw *lsw;
 +	int ret;
-+$
++
 +	lsw = devm_kzalloc(dev, sizeof(*lsw), GFP_KERNEL);
 +	if (!lsw)
 +		return -ENOMEM;
 +	lsw->dev = dev;
-+$
++
 +	lsw->variant = of_device_get_match_data(dev);
 +	if (!lsw->variant)
 +		return dev_err_probe(dev, -EINVAL, "missing SoC variant data\n");
@@ -465,30 +465,30 @@ new file mode 100644
 +		return dev_err_probe(dev, -EINVAL,
 +				     "variant v%x has no recovered switch model\n",
 +				     lsw->variant->hwver);
-+$
++
 +	ret = luofu_lsw_check_windows(lsw);
 +	if (ret)
 +		return ret;
-+$
++
 +	ret = luofu_lsw_check_clocks(lsw);
 +	if (ret)
 +		return ret;
-+$
++
 +	ret = luofu_lsw_check_resets(lsw);
 +	if (ret)
 +		return ret;
-+$
++
 +	ret = luofu_lsw_parse_ports(lsw);
 +	if (ret)
 +		return ret;
-+$
++
 +	dev_info(dev,
 +		 "LSW %s: %u windows mapped, %u clocks, %u resets and %u ports validated; no register was accessed\n",
 +		 lsw->variant->name, LUOFU_LSW_NUM_WINDOWS,
 +		 LUOFU_LSW_NUM_CLOCKS, LUOFU_LSW_NUM_RESETS, lsw->num_ports);
-+$
++
 +	luofu_lsw_ports_release(lsw);
-+$
++
 +	/*
 +	 * Refuse to bring the switch up. The node is disabled, so a normal boot
 +	 * never reaches this point; the error is loud exactly for the person
@@ -497,13 +497,13 @@ new file mode 100644
 +	return dev_err_probe(dev, -EOPNOTSUPP,
 +			     "switch programming not verified: LSW register/queue/port-id model has never been measured; refusing to program the switch\n");
 +}
-+$
++
 +static const struct of_device_id luofu_lsw_of_match[] = {
 +	{ .compatible = "hisilicon,luofu-switch", .data = &luofu_lsw_v250 },
 +	{ }
 +};
 +MODULE_DEVICE_TABLE(of, luofu_lsw_of_match);
-+$
++
 +static struct platform_driver luofu_lsw_driver = {
 +	.probe = luofu_lsw_probe,
 +	.driver = {
@@ -512,7 +512,7 @@ new file mode 100644
 +	},
 +};
 +module_platform_driver(luofu_lsw_driver);
-+$
++
 +MODULE_DESCRIPTION("HiSilicon Hi5671Y luofu internal LSW switch (draft: probe refuses)");
 +MODULE_LICENSE("GPL");
 diff --git a/Documentation/devicetree/bindings/net/hisilicon,luofu-switch.yaml b/Documentation/devicetree/bindings/net/hisilicon,luofu-switch.yaml
@@ -525,25 +525,25 @@ new file mode 100644
 +---
 +$id: http://devicetree.org/schemas/net/hisilicon,luofu-switch.yaml#
 +$schema: http://devicetree.org/meta-schemas/core.yaml#
-+$
++
 +title: HiSilicon Luofu internal Ethernet switch
-+$
++
 +maintainers:
 +  - ShibbityShwab <18537102+ShibbityShwab@users.noreply.github.com>
-+$
++
 +description: |
 +  The Hi5671Y "luofu" SoC contains an internal Ethernet switch. The wired data
 +  path is MAC -> internal switch -> PHY -> RJ45: the five GEMAC instances are
 +  the MAC side, the switch owns the queue/egress decision and the
 +  classification/forwarding tables, and the host side of the data path is the
 +  separate PIE packet engine.
-+$
++
 +  There is no DSA-style CPU-port tag in the recovered model and every wired
 +  port already has its own netdev, so the switch is described as a generic
 +  Ethernet switch with an "ethernet-ports" node (switchdev model, not DSA).
 +  Each port child names the node that provides its netdev through the
 +  "ethernet" phandle.
-+$
++
 +  The switch register space is described by 15 windows of 512 KiB each: five
 +  queue-manager windows ("dp", "ips", "fam", "eqm", "eps") and ten
 +  classification/forwarding windows ("prbs", "pfe_glb", "pa", "ifc", "l2",
@@ -552,22 +552,22 @@ new file mode 100644
 +  vendor "queue" (4 MiB) and "flow" (1 MiB) regions are DDR memory consumed by
 +  the engine, not MMIO windows, and which base is live after the bootloader
 +  devicetree fixups is not established, so they are deliberately not modelled.
-+$
++
 +  The Linux driver is a draft: it validates these resources and the port
 +  model, then refuses to probe until the register, queue and port-id model has
 +  been verified on the hardware. The node must stay disabled until then.
-+$
++
 +properties:
 +  compatible:
 +    const: hisilicon,luofu-switch
-+$
++
 +  reg:
 +    minItems: 15
 +    maxItems: 15
 +    description:
 +      The 15 switch register windows, 512 KiB each; the names are given by
 +      reg-names.
-+$
++
 +  reg-names:
 +    items:
 +      - const: dp
@@ -585,27 +585,27 @@ new file mode 100644
 +      - const: mcc
 +      - const: opp
 +      - const: pub
-+$
++
 +  clocks:
 +    maxItems: 2
 +    description: Gate clocks of the queue-manager and parser sub-blocks.
-+$
++
 +  clock-names:
 +    items:
 +      - const: lsw_dp_clk
 +      - const: lsw_pfe_clk
-+$
++
 +  resets:
 +    maxItems: 4
 +    description: Reset lines of the two sub-blocks from the CRG.
-+$
++
 +  reset-names:
 +    items:
 +      - const: dp_logic
 +      - const: dp_srst
 +      - const: pfe_logic
 +      - const: pfe_srst
-+$
++
 +  ethernet-ports:
 +    type: object
 +    description: The ports of the internal switch.
@@ -638,7 +638,7 @@ new file mode 100644
 +      - '#address-cells'
 +      - '#size-cells'
 +    additionalProperties: false
-+$
++
 +required:
 +  - compatible
 +  - reg
@@ -648,58 +648,58 @@ new file mode 100644
 +  - resets
 +  - reset-names
 +  - ethernet-ports
-+$
++
 +allOf:
 +  - $ref: /schemas/net/ethernet-switch.yaml#
-+$
++
 +additionalProperties: false
-+$
++
 +examples:
 +  - |
 +    #include <dt-bindings/clock/hisilicon,luofu-crg.h>
-+$
++
 +    osc: clock-osc {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <20000000>;
 +    };
-+$
++
 +    ahb: clock-ahb {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <200000000>;
 +    };
-+$
++
 +    apb: clock-apb {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <100000000>;
 +    };
-+$
++
 +    gemacn: clock-gemacn {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <125000000>;
 +    };
-+$
++
 +    lsw_dp: clock-lsw-dp {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <166000000>;
 +    };
-+$
++
 +    lsw_pfe: clock-lsw-pfe {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <333000000>;
 +    };
-+$
++
 +    efuse_ring: clock-efuse-ring {
 +        compatible = "fixed-clock";
 +        #clock-cells = <0>;
 +        clock-frequency = <20000000>;
 +    };
-+$
++
 +    crg: system-controller@14880000 {
 +        compatible = "hisilicon,luofu-crg", "syscon", "simple-mfd";
 +        reg = <0x14880000 0x1000>;
@@ -710,7 +710,7 @@ new file mode 100644
 +        #clock-cells = <1>;
 +        #reset-cells = <2>;
 +    };
-+$
++
 +    ethernet-switch@11000000 {
 +        compatible = "hisilicon,luofu-switch";
 +        reg = <0x11000000 0x80000>, <0x11080000 0x80000>,
@@ -729,16 +729,16 @@ new file mode 100644
 +                 <&crg 0x30 0x3>, <&crg 0x30 0x4>;
 +        reset-names = "dp_logic", "dp_srst", "pfe_logic", "pfe_srst";
 +        status = "disabled";
-+$
++
 +        ethernet-ports {
 +            #address-cells = <1>;
 +            #size-cells = <0>;
-+$
++
 +            ethernet-port@0 {
 +                reg = <0>;
 +                ethernet = <&gmac1>;
 +            };
-+$
++
 +            ethernet-port@1 {
 +                reg = <1>;
 +                ethernet = <&gmac2>;

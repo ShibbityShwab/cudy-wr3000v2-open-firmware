@@ -32,6 +32,33 @@
 > [VENDOR-STACK-ON-MAINLINE.md](VENDOR-STACK-ON-MAINLINE.md) (the working vendor-stack
 > recipe, bench instrument only).
 
+## Where the plan stands on 2026-12-09 (PR-1 posting-package refresh, host-only)
+
+**a119 / D188 action 1 (host-only; nothing posted).** The PR-1 posting package is
+refreshed and the previous "v2 not generated" statements are superseded:
+
+- **The v2 30-patch composed review form is generated and host-accepted** and is
+  the recommended posting form (owner approval pending): 30/30 patch(1)+`git am`,
+  checkpatch 0 errors / 73 warnings, `W=1` compile RC=0 with zero series
+  warnings (format-family demotions only for pristine core files; the
+  reconciliation with the image build's unsoftened `W=0` `CONFIG_WERROR=y` is
+  in `../upstream/series-6.18/04-validation.md` section 34), `dt_binding_check`
+  0 errors, and the v2-form image chain (byte-reproducible 6,256,959 B image
+  `878593b9...`).  Records: `incoming/upstream-v4/{VERIFY-COMPILE,VERIFY-IMAGE}.md`.
+- **Manifests/tree cleanup:** the assembly manifest now describes the current
+  82-file target (66 patches), the two dangling `etc/rc.d` symlinks and the
+  stale v1 generated files were fixed, and both hash inventories were regenerated
+  (`validation/sha256sums.txt` 133/133; `submission/MANIFEST.sha256` verifies
+  over the package tree).
+- **The L0 image was rebuilt from the current post-PR-gate tree** (the previous
+  L0 image `b991f4c4` predated the trims): image `27d2b9fe...`, 6,267,199 B,
+  all structural checks PASS, byte-reproducible; still never booted and marked
+  `NOT FLASHABLE-UNTIL-INSTALLED`.
+- **Still not upstream progress:** no target PR, no accepted driver series, no
+  Wi-Fi support (stays `[X]`), the install path (Path B) still never run, and
+  the one attended boot of the active-DTS change is still owed.  This does not
+  change the phase-plan caveat below.
+
 ## Where the plan stands on 2026-11-27
 
 **2026-11-27 finalization (host-only; nothing posted).** The submission package is consolidated

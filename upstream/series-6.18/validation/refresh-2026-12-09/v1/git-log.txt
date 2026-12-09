@@ -1,0 +1,20 @@
+b46a628 net: ethernet: hisilicon: use the bdinfo MAC in the Luofu GEMAC netdev
+9b34913 net: ethernet: hisilicon: add the gated Luofu LSW egress write stage
+7c6ba9f net: ethernet: hisilicon: decode Luofu PIE RX completions and TX descriptors
+af4f0ba net: ethernet: hisilicon: gate the Luofu GEMAC netdev on the LSW egress map
+778fadc net: ethernet: hisilicon: add the gated Luofu LSW write path
+f57998f net: ethernet: hisilicon: add the Luofu LSW read-only baseline probe
+7c4565d net: ethernet: hisilicon: add the Luofu PIE datapath and GEMAC front end
+4b72a83 clk: hisilicon: add the Luofu CRG clock tree
+c83aab9 ARM: mach-hisilicon: add Hi5671Y SMP bring-up support
+fd802bc soc: hisilicon: add Luofu A/B boot selector
+54ad39e net: ethernet: hisilicon: add Luofu switch probe skeleton
+6e49b24 net: ethernet: hisilicon: add Luofu PIE packet engine draft
+56565e5 clk: hisilicon: fix Luofu CRG reset polarity
+0565538 PCI: dwc: add Luofu PCIe host controller
+10556b9 thermal: add Luofu thermal sensor driver
+d4f0268 pinctrl: hisilicon: add Luofu peripheral pin controller
+1ce8068 power: reset: add Luofu machine restart driver
+f641782 net: ethernet: hisilicon: add partial Luofu GEMAC driver
+65fd8fc net: phy: add driver for HiSilicon Luofu "Genius" PHYs
+aaa4caf net: mdio: luofu: add MDIO bus controller

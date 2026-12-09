@@ -29,6 +29,21 @@ sysupgrade container; the image-built board DTB is the identical 12,848 B
 `1c200daf...` DTB from the host compile. It remains marked
 "NOT FLASHABLE-UNTIL-INSTALLED".
 
+> **2026-12-09 PR-1 refresh (a119, host-only; the statements above are the
+> 2026-11-27 historical build).** The assembly manifest was regenerated from the
+> current post-PR-gate tree: **82 files** (66 patches), sha256 `91920260...`,
+> `--verify` OK - the 85-file manifest listed the three files the PR gate
+> removed ([validation/assembly/REFRESH-2026-12-09.md](validation/assembly/REFRESH-2026-12-09.md)).
+> The L0 image was rebuilt from that tree in a pristine copy of the historical
+> build tree (all RCs=0, structural checks PASS, second clean rebuild
+> byte-identical): **6,267,199 B sha256
+> `27d2b9fea3072d1a4f64bc1729d4fed1d10d50fcdec168ea531285e78b0e44bc`**, kernel
+> slice `6fba167b...`, rootfs UBI `dfc602fa...`.  The kernel-config delta vs
+> `b991f4c4` is exactly the PR-gate CMDLINE changes; the rootfs delta is the
+> removed bench base-files.  The image is still never-booted and marked
+> `NOT FLASHABLE-UNTIL-INSTALLED`; evidence (gitignored):
+> `build/audit/a119-pr1-refresh/`.
+
 ## The four requested pieces
 
 | # | piece | where |

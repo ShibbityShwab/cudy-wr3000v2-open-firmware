@@ -1,0 +1,82 @@
+A118 - WPA3-SAE + PMF bring-up package - evidence pins (host-only, 2026-12-09)
+================================================================================
+Tree: /home/shibbityshwab/stockparity/tree (base = A115-fix5 state, patches 0001-0086)
+Kernel: /home/shibbityshwab/openwrt-lab-upstream-target/build_dir/target-arm_cortex-a9_musl_eabi/
+        linux-hisilicon_luofu/linux-6.18.60 (vermagic 6.18.60 SMP mod_unload ARMv7 p2v8)
+Cross:  openwrt-lab-upstream-target/staging_dir/toolchain-arm_cortex-a9_gcc-14.4.0_musl_eabi/bin/
+        arm-openwrt-linux-muslgnueabi-
+
+BASE (A115-fix5, before patch 0087)
+  module b023a606f5b43603943879a44dab6919552619f864a3b9cfe771f95ec716c4fa 2228996 B 111 params
+  deploy 23ea9b89a0c6fae785b0cade229462fe2e507c92f75d5d27350f5ab46405c960 684232 B
+  (preserved at /tmp/a118/baseline-art/)
+
+NEW (A118, patch 0087 applied)
+  module 6de1b06c402bef5416f746fe940e3f7974b69dc6aaa56505edf31d89b16c33c2 2230844 B 111 params
+  deploy a20df192b6d9e29c2c72deb8bdbbd53ff7e42f3b10fe79158b91e08ecd77bf5b 685080 B
+  built by tools/build.sh (two clean builds, byte-identical):
+    /tmp/a118/build1/02-clean-build.log
+    /tmp/a118/build2/02-clean-build.log
+  build gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111, .symtab/.strtab kept,
+  no .debug_*; artifact copies in build/audit/a118/build1.log, build2.log.
+
+PATCH 0087 (new file; base = the A115-fix5 tree state)
+  path   opensource/docs/incoming/wifi-emission-control/next/trackA/patches/0087-a118-wpa3-sae-pmf-bringup.patch
+  sha256 67c1f37991b8271ec4d77701a381ba5b7c1c4d714f702c7dd447ecb0b9b01f7b
+       14718 B, 329 lines, 23 hunks, 8 files:
+       hi5622_ap_mlme.c hi5622_mgmt.c hi5622_mgmt_logic.c hi5622_mgmt_logic.h
+       hi5622_sta_ops.c hi5622_sta_ops_logic.h hi5622_frames_api.h hi5622_vapscan_provider.c
+  forward/reverse check (clean copies):
+    cd /tmp/a118/verify/tree && git apply --check <patch>   -> rc 0
+    git apply <patch>;  diff -r . /tmp/a118/diff/new/tree  -> identical (rc 0)
+    git apply -R <patch>; diff -r . /tmp/a118/diff/old/tree -> identical (rc 0)
+
+CHANGED FILE HASHES (base -> new)
+  hi5622_mgmt.c              e00b8b3c1aec984583d30d607099b3bf78e5aecb18a0eb1a5c93885a5c95c1fd
+                          -> fff46ef6b6b6994a5c6528aefbb22ad96543e07d61a7b4cb49c2f410bfa2d62f
+  hi5622_mgmt_logic.c        a3cd351b5ce20fb1865e42c23de62f5506d2e454eb02018b92ea9ea85e5a0771
+                          -> 3731c0207828545bf8fd7bb821917af3107a28a68e599a57cf4e24810d0105a4
+  hi5622_mgmt_logic.h        ff3291ca9ea3fe42c64076ec277d3ae763465b03e96b574eafb0c8ddff7929f9
+                          -> 0285d45486e1831fb028bb934fcea838ee9d1ac50c3cb6289ab193c4d64d8215
+  hi5622_ap_mlme.c           0340d0ab097c0ad5b2c3d2026e7a8e0d955735e0015ee7bcb3ec870b09758fe6
+                          -> 45c0d1dcc4eb05822521c45c08f15deabbe8be770d7b8d875f098321346b2b8c
+  hi5622_sta_ops.c           d6809d238c812eb0a53a7da547aab81f33e24f1905b6c7a00407c80c5c09d1f1
+                          -> 54c0195de68fad40031186dc4eff56a89e19e48bbf3e2a080a6ad5acda522f71
+  hi5622_sta_ops_logic.h     65b7082482c19a55981933aea24200f364cece96bb75611b7bb2ddae77adcb37
+                          -> 0979da7809b493201e4444e12656d56c55eb59c50effd45df628710dfaa385b7
+  hi5622_frames_api.h        219094c944be5d17b10f378feb336f0dd1cccc72f5d10bbf4c834d1ee9c5381a
+                          -> 227aad631c67d46ebc762acd300410bc27b811282b0b935e380e8b6177cc6fcc
+  hi5622_vapscan_provider.c  1f4fe07b968e1f78f0aa4e3b08a018b123edb3b704a338873ae23171fd5292ad
+                          -> f0b099e1b01c7da5e7151ee2d3a97e60bd27e282644aed5b17c6dd8f0201b189
+
+TESTS
+  KAT:      OUT=/tmp/a118/kat bash /home/shibbityshwab/stockparity/tools/run-kat.sh -> rc 0,
+            28/28 blocks PASS; A68 49/49 (was 39/39; +10 A118 checks); logs
+            build/audit/a118/kat-run.log + kat-a68.txt.
+  harness:  gcc -std=c99 -Wall -Wextra -Werror -O2 -I$TREE \
+              next/trackA/tools/stockparity_host_frames_a49.c \
+              $TREE/h2d_frames.c $TREE/h2d_send_logic.c $TREE/hcc_core.c -o /tmp/a118/harness
+            -> 55 passed, 0 failed (sha256 cffd1e64c021daac5300fc045034c714c3ed8f1ca90c3a1d0f5130ef7c8620d3)
+  module contains: himg_mgmt_is_robust T 0x35194; strings 'robust=%u protected=%u mfp=%u',
+            'ap-mlme fwd: rx_auth_fwd=%u', 'robust_tx=%u protected_tx=%u'; modinfo parm count 111.
+
+NEW DECIDER STRINGS (first-fire reads)
+  cfg80211: add_key posted (g0 id1 cmd 0x0078 'key_add', 96 B, ... idx=4 pairwise=0 cipher=0xfac06
+            class=mgmt key_len=16 seq_len=6)
+  cfg80211: set_default_mgmt_key posted (g0 id1 cmd 0x0079 'key_default_mgmt', 68 B, ... idx=4
+            cipher=0x6 mgmt-class)
+  sta_ops: CHANGE_STATION <mac>: authorized=.. authenticated=.. associated=.. mfp=1
+  ap-mlme fwd: rx_auth_fwd=<n> (SAE/FT auth handed to cfg80211/hostapd; ...)
+  cfg80211: mgmt TX posted (subtype 0x0c ... robust=1 protected=1 mfp=1)
+  status row tail: ... | robust_tx=<n> protected_tx=<m>
+  A69 on-air: deauth/disassoc/action with FC protected set and host_len+16 B (16-B MMIE).
+
+CONFIGS (gitignored templates)
+  build/hostapd-fixtures/hostapd-wpa3-sae.conf
+  build/hostapd-fixtures/wpa-supplicant-sae.conf
+  full text also embedded in the report section 6.
+
+REFERENCES
+  DECISIONS D189; A116a sha b9c2f584; A116b sha 455e25b4; A79 sha 59d7e191; A27 sha f355a650;
+  A115 decode sha 33d47ebd; firmware F1b sha bac39a19...; vendor ko sha de78ec07...;
+  box hostapd (full/mbedtls 2026.08.07~831364bf) sha fef44f3b... size 1618388.

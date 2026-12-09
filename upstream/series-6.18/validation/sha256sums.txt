@@ -1,26 +1,27 @@
-# sha256 of the commit-ready series files and of the source target-skeleton patches.
-# Regenerated on the author host on 2026-11-29 after the genverify corrective fixes
-# (0012 insert re-anchoring, the 7 binding-example CRG clock fixes, the luofu-switch
-# kernel-doc member docs); compose.py --check is 10/10 MATCH and gen-series.py --check
-# verifies both forms byte-for-byte.  Paths are relative to the series-6.18
-# directory.  Verify with:
+# sha256 of the commit-ready series files, the v2 composed series + its composed
+# source diffs, and the source target-skeleton patches.  Regenerated on the author
+# host on 2026-12-09 (PR-1 posting-package refresh, a119) so the inventory matches
+# the current tree: the v1 form was regenerated from the fixed L0 sources (the seven
+# binding-example CRG clock fixes), the v2 form is unchanged, and all 133 entries verify.
+# compose.py --check is 10/10 MATCH and gen-series.py --check verifies both forms
+# byte-for-byte.  Paths are relative to the series-6.18 directory.  Verify with:
 #   cd opensource/upstream/series-6.18 && sha256sum -c validation/sha256sums.txt
 c5eef73ce928b2e9f1bd0f397c3164d6b7a108fc930ccf7e537b184c81eee08b  series/0001-arm-mach-hisilicon-luofu.patch
 bbb0266e2230d1c7e11ea616cd2f5591e1e3e043f042a62bc0c871f802597ad5  series/0002-arm-kconfig-textofs.patch
 3bdcf2bcee6c8a6ceece7ca1ec357702230b979eae79578d0d67cc479c05befe  series/0003-arm-textofs-nonimmediate.patch
 80f1e1887dd4e0068d2ac2b9c6362d89ad604bad62a00bd7271549318dbe2eae  series/0004-arm-clk-reset-luofu-crg.patch
-597576d9573b5b99b7b4f5abd8aa4af79f9c6c34c378b10c32dfd167a30610b0  series/0005-arm-watchdog-luofu-wdt.patch
-6ef2066695e25cf9e6cd913ed055f0ec1f180c402f77ce4ae3974af6411abdfe  series/0006-arm-mtd-nand-luofu-fmc.patch
-211ab160975d750f9e388e57b0481e5907245f50ab27afd7aa76d264adfa9a4f  series/0007-net-mdio-luofu.patch
+f5734f2f8aaa6cf7e9c03487ef7488479f383be6e5fb4c799a853fb891e8c805  series/0005-arm-watchdog-luofu-wdt.patch
+ae554a380cd3687c7d21fda793c7b7c3872c6c974bdf8667b023845a693f1957  series/0006-arm-mtd-nand-luofu-fmc.patch
+f91ce9aa3bd9fc1ce81a4c4dafe610d957bc6809b020ff70f0c53a305fae0e7b  series/0007-net-mdio-luofu.patch
 7d655b2f8a4e87c721ede45c3c6706f6f3fc2d3b587737821f592940efaddee7  series/0008-net-phy-luofu.patch
-e088e729caf1468cb570305690933afb196f7c554cc255445905be772afc551f  series/0009-net-gmac-luofu.patch
-16356ea8c90f4426055b872dde05d751a6591ac3535de1c983a88d6f326faa4b  series/0010-arm-luofu-restart.patch
+0e67ceaf3be821514ff982227f54d17b7327dcde978e1ec0af20a903d3d41660  series/0009-net-gmac-luofu.patch
+1b663279ae84f22bfff7e4330e6f277515c30ab7a3a5c8fbfbdbc88963e23503  series/0010-arm-luofu-restart.patch
 872cc563004e20c18266f5f34979cb6e6880e6a2da84fcf436bfc5ffa3179a39  series/0011-pinctrl-luofu.patch
 131ed955ee95e7e513e701337b99a890e57b1bf27f1c9e15db6f9c22622075ea  series/0012-arm-thermal-luofu-tvsensor.patch
 875d4b08d66c0e037e77828e8836a6da8bfc68edcc0186ac2e5fbe0d39481630  series/0013-arm-pci-luofu-host.patch
 8a8fba5b9f04e61c759d77a160caf31c32206ed882b97bf51c8882865f93e7eb  series/0014-arm-crg-reset-polarity.patch
-63fa32b9096dc15f85441b301daf20be246b332e2c257c6ce89dde316cc16602  series/0015-net-pie-luofu.patch
-26725a813d3bcc8bcd36076152a4455e703f0beae5e0812eb282622bc90b5532  series/0016-net-lsw-luofu.patch
+ef208290f180f819f57664a31a75494b086270ec5dcc10811705559a60151507  series/0015-net-pie-luofu.patch
+959aa23255811a89316074613339bb7351d96c88eb1f42b08abae638c17a00af  series/0016-net-lsw-luofu.patch
 471a21225db7925d1e0b70f32f1637ee8e07842774ea6a6a22996988472c4da3  series/0017-soc-luofu-boot-selector.patch
 b83933ee6b1aff92910ce5472ff428f261140f2a98fa8eed1f42cf2e6264479c  series/0018-arm-mach-hisilicon-smp.patch
 d97fd9aa2c2bc6a1110b4e88aaa851094647ce4b5084e2612e771d91e27f99e9  series/0019-arm-clk-luofu-clock-tree.patch
@@ -102,18 +103,18 @@ a70017b03f1c47149ad23507f46cce42a8200ed411118fa25d3ebcb868d1a9bf  series/v2/0001
 79ce305151f89565efcdbcb914f88cd6376907ecefa6241482e656b2623e7188  series/v2/0002-arm-kconfig-textofs.patch
 17ebcaabc76fbc33a7bab399cb49beaa5024a6779a1a77e6352a9ffee7d16620  series/v2/0003-arm-textofs-nonimmediate.patch
 b04aa57790433f6dc5d6c382745bcae2179ad8bd8beef4c7dd735b0078d104df  series/v2/0004-arm-clk-reset-luofu-crg.patch
-687cd517fc8d7200f8d5f22168908d48bd27bcd1fb648c49c0cfe61d3fe7f755  series/v2/0005-arm-watchdog-luofu-wdt.patch
-4d52df2e35888befc3ffdb188a63454c04f2029a71df7704db389e1193b79347  series/v2/0006-arm-mtd-nand-luofu-fmc.patch
-61a77a0e7872164a562ec201fb5be4bc61d503eb21622d8879f9b3bf8e89190d  series/v2/0007-net-mdio-luofu.patch
+1c31db75a764bef877a85be9e0aa4eb6c97d321ae5b8acf3a0a5a8a23546695b  series/v2/0005-arm-watchdog-luofu-wdt.patch
+a2915229a17251767eec4af9c10d63b3545ff56c1819c3d30fb50bb141cbc4d8  series/v2/0006-arm-mtd-nand-luofu-fmc.patch
+b8617def1b9bd91d85c527d12288599e38653011df0fc8d197a21d138191d64b  series/v2/0007-net-mdio-luofu.patch
 9c28decb827ef81f289fb31f1e7f9999e37a838ead1f1bd04607b568b759b51e  series/v2/0008-net-phy-luofu.patch
-8d5526fa07b2497fbfd140f4ab1e2a9a47f345e1aedd4f80dd761e0c9dc1ca00  series/v2/0009-net-gmac-luofu.patch
-15f07ff80542eb92114a7fa16a429abe79e08712730e1764283cbc5e519ea7f1  series/v2/0010-arm-luofu-restart.patch
+b704cc58b4194248478914226a3d6aaeb064643f1fb45e33d824abd8fcd0ac2c  series/v2/0009-net-gmac-luofu.patch
+05a75694ae0d01ee65b33ba3779c41023c3a899650451b5833a04da0e03902c0  series/v2/0010-arm-luofu-restart.patch
 b45c39638755ad280726cb1777dd5e466dae353ab21a44195c1ff1416eb6d329  series/v2/0011-pinctrl-luofu.patch
 27e76f4e7bb669bc3214be2919a3175149af6e5d71acc34db38a64da4139e303  series/v2/0012-arm-thermal-luofu-tvsensor.patch
 6460d92f384bb8ce549294a38424afe96e0e017c3390ab1082812391ccc2ae9b  series/v2/0013-arm-pci-luofu-host.patch
 731680821c40a9300b2512101c7127ba140a05335c40c2ffd9c5cf85b72162e2  series/v2/0014-arm-crg-reset-polarity.patch
-69ef7084558c35abf3fd7ceda5872951e153ac84208f393ebe0d33c32e8217ba  series/v2/0015-net-pie-luofu.patch
-c246d1518a5044d917b7c8338bdd1cc9f41befc9d46d2d44996cc0acc1ace159  series/v2/0016-net-lsw-luofu.patch
+df71b0c169241c1965bbb46b0336f5ef2671097f3edfb7050f025db15c2d183b  series/v2/0015-net-pie-luofu.patch
+4d4fa7e657bc3cb59b55505f9dabf31262ce0e386f5dc41edb4f06c3db81caac  series/v2/0016-net-lsw-luofu.patch
 6d4d4492e2e8d591eee98945f260834a9409dc60139a73f8fb42f552517515dc  series/v2/0017-soc-luofu-boot-selector.patch
 c39ac0b2cfd68e2a61ab1f6134afa8589a20f8eee7c9e5c106a02de8b3335a92  series/v2/0018-arm-mach-hisilicon-smp.patch
 18dda163cec4b6fdfcea9010de10d3ebb4370be3f1e9feca3e9f7463a75c6d8c  series/v2/0019-arm-clk-luofu-clock-tree.patch

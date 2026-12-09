@@ -1633,3 +1633,121 @@ No warnings from the driver at W=1.  Log:
 - hardware: the v4 board DTS/driver form is an **active change and has NOT been
   boot-tested**.  One attended boot (recovery armed) remains the gate before the
   fold replaces GP1 as the hardware-validated line.
+
+## Section 34 - 2026-12-09 a119 refresh: v2 form posting-package acceptance, both-forms re-validation, manifest regeneration, and the format-Werror reconciliation
+
+**Lane:** a119-pr1-refresh (D188 action 1, host-only: no router, no bench link,
+no UART/TFTP/flash; builds were run on this workstation only).  This section is
+the dated record for the PR-1 posting-package refresh.  It supersedes the
+"not generated" statements for the v2 form in this directory and in
+`submission/README.md`; the historical sections above stay as written.
+
+### 34.1 What changed (the package is now the v2 form)
+
+- **The 30-patch composed v2 form is generated and host-accepted** and is the
+  package's recommended posting form (owner approval pending).  The acceptance
+  records: [VERIFY-COMPILE](../docs/incoming/upstream-v4/VERIFY-COMPILE.md) +
+  `../docs/incoming/upstream-v4/validation/compile-v2/` (30/30 apply,
+  `W=1` RC=0 with zero series warnings, `dt_binding_check` 0 schema errors,
+  board DTB 12,680 B `2a5eb334...`) and
+  [VERIFY-IMAGE](../docs/incoming/upstream-v4/VERIFY-IMAGE.md) +
+  `validation/image-v2/` (v2-form image chain `make -j16 world` RC=0,
+  byte-reproducible 6,256,959 B image `878593b9...`, structural checks PASS).
+- **The v1 form was stale in the tracked tree and is regenerated.**
+  `tools/gen-series.py` (default mode) rewrote `series/0001-0026` +
+  `01-commit-messages.md` from the current L0 sources: the seven
+  binding-example CRG clock fixes (L0 patches 005/006/007/009/010/015/016) had
+  landed only in L0, and the tracked v1 patch files carried a stale generation
+  artifact (a literal `+$` on added blank lines).  The v1 form is kept as the
+  historical review form; **the v2 form is the posting form.**
+- **Both forms re-validated** on the pristine linux-6.18.60 tree
+  (`~/luofu-reval-20261122/pristine`, `--use-tree`), logs in
+  `validation/refresh-2026-12-09/`:
+
+  | form | patches | patch(1) | offsets/fuzz | git am | trees | checkpatch |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | v1 (historical) | 26 | 26/26 RC=0 | 9 offset hunks, 0 fuzz | 26/26 RC=0 | identical | 0 errors / 73 warnings (default + strict) |
+  | v2 (posting form) | 30 | 30/30 RC=0 | 16 offset hunks, 0 fuzz | 30/30 RC=0 | identical | 0 errors / 73 warnings (default + strict) |
+
+  (`tools/gen-series.py --check` is clean for both forms; `compose.py --check`
+  10/10 MATCH - re-run in this refresh.)
+- **Hash inventories regenerated.**  `validation/sha256sums.txt` now has
+  **133 entries** (66 L0 sources + 26 v1 + 30 v2 + 10 composed source diffs +
+  DTS-0001), sha256 `396c4d231b75eec82ac01e198840f224c0f7db961cf1907e7c16610e9fd64461`,
+  `sha256sum -c` 133/133 OK.  `submission/MANIFEST.sha256` now covers every
+  file of the package tree + the two single-source DTS files; the previous
+  file (105 entries, 2026-11-25) failed `sha256sum -c` on **13** entries.
+  The regenerated manifest verifies clean on **242 entries** (the payload hash
+  is recorded in the a119 report, `build/audit/a119-pr1-refresh/REPORT.md`;
+  verify with `cd submission && sha256sum -c MANIFEST.sha256`).
+- **Target-tree assembly evidence refreshed** (OpenWrt PR-1 side):
+  `../docs/incoming/upstream2/validation/assembly/` - the generator
+  `assemble-target.sh --manifest` now emits **82 files** (66 patches),
+  manifest sha256 `91920260fa344590d6d43d026a7ec171b6d7805113b6fc84d9be706daad67530`;
+  the old 85-file manifest listed three files removed by the PR gate
+  (`base-files/etc/init.d/heartbeat`, `.../luofu_record_pair`, `Kconfig`)
+  and predated the binding-example fixes.  The two dangling `etc/rc.d` symlinks
+  for those init scripts were removed from the tracked tree.
+- **L0 image rebuilt from the current post-PR-gate tree** (the previous L0
+  image `b991f4c4` predated the PR-gate trims by ~20 minutes; gitignored
+  evidence in `build/audit/a119-pr1-refresh/`): in a pristine copy of the
+  historical build tree (OpenWrt main `27663a0`, linux-6.18.60, OpenWrt GCC
+  14.4.0), `make defconfig` + `make target/linux/clean` + `make -j16 world`
+  all RC=0, producing a 6,267,199 B sysupgrade image
+  `27d2b9fea3072d1a4f64bc1729d4fed1d10d50fcdec168ea531285e78b0e44bc`, kernel
+  slice `6fba167b...`, rootfs UBI `dfc602fa...`; `fip-slice.py check` and
+  `luofu-image.py check-container` PASS, container payloads byte-identical to
+  the build products, image-built DTB/DTBO byte-identical to the v4 records.
+  The kernel-config delta vs `b991f4c4` is exactly the five PR-gate CMDLINE
+  changes plus the removed bench base-files; the image stays
+  `NOT FLASHABLE-UNTIL-INSTALLED`.
+
+### 34.2 The format-Werror record, reconciled and stated honestly
+
+The two v2 acceptance records use different build modes, and both are correct
+if read for what they measured:
+
+- **Compile record** (`VERIFY-COMPILE.md` + `validation/compile-v2/`): a
+  pristine linux-6.18.60 tree with the 30 v2 patches applied, OpenWrt GCC
+  14.4.0, the target-clone merged config (acceptance knobs: 11x
+  `CONFIG_LUOFU_*=y`, `CONFIG_WERROR=y`), compiled with
+  `make -j16 W=1 zImage`.
+  - run A (verbatim config): **RC=2**, and the only errors are **8
+    pre-existing format-family warnings in four pristine core files** that no
+    series patch touches (`security/keys/proc.c` x4
+    `-Wformat-overflow`, `arch/arm/kernel/bios32.c`,
+    `net/8021q/vlan.c` x2, `kernel/bpf/helpers.c`); the lane's control is
+    that those four files are byte-identical to pristine;
+  - run C: **RC=0** with exactly
+    `KCFLAGS="-Wno-error=format-overflow -Wno-error=format-truncation -Wno-error=suggest-attribute=format"`
+    (`zImage` links, 3,293,392 B) - every other warning class stays under
+    `CONFIG_WERROR`, and **zero** warnings or kernel-doc warnings come from
+    any series file.
+- **Image record** (`VERIFY-IMAGE.md` + `validation/image-v2/`, re-confirmed
+  by this refresh's L0 build): the same 30-patch form built through the OpenWrt
+  target system at the kernel default **`W=0`**, with `CONFIG_WERROR=y`
+  and **no `-Wno-error` anywhere** in the merged kernel config (config sha256
+  `2b33f66fcc6411f681ffac166c6bfa889652d64c3a132fd35fb61877cfc3117d`,
+  verified in the built tree; count of `-Wno-error` strings = 0),
+  `WORLD-RC=0`.  At `W=0` the nine format-family warnings of run A are not
+  emitted, so RC=0 does prove no warning was emitted *in this build*, but it is
+  a weaker mode than `-W=1`.
+- **Reconciliation:** the records do not conflict; they measure different
+  warning levels.  The honest statement is: *the v2 form is clean at `W=1`
+  with the three format families demoted only for the four untouched pristine
+  core files, and the image build is RC=0 at `W=0` with `CONFIG_WERROR=y`
+  unsoftened.*  Neither record shows a warning from a series file.  A future
+  acceptance run should state the mode explicitly (`W=0` vs `W=1`) next to
+  every "zero warnings" claim; the table above is that statement for these
+  records.
+
+### 34.3 What is still owed
+
+1. **One attended boot** of the v4 active-DTS change (board DTS `reset-gpios`
+   fold), recovery armed - unchanged from section 33.
+2. **Path-B bootstrap** for the OpenWrt target PR-1 (target-built image on the
+   inactive pair, `platform_do_upgrade` end-to-end) - bench work, see
+   `../docs/incoming/upstream2/INSTALL-PATH.md`.
+3. **Owner-only:** the real legal name for the kernel DCO `Signed-off-by` /
+   MAINTAINERS entry, and the owner's approval of the v2 30-patch form as the
+   posted form.  Nothing was sent or pushed by this refresh.

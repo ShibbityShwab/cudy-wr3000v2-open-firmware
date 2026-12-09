@@ -28,19 +28,30 @@ the CRG 004 (+014 folded), the watchdog 005, the restart 010, the pinctrl 011, t
 clock tree 019) + the three host tools + the per-board `config-6.18`. The bindings ride as their
 own review surface (the extracted YAMLs). The bench-only material is gone.
 
-## What PR-1 still needs (the owner decisions, not editing)
+## What PR-1 still needs (updated 2026-12-09; the owner decisions, not editing)
 
 1. **The MAINTAINERS entry + the real Signed-off-by identities** (the owner).
 2. **The dtbs_check against the submission-time mainline** (the expected `wifi-pcie-hog`
    warning is documented; the check itself needs the mainline's dt-schema).
-3. **The v2 review form generation** - the SUBMISSION-STATUS section 0 says the frozen 26-patch
-   form is STALE and the planned 30-patch v2 form (the 26 keep / 17 fold / 24 drop classification)
-   is **not generated**. That generation is the one remaining host-doable packaging item.
-4. **The one attended boot of a target-built image** (the install Path B bootstrap).
+   **Partially superseded:** the v2 form's `dt_binding_check` now runs with 0 schema
+   errors (`../upstream-v4/VERIFY-COMPILE.md`); the full board-DTS `dtbs_check` against
+   submission-time mainline is still owed.
+3. ~~**The v2 review form generation**~~ - **DONE 2026-12-09 (a119):** the 30-patch
+   composed form (`../../upstream/series-6.18/series/v2/`) is generated and
+   host-accepted (30/30 apply, compile+dt_binding_check+image chain PASS; v1 is
+   historical).  The owner must approve it as the posted form; the refreshed
+   package is `../../upstream/series-6.18/submission/`.
+4. **The one attended boot of a target-built image** (the install Path B bootstrap)
+   - unchanged, still owed.
+5. **The owner publication decisions** (history purge / curated repos, DCO,
+   COPYING/CONTRIBUTING, link fixes).
 
 ## The verdict
 
 **The target/DTS/image/PR-1 material is in genuine review form on every host-checkable axis.**
-What remains is: the v2 form generation (host work, well-specified but not done), the owner
-identities, the submission-time dtbs_check, and the bench-attended bootstrap. The submission
-cannot be posted today, but nothing in PR-1's scope is unreviewed or bench-only anymore.
+**2026-12-09 update:** the v2 form generation is done and host-accepted, the manifest/assembly
+stale entries are fixed and the L0 image was rebuilt from the post-PR-gate tree (image
+`27d2b9fe...`, 6,267,199 B - still never booted).  What remains is: the owner identities and
+the v2-as-posted-form approval, the submission-time dtbs_check, and the bench-attended Path-B
+bootstrap.  The submission cannot be posted today only because of those owner/bench gates;
+nothing in PR-1's host scope is unreviewed, and the bench-only material is out of scope.

@@ -105,6 +105,32 @@ The entire tree compiles and zImage links (3293392 bytes); every other warning
 class stays under `CONFIG_WERROR`
 ([make-w1-nofmterr.log](validation/compile-v2/make-w1-nofmterr.log)).
 
+### Format-Werror reconciliation with VERIFY-IMAGE (added 2026-12-09, a119)
+
+The two v2 acceptance records use different build modes and do not conflict:
+
+- **this compile record is `W=1`** on a pristine 6.18.60 tree with the 30
+  patches applied: run A (verbatim config, `CONFIG_WERROR=y`) is RC=2 and the
+  only errors are the eight pre-existing format-family warnings in four
+  pristine core files that no series patch touches; run C demotes exactly
+  `-Wno-error=format-overflow`, `-Wno-error=format-truncation` and
+  `-Wno-error=suggest-attribute=format` and is RC=0.  Every other warning
+  class stays fatal, and zero warnings come from any series file;
+- **the image record is a `W=0` build** (`VERIFY-IMAGE.md`): the OpenWrt
+  target build compiles the same 30-patch form with the kernel default
+  `W=0`, `CONFIG_WERROR=y` and **no `-Wno-error` anywhere** (kernel config
+  sha256 `2b33f66f...`, verified; 0 occurrences of `-Wno-error`), so its
+  WORLD-RC=0 proves no warning was emitted in that build - but at `W=0` the
+  nine pristine-core format warnings are not emitted in the first place.
+
+The honest combined statement is: **the v2 form is warning-free at the
+tighter `W=1` level, with the three format families demoted only for four
+untouched pristine core files; the image build is RC=0 at `W=0` with
+`CONFIG_WERROR=y` unsoftened.**  Neither record shows a warning from a
+series file.  A "zero warnings" claim must always name its mode; the full
+reconciliation is in
+`../../upstream/series-6.18/04-validation.md` section 34.
+
 ### Warning record (series files, W=1): **ZERO**
 
 | file | GCC warnings | kernel-doc warnings |

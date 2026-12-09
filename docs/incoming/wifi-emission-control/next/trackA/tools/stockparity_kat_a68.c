@@ -8,6 +8,8 @@
 #include <errno.h>
 #include <openssl/evp.h>
 #include "hi5622_ccmp_logic.h"
+#include "hi5622_mgmt_logic.h"
+#include "hi5622_key_frames.h"
 #include "dp_txrx.h"
 
 static int passed, failed;
@@ -88,6 +90,12 @@ int main(void)
 	     *fpc = slurp("hi5622_frame_post.c"),
 	     *fph = slurp("hi5622_frame_post.h"),
 	     *sl = slurp("h2d_send_logic.c"), *fp = slurp("hi5622_frame_post.c"), *dt2 = slurp("hi5622_data_tx.c");
+	/* A118 (WPA3-SAE + PMF) source pins: the mgmt TX bridge + portable
+	 * builder, the kernel frames-API struct and the provider bridge, and the
+	 * sta-ops MFP mirror. */
+	char *mg = slurp("hi5622_mgmt.c"), *mgl = slurp("hi5622_mgmt_logic.c"),
+	     *mglh = slurp("hi5622_mgmt_logic.h"), *fapi = slurp("hi5622_frames_api.h"),
+	     *vsp = slurp("hi5622_vapscan_provider.c"), *soc = slurp("hi5622_sta_ops.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
 
@@ -473,6 +481,155 @@ int main(void)
       strstr(dt, "d->recov_retries = wretries;") != NULL &&
       strstr(dt, "d->recov_ret = prc;") != NULL &&
       strstr(dt, "recov_retries=%u recov_ret=%d") != NULL);
+	/* ---- A118 (WPA3-SAE + PMF) guards: the IGTK/default-mgmt wire
+	 * mapping (item 1), the robust-mgmt Protected-bit construction (item
+	 * 2) and the source-level hooks (SAE auth forwarding / PMF mirror /
+	 * the protect request crossing the kernel frames-API provider
+	 * boundary).  Host-only; no tree change is made here. */
+	{
+		static const u8 deauth_fc[26] = {
+			0xc0, 0x00, 0x00, 0x00,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x02,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x01,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x01,
+			0x00, 0x00, 0x07, 0x00
+		};
+		static const u8 action_fc[26] = {
+			0xd0, 0x00, 0x00, 0x00,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x02,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x01,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x01,
+			0x08, 0x00, 0x01, 0x00
+		};
+		static const u8 assoc_req[28] = {
+			0x00, 0x00, 0x00, 0x00,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x02,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x01,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x01,
+			0x00, 0x00, 0x01, 0x00, 0x00, 0x00
+		};
+		static const u8 data_fc[28] = {
+			0x08, 0x01, 0x00, 0x00,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x02,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x01,
+			0x02, 0x00, 0x68, 0x69, 0x35, 0x01,
+			0x00, 0x00, 0xaa, 0xaa, 0x03, 0x00
+		};
+		u8 auth_fc[26], wire[HIMG_MGMT_TX_MAX_TOTAL];
+		struct hkf_key_params kp;
+		struct hkf_default_key_params dp;
+		struct hkf_frame kf;
+		struct himg_tx_params hp;
+		size_t wl = 0;
+		u32 u;
+
+		memcpy(auth_fc, deauth_fc, sizeof(auth_fc));
+		auth_fc[0] = 0xb0;	/* authentication: not a robust frame */
+
+		/* (1) IGTK install: NL80211 NEW_KEY idx 4/5, cipher
+		 * BIP-CMAC-128 (6) / BIP-CMAC-256 (13) -> firmware worker
+		 * 0xA5825's mgmt class mask 0x3840, 0x0078 body 0x44. */
+		memset(&kp, 0, sizeof(kp));
+		kp.key_index = 4u;
+		kp.pairwise = 0u;
+		kp.cipher = 0x000fac06u;	/* WLAN_CIPHER_SUITE_AES_CMAC */
+		kp.key_len = 16u;
+		kp.seq_len = 6u;
+		memset(kp.key, 0x11, sizeof(kp.key));
+		memset(kp.seq, 0x22, sizeof(kp.seq));
+		check("A118 IGTK idx4 BIP-CMAC-128(6) -> mgmt class 0x3840 + 0x0078 body",
+		      hkf_cipher_classify(0x000fac06u) == HKF_CIPHER_MGMT &&
+		      hkf_cipher_classify(0x000fac0du) == HKF_CIPHER_MGMT &&
+		      hkf_cipher_classify(0x000fac0bu) == HKF_CIPHER_MGMT &&
+		      hkf_cipher_classify(0x000fac04u) == HKF_CIPHER_DATA &&
+		      hkf_key_params_validate(&kp) == 0 &&
+		      hkf_build_add_key(&kf, 0u, 0u, &kp) == 0 &&
+		      kf.cmd == 0x0078u && kf.len == 96u &&
+		      kf.buf[24] == 4u && kf.buf[25] == 0u &&
+		      kf.buf[24 + 8] == 0x11u &&
+		      kf.buf[24 + 0x28] == 0x22u &&
+		      (u = (u32)kf.buf[24 + 0x38] |
+			   ((u32)kf.buf[24 + 0x39] << 8), u) == 16u &&
+		      (u = (u32)kf.buf[24 + 0x3c] |
+			   ((u32)kf.buf[24 + 0x3d] << 8), u) == 6u &&
+		      kf.buf[24 + 0x40] == 0x06u);
+		kp.key_index = 5u;
+		kp.cipher = 0x000fac0du;	/* BIP-CMAC-256 */
+		check("A118 IGTK idx5 BIP-CMAC-256(13) accepted; data cipher on idx4 refused",
+		      hkf_key_params_validate(&kp) == 0 &&
+		      hkf_build_add_key(&kf, 0u, 0u, &kp) == 0 &&
+		      kf.buf[24] == 5u && kf.buf[24 + 0x40] == 0x0du &&
+		      (kp.key_index = 4u, kp.cipher = 0x000fac04u,
+		       hkf_key_params_validate(&kp) != 0));
+		/* (2) default management key: NL80211 SET_KEY DEFAULT_MGMT ->
+		 * 0x0079 mgmt body (idx, class flag, cipher byte at +0x04). */
+		memset(&dp, 0, sizeof(dp));
+		dp.key_index = 4u;
+		dp.mgmt = 1u;
+		dp.unicast = 0u;
+		dp.multicast = 1u;
+		dp.cipher = 0x000fac06u;
+		check("A118 default-mgmt 0x0079 body: idx4, class flag, cipher byte 6",
+		      hkf_default_key_params_validate(&dp) == 0 &&
+		      hkf_build_default_key(&kf, 0u, 0u, &dp) == 0 &&
+		      kf.cmd == 0x0079u && kf.len == 68u &&
+		      kf.buf[24] == 4u && kf.buf[25] == 0u &&
+		      kf.buf[26] == 1u && kf.buf[28] == 0x06u);
+		dp.cipher = 0x000fac04u;
+		check("A118 default-mgmt refuses a data cipher (worker 0x520b class gate)",
+		      hkf_default_key_params_validate(&dp) == -EOPNOTSUPP);
+		/* (3) robust-mgmt classification + Protected-bit stamp. */
+		check("A118 robust mgmt = deauth/disassoc/action only",
+		      himg_mgmt_is_robust(deauth_fc, sizeof(deauth_fc)) == 1 &&
+		      himg_mgmt_is_robust(action_fc, sizeof(action_fc)) == 1 &&
+		      himg_mgmt_is_robust(assoc_req, sizeof(assoc_req)) == 0 &&
+		      himg_mgmt_is_robust(auth_fc, sizeof(auth_fc)) == 0 &&
+		      himg_mgmt_is_robust(data_fc, sizeof(data_fc)) == 0 &&
+		      himg_mgmt_is_robust(NULL, 26) == 0 &&
+		      himg_mgmt_is_robust(deauth_fc, 10) == 0);
+		memset(&hp, 0, sizeof(hp));
+		hp.frame = deauth_fc;
+		hp.frame_len = (u16)sizeof(deauth_fc);
+		hp.cookie = 1u;
+		hp.user_id = 1u;
+		hp.protect = 1u;
+		check("A118 builder stamps the 802.11 Protected bit on a robust frame",
+		      himg_build_hcc_mgmt_tx(wire, sizeof(wire), &wl, &hp) == 0 &&
+		      wl == (size_t)HIMG_MGMT_TX_FRAME_OFF + sizeof(deauth_fc) &&
+		      wire[HIMG_MGMT_TX_FRAME_OFF] == 0xc0u &&
+		      (wire[HIMG_MGMT_TX_FRAME_OFF + 1u] & 0x40u) != 0u);
+		hp.protect = 0u;
+		check("A118 builder leaves the Protected bit clear when not requested",
+		      himg_build_hcc_mgmt_tx(wire, sizeof(wire), &wl, &hp) == 0 &&
+		      wl == (size_t)HIMG_MGMT_TX_FRAME_OFF + sizeof(deauth_fc) &&
+		      (wire[HIMG_MGMT_TX_FRAME_OFF + 1u] & 0x40u) == 0u);
+		hp.protect = 1u;
+		hp.frame = assoc_req;
+		hp.frame_len = (u16)sizeof(assoc_req);
+		check("A118 builder fail-closed: no Protected bit on a non-robust mgmt frame",
+		      himg_build_hcc_mgmt_tx(wire, sizeof(wire), &wl, &hp) == -EINVAL);
+		hp.frame = data_fc;
+		hp.frame_len = (u16)sizeof(data_fc);
+		check("A118 builder fail-closed: no Protected bit on a data frame",
+		      himg_build_hcc_mgmt_tx(wire, sizeof(wire), &wl, &hp) == -EINVAL);
+		/* (4) source hooks: SAE auth forwarding, PMF mirror, protect
+		 * request across the kernel frames-API provider boundary. */
+		check("A118 source hooks (SAE fwd + PMF mirror + protect bridge)",
+		      mg && mgl && mglh && fapi && vsp && soc &&
+		      strstr(am, "hap.rx_auth_fwd++;") != NULL &&
+		      strstr(am, "hap_forward_to_host(f);") != NULL &&
+		      strstr(am, "hap_auth_add(req.sa);") != NULL &&
+		      strstr(am, "ap-mlme fwd: rx_auth_fwd=%u") != NULL &&
+		      strstr(soc, "hsop_flag_mfp") != NULL &&
+		      strstr(soc, "s->mfp = (int)hsop_flag_mfp") != NULL &&
+		      strstr(mg, "robust = himg_mgmt_is_robust(params->buf, params->len) != 0;") != NULL &&
+		      strstr(mg, "p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);") != NULL &&
+		      strstr(mg, "| robust_tx=%u protected_tx=%u") != NULL &&
+		      strstr(mglh, "int himg_mgmt_is_robust(const himg_u8 *frame, size_t len);") != NULL &&
+		      strstr(mgl, "wire[HIMG_MGMT_TX_FRAME_OFF + 1u] |= 0x40u;") != NULL &&
+		      strstr(fapi, "u8\tprotect;") != NULL &&
+		      strstr(vsp, "hp.protect = p->protect;") != NULL);
+	}
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

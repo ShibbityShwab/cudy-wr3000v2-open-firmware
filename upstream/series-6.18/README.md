@@ -6,7 +6,33 @@ series that currently lives as plain patches in
 not replace or modify those files: it is a review artefact that adds
 commit messages, a cover letter, a MAINTAINERS proposal, a tree/order
 rationale, and a repeatable host-only validation, plus a commit-ready
-(format-patch style) copy of the same 26 patches.
+(format-patch style) copy of the same 26 patches, plus the 30-patch
+composed v2 form in `series/v2/` and its companion DTS series entry.
+
+> **2026-12-09 PR-1 posting-package refresh (a119, host-only; nothing was
+> sent).**  The **30-patch v2 composed form is generated and host-accepted**
+> and is the package's recommended posting form (the owner still has to approve
+> it as the posted form).  Evidence: 30/30 patch(1) + `git am` (0 fuzz, 0
+> rejects), tree equivalence, checkpatch 0 errors / 73 warnings, full `W=1`
+> kernel compile RC=0 (the only `-Wno-error` demotions are the three
+> format families in four **pristine core** files - see the reconciliation in
+> `04-validation.md` section 34 and
+> `../../docs/incoming/upstream-v4/VERIFY-COMPILE.md`), `dt_binding_check`
+> with zero schema errors, board DTB 12,680 B `2a5eb334...`, and the v2-form
+> OpenWrt image chain `make -j16 world` RC=0 producing the byte-reproducible
+> 6,256,959 B image `878593b9...`.  The **v1 form was regenerated from the
+> current L0 sources** (the seven binding-example fixes that had landed only in
+> L0; the tracked v1 files were stale and carried a `+$` generation artifact on
+> added blank lines) and re-validated in the same refresh; it is kept as the
+> historical review form.  Inventory hashes are regenerated:
+> `validation/sha256sums.txt` (all entries verify) and
+> `submission/MANIFEST.sha256` (the previous file had 13 stale hashes); the
+> release line stands at **v4 55/55 PASS** (manifest `e077544b...`).  Still
+> open: the **one attended boot** of the v4 active-DTS change (and, for the
+> OpenWrt target PR-1, the Path-B bootstrap), plus the owner decisions (real
+> `Signed-off-by`/MAINTAINERS identity; v2 as the posted form).  Details/logs:
+> `04-validation.md` section 34, `../../docs/incoming/upstream-v4/`, and
+> `build/audit/a119-pr1-refresh/` (gitignored evidence).
 
 > **v2 composed-form update (2026-11-29, host-only; nothing was sent).**  The
 > 16 folds are executed in the composition layer: `tools/gen-series.py --v2`
@@ -33,13 +59,12 @@ rationale, and a repeatable host-only validation, plus a commit-ready
 > host validators re-ran **PASS** (L2: 26/26 patch(1)+git am, identical trees,
 > checkpatch 0 errors / 73 warnings; L1: 55/55 patch(1), 0 fuzz, DTS + DTS-0001
 > contracts OK) and the folded driver compiles RC=0 at W=1.  Details and logs:
-> `../../docs/incoming/upstream-v4/`.  The 30-patch v2 form is **still not
-> generated**: this fold was its last content *decision*, but the other 16
-> content folds (list in the v4 status) and one attended boot of the
-> active-DTS change remain.  See
-> `../../docs/incoming/upstream-v4/V2-REVIEW-FORM-STATUS.md`.  Older
-> "26 patches unchanged / v1 frozen" statements below are superseded for patch
-> 0013 content and the DTS.
+> `../../docs/incoming/upstream-v4/`.  **Superseded 2026-12-09:** the 16
+> content folds were executed in the composition layer and the 30-patch v2 form
+> is generated and host-accepted (see the 2026-12-09 block above); the one
+> attended boot of the active-DTS change and the owner posting decisions remain.
+> Older "26 patches unchanged / v1 frozen" statements below are superseded for
+> patch 0013 content and the DTS.
 
 Status: **upstream review form; the target image built from this patch
 stack is bench-verified, but the series itself has had no upstream review
@@ -98,13 +123,15 @@ generated artefacts were stale.  They are regenerated:
   (`beedd07b...`; manifest sha256 `98931166...`); `validation/` and
   `validation/release-line/` refreshed from a full re-run;
   `validation/sha256sums.txt` regenerated (93 entries: 26 series + 66 L0 source
-  patches + DTS-0001; sha256 `35c465bc...`; `sha256sum -c` 93/93 OK);
+  patches + DTS-0001; sha256 `35c465bc...`; `sha256sum -c` 93/93 OK; **superseded
+  2026-12-09: 133 entries, sha256 `396c4d23...` - see `04-validation.md` section 34**);
 - re-validation: review form 26/26 patch(1)+git am, identical trees, **0 errors /
   73 warnings** (patch 0013 alone: 0/17); release line 55/55, 0 fuzz/0 rejects,
   strict `git apply` 55/55; target DTS DTB 12,865 B sha256 `d8b41ac3...`
   (pad 12,872 B); DTS-0001 DTB 12,697 B sha256 `288a5c3f...` (pad 12,704 B); PCIe
   `dt_binding_check` RC=0 (dtschema 2026.9); `submission/MANIFEST.sha256`
-  regenerated (105 entries).  Detail: `04-validation.md` section 32.
+  regenerated (105 entries; **superseded 2026-12-09: the package-tree manifest,
+  see `04-validation.md` section 34**).  Detail: `04-validation.md` section 32.
 
 **Hardware caveat:** patch 013 is hardware-proven (link trains, both endpoints
 enumerate), but the 2026-11-22 DTS additions still need one regression boot as a
@@ -317,9 +344,11 @@ v2 30/30); `run-validation.sh --series series/v2` **30/30 patch(1), 0 fuzz,
 73 warnings** (default and strict, the same 73 as the v1 form).  The composed
 entries are emitted as recorded tree-diff sections with the drop lists
 recorded in each descriptor.  Logs: `validation/series-v2/` (summary +
-matrices + checkpatch + harness).  The composed form is **host-accepted**;
-the compile/dt_binding_check/image-chain acceptance and the one attended
-boot remain - see the v2 note at the top of this file.
+matrices + checkpatch + harness).  **The composed form is host-accepted**
+(the compile/`dt_binding_check`/image-chain acceptance has since passed -
+`VERIFY-COMPILE.md`, `VERIFY-IMAGE.md`; see `04-validation.md` section 34
+and the v2 note at the top of this file).  The one attended boot of the
+active-DTS change remains.
 
 **Current (2026-11-22 final re-run):** review form 26/26 patch(1) and `git am`,
 identical trees, 3 offset hunks, 0 fuzz, 0 rejects, **0 errors / 73 warnings** (patch
@@ -330,8 +359,11 @@ DTS-0001 (sha256 `33956380...`, 712 lines) applies, its DTS is byte-identical to
 the **filtered** target DTS and compiles to a 12,697 B DTB sha256 `288a5c3f...`
 (pad 12,704 B); PCIe `dt_binding_check` RC=0 (dtschema 2026.9);
 `gen-series.py --check` clean; `validation/sha256sums.txt` 93 entries
-(`sha256sum -c` 93/93); release-line manifest sha256 `98931166...`;
-`submission/MANIFEST.sha256` 105 entries.  Detail: `04-validation.md` section 32.
+(`sha256sum -c` 93/93; **superseded 2026-12-09: 133 entries, all verify**);
+release-line manifest sha256 `98931166...` (superseded by the v4 line
+`e077544b...`); `submission/MANIFEST.sha256` 105 entries (**superseded
+2026-12-09: regenerated over the package tree**).  Detail: `04-validation.md`
+section 32; current state: section 34.
 **Hardware status:** patch 013 is hardware-proven **without board-GPIO driver code**
 (image W27b sha256 `4af1d1fa...`: both RC links trained, both endpoints enumerated,
 GPIO0 DDR/DATA = 0x1330000f with the DTS hog alone), and the 2026-11-22 DTS additions

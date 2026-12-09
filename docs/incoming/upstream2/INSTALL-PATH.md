@@ -23,11 +23,20 @@ slot. That is the honest scope of what has been executed.
 ## Path B - the upstream target's sysupgrade (NEVER RUN)
 
 The target built from the (now PR-gate-cleaned) skeleton produces a
-6,267,199 B sysupgrade container (sha256 `b991f4c4...`), the kernel slice
-(3,370,590 B, gate `0xd7b7ab1e`) and the two-volume UBI rootfs. **No device has
-booted an image built from the upstream target.** That is the PR-READINESS's
-item 3.1 and SUBMISSION-STATUS's open item: the target recipe is host-build-
-verified only.
+6,267,199 B sysupgrade container and the two-volume UBI rootfs.  **No device
+has booted an image built from the upstream target.** That is the
+PR-READINESS's item 3.1 and SUBMISSION-STATUS's open item: the target recipe is
+host-build-verified only.
+
+**2026-12-09 update (a119 PR-1 refresh, still NEVER RUN):** the historical
+container `b991f4c4...` predated the PR-gate trims; the current post-PR-gate
+L0 image is **6,267,199 B sha256 `27d2b9fea3072d1a4f64bc1729d4fed1d10d50fcdec168ea531285e78b0e44bc`**
+(kernel slice 3,366,566 B `6fba167b...`, rootfs UBI 2,883,584 B
+`dfc602fa...`), built from the current 82-file target tree in a pristine copy
+of the historical build tree (all RCs=0, structural checks PASS, second clean
+rebuild byte-identical).  It is still marked `NOT FLASHABLE-UNTIL-INSTALLED`
+and has still never been booted.  Evidence: `build/audit/a119-pr1-refresh/`
+in the parent repository (gitignored).
 
 The `DEVICE_PACKAGES`/factory-stanza status in `image/luofu.mk` is deliberate:
 the install path is an open question, and a factory/recovery stanza must not be

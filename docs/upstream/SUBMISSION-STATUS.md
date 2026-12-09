@@ -1,8 +1,8 @@
 # Upstream submission status - HiSilicon luofu / Cudy WR3000 v2.0 (board R116)
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 
-**Status:** 2026-11-27 (finalization update in section 0; treat the 2026-11-22 verdict
-below as history where superseded). **This page is the definitive submission checklist for the
+**Status:** 2026-12-09 (PR-1 posting-package refresh, section 0.2; 2026-11-29 v4
+update section 0.1; treat the 2026-11-22 verdict below as history where superseded). **This page is the definitive submission checklist for the
 upstream packaging lane** (task-65): per-item status, evidence pointers, remaining
 work and the proposed `openwrt/openwrt` series split.  It is host-only packaging
 state; no build was run and no device was touched to produce it.  The live state of
@@ -34,7 +34,8 @@ The load-bearing changes to the 2026-11-22 verdict below:
   and DTS-0001 still contains the hog. L1 is 55 patches and must become 56 (add 013a).
 - **The planned v2 form is 30 kernel patches + DTS-0001**, with the fold decisions, four new RFC
   entries (EQM/PFE-IFC/NAPT/PIE exception delivery), acceptance criteria and regeneration
-  procedure specified - **not generated**. Classification: 26 keep / 17 fold / 24 drop.
+  procedure specified - **not generated** (superseded 2026-12-09: generated and
+  host-accepted, section 0.2). Classification: 26 keep / 17 fold / 24 drop.
   `gen-series.py --check` is clean (26) and there is no drift in the generated v1 files.
 - **Wi-Fi: real bench AP milestone, research-only.** On 2026-11-27 hostapd reached AP-ENABLED
   (`cudy-ap-test`) and the vendor firmware consumed the four AP-start messages, on the
@@ -74,7 +75,8 @@ package host-side; the detailed report is
   0 errors / 73 warnings, `gen-series.py --check` clean; L1 validator PASS
   55/55, 0 fuzz, DTS + DTS-0001 contracts OK; DTS-0001 v4 sha256
   `6fa1c690...`; folded driver compiles RC=0 at W=1 (OpenWrt GCC 14.4.0).
-- **Still open:** the v2 30-patch form is **not generated** - the fold was the
+- **Still open:** the v2 30-patch form is **not generated** (superseded
+  2026-12-09: generated and host-accepted, section 0.2) - the fold was the
   last content *decision*, but the other 16 content folds (027/031/032/036/038/
   041/043/044/046/048/051/053/059/060/066/067) and **one attended boot of the
   active-DTS change** remain, plus the full submission-package refresh (v1
@@ -83,6 +85,50 @@ package host-side; the detailed report is
 - **DTS claims above are stale:** DTS-0001 no longer contains the
   `wifi-pcie-hog`; the single source is 715 lines and the board DTB compiles to
   12,848 B (host dtc) without needing the pad step in this run.
+
+## 0.2 2026-12-09 a119 PR-1 posting-package refresh (read first)
+
+Host-only (no device, no flash; the only build was the L0 image rebuild on this
+workstation).  The full record is `../../upstream/series-6.18/04-validation.md`
+section 34; the gitignored build evidence is
+`build/audit/a119-pr1-refresh/` in the parent repository.
+
+- **The v2 30-patch composed form is generated and host-accepted** and is the
+  package's recommended posting form (owner approval pending).  Evidence:
+  30/30 patch(1)+git am (identical trees), checkpatch 0 errors / 73 warnings,
+  full `W=1` compile RC=0 with **zero series warnings** (three format families
+  demoted only for four pristine core files - reconciled with the image build's
+  unsoftened `W=0` `CONFIG_WERROR=y` in `04-validation.md` section 34),
+  `dt_binding_check` 0 schema errors, board DTB 12,680 B `2a5eb334...`, and
+  the v2-form image chain `make -j16 world` RC=0 producing the
+  byte-reproducible 6,256,959 B image `878593b9...`.  Records:
+  `../incoming/upstream-v4/{VERIFY-COMPILE,VERIFY-IMAGE}.md`.
+- **The v1 form was regenerated and re-validated** (26/26, 0 errors / 73
+  warnings) and is kept as the historical review form; **the v2 form is the
+  posting form**.  DTS-0001 v4 `6fa1c690...`; release line v4 unchanged at
+  **55 include / 11 exclude**, manifest `e077544b...`.
+- **Manifests regenerated:** the tracked assembly manifest now describes the
+  current **82-file** target tree (66 patches) - the old 85-file manifest listed
+  the PR-gate-removed `init.d/heartbeat`, `init.d/luofu_record_pair` and
+  `Kconfig`; the two dangling `etc/rc.d` symlinks for those init scripts were
+  removed from the tracked tree.  `validation/sha256sums.txt` is 133 entries
+  (all verify); `submission/MANIFEST.sha256` covers the whole package tree and
+  verifies (the old 105-entry file had 13 stale hashes).
+- **L0 image rebuilt from the current post-PR-gate tree** (the previous L0
+  image `b991f4c4` predated the PR-gate trims by ~20 minutes): pristine copy of
+  the historical build tree, `make defconfig` + `make target/linux/clean` +
+  `make -j16 world` all RC=0, image `27d2b9fe...` 6,267,199 B, kernel slice
+  `6fba167b...`, rootfs UBI `dfc602fa...`; `fip-slice.py check` and
+  `luofu-image.py check-container` PASS, container payloads byte-identical,
+  DTB/DTBO byte-identical to the v4 records, second clean rebuild identical
+  (byte-reproducible).  The image remains `NOT FLASHABLE-UNTIL-INSTALLED`.
+- **Still open:** one attended boot of the v4 active-DTS change; the OpenWrt
+  target PR-1 Path-B bootstrap; owner-only: the real DCO/MAINTAINERS identity
+  and approval of v2 as the posted form.  Wi-Fi stays `[X]` out of scope.
+- **Checklist rows above superseded by this section:** item 4/5/25 image and
+  manifest entries, and every "v2 not generated" statement in items 0/0.1, the
+  series/submission READMEs and the roadmap.  Section 1's target-image statement
+  is historical: the current L0 image is `27d2b9fe...` (still never booted).
 
 ## 1. Verdict (one screen)
 

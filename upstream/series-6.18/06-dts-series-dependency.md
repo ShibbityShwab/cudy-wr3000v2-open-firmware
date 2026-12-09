@@ -210,7 +210,9 @@ added DTS has no `wifi-pcie-hog`; release-line manifest sha256 `17d714be...`,
 re-ran unchanged: 26/26 `patch(1)` and `git am`, identical trees, 3 offset
 hunks, 0 fuzz, checkpatch 0 errors / 73 warnings, `gen-series.py --check` clean.
 Nothing was sent; the v2 30-patch form is still not generated (the 013a -> DT
-`reset-gpios` fold is the remaining content decision).
+`reset-gpios` fold is the remaining content decision).  **(Superseded
+2026-12-09: the v2 form is generated and host-accepted - `04-validation.md`
+section 34; DTS-0001 remains `6fa1c690...`.)**
 
 **2026-11-22 result (historical):** L1 release line 55/55 patch(1) RC=0, 3 offset
 hunks, 0 fuzz, 0 rejects, strict `git apply` 55/55; target board DTS compiles

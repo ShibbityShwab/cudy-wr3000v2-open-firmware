@@ -1,0 +1,30 @@
+0001-arm-mach-hisilicon-luofu.patch :: total: 0 errors, 1 warnings, 95 lines checked
+0002-arm-kconfig-textofs.patch :: total: 0 errors, 0 warnings, 25 lines checked
+0003-arm-textofs-nonimmediate.patch :: total: 0 errors, 0 warnings, 42 lines checked
+0004-arm-clk-reset-luofu-crg.patch :: total: 0 errors, 18 warnings, 492 lines checked
+0005-arm-watchdog-luofu-wdt.patch :: total: 0 errors, 2 warnings, 374 lines checked
+0006-arm-mtd-nand-luofu-fmc.patch :: total: 0 errors, 2 warnings, 813 lines checked
+0007-net-mdio-luofu.patch :: total: 0 errors, 3 warnings, 371 lines checked
+0008-net-phy-luofu.patch :: total: 0 errors, 2 warnings, 0 checks, 72 lines checked
+0009-net-gmac-luofu.patch :: total: 0 errors, 2 warnings, 301 lines checked
+0010-arm-luofu-restart.patch :: total: 0 errors, 2 warnings, 440 lines checked
+0011-pinctrl-luofu.patch :: total: 0 errors, 2 warnings, 1003 lines checked
+0012-arm-thermal-luofu-tvsensor.patch :: total: 0 errors, 2 warnings, 567 lines checked
+0013-arm-pci-luofu-host.patch :: total: 0 errors, 17 warnings, 923 lines checked
+0014-arm-crg-reset-polarity.patch :: total: 0 errors, 1 warnings, 45 lines checked
+0015-net-pie-luofu.patch :: total: 0 errors, 2 warnings, 761 lines checked
+0016-net-lsw-luofu.patch :: total: 0 errors, 2 warnings, 692 lines checked
+0017-soc-luofu-boot-selector.patch :: total: 0 errors, 3 warnings, 436 lines checked
+0018-arm-mach-hisilicon-smp.patch :: total: 0 errors, 1 warnings, 189 lines checked
+0019-arm-clk-luofu-clock-tree.patch :: total: 0 errors, 2 warnings, 931 lines checked
+0020-net-pie-datapath-luofu.patch :: total: 0 errors, 2 warnings, 0 checks, 2181 lines checked
+0021-net-lsw-init-luofu.patch :: total: 0 errors, 2 warnings, 1456 lines checked
+0022-net-lsw-qidmap-write-luofu.patch :: total: 0 errors, 2 warnings, 1051 lines checked
+0023-net-gmac-netdev-connect-luofu.patch :: total: 0 errors, 1 warnings, 178 lines checked
+0024-net-pie-completion-decode-luofu.patch :: total: 0 errors, 1 warnings, 0 checks, 1015 lines checked
+0025-net-lsw-egress-luofu.patch :: total: 0 errors, 0 warnings, 0 checks, 695 lines checked
+0026-net-gmac-bdinfo-mac-nvmem.patch :: total: 0 errors, 1 warnings, 1 checks, 375 lines checked
+0027-net-lsw-eqm-qminit.patch :: total: 0 errors, 0 warnings, 0 checks, 1308 lines checked
+0028-net-lsw-pfe-init.patch :: total: 0 errors, 0 warnings, 0 checks, 860 lines checked
+0029-net-lsw-napt-init.patch :: total: 0 errors, 0 warnings, 0 checks, 406 lines checked
+0030-net-pie-exception-delivery.patch :: total: 0 errors, 0 warnings, 0 checks, 47 lines checked

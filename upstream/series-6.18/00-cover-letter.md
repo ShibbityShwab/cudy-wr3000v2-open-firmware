@@ -1,5 +1,26 @@
 # [PATCH 00/26] ARM: hisilicon: add Hi5671Y "luofu" (Cudy WR3000 v2) platform and driver support
 
+> **2026-12-09 v2 posting-form update (a119 PR-1 posting-package refresh;
+> host-only, nothing was sent).**  The **30-patch composed v2 form is generated
+> and host-accepted** (`../series/v2/`: 19 entries 1:1 with the v1 form, 11
+> composed from 16 L0 patches; `tools/gen-series.py --check` verifies v1 26/26
+> and v2 30/30 byte-for-byte) and it is the package's recommended posting form
+> - the title line above and the v1 narrative below are the **historical**
+> form.  The posting subject for the v2 form is
+> `[RFC PATCH 00/30] ARM: hisilicon: add Hi5671Y "luofu" (Cudy WR3000 v2) platform and driver support`,
+> and the one-page forwardable draft is `submission/cover-email-draft.md`.
+> v2 facts, all host-only: 30/30 patch(1) + `git am` (identical trees),
+> checkpatch 0 errors / 73 warnings, `W=1` compile RC=0 with **zero series
+> warnings** (only the three format families in four pristine core files are
+> demoted - exact flags/config and the reconciliation with the image build in
+> `04-validation.md` section 34), `dt_binding_check` 0 schema errors, board
+> DTB 12,680 B `2a5eb334...`, and the v2-form image chain (`make -j16 world`
+> RC=0, byte-reproducible 6,256,959 B image `878593b9...`).  DTS-0001 is v4
+> (`6fa1c690...`); release line v4 55/55 (`e077544b...`).  Owner gates before
+> sending: real legal name for the DCO/`Signed-off-by` and approval of v2 as
+> the posted form.  The one attended boot of the active-DTS change is still
+> owed; while it is pending, no active-DTS support claim is made.
+>
 > Submission form for review, not a release.  The target image built from
 > this patch stack is now bench-verified (2 CPUs, network through the
 > documented mirror workaround, SSH, persistent overlay; 2026-11-21), but

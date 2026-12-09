@@ -1,0 +1,20 @@
+# 2026-12-09 re-validation of both review forms (a119 PR-1 posting-package refresh)
+#
+# Host-only: pristine linux-6.18.60 tree (the 2026-11-22 re-validation extraction,
+# ~/luofu-reval-20261122/pristine) read via --use-tree; no network, no device, no build.
+# Command:
+#   tools/run-validation.sh --use-tree <pristine> <workdir>
+#   tools/run-validation.sh --series series/v2 --use-tree <pristine> <workdir>
+#
+# v1 (26 patches): 26/26 patch(1) RC=0 (9 hunks with offsets, 0 fuzz) + git am
+#    RC=0, identical trees, checkpatch 0 errors / 73 warnings (default and strict).
+# v2 (30 patches): 30/30 patch(1) RC=0 (16 hunks with offsets, 0 fuzz) + git am
+#    RC=0, identical trees, checkpatch 0 errors / 73 warnings (default and strict).
+# Why re-run: the v1 files were regenerated from the current L0 sources in this
+# refresh (the seven binding-example fixes had landed only in L0, and the tracked
+# v1 files carried a stale generation artifact); the v2 files were re-checked
+# against the same pristine tree so both forms have one dated record.
+#
+# The v2 full-compile / dt_binding_check / image-chain acceptance is recorded
+# separately in ../../../docs/incoming/upstream-v4/validation/ (compile-v2,
+# image-v2) and is not repeated here (no build was run in this validation).

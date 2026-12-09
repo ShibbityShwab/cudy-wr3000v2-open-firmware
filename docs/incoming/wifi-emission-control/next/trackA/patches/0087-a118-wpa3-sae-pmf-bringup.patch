@@ -1,0 +1,329 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -270,6 +270,10 @@
+ 	u32	rx_last_hdr0, rx_last_hdr67, rx_last_avail, rx_last_type;
+ 	u32	rx_auth, rx_assoc, rx_teardown, rx_forwarded, rx_other;
+ 	u32	auth_bad, auth_refused, auth_rsp_tx, auth_tx_refused;
++	/* A118 (WPA3-SAE + PMF): auth frames handed to cfg80211/hostapd
++	 * (their algorithm is owned by the userspace AP-SME authenticator, not
++	 * by the in-driver MLME). */
++	u32	rx_auth_fwd;
+ 	u32	auth_node_add, auth_node_reject, auth_node_expired;
+ 	u32	assoc_bad, assoc_noauth, assoc_nospace, assoc_user_add;
+ 	u32	assoc_asoc_syn, assoc_rsp_tx, assoc_tx_refused, assoc_host;
+@@ -333,6 +337,8 @@
+ 
+ /* forward: the work item (defined after the handlers below) */
+ static void hap_work(struct work_struct *work);
++/* forward: the cfg80211 delivery helper (defined after the handlers) */
++static void hap_forward_to_host(const struct himg2_rx_frame *f);
+ 
+ /* Init: lazy on the first AP start (the module has exactly one
+  * module_init(), owned by main.c - a second initcall alias is not allowed). */
+@@ -1430,6 +1436,29 @@
+ 		hap.auth_bad++;
+ 		return;
+ 	}
++	/* A118 (WPA3-SAE + PMF): only OPEN and SHARED are answered by this
++	 * in-driver MLME.  SAE (alg 3) is hostapd's (it owns the SAE state
++	 * machine and subscribed to *all* Authentication frames in
++	 * device-AP-SME mode: nl80211_mgmt_subscribe_ap_dev_sme), and the same
++	 * holds for FT/vendor algorithms.  Forward the frame to
++	 * cfg80211/hostapd instead of answering link-AUTH status 13, which
++	 * would make every SAE client fail at authentication before it can
++	 * ever associate.  hap_auth_rsp_plan keeps the refusal only as the
++	 * fallback for an MLME that has no host wdev. */
++	if (req.alg != HAP_AUTH_ALG_OPEN && req.alg != HAP_AUTH_ALG_SHARED) {
++		hap.rx_auth_fwd++;
++		hap_forward_to_host(f);
++		/* The hostapd authenticator owns the acceptance decision for
++		 * this algorithm, so the in-driver pre-association ticket is
++		 * satisfied by the forwarded exchange (the client only sends an
++		 * (Re)Assoc Request after its SAE exchange succeeded, and
++		 * hostapd still re-checks the RSNE and runs the 4-way before
++		 * any key exists).  Without the node the association would be
++		 * dropped by the hap_auth_ok() gate below - the second half of
++		 * the SAE bring-up blocker. */
++		hap_auth_add(req.sa);
++		return;
++	}
+ 	rc = hap_auth_rsp_plan(&req, &plan);
+ 	if (rc || plan.action != HAP_AUTH_ACT_RESPOND) {
+ 		hap.auth_refused++;
+@@ -2741,6 +2770,13 @@
+ 		if (m > 0)
+ 			n += m;
+ 	}
++	if (n > 0 && (size_t)n < len) {
++		int m = scnprintf(buf + n, len - (size_t)n,
++				  "ap-mlme fwd: rx_auth_fwd=%u (SAE/FT auth handed to cfg80211/hostapd; open/shared answered in-driver)\n",
++				  hap.rx_auth_fwd);
++		if (m > 0)
++			n += m;
++	}
+ 	return n;
+ }
+ 
+--- a/hi5622_frames_api.h
++++ b/hi5622_frames_api.h
+@@ -388,6 +388,11 @@
+ 				 * nibble (the vendor helper derives hdr[9]
+ 				 * from it): MUST equal `dst` */
+ 	u8	hdr2;		/* header[2] (vendor VAP byte 1; 0) */
++	/* A118 (WPA3-SAE + PMF): 1 = set the 802.11 Protected bit on the built
++	 * frame (robust deauth/disassoc/action to a PMF station only; the
++	 * builder refuses any other use).  The 802.11w MMIE is appended by the
++	 * firmware/MAC security engine - see hi5622_mgmt_logic.h. */
++	u8	protect;
+ };
+ 
+ struct hi5622_frame_ops {
+--- a/hi5622_mgmt.c
++++ b/hi5622_mgmt.c
+@@ -94,6 +94,12 @@
+ 	u32		tx_posts;
+ 	u32		tx_refused;
+ 	u32		tx_errors;
++	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
++	 * deauth/disassoc/action requests; tx_protected counts the subset sent
++	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
++	 * the 802.11 Protected bit; the firmware/MAC appends the MMIE). */
++	u32		tx_robust;
++	u32		tx_protected;
+ 	u32		tx_status_events;	/* observed 0x01F3 config-syn */
+ 	u32		rx_events;		/* valid id-13 frames decoded */
+ 	u32		rx_delivered;
+@@ -177,6 +183,7 @@
+ 	u64 ck = 0;
+ 	u32 ch = 0;
+ 	bool ack = false;
++	bool robust = false;
+ 	int rc;
+ 
+ 	if (!wiphy || !wdev || !params || !cookie)
+@@ -237,6 +244,19 @@
+ 	 * addr1 of the 802.11 management header (frame bytes +4..+9). */
+ 	memcpy(peer, params->buf + 4, sizeof(peer));
+ 	st = hsop_sta_find(&c->sta_table, peer);
++	/* A118 (WPA3-SAE + PMF): a robust management frame (deauth/disassoc/
++	 * action) addressed to a PMF station is sent protected.  The vendor
++	 * host does the same itself (hmac_start_sa_query /
++	 * hmac_send_sa_query_rsp: frame[1] |= 0x40 when the PMF flag is set;
++	 * hmac_mgmt_send_disassoc_frame: same for the PMF slot), and mac80211
++	 * is the reference full-MAC behaviour (ieee80211_tx_set_protected on
++	 * wpa.c's BIP path).  The MMIE itself is the MAC/security engine's job
++	 * (the decode puts it in the firmware mgmt key context - no host
++	 * AES/CMAC library exists).  A non-PMF or unknown peer keeps the host
++	 * bytes (hostapd's unprotected frames are byte-identical to before). */
++	robust = himg_mgmt_is_robust(params->buf, params->len) != 0;
++	if (robust)
++		mgmt_state.tx_robust++;
+ 	memset(&p, 0, sizeof(p));
+ 	p.channel = ch;
+ 	p.cookie_idx = 0u;
+@@ -248,6 +268,9 @@
+ 	p.cookie = (u16)(p.seq & 0x0fu);
+ 	p.user_id = st ? st->aid : 0u;
+ 	p.vap_id = 0u;		/* single AP VAP */
++	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
++	if (p.protect)
++		mgmt_state.tx_protected++;
+ 	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
+ 	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
+ 	 * build the pair from one value - never "band" and "dst" separately. */
+@@ -271,9 +294,11 @@
+ 	mutex_unlock(&mgmt_state.lock);
+ 	if (ck) {
+ 		dev_info(&c->ctx->pdev->dev,
+-			 "cfg80211: mgmt TX posted (subtype 0x%02x len %u ch %u cookie %llu user 0x%04x, corrected g0 id6 carrier) - status from the post consumption%s\n",
++			 "cfg80211: mgmt TX posted (subtype 0x%02x len %u ch %u cookie %llu user 0x%04x, corrected g0 id6 carrier, robust=%u protected=%u mfp=%u) - status from the post consumption%s\n",
+ 			 (unsigned int)((params->buf[0] >> 4) & 0x0fu),
+ 			 params->len, ch, ck, (unsigned int)p.user_id,
++			 robust ? 1u : 0u, p.protect ? 1u : 0u,
++			 (unsigned int)((st && st->mfp) ? 1u : 0u),
+ 			 ack ? "" : " (REFUSED)");
+ 	}
+ 	/* hostapd wants a status notification for every accepted request; report
+@@ -574,7 +599,7 @@
+ 	if (!buf || !len)
+ 		return -EINVAL;
+ 	return scnprintf(buf, len,
+-			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u\n",
++			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u\n",
+ 			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
+ 			 mgmt_state.filter_posts, mgmt_state.filter_errors,
+ 			 (unsigned int)(mgmt_state.filter_valid ?
+@@ -590,7 +615,8 @@
+ 			 mgmt_state.rx_id13_b40_79, mgmt_state.rx_id13_b80_159,
+ 			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
+ 			 mgmt_state.rx_id13_min_wire,
+-			 mgmt_state.rx_id13_max_wire);
++			 mgmt_state.rx_id13_max_wire,
++			 mgmt_state.tx_robust, mgmt_state.tx_protected);
+ }
+ 
+ void hi5622_mgmt_remove(struct hi5622_pci *ctx)
+--- a/hi5622_mgmt_logic.c
++++ b/hi5622_mgmt_logic.c
+@@ -182,6 +182,12 @@
+ 	if (data ? himg_data_frame_ok(p->frame, p->frame_len) :
+ 		   himg_mgmt_frame_ok(p->frame, p->frame_len))
+ 		return -EINVAL;
++	/* A118: fail closed - the Protected bit may only be requested for a
++	 * robust management frame (802.11w); data frames and unprotected
++	 * subtypes keep the host's bytes. */
++	if (p->protect &&
++	    (data || !himg_mgmt_is_robust(p->frame, p->frame_len)))
++		return -EINVAL;
+ 	total = (size_t)HIMG_HCC_HDR_LEN + HIMG_MGMT_TX_CTL_LEN +
+ 		(size_t)p->frame_len;
+ 	if (total > cap || total > 0xffffu)
+@@ -226,6 +232,15 @@
+ 		 (himg_u16)(p->user_id ? p->user_id : HIMG_CTL_INVALID_USER));
+ 
+ 	memcpy(wire + HIMG_MGMT_TX_FRAME_OFF, p->frame, (size_t)p->frame_len);
++	if (p->protect) {
++		/* A118 (vendor parity): the vendor host marks its PMF robust
++		 * management frames protected itself (frame[1] |= 0x40) - the
++		 * firmware mgmt TX descriptor builder CA 0xA7234 then selects the
++		 * management-key (IGTK) context and the MAC/security engine appends
++		 * the 16-byte MMIE.  Only the robust set can reach here (validated
++		 * above), so a non-robust frame can never be marked by accident. */
++		wire[HIMG_MGMT_TX_FRAME_OFF + 1u] |= 0x40u;
++	}
+ 	*out_len = total;
+ 	return 0;
+ }
+@@ -306,6 +321,24 @@
+ 	return 0;
+ }
+ 
++int himg_mgmt_is_robust(const himg_u8 *frame, size_t len)
++{
++	himg_u8 subtype;
++
++	if (!frame || len < HIMG_MIN_MGMT_FRAME)
++		return 0;
++	if ((frame[0] & 0x03u) != 0u)		/* protocol version 0 */
++		return 0;
++	if (((frame[0] >> 2) & 0x03u) != 0u)	/* type management */
++		return 0;
++	subtype = (himg_u8)((frame[0] >> 4) & 0x0fu);
++	/* 802.11w robust management frames: deauthentication (0x0c),
++	 * disassociation (0x0a) and action (0x0d).  These are the frames an
++	 * IGTK/BIP-protected pair may carry; the firmware/MAC appends the MMIE
++	 * once the frame is marked protected (host mark = vendor host). */
++	return (subtype == 0x0au || subtype == 0x0cu || subtype == 0x0du);
++}
++
+ /* ------------------------------------------------------------------ */
+ /* 4. D2H management-frame RX decode                                  */
+ /* ------------------------------------------------------------------ */
+--- a/hi5622_mgmt_logic.h
++++ b/hi5622_mgmt_logic.h
+@@ -216,6 +216,15 @@
+ 	himg_u8		vap_id;		/* hdr[3] (vendor VAP id) */
+ 	himg_u16	cookie;		/* 4-bit tx cookie echoed by the device */
+ 	himg_u16	user_id;	/* assoc/user id, 0 = none -> 0x0fff */
++	/* A118 (WPA3-SAE + PMF): set the 802.11 Protected bit on the frame this
++	 * builder copies into the carrier.  Only robust management frames
++	 * (deauth 0x0c / disassoc 0x0a / action 0x0d) to a PMF station use it;
++	 * the 802.11w MMIE is appended by the firmware/MAC security engine when
++	 * the frame reaches it protected (vendor parity: the vendor host sets
++	 * frame[1] |= 0x40 on its PMF action/deauth/disassoc frames and the
++	 * firmware mgmt TX descriptor builder CA 0xA7234 consumes the per-user
++	 * management-key state user+0x312/0x313 [V a116b/A27]). */
++	himg_u8		protect;	/* 1 = set the Protected bit on the built frame */
+ };
+ 
+ struct himg_rx_frame {
+@@ -258,6 +267,11 @@
+ /* 802.11 management-frame sanity (protocol 0, type management, sane length).
+  * 0 = acceptable to hand to the TX carrier. */
+ int himg_mgmt_frame_ok(const himg_u8 *frame, size_t len);
++/* A118: 1 = the frame is a robust management frame (802.11w Table 11-13:
++ * deauthentication 0x0c, disassociation 0x0a, action 0x0d), which is the
++ * set an IGTK/BIP-protected AP->STA frame may carry.  0 = not robust /
++ * malformed.  Pure. */
++int himg_mgmt_is_robust(const himg_u8 *frame, size_t len);
+ /* A59: data-frame validity for the direct-path EAPOL experiment: type 2
+  * (data), subtype 0, len 26..588 (frame[0]&3==0, ((frame[0]>>2)&3)==2). */
+ int himg_data_frame_ok(const himg_u8 *frame, size_t len);
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -91,6 +91,24 @@
+ 	return (set & bit) ? 1u : 0u;
+ }
+ 
++/* A118 (WPA3-SAE + PMF bring-up): the per-STA management-frame-protection
++ * mirror.  hostapd sets NL80211_STA_FLAG_MFP (WPA_STA_MFP) through
++ * .change_station whenever the STA negotiated 802.11w (the RSNE MFPC/MFPR
++ * result); the mgmt-TX path uses it to set the 802.11 Protected bit on
++ * robust management frames, exactly as the vendor host does (vendor
++ * hmac_start_sa_query / hmac_send_sa_query_rsp set frame[1] |= 0x40 when the
++ * PMF flag is set, and hmac_mgmt_send_disassoc_frame does the same for
++ * slot==1).  A masked-off or cleared bit leaves the mirror at its last
++ * value; only an explicit set/clear is recorded. */
++static unsigned int hsop_flag_mfp(u32 mask, u32 set)
++{
++	u32 bit = 1u << NL80211_STA_FLAG_MFP;
++
++	if (!(mask & bit))
++		return 0;
++	return (set & bit) ? 1u : 0u;
++}
++
+ void hi5622_sta_ops_init(struct hi5622_cfg80211 *c)
+ {
+ 	if (!c)
+@@ -312,6 +330,8 @@
+ 			params->sta_flags_mask, params->sta_flags_set);
+ 		existing->associated = (int)hsop_flag_associated(
+ 			params->sta_flags_mask, params->sta_flags_set);
++		existing->mfp = (int)hsop_flag_mfp(params->sta_flags_mask,
++						   params->sta_flags_set);
+ 	}
+ 	c->sta_ops_ap_dev = dev;
+ 	mutex_unlock(&c->lock);
+@@ -361,6 +381,10 @@
+ 	s->authenticated = (int)hsop_flag_authenticated(s->flags_mask,
+ 							s->flags_set);
+ 	s->associated = (int)hsop_flag_associated(s->flags_mask, s->flags_set);
++	/* A118: PMF mirror (STA_FLAG_MFP) - the robust-mgmt Protect-bit source. */
++	if (params->sta_flags_mask & (1u << NL80211_STA_FLAG_MFP))
++		s->mfp = (int)hsop_flag_mfp(params->sta_flags_mask,
++					    params->sta_flags_set);
+ 	/* A106c-ii: second AUTHORIZED trigger.  The 0 -> 1 edge is the same
+ 	 * event the cfg80211 change_station hook keys on; call the A104/A105
+ 	 * one-shot re-post from here too so a hook that misses the flag
+@@ -371,8 +395,8 @@
+ 	if (!was_authorized && s->authorized && s->aid)
+ 		repost_aid = s->aid;
+ 	dev_info(&c->ctx->pdev->dev,
+-		 "sta_ops: CHANGE_STATION %pM: authorized=%d authenticated=%d associated=%d (host-side flag mirror; no extra firmware message - [U])\n",
+-		 mac, s->authorized, s->authenticated, s->associated);
++		 "sta_ops: CHANGE_STATION %pM: authorized=%d authenticated=%d associated=%d mfp=%d (host-side flag mirror; no extra firmware message - [U])\n",
++		 mac, s->authorized, s->authenticated, s->associated, s->mfp);
+ 	mutex_unlock(&c->lock);
+ 	if (repost_aid && hi5622_ap_mlme) {
+ 		hi5622_ap_mlme_staflip_republish_calls++;
+--- a/hi5622_sta_ops_logic.h
++++ b/hi5622_sta_ops_logic.h
+@@ -217,6 +217,7 @@
+ 	int	authorized;	/* cfg80211 STA_FLAG_AUTHORIZED set  */
+ 	int	authenticated;
+ 	int	associated;
++	int	mfp;		/* cfg80211 STA_FLAG_MFP set (PMF STA) */
+ 	u32	flags_mask;	/* last station_parameters mask/set  */
+ 	u32	flags_set;
+ };
+--- a/hi5622_vapscan_provider.c
++++ b/hi5622_vapscan_provider.c
+@@ -602,6 +602,7 @@
+ 	hp.vap_id = p->vap_id;
+ 	hp.band = p->band;
+ 	hp.hdr2 = p->hdr2;
++	hp.protect = p->protect; /* A118: PMF robust-mgmt Protected bit */
+ 	rc = himg_build_hcc_mgmt_tx(wire, cap, out_len, &hp);
+ 	if (rc)
+ 		return rc;

@@ -570,6 +570,8 @@ sizes/hashes only within one validator run.
 v1 and the planned 30-patch v2 is still not generated: the only remaining
 content decision is the `013a` -> DT `reset-gpios` fold in patch 0013 (+ PCIe
 binding + DTS + one attended boot).  Nothing was sent anywhere.
+**(Superseded 2026-12-09: the v2 form is generated and host-accepted - see
+section 16 and `04-validation.md` section 34.)**
 
 
 ## 14. v4 update (2026-11-29): 013a folded into 013 as DT reset-gpios; L1 back to 55
@@ -630,6 +632,9 @@ delivered with the lane report in
 16 content folds and the attended-boot gate remain; they are itemised with the
 exact remaining work in
 `../../docs/incoming/upstream-v4/V2-REVIEW-FORM-STATUS.md`.
+**(Superseded 2026-12-09:** the folds were executed in the composition layer and
+the v2 form is generated and host-accepted; only the attended-boot gate remains -
+see section 16 and `04-validation.md` section 34.)**
 
 ## 15. The composed v2 form is wired into the generator (2026-11-27) and host-accepted (2026-11-29)
 
@@ -654,6 +659,78 @@ folded entries' messages were refreshed under
 `run-validation.sh --series series/v2` passes **30/30 patch(1) (0 fuzz) +
 30/30 git am, identical trees, checkpatch 0 errors / 73 warnings** (the same
 73 as the v1 form).  Logs: `validation/series-v2/`; full analysis:
-`../../docs/incoming/upstream-v4/V2-COMPOSED-GENERATION.md`.  Remaining for
-the acceptance: the full kernel compile (W=1), `dt_binding_check`, the
-target image chain and the one attended boot.
+`../../docs/incoming/upstream-v4/V2-COMPOSED-GENERATION.md`.  **Superseded
+2026-12-09:** the full kernel compile (`W=1`), `dt_binding_check` and the
+target image chain have since PASSED (`VERIFY-COMPILE.md`, `VERIFY-IMAGE.md`)
+- see section 16.  The one attended boot of the active-DTS change remains.
+
+## 16. 2026-12-09 a119 refresh: v2 form host acceptance closed, L0 image rebuilt post-PR-gate, manifests regenerated
+
+**Host-only** (no device, no flash; the L0 image rebuild is a host build).
+This section is the current state; sections 13-15 stay as written.
+
+### 16.1 The v2 form's remaining host acceptance is CLOSED
+
+- **Full compile:** `VERIFY-COMPILE` (genfix2) - 30/30 apply, `W=1`
+  compile RC=0 with **zero series warnings** and `dt_binding_check` 0 schema
+  errors.  The exact flags/config and the reconciliation with the image
+  build's unsoftened `CONFIG_WERROR=y` are in `04-validation.md` section 34
+  and `../../docs/incoming/upstream-v4/VERIFY-COMPILE.md`: `W=1` demotes the
+  three format families **only** for four pre-existing pristine core files;
+  the image build is `W=0` with `CONFIG_WERROR=y` unsoftened.  No record
+  shows a warning from a series file.
+- **Image chain:** `VERIFY-IMAGE` - the v2-form target build
+  (`make -j16 world`) is RC=0 and produces a byte-reproducible 6,256,959 B
+  sysupgrade image `878593b9...`; `fip-slice.py check` and
+  `luofu-image.py check-container` PASS, container payloads byte-identical to
+  the build products, image-built DTB/DTBO byte-identical to the compile
+  records.
+- **Both forms re-validated in this refresh** on the pristine 6.18.60 tree
+  (`validation/refresh-2026-12-09/`): v1 26/26 and v2 30/30, identical trees,
+  checkpatch 0 errors / 73 warnings each.  The v1 files were regenerated from
+  the fixed L0 sources (stale tracked files); v1 stays historical, v2 is the
+  posting form.
+- **The release line (L1) is unchanged:** v4, **55 include / 11 exclude**,
+  55/55 patch(1), 0 fuzz; manifest `e077544b...`, INCLUDED `cd7ae90c...`;
+  logs `validation/release-line-v4/`.  No L0/L1 content changed in this
+  refresh (only the tracked v1 *generated* files and evidence hashes).
+
+### 16.2 The L0 image rebuilt from the current post-PR-gate tree (OpenWrt PR-1 evidence)
+
+The historical L0 image `b991f4c4` (2026-11-26 15:57) predated the PR-gate
+trims (16:13-16:20 the same day) and the 82-file assembly.  Rebuilt in a
+pristine copy of the historical build tree (OpenWrt main `27663a0`,
+linux-6.18.60, OpenWrt GCC 14.4.0), target installed by
+`assemble-target.sh --apply` (82 files, `--verify` OK):
+
+| product | size | sha256 |
+| --- | --- | --- |
+| sysupgrade container | 6,267,199 B | `27d2b9fea3072d1a4f64bc1729d4fed1d10d50fcdec168ea531285e78b0e44bc` |
+| kernel FIP slice | 3,366,566 B | `6fba167b6a3bb1cc634498b0e3a70184340f4c0b6a25f8d4613200f7449a8a2a` |
+| rootfs UBI | 2,883,584 B | `dfc602fa64e4621fcf5a54a7054a7a79ccebc5b47942718efd1160135ec924f5` |
+
+RCs: `DEFCONFIG-RC=0`, `CLEAN-RC=0`, `WORLD-RC=0`.  The kernel-config delta
+vs `b991f4c4` is exactly the PR-gate CMDLINE changes (bench gates/rootfsb
+removed, `CMDLINE_FORCE` -> `CMDLINE_EXTEND`); the rootfs delta is the
+removed bench base-files (`heartbeat`, `luofu_record_pair`).  The image
+remains marked `NOT FLASHABLE-UNTIL-INSTALLED` - no device has booted it.
+Evidence (gitignored): `build/audit/a119-pr1-refresh/` (logs, build config,
+structural checks, determinism comparison, old-vs-new delta).
+
+### 16.3 Manifests and the leftover bookkeeping
+
+- The assembly manifest (`../docs/incoming/upstream2/validation/assembly/`)
+  is regenerated from the current tree: **82 files**, sha256
+  `91920260...`, 3 entries removed (the bench init scripts + the `Kconfig`
+  stub), 10 changed hashes; see `REFRESH-2026-12-09.md` there.
+- The two dangling `etc/rc.d` symlinks (`S99heartbeat`,
+  `S96luofu_record_pair`) were removed from the tracked target tree; the
+  assembler never installed them (regular files only), so the image content is
+  unaffected by the removal itself.
+- `validation/sha256sums.txt`: 133 entries, all verify (sha256
+  `396c4d23...`).  `submission/MANIFEST.sha256` regenerated over the whole
+  package tree + the two single-source DTS files; the old 105-entry file had
+  13 stale hashes.
+- **Still owed:** the one attended boot of the v4 active-DTS change and the
+  Path-B bootstrap; owner-only: the real DCO identity / MAINTAINERS entry and
+  approval of v2 as the posted form.  Nothing was sent or pushed.
