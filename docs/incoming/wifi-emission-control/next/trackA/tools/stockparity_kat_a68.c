@@ -9,6 +9,7 @@
 #include <openssl/evp.h>
 #include "hi5622_ccmp_logic.h"
 #include "hi5622_mgmt_logic.h"
+#include "hi5622_ap_mlme_logic.h"
 #include "hi5622_key_frames.h"
 #include "dp_txrx.h"
 
@@ -95,7 +96,9 @@ int main(void)
 	 * sta-ops MFP mirror. */
 	char *mg = slurp("hi5622_mgmt.c"), *mgl = slurp("hi5622_mgmt_logic.c"),
 	     *mglh = slurp("hi5622_mgmt_logic.h"), *fapi = slurp("hi5622_frames_api.h"),
-	     *vsp = slurp("hi5622_vapscan_provider.c"), *soc = slurp("hi5622_sta_ops.c");
+	     *vsp = slurp("hi5622_vapscan_provider.c"), *soc = slurp("hi5622_sta_ops.c"),
+	     *cfc = slurp("hi5622_cfg80211.c"), *aml = slurp("hi5622_ap_mlme_logic.c"),
+	     *amlh = slurp("hi5622_ap_mlme_logic.h"), *rp = slurp("hi5622_rx_parse.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
 
@@ -630,6 +633,50 @@ int main(void)
 		      strstr(fapi, "u8\tprotect;") != NULL &&
 		      strstr(vsp, "hp.protect = p->protect;") != NULL);
 	}
+	/* ---- A118-fix (WPA3-SAE association) guards: ap_mlme=2 host
+	 * userspace AP-SME mode - pure mode gate, the wiphy-capability split,
+	 * the never-claim delivery, the assoc-IE cache + .add_station firmware
+	 * provisioning, and the unchanged ap_mlme=1 (WPA2 accepted line) path. */
+	check("A118-fix host-SME mode gate is exactly ap_mlme=2 and WPA2 gate is exactly 1",
+	      hap_mlme_gate(0u) == 0u && hap_mlme_gate(1u) == 1u &&
+	      hap_mlme_gate(2u) == 0u && hap_mlme_gate(3u) == 0u &&
+	      hap_mlme_host_sme(0u) == 0u && hap_mlme_host_sme(1u) == 0u &&
+	      hap_mlme_host_sme(2u) == 1u && hap_mlme_host_sme(3u) == 0u &&
+	      strstr(aml, "return ap_mlme == HAP_MLME_ON ? 1u : 0u;") != NULL &&
+	      strstr(aml, "return ap_mlme == HAP_MLME_HOST_SME ? 1u : 0u;") != NULL &&
+	      amlh && strstr(amlh, "#define HAP_MLME_HOST_SME\t2u") != NULL);
+	check("A118-fix wiphy: device AP SME only at ap_mlme=1; host-SME keeps FULL_AP_CLIENT_STATE",
+	      cfc && strstr(cfc, "if (hap_mlme_gate(hi5622_ap_mlme)) {") != NULL &&
+	      strstr(cfc, "wiphy->flags |= WIPHY_FLAG_HAVE_AP_SME;") != NULL &&
+	      strstr(cfc, "} else if (hap_mlme_host_sme(hi5622_ap_mlme)) {") != NULL &&
+	      strstr(cfc, "DEVICE AP SME NOT advertised (ap_mlme=2 host userspace AP-SME mode)") != NULL &&
+	      strstr(cfc, "nl80211_mgmt_subscribe_ap_dev_sme") != NULL &&
+	      count_occ(cfc, "wiphy->flags |= WIPHY_FLAG_HAVE_AP_SME;") == 1 &&
+	      strstr(cfc, "wiphy->features |= NL80211_FEATURE_FULL_AP_CLIENT_STATE;") != NULL);
+	check("A118-fix AP MLME never claims frames in host-SME mode",
+	      strstr(am, "if (hap_mlme_host_sme(hi5622_ap_mlme)) {\n\t\thap.rx_host_sme++;\n\t\treturn 0;") != NULL &&
+	      strstr(am, "if (!hap_mlme_gate(hi5622_ap_mlme)) {\n\t\thap.rx_rj_gate++;") != NULL &&
+	      strstr(am, "if (!hap_mlme_gate(hi5622_ap_mlme) &&\n\t    !hap_mlme_host_sme(hi5622_ap_mlme))") != NULL);
+	check("A118-fix forwarded assoc request is cached then provisioned on .add_station",
+	      mg && strstr(mg, "if (hap_mlme_host_sme(hi5622_ap_mlme) &&\n\t    (rx.subtype == 0u || rx.subtype == 2u))\n\t\thi5622_ap_mlme_host_sme_cache(rx.frame") != NULL &&
+	      strstr(mg, "hi5622_ap_mlme_host_sme_fwd++;") != NULL &&
+	      strstr(am, "int hi5622_ap_mlme_host_sme_sta_add(struct hi5622_cfg80211 *c, u16 aid,") != NULL &&
+	      strstr(am, "RESUME-ONLY") != NULL &&
+	      strstr(am, "no assoc response and no cfg80211_new_sta") != NULL &&
+	      strstr(am, "hi5622_data_tx_peer_set(hap.ctx, aid);") != NULL &&
+	      strstr(am, "ap-mlme host-sme: mode=%u") != NULL &&
+	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_sta_add(c, params->aid, mac)") != NULL &&
+	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_flush()") != NULL &&
+	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_sta_del(mac)") != NULL &&
+	      rp && strstr(rp, "if (!hap_mlme_host_sme(hi5622_ap_mlme))\n\t\t\trx_parse_deliver_mgmt(ctx, &f);") != NULL);
+	check("A118-fix ap_mlme=1 (WPA2 accepted line) path unchanged",
+	      strstr(am, "hap.assoc_rsp_tx++;") != NULL &&
+	      strstr(am, "hap_host_station_add(req.sa, aid, req.ies, req.ies_len);") != NULL &&
+	      soc && strstr(soc, "hsop_post_user_add(c, band, vap_id, params->aid, mac)") != NULL &&
+	      soc && strstr(soc, "hsop_post_asoc_syn(c, band, vap_id, params->aid,") != NULL &&
+	      soc && strstr(soc, "hsop_mirror_flags(existing, params);") != NULL &&
+	      amlh && strstr(amlh, "HAP_MLME_OFF\t\t0u") != NULL &&
+	      strstr(amlh, "HAP_MLME_ON\t\t1u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

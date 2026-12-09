@@ -1,5 +1,16 @@
 # A118 - WPA3-SAE + PMF-REQUIRED BRING-UP PACKAGE (driver patch 0087 + bench configs + expected deciders)
 
+> **FOLLOW-UP (A118-fix, patch 0088):** the round390 WPA3 fire showed that, with this wiphy advertising
+> device AP SME (ap_mlme=1), hostapd never subscribes to (Re)Association Request frames and the in-driver
+> assoc path's cfg80211_new_sta() never fired (its g0-id1 0x07D2 post failed and the handler returned
+> early), so the association/4-way never started.  The fix is a new **ap_mlme=2 HOST USERS-SPACE AP-SME**
+> mode (wiphy without device AP SME; the AP MLME forwards every management frame, hostapd answers
+> auth/assoc/probe itself, and the driver provisions the firmware per-station context on .add_station
+> from cached assoc IEs).  ap_mlme=0/1 are unchanged; params stay 111.  See
+> next/trackA/A118-fix-wpa3-assoc-forward.md and patch
+> next/trackA/patches/0088-a118fix-wpa3-assoc-forward.patch.  Sections 1/4 (IGTK install, MFP/RSNE
+> plumbing) of this report are unaffected; section 7's fire line needs AP_MLME=2 for the WPA3 wave.
+
 STATUS: host-only driver change + bench package.  Base tree = A115-fix5 (module b023a606..., 2,228,996 B,
 111 params, patches 0001-0086).  Params stay 111 (NO new module parameter).  New payload: patch 0087 over
 8 driver files (SAE auth forwarding, PMF Protect-bit on robust mgmt TX, per-STA MFP mirror).  Read first:

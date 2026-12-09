@@ -1,0 +1,729 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -69,7 +69,7 @@
+ unsigned int hi5622_ap_mlme;
+ module_param_named(ap_mlme, hi5622_ap_mlme, uint, 0644);
+ MODULE_PARM_DESC(ap_mlme,
+-		 "AP MLME in the driver (vendor parity): 0 (default, fail closed: the D2H g1 id13 management frames keep the cfg80211-only delivery) / 1 (the driver answers the AP auth/assoc itself, creates the station record and notifies cfg80211)");
++		 "AP MLME in the driver (vendor parity): 0 (default, fail closed: the D2H g1 id13 management frames keep the cfg80211-only delivery) / 1 (the driver answers the AP auth/assoc itself, creates the station record and notifies cfg80211) / 2 (A118-fix HOST USERS-SPACE AP-SME mode: the wiphy does NOT advertise device AP SME, hostapd runs its own SME, management frames are forwarded to cfg80211/hostapd and the driver only provisions the firmware per-station context on .add_station)");
+ 
+ unsigned int hi5622_ap_mlme_user_cfg;
+ module_param_named(ap_mlme_user_cfg, hi5622_ap_mlme_user_cfg, uint, 0644);
+@@ -279,6 +279,9 @@
+ 	u32	assoc_asoc_syn, assoc_rsp_tx, assoc_tx_refused, assoc_host;
+ 	u32	probe_bad, probe_rsp_tx, probe_tx_refused;
+ 	u32	assoc_user_cfg, assoc_user_cfg_refused;
++	/* A118-fix (ap_mlme=2 host userspace AP-SME mode): every g1-id13 frame
++	 * left to the legacy cfg80211 delivery path (never claimed). */
++	u32	rx_host_sme;
+ 	u32	assoc_band_ctx, assoc_band_ctx_refused;	/* A48 g0-id2 posts */
+ 	u32	assoc_band_ctx_320;	/* A99 0x320 (strict-range no-op) posts */
+ 	u32	assoc_band_ctx_322;	/* A103 0x322 per-TID validity posts */
+@@ -330,6 +333,108 @@
+ u32 hi5622_ap_mlme_hook_republish_calls;	/* re-post requests from the hook */
+ u32 hi5622_ap_mlme_staflip_republish_calls;	/* re-post requests from the sta_ops 0->1 trigger */
+ 
++/* ===================================================================
++ * A118-fix (WPA3-SAE association follow-up): ap_mlme=2 HOST USERS-SPACE
++ * AP-SME glue.
++ *
++ * In this mode the wiphy does NOT advertise WIPHY_FLAG_HAVE_AP_SME, so
++ * hostapd runs its own AP SME and subscribes to Authentication,
++ * (Re)Association Request, Disassociation, Deauthentication, Probe Request
++ * and Action frames (driver_nl80211.c nl80211_mgmt_subscribe_ap).  The
++ * driver must then
++ *
++ *   1. leave every g1-id13 management frame to the legacy
++ *      hi5622_mgmt_deliver() path, which forwards it to cfg80211/hostapd
++ *      (the deliver hook returns 0 in this mode - see below); and
++ *   2. provision the firmware per-station context when hostapd accepts the
++ *      association and creates the station through
++ *      NL80211_CMD_NEW_STATION (.add_station).  hostapd sends the
++ *      (Re)Association Response itself via .mgmt_tx and then starts the
++ *      4-way; the driver must NOT send a second assoc response.
++ *
++ * The (Re)Assoc Request IEs feed the per-user config family
++ * (0x07D1/0x07D3/0x07D4/0x07D5/0x07D7 rate/security-port bodies) that the
++ * accepted in-driver assoc path posts, so they are cached here when the
++ * frame is forwarded and consumed by the .add_station provisioning.  The
++ * forward runs on the HCC service thread (spinlock only, never blocks);
++ * the provisioning runs later in cfg80211 netlink/process context.
++ * =================================================================== */
++#define HAP_HOST_SME_CACHE_N	4u
++struct hap_host_sme_req {
++	bool	used;
++	u8	mac[ETH_ALEN];
++	u8	ies[HAP_IE_BLOB_MAX];
++	u16	ies_len;
++	s8	rssi;
++	u32	stamp_ms;
++};
++static DEFINE_SPINLOCK(hap_host_sme_lock);
++static struct hap_host_sme_req hap_host_sme_req[HAP_HOST_SME_CACHE_N];
++/* Read-only witnesses printed in the ap-mlme status row. */
++u32 hi5622_ap_mlme_host_sme_fwd;	/* assoc requests delivered to hostapd */
++u32 hi5622_ap_mlme_host_sme_cache_ok;
++u32 hi5622_ap_mlme_host_sme_cache_miss;
++u32 hi5622_ap_mlme_host_sme_cache_evict;
++u32 hi5622_ap_mlme_host_sme_fw_ok;
++u32 hi5622_ap_mlme_host_sme_fw_fail;
++u32 hi5622_ap_mlme_host_sme_fw_resume;
++u32 hi5622_ap_mlme_host_sme_teardown;
++
++/* Cache the (Re)Assoc Request IEs of one forwarded association frame.
++ * Called from hi5622_mgmt_deliver() on the HCC service thread: spinlock,
++ * bounded copies, no allocation, never blocks.  The frame is already
++ * validated by the mgmt RX decoder (mgmt + assoc/reassoc subtype); bounds
++ * are re-checked here so a malformed length cannot read past the frame. */
++void hi5622_ap_mlme_host_sme_cache(const u8 *frame, size_t len, s8 rssi)
++{
++	struct hap_host_sme_req *slot = NULL, *oldest = NULL;
++	unsigned int i, off;
++	u8 subtype;
++
++	if (!hap_mlme_host_sme(hi5622_ap_mlme) || !frame || len < 24u)
++		return;
++	subtype = (u8)((frame[0] >> 4) & 0x0fu);
++	if (subtype == 0u)		/* association request: 24 + cap/listen */
++		off = 28u;
++	else if (subtype == 2u)		/* reassociation request: + current AP */
++		off = 34u;
++	else
++		return;
++	if (len <= off)
++		return;
++	spin_lock_bh(&hap_host_sme_lock);
++	for (i = 0; i < HAP_HOST_SME_CACHE_N; i++) {
++		struct hap_host_sme_req *e = &hap_host_sme_req[i];
++
++		if (e->used && memcmp(e->mac, frame + 10, ETH_ALEN) == 0) {
++			slot = e;
++			break;
++		}
++		if (!e->used && !slot)
++			slot = e;
++		if (!oldest || e->stamp_ms < oldest->stamp_ms)
++			oldest = e;
++	}
++	if (!slot) {
++		slot = oldest;
++		hi5622_ap_mlme_host_sme_cache_evict++;
++	}
++	if (slot) {
++		size_t n = len - off;
++
++		if (n > sizeof(slot->ies))
++			n = sizeof(slot->ies);
++		memset(slot, 0, sizeof(*slot));
++		slot->used = true;
++		memcpy(slot->mac, frame + 10, ETH_ALEN);
++		memcpy(slot->ies, frame + off, n);
++		slot->ies_len = (u16)n;
++		slot->rssi = rssi;
++		slot->stamp_ms = (u32)jiffies_to_msecs(jiffies);
++	}
++	spin_unlock_bh(&hap_host_sme_lock);
++}
++
+ static struct hap_rxq_entry hap_q[HAP_QUEUE_DEPTH];
+ static spinlock_t hap_q_lock;
+ static unsigned int hap_q_head;
+@@ -2200,6 +2305,205 @@
+ 		 hap.assoc_rsp_tx, hap.rx_auth, hap.rx_assoc);
+ }
+ 
++/* ===================================================================
++ * A118-fix (WPA3-SAE association, ap_mlme=2): host userspace AP-SME
++ * station provisioning.
++ *
++ * hostapd is the AP SME in this mode: it accepts the association itself,
++ * sends the (Re)Association Response through .mgmt_tx and creates the
++ * station through NL80211_CMD_NEW_STATION (.add_station).  The station-ops
++ * glue calls the provisioning below, which replays the firmware half of the
++ * accepted in-driver assoc path (g0 id7 user_add + the two 0x07D2 asoc
++ * states + the per-user config/rate family) from the (Re)Assoc Request IEs
++ * cached when the frame was forwarded.  RESUME-ONLY (A108): a subframe
++ * already committed for this user is never posted twice.
++ * =================================================================== */
++static int hap_host_sme_take_cache(const u8 *mac, u8 *ies, size_t cap,
++				   size_t *ies_len, s8 *rssi)
++{
++	unsigned int i;
++	int rc = -ENOENT;
++
++	spin_lock_bh(&hap_host_sme_lock);
++	for (i = 0; i < HAP_HOST_SME_CACHE_N; i++) {
++		struct hap_host_sme_req *e = &hap_host_sme_req[i];
++
++		if (!e->used || memcmp(e->mac, mac, ETH_ALEN) != 0)
++			continue;
++		if ((size_t)e->ies_len > cap) {
++			rc = -ENOSPC;
++			break;
++		}
++		memcpy(ies, e->ies, e->ies_len);
++		*ies_len = e->ies_len;
++		*rssi = e->rssi;
++		e->used = false;
++		hi5622_ap_mlme_host_sme_cache_ok++;
++		rc = 0;
++		break;
++	}
++	spin_unlock_bh(&hap_host_sme_lock);
++	if (rc == -ENOENT)
++		hi5622_ap_mlme_host_sme_cache_miss++;
++	return rc;
++}
++
++/* .add_station body for ap_mlme=2 (called by hi5622_sta_ops_add() outside
++ * c->lock; takes hap.lock - the same order as the in-driver assoc path). */
++int hi5622_ap_mlme_host_sme_sta_add(struct hi5622_cfg80211 *c, u16 aid,
++				    const u8 *mac)
++{
++	u8 ies[HAP_IE_BLOB_MAX];
++	struct hap_sta_entry *s;
++	size_t ies_len = 0;
++	s8 rssi = (s8)HSOP_DEFAULT_RSSI;
++	u8 mask;
++	int rc;
++
++	if (!hap_mlme_host_sme(hi5622_ap_mlme))
++		return -EOPNOTSUPP;
++	if (!c || !c->ctx || !mac || !aid)
++		return -EINVAL;
++	rc = hap_host_sme_take_cache(mac, ies, sizeof(ies), &ies_len, &rssi);
++	/* The g0-id7 user_add body carries the vendor RSSI encoding (dBm + 100
++	 * clamped to 0..100; 100 when unknown), the same transform
++	 * hap_user_rssi() applies on the in-driver assoc path. */
++	if (rssi > 0 || rssi < -120) {
++		rssi = (s8)HSOP_DEFAULT_RSSI;
++	} else {
++		int v = (int)rssi + 100;
++
++		if (v < 0)
++			v = 0;
++		if (v > 100)
++			v = 100;
++		rssi = (s8)v;
++	}
++	if (rc) {
++		hi5622_ap_mlme_host_sme_fw_fail++;
++		dev_warn(&c->ctx->pdev->dev,
++			 "ap_mlme: host-SME station %pM AID %u refused - no cached (Re)Assoc Request IEs (the association frame never reached the forward path); fail closed, no firmware context\n",
++			 mac, aid);
++		return rc;
++	}
++	mutex_lock(&hap.lock);
++	if (!hap.up || !hap.ctx) {
++		mutex_unlock(&hap.lock);
++		hi5622_ap_mlme_host_sme_fw_fail++;
++		return -ENODEV;
++	}
++	s = hap_sta_find(mac, false);
++	if (!s) {
++		s = hap_sta_alloc(mac, aid);
++		if (!s) {
++			mutex_unlock(&hap.lock);
++			hi5622_ap_mlme_host_sme_fw_fail++;
++			return -ENOSPC;
++		}
++	}
++	if (s->aid != aid)
++		s->aid = aid;
++	mask = s->fw_keying_mask & 0x7u;
++	if (mask)
++		hi5622_ap_mlme_host_sme_fw_resume++;
++	if (!(mask & 0x1u)) {
++		rc = hap_post_user_add(mac, aid, rssi);
++		if (rc)
++			goto fail;
++		mask |= 0x1u;
++		s->fw_user = true;
++		hi5622_data_tx_peer_set(hap.ctx, aid);
++	}
++	if (!(mask & 0x2u)) {
++		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_ASSOC);
++		if (rc)
++			goto fail;
++		mask |= 0x2u;
++	}
++	if (!(mask & 0x4u)) {
++		rc = hap_post_asoc_syn(aid, HSOP_ASOC_STATE_FT);
++		if (rc)
++			goto fail;
++		mask |= 0x4u;
++	}
++	s->fw_keying_mask = mask;
++	/* Same order as the accepted in-driver assoc path: per-user config
++	 * family (behind the existing ap_mlme_user_cfg parameter), then the
++	 * rate vector cfg and the one-shot rate-context-init batch.  Their
++	 * failures are auxiliary and do not fail the association. */
++	if (hi5622_ap_mlme_user_cfg) {
++		rc = hap_post_user_cfg(aid, mac, ies, (u32)ies_len);
++		if (rc) {
++			hap.assoc_user_cfg_refused++;
++			dev_warn(&c->ctx->pdev->dev,
++				 "ap_mlme: host-SME per-user config family AID %u NOT posted (%d)\n",
++				 aid, rc);
++		} else {
++			hap.assoc_user_cfg++;
++		}
++	}
++	hap_post_rate_vector_cfg(mac);
++	hap_post_rate_ctx_init();
++	s->associated = true;
++	s->host_notified = true;	/* hostapd is the SME and already knows */
++	mutex_unlock(&hap.lock);
++	hi5622_ap_mlme_host_sme_fw_ok++;
++	dev_info(&c->ctx->pdev->dev,
++		 "ap_mlme: host-SME station %pM AID %u provisioned (mask=0x%x, %zu assoc-IE bytes, rssi %d): g0 id7 user_add + 0x07D2 states 1/3; no assoc response and no cfg80211_new_sta - hostapd is the AP SME\n",
++		 mac, aid, mask, ies_len, (int)rssi);
++	return 0;
++fail:
++	s->fw_keying_mask = mask;
++	mutex_unlock(&hap.lock);
++	hi5622_ap_mlme_host_sme_fw_fail++;
++	dev_warn(&c->ctx->pdev->dev,
++		 "ap_mlme: host-SME station %pM AID %u firmware context NOT completed (%d, mask=0x%x) - the association will not be confirmed (fail closed)\n",
++		 mac, aid, rc, mask);
++	return rc;
++}
++
++/* .del_station cleanup for ap_mlme=2: drop the cached request and mark the
++ * hap mirror unassociated.  The firmware user record is deliberately kept
++ * (the accepted line also keeps it for re-association; A108 resume). */
++void hi5622_ap_mlme_host_sme_sta_del(const u8 *mac)
++{
++	struct hap_sta_entry *s;
++	unsigned int i;
++
++	if (!hap_mlme_host_sme(hi5622_ap_mlme) || !mac)
++		return;
++	spin_lock_bh(&hap_host_sme_lock);
++	for (i = 0; i < HAP_HOST_SME_CACHE_N; i++) {
++		if (hap_host_sme_req[i].used &&
++		    memcmp(hap_host_sme_req[i].mac, mac, ETH_ALEN) == 0)
++			hap_host_sme_req[i].used = false;
++	}
++	spin_unlock_bh(&hap_host_sme_lock);
++	mutex_lock(&hap.lock);
++	s = hap_sta_find(mac, false);
++	if (s)
++		s->associated = false;
++	mutex_unlock(&hap.lock);
++	hi5622_ap_mlme_host_sme_teardown++;
++}
++
++/* cfg80211 DEL_STATION flush (params->mac == NULL) on ap_mlme=2. */
++void hi5622_ap_mlme_host_sme_flush(void)
++{
++	unsigned int i;
++
++	if (!hap_mlme_host_sme(hi5622_ap_mlme))
++		return;
++	spin_lock_bh(&hap_host_sme_lock);
++	for (i = 0; i < HAP_HOST_SME_CACHE_N; i++)
++		hap_host_sme_req[i].used = false;
++	spin_unlock_bh(&hap_host_sme_lock);
++	mutex_lock(&hap.lock);
++	memset(hap.sta, 0, sizeof(hap.sta));
++	mutex_unlock(&hap.lock);
++	hi5622_ap_mlme_host_sme_teardown++;
++}
++
+ static void hap_handle_teardown(struct himg2_rx_frame *f, u8 subtype)
+ {
+ 	const u8 *mac = f->addr2;
+@@ -2384,6 +2688,17 @@
+ 	int type;
+ 	bool is_auth = false;
+ 
++	/* A118-fix (ap_mlme=2): host userspace AP-SME mode - never claim a
++	 * management frame.  The hcc dispatch then runs the legacy
++	 * hi5622_mgmt_deliver() path, which forwards the frame to
++	 * cfg80211/hostapd (hostapd subscribed auth/assoc/probe/disassoc/
++	 * deauth/action in userspace-SME mode).  The AP-UP state (start_ap
++	 * machinery, early RX window, filter program) is still maintained by
++	 * hi5622_ap_mlme_ap_up() in this mode. */
++	if (hap_mlme_host_sme(hi5622_ap_mlme)) {
++		hap.rx_host_sme++;
++		return 0;
++	}
+ 	if (!hap_mlme_gate(hi5622_ap_mlme)) {
+ 		hap.rx_rj_gate++;
+ 		return 0;
+@@ -2508,10 +2823,12 @@
+ 	bool found = false;
+ 	unsigned int i;
+ 
+-	if (!hap_mlme_gate(hi5622_ap_mlme))
++	if (!hap_mlme_gate(hi5622_ap_mlme) &&
++	    !hap_mlme_host_sme(hi5622_ap_mlme))
+ 		return 0;
+-	if (hi5622_ap_mlme != HAP_MLME_ON) {
+-		pr_warn_once("hi5622: ap_mlme=%u is not a valid value (0/1) - the AP MLME stays OFF (fail closed)\n",
++	if (hi5622_ap_mlme != HAP_MLME_ON &&
++	    hi5622_ap_mlme != HAP_MLME_HOST_SME) {
++		pr_warn_once("hi5622: ap_mlme=%u is not a valid value (0/1/2) - the AP MLME stays OFF (fail closed)\n",
+ 			     hi5622_ap_mlme);
+ 		return 0;
+ 	}
+@@ -2571,10 +2888,15 @@
+ 				 HAP_MGMT_FILTER_BITS);
+ 	}
+ 	dev_info(&c->ctx->pdev->dev,
+-		 "ap_mlme: AP VAP '%s' UP (slot %u, vap id %u, %s, ch %u, bssid %pM, privacy %u, %u beacon IE bytes): FSM 3 -> 1 (vendor AP-UP state 1); auth/assoc are answered in-driver\n",
++		 "ap_mlme: AP VAP '%s' UP (slot %u, vap id %u, %s, ch %u, bssid %pM, privacy %u, %u beacon IE bytes, mode=%s): FSM 3 -> 1 (vendor AP-UP state 1); %s\n",
+ 		 dev->name, hap.vap_slot, hap.vap_id,
+ 		 hap_vap_iftype_name(dev), hap.channel, hap.bssid, hap.privacy,
+-		 hap.beacon_ies_len);
++		 hap.beacon_ies_len,
++		 hap_mlme_host_sme(hi5622_ap_mlme) ? "host-userspace-sme" :
++						     "in-driver-mlme",
++		 hap_mlme_host_sme(hi5622_ap_mlme) ?
++			 "management frames are forwarded to cfg80211/hostapd (hostapd is the AP SME; the firmware station context is provisioned on .add_station)" :
++			 "auth/assoc are answered in-driver");
+ 	/* A64: the ap_mlme=1 line actually starts the AP here (the scan
+ 	 * start_ap success hook is not the exercised path in that line); open
+ 	 * the bounded early RX arm+drain window from this common AP-UP point.
+@@ -2777,6 +3099,21 @@
+ 		if (m > 0)
+ 			n += m;
+ 	}
++	if (n > 0 && (size_t)n < len) {
++		int m = scnprintf(buf + n, len - (size_t)n,
++				  "ap-mlme host-sme: mode=%u (2=host userspace AP-SME) rx_host_sme=%u rx_assoc_fwd=%u fw_sta_ok=%u fw_sta_fail=%u fw_resume=%u cache_ok=%u cache_miss=%u cache_evict=%u teardown=%u\n",
++				  hi5622_ap_mlme, hap.rx_host_sme,
++				  hi5622_ap_mlme_host_sme_fwd,
++				  hi5622_ap_mlme_host_sme_fw_ok,
++				  hi5622_ap_mlme_host_sme_fw_fail,
++				  hi5622_ap_mlme_host_sme_fw_resume,
++				  hi5622_ap_mlme_host_sme_cache_ok,
++				  hi5622_ap_mlme_host_sme_cache_miss,
++				  hi5622_ap_mlme_host_sme_cache_evict,
++				  hi5622_ap_mlme_host_sme_teardown);
++		if (m > 0)
++			n += m;
++	}
+ 	return n;
+ }
+ 
+--- a/hi5622_ap_mlme.h
++++ b/hi5622_ap_mlme.h
+@@ -52,14 +52,20 @@
+ 
+ #include <linux/types.h>
+ 
++#include "hi5622_ap_mlme_logic.h"
++
+ struct hi5622_pci;
+ struct hi5622_cfg80211;
+ struct net_device;
+ struct cfg80211_ap_settings;
+ 
+-/* ap_mlme parameter (defined in hi5622_ap_mlme.c).  1 = the MLME is on.
+- * Read by the station-ops glue so hostapd's .change_station/.del_station work
+- * on MLME-created stations even with sta_ops=0. */
++/* ap_mlme parameter (defined in hi5622_ap_mlme.c).  1 = the in-driver MLME
++ * is on (WPA2 accepted line); 2 = A118-fix host userspace AP-SME mode (the
++ * wiphy does not advertise device AP SME, hostapd is the AP SME, the driver
++ * forwards management frames and provisions the firmware station context on
++ * .add_station).  Read by the station-ops glue so hostapd's
++ * .change_station/.del_station work on MLME-created stations even with
++ * sta_ops=0. */
+ extern unsigned int hi5622_ap_mlme;
+ 
+ /* HCC delivery hook, called by hi5622_hcc_deliver() for EVERY frame on both
+@@ -93,4 +99,30 @@
+ int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
+ 					const u8 *mac, u16 aid);
+ 
++/* ---- A118-fix: ap_mlme=2 host userspace AP-SME glue --------------------
++ * hi5622_ap_mlme_host_sme_cache() runs on the HCC service thread when a
++ * forwarded (Re)Association Request is delivered to cfg80211/hostapd: it
++ * caches the request IEs (bounded table, spinlock, never blocks).
++ * hi5622_ap_mlme_host_sme_sta_add() runs in cfg80211 .add_station context
++ * when hostapd creates the station: it provisions the firmware per-station
++ * context from the cached IEs (resume-only, A108) and does NOT send an assoc
++ * response or a cfg80211_new_sta() notification.
++ * hi5622_ap_mlme_host_sme_sta_del()/flush() drop the cached request/mirror
++ * on .del_station; the firmware user record is deliberately kept. */
++void hi5622_ap_mlme_host_sme_cache(const u8 *frame, size_t len, s8 rssi);
++int  hi5622_ap_mlme_host_sme_sta_add(struct hi5622_cfg80211 *c, u16 aid,
++				     const u8 *mac);
++void hi5622_ap_mlme_host_sme_sta_del(const u8 *mac);
++void hi5622_ap_mlme_host_sme_flush(void);
++
++/* Read-only deciders printed in the ap-mlme status row. */
++extern u32 hi5622_ap_mlme_host_sme_fwd;
++extern u32 hi5622_ap_mlme_host_sme_cache_ok;
++extern u32 hi5622_ap_mlme_host_sme_cache_miss;
++extern u32 hi5622_ap_mlme_host_sme_cache_evict;
++extern u32 hi5622_ap_mlme_host_sme_fw_ok;
++extern u32 hi5622_ap_mlme_host_sme_fw_fail;
++extern u32 hi5622_ap_mlme_host_sme_fw_resume;
++extern u32 hi5622_ap_mlme_host_sme_teardown;
++
+ #endif /* _HI5622_AP_MLME_H */
+--- a/hi5622_ap_mlme_logic.c
++++ b/hi5622_ap_mlme_logic.c
+@@ -44,6 +44,13 @@
+ 	return ap_mlme == HAP_MLME_ON ? 1u : 0u;
+ }
+ 
++/* A118-fix: 1 = the host userspace AP-SME glue mode (ap_mlme=2).  Kept
++ * separate from the in-driver gate so the two modes can never be conflated. */
++unsigned int hap_mlme_host_sme(unsigned int ap_mlme)
++{
++	return ap_mlme == HAP_MLME_HOST_SME ? 1u : 0u;
++}
++
+ /* ===================================================================
+  * The AP FSM table (vendor FSM.md sec. 2)
+  *
+--- a/hi5622_ap_mlme_logic.h
++++ b/hi5622_ap_mlme_logic.h
+@@ -62,16 +62,30 @@
+ #endif
+ 
+ /* ===================================================================
+- * 1. The one gate: ap_mlme=0 is the byte-identical default
++ * 1. The gate: ap_mlme=0 is the byte-identical default
+  * =================================================================== */
+ #define HAP_MLME_OFF		0u
+ #define HAP_MLME_ON		1u
+-#define HAP_MLME_MAX		1u
++/* A118-fix (WPA3-SAE association): ap_mlme=2 = HOST USERS-SPACE AP-SME mode.
++ * The wiphy does NOT advertise WIPHY_FLAG_HAVE_AP_SME, so hostapd runs its
++ * own AP SME and subscribes to auth/assoc/probe frames; the driver forwards
++ * every g1-id13 management frame to cfg80211 (never claims it) and only
++ * prepares the firmware per-station context when hostapd creates the station
++ * through .add_station.  The in-driver AP MLME (auth/assoc answers, station
++ * notify) is OFF in this mode; ap_mlme=1 keeps it exactly as accepted. */
++#define HAP_MLME_HOST_SME	2u
++#define HAP_MLME_MAX		2u
+ 
+-/* 1 = the MLME is enabled for this parameter value (only exactly 1 is on;
+- * every other value fails closed at load time in the kernel glue). */
++/* 1 = the in-driver MLME is enabled for this parameter value (exactly 1;
++ * every other value fails closed in the kernel glue, except that exactly 2
++ * selects the host-userspace-SME glue mode checked by hap_mlme_host_sme()). */
+ unsigned int hap_mlme_gate(unsigned int ap_mlme);
+ 
++/* 1 = the parameter selects the host-userspace-AP-SME glue mode (exactly 2).
++ * Pure; the kernel glue uses it for the wiphy-capability and delivery
++ * decisions, so the mode is observable by the host KAT. */
++unsigned int hap_mlme_host_sme(unsigned int ap_mlme);
++
+ /* Extra per-user config family (0x07D1/0x07D3/0x07D4/0x07D5/0x07D7) posting.
+  * Those bodies are only partly decoded ([U] beyond the leading user id), so
+  * the kernel glue ships them behind this separate switch, default off. */
+--- a/hi5622_cfg80211.c
++++ b/hi5622_cfg80211.c
+@@ -811,6 +811,19 @@
+ 		wiphy->features |= NL80211_FEATURE_FULL_AP_CLIENT_STATE;
+ 		dev_info(&ctx->pdev->dev,
+ 			 "cfg80211: DEVICE AP SME advertised (ap_mlme=1): hostapd device_ap_sme mode - the driver answers auth/assoc and notifies NEW_STATION\n");
++	} else if (hap_mlme_host_sme(hi5622_ap_mlme)) {
++		/* A118-fix (ap_mlme=2): host userspace AP-SME mode.  The wiphy
++		 * must NOT advertise device AP SME, otherwise hostapd runs its
++		 * device_ap_sme path and never subscribes to (Re)Association
++		 * Request frames (driver_nl80211.c nl80211_mgmt_subscribe_ap_dev_sme
++		 * registers only action + all-auth); the driver's forwarded assoc
++		 * frame would then be dropped by cfg80211 and hostapd could not
++		 * answer it.  FULL_AP_CLIENT_STATE stays advertised exactly as
++		 * mac80211 does, so hostapd's authorizing .change_station flags are
++		 * accepted. */
++		wiphy->features |= NL80211_FEATURE_FULL_AP_CLIENT_STATE;
++		dev_info(&ctx->pdev->dev,
++			 "cfg80211: DEVICE AP SME NOT advertised (ap_mlme=2 host userspace AP-SME mode): hostapd subscribes auth/assoc/probe frames and answers them itself; the driver forwards management frames to cfg80211 and provisions the firmware station context on .add_station\n");
+ 	}
+ 	wiphy->mgmt_stypes = hi5622_mgmt_stypes;
+ 	dev_info(&ctx->pdev->dev,
+--- a/hi5622_mgmt.c
++++ b/hi5622_mgmt.c
+@@ -42,6 +42,7 @@
+ 
+ #include "hi5622_driver.h"
+ #include "hi5622_cfg80211.h"
++#include "hi5622_ap_mlme.h"
+ #include "hi5622_frame_post.h"
+ #include "hi5622_frames_api.h"
+ #include "hi5622_mgmt.h"
+@@ -579,12 +580,26 @@
+ 			mgmt_state.rx_freq_fallback++;
+ 		}
+ 	}
++	/* A118-fix (ap_mlme=2 host userspace AP-SME mode): an (Re)Association
++	 * Request is about to be handed to cfg80211/hostapd.  Cache its IEs so
++	 * the .add_station provisioning (hostapd creates the station after it
++	 * accepted the association) can post the firmware per-user config/rate
++	 * family from the same request the accepted in-driver path uses.  The
++	 * cache call is spinlock-only and never blocks this service thread. */
++	if (hap_mlme_host_sme(hi5622_ap_mlme) &&
++	    (rx.subtype == 0u || rx.subtype == 2u))
++		hi5622_ap_mlme_host_sme_cache(rx.frame, (size_t)rx.frame_len,
++					      rx.rssi);
+ 	/* Vendor oal_cfg80211_rx_mgmt passes sig_dbm=0 [V]; the decoded RX-info
+ 	 * RSSI is signed dBm-like ([I]); use it only when it is in the plausible
+ 	 * dBm range, else 0 (unknown) - cfg80211 accepts 0. */
+-	cfg80211_rx_mgmt(wdev, freq,
+-			 (rx.rssi <= 0 && rx.rssi >= -120) ? (int)rx.rssi : 0,
+-			 rx.frame, rx.frame_len, 0);
++	if (cfg80211_rx_mgmt(wdev, freq,
++			     (rx.rssi <= 0 && rx.rssi >= -120) ?
++				(int)rx.rssi : 0,
++			     rx.frame, rx.frame_len, 0) &&
++	    hap_mlme_host_sme(hi5622_ap_mlme) &&
++	    (rx.subtype == 0u || rx.subtype == 2u))
++		hi5622_ap_mlme_host_sme_fwd++;	/* host-SME assoc forward */
+ 	mgmt_state.rx_delivered++;
+ 	mutex_unlock(&c->lock);
+ 	dev_info_ratelimited(&ctx->pdev->dev,
+--- a/hi5622_rx_parse.c
++++ b/hi5622_rx_parse.c
+@@ -37,6 +37,7 @@
+ 
+ #include "hi5622_driver.h"
+ #include "hi5622_cfg80211.h"
++#include "hi5622_ap_mlme.h"
+ #include "hi5622_rx_parse.h"
+ #include "hi5622_rx_parse_logic.h"
+ #include "hi5622_sta_ops.h"
+@@ -201,7 +202,13 @@
+ 	if (hi5622_rx_parse < 2u)
+ 		return;				/* decode-only rung */
+ 	if (f.type == 0u) {			/* 802.11 management */
+-		rx_parse_deliver_mgmt(ctx, &f);
++		/* A118-fix (ap_mlme=2 host userspace AP-SME mode): the legacy
++		 * hi5622_mgmt_deliver() hook already forwarded this management
++		 * frame to cfg80211/hostapd in that mode (it owns the assoc-IE
++		 * cache).  Do not deliver the same frame twice - a duplicated
++		 * assoc/auth frame would make hostapd process it twice. */
++		if (!hap_mlme_host_sme(hi5622_ap_mlme))
++			rx_parse_deliver_mgmt(ctx, &f);
+ 	} else if (f.type == 2u) {		/* 802.11 data */
+ 		/* Reuse the wifi-sta-ops RX lane: it owns the 802.11->Ethernet
+ 		 * conversion, the station-table authorization and the eapol_rx
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -266,6 +266,21 @@
+ 	sinfo->sta_flags.set = s->flags_set;
+ }
+ 
++/* Mirror the host station flags into the table entry (the driver does not
++ * enforce them; hostapd owns the policy). */
++static void hsop_mirror_flags(struct hsop_sta *s,
++			      const struct station_parameters *params)
++{
++	s->authorized = (int)hsop_flag_authorized(params->sta_flags_mask,
++						  params->sta_flags_set);
++	s->authenticated = (int)hsop_flag_authenticated(params->sta_flags_mask,
++							params->sta_flags_set);
++	s->associated = (int)hsop_flag_associated(params->sta_flags_mask,
++						  params->sta_flags_set);
++	s->mfp = (int)hsop_flag_mfp(params->sta_flags_mask,
++				    params->sta_flags_set);
++}
++
+ int hi5622_sta_ops_add(struct hi5622_cfg80211 *c, struct net_device *dev,
+ 		       const u8 *mac, struct station_parameters *params)
+ {
+@@ -288,6 +303,56 @@
+ 	slot = hsop_vap_slot(c, dev);
+ 	if (slot < 0)
+ 		return slot;
++	/* A118-fix (ap_mlme=2 host userspace AP-SME mode): hostapd is the AP
++	 * SME and creates the station here after it accepted the association.
++	 * The firmware per-station context (g0 id7 user_add + the 0x07D2 asoc
++	 * states + the per-user config/rate family) is provisioned by the AP
++	 * MLME glue from the (Re)Assoc Request IEs cached when that frame was
++	 * forwarded; no firmware frame is posted from this function and no
++	 * cfg80211_new_sta() is sent (hostapd already knows - it is the SME).
++	 * The AP MLME helper takes hap.lock, so it is called outside c->lock. */
++	if (hap_mlme_host_sme(hi5622_ap_mlme)) {
++		struct hsop_sta *st;
++
++		mutex_lock(&c->lock);
++		if (hsop_sta_find(&c->sta_table, mac)) {
++			c->sta_table.stats.dup_updates++;
++			mutex_unlock(&c->lock);
++			return -EEXIST;
++		}
++		mutex_unlock(&c->lock);
++		rc = hi5622_ap_mlme_host_sme_sta_add(c, params->aid, mac);
++		if (rc) {
++			mutex_lock(&c->lock);
++			c->sta_table.stats.refused++;
++			mutex_unlock(&c->lock);
++			dev_warn(&c->ctx->pdev->dev,
++				 "sta_ops: .add_station %pM AID %u: host-SME firmware context NOT provisioned (%d) - the association is refused (fail closed)\n",
++				 mac, params->aid, rc);
++			return rc;
++		}
++		mutex_lock(&c->lock);
++		rc = hsop_sta_add(&c->sta_table, mac, params->aid,
++				  params->sta_flags_mask,
++				  params->sta_flags_set);
++		if (!rc) {
++			st = hsop_sta_find(&c->sta_table, mac);
++			if (st)
++				hsop_mirror_flags(st, params);
++			c->sta_ops_ap_dev = dev;
++		}
++		mutex_unlock(&c->lock);
++		if (rc)
++			return rc;
++		dev_info(&c->ctx->pdev->dev,
++			 "sta_ops: STA %pM added via host userspace AP SME (AID %u, vap %d, band %u): firmware context provisioned from the cached (Re)Assoc Request IEs; hostapd answers the assoc and starts the 4-way (stations=%u)\n",
++			 mac, params->aid, slot, c->band,
++			 hsop_sta_count(&c->sta_table));
++		dev_info_ratelimited(&c->ctx->pdev->dev,
++				     "sta-ops: station added mac=%pM t=%llds (A63 timeline)\n",
++				     mac, ktime_get_boottime_seconds());
++		return 0;
++	}
+ 	mutex_lock(&c->lock);
+ 	existing = hsop_sta_find(&c->sta_table, mac);
+ 	if (existing) {
+@@ -323,16 +388,8 @@
+ 		return rc;
+ 	}
+ 	existing = hsop_sta_find(&c->sta_table, mac);
+-	if (existing) {
+-		existing->authorized = (int)hsop_flag_authorized(
+-			params->sta_flags_mask, params->sta_flags_set);
+-		existing->authenticated = (int)hsop_flag_authenticated(
+-			params->sta_flags_mask, params->sta_flags_set);
+-		existing->associated = (int)hsop_flag_associated(
+-			params->sta_flags_mask, params->sta_flags_set);
+-		existing->mfp = (int)hsop_flag_mfp(params->sta_flags_mask,
+-						   params->sta_flags_set);
+-	}
++	if (existing)
++		hsop_mirror_flags(existing, params);
+ 	c->sta_ops_ap_dev = dev;
+ 	mutex_unlock(&c->lock);
+ 	dev_info(&c->ctx->pdev->dev,
+@@ -442,7 +499,9 @@
+ 	dev_info_ratelimited(&c->ctx->pdev->dev,
+ 			     "sta-ops: station deleted mac=%pM t=%llds (A63 timeline)\n",
+ 			     mac, ktime_get_boottime_seconds());
+-	return 0;
++		if (hap_mlme_host_sme(hi5622_ap_mlme))
++			hi5622_ap_mlme_host_sme_flush();	/* A118-fix */
++		return 0;
+ 	}
+ 	s = hsop_sta_find(&c->sta_table, params->mac);
+ 	if (!s) {
+@@ -475,6 +534,10 @@
+ 	}
+ 	(void)hsop_sta_del(&c->sta_table, mac);
+ 	mutex_unlock(&c->lock);
++	/* A118-fix (ap_mlme=2): drop the cached assoc request and mark the hap
++	 * mirror unassociated; the firmware user record is kept (A108 resume). */
++	if (hap_mlme_host_sme(hi5622_ap_mlme))
++		hi5622_ap_mlme_host_sme_sta_del(mac);
+ 	dev_info(&c->ctx->pdev->dev,
+ 		 "sta_ops: DEL_STATION %pM (AID %u, subtype %u, reason %u): kick%s; host table=%u\n",
+ 		 mac, aid, params->subtype, params->reason_code,
