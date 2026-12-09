@@ -1,0 +1,12 @@
+== A108 pins (resume-only AUTHORIZED re-post + staged fault-PC decider)
+module 848b305ff17466a631702105b954d6b837f50fab8a7b16344473aeb77a979b3c size 2193776 params 110
+deploy de047004f333ec3c1ee4e98aa7902d476f12049d59d0d5800a7ffac7b436bf6d size 669188
+patch 0079 31cfcdf832fad8a0ba765b1c946d0d0039a1aebf704baed8189834f2838a84af size 5381 lines 147 hunks 9 files 2 (hi5622_ap_mlme.c, hcc_core_kernel.c; +64/-3)
+base hi5622_ap_mlme.c a7072e05c346232a8cea0ae5ff127a4a51abc779c3556d9a638b64fb0d2bbc08
+base hcc_core_kernel.c fff957cfe1bd0caf77b451612f73000b950f950427fecd146ccff2f54f921d4b
+new  hi5622_ap_mlme.c c7d4cb0f0701b8c62f09994d1d8244eef1aab4c830471fb7ba0896373fc572b8
+new  hcc_core_kernel.c 39e8c5627210b101c54a85ef3fb2e47b1a154b70ae41af5407430248b1e40fc6
+KAT_RC=0 (28/28 blocks; A68 32/32 incl. A108 guard; tools/stockparity_kat_a68.c sha 21638c454ea21a065e1e8951cf8522398edad77ec90d8092c2c35deb7f8e14d2)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A108-repost-resume-only.md sha256 f82049717197a4a5fac8be8dc519a7a5ca7965163c83f48e90e2ea8e2438b7c4 size 8854
+decode read: build/audit/a108-h2d-stall-decode.md sha256 49bc9c0d801e7ca48cf2a00a18bce85eae4aefe0461d89aff445b48ff3bee0f3 (97 lines; dead firmware from duplicate g0/id7 user_add)

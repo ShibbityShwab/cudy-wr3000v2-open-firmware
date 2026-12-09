@@ -1,0 +1,147 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -230,6 +230,9 @@
+ 	bool	host_notified;	/* cfg80211_new_sta() was sent            */
+ 	u8	mac[6];
+ 	u16	aid;		/* firmware user id / AID                 */
++	u8	fw_keying_mask;	/* A108: keying subframes committed at assoc:
++				 * bit0 g0/id7 user_add, bit1 0x07D2 state 1,
++				 * bit2 0x07D2 state 3 (resume-only re-post) */
+ };
+ 
+ struct hap_mlme {
+@@ -508,8 +511,10 @@
+ 
+ 		if (!s->used || memcmp(s->mac, mac, ETH_ALEN) != 0)
+ 			continue;
+-		if (purge)
++		if (purge) {
+ 			s->used = false;
++			s->fw_keying_mask = 0u;	/* A108: teardown resets the resume mask */
++		}
+ 		return s;
+ 	}
+ 	return NULL;
+@@ -818,6 +823,9 @@
+ int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
+ 					const u8 *mac, u16 aid)
+ {
++	struct hap_sta_entry *st;
++	u8 stored = 0u;
++
+ 	if (!c || !mac || !aid || !hi5622_ap_mlme)
+ 		return -EOPNOTSUPP;
+ 	mutex_lock(&hap.lock);
+@@ -825,11 +833,35 @@
+ 		mutex_unlock(&hap.lock);
+ 		return -ENODEV;
+ 	}
++	/* A108 (decode build/audit/a108-h2d-stall-decode.md): RESUME-ONLY
++	 * re-post.  The assoc path already posted the station keying family and
++	 * recorded it in fw_keying_mask; never post a subframe twice - the
++	 * duplicate g0/id7 user_add dispatch is what killed the firmware H2D
++	 * consumer. */
++	st = hap_sta_find(mac, false);
++	if (st && st->aid == aid)
++		stored = st->fw_keying_mask & 0x7u;
+ 	if (hap.auth_repost_done &&
+ 	    memcmp(hap.auth_repost_mac, mac, ETH_ALEN) == 0) {
+ 		mutex_unlock(&hap.lock);
+ 		return 0;	/* one-shot per station */
+ 	}
++	if (stored == 0x7u) {
++		/* Nothing left to post: record the one-shot outcome and return
++		 * without scheduling the workfn (no H2D frame, no priority
++		 * window).  attempts stays 0 - the expected A108 decider. */
++		hap.auth_repost_ok++;
++		hap.auth_repost_done = 1u;
++		hap.auth_repost_pending = 0u;
++		hap.auth_repost_last_aid = aid;
++		hap.auth_repost_mask = 0x7u;
++		memcpy(hap.auth_repost_mac, mac, ETH_ALEN);
++		mutex_unlock(&hap.lock);
++		dev_info(&c->ctx->pdev->dev,
++			 "ap_mlme: AUTHORIZED re-post %pM AID %u skipped - station keying already posted at assoc (mask=0x7); no duplicate user_add\n",
++			 mac, aid);
++		return 0;
++	}
+ 	if (!hap.auth_repost_work_inited) {
+ 		INIT_DELAYED_WORK(&hap.auth_repost_work,
+ 				  hap_auth_repost_workfn);
+@@ -841,11 +873,10 @@
+ 	}
+ 	hap.auth_repost_pending = 1u;
+ 	hap.auth_repost_tries = 0u;
+-	hap.auth_repost_mask = 0u;
++	hap.auth_repost_mask = stored;	/* A108: resume only the missing bits */
+ 	hap.auth_repost_lane_closed = 0u;
+ 	hap.auth_repost_aid = aid;
+ 	memcpy(hap.auth_repost_mac, mac, ETH_ALEN);
+-	hap.auth_repost_mask = 0u;
+ 	/* A107: post at the AUTHORIZED edge while the wire is healthy - the
+ 	 * A106b +200 ms first delay let the mirror/keepalive burst win the
+ 	 * announce slot in the round380 fire. */
+@@ -2039,6 +2070,11 @@
+ 			return;
+ 		}
+ 		s->fw_user = true;
++		/* A108: the g0/id7 user_add is committed - record it so the
++		 * AUTHORIZED re-post resumes instead of duplicating it (the
++		 * duplicate user_add dispatch killed the firmware H2D consumer in
++		 * the A108 decode). */
++		s->fw_keying_mask |= 0x1u;
+ 		/* A34: arm the data-lane queue key on this station's firmware user
+ 		 * (the AID just posted by user_add g0 id7).  hi5622_data_tx_peer_set
+ 		 * is a no-op while data_tx_user=0. */
+@@ -2054,6 +2090,7 @@
+ 			 aid, rc);
+ 		return;
+ 	}
++	s->fw_keying_mask |= 0x2u;	/* A108: 0x07D2 state 1 committed */
+ 	if (!rsp_posted) {
+ 		len = hap_build_assoc_rsp(frame, sizeof(frame), req.sa,
+ 					  hap.bssid, hap.seq++, aid,
+@@ -2086,6 +2123,8 @@
+ 			 "ap_mlme: asoc-state sync AID %u state 3 NOT posted (%d)\n",
+ 			 aid, rc);
+ 	}
++	if (!rc)
++		s->fw_keying_mask |= 0x4u;	/* A108: 0x07D2 state 3 committed */
+ 	if (hi5622_ap_mlme_user_cfg) {
+ 		rc = hap_post_user_cfg(aid, req.sa, req.ies, req.ies_len);
+ 		if (rc) {
+--- a/hcc_core_kernel.c
++++ b/hcc_core_kernel.c
+@@ -47,10 +47,32 @@
+ 	}
+ }
+ 
++/* A108-2 (decode build/audit/a108-h2d-stall-decode.md [V]): the portable
++ * core already captured the 17-word staged vector frame read-only in
++ * hcc_d2h_capture_vector() (hcc_core.c; word15 = PC, word16 = SPSR, word13 =
++ * SP, word14 = LR, words0-3 = r0-r3).  When the captured exception-seen mask
++ * has the DABT (0x10) or UND (0x02) bits, name the faulting instruction for
++ * the next fire - one shot, read-only, no behavior/device write. */
++static void hcc_kernel_vector_warn(struct hcc_kernel *k, hcc_u32 mask)
++{
++	if (!(mask & (0x10u | 0x02u)))
++		return;
++	dev_warn_once(k->dev,
++		      "hcc-core: FATAL VECTOR mask=0x%08x PC=0x%08x SPSR=0x%08x SP=0x%08x LR=0x%08x r0..r3=0x%08x,0x%08x,0x%08x,0x%08x (A108 staged frame CPU 0x4000C..0x4004F)\n",
++		      mask, k->core.vector_frame[15], k->core.vector_frame[16],
++		      k->core.vector_frame[13], k->core.vector_frame[14],
++		      k->core.vector_frame[0], k->core.vector_frame[1],
++		      k->core.vector_frame[2], k->core.vector_frame[3]);
++}
++
+ static void hcc_kernel_event(void *priv, enum hcc_event ev, hcc_u32 data)
+ {
+ 	struct hcc_kernel *k = priv;
+ 
++	/* A108-2 decider: fault bits present in the staged vector mask -> print
++	 * the captured PC/SPSR once (the core kept the frame read-only). */
++	if (ev == HCC_EVENT_VECTOR_CAPTURE)
++		hcc_kernel_vector_warn(k, data);
+ 	if (!k->trace && hcc_kernel_event_hot(ev))
+ 		return;
+ 	if (k->log_limit && k->logged >= k->log_limit)

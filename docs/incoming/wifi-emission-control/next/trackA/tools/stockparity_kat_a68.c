@@ -83,6 +83,7 @@ int main(void)
 	     *fh = slurp("h2d_frames.h"), *fc = slurp("h2d_frames.c"),
 	     *am = slurp("hi5622_ap_mlme.c"), *op8 = slurp("hi5622_cfg80211_ops.c"),
 	     *dh = slurp("hi5622_driver.h"), *ka = slurp("hi5622_keepalive.c"),
+	     *hck = slurp("hcc_core_kernel.c"),
 	     *sl = slurp("h2d_send_logic.c"), *fp = slurp("hi5622_frame_post.c"), *dt2 = slurp("hi5622_data_tx.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
@@ -299,6 +300,18 @@ int main(void)
 		      strstr(dt, "hi5622_h2d_priority_active(ctx)") != NULL &&
 		      strstr(dt, "prio_skipped_mirror++") != NULL &&
 		      strstr(ka, "prio_skipped_keepalive++") != NULL);
+	check("A108 resume-only repost + fault-PC decider",
+		      strstr(am, "u8\tfw_keying_mask;") != NULL &&
+		      count_occ(am, "fw_keying_mask |= 0x") == 3 &&
+		      strstr(am, "s->fw_keying_mask = 0u;") != NULL &&
+		      strstr(am, "stored = st->fw_keying_mask & 0x7u;") != NULL &&
+		      strstr(am, "if (stored == 0x7u) {") != NULL &&
+		      strstr(am, "station keying already posted at assoc (mask=0x7); no duplicate user_add") != NULL &&
+		      strstr(am, "hap.auth_repost_mask = stored;") != NULL &&
+		      strstr(hck, "static void hcc_kernel_vector_warn(struct hcc_kernel *k, hcc_u32 mask)") != NULL &&
+		      strstr(hck, "FATAL VECTOR mask=0x%08x PC=0x%08x SPSR=0x%08x") != NULL &&
+		      strstr(hck, "k->core.vector_frame[15]") != NULL &&
+		      strstr(hck, "if (ev == HCC_EVENT_VECTOR_CAPTURE)") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
