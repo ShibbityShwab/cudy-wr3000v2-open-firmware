@@ -8,7 +8,9 @@ engine is NOT internally stalled - it is flow-controlled by a 2-node per-AC clas
 processes the first DP-data-class nodes, dfd sticks at 2, rptr freezes; no host notify/register kick
 restarts it).  Base tree: A111 module 20be382a 2,202,536 B / 110 params, patch 0082 a3c58ddf.  Change:
 patch 0083 over hi5622_data_tx.c (+ small hook in hi5622_ap_mlme.c and the public prototype in
-hi5622_data_tx.h).
+hi5622_data_tx.h).  A112-fix (audit build/audit/round386-a112-verify.md sha b42edf63, NO-GO B1/B2 + N2):
+the probe PASS decision is now fail-closed (explicit after_snapshot_ok + after values initialized to the
+before values) and the probe frame is always unprotected; everything else is unchanged.
 
 ## 1. Decode verdict this patch implements
 
@@ -53,6 +55,21 @@ hi5622_data_tx.h).
 4. Counters: dp_probe_posts/pass/fail/nofetch, dp_probe_cap_drop (pending cap), dp_probe_drop (data posts
    dropped after FAILED), dp_probe_ms and the before/after witness values.
 
+## 2b. A112-fix (audit round386 B1/B2/N2)
+
+10. B1 [NO-GO fixed]: hdtx_dp_probe_workfn() used ra/da/pa/sa = 0 and updated them only on a
+    SUCCESSFUL after snapshot, so an all-failed after-poll could evaluate the final condition on
+    defaults ((u16)(0-rb) >= 1 with rb != 0 and da==0/sa==pa trivially true) and declare PASS without a
+    proven fetch.  Now the after values are initialized to the before values right before the post
+    (ra=rb, da=db, pa=pb, sa=sb), a successful after snapshot updates them and sets
+    after_ok = true, and PASS requires `posted && after_ok && (u16)(ra-rb) >= 1 && da == 0 && sa == pa`.
+    An all-failed after poll leaves after == before, after_ok false -> FAILED (nofetch/fail counters).
+11. B2 [NO-GO fixed]: on the dfd>=2 wedge/no-post path (and any failed read) the fw-probe after-columns
+    now print the frozen before values (dfd 2->2, status unchanged, dRptr 0), not 2->0/0->0.
+12. N2: the probe frame is NEVER protected regardless of the data_tx_protect module setting - in
+    hdtx_send the probe (diagnostic == 2) forces dec.protect = 0 before the builder, so the descriptor
+    and the publish are plaintext by construction (not by fire-line luck).
+
 ## 3. The in-flight cap (hi5622_data_tx.c, hdtx_send :1432-1451)
 
 5. While state != PASSED and the user-keyed lane is on: state FAILED drops every non-probe DP post early
@@ -76,9 +93,11 @@ hi5622_data_tx.h).
 
 ## 5. Expected next-fire signatures
 
-PASS boot: fw-probe state=2 pass=1 fail=0 nofetch=0; rptr x->x+1, dfd 0->0, status==prod after; fw-push2
+PASS boot: fw-probe state=2 pass=1 fail=0 nofetch=0 (a VALID after snapshot set after_ok); rptr x->x+1,
+dfd 0->0, status==prod after; probe never protected; fw-push2
 AC0123 healthy; then the A53/A96 data burst proceeds and the ping/air path is unchanged from A111.
-WEDGE boot: fw-probe state=3 fail=1 (or nofetch=1), rptr unchanged, dfd 2->2, status frozen (st!=prod);
+WEDGE boot: fw-probe state=3 fail=1 (or nofetch=1, posts=0), after == before (rptr unchanged,
+dfd 2->2, status frozen, dRptr 0), never a PASS on unproven defaults;
 dp_probe_drop > 0 for user data and dp_probe_posts <= 1; no 16-slot pool fill/quarantine (pool stays
 intact, quarantined <=1 from the single probe slot); device stays quiet for data -> fast, clean dud
 classification and repeatability measurement.  If the probe keeps failing on re-runs, the wedge is
@@ -90,22 +109,23 @@ content) and the next lever is the firmware-patch proposal in A112-4 (host-reada
 
 - Two clean builds (tools/build.sh x2, separate OUT dirs) byte-identical, ALL GATES PASS, CC=64
   warnings=0, params=110, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8:
-  module c21b015b93b526bc5dc02fb89bcedbb79c9548b442bcf197214687cbe4620339 size 2214756
-  deploy 25672fe6831f559f0798719b5a4af7c862ba7b25e2c3a9e2aa3a1b416c167138 size 679100
+  module c8c4e074d0e78d035bb95d32649edff587f02e62931f9d4c5c3d7fffe97beddb size 2215128
+  deploy eec9f57a24c9ed77c1dafd2d32f7890b21575e9746a6a89389e7ff35c0fb3e09 size 679308
   (strip-debug form keeps .symtab/.strtab; no .debug_*).
 - Built-module checks: the fw-probe/fw-push2/fw-node2 format strings and the DP-probe messages are in the
   .ko; 110 params, no new param; hi5622_data_tx_dp_probe_kick symbol present.
 - KAT suite: KAT_RC=0, all 28 run-kat.sh blocks PASS (0 failed, -Werror clean), A68 KAT 36/36 incl. the
-  new A112 guard (probe/cap defines, diagnostic==2, one-post call count, dfd>=cap wedge pre-check,
-  PASSED/FAILED transitions, cap/drop counters, fw-probe/fw-push2/fw-node2 rows, kick prototype + AP-MLME
-  hook, and the preserved A60 mirror gate string).  A106a/A106c/B1/A106c-ii/A107/A108/A109/A110/A111
+  new A112/A112-fix guard (probe/cap defines, diagnostic==2, one-post call count, dfd>=cap wedge
+  pre-check, PASSED/FAILED transitions, cap/drop counters, fw-probe/fw-push2/fw-node2 rows, kick
+  prototype + AP-MLME hook, after_snapshot_ok + initialized after values, forced probe protect=0, and
+  the preserved A60 mirror gate string).  A106a/A106c/B1/A106c-ii/A107/A108/A109/A110/A111
   guards intact (A60 13/13).
 - Host frame/gate harness: 55/55 PASS (unchanged A49 harness).
 - Patch 0083 check: new file (base = A111 tree state), forward/reverse both reproduced byte-identically
   through git apply --check/apply/-R:
   patches/0083-a112-dp-fetch-gate.patch sha
-  32bb82eb6ba5b6ef5d48974c3ffdad7b477ae61da837e438982cd5f01f5d5326, 19,114 B, 465 lines,
-  15 hunks, 3 files (hi5622_data_tx.c, hi5622_data_tx.h, hi5622_ap_mlme.c), diffstat +352/-2.
+  43820e739dcbf73b37d60cfd19ac7f2127ecdccb89886e27a10788da73a92e3c, 20,090 B, 488 lines,
+  15 hunks, 3 files (hi5622_data_tx.c, hi5622_data_tx.h, hi5622_ap_mlme.c), diffstat +369/-2.
 
 ## 7. Scope / untouched
 
@@ -117,12 +137,14 @@ KAT test source tools/stockparity_kat_a68.c gained the A112 guard; evidence pin 
 
 ## 8. Pins
 
-module c21b015b93b526bc5dc02fb89bcedbb79c9548b442bcf197214687cbe4620339 size 2214756 params 110
-deploy 25672fe6831f559f0798719b5a4af7c862ba7b25e2c3a9e2aa3a1b416c167138 size 679100
+module c8c4e074d0e78d035bb95d32649edff587f02e62931f9d4c5c3d7fffe97beddb size 2215128 params 110
+deploy eec9f57a24c9ed77c1dafd2d32f7890b21575e9746a6a89389e7ff35c0fb3e09 size 679308
 base hi5622_data_tx.c 62f112ee13145365740d1c355c05cc3d4e977feeb08113ce5118c3886cf741c1
-new  hi5622_data_tx.c 4f6aebda71fe3d607dc5148e98ae377fe97b99aee41887157294dcc7ab09ac76
+base hi5622_data_tx.h 3799a5ff8564f701857445fc61dd3be4253ac1c967f52420363e746b3d7f2e83
+base hi5622_ap_mlme.c c7d4cb0f0701b8c62f09994d1d8244eef1aab4c830471fb7ba0896373fc572b8
+new  hi5622_data_tx.c fca5f523d41db8631ae5cbd8fc7f3a8e1340d1f6407753611523b60e9d038cb5
 new  hi5622_data_tx.h fff9cd5753fe1f45dc5b3b5f14747314ed698852e77dbb5df5be896c4e08b762
 new  hi5622_ap_mlme.c 70574a994d7555fae018422cd964cd0ba2fba51d1c5bd4795db115f4bf276f1f
-patch 0083 32bb82eb6ba5b6ef5d48974c3ffdad7b477ae61da837e438982cd5f01f5d5326 size 19114 lines 465 hunks 15 files 3
-KAT_RC=0 (28/28 blocks; A68 36/36 incl. A112 guard; tools/stockparity_kat_a68.c sha c2f59107be4ab1b628260ea2d77ff3bf43eee2513f39cee8a5e6857ca9043c4e)
+patch 0083 43820e739dcbf73b37d60cfd19ac7f2127ecdccb89886e27a10788da73a92e3c size 20090 lines 488 hunks 15 files 3
+KAT_RC=0 (28/28 blocks; A68 36/36 incl. A112+A112-fix guard; tools/stockparity_kat_a68.c sha 48cc8f59b8ad7fc1de32a3494ee78080a7ef6f115a09fd1fdac09f2819c092b0)
 harness 55/55 PASS

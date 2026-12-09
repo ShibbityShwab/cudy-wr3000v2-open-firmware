@@ -1,0 +1,10 @@
+== A113-1 pins (AP-MLME RX queue depth 32 + split drop counters + ingress auth witness)
+module 0a6943b5f77ef395ee2dd68a0551724b8354ee0f10f5a8a8a9a780fdf409c019 size 2215692 params 110
+deploy 72e18f2ea39a2f651c975ccf275b22120618cab86f1160667275ae0949a115c3 size 679512
+patch 0084 3f7266a643350b0b75235dd4b2330ba72ec35dbe41ec0fb54329803b9729c44c size 4545 lines 101 hunks 8 files 1 (hi5622_ap_mlme.c; +39/-4)
+base hi5622_ap_mlme.c 70574a994d7555fae018422cd964cd0ba2fba51d1c5bd4795db115f4bf276f1f
+new  hi5622_ap_mlme.c 0340d0ab097c0ad5b2c3d2026e7a8e0d955735e0015ee7bcb3ec870b09758fe6
+KAT_RC=0 (28/28 blocks; A68 37/37 incl. A113 guard; tools/stockparity_kat_a68.c sha 3d4ace4c5825f3949b03fca571ffd520e23d2f186ccc4d2b8c994e2c60239898)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A113a-ingress-depth.md sha256 1e6b811f475f084c4f5b44d4bc72019ca9e289af94a08d38db2cebb7390f0ce4 size 7182
+decode read: build/audit/a113-auth-dud-decode.md sha256 a397fc09d6870bb5d987945eac55c3b6479b5f618735ebb50a651e7e063732ed (62 lines) + extracts 01-02 (dud pre-post; rank1 client adapter; rank3 depth-8 ingress starvation)

@@ -66,7 +66,7 @@
  
  	rc = hdtx_eth_parse(frame, frame_len, &eth);
  	if (rc) {
-@@ -1350,7 +1388,7 @@
+@@ -1350,13 +1388,19 @@
  	 * enables that op); that is the only "group protected" hint available
  	 * without a decoded key-state query. */
  	group_keys = hi5622_wpa_keys != 0 ? 1 : 0;
@@ -75,7 +75,19 @@
  			    peer_found, peer_authorized, is_eapol,
  			    hi5622_data_tx_protect, group_keys, &dec);
  	if (rc) {
-@@ -1391,6 +1429,25 @@
+ 		d->last_err = -EINVAL;
+ 		return -EINVAL;
+ 	}
++	/* A112-fix N2: the DP-fetch probe is ALWAYS plaintext - force the
++	 * protect decision to 0 for the probe frame independently of the
++	 * data_tx_protect module setting (the probe exists to witness the DP
++	 * fetch/push, never to exercise the CCMP path). */
++	if (is_probe)
++		dec.protect = 0u;
+ 	if (!dec.allowed) {
+ 		/* A109 (decode build/audit/a109-station-record-decode.md): the
+ 		 * A108 data wall is host-side - pings are rejected by this peer
+@@ -1391,6 +1435,25 @@
  		d->last_err = (dec.reason == HDTX_EPEER) ? -ENOENT : -EPERM;
  		return d->last_err;
  	}
@@ -101,7 +113,7 @@
  	/* A54b: the data-tx trigger/witness for the BA/rate-install provocation
  	 * (one-shot; the msg1 frame itself is never delayed or aborted). */
  	if (!(hi5622_rate_probe == 0u || hi5622_rate_probe > 2u) && is_eapol &&
-@@ -1432,7 +1489,8 @@
+@@ -1432,7 +1495,8 @@
  	}
  	/* A67/A74: mirror ALL data frames through a locked depth-16 ring FIFO
  	 * (A74b: spin_lock_irqsave serializes head/tail vs the workqueue). */
@@ -111,7 +123,7 @@
  	    mpdu_len <= sizeof(d->eapol_mirror_fifo[0].mpdu)) {
  		unsigned long flags;
  		bool schedule = false;
-@@ -1647,6 +1705,194 @@
+@@ -1647,6 +1711,205 @@
  	return 0;
  }
  
@@ -192,10 +204,10 @@
 +							dp_probe_work);
 +	unsigned long flags, start = jiffies;
 +	u32 rb = 0u, db = 0u, pb = 0u, sb = 0u;
-+	u32 ra = 0u, da = 0u, pa = 0u, sa = 0u;
++	u32 ra, da, pa, sa;
 +	unsigned int i, tries;
 +	u32 ms;
-+	bool posted = false;
++	bool posted = false, after_ok = false;
 +	int rc = -ENODEV;
 +
 +	spin_lock_irqsave(&d->lock, flags);
@@ -218,6 +230,15 @@
 +		}
 +	if (!rc && db != 0u)
 +		rc = -EALREADY;	/* dfd not draining: WEDGE before any post */
++	/* A112-fix (audit round386 B1/B2): the after values START at the before
++	 * values and are updated ONLY by a successful after snapshot.  If every
++	 * after read fails (or no probe is posted) the decider shows frozen
++	 * dfd/status/rptr (after == before) and after_ok stays false - PASS can
++	 * never be declared on unproven defaults. */
++	ra = rb;
++	da = db;
++	pa = pb;
++	sa = sb;
 +	if (!rc) {
 +		for (tries = 0u; tries < HDTX_DP_PROBE_POST_TRIES && !posted;
 +		     tries++) {
@@ -238,7 +259,8 @@
 +		for (i = 0u; i < HDTX_DP_PROBE_TRIES; i++) {
 +			msleep(HDTX_DP_PROBE_POLL_MS);
 +			if (hdtx_dp_probe_snapshot(d, &ra, &da, &pa, &sa))
-+				continue;
++				continue;	/* keep after == before on read failure */
++			after_ok = true;
 +			if ((u16)(ra - rb) >= 1u && da == 0u && sa == pa)
 +				break;
 +		}
@@ -254,7 +276,8 @@
 +	d->dp_probe_prod_after = pa;
 +	d->dp_probe_st_before = sb;
 +	d->dp_probe_st_after = sa;
-+	if (posted && da == 0u && sa == pa && (u16)(ra - rb) >= 1u) {
++	if (posted && after_ok && (u16)(ra - rb) >= 1u && da == 0u &&
++	    sa == pa) {
 +		d->dp_probe_state = HDTX_DP_PROBE_PASSED;
 +		d->dp_probe_pass++;
 +	} else {
@@ -306,7 +329,7 @@
  /* ------------------------------------------------------------------ */
  /* TX completion: bounded poll, skb recycle, vendor 4/4-like detector */
  /* ------------------------------------------------------------------ */
-@@ -2402,6 +2648,7 @@
+@@ -2402,6 +2665,7 @@
  	INIT_DELAYED_WORK(&d->rx_early_drain, hdtx_rx_early_drain_workfn);
  	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
  	INIT_DELAYED_WORK(&d->kick, hdtx_kick_work);
@@ -314,7 +337,7 @@
  	atomic_set(&d->seq_ctr, 0);
  	d->pool = dma_alloc_coherent(d->dev, HDTX_POOL_BYTES, &d->pool_dma,
  				     GFP_KERNEL);
-@@ -2455,6 +2702,7 @@
+@@ -2455,6 +2719,7 @@
  	c->data_tx = NULL;
  	cancel_delayed_work_sync(&d->poll);
  	cancel_delayed_work_sync(&d->kick);
@@ -322,7 +345,7 @@
  	cancel_delayed_work_sync(&d->rx_early_drain);
  	cancel_work_sync(&d->rate_probe_work);
  	cancel_work_sync(&d->eapol_mirror_work);
-@@ -2636,6 +2884,15 @@
+@@ -2636,6 +2901,15 @@
  		u32 n00 = 0u, n0c = 0u, n20 = 0u, n28 = 0u, n2c = 0u, n5c = 0u;
  		u32 n33 = 0u, n34 = 0u, n36 = 0u, n3a = 0u, n62 = 0u, ne8 = 0u;
  		u32 r0 = 0u, r1 = 0u, r2 = 0u, r3 = 0u;
@@ -338,7 +361,7 @@
  
  		if (mctx >= 0x00100000u && mctx <= 0x0217ffffu) {
  			bandobj = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4B8u);
-@@ -2749,6 +3006,60 @@
+@@ -2749,6 +3023,60 @@
  		r1 = hi5622_reg_read_ca(d->c->ctx, 0x004164D0u);
  		r2 = hi5622_reg_read_ca(d->c->ctx, 0x004164D4u);
  		r3 = hi5622_reg_read_ca(d->c->ctx, 0x004164D8u);
@@ -399,7 +422,7 @@
  		/* D3 (read-only): the user1/TID0 DP MSDU-table cell
  		 * {ring_devva, published wptr, device rptr} at CA
  		 * 0x01060850 + 12*(tid + 8*user) = +12*8. */
-@@ -2793,6 +3104,35 @@
+@@ -2793,6 +3121,35 @@
  				       dfd, node, head, tail, n00, n0c, n20, n28, n2c, n33,
  				       (n33 >> 4) & 0x0fu, n34, n36, n3a, n5c, n62, ne8,
  				       r0, r1, r2, r3);

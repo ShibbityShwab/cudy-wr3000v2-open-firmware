@@ -371,7 +371,25 @@ int main(void)
 		      strstr(dt, "hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity") != NULL &&
 		      strstr(dt, "data-tx fw-probe: state=%u") != NULL &&
 		      strstr(dt, "data-tx fw-push2:") != NULL &&
-		      strstr(dt, "data-tx fw-node2:") != NULL);
+		      strstr(dt, "data-tx fw-node2:") != NULL &&
+      strstr(dt, "bool posted = false, after_ok = false;") != NULL &&
+      strstr(dt, "ra = rb;") != NULL &&
+      strstr(dt, "da = db;") != NULL &&
+      strstr(dt, "pa = pb;") != NULL &&
+      strstr(dt, "sa = sb;") != NULL &&
+      strstr(dt, "after_ok = true;") != NULL &&
+      strstr(dt, "posted && after_ok && (u16)(ra - rb) >= 1u && da == 0u &&") != NULL &&
+      strstr(dt, "if (is_probe)\n\t\tdec.protect = 0u;") != NULL);
+	check("A113-1 AP-MLME ingress depth + split drop counters",
+		      strstr(am, "#define HAP_QUEUE_DEPTH\t\t32u") != NULL &&
+		      strstr(am, "u32\trxq_full, rx_auth_drop, rx_auth_ing;") != NULL &&
+		      strstr(am, "bool is_auth = false;") != NULL &&
+		      strstr(am, "if (typ == 0u && sub == (u8)HAP_ST_AUTH)") != NULL &&
+		      strstr(am, "hap.rx_auth_ing++") != NULL &&
+		      strstr(am, "hap.rxq_full++") != NULL &&
+		      strstr(am, "if (is_auth)\n\t\t\thap.rx_auth_drop++;") != NULL &&
+		      strstr(am, "hap.rx_dropped++;\t/* printed as rx_parse_drop */") != NULL &&
+		      strstr(am, "rxq_full=%u rx_parse_drop=%u rx_auth_drop=%u rx_auth=%u rx_auth_ing=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

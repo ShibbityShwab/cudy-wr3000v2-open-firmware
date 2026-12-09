@@ -1,0 +1,101 @@
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -203,7 +203,11 @@
+ #define HAP_MAX_AUTH		16u	/* pre-association auth nodes      */
+ #define HAP_MAX_STA		16u	/* associated stations             */
+ #define HAP_AUTH_TIMEOUT_MS	60000u	/* vendor auth-node lifetime       */
+-#define HAP_QUEUE_DEPTH		8u	/* bounded mgmt RX queue           */
++/* A113-1 (decode build/audit/a113-auth-dud-decode.md): 8 was too shallow for a
++ * probe/assoc burst while the single hap_work worker is blocked in a
++ * synchronous frame_post wait; the full-queue path silently dropped claimed
++ * mgmt frames (attempt3: queued 17/parsed 9/dropped 8, auth_rsp_tx=0). */
++#define HAP_QUEUE_DEPTH		32u	/* bounded mgmt RX queue           */
+ #define HAP_AID_NEXT_MAX	0x0fffu
+ #define HAP_TX_COOKIE_MAX	16u
+ 
+@@ -257,6 +261,10 @@
+ 	struct hap_sta_entry	sta[HAP_MAX_STA];
+ 	/* counters */
+ 	u32	rx_queued, rx_dropped, rx_parsed, rx_not_up, rx_fsm_drop;
++	/* A113-1: split the drop accounting (queue-full vs parse) and add the
++	 * ingress auth classification so the wire row separates "auth never
++	 * reached the driver" from "auth dropped by the host queue". */
++	u32	rxq_full, rx_auth_drop, rx_auth_ing;
+ 	/* wifi-boot-path round 44: per-gate deliver diagnostics */
+ 	u32	rx_rj_gate, rx_rj_group, rx_rj_id, rx_rj_up, rx_rj_type;
+ 	u32	rx_last_hdr0, rx_last_hdr67, rx_last_avail, rx_last_type;
+@@ -2241,7 +2249,16 @@
+ 	if (rc == HIMG2_RX_SKIP)
+ 		return;				/* not the g1 id13 family */
+ 	if (rc != HIMG2_RX_OK) {
+-		hap.rx_dropped++;
++		hap.rx_dropped++;	/* printed as rx_parse_drop */
++		/* A113-1: count an auth frame lost in the parse path too. */
++		if (e->avail > 48u) {
++			u8 fc0 = e->buf[HI5622_HCC_HDR_LEN + 48u];
++			u8 sub = (fc0 >> 4) & 0x0fu;
++			u8 typ = (fc0 >> 2) & 0x03u;
++
++			if (typ == 0u && sub == (u8)HAP_ST_AUTH)
++				hap.rx_auth_drop++;
++		}
+ 		return;
+ 	}
+ 	if (f.type != HAP_FC_TYPE_MGMT)
+@@ -2336,6 +2353,7 @@
+ 	u32 copy;
+ 	struct hap_rxq_entry *e;
+ 	int type;
++	bool is_auth = false;
+ 
+ 	if (!hap_mlme_gate(hi5622_ap_mlme)) {
+ 		hap.rx_rj_gate++;
+@@ -2368,6 +2386,19 @@
+ 		return 0;
+ 	}
+ 	hap.rx_queued++;
++	/* A113-1: classify the 802.11 FC at ingress (payload + 48) so an auth
++	 * frame dropped by the queue-full path is counted as rx_auth_drop, and
++	 * rx_auth_ing proves whether the client's auth reached the driver. */
++	if (payload_avail > 48u) {
++		u8 fc0 = payload[48];
++		u8 sub = (fc0 >> 4) & 0x0fu;
++		u8 typ = (fc0 >> 2) & 0x03u;
++
++		if (typ == 0u && sub == (u8)HAP_ST_AUTH)
++			is_auth = true;
++	}
++	if (is_auth)
++		hap.rx_auth_ing++;
+ 	copy = payload_avail;
+ 	if (wire_len > HI5622_HCC_HDR_LEN) {
+ 		u32 wire_payload = wire_len - HI5622_HCC_HDR_LEN;
+@@ -2381,7 +2412,9 @@
+ 	spin_lock_irqsave(&hap_q_lock, flags);
+ 	next = (hap_q_head + 1u) % HAP_QUEUE_DEPTH;
+ 	if (next == hap_q_tail) {
+-		hap.rx_dropped++;
++		hap.rxq_full++;
++		if (is_auth)
++			hap.rx_auth_drop++;
+ 		spin_unlock_irqrestore(&hap_q_lock, flags);
+ 		return 1;		/* still ours: never double-deliver */
+ 	}
+@@ -2646,7 +2679,7 @@
+ 		      hap.beacon_ies_len);
+ 	if (n > 0 && (size_t)n < len) {
+ 		int m = scnprintf(buf + n, len - (size_t)n,
+-				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u mask=0x%x lane_closed=%u; rx queued=%u parsed=%u dropped=%u not_up=%u fsm_drop=%u fwd=%u other=%u hook{change=%u auth=%u on=%u found=%u repost=%u staflip=%u} prio=0x%x entries=%u long=%u skip{mirror=%u ka=%u probe=%u} last_err=%d\n",
++				  "ap-mlme wire: auth_rsp_tx=%u auth_refused=%u tx_refused=%u; assoc_rsp_tx=%u noauth=%u user_add=%u asoc_syn=%u user_cfg=%u host=%u; teardown=%u/%u; auth_repost=%u/%u fail=%u aid=%u mask=0x%x lane_closed=%u; rx queued=%u parsed=%u dropped=%u rxq_full=%u rx_parse_drop=%u rx_auth_drop=%u rx_auth=%u rx_auth_ing=%u not_up=%u fsm_drop=%u fwd=%u other=%u hook{change=%u auth=%u on=%u found=%u repost=%u staflip=%u} prio=0x%x entries=%u long=%u skip{mirror=%u ka=%u probe=%u} last_err=%d\n",
+ 				  hap.auth_rsp_tx, hap.auth_refused,
+ 				  hap.auth_tx_refused, hap.assoc_rsp_tx,
+ 				  hap.assoc_noauth, hap.assoc_user_add,
+@@ -2657,6 +2690,8 @@
+ 				  hap.auth_repost_last_aid, hap.auth_repost_mask,
+ 				  hap.auth_repost_lane_closed, hap.rx_queued,
+ 				  hap.rx_parsed, hap.rx_dropped,
++				  hap.rxq_full, hap.rx_dropped,
++				  hap.rx_auth_drop, hap.rx_auth, hap.rx_auth_ing,
+ 				  hap.rx_not_up, hap.rx_fsm_drop,
+ 				  hap.rx_forwarded, hap.rx_other,
+ 				  hi5622_ap_mlme_hook_change_calls,
