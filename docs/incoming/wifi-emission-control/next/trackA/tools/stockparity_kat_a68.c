@@ -459,6 +459,16 @@ int main(void)
       strstr(fpc, "if (committed)\n\t\t*committed = true;") != NULL &&
       strstr(fpc, "return hi5622_frame_post_impl(ctx, wire, len, what, out0_after, NULL);") != NULL &&
       strstr(fpc, "if (!committed)\n\t\treturn -EINVAL;") != NULL &&
+		/* A115-fix5 (round389 recovery fire: backoff 10 ms < frame_gap_ms 20):
+		 * the retry backoff must exceed the fire-line gap pacing and the failed
+		 * post records the last_post_ms delta for the next fire. */
+      strstr(dt, "#define HDTX_WEDGE_RETRY_MS\t30u") != NULL &&
+      strstr(dt, "#define HDTX_WEDGE_GAP_MS\t20u") != NULL &&
+      strstr(dt, "hi5622_frame_post_last_gap_ms();") != NULL &&
+      strstr(dt, "d->recov_gap_ms = gap_last;") != NULL &&
+      strstr(dt, "recov_gap=%u/%u") != NULL &&
+      strstr(fph, "u32 hi5622_frame_post_last_gap_ms(void);") != NULL &&
+      strstr(fpc, "u32 hi5622_frame_post_last_gap_ms(void)") != NULL &&
       strstr(dt, "prc != -EBUSY && prc != -EAGAIN &&") != NULL &&
       strstr(dt, "d->recov_retries = wretries;") != NULL &&
       strstr(dt, "d->recov_ret = prc;") != NULL &&

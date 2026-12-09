@@ -1,6 +1,6 @@
 --- a/hi5622_data_tx.c
 +++ b/hi5622_data_tx.c
-@@ -99,6 +99,22 @@
+@@ -99,6 +99,28 @@
  #define HDTX_DP_PROBE_PENDING	1u
  #define HDTX_DP_PROBE_PASSED	2u
  #define HDTX_DP_PROBE_FAILED	3u
@@ -19,11 +19,17 @@
 + * (-EBUSY/-EAGAIN/-ETIMEDOUT only).  Never unbounded, never fails the boot
 + * beyond the existing clean A112 fail path. */
 +#define HDTX_WEDGE_POST_TRIES	3u	/* first try + 2 bounded retries */
-+#define HDTX_WEDGE_RETRY_MS	10u
++/* A115-fix5 (round389-a115 recovery fire: all 3 pre-commit attempts refused
++ * -EBUSY with recov_wait=0): the retry backoff must EXCEED the fire line's
++ * frame_gap_ms pacing (20 ms) - 10 ms was shorter, so every retry could be
++ * refused by hi5622_frame_post's inter-frame-gap gate before commit.  30 ms
++ * > 2 x the 20 ms line gap and still well inside the bounded attempt budget. */
++#define HDTX_WEDGE_RETRY_MS	30u
++#define HDTX_WEDGE_GAP_MS	20u	/* documented fire-line pacing floor */
  
  /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
  void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
-@@ -247,6 +263,16 @@
+@@ -247,6 +269,16 @@
  MODULE_PARM_DESC(data_tx_ccmp,
  	"A68 software CCMP TX for the class-5 mirror: 0 (default) = byte-identical A67 behavior / 1 = encrypt protected mirror frames with the retained PTK/GTK (in-kernel ccm(aes)); requires data_tx_notify_mode=2 && mgmt_ctl_parity=0; fails closed without key material");
  
@@ -40,7 +46,7 @@
  /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
   * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
  bool hi5622_data_tx_ap_ready;
-@@ -340,6 +366,27 @@
+@@ -340,6 +372,29 @@
  	u32			dp_probe_dfd_before, dp_probe_dfd_after;
  	u32			dp_probe_prod_before, dp_probe_prod_after;
  	u32			dp_probe_st_before, dp_probe_st_after;
@@ -54,6 +60,8 @@
 +	u32			recov_wait_notready;	/* wire-ready refusals (no post) */
 +	int			recov_wait_ret;	/* last wire-ready refusal */
 +	u8			recov_committed;	/* a cfg 0x0516 frame was committed */
++	u32			recov_gap_ms;	/* last_post_ms delta at the last refusal */
++	u32			recov_gap_target_ms;	/* frame_gap_ms at that moment */
 +	int			recov_ret;	/* final cfg 0x0516 post return */
 +	int			cfg0516_ret;
 +	unsigned long		recov_started;
@@ -68,7 +76,7 @@
  	/* A110 read-only DP-push deciders: host-side deltas between two status
  	 * prints (the firmware is only read - no firmware writes). */
  	u32	d1_sched_prev;		/* scheduler stats [+0] at last print */
-@@ -1771,6 +1818,52 @@
+@@ -1771,6 +1826,52 @@
  	return 0;
  }
  
@@ -121,7 +129,7 @@
  /* A112: post exactly ONE 64-B plaintext MSDU on the DP lane uid1/TID0 through
   * the normal publish path (diagnostic == 2 marks the probe so it bypasses the
   * A112 cap and the class-5 mirror).  Return 0 when committed. */
-@@ -1802,7 +1895,8 @@
+@@ -1802,7 +1903,8 @@
  	u32 ra, da, pa, sa;
  	unsigned int i, tries;
  	u32 ms;
@@ -131,7 +139,7 @@
  	int rc = -ENODEV;
  
  	spin_lock_irqsave(&d->lock, flags);
-@@ -1811,6 +1905,12 @@
+@@ -1811,6 +1913,12 @@
  		return;
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -144,7 +152,7 @@
  	/* D5 before: read-only snapshot.  Wait (<=100 ms) for dfd==0 so the
  	 * PASS criterion (dfd returns to 0) is unambiguous; dfd>=2 is the
  	 * firmware WEDGE without dropping a single probe post (one-post rule). */
-@@ -1823,6 +1923,11 @@
+@@ -1823,6 +1931,11 @@
  			if (hdtx_dp_probe_snapshot(d, &rb, &db, &pb, &sb))
  				break;
  		}
@@ -156,7 +164,7 @@
  	if (!rc && db != 0u)
  		rc = -EALREADY;	/* dfd not draining: WEDGE before any post */
  	/* A112-fix (audit round386 B1/B2): the after values START at the before
-@@ -1871,25 +1976,184 @@
+@@ -1871,25 +1984,195 @@
  	d->dp_probe_prod_after = pa;
  	d->dp_probe_st_before = sb;
  	d->dp_probe_st_after = sa;
@@ -211,6 +219,7 @@
 +		u32 m11 = 0u, m12 = 0u, bdb8 = 0u, pl6c6 = 0u;
 +		unsigned int attempt;
 +		u32 wretries = 0u, wnotready = 0u;
++		u32 gap_last = 0xffffffffu, gap_tgt = 0u;
 +		int wlast = 0;
 +		bool built_ok = false, committed = false;
 +		int prc;
@@ -282,6 +291,14 @@
 +						wire, wlen,
 +						"data_tx_wedge_recover 0x0516",
 +						NULL, &committed);
++				if (prc != 0) {
++					/* A115-fix5 decider: the inter-frame
++					 * gap state at the refusal (confirms
++					 * the < frame_gap_ms hypothesis). */
++					gap_last =
++					 hi5622_frame_post_last_gap_ms();
++					gap_tgt = hi5622_frame_gap_ms;
++				}
 +				if (prc == 0 || committed)
 +					break;	/* success, or NEVER retry a
 +						 * committed frame (fix4 B1) */
@@ -299,6 +316,8 @@
 +		d->recov_retries = wretries;
 +		d->recov_wait_notready = wnotready;
 +		d->recov_wait_ret = wlast;
++		d->recov_gap_ms = gap_last;
++		d->recov_gap_target_ms = gap_tgt;
 +		if (committed)
 +			d->recov_committed = 1;
 +		spin_unlock_irqrestore(&d->lock, flags);
@@ -356,16 +375,16 @@
  }
  
  /* A114: one-shot kick used by BOTH probe triggers (the AUTHORIZED edge and the
-@@ -3177,7 +3441,7 @@
+@@ -3177,7 +3460,7 @@
  				       u0a, u0b, u0c);
  		if (n < (int)len)
  			n += scnprintf(buf + n, len - (size_t)n,
 -				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x\n",
-+				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x wedge_recover=%d recov_sent=%u recov_ok=%u recov_fail=%u recovered=%u reprobe_ms=%u cfg0516_ret=%d recov_retries=%u recov_ret=%d recov_wait=%d recov_wait_notready=%u recov_committed=%u restart{b146c=%u/%u pl1a00=0x%08x/0x%08x m0e_0f=%u/%u->%u/%u m11_12=%u/%u->%u/%u bdb8=0x%08x/0x%08x pl6c6=0x%x/0x%x}\n",
++				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x wedge_recover=%d recov_sent=%u recov_ok=%u recov_fail=%u recovered=%u reprobe_ms=%u cfg0516_ret=%d recov_retries=%u recov_ret=%d recov_wait=%d recov_wait_notready=%u recov_committed=%u recov_gap=%u/%u restart{b146c=%u/%u pl1a00=0x%08x/0x%08x m0e_0f=%u/%u->%u/%u m11_12=%u/%u->%u/%u bdb8=0x%08x/0x%08x pl6c6=0x%x/0x%x}\n",
  				       d->dp_probe_state, d->dp_probe_posts,
  				       d->dp_probe_pass, d->dp_probe_fail,
  				       d->dp_probe_nofetch, d->dp_probe_cap_drop,
-@@ -3188,7 +3452,22 @@
+@@ -3188,7 +3471,23 @@
  					     d->dp_probe_rptr_before),
  				       d->dp_probe_dfd_before, d->dp_probe_dfd_after,
  				       d->dp_probe_prod_before, d->dp_probe_prod_after,
@@ -377,6 +396,7 @@
 +				       d->cfg0516_ret, d->recov_retries,
 +				       d->recov_ret, d->recov_wait_ret,
 +				       d->recov_wait_notready, d->recov_committed,
++				       d->recov_gap_ms, d->recov_gap_target_ms,
 +				       d->r_b146c_before,
 +				       d->r_b146c_after, d->r_pl1a00_before,
 +				       d->r_pl1a00_after, d->r_m0e_before,
@@ -434,7 +454,7 @@
  
  	/* 4. Bounded observation of the coalesced announce (no retry). */
  	for (poll = 0; poll < HI5622_POST_POLL_MAX; poll++) {
-@@ -393,6 +401,22 @@
+@@ -393,6 +401,29 @@
  	return ret;
  }
  
@@ -454,12 +474,19 @@
 +				      committed);
 +}
 +
++u32 hi5622_frame_post_last_gap_ms(void)
++{
++	if (!hi5622_last_post_ms)
++		return 0xffffffffu;
++	return (u32)(hcc_kernel_now_ms() - hi5622_last_post_ms);
++}
++
  int hi5622_frame_post_status_line(char *buf, size_t len)
  {
  	int n;
 --- a/hi5622_frame_post.h
 +++ b/hi5622_frame_post.h
-@@ -50,6 +50,17 @@
+@@ -50,6 +50,22 @@
  int hi5622_frame_post(struct hi5622_pci *ctx, const u8 *wire, size_t len,
  		      const char *what, u32 *out0_after);
  
@@ -473,6 +500,11 @@
 +int hi5622_frame_post_phase(struct hi5622_pci *ctx, const u8 *wire, size_t len,
 +			    const char *what, u32 *out0_after,
 +			    bool *committed);
++
++/* A115-fix5: read-only refusal-context decider - milliseconds since the last
++ * provider-frame post (the value the inter-frame-gap pacing gate compares
++ * against hi5622_frame_gap_ms), or U32_MAX when no frame was posted yet. */
++u32 hi5622_frame_post_last_gap_ms(void);
 +
  /* Read-only status (sysfs). */
  int hi5622_frame_post_status_line(char *buf, size_t len);

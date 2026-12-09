@@ -1,17 +1,17 @@
-== A115/A115-fix/A115-fix2/A115-fix3/A115-fix4 pins (OWNER-APPROVED default-off one cfg 0x0516 + wire-ready bounded retry; params 111)
-module 4dcde29d5d54ac89a30c664403f625272cbb17ed15a08b266455c73b1a2f5d4d size 2228188 params 111
-deploy 9a771dff21aa555b2af1be15e886ee6e66b43fe595a426bfb8736f3101708164 size 683988
-patch 0086 492b7c9aa7fbddf6de229d05e022c942c9cdac27b2679937576c65f08e044da0 size 24617 lines 575 hunks 20 files 6 (hi5622_data_tx.c, hi5622_data_tx.h, hi5622_frame_post.c, hi5622_frame_post.h, h2d_frames.c, h2d_frames.h; +393/-21)
+== A115/A115-fix..fix5 pins (OWNER-APPROVED default-off one cfg 0x0516 + wire-ready bounded retry; params 111)
+module b023a606f5b43603943879a44dab6919552619f864a3b9cfe771f95ec716c4fa size 2228996 params 111
+deploy 23ea9b89a0c6fae785b0cade229462fe2e507c92f75d5d27350f5ab46405c960 size 684232
+patch 0086 6bc117db7f35c0701976e5964eef1c311c05fea89dd5d3eeb225bef12ddc756b size 26082 lines 607 hunks 20 files 6 (hi5622_data_tx.c, hi5622_data_tx.h, hi5622_frame_post.c, hi5622_frame_post.h, h2d_frames.c, h2d_frames.h; +425/-21)
 base hi5622_data_tx.c 187ef2b40053c4f0e06164e525cd8b128b6cd07029eddf0cf6d0fd0883092993
-new  hi5622_data_tx.c 3978bd1d3ecd1918ae0c7663d7c5fcfdcbfd804090197ac5e8a6211813ed9025
+new  hi5622_data_tx.c b2376bcf017d61996a76073aef5e95262e065924df7210cb52a460048dd6d6df
 new  hi5622_data_tx.h fdd8bf3497524cbeea3fab8ec5418e82699f4b54b956efab7d23cb6c2e68b443
-new  hi5622_frame_post.c d8ed2393b27bcd4e406301afc1447a289f17b96ae60d31efc96bc720d65f224a
-new  hi5622_frame_post.h 497928cd7901c0c8ec9ad7856c5e2a5144d2cf732cda682abc1dae62db4554bf
+new  hi5622_frame_post.c 50cf5eda3f0d41011d8ccdd0d9a54ecde27c45dd8260fd33b8615b16c8312970
+new  hi5622_frame_post.h 28b3a58517a66677544ac50a5da7acb31c519850a9d64311e494df5c2448f6c0
 new  h2d_frames.c 8bae287e48cd735509fec8b673900863d183b78be91f04d163f0de957fc76960
 new  h2d_frames.h 306b9aebd4d07dae7bec33da27d480ebac22dc5bfa7aba6749d1108388089158
 build gate: stockparity/tools/build.sh EXPECT_PARAMS 110 -> 111 (tooling, not in the patch)
-KAT_RC=0 (28/28 blocks; A68 39/39 incl. A115/A115-fix/A115-fix2/A115-fix3/A115-fix4 guard; tools/stockparity_kat_a68.c sha 1691abef912d64d1e4ad8153fef47229240b52cca516059f4ef853c4e8ba3554)
+KAT_RC=0 (28/28 blocks; A68 39/39 incl. A115/A115-fix/A115-fix2/A115-fix3/A115-fix4/A115-fix5 guard; tools/stockparity_kat_a68.c sha baa7842046df65039936585de765bf473512e81c4fc1df032fc84bdff6b2ec2d)
 host A49: tools/stockparity_host_frames_a49.c sha 109024edfbe5569243a16aaa745035fcdf596e5c10a23c3d6515cf3dbc5d287f; /tmp/a106a/harness sha 0b6eb65260496aa952ba75dbd298cf03120deddc5ea5741b53f42d1f271b03f1 (55/55)
 harness 55/55; CC warnings 0; two builds byte-identical; params 111; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
-report A115-wedge-recovery.md sha256 6add5202d130a5c141a26fe81d7d09de469ee2aafe9524fd8efb296f75cea69b size 18058
-audit read: round389-a115-verify4.md sha256 d4cb504979261a0afe3e392789b841b8baf34bb3ee7d99c397762826b33e164e (B1 post-commit -ETIMEDOUT retried; B2 wire-ready -EBUSY falls through to post)
+report A115-wedge-recovery.md sha256 0f8ec2e76d0c0e15de42da5ecea5b58d62581beb7c0a6fbbff3943e7c446b2cc size 20137
+fire evidence (round389 recovery): recov_sent=1 recov_retries=2 cfg0516_ret=-16 recov_ret=-16 recov_wait=0 recov_wait_notready=0 recov_committed=0; backoff 10 ms < fire-line FRAME_GAP_MS=20; fix5 sets backoff 30 ms and adds recov_gap decider

@@ -6,7 +6,8 @@ build/audit/a115-band-teardown-decode.md sha 33d47ebd (52 lines) + extracts 01-0
 build/audit/a112-dp-fetch-stall-decode.md sha 6fb9181e.  Base tree: A114-fix module 0d140407 2,216,076 B /
 110 params, patch 0085 ebe153f9.  A115-fix (audit build/audit/round389-a115-verify.md B1/N1; A115-fix2 from the round389-a115 attempt1
 fire evidence; A115-fix3 from audit build/audit/round389-a115-verify3.md B1/N1; A115-fix4 from audit
-build/audit/round389-a115-verify4.md B1/B2 - committed-vs-precommit retry and -EBUSY no-post retry);
+build/audit/round389-a115-verify4.md B1/B2 - committed-vs-precommit retry and -EBUSY no-post retry;
+A115-fix5 from the round389-a115 recovery fire - retry backoff vs frame-gap pacing);
 the audit file was not yet on disk when read, implemented from the lead's B1/N1 text):
 WEDGE is classified independently of the later -EALREADY rc (dfd>=2 pre-wedge always takes the recovery),
 and the host A49 vector now covers the cfg 0x0516 id/body_len/branch exception while still reporting
@@ -132,6 +133,25 @@ build gate EXPECT_PARAMS 110->111 in the parity tooling (see sec. 6).
     Unchanged: one-shot/default-off, params 111, the 0x0516 body/validator (32 B, save branch only),
     one 200 ms re-probe only after a committed+consumed frame, recov_fail on all-refused, no loop.
 
+## 2f. A115-fix5 (recovery fire: all 3 pre-commit attempts -EBUSY with recov_wait=0)
+
+13. FIRE EVIDENCE [V]: fw-probe state=3 fail=1 nofetch=1 posts=0 peer_user=1 dfd=2->2 prod/st frozen;
+    wedge_recover=1 recov_sent=1 recov_ok=0 recov_fail=1 recovered=0 reprobe_ms=0 cfg0516_ret=-16
+    recov_retries=2 recov_ret=-16 recov_wait=0 recov_wait_notready=0 recov_committed=0.  The wire-ready
+    helper returned 0 and the post was attempted 3 times, each refused -EBUSY PRE-commit
+    (committed=0).  The fire line runs FRAME_GAP_MS=20 and the retry backoff was 10 ms, shorter than
+    the post's inter-frame-gap pacing, so every retry could be refused before any device write.
+14. FIX: HDTX_WEDGE_RETRY_MS 10 -> 30 ms (> 2 x the documented 20 ms fire-line gap, still inside the
+    3-attempt budget), so each retry attempt is paced past hi5622_frame_post's gap gate; the pre-commit
+    rule and the exactly-one-committed-frame guarantee are unchanged (committed=true never retried;
+    post-commit timeout never re-posted; only one 200 ms re-probe after committed+consumed success).
+    New read-only decider: hi5622_frame_post_last_gap_ms() (frame_post.c/.h, U32_MAX = no post yet)
+    returns the last_post_ms delta the gap gate compares against hi5622_frame_gap_ms; the recovery path
+    snapshots it at each refused post as recov_gap=measured/target_ms so the next fire can confirm (or
+    refute) the gap hypothesis vs another pre-commit gate.  recov_wait/recov_wait_notready/
+    recov_committed/all existing fields kept; params 111, one-shot/default-off, 0x0516 body/validator
+    (32 B, save branch only) unchanged; no firmware/register writes.
+
 ## 3. Deciders (read-only, gated/fail-safe; extended data-tx fw-probe row :3358)
 
 6. New fields: wedge_recover(%d), recov_sent, recov_ok, recov_fail, recovered, reprobe_ms,
@@ -149,6 +169,7 @@ build gate EXPECT_PARAMS 110->111 in the parity tooling (see sec. 6).
 | WEDGE + wedge_recover=1 (incl. the dfd=2 no-post dud: pre_wedge true), recovery frame accepted (pre-commit refusals/wire-not-ready retried, never 2 committed frames) | after the 4/4 kick: state=3 first; then cfg0516_ret=0 recov_ret=0 recov_sent=1 recov_retries>=0 recov_committed=1, restart b146c 0->1 (save branch parked the band; per-user TX contexts freed), re-probe after ~200 ms: PASS -> state=2 recovered=1 recov_ok=1 reprobe_ms>=200 and data proceeds (the peer may have been torn down by the save branch - re-association is expected); still WEDGE -> state=3 recov_fail=1, clean dud, no loop |
 | WEDGE + wedge_recover=0, or frame still refused after the bounded pre-commit retries | unchanged A112/A114 behavior: state=3 fail/nofetch, dp_probe_drop>0, pool intact; recov_sent=1 recov_fail=1 recov_ret/cfg0516_ret!=0 (+ last_err), recov_retries 0..2; a post-commit timeout records recov_committed=1 and is NEVER retried |
 | H2D lane closed (-ENETDOWN) | no post attempt: recov_sent=1 recov_fail=1 cfg0516_ret/recov_ret=-ENETDOWN, clean A112 fail path |
+| all attempts -EBUSY pre-commit (gap hypothesis) | recov_gap=measured/target_ms at the last refusal: measured < target => frame-gap pacing was the gate (fix5 backoff now 30 ms); measured >= target => another pre-commit gate, decode from the frame-post refusal row |
 | WEDGE again after recovery | state=3 recov_fail=1, permanently FAILED; no second attempt per load |
 
 ## 5. Risk (owner-approved, default off)
@@ -164,8 +185,8 @@ build gate EXPECT_PARAMS 110->111 in the parity tooling (see sec. 6).
 
 - Two clean builds (tools/build.sh x2, separate OUT dirs) byte-identical, ALL GATES PASS, CC=64
   warnings=0, params=111, vermagic 6.18.60 SMP mod_unload ARMv7 p2v8:
-  module 4dcde29d5d54ac89a30c664403f625272cbb17ed15a08b266455c73b1a2f5d4d size 2228188
-  deploy 9a771dff21aa555b2af1be15e886ee6e66b43fe595a426bfb8736f3101708164 size 683988
+  module b023a606f5b43603943879a44dab6919552619f864a3b9cfe771f95ec716c4fa size 2228996
+  deploy 23ea9b89a0c6fae785b0cade229462fe2e507c92f75d5d27350f5ab46405c960 size 684232
   (strip-debug form keeps .symtab/.strtab; no .debug_*).  Params 111 = the A114-fix 110 + wedge_recover.
 - Built-module checks: the new wedge_recover param, the 0x0516 builder/validator code and the fw-probe row
   fields are in the .ko; no other param changed.
@@ -173,8 +194,9 @@ build gate EXPECT_PARAMS 110->111 in the parity tooling (see sec. 6).
   new A115/A115-fix guard (default-off param, 0x0516 id/body-len 32, body[2]=0 and body[0xa]=1, builder
   call, the one-shot wedge_recover_done/reprobe flag flow, restart row fields, zero 0x0515/no-restore
   strings, the pre_wedge-before-rc classification, the validator body_len EALG ordering, the A115-fix2
-  wire-ready-before-post + bounded-retry strings, the A115-fix3 attempt-bound loop, and the A115-fix4
-  committed-no-retry phase API + -EBUSY no-post retry behaviour);
+  wire-ready-before-post + bounded-retry strings, the A115-fix3 attempt-bound loop, the A115-fix4
+  committed-no-retry phase API + -EBUSY no-post retry behaviour, and the A115-fix5 30 ms backoff >
+  20 ms gap + gap-refusal decider);
   A60 13/13; all earlier A106a/A106b/A106c/A107/A108/A109/A110/A111/A112/A112-fix/A113-1/A114/A114-fix
   guards intact.
 - Host frame/gate harness: 55/55 PASS genuinely with the updated A49 vector (cfg 0x0516 teardown
@@ -184,9 +206,9 @@ build gate EXPECT_PARAMS 110->111 in the parity tooling (see sec. 6).
 - Patch 0086 check: new file (base = A114-fix tree state), forward/reverse both reproduced
   byte-identically through git apply --check/apply/-R:
   patches/0086-a115-wedge-recovery.patch sha
-  492b7c9aa7fbddf6de229d05e022c942c9cdac27b2679937576c65f08e044da0, 24,617 B, 575 lines,
+  6bc117db7f35c0701976e5964eef1c311c05fea89dd5d3eeb225bef12ddc756b, 26,082 B, 607 lines,
   20 hunks, 6 files (hi5622_data_tx.c, hi5622_data_tx.h, hi5622_frame_post.c, hi5622_frame_post.h,
-  h2d_frames.c, h2d_frames.h), diffstat +393/-21.
+  h2d_frames.c, h2d_frames.h), diffstat +425/-21.
 
 ## 7. Scope / untouched
 
@@ -197,19 +219,19 @@ writes, no build/linux-kbuild/waves/ change, no firewall/box change, no commit.
 
 ## 8. Pins
 
-module 4dcde29d5d54ac89a30c664403f625272cbb17ed15a08b266455c73b1a2f5d4d size 2228188 params 111
-deploy 9a771dff21aa555b2af1be15e886ee6e66b43fe595a426bfb8736f3101708164 size 683988
+module b023a606f5b43603943879a44dab6919552619f864a3b9cfe771f95ec716c4fa size 2228996 params 111
+deploy 23ea9b89a0c6fae785b0cade229462fe2e507c92f75d5d27350f5ab46405c960 size 684232
 base hi5622_data_tx.c 187ef2b40053c4f0e06164e525cd8b128b6cd07029eddf0cf6d0fd0883092993
 base hi5622_data_tx.h fff9cd5753fe1f45dc5b3b5f14747314ed698852e77dbb5df5be896c4e08b762
 base h2d_frames.c 51174302685e70b7c4db6cc30967bbeca3a32d45beff57cf85813124a3a103e3
 base h2d_frames.h 14f7deaa5c2180b96504d54c5b05b136d145242b30d83fccbcfc5d6bc2dbb2a4
-new  hi5622_data_tx.c 3978bd1d3ecd1918ae0c7663d7c5fcfdcbfd804090197ac5e8a6211813ed9025
-new  hi5622_frame_post.c d8ed2393b27bcd4e406301afc1447a289f17b96ae60d31efc96bc720d65f224a
-new  hi5622_frame_post.h 497928cd7901c0c8ec9ad7856c5e2a5144d2cf732cda682abc1dae62db4554bf
+new  hi5622_data_tx.c b2376bcf017d61996a76073aef5e95262e065924df7210cb52a460048dd6d6df
+new  hi5622_frame_post.c 50cf5eda3f0d41011d8ccdd0d9a54ecde27c45dd8260fd33b8615b16c8312970
+new  hi5622_frame_post.h 28b3a58517a66677544ac50a5da7acb31c519850a9d64311e494df5c2448f6c0
 new  hi5622_data_tx.h fdd8bf3497524cbeea3fab8ec5418e82699f4b54b956efab7d23cb6c2e68b443
 new  h2d_frames.c 8bae287e48cd735509fec8b673900863d183b78be91f04d163f0de957fc76960
 new  h2d_frames.h 306b9aebd4d07dae7bec33da27d480ebac22dc5bfa7aba6749d1108388089158
-patch 0086 492b7c9aa7fbddf6de229d05e022c942c9cdac27b2679937576c65f08e044da0 size 24617 lines 575 hunks 20 files 6
-KAT_RC=0 (28/28 blocks; A68 39/39 incl. A115/A115-fix/A115-fix2/A115-fix3/A115-fix4 guard; tools/stockparity_kat_a68.c sha 1691abef912d64d1e4ad8153fef47229240b52cca516059f4ef853c4e8ba3554)
+patch 0086 6bc117db7f35c0701976e5964eef1c311c05fea89dd5d3eeb225bef12ddc756b size 26082 lines 607 hunks 20 files 6
+KAT_RC=0 (28/28 blocks; A68 39/39 incl. A115/A115-fix/A115-fix2/A115-fix3/A115-fix4/A115-fix5 guard; tools/stockparity_kat_a68.c sha baa7842046df65039936585de765bf473512e81c4fc1df032fc84bdff6b2ec2d)
 host A49 vector: tools/stockparity_host_frames_a49.c sha 109024edfbe5569243a16aaa745035fcdf596e5c10a23c3d6515cf3dbc5d287f; binary /tmp/a106a/harness sha 0b6eb65260496aa952ba75dbd298cf03120deddc5ea5741b53f42d1f271b03f1 (55/55)
 harness 55/55 PASS
