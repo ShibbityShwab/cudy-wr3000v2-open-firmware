@@ -338,6 +338,19 @@ int main(void)
 		      strstr(dt, "d2_delta = (u16)(prod - (u16)d->d2_prod_prev);") != NULL &&
 		      strstr(dt, "d3_delta = m2 - d->d3_rptr_prev;") != NULL &&
 		      count_occ(dt, "0x00119758u") == 0);
+	check("A111 ctrl-pointer consumer witness + class-node/ring deciders",
+		      strstr(dt, "db_ptr = hi5622_reg_read_ca(d->c->ctx, db_ca);") != NULL &&
+		      strstr(dt, "st_ptr = hi5622_reg_read_ca(d->c->ctx, st_ca);") != NULL &&
+		      strstr(dt, "drained = ((st_ptr & 0xffffu) == prod) ? 1u : 0u;") != NULL &&
+		      strstr(dt, "data-tx fw-node: dfd=%u node=0x%08x") != NULL &&
+		      strstr(dt, "0x004164CCu") != NULL &&
+		      strstr(dt, "0x004164D0u") != NULL &&
+		      strstr(dt, "0x004164D4u") != NULL &&
+		      strstr(dt, "0x004164D8u") != NULL &&
+		      strstr(dt, "head >= 0x01000000u && head < 0x01200000u") != NULL &&
+		      strstr(dt, "n33 = (w30 >> 24) & 0xffu;") != NULL &&
+		      strstr(dt, "ne8 = hi5622_reg_read_ca(d->c->ctx, head + 0xE8u);") != NULL &&
+		      strstr(dt, "db=0x%08x st=0x%08x drained=%u litdb=0x%08x litst=0x%08x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -1,0 +1,98 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -2632,6 +2632,10 @@
+ 		u32 st_val = 0u, dfd = 0u, head = 0u, tail = 0u;
+ 		u32 m0 = 0u, m1 = 0u, m2 = 0u;
+ 		u32 d1_delta = 0u, d2_delta = 0u, d3_delta = 0u;
++		u32 db_ptr = 0u, st_ptr = 0u, drained = 0u, node = 0u;
++		u32 n00 = 0u, n0c = 0u, n20 = 0u, n28 = 0u, n2c = 0u, n5c = 0u;
++		u32 n33 = 0u, n34 = 0u, n36 = 0u, n3a = 0u, n62 = 0u, ne8 = 0u;
++		u32 r0 = 0u, r1 = 0u, r2 = 0u, r3 = 0u;
+ 
+ 		if (mctx >= 0x00100000u && mctx <= 0x0217ffffu) {
+ 			bandobj = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4B8u);
+@@ -2691,9 +2695,11 @@
+ 			head = hi5622_fw_ram_read(d->c->ctx, bandobj + 0xDF4u);
+ 			tail = hi5622_fw_ram_read(d->c->ctx, bandobj + 0xDF8u);
+ 		}
+-		/* D2 (read-only): per-link AC0 class ring ctrl at perlink+0x410:
+-		 * +8 word = u16 consumer shadow / u16 producer, +0xC base,
+-		 * +0x10 doorbell CA, +0x14 status CA; plus the two CAs' values. */
++		/* D2-corrected (read-only, decode build/audit/a111-mac-ring-decode.md
++		 * [V]): the live consumer witness is the STATUS REGISTER addressed by
++		 * ctrl+0x14, not the ctrl+0x08 shadow (which FUN_000d1a6c refreshes
++		 * from the status register only at the start of a push).  Read both
++		 * CAs through the ctrl pointers; keep the literal CAs as fallback. */
+ 		if (perlink_a && perlink_a != 0xffffffffu) {
+ 			ctrl = perlink_a + 0x410u;
+ 			idxw = hi5622_fw_ram_read(d->c->ctx, ctrl + 8u);
+@@ -2702,9 +2708,47 @@
+ 			ctrl_base = hi5622_fw_ram_read(d->c->ctx, ctrl + 0xCu);
+ 			db_ca = hi5622_fw_ram_read(d->c->ctx, ctrl + 0x10u);
+ 			st_ca = hi5622_fw_ram_read(d->c->ctx, ctrl + 0x14u);
++			if (db_ca && db_ca != 0xffffffffu)
++				db_ptr = hi5622_reg_read_ca(d->c->ctx, db_ca);
++			if (st_ca && st_ca != 0xffffffffu)
++				st_ptr = hi5622_reg_read_ca(d->c->ctx, st_ca);
++			drained = ((st_ptr & 0xffffu) == prod) ? 1u : 0u;
++			/* literal-CA fallback samples (the A110 fields) */
+ 			db_val = hi5622_reg_read_ca(d->c->ctx, 0x40044064u);
+ 			st_val = hi5622_reg_read_ca(d->c->ctx, 0x4004C024u);
+ 		}
++		/* D4 (read-only): the last pushed AC0 class node.  band+0xDF4 is
++		 * the AC0 list head = the node CA (PKTRAM 0x01000000..0x011DFFFF);
++		 * the MAC fills node+0x20 (HW desc dev-VA), +0x33 (status nibble
++		 * >>4) and +0x34/+0x36/+0x3A stats; +0xE8 is the payload pointer.
++		 * Also read the 4 host-readable ring tokens at CA 0x4164CC. */
++		node = head;
++		if (head >= 0x01000000u && head < 0x01200000u) {
++			u32 w30, w34, w38, w60;
++
++			n00 = hi5622_reg_read_ca(d->c->ctx, head);
++			n0c = hi5622_reg_read_ca(d->c->ctx, head + 0x0Cu);
++			n20 = hi5622_reg_read_ca(d->c->ctx, head + 0x20u);
++			n28 = hi5622_reg_read_ca(d->c->ctx, head + 0x28u);
++			n2c = hi5622_reg_read_ca(d->c->ctx, head + 0x2Cu);
++			w30 = hi5622_reg_read_ca(d->c->ctx, head + 0x30u);
++			w34 = hi5622_reg_read_ca(d->c->ctx, head + 0x34u);
++			w38 = hi5622_reg_read_ca(d->c->ctx, head + 0x38u);
++			n5c = hi5622_reg_read_ca(d->c->ctx, head + 0x5Cu);
++			w60 = hi5622_reg_read_ca(d->c->ctx, head + 0x60u);
++			ne8 = hi5622_reg_read_ca(d->c->ctx, head + 0xE8u);
++			n33 = (w30 >> 24) & 0xffu;	/* +0x33: status nibble >>4 */
++			n34 = w34 & 0xffffu;		/* +0x34 MAC TX stat */
++			n36 = (w34 >> 16) & 0xffffu;	/* +0x36 MAC TX stat */
++			n3a = (w38 >> 16) & 0xffffu;	/* +0x3A MAC TX stat */
++			n62 = (w60 >> 16) & 0xffu;	/* +0x62 flags byte */
++		}
++		/* Ring tokens (CA 0x4164CC, region-1 host-readable window): the
++		 * HW descriptor device-VAs the firmware pushed, newest last. */
++		r0 = hi5622_reg_read_ca(d->c->ctx, 0x004164CCu);
++		r1 = hi5622_reg_read_ca(d->c->ctx, 0x004164D0u);
++		r2 = hi5622_reg_read_ca(d->c->ctx, 0x004164D4u);
++		r3 = hi5622_reg_read_ca(d->c->ctx, 0x004164D8u);
+ 		/* D3 (read-only): the user1/TID0 DP MSDU-table cell
+ 		 * {ring_devva, published wptr, device rptr} at CA
+ 		 * 0x01060850 + 12*(tid + 8*user) = +12*8. */
+@@ -2737,11 +2781,18 @@
+ 				       off, rec, rec190, recb2, recb5);
+ 		if (n < (int)len)
+ 			n += scnprintf(buf + n, len - (size_t)n,
+-				       "data-tx fw-push: D1 d6d=%u sched=0x%08x dSched=%u sched4=0x%08x sched8=0x%08x err=0x%08x | D2 band14=%u perlink_pub=0x%08x ctrl{cons=%u prod=%u dProd=%u base=0x%08x dbca=0x%08x stca=0x%08x db=0x%08x st=0x%08x dfd=%u head=0x%08x tail=0x%08x} | D3 msdu={0x%08x,0x%08x,0x%08x} wptr=%u rptr=%u dRptr=%u\n",
++				       "data-tx fw-push: D1 d6d=%u sched=0x%08x dSched=%u sched4=0x%08x sched8=0x%08x err=0x%08x | D2 band14=%u perlink_pub=0x%08x ctrl{cons(shr)=%u prod=%u dProd=%u base=0x%08x dbca=0x%08x stca=0x%08x db=0x%08x st=0x%08x drained=%u litdb=0x%08x litst=0x%08x dfd=%u head=0x%08x tail=0x%08x} | D3 msdu={0x%08x,0x%08x,0x%08x} wptr=%u rptr=%u dRptr=%u\n",
+ 				       d6d, sched0, d1_delta, sched4, sched8, sched_err,
+ 				       band14, perlink_b, cons, prod, d2_delta, ctrl_base,
+-				       db_ca, st_ca, db_val, st_val, dfd, head, tail,
+-				       m0, m1, m2, m1 & 0xffffu, m2 & 0xffffu, d3_delta);
++				       db_ca, st_ca, db_ptr, st_ptr, drained, db_val, st_val,
++				       dfd, head, tail, m0, m1, m2, m1 & 0xffffu,
++				       m2 & 0xffffu, d3_delta);
++		if (n < (int)len)
++			n += scnprintf(buf + n, len - (size_t)n,
++				       "data-tx fw-node: dfd=%u node=0x%08x head=0x%08x tail=0x%08x n00=0x%08x n0c=0x%08x n20=0x%08x n28=0x%08x n2c=0x%08x n33=0x%02x/nib=%u n34=0x%04x n36=0x%04x n3a=0x%04x n5c=0x%08x n62=0x%02x ne8=0x%08x ring{0x%08x,0x%08x,0x%08x,0x%08x}\n",
++				       dfd, node, head, tail, n00, n0c, n20, n28, n2c, n33,
++				       (n33 >> 4) & 0x0fu, n34, n36, n3a, n5c, n62, ne8,
++				       r0, r1, r2, r3);
+ 	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;

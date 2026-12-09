@@ -1,0 +1,10 @@
+== A111 pins (D2-corrected consumer witness + last-pushed class-node/ring deciders D4)
+module 20be382a7450cdf9e6fa541b84d336097f69bbbbfd7f34d6a690705f4a4c31b4 size 2202536 params 110
+deploy da61e79f27af4ed4cebdb61da7785a7183bea492a55edcf7dc1703c809b20b43 size 673912
+patch 0082 a3c58ddf81f4e422b40e139b03ee3357164e5847a39e167d0d497d667372978e size 5590 lines 98 hunks 4 files 1 (hi5622_data_tx.c; +57/-6)
+base hi5622_data_tx.c cb805251e15e42eb8e6306655ec9cdb0e7acaece1ea633405b50c2d0fb36a96f
+new  hi5622_data_tx.c 62f112ee13145365740d1c355c05cc3d4e977feeb08113ce5118c3886cf741c1
+KAT_RC=0 (28/28 blocks; A68 35/35 incl. A111 guard; tools/stockparity_kat_a68.c sha 519ee73d1646634d8fee4568d7b3f668b0a9ebf76f52d555bc65d1ac4a246866)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A111-ring-deciders.md sha256 fbbb4a87aac91d9652898dcb99f835c0b12a9fa0a0ead114e56c11528a9498c9 size 7627
+decode read: build/audit/a111-mac-ring-decode.md sha256 4ab6544d4bc13c6de995cc57487d6872890e382032af56b111cf55ba68a909b8 (63 lines) + extracts 01-03 (ring consumer healthy: doorbell==status==0x8001; stop is MAC-side after descriptor consumption)
