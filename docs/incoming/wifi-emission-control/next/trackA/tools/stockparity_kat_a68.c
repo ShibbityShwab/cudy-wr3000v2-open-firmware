@@ -840,9 +840,70 @@ int main(void)
 	      dt && strstr(dt, "HDTX_MIRROR_TXDONE_WAIT_MS") != NULL &&
 	      dt && strstr(dt, "HDTX_MIRROR_FALLBACK_MAX") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.fallback_reposts++;") != NULL &&
-	      dt && strstr(dt, "no 0x01F3 direct-leg status within %u ms") != NULL &&
-	      dt && strstr(dt, "extern u32 hi5622_mgmt_tx_status_count(void);") != NULL &&
+	      /* fix11 refined the fix10 global-proxy fallback into a per-frame
+	       * cookie match + always-fire 2b fallback (pinned by the
+	       * A118-fix11 guard); the API now comes from hi5622_mgmt.h. */
+	      dt && strstr(dt, "#include \"hi5622_mgmt.h\"") != NULL &&
 	      hd && strstr(hd, "txdone_posts=%u txdone_total=%u txdone_base=%u txdone_after=%u txdone_seen=%u txdone_ms=%u fallback_reposts=%u") != NULL);
+	/* ---- A118-fix11 guards (round402): the 0x01F3 completion body is decoded
+	 * ({u32 frame_id; u8 cookie; u16 user}); the direct-EAPOL mirror stamps a
+	 * rotating 4-bit cookie and matches the per-frame event; the bounded
+	 * fallback fires on every committed unicast unprotected EAPOL post (2b);
+	 * and the mirror diag struct has a SINGLE shared definition (the fix10
+	 * duplicate drifted and corrupted round402's last_enq_/txdone_ deciders). */
+	check("A118-fix11 per-frame 0x01F3 decode + cookie match + shared diag struct",
+	      mg && strstr(mg, "A118-fix11: decode the 8-byte body") != NULL &&
+	      /* fix11b moved the body decode into the portable, host-KATed
+	       * himg_decode_tx_status() and corrected the body offset (syn_id +
+	       * u16 len) and the cookie/user positions. */
+	      mg && strstr(mg, "himg_decode_tx_status(body, HIMG_TX_STATUS_BODY_LEN") != NULL &&
+	      mg && strstr(mg, "payload + HIMG_SYN_OFF + 4u") != NULL &&
+	      mg && strstr(mg, "hi5622_mgmt_tx_status_snapshot") != NULL &&
+	      dt && strstr(dt, "A118-fix11: stamp a rotating 4-bit cookie") != NULL &&
+	      dt && strstr(dt, "p.cookie = (u16)(d->mirror_cookie++ & 0x0fu);") != NULL &&
+	      dt && strstr(dt, "A118-fix11: per-frame direct-leg status match") != NULL &&
+	      dt && strstr(dt, "hi5622_mgmt_tx_status_snapshot(ev, 8)") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.txframe_match++;") != NULL &&
+	      dt && strstr(dt, "no per-frame 0x01F3 status for cookie") != NULL &&
+	      dt && strstr(dt, "HDTX_MIRROR_FALLBACK_MAX") != NULL &&
+	      dth && strstr(dth, "A118-fix7/9/10/11: read-only direct-path") != NULL &&
+	      dth && strstr(dth, "txframe_cookie") != NULL &&
+	      hd && strstr(hd, "txframe_cookie=%u txframe_events=%u txframe_match=%u txframe_lastid=%08x txframe_users=%u txframe_ms=%u") != NULL &&
+	      dth && count_occ(dth, "struct hdtx_mirror_diag {") == 1 &&
+	      dt && count_occ(dt, "struct hdtx_mirror_diag {") == 0 &&
+	      hd && count_occ(hd, "struct hdtx_mirror_diag {") == 0);
+	/* ---- A118-fix11b (audit B1): exact 0x01F3 8-byte body decode vector.
+	 * Source: A27 vendor completion builder (CA 0x91CD6-0x91D0A: ldrb
+	 * cookie,[cb+8]; ldrh user,[cb+9]) and the captured live bodyprefix
+	 * "... f3 01 08 00 02 00 00 00": body = {u32 frame_id; u8 cookie in the
+	 * HIGH nibble; u16 user at body+5}.  A stamped 4-bit cookie must match
+	 * the decoded high-nibble cookie (the B1 bug compared the low nibble). */
+	{
+		const u8 b1[HIMG_TX_STATUS_BODY_LEN] =
+			{ 0x02, 0x00, 0x00, 0x00, 0x50, 0xff, 0x0f, 0x00 };
+		/* body[4] = (cookie 0x0e << 4) | 0x7: only the HIGH nibble is
+		 * the cookie, the low nibble is junk and must be ignored. */
+		const u8 b2[HIMG_TX_STATUS_BODY_LEN] =
+			{ 0x44, 0x33, 0x22, 0x11, 0xe7, 0x01, 0x00, 0x00 };
+		struct himg_tx_status ts;
+		u8 stamped1 = 5u, stamped2 = 0x0eu;
+		int ok1, ok2, ok3, ok4;
+
+		memset(&ts, 0, sizeof(ts));
+		ok1 = himg_decode_tx_status(b1, sizeof(b1), &ts) == 0 &&
+		      ts.frame_id == 0x00000002u && ts.cookie == 5u &&
+		      ts.user == 0x0fffu;
+		ok2 = himg_decode_tx_status(b2, sizeof(b2), &ts) == 0 &&
+		      ts.frame_id == 0x11223344u && ts.cookie == 0x0eu &&
+		      ts.user == 0x0001u;
+		ok3 = himg_decode_tx_status(b1, 7u, &ts) != 0;
+		ok4 = himg_decode_tx_status(b1, sizeof(b1), &ts) == 0 &&
+		      (ts.cookie & 0x0fu) == (stamped1 & 0x0fu) &&
+		      himg_decode_tx_status(b2, sizeof(b2), &ts) == 0 &&
+		      (ts.cookie & 0x0fu) == (stamped2 & 0x0fu);
+		check("A118-fix11b 0x01F3 body decode (cookie high nibble, user +5, frame_id) + stamped match",
+		      ok1 && ok2 && ok3 && ok4);
+	}
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
