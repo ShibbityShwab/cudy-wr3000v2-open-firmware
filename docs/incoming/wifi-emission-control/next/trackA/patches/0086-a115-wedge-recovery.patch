@@ -1,6 +1,6 @@
 --- a/hi5622_data_tx.c
 +++ b/hi5622_data_tx.c
-@@ -99,6 +99,12 @@
+@@ -99,6 +99,22 @@
  #define HDTX_DP_PROBE_PENDING	1u
  #define HDTX_DP_PROBE_PASSED	2u
  #define HDTX_DP_PROBE_FAILED	3u
@@ -10,10 +10,20 @@
 +/* A115: exact wire size of the ONE cfg 0x0516 frame (12 + 12 + 32 + 4). */
 +#define HDTX_CFG0516_WIRE_MAX	(H2D_HDR_LEN + H2D_ALG_PREFIX_LEN + \
 +				 H2D_ALG_TEARDOWN_BODY_LEN + H2D_ALG_PAD_LEN)
++/* A115-fix2 (fire round389-a115 attempt1: the ONE cfg 0x0516 post returned
++ * -EBUSY on a busy wire and the re-probe never ran): use the proven A106a/
++ * A112 wire-ready discipline before the post - mbox_inflight/mbox_pending
++ * zero, lane open and the H2D pending out[0] word zero, 5 ms x <= 40 (the
++ * existing A103/A106a helper in this file) - and retry a bounded number of
++ * times
++ * (-EBUSY/-EAGAIN/-ETIMEDOUT only).  Never unbounded, never fails the boot
++ * beyond the existing clean A112 fail path. */
++#define HDTX_WEDGE_POST_TRIES	3u	/* first try + 2 bounded retries */
++#define HDTX_WEDGE_RETRY_MS	10u
  
  /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
  void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
-@@ -247,6 +253,16 @@
+@@ -247,6 +263,16 @@
  MODULE_PARM_DESC(data_tx_ccmp,
  	"A68 software CCMP TX for the class-5 mirror: 0 (default) = byte-identical A67 behavior / 1 = encrypt protected mirror frames with the retained PTK/GTK (in-kernel ccm(aes)); requires data_tx_notify_mode=2 && mgmt_ctl_parity=0; fails closed without key material");
  
@@ -30,7 +40,7 @@
  /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
   * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
  bool hi5622_data_tx_ap_ready;
-@@ -340,6 +356,22 @@
+@@ -340,6 +366,27 @@
  	u32			dp_probe_dfd_before, dp_probe_dfd_after;
  	u32			dp_probe_prod_before, dp_probe_prod_after;
  	u32			dp_probe_st_before, dp_probe_st_after;
@@ -40,6 +50,11 @@
 +	u8			wedge_recovered;
 +	u8			dp_probe_reprobe;	/* this workfn run is the re-probe */
 +	u32			recov_sent, recov_ok, recov_fail, reprobe_ms;
++	u32			recov_retries;	/* extra cfg 0x0516 post attempts */
++	u32			recov_wait_notready;	/* wire-ready refusals (no post) */
++	int			recov_wait_ret;	/* last wire-ready refusal */
++	u8			recov_committed;	/* a cfg 0x0516 frame was committed */
++	int			recov_ret;	/* final cfg 0x0516 post return */
 +	int			cfg0516_ret;
 +	unsigned long		recov_started;
 +	u32			r_b146c_before, r_b146c_after;
@@ -53,7 +68,7 @@
  	/* A110 read-only DP-push deciders: host-side deltas between two status
  	 * prints (the firmware is only read - no firmware writes). */
  	u32	d1_sched_prev;		/* scheduler stats [+0] at last print */
-@@ -1771,6 +1803,47 @@
+@@ -1771,6 +1818,52 @@
  	return 0;
  }
  
@@ -98,10 +113,15 @@
 +	return 0;
 +}
 +
++/* A115-fix2: the A103/A106a wire-ready helpers (defined in the TX completion
++ * section below) are forward-declared for the cfg 0x0516 recovery retry. */
++static bool hdtx_wire_ready(struct hi5622_pci *ctx);
++static int hdtx_wait_wire_ready(struct hi5622_pci *ctx);
++
  /* A112: post exactly ONE 64-B plaintext MSDU on the DP lane uid1/TID0 through
   * the normal publish path (diagnostic == 2 marks the probe so it bypasses the
   * A112 cap and the class-5 mirror).  Return 0 when committed. */
-@@ -1802,7 +1875,8 @@
+@@ -1802,7 +1895,8 @@
  	u32 ra, da, pa, sa;
  	unsigned int i, tries;
  	u32 ms;
@@ -111,7 +131,7 @@
  	int rc = -ENODEV;
  
  	spin_lock_irqsave(&d->lock, flags);
-@@ -1811,6 +1885,12 @@
+@@ -1811,6 +1905,12 @@
  		return;
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -124,7 +144,7 @@
  	/* D5 before: read-only snapshot.  Wait (<=100 ms) for dfd==0 so the
  	 * PASS criterion (dfd returns to 0) is unambiguous; dfd>=2 is the
  	 * firmware WEDGE without dropping a single probe post (one-post rule). */
-@@ -1823,6 +1903,11 @@
+@@ -1823,6 +1923,11 @@
  			if (hdtx_dp_probe_snapshot(d, &rb, &db, &pb, &sb))
  				break;
  		}
@@ -136,7 +156,7 @@
  	if (!rc && db != 0u)
  		rc = -EALREADY;	/* dfd not draining: WEDGE before any post */
  	/* A112-fix (audit round386 B1/B2): the after values START at the before
-@@ -1871,25 +1956,124 @@
+@@ -1871,25 +1976,184 @@
  	d->dp_probe_prod_after = pa;
  	d->dp_probe_st_before = sb;
  	d->dp_probe_st_after = sa;
@@ -189,6 +209,10 @@
 +		size_t wlen = 0;
 +		u32 b146c = 0u, pl1a00 = 0u, m0e = 0u, m0f = 0u;
 +		u32 m11 = 0u, m12 = 0u, bdb8 = 0u, pl6c6 = 0u;
++		unsigned int attempt;
++		u32 wretries = 0u, wnotready = 0u;
++		int wlast = 0;
++		bool built_ok = false, committed = false;
 +		int prc;
 +
 +		d->wedge_recover_done = 1;
@@ -220,14 +244,63 @@
 +		if (!prc)
 +			prc = h2d_frame_encode(pf, wire, HDTX_CFG0516_WIRE_MAX,
 +					       &wlen, &herr);
-+		if (!prc)
-+			prc = hi5622_frame_post(d->c->ctx, wire, wlen,
++		/* A115-fix2/fix3/fix4 (audits round389 verify3/verify4): bounded
++		 * wire-ready wait before each post attempt and a small bounded
++		 * retry.  Loop bound = attempt count ONLY (fix3 B1).  fix4 B2:
++		 * the wire-ready helper returns 0/-ENETDOWN/-EBUSY, so a -EBUSY
++		 * (wire not ready) is a NO-POST retry within the same budget; a
++		 * closed lane (-ENETDOWN) is terminal with no post.  fix4 B1: the
++		 * phase-aware post tells whether the frame was committed - a
++		 * post-commit -ETIMEDOUT must NEVER be retried (D183: exactly ONE
++		 * cfg 0x0516 frame); only pre-commit refusals may retry. */
++		built_ok = (prc == 0);
++		if (built_ok) {
++			prc = -EBUSY;	/* built, not posted yet */
++			for (attempt = 0u; attempt < HDTX_WEDGE_POST_TRIES;
++			     attempt++) {
++				int wrc;
++
++				if (attempt)
++					wretries++;
++				wrc = hdtx_wait_wire_ready(d->c->ctx);
++				if (wrc == -ENETDOWN) {
++					prc = wrc;	/* terminal: no post */
++					break;
++				}
++				if (wrc != 0) {
++					/* Wire NOT ready (-EBUSY): no post this
++					 * attempt, retry within the budget. */
++					wnotready++;
++					wlast = wrc;
++					if (attempt + 1u <
++					    HDTX_WEDGE_POST_TRIES)
++						msleep(HDTX_WEDGE_RETRY_MS);
++					continue;
++				}
++				committed = false;
++				prc = hi5622_frame_post_phase(d->c->ctx,
++						wire, wlen,
 +						"data_tx_wedge_recover 0x0516",
-+						NULL);
++						NULL, &committed);
++				if (prc == 0 || committed)
++					break;	/* success, or NEVER retry a
++						 * committed frame (fix4 B1) */
++				if (prc != -EBUSY && prc != -EAGAIN &&
++				    prc != -ETIMEDOUT)
++					break;
++				msleep(HDTX_WEDGE_RETRY_MS);
++			}
++		}
 +		kfree(pf);
 +		kfree(wire);
 +		spin_lock_irqsave(&d->lock, flags);
 +		d->cfg0516_ret = prc;
++		d->recov_ret = prc;
++		d->recov_retries = wretries;
++		d->recov_wait_notready = wnotready;
++		d->recov_wait_ret = wlast;
++		if (committed)
++			d->recov_committed = 1;
 +		spin_unlock_irqrestore(&d->lock, flags);
 +		if (prc == 0) {
 +			b146c = pl1a00 = m0e = m0f = m11 = m12 = 0u;
@@ -254,11 +327,18 @@
 +				msecs_to_jiffies(HDTX_DP_PROBE_REPROBE_MS));
 +			return;
 +		}
++		/* A115-fix2: still refused after the bounded attempts - record
++		 * the failed attempt (recov_fail=1 + cfg0516_ret) and keep the
++		 * clean A112 fail path (no data, pool intact). */
++		spin_lock_irqsave(&d->lock, flags);
++		d->recov_fail++;
++		d->last_err = prc;
++		spin_unlock_irqrestore(&d->lock, flags);
  		dev_warn(d->dev,
 -				 "data_tx: A112 DP-fetch probe FAILED/WEDGE after %u ms (posted=%u rc=%d rptr 0x%x->0x%x dfd %u->%u status 0x%x prod 0x%x) - boot marked invalid for DP data; no user-data posts (dp_probe_drop)\n",
 -				 ms, posted ? 1u : 0u, rc, rb, ra, db, da, sa, pa);
-+			 "data_tx: A115 wedge recovery cfg 0x0516 NOT posted (ret=%d err=%d) - fail path unchanged\n",
-+			 prc, (int)herr);
++			 "data_tx: A115 wedge recovery cfg 0x0516 NOT posted (ret=%d err=%d, %u posts, %u retries) - fail path unchanged\n",
++			 prc, (int)herr, wretries + 1u, wretries);
 +	}
 +	spin_lock_irqsave(&d->lock, flags);
 +	d->dp_probe_state = HDTX_DP_PROBE_FAILED;
@@ -276,16 +356,16 @@
  }
  
  /* A114: one-shot kick used by BOTH probe triggers (the AUTHORIZED edge and the
-@@ -3177,7 +3361,7 @@
+@@ -3177,7 +3441,7 @@
  				       u0a, u0b, u0c);
  		if (n < (int)len)
  			n += scnprintf(buf + n, len - (size_t)n,
 -				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x\n",
-+				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x wedge_recover=%d recov_sent=%u recov_ok=%u recov_fail=%u recovered=%u reprobe_ms=%u cfg0516_ret=%d restart{b146c=%u/%u pl1a00=0x%08x/0x%08x m0e_0f=%u/%u->%u/%u m11_12=%u/%u->%u/%u bdb8=0x%08x/0x%08x pl6c6=0x%x/0x%x}\n",
++				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x wedge_recover=%d recov_sent=%u recov_ok=%u recov_fail=%u recovered=%u reprobe_ms=%u cfg0516_ret=%d recov_retries=%u recov_ret=%d recov_wait=%d recov_wait_notready=%u recov_committed=%u restart{b146c=%u/%u pl1a00=0x%08x/0x%08x m0e_0f=%u/%u->%u/%u m11_12=%u/%u->%u/%u bdb8=0x%08x/0x%08x pl6c6=0x%x/0x%x}\n",
  				       d->dp_probe_state, d->dp_probe_posts,
  				       d->dp_probe_pass, d->dp_probe_fail,
  				       d->dp_probe_nofetch, d->dp_probe_cap_drop,
-@@ -3188,7 +3372,19 @@
+@@ -3188,7 +3452,22 @@
  					     d->dp_probe_rptr_before),
  				       d->dp_probe_dfd_before, d->dp_probe_dfd_after,
  				       d->dp_probe_prod_before, d->dp_probe_prod_after,
@@ -294,7 +374,10 @@
 +				       hi5622_wedge_recover, d->recov_sent,
 +				       d->recov_ok, d->recov_fail,
 +				       d->wedge_recovered, d->reprobe_ms,
-+				       d->cfg0516_ret, d->r_b146c_before,
++				       d->cfg0516_ret, d->recov_retries,
++				       d->recov_ret, d->recov_wait_ret,
++				       d->recov_wait_notready, d->recov_committed,
++				       d->r_b146c_before,
 +				       d->r_b146c_after, d->r_pl1a00_before,
 +				       d->r_pl1a00_after, d->r_m0e_before,
 +				       d->r_m0f_before, d->r_m0e_after,
@@ -316,6 +399,84 @@
  
  /* A34 (data_tx_user=1): the AP MLME work item calls this with the station's
   * firmware user (the AID posted by user_add g0 id7) after a successful
+--- a/hi5622_frame_post.c
++++ b/hi5622_frame_post.c
+@@ -122,8 +122,9 @@
+ 	}
+ }
+ 
+-int hi5622_frame_post(struct hi5622_pci *ctx, const u8 *wire, size_t len,
+-		      const char *what, u32 *out0_after)
++static int hi5622_frame_post_impl(struct hi5622_pci *ctx, const u8 *wire,
++				  size_t len, const char *what, u32 *out0_after,
++				  bool *committed)
+ {
+ 	struct device *dev;
+ 	struct hi5622_hcc_service *h;
+@@ -133,6 +134,9 @@
+ 	struct h2d_frame *f = NULL;
+ 	const struct h2d_fw_handler *handler;
+ 	bool wal_cfg, alg_cfg;
++
++	if (committed)
++		*committed = false;
+ 	enum h2d_err herr = H2D_OK;
+ 	u32 producer = 0, slot = 0, devva = 0, out0 = 0;
+ 	u32 poll;
+@@ -353,6 +357,10 @@
+ 	}
+ 	atomic_inc(&hi5622_frames_posted);
+ 	hi5622_last_post_ms = now;
++	/* A115-fix4: from here on the frame IS committed - a step-4 announce
++	 * timeout must never be retried by a one-frame-approval caller. */
++	if (committed)
++		*committed = true;
+ 
+ 	/* 4. Bounded observation of the coalesced announce (no retry). */
+ 	for (poll = 0; poll < HI5622_POST_POLL_MAX; poll++) {
+@@ -393,6 +401,22 @@
+ 	return ret;
+ }
+ 
++int hi5622_frame_post(struct hi5622_pci *ctx, const u8 *wire, size_t len,
++		      const char *what, u32 *out0_after)
++{
++	return hi5622_frame_post_impl(ctx, wire, len, what, out0_after, NULL);
++}
++
++int hi5622_frame_post_phase(struct hi5622_pci *ctx, const u8 *wire, size_t len,
++			    const char *what, u32 *out0_after,
++			    bool *committed)
++{
++	if (!committed)
++		return -EINVAL;
++	return hi5622_frame_post_impl(ctx, wire, len, what, out0_after,
++				      committed);
++}
++
+ int hi5622_frame_post_status_line(char *buf, size_t len)
+ {
+ 	int n;
+--- a/hi5622_frame_post.h
++++ b/hi5622_frame_post.h
+@@ -50,6 +50,17 @@
+ int hi5622_frame_post(struct hi5622_pci *ctx, const u8 *wire, size_t len,
+ 		      const char *what, u32 *out0_after);
+ 
++/* A115-fix4 (audit round389 verify4 B1): the phase-aware variant.  Identical
++ * gates/wire order, but *committed is set to true exactly when the frame was
++ * published (SR commit accepted, publish delta +1, posted counter
++ * incremented) - i.e. after this point a refused announce poll returns
++ * -ETIMEDOUT with the frame ALREADY on the firmware queue, so a caller under
++ * a one-frame approval (D183 cfg 0x0516) must never retry then.  On entry
++ * *committed is set to false.  A pre-commit refusal leaves it false. */
++int hi5622_frame_post_phase(struct hi5622_pci *ctx, const u8 *wire, size_t len,
++			    const char *what, u32 *out0_after,
++			    bool *committed);
++
+ /* Read-only status (sysfs). */
+ int hi5622_frame_post_status_line(char *buf, size_t len);
+ 
 --- a/h2d_frames.c
 +++ b/h2d_frames.c
 @@ -217,12 +217,32 @@

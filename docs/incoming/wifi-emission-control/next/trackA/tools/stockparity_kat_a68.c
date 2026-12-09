@@ -85,6 +85,8 @@ int main(void)
 	     *dh = slurp("hi5622_driver.h"), *ka = slurp("hi5622_keepalive.c"),
 	     *hck = slurp("hcc_core_kernel.c"), *dth = slurp("hi5622_data_tx.h"),
 	     *dfc = slurp("h2d_frames.c"), *dfh = slurp("h2d_frames.h"),
+	     *fpc = slurp("hi5622_frame_post.c"),
+	     *fph = slurp("hi5622_frame_post.h"),
 	     *sl = slurp("h2d_send_logic.c"), *fp = slurp("hi5622_frame_post.c"), *dt2 = slurp("hi5622_data_tx.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
@@ -430,7 +432,37 @@ int main(void)
 		 * EALG refusal before the envelope check (legacy A49 vector stays 55/55;
 		 * the updated vector adds the 0x0516 accept/GET/restore/id checks). */
       strstr(dfc, "if (body_len != H2D_ALG_BODY_LEN &&") != NULL &&
-      strstr(dfc, "body_len != H2D_ALG_TEARDOWN_BODY_LEN)") != NULL);
+      strstr(dfc, "body_len != H2D_ALG_TEARDOWN_BODY_LEN)") != NULL &&
+		/* A115-fix2 (fire round389 attempt1 -EBUSY): wire-ready before the cfg
+		 * 0x0516 post + bounded retry, and a refused-after-retries attempt is
+		 * recorded as recov_fail while the clean A112 fail path stays. */
+      strstr(dt, "#define HDTX_WEDGE_POST_TRIES\t3u") != NULL &&
+      strstr(dt, "static bool hdtx_wire_ready(struct hi5622_pci *ctx)") != NULL &&
+      strstr(dt, "if (ctx->hcc->hcc.core.h2d_lane_closed)") != NULL &&
+      strstr(dt, "HI5622_CA_H2D_PENDING)) == 0u;") != NULL &&
+      strstr(dt, "static int hdtx_wait_wire_ready(struct hi5622_pci *ctx)") != NULL &&
+      strstr(dt, "wrc = hdtx_wait_wire_ready(d->c->ctx);") != NULL &&
+      count_occ(dt, "!prc && attempt") == 0 &&
+      strstr(dt, "for (attempt = 0u; attempt < HDTX_WEDGE_POST_TRIES;") != NULL &&
+      strstr(dt, "if (wrc == -ENETDOWN)") != NULL &&
+		/* A115-fix4 (audit round389 verify4 B1/B2): a wire-ready -EBUSY is a
+		 * NO-POST retry (never a post attempt); the phase-aware post forbids any
+		 * retry after the cfg 0x0516 frame was committed (D183: one frame). */
+      strstr(dt, "if (wrc != 0)") != NULL &&
+      strstr(dt, "built_ok = (prc == 0);") != NULL &&
+      strstr(dt, "committed = false;") != NULL &&
+      strstr(dt, "hi5622_frame_post_phase(d->c->ctx,") != NULL &&
+      strstr(dt, "if (prc == 0 || committed)") != NULL &&
+      strstr(dt, "d->recov_committed = 1;") != NULL &&
+      strstr(dt, "recov_wait=%d recov_wait_notready=%u recov_committed=%u") != NULL &&
+      strstr(fph, "int hi5622_frame_post_phase(struct hi5622_pci *ctx") != NULL &&
+      strstr(fpc, "if (committed)\n\t\t*committed = true;") != NULL &&
+      strstr(fpc, "return hi5622_frame_post_impl(ctx, wire, len, what, out0_after, NULL);") != NULL &&
+      strstr(fpc, "if (!committed)\n\t\treturn -EINVAL;") != NULL &&
+      strstr(dt, "prc != -EBUSY && prc != -EAGAIN &&") != NULL &&
+      strstr(dt, "d->recov_retries = wretries;") != NULL &&
+      strstr(dt, "d->recov_ret = prc;") != NULL &&
+      strstr(dt, "recov_retries=%u recov_ret=%d") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
