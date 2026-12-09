@@ -1225,6 +1225,20 @@ int main(void)
 	      mg && strstr(mg, "\"mgmt_tx_dup\"") != NULL &&
 	      mg && strstr(mg, "host-SME mgmt delivery duplication subtype=0x%02x") != NULL &&
 	      mg && strstr(mg, "mgmt_dup: posts=%u skip=%u fail=%u") != NULL);
+	/* ---- A118-fix28 guards: CLASS A MAC-arm detection in start_ap - when the
+	 * beaconvar2g band-0 green_ap step did not run (B5/+0x64 counter 0,
+	 * state[1]!=2) the driver posts the stock key-0x0242 sync-start arm
+	 * ONCE (bounded, fail-closed, verified by a re-read). */
+	check("A118-fix28 CLASS A green_ap MAC arm (once per start_ap, bounded, fail-closed, deciders)",
+	      sc && strstr(sc, "A118-fix28 (round419 CLASS A)") != NULL &&
+	      sc && strstr(sc, "hi5622_scan_green_ap_class_a_arm") != NULL &&
+	      sc && strstr(sc, "hi5622_scan_green_ap_posts++") != NULL &&
+	      sc && strstr(sc, "green_ap CLASS A arm posted ONCE") != NULL &&
+	      sc && strstr(sc, "bounded once/fail-closed") != NULL &&
+	      sc && strstr(sc, "gst.counter != 0u") != NULL &&
+	      sc && strstr(sc, "return -EALREADY;") != NULL &&
+	      dt && strstr(dt, "A118-fix28: CLASS A green_ap MAC-arm deciders") != NULL &&
+	      dt && strstr(dt, "gap=%u gaprc=%d gapv=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

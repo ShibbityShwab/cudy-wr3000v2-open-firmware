@@ -1,28 +1,33 @@
-A118-fix (amended for round419/fix27) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round420/fix28) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix27, round419 pins)
-  module a519ff2d734ac82b3d4bda01e5e32c0d1117dbcdc01e1606008a46d37498c5da 2292552 B 111 params
-  deploy 76ca9e7ab4506b3e5d897af27ea1d15c162fc15e011334d23801aaac7c5671c2  711916 B
-  builds /tmp/a118fix27/build2|build3 -> evidence build/audit/a118fix27/build{1,2}.log
+NEW (A118-fix28, round420 pins)
+  module af4174c35bf65b4d86dc91046263c9cecb4181ef0de92f9e3a92d2acdc40d068 2296712 B 111 params
+  deploy bdfbb1a77aa4e00feb3c7d1b7b20a30980f637cea9d199bf3d86bdbe706cf66e  714236 B
+  builds /tmp/a118fix28/build2|build3 -> evidence build/audit/a118fix28/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 790f231f1821b8c3b3edcb15d67afa44869e4b8315b0d01c8375e6907c077885
-         136125 B, 3290 lines, 94 hunks, 20 files, +2377/-119 lines
-  forward/reverse: build/audit/a118fix27/fwd-rev-check.txt
+  sha256 f361608a904ed127d072e88fc59d104803bbe74ed0efe78e830ba313cf8358a3
+         141263 B, 3419 lines, 96 hunks, 20 files, +2492/-119 lines
+  forward/reverse: build/audit/a118fix28/fwd-rev-check.txt
 
-FIX27: bounded DELIVERY DUPLICATION of the host-SME mgmt frames that decide a first association -
-  committed auth responses (subtype 0x0b) and assoc responses (0x00/0x01/0x10) are re-posted up to 2
-  extra times (5-10 ms apart) with the SAME wire copy/seq_ctrl (client de-duplicates by seq); gated to
-  ap_mlme=2 host-SME + those subtypes; committed-safe (explicit additional transmissions, never a
-  re-commit after A115 committed); deciders "mgmt_dup: posts=%u skip=%u fail=%u" (own compact line,
-  emitted first) + rate-limited dmesg.
-RATIONALE/evidence: client-assoc-failing boots show auth_from_client=20 vs auth_to_client=2,
-  assocresp_to_client=0 while hostapd mgmt TX paths work - partial mgmt delivery is the assoc blocker.
+FIX28 (CLASS A MAC-arm): after the start_ap G18/G15c block, detect the CLASS A condition from the
+  decoded arm state (band object present, VAP index valid, state[1] != 2, B5/+0x64 start counter == 0)
+  and post the stock green_ap sync-start frame explicitly - the already-decoded key 0x0242 wire form
+  (hi5622_band_start_build PRIMARY, 33 B, module 0) through the phase-aware poster - bounded ONCE per
+  start_ap, fail-closed, with a 20 ms post-arm re-read (VERIFIED when state[1]==2 or counter!=0).
+  Runs for band 0 too, so an absent beaconvar2g host step cannot silently leave the MAC unarmed.
+  Deciders green_ap_posts/green_ap_rc/green_ap_verified (getters + txclass gap/gaprc/gapv fields) and
+  rate-limited dmesg.
 
-TESTS: KAT 28/28 (A68 79/79 incl. the fix27 guard; A60 PASS; A56 24/24); harness 55/55; fwd/rev
-  identical.
+ROUND419 EVIDENCE: bounded G18 retry fired twice (g18r=2 g18rc=0) but AP did not come up (ap_ready=0
+  preattach=6); decoder CLASS A (state exists, MAC NOT armed): B5+0x64 counter not 1, F1 state exists,
+  mctx+0x0C word 0x05020000 (mctx[0x0E]=2, expect 1); stock green_ap key 0x0242 -> CA 0x4AF0C is the
+  missing host step (beaconvar2g posts it for band 0, evidently did not run this boot).
 
-FIRE-READ: mgmt_dup posts>0 during the assoc window; A69 auth_to_client rises towards
-  auth_from_client and assocresp_to_client>0; client associates; then msg1/msg2 -> hostapd msg3 ->
-  AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.  Repeat fires allowed.
+TESTS: KAT 28/28 (A68 80/80 incl. the fix28 guard + TrackA-5 no-new-post PASS; A60 PASS; A56 24/24);
+  harness 55/55; fwd/rev identical.
+
+FIRE-READ: "green_ap CLASS A arm posted ONCE ..." + "VERIFIED (state[1]=2 counter=1)" and txclass
+  gap=1 gaprc=0 gapv=1 on a dud-class boot; A33 ap_ready=1 preattach=0; then the association/EAPOL
+  chain on a radiating boot.
