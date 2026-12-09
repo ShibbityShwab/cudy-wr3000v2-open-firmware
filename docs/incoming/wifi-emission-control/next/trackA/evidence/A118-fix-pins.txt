@@ -1,28 +1,31 @@
-A118-fix (amended for round413/fix21d) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round414/fix22) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix21d, round413 pins)
-  module 71ed72f3a9dbeaa9fd0eccf470cd5a002bff3d75c789dc51e11bf392a8a1c176 2285184 B 111 params
-  deploy 213aed15d381f4bd1f3cc06b1e9b8b5b9b0307695cee7fd9401ed8548f644386  708180 B
-  builds /tmp/a118fix21d/build2|build3 -> evidence build/audit/a118fix21d/build{1,2}.log
+NEW (A118-fix22, round414 pins)
+  module 170585763cf66457f01d323a4396858acad0e06d2d192bf7db366fc2d98d058e 2288736 B 111 params
+  deploy 0558e820ec8f116bef8a481122185c42c527e90a4655a13bfab313bd65e2d690  709964 B
+  builds /tmp/a118fix22/build2|build3 -> evidence build/audit/a118fix22/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 cc2d2343a802f4a1799318e7b58de7c7e10bb6cee3f6622ec078c7d8af23540c
-         121485 B, 2929 lines, 88 hunks, 18 files, +2079/-113 lines
-  forward/reverse: build/audit/a118fix21d/fwd-rev-check.txt
+  sha256 1ba42bb83256c9fe9a9ffe280b16f31bd3c43bfa377109cf0c176af4db011e8f
+         126872 B, 3058 lines, 88 hunks, 18 files, +2206/-113 lines
+  forward/reverse: build/audit/a118fix22/fwd-rev-check.txt
 
-CHANGED (fix21d)
-  - hi5622_mgmt_logic.c/.h: portable himg_mgmt_fill_body_ok() guard - compares the whole mgmt frame
-    region but allows exactly the builder-set Protected bit (frame[1] |= 0x40) for protect=1 robust
-    frames (the fix21c smoke body_bad=1 was this false positive); rejects any other body/length mismatch.
-  - hi5622_mgmt.c: guard now calls the portable helper; per-subtype fill counters
-    (auth/assoc/action/other); short status line extended to
-    "mgmt_fill: posts=%u initial=%u body_bad=%u auth=%u assoc=%u action=%u other=%u" (still emitted
-    FIRST, fix21c ordering); dmesg includes protect and the per-subtype counters.
-  - Everything else from fix21/fix21b/fix21c unchanged (ctl_fill routing, host-SME gate, parity/params).
+ROUND413 EVIDENCE: mgmt path WORKS - mgmt_fill: posts=15 initial=15 body_bad=0 auth=2 assoc=2
+  action=0 other=11; A69 auth_to_client=2 (SAE auth + assoc responses radiate, hostapd Frame TX
+  status ack=1); hostapd_new_assoc_sta, EAPOL msg1 "RSN: Message 1/4 PMKID from SAE", DEL_STATION
+  host-only.  GAP: A69 eapol_to_client=0 - the msg1 DATA frames still do not radiate.
+FIX22: route the host-SME unprotected unicast EAPOL msg1 MPDU through the PROVEN g0-id6 MGMT TX
+  builder/poster (hi5622_mgmt_tx_eapol_host_sme: himg_build_hcc_mgmt_tx_data + A27 ctl fill, bounded
+  3-attempt pre-commit retries, committed-safe A115, body-sanity guard himg_tx_ctl_fill_body_ok) as an
+  ADDITIONAL carrier from the data-tx direct-mirror work (host-SME gate only).  Class-5 mirror +
+  fix17 extended bounded re-posts unchanged as second carrier; mgmt_ctl_parity/params untouched.
+  Deciders: own short line "mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u"
+  emitted before the long mgmt row + rate-limited dmesg.
 
-TESTS: KAT 28/28 (A68 75/75 incl. the protected-MMIE guard vector; A60 PASS; A56 24/24); harness 55/55;
-  fwd/rev identical.
+TESTS: KAT 28/28 (A68 76/76 incl. the fix22 data-builder fill + frame-bytes-intact vector; A60 PASS;
+  A56 24/24); harness 55/55; fwd/rev identical.
 
-FIRE-READ: mgmt_fill: posts>0 initial>0 body_bad=0 auth>0 assoc>0 ...; A69 auth_to_client should rise
-  towards auth_from_client (round412: 2 vs 20); fix21c smoke already showed posts=14 initial=14.
+FIRE-READ: mgmt_eapol posts>0 committed>0 body_bad=0 during the msg1 window; A69 eapol_to_client>=1
+  (153-B FromDS); client EAPOL-Key msg 1/4 -> msg2 -> hostapd msg 3/4 -> AP-STA-CONNECTED /
+  AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.

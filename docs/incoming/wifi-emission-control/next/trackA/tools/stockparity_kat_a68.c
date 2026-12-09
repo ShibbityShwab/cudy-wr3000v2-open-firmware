@@ -1126,6 +1126,60 @@ int main(void)
 		      mg && strstr(mg, "body_bad=%u auth=%u assoc=%u action=%u other=%u") != NULL &&
 		      mgl && strstr(mgl, "A118-fix21d: MGMT-TX fill body-sanity guard") != NULL);
 	}
+	/* ---- A118-fix22: the host-SME EAPOL msg1 data MPDU is posted through the
+	 * PROVEN g0-id6 MGMT TX builder/poster (A27 ctl fill) as an additional
+	 * carrier.  Vector: a real 153-byte FromDS EAPOL data MPDU builds with the
+	 * fill on, keeps every frame byte (LLC 0xaaaa at offset 24), and the data
+	 * ctl class stays 0; source pins: host-SME gate in data_tx, bounded
+	 * pre-commit retries, committed-safe, deciders. */
+	{
+		u8 mpdu[153];
+		u8 mwire[HIMG_HCC_HDR_LEN + HIMG_MGMT_TX_CTL_LEN + 153u];
+		struct himg_tx_params hp;
+		size_t mlen = 0u;
+		int ok_build, ok_body, ok_plain;
+
+		memset(mpdu, 0, sizeof(mpdu));
+		mpdu[0] = 0x08u; mpdu[1] = 0x02u;	/* data, FromDS */
+		mpdu[4] = 0x14u; mpdu[5] = 0xacu; mpdu[6] = 0x60u;
+		mpdu[4 + 3] = 0x80u;
+		mpdu[10] = 0x02u; mpdu[16] = 0x02u;
+		mpdu[22] = 0x40u;
+		mpdu[24] = 0xaau; mpdu[25] = 0xaau; mpdu[26] = 0x03u;
+		mpdu[29] = 0x88u; mpdu[30] = 0x8eu;
+		mpdu[31] = 0x02u; mpdu[32] = 0x03u; mpdu[33] = 0x00u;
+		mpdu[34] = 0x75u; mpdu[35] = 0x02u; mpdu[36] = 0x00u;
+		mpdu[37] = 0x88u; mpdu[38] = 0x00u;
+		memset(&hp, 0, sizeof(hp));
+		hp.frame = mpdu;
+		hp.frame_len = (u16)sizeof(mpdu);
+		hp.dst = 0u;
+		hp.band = 0u;
+		hp.cookie = 1u;
+		hp.ctl_fill = 1u;
+		ok_build = himg_build_hcc_mgmt_tx_data(mwire, sizeof(mwire), &mlen, &hp) == 0;
+		ok_body = ok_build &&
+			  memcmp(mwire + HIMG_MGMT_TX_FRAME_OFF, mpdu,
+				 sizeof(mpdu)) == 0 &&
+			  himg_tx_ctl_fill_body_ok(mwire, mlen, mpdu,
+						   sizeof(mpdu),
+						   HIMG_MGMT_TX_FRAME_OFF) == 0 &&
+			  mwire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS] == 0x01u &&
+			  mwire[HIMG_HCC_HDR_LEN + HIMG_CTL_FRAME_CLASS] == 0x00u;
+		hp.ctl_fill = 0u;
+		ok_plain = himg_build_hcc_mgmt_tx_data(mwire, sizeof(mwire), &mlen, &hp) == 0 &&
+			   mwire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS] == 0x00u;
+		check("A118-fix22 host-SME EAPOL via MGMT TX path (data builder fill + frame bytes intact + host-SME gated call)",
+		      ok_build && ok_body && ok_plain &&
+		      dt && strstr(dt, "A118-fix22 (round413)") != NULL &&
+		      dt && strstr(dt, "hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len)") != NULL &&
+		      mg && strstr(mg, "hi5622_mgmt_tx_eapol_host_sme") != NULL &&
+		      mg && strstr(mg, "hp.ctl_fill = 1u;") != NULL &&
+		      mg && strstr(mg, "himg_build_hcc_mgmt_tx_data(wire, sizeof(wire), &wire_len, &hp)") != NULL &&
+		      mg && strstr(mg, "mgmt_state.eapol_retries++;") != NULL &&
+		      mg && strstr(mg, "if (committed) {") != NULL &&
+		      mg && strstr(mg, "mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u") != NULL);
+	}
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
