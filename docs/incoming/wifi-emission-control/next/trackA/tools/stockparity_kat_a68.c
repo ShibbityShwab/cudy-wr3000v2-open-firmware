@@ -677,6 +677,25 @@ int main(void)
 	      soc && strstr(soc, "hsop_mirror_flags(existing, params);") != NULL &&
 	      amlh && strstr(amlh, "HAP_MLME_OFF\t\t0u") != NULL &&
 	      strstr(amlh, "HAP_MLME_ON\t\t1u") != NULL);
+	/* ---- A118-fix2 guards (round391 root cause): hostapd's
+	 * FULL_AP_CLIENT_STATE auth-time station PRE-ADD must be accepted
+	 * host-only (no cached assoc IEs required), and the firmware context is
+	 * provisioned at the assoc-time .change_station (SET_STATION with the
+	 * ASSOCIATED flag) - never a status-17 auth reject. */
+	check("A118-fix2 auth-time pre-add accepted host-only (no cache demand)",
+	      soc && strstr(soc, "!(params->sta_flags_set & (1u << NL80211_STA_FLAG_ASSOCIATED))") != NULL &&
+	      soc && strstr(soc, "accepted host-only (hostapd FULL_AP_CLIENT_STATE pre-add") != NULL &&
+	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_unassoc_add++;") != NULL &&
+	      soc && strstr(soc, "AP_UNABLE_TO_HANDLE_NEW_STA") != NULL &&
+	      soc && strstr(soc, "status 17") != NULL);
+	check("A118-fix2 assoc-time .change_station provisions the fw context",
+	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_has_ctx(mac)") != NULL &&
+	      soc && strstr(soc, "assoc-time host-SME firmware context NOT provisioned") != NULL &&
+	      soc && strstr(soc, "hi5622_ap_mlme_host_sme_assoc_prov++;") != NULL &&
+	      soc && strstr(soc, "NL80211_STA_FLAG_ASSOCIATED") != NULL &&
+	      am && strstr(am, "int hi5622_ap_mlme_host_sme_has_ctx(const u8 *mac)") != NULL &&
+	      am && strstr(am, "unassoc_add=%u assoc_prov=%u") != NULL &&
+	      am && strstr(am, "hi5622_ap_mlme_host_sme_unassoc_add;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
