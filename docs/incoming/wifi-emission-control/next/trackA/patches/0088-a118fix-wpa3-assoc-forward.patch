@@ -1180,7 +1180,7 @@
  	dev_info(&ctx->pdev->dev,
 --- a/hi5622_data_tx.c
 +++ b/hi5622_data_tx.c
-@@ -70,8 +70,13 @@
+@@ -70,8 +70,16 @@
  #include "hi5622_ba.h"
  /* A55h: in-window witness capture (read-only; h2d_send.c). */
  extern void hi5622_h2d_witness_capture(struct hi5622_pci *ctx);
@@ -1191,10 +1191,13 @@
 +#include "hi5622_ap_mlme.h"	/* A118-fix13: host-SME mode gate for the
 +				 * bounded alternate-class experiment */
 +#include "hi5622_ap_mlme_logic.h"
++/* A118-fix26: bounded start_ap G18 retry deciders (hi5622_scan.c). */
++extern u32 hi5622_scan_g18_retries_get(void);
++extern int hi5622_scan_g18_last_rc_get(void);
  #include "hi5622_data_tx_logic.h"
  #include "h2d_frames.h"
  #include "hi5622_driver.h"
-@@ -81,6 +86,28 @@
+@@ -81,6 +89,28 @@
  #define HDTX_RX_EARLY_MS	500u
  /* A74b: mirror ring depth 16 (one slot reserved => usable 8+; 8-frame bursts safe). */
  #define HDTX_MIRROR_FIFO_DEPTH	16u
@@ -1223,7 +1226,7 @@
  
  /* A112 (decode build/audit/a112-dp-fetch-stall-decode.md): witness-gated DP
   * enable - one 64-B plaintext MSDU through the DP lane uid1/TID0 before any
-@@ -283,9 +310,15 @@
+@@ -283,9 +313,15 @@
   * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
  bool hi5622_data_tx_ap_ready;
  
@@ -1239,7 +1242,7 @@
  }
  
  /* A34 (data_tx_user=1): one completion bucket per TX ring key the lane uses
-@@ -422,6 +455,16 @@
+@@ -422,6 +458,16 @@
  	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
  	u32	eapol_tx;
  	u32	eapol_msg1;
@@ -1256,7 +1259,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +982,49 @@
+@@ -939,6 +985,49 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1306,7 +1309,7 @@
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1074,6 @@
+@@ -988,21 +1077,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1328,7 +1331,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1091,54 @@
+@@ -1020,6 +1094,54 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1383,7 +1386,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1234,37 @@
+@@ -1115,6 +1237,37 @@
  	return 0;
  }
  
@@ -1421,7 +1424,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1275,39 @@
+@@ -1125,19 +1278,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1468,7 +1471,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1346,30 @@
+@@ -1176,6 +1349,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1499,7 +1502,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1392,223 @@
+@@ -1198,12 +1395,223 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1725,7 +1728,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +1987,18 @@
+@@ -1582,6 +1990,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -1744,7 +1747,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2175,14 @@
+@@ -1758,6 +2178,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1759,7 +1762,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2195,13 @@
+@@ -1770,8 +2198,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1774,7 +1777,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3120,9 +3550,10 @@
+@@ -3120,9 +3553,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1787,7 +1790,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3577,7 @@
+@@ -3146,7 +3580,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1796,7 +1799,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3588,8 @@
+@@ -3157,6 +3591,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -1805,6 +1808,26 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
+@@ -3490,6 +3926,19 @@
+ 				       d->r_pl6c6_after);
+ 	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
++	/* A118-fix26: compact boot-class deciders sampled for the EAPOL carrier -
++	 * the direct-eapol deciders are identical between radiating and silent
++	 * boots, so the fire compares these firmware/MAC TX-state values instead. */
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
++			       "txclass: prb=%u ring=%u/%u done=%u ev=%u prio=%u g18r=%u g18rc=%d (read-only boot-class deciders: A112 DP-probe state, bound-user DP MSDU ring rptr/wptr, TX-done count, D2H 0x01F3 config-syn events, A107 H2D priority active, bounded start_ap G18 retries/last rc) \n",
++			       (unsigned int)d->dp_probe_state,
++			       (unsigned int)d->ub[1].last_rptr,
++			       (unsigned int)d->ub[1].last_wptr,
++			       d->completed, hi5622_mgmt_tx_status_count(),
++			       hi5622_h2d_priority_active(c->ctx) ? 1u : 0u,
++			       hi5622_scan_g18_retries_get(),
++			       hi5622_scan_g18_last_rc_get());
+ 	return n;
+ }
+ 
 --- a/hi5622_data_tx.h
 +++ b/hi5622_data_tx.h
 @@ -83,4 +83,82 @@
@@ -2726,6 +2749,119 @@
  	} else if (f.type == 2u) {		/* 802.11 data */
  		/* Reuse the wifi-sta-ops RX lane: it owns the 802.11->Ethernet
  		 * conversion, the station-table authorization and the eapol_rx
+--- a/hi5622_scan.c
++++ b/hi5622_scan.c
+@@ -3504,17 +3504,36 @@
+  * the catalogue has been carrying g1/id3 frames all along).  The event carries
+  * the H2D message's response-object address at payload +12/+16 - the
+  * per-message ack the vendor's wal_check_and_release_msg_resp waits for. */
+-static void hi5622_scan_g18_gate(struct hi5622_pci *ctx, struct device *dev)
++/* A118-fix26: bounded G18 ap_cfg retry deciders (the start_ap dud rate).
++ * When the ap_cfg's chained config_syn response is missing within the G18
++ * bound, start_ap re-posts the AP config frame group at most twice (explicit
++ * bounded retransmissions of idempotent config frames - no unbounded loop),
++ * then continues with the normal sequence. */
++u32 hi5622_scan_g18_retries;
++int hi5622_scan_g18_last_rc;
++static u32 hi5622_scan_g18_timeouts;
++
++u32 hi5622_scan_g18_retries_get(void)
++{
++	return hi5622_scan_g18_retries;
++}
++
++int hi5622_scan_g18_last_rc_get(void)
++{
++	return hi5622_scan_g18_last_rc;
++}
++
++static bool hi5622_scan_g18_gate(struct hi5622_pci *ctx, struct device *dev)
+ {
+ 	struct hi5622_d2h_direct *rd;
+ 	u32 waited = 0u, out0 = 0u;
+ 	u64 base, now;
+ 
+ 	if (!ctx || !ctx->windows_programmed || !dev || !ctx->hcc)
+-		return;
++		return false;
+ 	rd = &ctx->hcc->rd;
+ 	if (!rd->init)
+-		return;
++		return false;
+ 	base = rd->config_syn;
+ 	for (;;) {
+ 		(void)hi5622_d2h_poll(ctx, rd, false);
+@@ -3532,10 +3551,14 @@
+ 			 "cfg80211: start_ap beacon_static: ap_cfg staged - G18 wait: %llu config_syn response(s) seen after %u ms (last response object 0x%016llx, out0=0x%08x) - the 0x0127 chain settled; G15 poll next\n",
+ 			 (unsigned long long)(now - base), waited,
+ 			 (unsigned long long)rd->last_config_syn_addr, out0);
+-	else
++	else {
++		hi5622_scan_g18_timeouts++;
+ 		dev_info(dev,
+-			 "cfg80211: start_ap beacon_static: ap_cfg staged - G18 timeout after %u ms (no config_syn response; out0=0x%08x); G15 poll next\n",
++			 "cfg80211: start_ap beacon_static: ap_cfg staged - G18 timeout after %u ms (no config_syn response; out0=0x%08x); bounded ap_cfg retry next\n",
+ 			 waited, out0);
++		return false;
++	}
++	return true;
+ }
+ 
+ /* The vendor's synchronous per-message wait (wal_check_and_release_msg_resp):
+@@ -5653,8 +5676,41 @@
+ 		 * it, when the repair consumed it the step is already done). */
+ 		if (vgp.post) {
+ 			bool bcn_restaged = false;
++			bool g18_ok;
+ 
+-			hi5622_scan_g18_gate(c->ctx, wdev_dev);
++			g18_ok = hi5622_scan_g18_gate(c->ctx, wdev_dev);
++			/* A118-fix26: bounded driver-side retry for the start_ap
++			 * dud - when the ap_cfg's chained config_syn response is
++			 * missing (G18 timeout) re-post the AP config frame group
++			 * at most twice (explicit bounded retransmissions of
++			 * idempotent config frames; committed-safe, no unbounded
++			 * loop) and re-run the bounded G18 observation. */
++			if (!g18_ok) {
++				unsigned int rtry;
++
++				for (rtry = 0u; rtry < 2u; rtry++) {
++					size_t posted2 = 0u;
++					int rrc;
++
++					msleep(20);
++					rrc = hi5622_scan_post_ap_seq_frames(
++						c, ops, p, wire, 0u, 2u,
++						plan_n, &posted2);
++					hi5622_scan_g18_last_rc = rrc;
++					hi5622_scan_g18_retries++;
++					dev_info(wdev_dev,
++						 "cfg80211: start_ap G18 retry %u/2: AP config frame group re-post rc=%d posted=%zu\n",
++						 rtry + 1u, rrc, posted2);
++					if (rrc)
++						break;
++					g18_ok = hi5622_scan_g18_gate(c->ctx,
++								      wdev_dev);
++					if (g18_ok) {
++						hi5622_scan_g18_last_rc = 0;
++						break;
++					}
++				}
++			}
+ 			rc = hi5622_scan_g15c_gate(c->ctx, wdev_dev, wire, p,
+ 						   &bcn_restaged);
+ 			if (rc) {
+--- a/hi5622_scan.h
++++ b/hi5622_scan.h
+@@ -107,4 +107,8 @@
+ /* Read-only status (sysfs): provider, post gate and scan model. */
+ int  hi5622_scan_status(struct hi5622_cfg80211 *c, char *buf, size_t len);
+ 
++/* A118-fix26: bounded start_ap G18 retry deciders (read-only). */
++u32 hi5622_scan_g18_retries_get(void);
++int hi5622_scan_g18_last_rc_get(void);
++
+ #endif /* _HI5622_SCAN_H */
 --- a/hi5622_sta_ops.c
 +++ b/hi5622_sta_ops.c
 @@ -41,6 +41,21 @@

@@ -94,7 +94,8 @@ int main(void)
 	/* A118 (WPA3-SAE + PMF) source pins: the mgmt TX bridge + portable
 	 * builder, the kernel frames-API struct and the provider bridge, and the
 	 * sta-ops MFP mirror. */
-	char *mg = slurp("hi5622_mgmt.c"), *mgl = slurp("hi5622_mgmt_logic.c"),
+	char *sc = slurp("hi5622_scan.c"),
+	     *mg = slurp("hi5622_mgmt.c"), *mgl = slurp("hi5622_mgmt_logic.c"),
 	     *mglh = slurp("hi5622_mgmt_logic.h"), *fapi = slurp("hi5622_frames_api.h"),
 	     *vsp = slurp("hi5622_vapscan_provider.c"), *soc = slurp("hi5622_sta_ops.c"),
 	     *cfc = slurp("hi5622_cfg80211.c"), *aml = slurp("hi5622_ap_mlme_logic.c"),
@@ -1197,6 +1198,19 @@ int main(void)
 	      mg && strstr(mg, "hp.user_id = user_id;") != NULL &&
 	      mg && strstr(mg, "mgmt_state.eapol_last_user = user_id;") != NULL &&
 	      mg && strstr(mg, "body_bad=%u user=%u") != NULL);
+	/* ---- A118-fix26 guards: (A) bounded start_ap G18 ap_cfg retry (max 2
+	 * explicit retransmissions, counters exposed); (B) the compact txclass
+	 * boot-class deciders (the direct-eapol deciders are identical between
+	 * radiating and silent boots). */
+	check("A118-fix26 bounded start_ap G18 retry + txclass boot-class deciders",
+	      sc && strstr(sc, "A118-fix26: bounded G18 ap_cfg retry deciders") != NULL &&
+	      sc && strstr(sc, "for (rtry = 0u; rtry < 2u; rtry++)") != NULL &&
+	      sc && strstr(sc, "hi5622_scan_g18_retries++") != NULL &&
+	      sc && strstr(sc, "hi5622_scan_g18_last_rc = rrc") != NULL &&
+	      sc && strstr(sc, "start_ap G18 retry %u/2") != NULL &&
+	      dt && strstr(dt, "A118-fix26: compact boot-class deciders") != NULL &&
+	      dt && strstr(dt, "txclass: prb=%u ring=%u/%u done=%u ev=%u prio=%u g18r=%u g18rc=%d") != NULL &&
+	      dt && strstr(dt, "hi5622_scan_g18_retries_get()") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

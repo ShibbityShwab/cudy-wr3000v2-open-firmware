@@ -1,25 +1,31 @@
-A118-fix (amended for round416/fix24) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round418/fix26) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix24, round416 pins)
-  module a3ab43c8714b55f363e2bcd16415853deae5b8202a23de905e699531e0737855 2288888 B 111 params
-  deploy 0e314bc66e20d880b23cb0fbae1566d062f06101290340e27e60b0877bc004ac  709996 B
-  builds /tmp/a118fix24/build2|build3 -> evidence build/audit/a118fix24/build{1,2}.log
+NEW (A118-fix26, round418 pins)
+  module b5c9c8f2c03ff566ae2d4af24875457f32b010b32470cb4b8b829957dab60bf0 2291088 B 111 params
+  deploy abd2f146f20b3775c2abc44cf7e18e2a5bf8eee39ca399cd856995c045a5036f  711152 B
+  builds /tmp/a118fix26/build2|build3 -> evidence build/audit/a118fix26/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 284cc88ea4ccf1ba66cb3025a205e209ace0820b1dfcbcd779138ce826f1254d
-         128396 B, 3087 lines, 89 hunks, 18 files, +2228/-113 lines
-  forward/reverse: build/audit/a118fix24/fwd-rev-check.txt
+  sha256 f662165d0af3f93a7135d776d99bb32a928085ad6dcbd7ea2517f77c3f9cddf1
+         133567 B, 3223 lines, 94 hunks, 20 files, +2310/-119 lines
+  forward/reverse: build/audit/a118fix26/fwd-rev-check.txt
+  (hi5622_scan.c/.h now included for the bounded start_ap retry)
 
-CONTROLLED REVERT (fix24): fix23 station-user attach reverted on BOTH EAPOL carriers (class-5 mirror
-  FIFO entry back to protected-only user; fix22 mgmt-path carrier call passes 0u -> 0x0fff), restoring
-  the exact fix17/fix21d carrier behaviour that radiated in rounds 405/407/409.  Deciders kept and now
-  report user=0 (mgmt_eapol ... user=%u and direct-eapol last_enq_user/txframe_uid).
-POST-LEVEL COMPARISON: round409 fix17 RADIATING txframe_uid=0 last_enq_user=0; round412 fix20 silent
-  uid=0 user=0; round415 fix23 attempt1 silent uid=1 user=1.  Deciders otherwise identical -> user
-  attach was the only difference; fix23's two attempts were silent.
-TESTS: KAT 28/28 (A68 77/77; A60 PASS; A56 24/24); harness 55/55; fwd/rev identical.
+FIX26 (A) bounded start_ap G18 retry: when the ap_cfg's chained config_syn ack is missing (G18
+  timeout during start_ap, before AP-ENABLED) the driver re-posts the AP config frame group
+  (ap_ssid/ap_auth/ap_cfg) at most TWICE (explicit bounded idempotent config retransmissions,
+  committed-safe), re-observes G18 after each, logs "start_ap G18 retry N/2 ..."; deciders
+  hi5622_scan_g18_retries / hi5622_scan_g18_last_rc (getters) exposed in the txclass line.
+FIX26 (B) txclass boot-class deciders line in data-tx status:
+  "txclass: prb=%u ring=%u/%u done=%u ev=%u prio=%u g18r=%u g18rc=%d"
+  (A112 probe state, bound-user DP ring rptr/wptr, TX-done count, 0x01F3 events, A107 priority,
+  bounded G18 retries/last rc) - the direct-eapol deciders were IDENTICAL between the radiating
+  round416 attempt2 and the silent round417 attempt3, so these samples must separate the boot class.
 
-FIRE-READ: txframe_uid=0 and mgmt_eapol user=0 confirm the revert; A69 eapol_to_client>=1 (153-B
-  FromDS) on a radiating boot; client EAPOL-Key msg 1/4 -> msg2 -> hostapd msg 3/4 -> AP-STA-CONNECTED
-  / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.  Repeat attempts allowed (boot-dependent).
+TESTS: KAT 28/28 (A68 78/78 incl. the fix26 guard; A60 PASS; A56 24/24); harness 55/55; fwd/rev
+  identical.
+
+FIRE-READ: AP start no longer duds (retry log + ap_ready=1/prepatch=0); txclass line present on every
+  boot and compared between radiating/silent; on a radiating boot A69 eapol_to_client>=1 -> client
+  msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / CTRL-EVENT-CONNECTED.
