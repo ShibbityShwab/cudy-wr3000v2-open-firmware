@@ -312,6 +312,17 @@ int main(void)
 		      strstr(hck, "FATAL VECTOR mask=0x%08x PC=0x%08x SPSR=0x%08x") != NULL &&
 		      strstr(hck, "k->core.vector_frame[15]") != NULL &&
 		      strstr(hck, "if (ev == HCC_EVENT_VECTOR_CAPTURE)") != NULL);
+	check("A109 record-witness addressing + peer-gate witness",
+		      strstr(dt, "helper = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4ACu);") != NULL &&
+		      strstr(dt, "off = 4u * (idx + 0x54u);") != NULL &&
+		      strstr(dt, "rec190 = hi5622_fw_ram_read(") != NULL &&
+		      strstr(dt, "mctx=0x%08x helper=0x%08x b2=0x%02x b5=0x%02x perlink=0x%08x off=0x%x rec=0x%08x rec190=0x%08x") != NULL &&
+		      strstr(dt, "peer_drop_da_last") != NULL &&
+		      strstr(dt, "peer_gate_find_ok++") != NULL &&
+		      strstr(dt, "peer_gate_find_fail++") != NULL &&
+		      strstr(dt, "peer_gate_unauth++") != NULL &&
+		      strstr(dt, "peer_gate{find_ok=%u find_fail=%u unauth=%u aid=%u bound=%u user=%u lastda=%pM}") != NULL &&
+		      strstr(dt, "peer gate drop DA %pM") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -1,0 +1,10 @@
+== A109 pins (corrected station-record witness addressing + driver peer-gate instrument)
+module bab2a8bd2c25b7b5403a855936a194c91e385ab849aefc9df891d6ecd66b5c75 size 2196316 params 110
+deploy bf4aec004880b6fc8e93324fe1eca93b5094e8134d970a0752503e3f723bdbe9 size 670496
+patch 0080 2505c57525b7d8c3fec4c48e61d17041643c7a6020a1df2f6f0a339626eba643 size 6242 lines 140 hunks 6 files 1 (hi5622_data_tx.c; +90/-5)
+base hi5622_data_tx.c 8e5dcadae64c5f72a023759bf0a0f1b79533a4d2a63f080e50ad6a6cca87f23f
+new  hi5622_data_tx.c 07424d652ddb057c491a2805929b1f23efd7c54e1aec8d8ece9479ca9cc6294d
+KAT_RC=0 (28/28 blocks; A68 33/33 incl. A109 guard; tools/stockparity_kat_a68.c sha 415018cb30b566ad60c0353f55ab13f41ac126399645565b051aa2a45c4c969f)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A109-record-witness-peer-gate.md sha256 b77317564ced57c35fc80a3221781a0b8c96a688afd7996b7b87b2106cf0acc8 size 7930
+decode read: build/audit/a109-station-record-decode.md sha256 a95999a09fcc66cfe547ff17798ee0e9559f50f53ee960429138b5f342d16f27 + extracts 01-03 (record at perlink+0x150, old +0x190 wrong slot; wall = host peer gate)

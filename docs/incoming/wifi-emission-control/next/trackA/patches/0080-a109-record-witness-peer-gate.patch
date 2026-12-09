@@ -1,0 +1,140 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -299,6 +299,16 @@
+ 	u32	dropped_gate;
+ 	u32	dropped_peer;
+ 	u32	dropped_unauth;
++	/* A109: peer-gate instrument (read-only witness; the gate itself is
++	 * untouched): last peer-dropped DA plus the find/authorized/AID census
++	 * and the peer-table state at that drop. */
++	u8	peer_drop_da_last[ETH_ALEN];
++	u32	peer_gate_find_ok;
++	u32	peer_gate_find_fail;
++	u32	peer_gate_unauth;
++	u16	peer_gate_aid_last;
++	u16	peer_gate_user_last;
++	u8	peer_gate_bound_last;
+ 	u32	dropped_big;
+ 	u32	dropped_short;
+ 	u32	dropped_nonlinear;
+@@ -1339,6 +1349,32 @@
+ 		return -EINVAL;
+ 	}
+ 	if (!dec.allowed) {
++		/* A109 (decode build/audit/a109-station-record-decode.md): the
++		 * A108 data wall is host-side - pings are rejected by this peer
++		 * gate before any DP post.  Record WHY for every rejected
++		 * frame: DA, hsop_sta_find result, authorized flag/AID when
++		 * found and the peer-table state at the drop.  Read-only
++		 * witness; the gate decision itself is NOT changed here. */
++		ether_addr_copy(d->peer_drop_da_last, eth.da);
++		if (peer_found)
++			d->peer_gate_find_ok++;
++		else
++			d->peer_gate_find_fail++;
++		if (peer_found && !peer_authorized)
++			d->peer_gate_unauth++;
++		if (csta)
++			d->peer_gate_aid_last = csta->aid;
++		d->peer_gate_user_last = d->peer_user;
++		d->peer_gate_bound_last = d->peer_bound ? 1u : 0u;
++		dev_info_ratelimited(d->dev,
++				     "data_tx: peer gate drop DA %pM (%s, found=%u authorized=%u aid=%u) peer_bound=%u peer_user=%u\n",
++				     eth.da,
++				     dec.reason == HDTX_EPEER ? "not-found" : "unauth",
++				     peer_found ? 1u : 0u,
++				     peer_authorized ? 1u : 0u,
++				     csta ? csta->aid : 0u,
++				     d->peer_bound ? 1u : 0u,
++				     d->peer_user);
+ 		if (dec.reason == HDTX_EPEER)
+ 			d->dropped_peer++;
+ 		else
+@@ -2514,7 +2550,7 @@
+ 			       d->rate_probe_reported ? 1u : 0u);
+ 	if (n < (int)len)
+ 		n += scnprintf(buf + n, len - (size_t)n,
+-			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u starved=%u retries=%u err=%d} (cells/entries/txba in dp_tx_status)\n",
++			       "data-tx a34: data_tx_user=%u peer_user=%u peer_bound=%u peer_binds=%u peer_busy=%u unbound=%u buckets{0:%u/%u,1:%u/%u} kick{param=%u mode=%u phase=%u switch=%u frames=%u notifies=%u pending=%u starved=%u retries=%u err=%d} peer_gate{find_ok=%u find_fail=%u unauth=%u aid=%u bound=%u user=%u lastda=%pM} (cells/entries/txba in dp_tx_status)\n",
+ 			       hi5622_data_tx_user, d->peer_user,
+ 			       d->peer_bound ? 1u : 0u, d->peer_binds,
+ 			       d->peer_busy, d->dropped_user_unbound,
+@@ -2524,7 +2560,11 @@
+ 			       d->kick_phase, d->kick_switch_sent ? 1u : 0u,
+ 			       d->kick_frames, d->kick_notifies,
+ 			       d->notify_pending, d->kick_starved,
+-			       d->kick_retries, d->kick_err);
++			       d->kick_retries, d->kick_err,
++			       d->peer_gate_find_ok, d->peer_gate_find_fail,
++			       d->peer_gate_unauth, d->peer_gate_aid_last,
++			       d->peer_gate_bound_last, d->peer_gate_user_last,
++			       d->peer_drop_da_last);
+ 	/* A102 read-only deciders (decode a101-hal-req-user-count [V]): the
+ 	 * firmware TXQ pump copies the host table into fw RAM; these CA reads
+ 	 * let a fire prove the pump/tally state.  Same window/armed gate as the
+@@ -2565,7 +2605,50 @@
+ 		u32 vu2 = hi5622_fw_ram_read(d->c->ctx, 0x15CB00u);
+ 		u32 so = hi5622_fw_ram_read(d->c->ctx, 0x15E408u);
+ 		u32 rec0 = 0xdeadbeefu, rec1 = 0u, ac, c4, c5;
+-
++		/* A109 read-only decider (decode build/audit/a109-station-
++		 * record-decode.md [V]): the per-VAP link record is written only
++		 * by the g0/id1 key-0x0064 VAP-create at AP start, at
++		 * perlink+4*(slot+0x54) (slot 0 -> perlink+0x150); the slot
++		 * id is the byte+2 of
++		 * the object at mctx+0x4AC and the per-link base is
++		 * mctx+0x4B0.  Address exactly that chain - the old +0x190 row
++		 * is the id-0x40 slot and cannot prove the record missing. */
++		u32 mctx = hi5622_fw_ram_read(d->c->ctx, 0x00119758u);
++		u32 helper = 0u, perlink = 0u, off = 0u, rec = 0u, rec190 = 0u;
++		u32 b2 = 0u, b5 = 0u;
++
++		if (mctx && mctx != 0xffffffffu) {
++			helper = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4ACu);
++			if (helper && helper != 0xffffffffu) {
++				u32 w0 = hi5622_reg_read_ca(d->c->ctx, helper);
++				u32 w1 = hi5622_reg_read_ca(d->c->ctx, helper + 4u);
++
++				b2 = (w0 >> 16) & 0xffu;
++				b5 = (w1 >> 8) & 0xffu;
++				perlink = hi5622_fw_ram_read(d->c->ctx,
++							     mctx + 0x4B0u);
++				if (perlink && perlink != 0xffffffffu) {
++					u32 idx;
++
++					/* valid decode ids: 0..0x1B raw, 0x40..0x4B
++					 * normalized -0x30; anything else is not a
++					 * slot (skip the offset, keep the row). */
++					if (b2 <= 0x1bu)
++						idx = b2;
++					else if (b2 >= 0x40u && b2 <= 0x4bu)
++						idx = b2 - 0x30u;
++					else
++						idx = 0xffu;
++					if (idx != 0xffu) {
++						off = 4u * (idx + 0x54u);
++						rec = hi5622_fw_ram_read(
++							d->c->ctx, perlink + off);
++					}
++					rec190 = hi5622_fw_ram_read(
++						d->c->ctx, perlink + 0x190u);
++				}
++			}
++		}
+ 		if (so && so != 0xffffffffu) {
+ 			rec0 = hi5622_fw_ram_read(d->c->ctx, so + 0x190u);
+ 			rec1 = hi5622_fw_ram_read(d->c->ctx, so + 0x194u);
+@@ -2575,9 +2658,11 @@
+ 		c5 = hi5622_fw_ram_read(d->c->ctx, 0x175014u);
+ 		if (n < (int)len)
+ 			n += scnprintf(buf + n, len - (size_t)n,
+-				       "data-tx fw-submit: class=0x%08x/%u vap_f1=0x%08x vap_uid=0x%08x/0x%08x S=0x%08x station_rec0=0x%08x station_rec1=0x%08x vap_4ac=0x%08x ac=0x%02x ring_ctl4=0x%08x ring_ctl5=0x%08x\n",
++				       "data-tx fw-submit: class=0x%08x/%u vap_f1=0x%08x vap_uid=0x%08x/0x%08x S=0x%08x station_rec0=0x%08x station_rec1=0x%08x vap_4ac=0x%08x ac=0x%02x ring_ctl4=0x%08x ring_ctl5=0x%08x mctx=0x%08x helper=0x%08x b2=0x%02x b5=0x%02x perlink=0x%08x off=0x%x rec=0x%08x rec190=0x%08x\n",
+ 				       cls, (cls >> 16) & 0xffu, vf1, vu1, vu2, so,
+-				       rec0, rec1, ac, ac & 0xffu, c4, c5);
++				       rec0, rec1, ac, ac & 0xffu, c4, c5,
++				       mctx, helper, b2, b5, perlink, off, rec,
++				       rec190);
+ 	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
