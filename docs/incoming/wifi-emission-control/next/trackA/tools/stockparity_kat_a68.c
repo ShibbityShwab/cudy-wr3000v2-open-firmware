@@ -1185,10 +1185,15 @@ int main(void)
 	 * class-5 mirror used user 0 (0x0fff, no user context) and the MAC does not
 	 * emit DATA-class frames without it.  Attach the bound station user to the
 	 * unprotected unicast EAPOL mirrors and to the mgmt-path EAPOL carrier. */
-	check("A118-fix23 EAPOL carriers carry the station user (class-5 mirror + mgmt-path msg carrier)",
-	      dt && strstr(dt, "A118-fix23") != NULL &&
-	      dt && strstr(dt, "(dec.protect || is_eapol)") != NULL &&
-	      dt && strstr(dt, "hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len,\n\t\t\t\t\t\t\td->eapol_mirror_user)") != NULL &&
+	/* A118-fix23 tried attaching the station firmware user to both EAPOL
+	 * carriers; the post-level comparison showed user=AID only in the SILENT
+	 * boots, so fix24 REVERTED it to user=0 (0x0fff, the fix17/fix21d carrier
+	 * that radiated in rounds 405/407/409) while keeping the user decider. */
+	check("A118-fix23/24 station-user decider kept, carriers reverted to user=0",
+	      dt && strstr(dt, "A118-fix24 (controlled revert of fix23)") != NULL &&
+	      dt && strstr(dt, "hi5622_mgmt_tx_eapol_host_sme(ctx, frame, len, 0u)") != NULL &&
+	      dt && strstr(dt, "dec.protect &&") != NULL &&
+	      mg && strstr(mg, "A118-fix24 (controlled revert of fix23)") != NULL &&
 	      mg && strstr(mg, "hp.user_id = user_id;") != NULL &&
 	      mg && strstr(mg, "mgmt_state.eapol_last_user = user_id;") != NULL &&
 	      mg && strstr(mg, "body_bad=%u user=%u") != NULL);
