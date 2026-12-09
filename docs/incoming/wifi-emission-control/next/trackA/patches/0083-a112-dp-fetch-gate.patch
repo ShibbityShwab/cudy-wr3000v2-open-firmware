@@ -1,0 +1,465 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -82,6 +82,24 @@
+ /* A74b: mirror ring depth 16 (one slot reserved => usable 8+; 8-frame bursts safe). */
+ #define HDTX_MIRROR_FIFO_DEPTH	16u
+ 
++/* A112 (decode build/audit/a112-dp-fetch-stall-decode.md): witness-gated DP
++ * enable - one 64-B plaintext MSDU through the DP lane uid1/TID0 before any
++ * user-data burst, then a <=100 ms read-only poll.  PASS = MSDU-cell rptr
++ * advances, band[0xDFD] dfd returns to 0 and the class-ring status register
++ * follows the producer.  The firmware TXQ assembler refuses a frame while
++ * the per-AC class-ring in-flight count (dfd) is >= 2 (CA 0xEF2A8), so while
++ * the probe is unproven host DP in-flight is capped at 2. */
++#define HDTX_DP_PROBE_LEN	64u	/* 14-B eth hdr + 50 B zeroed payload */
++#define HDTX_DP_PROBE_CAP	2u	/* firmware per-AC class-ring cap */
++#define HDTX_DP_PROBE_DELAY_MS	300u	/* after AUTHORIZED, before the traffic */
++#define HDTX_DP_PROBE_POLL_MS	10u
++#define HDTX_DP_PROBE_TRIES	10u	/* 10 x 10 ms = 100 ms */
++#define HDTX_DP_PROBE_POST_TRIES	3u
++#define HDTX_DP_PROBE_NA	0u	/* not armed (user path off / no AUTHORIZED) */
++#define HDTX_DP_PROBE_PENDING	1u
++#define HDTX_DP_PROBE_PASSED	2u
++#define HDTX_DP_PROBE_FAILED	3u
++
+ /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+ 				   u8 dst[ETH_ALEN], u32 *reason,
+@@ -309,6 +327,19 @@
+ 	u16	peer_gate_aid_last;
+ 	u16	peer_gate_user_last;
+ 	u8	peer_gate_bound_last;
++	/* A112: DP-fetch-alive probe state machine + D5 witness (read-only
++	 * device reads; the probe is the ONE allowed test post). */
++	struct delayed_work	dp_probe_work;
++	u8			dp_probe_state;	/* HDTX_DP_PROBE_* */
++	u8			peer_mac[ETH_ALEN];	/* AUTHORIZED station for the probe */
++	u16			dp_probe_user;
++	u32			dp_probe_posts, dp_probe_pass, dp_probe_fail;
++	u32			dp_probe_nofetch, dp_probe_cap_drop, dp_probe_drop;
++	u32			dp_probe_ms;
++	u32			dp_probe_rptr_before, dp_probe_rptr_after;
++	u32			dp_probe_dfd_before, dp_probe_dfd_after;
++	u32			dp_probe_prod_before, dp_probe_prod_after;
++	u32			dp_probe_st_before, dp_probe_st_after;
+ 	/* A110 read-only DP-push deciders: host-side deltas between two status
+ 	 * prints (the firmware is only read - no firmware writes). */
+ 	u32	d1_sched_prev;		/* scheduler stats [+0] at last print */
+@@ -599,6 +630,12 @@
+ 		return;
+ 	if (user && d->peer_bound && d->peer_user == user)
+ 		return;		/* idempotent for the same station */
++	/* A112: an AP-down/association reset drops the DP-fetch probe back to
++	 * not-armed so a new AP start re-probes once. */
++	if (!user) {
++		cancel_delayed_work_sync(&d->dp_probe_work);
++		d->dp_probe_state = HDTX_DP_PROBE_NA;
++	}
+ 	/* A38: a new association resets the one-shot TX-schedule kick state (a
+ 	 * pending kick from the previous association is cancelled first). */
+ 	cancel_delayed_work_sync(&d->kick);
+@@ -1319,6 +1356,7 @@
+ 	u16 tx_user = 0;
+ 	u8 tx_bucket = 0;
+ 	bool need_kick = false;
++	bool is_probe = diagnostic == 2;
+ 
+ 	rc = hdtx_eth_parse(frame, frame_len, &eth);
+ 	if (rc) {
+@@ -1350,7 +1388,7 @@
+ 	 * enables that op); that is the only "group protected" hint available
+ 	 * without a decoded key-state query. */
+ 	group_keys = hi5622_wpa_keys != 0 ? 1 : 0;
+-	rc = hdtx_decide_tx(diagnostic ? 0u : hi5622_data_tx_peer, is_mcast,
++	rc = hdtx_decide_tx(diagnostic == 1 ? 0u : hi5622_data_tx_peer, is_mcast,
+ 			    peer_found, peer_authorized, is_eapol,
+ 			    hi5622_data_tx_protect, group_keys, &dec);
+ 	if (rc) {
+@@ -1391,6 +1429,25 @@
+ 		d->last_err = (dec.reason == HDTX_EPEER) ? -ENOENT : -EPERM;
+ 		return d->last_err;
+ 	}
++	/* A112: witness-gated DP enable + firmware 2-node in-flight cap.  Until
++	 * the DP-fetch-alive probe has PASSED, never let the host slot pool fill
++	 * (the wedge fills 16 slots and quarantines them while the firmware can
++	 * only accept 2 per-AC class nodes); a failed probe drops user data
++	 * early - the boot's MAC cannot transmit DP data.  The probe post itself
++	 * (diagnostic == 2) is exempt and keeps dfd < 2 by construction. */
++	if (!is_probe && hi5622_data_tx_user &&
++	    d->dp_probe_state != HDTX_DP_PROBE_PASSED) {
++		if (d->dp_probe_state == HDTX_DP_PROBE_FAILED) {
++			d->dp_probe_drop++;
++			d->last_err = -EAGAIN;
++			return -EAGAIN;
++		}
++		if (d->in_flight >= HDTX_DP_PROBE_CAP) {
++			d->dp_probe_cap_drop++;
++			d->last_err = -EAGAIN;
++			return -EAGAIN;
++		}
++	}
+ 	/* A54b: the data-tx trigger/witness for the BA/rate-install provocation
+ 	 * (one-shot; the msg1 frame itself is never delayed or aborted). */
+ 	if (!(hi5622_rate_probe == 0u || hi5622_rate_probe > 2u) && is_eapol &&
+@@ -1432,7 +1489,8 @@
+ 	}
+ 	/* A67/A74: mirror ALL data frames through a locked depth-16 ring FIFO
+ 	 * (A74b: spin_lock_irqsave serializes head/tail vs the workqueue). */
+-	if (hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&
++	if (!is_probe &&
++	    hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity &&
+ 	    mpdu_len <= sizeof(d->eapol_mirror_fifo[0].mpdu)) {
+ 		unsigned long flags;
+ 		bool schedule = false;
+@@ -1647,6 +1705,194 @@
+ 	return 0;
+ }
+ 
++/* A112: read one class-node/PKTRAM-fw field by its address kind.  The AC0
++ * list nodes live in PKTRAM (device CAs 0x01000000..0x011DFFFF) and their
++ * +0x00 next pointers may point at a fw-RAM node (< 0x00218000). */
++static u32 hdtx_dp_node_read(struct hi5622_pci *ctx, u32 addr)
++{
++	if (!ctx || !addr || addr == 0xffffffffu)
++		return 0;
++	if (addr >= 0x01000000u && addr < 0x01200000u)
++		return hi5622_reg_read_ca(ctx, addr);
++	if (addr <= 0x00217fffu)
++		return hi5622_fw_ram_read(ctx, addr);
++	return 0;
++}
++
++/* A112 D5: read-only DP-fetch-alive snapshot {u1t0 cell rptr, AC0 dfd,
++ * class-ring producer and status register}.  Returns 0 on success. */
++static int hdtx_dp_probe_snapshot(struct hi5622_data_tx *d, u32 *rptr,
++					  u32 *dfd, u32 *prod, u32 *st)
++{
++	struct hi5622_pci *ctx;
++	u32 slot0, base, mctx, bandobj, perlink, ctrl, idxw, stca;
++
++	if (!d || !d->c || !d->c->ctx)
++		return -ENODEV;
++	ctx = d->c->ctx;
++	if (!ctx->windows_programmed || !ctx->bar0)
++		return -ENODEV;
++	slot0 = hi5622_fw_ram_read(ctx, 0x00171458u);
++	base = hi5622_fw_ram_read(ctx, 0x00172504u) & 0xffffu;
++	mctx = slot0 + base;
++	if (mctx < 0x00100000u || mctx > 0x0217ffffu)
++		return -EINVAL;
++	bandobj = hi5622_fw_ram_read(ctx, mctx + 0x4B8u);
++	perlink = hi5622_fw_ram_read(ctx, mctx + 0x4B0u);
++	if (!bandobj || bandobj == 0xffffffffu || !perlink ||
++	    perlink == 0xffffffffu)
++		return -EINVAL;
++	*rptr = hi5622_reg_read_ca(ctx, 0x010608B8u);	/* u1t0 cell +8 */
++	*dfd = (hi5622_fw_ram_read(ctx, bandobj + 0xDFCu) >> 8) & 0xffu;
++	ctrl = perlink + 0x410u;
++	idxw = hi5622_fw_ram_read(ctx, ctrl + 8u);
++	*prod = (idxw >> 16) & 0xffffu;
++	stca = hi5622_fw_ram_read(ctx, ctrl + 0x14u);
++	if (!stca || stca == 0xffffffffu)
++		return -EINVAL;
++	*st = hi5622_reg_read_ca(ctx, stca) & 0xffffu;
++	return 0;
++}
++
++/* A112: post exactly ONE 64-B plaintext MSDU on the DP lane uid1/TID0 through
++ * the normal publish path (diagnostic == 2 marks the probe so it bypasses the
++ * A112 cap and the class-5 mirror).  Return 0 when committed. */
++static int hdtx_dp_probe_post(struct hi5622_data_tx *d)
++{
++	struct net_device *dev;
++	u8 frame[HDTX_DP_PROBE_LEN];
++
++	if (!d || !d->c || !d->c->ctx || !d->peer_bound)
++		return -ENODEV;
++	dev = hdtx_ap_dev(d->c);
++	if (!dev)
++		return -ENODEV;
++	memset(frame, 0, sizeof(frame));
++	ether_addr_copy(frame, d->peer_mac);	/* DA = the AUTHORIZED client */
++	ether_addr_copy(frame + 6, dev->dev_addr);
++	frame[12] = 0x08;	/* plaintext ethertype; zeroed payload */
++	frame[13] = 0x00;
++	return hdtx_send(d->c, d, dev, frame, sizeof(frame), NULL, 2);
++}
++
++static void hdtx_dp_probe_workfn(struct work_struct *work)
++{
++	struct delayed_work *dw = to_delayed_work(work);
++	struct hi5622_data_tx *d = container_of(dw, struct hi5622_data_tx,
++							dp_probe_work);
++	unsigned long flags, start = jiffies;
++	u32 rb = 0u, db = 0u, pb = 0u, sb = 0u;
++	u32 ra = 0u, da = 0u, pa = 0u, sa = 0u;
++	unsigned int i, tries;
++	u32 ms;
++	bool posted = false;
++	int rc = -ENODEV;
++
++	spin_lock_irqsave(&d->lock, flags);
++	if (d->dp_probe_state != HDTX_DP_PROBE_PENDING) {
++		spin_unlock_irqrestore(&d->lock, flags);
++		return;
++	}
++	spin_unlock_irqrestore(&d->lock, flags);
++	/* D5 before: read-only snapshot.  Wait (<=100 ms) for dfd==0 so the
++	 * PASS criterion (dfd returns to 0) is unambiguous; dfd>=2 is the
++	 * firmware WEDGE without dropping a single probe post (one-post rule). */
++	rc = hdtx_dp_probe_snapshot(d, &rb, &db, &pb, &sb);
++	if (!rc)
++		for (i = 0u; i < HDTX_DP_PROBE_TRIES && db != 0u; i++) {
++			if (db >= HDTX_DP_PROBE_CAP)
++				break;
++			msleep(HDTX_DP_PROBE_POLL_MS);
++			if (hdtx_dp_probe_snapshot(d, &rb, &db, &pb, &sb))
++				break;
++		}
++	if (!rc && db != 0u)
++		rc = -EALREADY;	/* dfd not draining: WEDGE before any post */
++	if (!rc) {
++		for (tries = 0u; tries < HDTX_DP_PROBE_POST_TRIES && !posted;
++		     tries++) {
++			rc = hdtx_dp_probe_post(d);
++			if (rc == 0) {
++				posted = true;
++				break;
++			}
++			if (rc != -EAGAIN && rc != -ENOSPC && rc != -EBUSY)
++				break;
++			msleep(20);
++		}
++	}
++	if (posted) {
++		d->dp_probe_posts++;
++		/* PASS = rptr advances by 1 AND dfd returns to 0 AND the class-ring
++		 * status register follows the producer; poll <= 100 ms. */
++		for (i = 0u; i < HDTX_DP_PROBE_TRIES; i++) {
++			msleep(HDTX_DP_PROBE_POLL_MS);
++			if (hdtx_dp_probe_snapshot(d, &ra, &da, &pa, &sa))
++				continue;
++			if ((u16)(ra - rb) >= 1u && da == 0u && sa == pa)
++				break;
++		}
++	}
++	ms = jiffies_to_msecs(jiffies - start);
++	spin_lock_irqsave(&d->lock, flags);
++	d->dp_probe_ms = ms;
++	d->dp_probe_rptr_before = rb;
++	d->dp_probe_rptr_after = ra;
++	d->dp_probe_dfd_before = db;
++	d->dp_probe_dfd_after = da;
++	d->dp_probe_prod_before = pb;
++	d->dp_probe_prod_after = pa;
++	d->dp_probe_st_before = sb;
++	d->dp_probe_st_after = sa;
++	if (posted && da == 0u && sa == pa && (u16)(ra - rb) >= 1u) {
++		d->dp_probe_state = HDTX_DP_PROBE_PASSED;
++		d->dp_probe_pass++;
++	} else {
++		d->dp_probe_state = HDTX_DP_PROBE_FAILED;
++		d->dp_probe_fail++;
++		if (!posted)
++			d->dp_probe_nofetch++;
++	}
++	spin_unlock_irqrestore(&d->lock, flags);
++	if (d->dp_probe_state == HDTX_DP_PROBE_PASSED)
++		dev_info(d->dev,
++				 "data_tx: A112 DP-fetch probe PASS after %u ms (rptr 0x%x->0x%x dfd %u->%u status 0x%x prod 0x%x) - DP lane enabled\n",
++				 ms, rb, ra, db, da, sa, pa);
++	else
++		dev_warn(d->dev,
++				 "data_tx: A112 DP-fetch probe FAILED/WEDGE after %u ms (posted=%u rc=%d rptr 0x%x->0x%x dfd %u->%u status 0x%x prod 0x%x) - boot marked invalid for DP data; no user-data posts (dp_probe_drop)\n",
++				 ms, posted ? 1u : 0u, rc, rb, ra, db, da, sa, pa);
++}
++
++/* A112: one-shot probe arm from the AP-MLME AUTHORIZED path (small hook in
++ * hi5622_ap_mlme.c hi5622_ap_mlme_authorized_republish): records the station
++ * MAC/AID, marks PENDING and schedules the 300 ms-delayed probe work.  Data
++ * posts are capped at the firmware 2-node bound until the probe PASSES. */
++void hi5622_data_tx_dp_probe_kick(struct hi5622_pci *ctx, const u8 *mac,
++					  u16 user)
++{
++	struct hi5622_data_tx *d;
++	unsigned long flags;
++
++	if (!ctx || !ctx->cfg || !mac || !user || !hi5622_data_tx_enable ||
++	    !hi5622_data_tx_user)
++		return;
++	d = ctx->cfg->data_tx;
++	if (!d)
++		return;
++	spin_lock_irqsave(&d->lock, flags);
++	if (d->dp_probe_state != HDTX_DP_PROBE_NA) {
++		spin_unlock_irqrestore(&d->lock, flags);
++		return;	/* one probe per load/association */
++	}
++	ether_addr_copy(d->peer_mac, mac);
++	d->dp_probe_user = user;
++	d->dp_probe_state = HDTX_DP_PROBE_PENDING;
++	spin_unlock_irqrestore(&d->lock, flags);
++	schedule_delayed_work(&d->dp_probe_work,
++				     msecs_to_jiffies(HDTX_DP_PROBE_DELAY_MS));
++}
++
+ /* ------------------------------------------------------------------ */
+ /* TX completion: bounded poll, skb recycle, vendor 4/4-like detector */
+ /* ------------------------------------------------------------------ */
+@@ -2402,6 +2648,7 @@
+ 	INIT_DELAYED_WORK(&d->rx_early_drain, hdtx_rx_early_drain_workfn);
+ 	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
+ 	INIT_DELAYED_WORK(&d->kick, hdtx_kick_work);
++	INIT_DELAYED_WORK(&d->dp_probe_work, hdtx_dp_probe_workfn);
+ 	atomic_set(&d->seq_ctr, 0);
+ 	d->pool = dma_alloc_coherent(d->dev, HDTX_POOL_BYTES, &d->pool_dma,
+ 				     GFP_KERNEL);
+@@ -2455,6 +2702,7 @@
+ 	c->data_tx = NULL;
+ 	cancel_delayed_work_sync(&d->poll);
+ 	cancel_delayed_work_sync(&d->kick);
++	cancel_delayed_work_sync(&d->dp_probe_work);
+ 	cancel_delayed_work_sync(&d->rx_early_drain);
+ 	cancel_work_sync(&d->rate_probe_work);
+ 	cancel_work_sync(&d->eapol_mirror_work);
+@@ -2636,6 +2884,15 @@
+ 		u32 n00 = 0u, n0c = 0u, n20 = 0u, n28 = 0u, n2c = 0u, n5c = 0u;
+ 		u32 n33 = 0u, n34 = 0u, n36 = 0u, n3a = 0u, n62 = 0u, ne8 = 0u;
+ 		u32 r0 = 0u, r1 = 0u, r2 = 0u, r3 = 0u;
++		u32 ac_dfd[4] = {0u, 0u, 0u, 0u};
++		u32 ac_head[4] = {0u, 0u, 0u, 0u};
++		u32 ac_tail[4] = {0u, 0u, 0u, 0u};
++		u32 band_dflt = 0u, band_en = 0u, band_cnt = 0u;
++		u32 u0a = 0u, u0b = 0u, u0c = 0u;
++		u32 n2 = 0u, n2_00 = 0u, n2_04 = 0u, n2_0c = 0u, n2_20 = 0u;
++		u32 n2_28 = 0u, n2_2c = 0u, n2_33 = 0u, n2_34 = 0u, n2_36 = 0u;
++		u32 n2_3a = 0u, n2_5c = 0u, n2_62 = 0u, n2_e8 = 0u;
++		u32 n2_w30 = 0u, n2_w34 = 0u, n2_w38 = 0u, n2_w60 = 0u;
+ 
+ 		if (mctx >= 0x00100000u && mctx <= 0x0217ffffu) {
+ 			bandobj = hi5622_fw_ram_read(d->c->ctx, mctx + 0x4B8u);
+@@ -2749,6 +3006,60 @@
+ 		r1 = hi5622_reg_read_ca(d->c->ctx, 0x004164D0u);
+ 		r2 = hi5622_reg_read_ca(d->c->ctx, 0x004164D4u);
+ 		r3 = hi5622_reg_read_ca(d->c->ctx, 0x004164D8u);
++		/* D2b (read-only): per-AC dfd and list head/tail AC0..3, the
++		 * band scheduler bytes ([0xDF0] enable, [0xDF1] count, [0x12]
++		 * band) and the u0t0 MSDU cell as the control lane. */
++		if (bandobj && bandobj != 0xffffffffu) {
++			u32 wdf = hi5622_fw_ram_read(d->c->ctx,
++						    bandobj + 0xDF0u);
++			u32 w12 = hi5622_fw_ram_read(d->c->ctx,
++						    bandobj + 0x10u);
++			u32 ai;
++
++			band_en = wdf & 0xffu;
++			band_cnt = (wdf >> 8) & 0xffu;
++			band_dflt = (w12 >> 16) & 0xffu;
++			for (ai = 0u; ai < 4u; ai++) {
++				ac_dfd[ai] = (hi5622_fw_ram_read(d->c->ctx,
++						bandobj + 0xDFCu + 0x14u * ai) >> 8) &
++					     0xffu;
++				ac_head[ai] = hi5622_fw_ram_read(d->c->ctx,
++						bandobj + 0xDF4u + 0x14u * ai);
++				ac_tail[ai] = hi5622_fw_ram_read(d->c->ctx,
++						bandobj + 0xDF8u + 0x14u * ai);
++			}
++		}
++		u0a = hi5622_reg_read_ca(d->c->ctx, 0x01060850u);
++		u0b = hi5622_reg_read_ca(d->c->ctx, 0x01060854u);
++		u0c = hi5622_reg_read_ca(d->c->ctx, 0x01060858u);
++		/* D4b (read-only): walk the SECOND AC0 list node (head->+0x00
++		 * next pointer; PKTRAM or fw-RAM address kind). */
++		if (node >= 0x01000000u && node < 0x01200000u) {
++			n2 = hi5622_reg_read_ca(d->c->ctx, node);
++			if (n2 && n2 != 0xffffffffu) {
++				n2_00 = hdtx_dp_node_read(d->c->ctx, n2);
++				n2_04 = hdtx_dp_node_read(d->c->ctx, n2 + 4u);
++				n2_0c = hdtx_dp_node_read(d->c->ctx, n2 + 0x0Cu);
++				n2_20 = hdtx_dp_node_read(d->c->ctx, n2 + 0x20u);
++				n2_28 = hdtx_dp_node_read(d->c->ctx, n2 + 0x28u);
++				n2_2c = hdtx_dp_node_read(d->c->ctx, n2 + 0x2Cu);
++				n2_w30 = hdtx_dp_node_read(d->c->ctx,
++							  n2 + 0x30u);
++				n2_w34 = hdtx_dp_node_read(d->c->ctx,
++							  n2 + 0x34u);
++				n2_w38 = hdtx_dp_node_read(d->c->ctx,
++							  n2 + 0x38u);
++				n2_5c = hdtx_dp_node_read(d->c->ctx, n2 + 0x5Cu);
++				n2_w60 = hdtx_dp_node_read(d->c->ctx,
++							  n2 + 0x60u);
++				n2_e8 = hdtx_dp_node_read(d->c->ctx, n2 + 0xE8u);
++				n2_33 = (n2_w30 >> 24) & 0xffu;
++				n2_34 = n2_w34 & 0xffffu;
++				n2_36 = (n2_w34 >> 16) & 0xffffu;
++				n2_3a = (n2_w38 >> 16) & 0xffffu;
++				n2_62 = (n2_w60 >> 16) & 0xffu;
++			}
++		}
+ 		/* D3 (read-only): the user1/TID0 DP MSDU-table cell
+ 		 * {ring_devva, published wptr, device rptr} at CA
+ 		 * 0x01060850 + 12*(tid + 8*user) = +12*8. */
+@@ -2793,6 +3104,35 @@
+ 				       dfd, node, head, tail, n00, n0c, n20, n28, n2c, n33,
+ 				       (n33 >> 4) & 0x0fu, n34, n36, n3a, n5c, n62, ne8,
+ 				       r0, r1, r2, r3);
++		if (n < (int)len)
++			n += scnprintf(buf + n, len - (size_t)n,
++				       "data-tx fw-node2: next=0x%08x n00=0x%08x n04=0x%08x n0c=0x%08x n20=0x%08x n28=0x%08x n2c=0x%08x n33=0x%02x/nib=%u n34=0x%04x n36=0x%04x n3a=0x%04x n5c=0x%08x n62=0x%02x ne8=0x%08x\n",
++				       n2, n2_00, n2_04, n2_0c, n2_20, n2_28, n2_2c,
++				       n2_33, (n2_33 >> 4) & 0x0fu, n2_34, n2_36,
++				       n2_3a, n2_5c, n2_62, n2_e8);
++		if (n < (int)len)
++			n += scnprintf(buf + n, len - (size_t)n,
++				       "data-tx fw-push2: band_en=%u cnt=%u band12=%u ac0{dfd=%u h=0x%08x t=0x%08x} ac1{dfd=%u h=0x%08x t=0x%08x} ac2{dfd=%u h=0x%08x t=0x%08x} ac3{dfd=%u h=0x%08x t=0x%08x} u0t0={0x%08x,0x%08x,0x%08x}\n",
++				       band_en, band_cnt, band_dflt,
++				       ac_dfd[0], ac_head[0], ac_tail[0],
++				       ac_dfd[1], ac_head[1], ac_tail[1],
++				       ac_dfd[2], ac_head[2], ac_tail[2],
++				       ac_dfd[3], ac_head[3], ac_tail[3],
++				       u0a, u0b, u0c);
++		if (n < (int)len)
++			n += scnprintf(buf + n, len - (size_t)n,
++				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x\n",
++				       d->dp_probe_state, d->dp_probe_posts,
++				       d->dp_probe_pass, d->dp_probe_fail,
++				       d->dp_probe_nofetch, d->dp_probe_cap_drop,
++				       d->dp_probe_drop, d->dp_probe_ms,
++				       d->dp_probe_user,
++				       d->dp_probe_rptr_before, d->dp_probe_rptr_after,
++				       (u16)(d->dp_probe_rptr_after -
++					     d->dp_probe_rptr_before),
++				       d->dp_probe_dfd_before, d->dp_probe_dfd_after,
++				       d->dp_probe_prod_before, d->dp_probe_prod_after,
++				       d->dp_probe_st_before, d->dp_probe_st_after);
+ 	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
+--- a/hi5622_data_tx.h
++++ b/hi5622_data_tx.h
+@@ -51,6 +51,12 @@
+  * at 0 it is a no-op and nothing is allocated. */
+ void hi5622_data_tx_peer_set(struct hi5622_pci *ctx, u16 user);
+ 
++/* A112: arm the one-shot DP-fetch-alive probe at the AUTHORIZED edge (records
++ * the station MAC/AID, caps DP in-flight at the firmware 2-node bound until
++ * the probe passes; called from hi5622_ap_mlme.c). */
++void hi5622_data_tx_dp_probe_kick(struct hi5622_pci *ctx, const u8 *mac,
++				  u16 user);
++
+ /* A32 P1: the AP-start gate state.  hi5622_scan_op_start_ap() sets it after
+  * the committed path and hi5622_scan_op_stop_ap() clears it; hdtx_send()
+  * refuses data frames while it is false iff data_tx_ap_gate=1. */
+--- a/hi5622_ap_mlme.c
++++ b/hi5622_ap_mlme.c
+@@ -828,6 +828,10 @@
+ 
+ 	if (!c || !mac || !aid || !hi5622_ap_mlme)
+ 		return -EOPNOTSUPP;
++	/* A112: arm the ONE-shot DP-fetch-alive probe here (AUTHORIZED edge,
++	 * before the traffic burst); it caps host DP in-flight at the firmware
++	 * 2-node class-ring bound until the probe passes. */
++	hi5622_data_tx_dp_probe_kick(c->ctx, mac, aid);
+ 	mutex_lock(&hap.lock);
+ 	if (!hap.up || !hap.ctx) {
+ 		mutex_unlock(&hap.lock);

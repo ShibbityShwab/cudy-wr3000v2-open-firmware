@@ -83,7 +83,7 @@ int main(void)
 	     *fh = slurp("h2d_frames.h"), *fc = slurp("h2d_frames.c"),
 	     *am = slurp("hi5622_ap_mlme.c"), *op8 = slurp("hi5622_cfg80211_ops.c"),
 	     *dh = slurp("hi5622_driver.h"), *ka = slurp("hi5622_keepalive.c"),
-	     *hck = slurp("hcc_core_kernel.c"),
+	     *hck = slurp("hcc_core_kernel.c"), *dth = slurp("hi5622_data_tx.h"),
 	     *sl = slurp("h2d_send_logic.c"), *fp = slurp("hi5622_frame_post.c"), *dt2 = slurp("hi5622_data_tx.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
@@ -351,6 +351,27 @@ int main(void)
 		      strstr(dt, "n33 = (w30 >> 24) & 0xffu;") != NULL &&
 		      strstr(dt, "ne8 = hi5622_reg_read_ca(d->c->ctx, head + 0xE8u);") != NULL &&
 		      strstr(dt, "db=0x%08x st=0x%08x drained=%u litdb=0x%08x litst=0x%08x") != NULL);
+	check("A112 witness-gated DP probe + firmware 2-node in-flight cap",
+		      strstr(dth, "hi5622_data_tx_dp_probe_kick(struct hi5622_pci *ctx, const u8 *mac,") != NULL &&
+		      strstr(am, "hi5622_data_tx_dp_probe_kick(c->ctx, mac, aid);") != NULL &&
+		      strstr(dt, "#define HDTX_DP_PROBE_CAP\t2u") != NULL &&
+		      strstr(dt, "#define HDTX_DP_PROBE_DELAY_MS\t300u") != NULL &&
+		      strstr(dt, "#define HDTX_DP_PROBE_POST_TRIES\t3u") != NULL &&
+		      strstr(dt, "bool is_probe = diagnostic == 2;") != NULL &&
+		      strstr(dt, "diagnostic == 1 ? 0u : hi5622_data_tx_peer") != NULL &&
+		      strstr(dt, "if (!is_probe && hi5622_data_tx_user &&") != NULL &&
+		      strstr(dt, "d->in_flight >= HDTX_DP_PROBE_CAP") != NULL &&
+		      strstr(dt, "d->dp_probe_cap_drop++") != NULL &&
+		      strstr(dt, "d->dp_probe_drop++") != NULL &&
+		      strstr(dt, "if (db >= HDTX_DP_PROBE_CAP)") != NULL &&
+		      strstr(dt, "d->dp_probe_state = HDTX_DP_PROBE_PASSED;") != NULL &&
+		      strstr(dt, "d->dp_probe_state = HDTX_DP_PROBE_FAILED;") != NULL &&
+		      count_occ(dt, "hdtx_dp_probe_post(d)") == 1 &&
+		      strstr(dt, "hdtx_dp_probe_snapshot(d, &rb, &db, &pb, &sb)") != NULL &&
+		      strstr(dt, "hi5622_data_tx_notify_mode == 2u && !hi5622_mgmt_ctl_parity") != NULL &&
+		      strstr(dt, "data-tx fw-probe: state=%u") != NULL &&
+		      strstr(dt, "data-tx fw-push2:") != NULL &&
+		      strstr(dt, "data-tx fw-node2:") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

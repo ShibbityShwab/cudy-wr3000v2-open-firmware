@@ -1,0 +1,12 @@
+== A112 pins (witness-gated DP enable probe + firmware 2-node in-flight cap + D5/D2b/D4b)
+module c21b015b93b526bc5dc02fb89bcedbb79c9548b442bcf197214687cbe4620339 size 2214756 params 110
+deploy 25672fe6831f559f0798719b5a4af7c862ba7b25e2c3a9e2aa3a1b416c167138 size 679100
+patch 0083 32bb82eb6ba5b6ef5d48974c3ffdad7b477ae61da837e438982cd5f01f5d5326 size 19114 lines 465 hunks 15 files 3 (hi5622_data_tx.c, hi5622_data_tx.h, hi5622_ap_mlme.c; +352/-2)
+base hi5622_data_tx.c 62f112ee13145365740d1c355c05cc3d4e977feeb08113ce5118c3886cf741c1
+new  hi5622_data_tx.c 4f6aebda71fe3d607dc5148e98ae377fe97b99aee41887157294dcc7ab09ac76
+new  hi5622_data_tx.h fff9cd5753fe1f45dc5b3b5f14747314ed698852e77dbb5df5be896c4e08b762
+new  hi5622_ap_mlme.c 70574a994d7555fae018422cd964cd0ba2fba51d1c5bd4795db115f4bf276f1f
+KAT_RC=0 (28/28 blocks; A68 36/36 incl. A112 guard; tools/stockparity_kat_a68.c sha c2f59107be4ab1b628260ea2d77ff3bf43eee2513f39cee8a5e6857ca9043c4e)
+harness 55/55; CC warnings 0; two builds byte-identical; params 110; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A112-dp-fetch-gate.md sha256 d37d2a421f1bb89703646d3bc15a6cba0f06bf4f491be8236ff7f6f0a116676a size 9622
+decode read: build/audit/a112-dp-fetch-stall-decode.md sha256 6fb9181e74256077effe73bc2234760c67b0c2075665dd85e7aa0448e9c20960 (66 lines) + extracts 01-03 (2-node per-AC class-ring in-flight cap; wedge = MAC consumer never processes first DP-data nodes; no host kick restarts)
