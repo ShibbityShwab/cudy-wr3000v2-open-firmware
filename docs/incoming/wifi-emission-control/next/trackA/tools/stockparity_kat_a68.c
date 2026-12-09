@@ -84,6 +84,7 @@ int main(void)
 	     *am = slurp("hi5622_ap_mlme.c"), *op8 = slurp("hi5622_cfg80211_ops.c"),
 	     *dh = slurp("hi5622_driver.h"), *ka = slurp("hi5622_keepalive.c"),
 	     *hck = slurp("hcc_core_kernel.c"), *dth = slurp("hi5622_data_tx.h"),
+	     *dfc = slurp("h2d_frames.c"), *dfh = slurp("h2d_frames.h"),
 	     *sl = slurp("h2d_send_logic.c"), *fp = slurp("hi5622_frame_post.c"), *dt2 = slurp("hi5622_data_tx.c");
 	int n, ok;
 	EVP_CIPHER_CTX *ctx;
@@ -372,7 +373,7 @@ int main(void)
 		      strstr(dt, "data-tx fw-probe: state=%u") != NULL &&
 		      strstr(dt, "data-tx fw-push2:") != NULL &&
 		      strstr(dt, "data-tx fw-node2:") != NULL &&
-      strstr(dt, "bool posted = false, after_ok = false;") != NULL &&
+      strstr(dt, "bool posted = false, after_ok = false,") != NULL &&
       strstr(dt, "ra = rb;") != NULL &&
       strstr(dt, "da = db;") != NULL &&
       strstr(dt, "pa = pb;") != NULL &&
@@ -402,6 +403,24 @@ int main(void)
       strstr(dt, "if (is_probe && (!peer_found || !d->peer_bound))") != NULL &&
       strstr(dt, "is_eapol || is_probe") != NULL &&
       strstr(dt, "hi5622_data_tx_peer, is_mcast,") != NULL);
+	check("A115 default-off cfg 0x0516 wedge recovery (one-shot)",
+		      strstr(dfh, "#define H2D_ALG_CFG_TEARDOWN\t0x0516u") != NULL &&
+		      strstr(dfh, "#define H2D_ALG_TEARDOWN_BODY_LEN 32u") != NULL &&
+		      strstr(dfh, "int h2d_build_cfg_0516(struct h2d_frame *f, u8 dst, u8 fa, u8 fb,") != NULL &&
+		      strstr(dfc, "int h2d_build_cfg_0516(") != NULL &&
+		      strstr(dfc, "body[2] = 0u;\t\t/* never the GET branch */") != NULL &&
+		      strstr(dfc, "body[0x0au] = 1u;\t/* save/flush branch only (restore never used) */") != NULL &&
+		      strstr(dfc, "if (f->payload[H2D_ALG_PREFIX_LEN + 0x0au] != 1u)") != NULL &&
+		      strstr(dt, "int hi5622_wedge_recover;") != NULL &&
+		      strstr(dt, "module_param_named(wedge_recover, hi5622_wedge_recover, int, 0644);") != NULL &&
+		      strstr(dt, "hdtx_dp_recover_snapshot(d, &b146c") != NULL &&
+		      strstr(dt, "d->wedge_recover_done = 1;") != NULL &&
+		      strstr(dt, "d->dp_probe_reprobe = 1;") != NULL &&
+		      strstr(dt, "HDTX_DP_PROBE_REPROBE_MS") != NULL &&
+		      strstr(dt, "h2d_build_cfg_0516(pf, 0u, 0u, 0u, &herr)") != NULL &&
+		      strstr(dt, "wedge_recover=%d recov_sent=%u recov_ok=%u recov_fail=%u") != NULL &&
+		      strstr(dt, "restart{b146c=%u/%u pl1a00=0x%08x/0x%08x") != NULL &&
+		      count_occ(dt, "0x0515") == 0);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -1,0 +1,14 @@
+== A115 pins (OWNER-APPROVED default-off one-shot cfg 0x0516 wedge recovery + re-probe; params 111)
+module 034fa01fb9793e55c3a4bbd46804e2b85236bedee9ebecfe3884bc23aeea2b9c size 2225532 params 111
+deploy 6cddb600b6a22fce15a2cf9e25418d3737e942c25736b81ee6b2ecc6eb4281cd size 683088
+patch 0086 d2f0e1986d703a1bb8263aacd4489870f710dc380843d7e4bdf72853a910d4b6 size 17608 lines 396 hunks 14 files 4 (hi5622_data_tx.c, hi5622_data_tx.h, h2d_frames.c, h2d_frames.h; +262/-20)
+base hi5622_data_tx.c 187ef2b40053c4f0e06164e525cd8b128b6cd07029eddf0cf6d0fd0883092993
+new  hi5622_data_tx.c e66cbacd46ba65ca2af21e7f69b28c81e13d2d1798eec6f1ad10dad45fa6fc80
+new  hi5622_data_tx.h fdd8bf3497524cbeea3fab8ec5418e82699f4b54b956efab7d23cb6c2e68b443
+new  h2d_frames.c c50800b34f452b5ad73054f7fb5cc9dfc00b11908b8e33dbff7bda3dd730fb0e
+new  h2d_frames.h 306b9aebd4d07dae7bec33da27d480ebac22dc5bfa7aba6749d1108388089158
+build gate: stockparity/tools/build.sh EXPECT_PARAMS 110 -> 111 (tooling, not in the patch)
+KAT_RC=0 (28/28 blocks; A68 39/39 incl. A115 guard; tools/stockparity_kat_a68.c sha 85e9258bfed956b4350b7dbede1454e0c7346b47281a8fe65e8627e98eb7cbd8)
+harness 55/55; CC warnings 0; two builds byte-identical; params 111; vermagic 6.18.60 SMP mod_unload ARMv7 p2v8
+report A115-wedge-recovery.md sha256 9a8ff6fc9f0af5737f2e8de231f59dfd0e3d7d102c58de71b8671bd6f24cd653 size 9745
+decode read: build/audit/a115-band-teardown-decode.md sha256 33d47ebd2f12fdc1470d0673c89561566466a6649430071502842d50962d2d5f (52 lines) + extracts 01-03; build/audit/a112-dp-fetch-stall-decode.md sha256 6fb9181e74256077effe73bc2234760c67b0c2075665dd85e7aa0448e9c20960

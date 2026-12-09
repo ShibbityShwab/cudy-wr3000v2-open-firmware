@@ -1,0 +1,396 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -99,6 +99,12 @@
+ #define HDTX_DP_PROBE_PENDING	1u
+ #define HDTX_DP_PROBE_PASSED	2u
+ #define HDTX_DP_PROBE_FAILED	3u
++/* A115: the ONE cfg 0x0516 flush is followed by a single re-probe after this
++ * delay (100-300 ms window in the owner-approved design). */
++#define HDTX_DP_PROBE_REPROBE_MS	200u
++/* A115: exact wire size of the ONE cfg 0x0516 frame (12 + 12 + 32 + 4). */
++#define HDTX_CFG0516_WIRE_MAX	(H2D_HDR_LEN + H2D_ALG_PREFIX_LEN + \
++				 H2D_ALG_TEARDOWN_BODY_LEN + H2D_ALG_PAD_LEN)
+ 
+ /* A60: direct-path EAPOL mirror witness (used by h2d_send.c). */
+ void hi5622_data_tx_mirror_witness(u32 *state, u32 *count, u16 *len,
+@@ -247,6 +253,16 @@
+ MODULE_PARM_DESC(data_tx_ccmp,
+ 	"A68 software CCMP TX for the class-5 mirror: 0 (default) = byte-identical A67 behavior / 1 = encrypt protected mirror frames with the retained PTK/GTK (in-kernel ccm(aes)); requires data_tx_notify_mode=2 && mgmt_ctl_parity=0; fails closed without key material");
+ 
++/* A115 (OWNER-APPROVED experimental, default OFF): on a probe-detected DP
++ * wedge boot (A112 state=3 WEDGE) send exactly ONE cfg 0x0516 band-teardown/
++ * flush frame and then run ONE re-probe; 0 = byte-identical current
++ * behavior.  One-shot per module load, never loops; only the 0x0516
++ * save/flush branch is ever built (no other cfg id, no restore branch). */
++int hi5622_wedge_recover;
++module_param_named(wedge_recover, hi5622_wedge_recover, int, 0644);
++MODULE_PARM_DESC(wedge_recover,
++	"A115 owner-approved experimental one-shot cfg 0x0516 DP wedge recovery: 0 (default) = off / 1 = on the A112 probe WEDGE post ONE cfg 0x0516 flush and re-probe once");
++
+ /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
+  * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
+ bool hi5622_data_tx_ap_ready;
+@@ -340,6 +356,22 @@
+ 	u32			dp_probe_dfd_before, dp_probe_dfd_after;
+ 	u32			dp_probe_prod_before, dp_probe_prod_after;
+ 	u32			dp_probe_st_before, dp_probe_st_after;
++	/* A115 (OWNER-APPROVED, default-off): one-shot cfg 0x0516 wedge
++	 * recovery + the restart-row before/after witness (read-only). */
++	u8			wedge_recover_done;	/* one recovery per load */
++	u8			wedge_recovered;
++	u8			dp_probe_reprobe;	/* this workfn run is the re-probe */
++	u32			recov_sent, recov_ok, recov_fail, reprobe_ms;
++	int			cfg0516_ret;
++	unsigned long		recov_started;
++	u32			r_b146c_before, r_b146c_after;
++	u32			r_pl1a00_before, r_pl1a00_after;
++	u32			r_m0e_before, r_m0e_after;
++	u32			r_m0f_before, r_m0f_after;
++	u32			r_m11_before, r_m11_after;
++	u32			r_m12_before, r_m12_after;
++	u32			r_bdb8_before, r_bdb8_after;
++	u32			r_pl6c6_before, r_pl6c6_after;
+ 	/* A110 read-only DP-push deciders: host-side deltas between two status
+ 	 * prints (the firmware is only read - no firmware writes). */
+ 	u32	d1_sched_prev;		/* scheduler stats [+0] at last print */
+@@ -1771,6 +1803,47 @@
+ 	return 0;
+ }
+ 
++/* A115: read-only restart-state snapshot {band+0x146C, perlink+0x1A00,
++ * mctx bytes 0x0E/0x0F/0x11/0x12, band+0xDB8, perlink+0x6C6} taken before
++ * and after the ONE cfg 0x0516 recovery attempt.  Unaligned bytes are read
++ * through their aligned 32-bit words. */
++static int hdtx_dp_recover_snapshot(struct hi5622_data_tx *d, u32 *b146c,
++				    u32 *pl1a00, u32 *m0e, u32 *m0f,
++				    u32 *m11, u32 *m12, u32 *bdb8,
++				    u32 *pl6c6)
++{
++	struct hi5622_pci *ctx;
++	u32 slot0, base, mctx, bandobj, perlink, w0c, w10, w6c4;
++
++	if (!d || !d->c || !d->c->ctx)
++		return -ENODEV;
++	ctx = d->c->ctx;
++	if (!ctx->windows_programmed || !ctx->bar0)
++		return -ENODEV;
++	slot0 = hi5622_fw_ram_read(ctx, 0x00171458u);
++	base = hi5622_fw_ram_read(ctx, 0x00172504u) & 0xffffu;
++	mctx = slot0 + base;
++	if (mctx < 0x00100000u || mctx > 0x0217ffffu)
++		return -EINVAL;
++	bandobj = hi5622_fw_ram_read(ctx, mctx + 0x4B8u);
++	perlink = hi5622_fw_ram_read(ctx, mctx + 0x4B0u);
++	if (!bandobj || bandobj == 0xffffffffu || !perlink ||
++	    perlink == 0xffffffffu)
++		return -EINVAL;
++	*b146c = hi5622_fw_ram_read(ctx, bandobj + 0x146Cu);
++	*pl1a00 = hi5622_fw_ram_read(ctx, perlink + 0x1A00u);
++	w0c = hi5622_fw_ram_read(ctx, mctx + 0x0Cu);
++	*m0e = (w0c >> 16) & 0xffu;
++	*m0f = (w0c >> 24) & 0xffu;
++	w10 = hi5622_fw_ram_read(ctx, mctx + 0x10u);
++	*m11 = (w10 >> 8) & 0xffu;
++	*m12 = (w10 >> 16) & 0xffu;
++	*bdb8 = hi5622_fw_ram_read(ctx, bandobj + 0xDB8u);
++	w6c4 = hi5622_fw_ram_read(ctx, perlink + 0x6C4u);
++	*pl6c6 = (w6c4 >> 16) & 0xffffu;
++	return 0;
++}
++
+ /* A112: post exactly ONE 64-B plaintext MSDU on the DP lane uid1/TID0 through
+  * the normal publish path (diagnostic == 2 marks the probe so it bypasses the
+  * A112 cap and the class-5 mirror).  Return 0 when committed. */
+@@ -1802,7 +1875,7 @@
+ 	u32 ra, da, pa, sa;
+ 	unsigned int i, tries;
+ 	u32 ms;
+-	bool posted = false, after_ok = false;
++	bool posted = false, after_ok = false, is_reprobe, pass, wedge;
+ 	int rc = -ENODEV;
+ 
+ 	spin_lock_irqsave(&d->lock, flags);
+@@ -1811,6 +1884,12 @@
+ 		return;
+ 	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
++	/* A115: a re-probe run (after the ONE cfg 0x0516 recovery) keeps the
++	 * state PENDING; this flag distinguishes it from the first probe so
++	 * the recovery is one-shot and can never loop. */
++	is_reprobe = d->dp_probe_reprobe;
++	if (is_reprobe)
++		d->dp_probe_reprobe = 0;
+ 	/* D5 before: read-only snapshot.  Wait (<=100 ms) for dfd==0 so the
+ 	 * PASS criterion (dfd returns to 0) is unambiguous; dfd>=2 is the
+ 	 * firmware WEDGE without dropping a single probe post (one-post rule). */
+@@ -1871,25 +1950,124 @@
+ 	d->dp_probe_prod_after = pa;
+ 	d->dp_probe_st_before = sb;
+ 	d->dp_probe_st_after = sa;
+-	if (posted && after_ok && (u16)(ra - rb) >= 1u && da == 0u &&
+-	    sa == pa) {
++	spin_unlock_irqrestore(&d->lock, flags);
++	pass = posted && after_ok && (u16)(ra - rb) >= 1u && da == 0u &&
++	       sa == pa;
++	/* A115: the WEDGE classification (A112 fail paths): dfd already at the
++	 * firmware 2-node cap before the probe, or a post whose rptr advanced
++	 * while dfd stayed sticky / the status register stayed frozen. */
++	wedge = !pass && ((!rc && db >= HDTX_DP_PROBE_CAP) ||
++			  (posted && after_ok && (u16)(ra - rb) >= 1u));
++	if (pass) {
++		spin_lock_irqsave(&d->lock, flags);
+ 		d->dp_probe_state = HDTX_DP_PROBE_PASSED;
+ 		d->dp_probe_pass++;
+-	} else {
+-		d->dp_probe_state = HDTX_DP_PROBE_FAILED;
+-		d->dp_probe_fail++;
+-		if (!posted)
+-			d->dp_probe_nofetch++;
+-	}
+-	spin_unlock_irqrestore(&d->lock, flags);
+-	if (d->dp_probe_state == HDTX_DP_PROBE_PASSED)
++		if (is_reprobe) {
++			d->wedge_recovered = 1;
++			d->recov_ok++;
++			d->reprobe_ms = jiffies_to_msecs(jiffies -
++							 d->recov_started);
++		}
++		spin_unlock_irqrestore(&d->lock, flags);
+ 		dev_info(d->dev,
+-				 "data_tx: A112 DP-fetch probe PASS after %u ms (rptr 0x%x->0x%x dfd %u->%u status 0x%x prod 0x%x) - DP lane enabled\n",
+-				 ms, rb, ra, db, da, sa, pa);
+-	else
++			 "data_tx: A112 DP-fetch probe PASS after %u ms (rptr 0x%x->0x%x dfd %u->%u status 0x%x prod 0x%x) - DP lane enabled\n",
++			 ms, rb, ra, db, da, sa, pa);
++		return;
++	}
++	/* A115 (OWNER-APPROVED, default-off): ONE cfg 0x0516 band-teardown/
++	 * flush on the WEDGE, then ONE re-probe after a bounded delay.  The
++	 * one-shot wedge_recover_done + the PENDING state make this unable to
++	 * loop; a refused frame falls through to the unchanged fail path. */
++	if (!is_reprobe && wedge && hi5622_wedge_recover &&
++	    !d->wedge_recover_done) {
++		struct h2d_frame *pf;
++		enum h2d_err herr = H2D_EARG;
++		u8 *wire;
++		size_t wlen = 0;
++		u32 b146c = 0u, pl1a00 = 0u, m0e = 0u, m0f = 0u;
++		u32 m11 = 0u, m12 = 0u, bdb8 = 0u, pl6c6 = 0u;
++		int prc;
++
++		d->wedge_recover_done = 1;
++		(void)hdtx_dp_recover_snapshot(d, &b146c, &pl1a00, &m0e,
++					       &m0f, &m11, &m12, &bdb8,
++					       &pl6c6);
++		spin_lock_irqsave(&d->lock, flags);
++		d->recov_sent++;
++		d->r_b146c_before = b146c;
++		d->r_pl1a00_before = pl1a00;
++		d->r_m0e_before = m0e;
++		d->r_m0f_before = m0f;
++		d->r_m11_before = m11;
++		d->r_m12_before = m12;
++		d->r_bdb8_before = bdb8;
++		d->r_pl6c6_before = pl6c6;
++		spin_unlock_irqrestore(&d->lock, flags);
++		/* The frame struct + wire buffer are heap-allocated: the kernel
++		 * stack limit (1 KB frame warning) forbids the ~1.7 KB
++		 * h2d_frame payload array on the workqueue stack. */
++		pf = kmalloc(sizeof(*pf), GFP_KERNEL);
++		wire = kmalloc(HDTX_CFG0516_WIRE_MAX, GFP_KERNEL);
++		if (!pf || !wire)
++			prc = -ENOMEM;
++		else
++			prc = 0;
++		if (!prc)
++			prc = h2d_build_cfg_0516(pf, 0u, 0u, 0u, &herr);
++		if (!prc)
++			prc = h2d_frame_encode(pf, wire, HDTX_CFG0516_WIRE_MAX,
++					       &wlen, &herr);
++		if (!prc)
++			prc = hi5622_frame_post(d->c->ctx, wire, wlen,
++						"data_tx_wedge_recover 0x0516",
++						NULL);
++		kfree(pf);
++		kfree(wire);
++		spin_lock_irqsave(&d->lock, flags);
++		d->cfg0516_ret = prc;
++		spin_unlock_irqrestore(&d->lock, flags);
++		if (prc == 0) {
++			b146c = pl1a00 = m0e = m0f = m11 = m12 = 0u;
++			bdb8 = pl6c6 = 0u;
++			(void)hdtx_dp_recover_snapshot(d, &b146c, &pl1a00,
++						       &m0e, &m0f, &m11,
++						       &m12, &bdb8, &pl6c6);
++			spin_lock_irqsave(&d->lock, flags);
++			d->r_b146c_after = b146c;
++			d->r_pl1a00_after = pl1a00;
++			d->r_m0e_after = m0e;
++			d->r_m0f_after = m0f;
++			d->r_m11_after = m11;
++			d->r_m12_after = m12;
++			d->r_bdb8_after = bdb8;
++			d->r_pl6c6_after = pl6c6;
++			d->recov_started = jiffies;
++			d->dp_probe_reprobe = 1;
++			spin_unlock_irqrestore(&d->lock, flags);
++			dev_info(d->dev,
++				 "data_tx: A115 wedge recovery: ONE cfg 0x0516 posted (ret=0, dfd %u) - re-probe in %u ms\n",
++				 da, HDTX_DP_PROBE_REPROBE_MS);
++			schedule_delayed_work(&d->dp_probe_work,
++				msecs_to_jiffies(HDTX_DP_PROBE_REPROBE_MS));
++			return;
++		}
+ 		dev_warn(d->dev,
+-				 "data_tx: A112 DP-fetch probe FAILED/WEDGE after %u ms (posted=%u rc=%d rptr 0x%x->0x%x dfd %u->%u status 0x%x prod 0x%x) - boot marked invalid for DP data; no user-data posts (dp_probe_drop)\n",
+-				 ms, posted ? 1u : 0u, rc, rb, ra, db, da, sa, pa);
++			 "data_tx: A115 wedge recovery cfg 0x0516 NOT posted (ret=%d err=%d) - fail path unchanged\n",
++			 prc, (int)herr);
++	}
++	spin_lock_irqsave(&d->lock, flags);
++	d->dp_probe_state = HDTX_DP_PROBE_FAILED;
++	d->dp_probe_fail++;
++	if (!posted)
++		d->dp_probe_nofetch++;
++	if (is_reprobe) {
++		d->recov_fail++;
++		d->reprobe_ms = jiffies_to_msecs(jiffies - d->recov_started);
++	}
++	spin_unlock_irqrestore(&d->lock, flags);
++	dev_warn(d->dev,
++		 "data_tx: A112 DP-fetch probe FAILED/WEDGE after %u ms (posted=%u rc=%d rptr 0x%x->0x%x dfd %u->%u status 0x%x prod 0x%x) - boot marked invalid for DP data; no user-data posts (dp_probe_drop)\n",
++		 ms, posted ? 1u : 0u, rc, rb, ra, db, da, sa, pa);
+ }
+ 
+ /* A114: one-shot kick used by BOTH probe triggers (the AUTHORIZED edge and the
+@@ -3177,7 +3355,7 @@
+ 				       u0a, u0b, u0c);
+ 		if (n < (int)len)
+ 			n += scnprintf(buf + n, len - (size_t)n,
+-				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x\n",
++				       "data-tx fw-probe: state=%u posts=%u pass=%u fail=%u nofetch=%u cap_drop=%u drop=%u ms=%u peer_user=%u rptr=0x%x->0x%x dRptr=%u dfd=%u->%u prod=%u->%u st=0x%x->0x%x wedge_recover=%d recov_sent=%u recov_ok=%u recov_fail=%u recovered=%u reprobe_ms=%u cfg0516_ret=%d restart{b146c=%u/%u pl1a00=0x%08x/0x%08x m0e_0f=%u/%u->%u/%u m11_12=%u/%u->%u/%u bdb8=0x%08x/0x%08x pl6c6=0x%x/0x%x}\n",
+ 				       d->dp_probe_state, d->dp_probe_posts,
+ 				       d->dp_probe_pass, d->dp_probe_fail,
+ 				       d->dp_probe_nofetch, d->dp_probe_cap_drop,
+@@ -3188,7 +3366,19 @@
+ 					     d->dp_probe_rptr_before),
+ 				       d->dp_probe_dfd_before, d->dp_probe_dfd_after,
+ 				       d->dp_probe_prod_before, d->dp_probe_prod_after,
+-				       d->dp_probe_st_before, d->dp_probe_st_after);
++				       d->dp_probe_st_before, d->dp_probe_st_after,
++				       hi5622_wedge_recover, d->recov_sent,
++				       d->recov_ok, d->recov_fail,
++				       d->wedge_recovered, d->reprobe_ms,
++				       d->cfg0516_ret, d->r_b146c_before,
++				       d->r_b146c_after, d->r_pl1a00_before,
++				       d->r_pl1a00_after, d->r_m0e_before,
++				       d->r_m0f_before, d->r_m0e_after,
++				       d->r_m0f_after, d->r_m11_before,
++				       d->r_m12_before, d->r_m11_after,
++				       d->r_m12_after, d->r_bdb8_before,
++				       d->r_bdb8_after, d->r_pl6c6_before,
++				       d->r_pl6c6_after);
+ 	}
+ 	spin_unlock_irqrestore(&d->lock, flags);
+ 	return n;
+--- a/hi5622_data_tx.h
++++ b/hi5622_data_tx.h
+@@ -43,6 +43,7 @@
+ extern unsigned int hi5622_data_tx_user;	/* A34: per-STA user ring key */
+ extern unsigned int hi5622_data_tx_kick;	/* A38: H2D TX-schedule kick */
+ extern unsigned int hi5622_data_tx_notify_mode;	/* A40: 0 one-shot, 1 per-push */
++extern int hi5622_wedge_recover;		/* A115: owner-approved one-shot 0x0516 recovery (0=off) */
+ 
+ /* A34 (data_tx_user=1): the AP MLME work item calls this with the station's
+  * firmware user (the AID posted by user_add g0 id7) after a successful
+--- a/h2d_frames.c
++++ b/h2d_frames.c
+@@ -217,12 +217,26 @@
+ 	if (h2d_get16(f->payload + 8) != H2D_ALG_TYPE)
+ 		return H2D_EALG;
+ 	body_len = h2d_get16(f->payload + 0x0au);
+-	if (body_len != H2D_ALG_BODY_LEN)
+-		return H2D_EALG;
+ 	if ((u32)f->payload_len != (u32)H2D_ALG_PREFIX_LEN + body_len +
+ 				    (u32)H2D_ALG_PAD_LEN)
+ 		return H2D_ELEN;
+ 	key = h2d_get16(f->payload + H2D_ALG_PREFIX_LEN);
++	/* A115 (OWNER-APPROVED, default-off experiment): cfg 0x0516 band-
++	 * teardown/flush.  Only the save/flush branch is accepted
++	 * (body[2]==0 = not GET, body[0xa]==1 = save/flush); the restore
++	 * branch (body[0xa]!=1) and the GET branch are refused before the
++	 * wire.  The exact id/len pair is fail-closed like the A48 family. */
++	if (body_len == H2D_ALG_TEARDOWN_BODY_LEN) {
++		if (key != H2D_ALG_CFG_TEARDOWN)
++			return H2D_EALG;
++		if (f->payload[H2D_ALG_PREFIX_LEN + 2u] != 0u)
++			return H2D_EALG;
++		if (f->payload[H2D_ALG_PREFIX_LEN + 0x0au] != 1u)
++			return H2D_EALG;
++		return H2D_OK;
++	}
++	if (body_len != H2D_ALG_BODY_LEN)
++		return H2D_EALG;
+ 	if (key == H2D_ALG_CFG_SEL) {
+ 		/* 0x2BD: body[2] = action (0 = set; a get would only read the
+ 		 * selector), body[0xA] = new selector class (0..7). */
+@@ -624,6 +638,25 @@
+ 				      data, len, tail, err);
+ }
+ 
++/* A115 (OWNER-APPROVED, default-off experiment): the ONE cfg 0x0516 band-
++ * teardown/flush frame.  Fail-closed: the body is exactly 32 B with the id,
++ * [2]=0 (never GET) and [0xa]=1 (save/flush only - the restore branch would
++ * reload a host-side snapshot table and is never built here). */
++int h2d_build_cfg_0516(struct h2d_frame *f, u8 dst, u8 fa, u8 fb,
++		       enum h2d_err *err)
++{
++	static const u8 tail[4] = { 0xffu, 0xffu, 0xffu, 0xffu };
++	u8 body[H2D_ALG_TEARDOWN_BODY_LEN];
++
++	memset(body, 0, sizeof(body));
++	body[0] = (u8)(H2D_ALG_CFG_TEARDOWN & 0xffu);
++	body[1] = (u8)(H2D_ALG_CFG_TEARDOWN >> 8);
++	body[2] = 0u;		/* never the GET branch */
++	body[0x0au] = 1u;	/* save/flush branch only (restore never used) */
++	return h2d_build_g0_cfg_event(f, H2D_ALG_ID, dst, fa, fb, 0u, NULL,
++				      H2D_ALG_TYPE, body, sizeof(body), tail, err);
++}
++
+ int h2d_build_g0_id1d_edca_opt(struct h2d_frame *f, u8 dst, u8 fa, u8 fb,
+ 			       u8 fc, enum h2d_err *err)
+ {
+--- a/h2d_frames.h
++++ b/h2d_frames.h
+@@ -130,6 +130,16 @@
+ #define H2D_ALG_CFG_USERMAC	0x0320u
+ #define H2D_ALG_CFG_VALID	0x0322u	/* A103: per-TID validity writer (real handler case1 = key-0x321; 0x320 is a strict-range no-op) */	/* A99: the ONLY writer of the per-(band,vap) current TX-user MAC at CA 0x1A8480+band*0x380+vap*0x1C0+0xA4 (firmware handler case0 CA 0x66972 memcpy(field, body+0x0A, 6)); decode build/audit/a98-ap-data-context-decode.md [V] */
+ #define H2D_ALG_BODY_LEN	16u	/* both decoded bodies are 16 B [V] */
++/* A115 (OWNER-APPROVED, default-off experiment): cfg 0x0516 band-teardown/
++ * flush.  Body 32 B, [0..1]=0x0516, [2]=0 (never the GET branch), [0xa]=1
++ * (save/flush branch - the restore branch would reload a snapshot table that
++ * is zero unless this boot saved it and must NEVER be the first post).  The
++ * g0/id2 type-0x0101 handler (CA 0xD5FA6 -> range CA 0x106D64 row
++ * [0x514,0x519) -> CA 0x4DAC8 -> CA 0x4B5A0) reaches FUN_00092d28, which
++ * frees the per-AC class nodes, zeroes the 2-deep dfd and (save branch only)
++ * frees the per-user TX contexts and parks the band (band+0x146C=1). */
++#define H2D_ALG_CFG_TEARDOWN	0x0516u	/* u16 body[0..1] = cfg-param id [V] */
++#define H2D_ALG_TEARDOWN_BODY_LEN 32u	/* minimum body the handler reads [V] */
+ 
+ /* Mailbox layer (wifi-hcc-re sec 3, host-replica sec 4) */
+ #define H2D_CA_MBOX_PENDING	0x40039010u	/* out[0]: H2D pending bitmap [V] */
+@@ -318,6 +328,14 @@
+ 			   const u8 *data, u16 len, const u8 tail[4],
+ 			   enum h2d_err *err);
+ 
++/* A115 (OWNER-APPROVED, default-off experiment): build the ONE cfg 0x0516
++ * band-teardown/flush frame (g0 id2, internal type 0x0101, body_len 32,
++ * body[0..1]=0x0516, body[2]=0, body[0xa]=1, rest 0, 4-byte 0xFF pad).  Only
++ * the save/flush branch is representable; the restore branch and the GET
++ * branch are refused by the validator.  EXACT builder. */
++int h2d_build_cfg_0516(struct h2d_frame *f, u8 dst, u8 fa, u8 fb,
++		       enum h2d_err *err);
++
+ /* Group 0 id 1: the vendor's first post-ready send, TXQ config sync.
+  * The phase-38 live capture is token {00..00 01 00 00 00}, word8 = 0x00d8
+  * (cmd), len = 0x14, data = {01 00 00 00, 0...}, tail 0xffffffff. */
