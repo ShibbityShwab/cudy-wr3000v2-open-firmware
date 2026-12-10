@@ -1548,6 +1548,19 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.l2_dfd_early == 2u") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.l2_dfd_before = hdtx_read_dfd_early(ctx);") != NULL &&
 	      dt && strstr(dt, "dfde=%u") != NULL);
+	/* ---- A118-fix50 guards: READ-ONLY class-5 submit-chain stop deciders -
+	 * bounded PAIRED pre/post samples of the class-5 ring ctrl literal
+	 * 0x001750C8 words, anchor 0x0015D860/+4, class-ring doorbell/status and
+	 * 0x01F3 count around the L3' mirror re-post, plus the mirror post_ok
+	 * delta; no writes/loops, one read set per sample. */
+	check("A118-fix50 class-5 submit-chain stop deciders (cls5q pre/post)",
+	      dt && strstr(dt, "A118-fix50 (READ-ONLY): bounded class-5 submit-chain stop sampler") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5q_sample(ctx, 0u);") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5q_sample(ctx, 1u);") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.q_pok += hdtx_mirror.post_ok - post_ok0;") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x001750C8u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015D860u)") != NULL &&
+	      dt && strstr(dt, "data-tx cls5q: n=%u pok=%u ev=%u/%u ctlpre=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
