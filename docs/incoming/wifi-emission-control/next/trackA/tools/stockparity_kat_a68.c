@@ -1300,6 +1300,15 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.g2_val =") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.g2_df = hi5622_fw_ram_read(ctx, 0x1A8478u);") != NULL &&
 	      dt && strstr(dt, "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x") != NULL);
+	/* ---- A118-fix36b guards: emit the short read-only instrumentation lines
+	 * FIRST (the round427 capture lost gate2 to the long explanatory
+	 * suffixes), and add the LAST-SCHED snapshot at the msg1/TX-done point. */
+	check("A118-fix36b gate2/schedlast emitted first + last-sched snapshot",
+	      dt && strstr(dt, "A118-fix36b: the short read-only instrumentation lines go FIRST") != NULL &&
+	      dt && strstr(dt, "data-tx schedlast: n=%u sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u m1=0x%08x m2=0x%08x ev=%u ms=%u") != NULL &&
+	      dt && strstr(dt, "A118-fix36b: second read-only scheduler snapshot") != NULL &&
+	      dt && strstr(dt, "hdtx_schedlast_sample(d);") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2s_n++;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

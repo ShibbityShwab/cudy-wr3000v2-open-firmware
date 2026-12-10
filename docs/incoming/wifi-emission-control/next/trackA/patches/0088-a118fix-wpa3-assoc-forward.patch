@@ -1276,7 +1276,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +998,83 @@
+@@ -939,6 +998,98 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1354,13 +1354,28 @@
 +	u32 g2_val;	/* per-TID validity byte (A103: (v>>16)&0xff) */
 +	u32 g2_cls;	/* class selector 0x1A6C1A */
 +	u32 g2_df;	/* direct-request flag 0x1A8478 */
++	/* A118-fix36b: LAST-SCHED snapshot taken after the msg1/TX-done point,
++	 * so the fire can compare the direct-post sample (often zeros) with the
++	 * post-run scheduler state on one short line. */
++	u32 g2s_n;
++	u32 g2s_sch0;
++	u32 g2s_scherr;
++	u32 g2s_cons;
++	u32 g2s_prod;
++	u32 g2s_drn;
++	u32 g2s_dfd;
++	u32 g2s_m1;
++	u32 g2s_m2;
++	u32 g2s_ev;
++	u32 g2s_ms;
++	unsigned long g2s_j;
 +	u32 post_ring[HDTX_MIRROR_EV_RING];
 +	u32 post_ring_n;
 +	u32 post_seq;
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1124,6 @@
+@@ -988,21 +1139,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1382,7 +1397,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1141,62 @@
+@@ -1020,6 +1156,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1445,7 +1460,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1292,39 @@
+@@ -1115,6 +1307,40 @@
  	return 0;
  }
  
@@ -1481,11 +1496,12 @@
 +}
 +
 +static void hdtx_gate2_sample(struct hi5622_data_tx *d);
++static void hdtx_schedlast_sample(struct hi5622_data_tx *d);
 +
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1335,39 @@
+@@ -1125,19 +1351,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1532,7 +1548,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1406,30 @@
+@@ -1176,6 +1422,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1563,7 +1579,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1452,241 @@
+@@ -1198,12 +1468,246 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1803,11 +1819,16 @@
 +					}
 +				}
 +			}
++			/* A118-fix36b: second read-only snapshot at the msg1/
++			 * TX-done point (after the bounded re-posts) so the
++			 * direct-post sample (often zeros) can be compared with
++			 * the post-run scheduler state. */
++			hdtx_schedlast_sample(d);
 +		}
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2065,18 @@
+@@ -1582,6 +2086,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -1826,7 +1847,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2253,14 @@
+@@ -1758,6 +2274,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1841,7 +1862,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2273,13 @@
+@@ -1770,8 +2294,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1856,7 +1877,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3067,6 +3575,109 @@
+@@ -3067,6 +3596,164 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -1963,10 +1984,93 @@
 +	}
 +}
 +
++/* A118-fix36b: second read-only scheduler snapshot at the msg1/TX-done point
++ * (after the bounded re-posts of the direct EAPOL post).  Same read-only words
++ * as the fix34/36 sampler; stored in the g2s_* last-sched fields and emitted
++ * FIRST in the status output on a short line.  No writes, no polling. */
++static void hdtx_schedlast_sample(struct hi5622_data_tx *d)
++{
++	struct hi5622_pci *ctx;
++	u32 slot0, base, mctx, bandobj, perlink;
++	u32 d6d = 0u, saddr = 0x001675ACu;
++	u32 ctrl, idxw, db_ca, st_ca, st_ptr = 0u;
++
++	if (!d || !d->c || !d->c->ctx)
++		return;
++	ctx = d->c->ctx;
++	if (!ctx->windows_programmed || !ctx->bar0)
++		return;
++	slot0 = hi5622_fw_ram_read(ctx, 0x00171458u);
++	base = hi5622_fw_ram_read(ctx, 0x00172504u) & 0xffffu;
++	mctx = slot0 + base;
++	if (mctx < 0x00100000u || mctx > 0x0217ffffu)
++		return;
++	bandobj = hi5622_fw_ram_read(ctx, mctx + 0x4B8u);
++	perlink = hi5622_fw_ram_read(ctx, mctx + 0x4B0u);
++	if (!bandobj || bandobj == 0xffffffffu)
++		return;
++	{
++		u32 w = hi5622_fw_ram_read(ctx, bandobj + 0xD6Cu);
++
++		d6d = (w >> 8) & 0xffu;
++	}
++	saddr += d6d * 0x10u;
++	hdtx_mirror.g2s_sch0 = hi5622_fw_ram_read(ctx, saddr);
++	hdtx_mirror.g2s_scherr = hi5622_fw_ram_read(ctx, saddr + 0xCu);
++	hdtx_mirror.g2s_dfd = (hi5622_fw_ram_read(ctx, bandobj + 0xDFCu) >> 8) &
++			      0xffu;
++	ctrl = (perlink && perlink != 0xffffffffu) ? perlink + 0x410u : 0u;
++	if (ctrl) {
++		idxw = hi5622_fw_ram_read(ctx, ctrl + 8u);
++		hdtx_mirror.g2s_cons = idxw & 0xffffu;
++		hdtx_mirror.g2s_prod = (idxw >> 16) & 0xffffu;
++		db_ca = hi5622_fw_ram_read(ctx, ctrl + 0x10u);
++		st_ca = hi5622_fw_ram_read(ctx, ctrl + 0x14u);
++		(void)db_ca;
++		if (st_ca && st_ca != 0xffffffffu)
++			st_ptr = hi5622_reg_read_ca(ctx, st_ca);
++		hdtx_mirror.g2s_drn =
++			((st_ptr & 0xffffu) == hdtx_mirror.g2s_prod) ? 1u : 0u;
++	}
++	hdtx_mirror.g2s_m1 = hi5622_reg_read_ca(ctx, 0x01060850u + 100u);
++	hdtx_mirror.g2s_m2 = hi5622_reg_read_ca(ctx, 0x01060850u + 104u);
++	hdtx_mirror.g2s_ev = hi5622_mgmt_tx_status_count();
++	hdtx_mirror.g2s_n++;
++	hdtx_mirror.g2s_j = jiffies;
++}
++
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3120,9 +3731,10 @@
+@@ -3085,6 +3772,27 @@
+ 				 hi5622_data_tx_enable);
+ 	if (len == 0)
+ 		return 0;
++	/* A118-fix36b: the short read-only instrumentation lines go FIRST - the
++	 * long txclass/mac2 explanatory suffixes were consuming the status
++	 * buffer before gate2 in the round427 capture. */
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
++			       "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x\n",
++			       hdtx_mirror.g2_en, hdtx_mirror.g2_cnt,
++			       hdtx_mirror.g2_p0, hdtx_mirror.g2_p1,
++			       hdtx_mirror.g2_val, hdtx_mirror.g2_cls,
++			       hdtx_mirror.g2_df, hdtx_mirror.g2_dfd);
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
++			       "data-tx schedlast: n=%u sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u m1=0x%08x m2=0x%08x ev=%u ms=%u\n",
++			       hdtx_mirror.g2s_n, hdtx_mirror.g2s_sch0,
++			       hdtx_mirror.g2s_scherr,
++			       hdtx_mirror.g2s_cons, hdtx_mirror.g2s_prod,
++			       hdtx_mirror.g2s_drn, hdtx_mirror.g2s_dfd,
++			       hdtx_mirror.g2s_m1, hdtx_mirror.g2s_m2,
++			       hdtx_mirror.g2s_ev,
++			       hdtx_mirror.g2s_n ?
++				jiffies_to_msecs(jiffies - hdtx_mirror.g2s_j) : 0u);
+ 	spin_lock_irqsave(&d->lock, flags);
+ 	/* A106c: the true free count (the old formula lied while slots were
+ 	 * quarantined: it printed free=16 with 16/16 device-owned). */
+@@ -3120,9 +3828,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1979,7 +2083,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3758,7 @@
+@@ -3146,7 +3855,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1988,7 +2092,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3769,8 @@
+@@ -3157,6 +3866,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -1997,7 +2101,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +4104,45 @@
+@@ -3490,6 +4201,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -2031,15 +2135,8 @@
 +			       hdtx_mirror.g2_st, hdtx_mirror.g2_db,
 +			       hdtx_mirror.g2_n33, hdtx_mirror.g2_m1,
 +			       hdtx_mirror.g2_m2);
-+	/* A118-fix36: read-only scheduler-submit gate classification at the
-+	 * direct post (id-0x23 enable/count + the A102 HAL-request inputs). */
-+	if (n < (int)len)
-+		n += scnprintf(buf + n, len - (size_t)n,
-+			       "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x (read-only: vap+0xDF0/DF1 schedule enable/count, per-(uid,TID) pending bytes + per-TID validity + class selector + direct flag; HAL req gate proxy)\n",
-+			       hdtx_mirror.g2_en, hdtx_mirror.g2_cnt,
-+			       hdtx_mirror.g2_p0, hdtx_mirror.g2_p1,
-+			       hdtx_mirror.g2_val, hdtx_mirror.g2_cls,
-+			       hdtx_mirror.g2_df, hdtx_mirror.g2_dfd);
++	/* (A118-fix36b: the gate2 line is emitted FIRST in this status output;
++	 * the duplicate that used to sit here was truncated out of the capture.) */
  	return n;
  }
  

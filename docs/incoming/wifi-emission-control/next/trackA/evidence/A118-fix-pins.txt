@@ -1,30 +1,32 @@
-A118-fix (amended for round427/fix36) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round428/fix36b) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix36, round427 pins)
-  module 387c4997a1ab5316aca102216d3fca0460e97efe19e64254643c02b6142b78f6 2304252 B 111 params
-  deploy 4ebbcf02502487689b14b673bd37193ea8955a3c124de38491f7c2a73045f17c  717424 B
-  builds /tmp/a118fix36/build2|build3 -> evidence build/audit/a118fix36/build{1,2}.log
+NEW (A118-fix36b, round428 pins)
+  module 5b7ea7499e628f2b535e7fed2568ae39bd23b508d5687d197071d1f6a2128cb9 2306592 B 111 params
+  deploy 0f23024ab39592e32e70aab0cf8aff3d4488dafec587a1c97c54ae3f812cef1e  718348 B
+  builds /tmp/a118fix36b/build2|build3 -> evidence build/audit/a118fix36b/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 f93d47dda3e9817e140866437400d899bb4d1ee7ecbb176f7f26fa31a43d3cac
-         155112 B, 3729 lines, 97 hunks, 20 files, +2795/-119 lines
-  forward/reverse: build/audit/a118fix36/fwd-rev-check.txt
+  sha256 1559617587ce420d0d1f36898158f9879b188449e509df4d0b552422f2df30e2
+         158759 B, 3826 lines, 98 hunks, 20 files, +2885/-119 lines
+  forward/reverse: build/audit/a118fix36b/fwd-rev-check.txt
 
-FIX36 (READ-ONLY classification extension): the fix35 memo named the scheduler gate cases; round426
-  attempt2 showed tx_kick vapsched enable=0x01 count=0x01 sched submit=1158 handler_runs=3 state=0x1
-  while mac2 sch=0x0/0x00 cons/prod=0/0 drn=1 -> case 1 ruled out, need case 2 vs direct-carrier
-  accounting.  The committed-direct-post sampler now also reads (one sample/post, read-only):
-  vap+0xDF0/DF1 (VAP=u32[mctx+0x190], id-0x23 enable/count), per-(uid,TID) pending bytes
-  (0x167954+0x252C*band+0x524+0x40*uid+0x20, +4), per-TID validity byte (0x1A8480+0x380*band+
-  0x1C0*vap+0xAC >>16 &0xff), class selector 0x1A6C1A, direct flag 0x1A8478, band AC0 dfd.  Own line:
-  "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x".
-  No writes/no polling; everything else unchanged; 29-call-site census kept.
+FIX36b (READ-ONLY instrumentation fix-up): round427 capture lost the fix36 gate2 line (long txclass/
+  mac2 explanatory suffixes filled the data_tx_status buffer); the direct-post mac2 sample was zeros
+  while the post-run data_tx_status showed the counters moved (sch=0x00000b6a/0x01 cons/prod=0/2
+  drn=0 dfd=2 m1=0x4 m2=0x3).  Now: (1) the short instrumentation lines are emitted FIRST in
+  hi5622_data_tx_status(); (2) a SECOND last-sched snapshot is taken at the msg1/TX-done point (after
+  the bounded re-posts) and emitted as "data-tx schedlast: n=%u sch=0x%08x/0x%02x cons/prod=%u/%u
+  drn=%u dfd=%u m1=0x%08x m2=0x%08x ev=%u ms=%u".  Line formats (first in output):
+  "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x"
+  "data-tx schedlast: n=%u sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u m1=0x%08x m2=0x%08x
+   ev=%u ms=%u".  Read-only (fw_ram_read/reg_read_ca), one read-set per sample point, no polling.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS; A68 85/85; A60 PASS; A56 24/24; harness 55/55; fwd/rev identical.
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 86/86; A60 PASS; A56 24/24; harness 55/55;
+  fwd/rev identical.
 
-FIRE-READ: gate2 line on a silent vs radiating boot.  Silent: en=1 cnt=1 (case 1 excluded) and
-  pend/val/df classify case 2 (inputs absent/ordering) vs direct-carrier accounting (inputs present but
-  the msg1 direct post is not in the TXQ accounting the scheduler reads).  Radiating: same fields plus
-  A69 eapol_to_client>=1 -> client msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED / CONNECTED.
+FIRE-READ: gate2 + schedlast always present as the first data-tx lines; silent boot = direct-post zeros
+  vs schedlast movement (sch/cons-prod/dfd/m1-m2) -> classify case 2 vs direct-carrier accounting;
+  radiating boot = same fields advancing + A69 eapol_to_client>=1 in the same window.  NEXT (last
+  instrumentation-only change done): bounded behavior fix with owner approval + audit.
