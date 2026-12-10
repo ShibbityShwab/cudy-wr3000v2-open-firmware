@@ -1296,19 +1296,30 @@ int main(void)
 	 * (*(u16*)(req+0x22) & 0x3f80); own "data-tx gate2:" short line. */
 	check("A118-fix36 read-only scheduler-submit gate classification (gate2 line)",
 	      dt && strstr(dt, "A118-fix36: scheduler-submit gate classification") != NULL &&
-	      dt && strstr(dt, "hdtx_mirror.g2_en = dfw & 0xffu;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2_en = vw & 0xffu;") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.g2_val =") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.g2_df = hi5622_fw_ram_read(ctx, 0x1A8478u);") != NULL &&
-	      dt && strstr(dt, "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x") != NULL);
+	      dt && strstr(dt, "data-tx gate2: en=%u cnt=%u vw=0x%08x mctx=0x%08x vap=0x%08x") != NULL);
 	/* ---- A118-fix36b guards: emit the short read-only instrumentation lines
 	 * FIRST (the round427 capture lost gate2 to the long explanatory
 	 * suffixes), and add the LAST-SCHED snapshot at the msg1/TX-done point. */
 	check("A118-fix36b gate2/schedlast emitted first + last-sched snapshot",
-	      dt && strstr(dt, "A118-fix36b: the short read-only instrumentation lines go FIRST") != NULL &&
-	      dt && strstr(dt, "data-tx schedlast: n=%u sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u m1=0x%08x m2=0x%08x ev=%u ms=%u") != NULL &&
+	      dt && strstr(dt, "A118-fix36b/c: the short read-only instrumentation lines go FIRST") != NULL &&
+	      dt && strstr(dt, "data-tx schedlast: n=%u sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u m1=0x%08x m2=0x%08x ev=%u ms=%u diff=0x%x fin=%u") != NULL &&
 	      dt && strstr(dt, "A118-fix36b: second read-only scheduler snapshot") != NULL &&
 	      dt && strstr(dt, "hdtx_schedlast_sample(d);") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.g2s_n++;") != NULL);
+	/* ---- A118-fix36c guards: the gate2 VAP path is fixed to the tx_kick CA
+	 * (0x0015D7F8) with raw mctx/vap evidence, and the last-sched snapshot is
+	 * refreshed ONCE on a later status read (>=100 ms) with a direct-vs-late
+	 * difference mask.  Read-only, bounded. */
+	check("A118-fix36c gate2 vapsched CA + late last-sched refresh with diff mask",
+	      dt && strstr(dt, "A118-fix36c: the scheduler's schedule enable/count word lives at") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015D7F8u)") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2_vw = vw;") != NULL &&
+	      dt && strstr(dt, "A118-fix36c: ONE bounded late refresh") != NULL &&
+	      dt && strstr(dt, "hdtx_schedlast_late_refresh(d);") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2s_diff = diff;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
