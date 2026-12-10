@@ -4259,7 +4259,7 @@
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
  			     "cfg80211: mgmt RX delivered (subtype 0x%02x ch %u %u MHz rssi %d len %u) to the AP wdev\n",
-@@ -593,13 +936,306 @@
+@@ -593,13 +936,310 @@
  			     rx.frame_len);
  }
  
@@ -4464,8 +4464,12 @@
 +		return;		/* the device filter state is already valid */
 +	mgmt_state.rearm_done = 1u;	/* one-shot, whatever the outcome */
 +	mgmt_state.rearm_attempts++;
-+	if (!ctx || !hi5622_mgmt_filter || !mgmt_state.filter_valid ||
-+	    !mgmt_state.filter_last_bitmap) {
++	/* A118-fix63 (round460 audit B1): the intended trigger is fv=0/filt=0,
++	 * which makes filter_valid FALSE - requiring filter_valid here made the
++	 * post UNREACHABLE (the only state that reached the post was the healthy
++	 * early-out state).  Only a usable cached bitmap is required to post the
++	 * existing per-VAP filter config once. */
++	if (!ctx || !hi5622_mgmt_filter || !mgmt_state.filter_last_bitmap) {
 +		mgmt_state.rearm_fail++;
 +		return;
 +	}
@@ -4568,7 +4572,7 @@
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +1252,20 @@
+@@ -616,7 +1256,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
