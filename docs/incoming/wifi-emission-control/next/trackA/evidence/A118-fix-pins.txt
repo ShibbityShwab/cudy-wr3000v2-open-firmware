@@ -1,33 +1,34 @@
-A118-fix (amended for round453/fix53) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round454/fix54) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix53, round453 pins) - params 116 unchanged (READ-ONLY stamp-path instrumentation)
-  module cd6d242e628b353f99b56b5615848b696ebec10686bbd4e74677b9385558f0a5 2338176 B 116 params
-  deploy 5cf0a44d078aeb4e2046b00573c8c3a2ec7537c36879d4e4b392b5061b67d57c  731544 B
-  builds /tmp/a118fix53/build2|build3 -> evidence build/audit/a118fix53/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=116.
+NEW (A118-fix54, round454 pins) - params 117 (116 + CLS5_RP_DELAY_MS default 0; V1 approval)
+  module 977252d61f32a7dd1015c6ce2ec0104300d27f1aeb13fc1cd888a42ac7df0e41 2342936 B 117 params
+  deploy 6001e615da166e786ab99b8c9f56281bb7084aa4e5cc7d5e03460f927e4bb233  732688 B
+  builds /tmp/a118fix54/build2|build3 -> evidence build/audit/a118fix54/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=117 (build.sh EXPECT_PARAMS updated).
 
 PATCH 0088
-  sha256 737129708ad1ed6630079a5a4a7f480c3f546e158955ac1e08baebb69de8dd30
-         216002 B, 5098 lines, 103 hunks, 20 files, +4102/-122 lines
-  forward/reverse: build/audit/a118fix53/fwd-rev-check.txt
+  sha256 287272a3ffd506f9ce37ee2dfba0974f648df6f382a3f42c708239ea64549ad6
+         221010 B, 5224 lines, 106 hunks, 20 files, +4207/-122 lines
+  forward/reverse: build/audit/a118fix54/fwd-rev-check.txt
 
-FIX53 (round452 V2 evidence correction): on-box params were correct (CLS5_CTL7=1 etc) yet cls5h showed
-  ctl=01/00/00; analysis = cls5h stored only the LAST mirror-post ctl bytes and was overwritten by a
-  later NORMAL mirror post, while the stamp branch was untagged/uncounted.  Fix (READ-ONLY): stamp
-  counter hh_st (incremented when ctl[7]=0x50 actually executes), path tag hh_rp + hh_n_rp/hh_n_out,
-  dedicated L3'-re-post ctl bytes hh_rp_ctl4/5/7; cls5h line extended to
-  'data-tx cls5h: n=%u nrp=%u nout=%u st=%u rp=%u len=%u w4=0x%08x w8=0x%08x ctl=%02x/%02x/%02x
-   rpctl=%02x/%02x/%02x cookie=0x%02x user=0x%04x f=0x%02x/0x%02x rc=%d c=%u'.  Stamp scoping
-  unchanged (hdtx_cls5_repost_active && hi5622_cls5_ctl7 && hi5622_mgmt_cls5_enabled()), one bounded
-  g0-id6 frame per committed msg1, committed-safe A115, defaults 0 byte-identical.
+FIX54 (V1 cadence): round453 V2-2 confirmed the ctl[7]=0x50 stamp on all re-posts (cls5h st=4
+  rpctl=01/00/50) yet cls5q stayed flat (ev=15/15, ring words/doorbell/anchor unchanged) - the
+  class-selector is NOT the blocker.  NEW param CLS5_RP_DELAY_MS (uint 0644, default 0): when >0 and
+  CLS5_MGMT_CLASS=1, the L3' class-5 re-post is DEFERRED - MPDU copied into a dedicated one-shot work
+  item (cls5_rp_buf, pending flag under lock) and posted after min(delay,20) ms as an independent
+  g0-id6 invocation after the outer mgmt-carrier post (no back-to-back frames from the same stack).
+  Bounded: one deferred re-post per committed msg1 (single work item, no loops), kmalloc'd copy (no
+  lifetime race), committed-safe A115, existing family only, no new register addresses/writes;
+  INIT_WORK + cancel_work_sync on teardown; default 0 = fix53 inline path byte-identical (KAT).
+  cls5h gains dfr=%u/%u (deferred scheduled/run) at the end of the line.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 110/110; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 111/111; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: with CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + WEDGE_WHEN=1 + CLS5_CTL7=1 expect st>=nrp>=1,
-  rp=1, and rpctl=01/00/50 on the stamped L3' re-post while plain ctl may stay 01/00/00; if st>=1 but
-  rpctl stays 00 the capture/scoping is still wrong (fix before further behavior tests).  Then cls5q
-  pre/post ring words / ev delta / cls5 anchor node rw=1 => class-5 submit entered -> A69
-  eapol_to_client>=1 (0x888e PPDU) -> handshake, or (stamp applies, chain flat) V1 cadence next.
-  Defaults 0 => st=0 nrp=0 rp=0, byte-identical to fix51.
+FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + WEDGE_WHEN=1 + CLS5_CTL7=1 + CLS5_RP_DELAY_MS=5
+  => cls5h st>=nrp>=1, rpctl=01/00/50, dfr=4/4 (deferred re-post scheduled AND run after the outer
+  post); then cls5q pre/post ring words / ev delta / cls5 anchor node rw=1 => class-5 submit entered
+  -> A69 eapol_to_client>=1 (0x888e PPDU) -> client msg1/msg2 -> hostapd msg3 -> 4-way; if still
+  flat => cadence is not the blocker either -> A112-4 firmware-side instrumentation next.  Defaults 0
+  => dfr=0/0, byte-identical to fix53.

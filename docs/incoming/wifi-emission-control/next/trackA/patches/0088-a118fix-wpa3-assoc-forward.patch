@@ -1274,7 +1274,7 @@
  
  /* A112 (decode build/audit/a112-dp-fetch-stall-decode.md): witness-gated DP
   * enable - one 64-B plaintext MSDU through the DP lane uid1/TID0 before any
-@@ -279,13 +322,53 @@
+@@ -279,13 +322,67 @@
  MODULE_PARM_DESC(wedge_recover,
  	"A115 owner-approved experimental one-shot cfg 0x0516 DP wedge recovery: 0 (default) = off / 1 = on the A112 probe WEDGE post ONE cfg 0x0516 flush and re-probe once");
  
@@ -1312,6 +1312,20 @@
 +MODULE_PARM_DESC(CLS5_CTL7,
 +	"A118-fix52/D264 V2 class-selector test: 0 (default) = off (ctl[7]=0 as before), 1 = host-stamp ctl[7]=0x50 on the L3' class-5 re-post wire only");
 +
++/* A118-fix54 (OWNER-APPROVED, default-off): V1 bounded CADENCE variant.  When
++ * CLS5_RP_DELAY_MS > 0 AND CLS5_MGMT_CLASS=1, the L3' class-5 mirror re-post
++ * for a committed msg1 is DEFERRED: the MPDU is copied into the dedicated work
++ * item and posted from a bounded work item after min(delay,20) ms, as an
++ * independent g0-id6 invocation after the outer mgmt-carrier post completes
++ * (no back-to-back frame from the same stack).  At most one deferred re-post
++ * per committed msg1 (single work item, no loops), committed-safe A115
++ * additional bounded transmission, existing family only.  0 (default) keeps the
++ * fix53 inline behavior byte-identical. */
++int hi5622_cls5_rp_delay_ms;
++module_param_named(CLS5_RP_DELAY_MS, hi5622_cls5_rp_delay_ms, uint, 0644);
++MODULE_PARM_DESC(CLS5_RP_DELAY_MS,
++	"A118-fix54 V1 cadence test: 0 (default) = inline re-post (fix53 behavior), >0 = defer the L3' class-5 re-post to a bounded work item after min(value,20) ms");
++
  /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
   * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
  bool hi5622_data_tx_ap_ready;
@@ -1328,7 +1342,7 @@
  }
  
  /* A34 (data_tx_user=1): one completion bucket per TX ring key the lane uses
-@@ -422,6 +505,16 @@
+@@ -422,6 +519,16 @@
  	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
  	u32	eapol_tx;
  	u32	eapol_msg1;
@@ -1345,7 +1359,21 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +1032,256 @@
+@@ -470,6 +577,13 @@
+ 	/* A60: the direct-path EAPOL mirror (class-5, one mirror per real
+ 	 * unprotected msg1/msg3 post; deferred because ndo_start_xmit is atomic). */
+ 	struct work_struct	eapol_mirror_work;
++	/* A118-fix54 (V1): deferred L3' class-5 re-post work item - one bounded
++	 * deferred invocation (payload copied so there is no lifetime race). */
++	struct work_struct	cls5_rp_work;
++	u8			cls5_rp_buf[HDTX_MPDU_MAX];
++	u16			cls5_rp_len;
++	bool			cls5_rp_pending;
++	u8			cls5_rp_busy;
+ 	struct delayed_work	rx_early_drain;
+ 	u32			rx_early_left;
+ 	/* A68: software CCMP TX for the mirror */
+@@ -939,6 +1053,258 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1530,6 +1558,8 @@
 +	u32 cls5_rp_ok;		/* re-posts that ran the mirror post */
 +	u32 cls5_rp_dedup;	/* skipped as duplicate (seq,key) */
 +	u32 cls5_rp_fail;	/* not attemptable (gates) */
++	u32 cls5_rp_defer;	/* A118-fix54: re-posts deferred to the work item */
++	u32 cls5_rp_defer_run;	/* ... actually run from the work item */
 +	u32 cls5_rp_valid;
 +	u16 cls5_rp_seq;
 +	u32 cls5_rp_key;
@@ -1602,7 +1632,7 @@
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1331,6 @@
+@@ -988,21 +1354,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1624,7 +1654,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1348,62 @@
+@@ -1020,6 +1371,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1687,7 +1717,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1499,57 @@
+@@ -1115,6 +1522,58 @@
  	return 0;
  }
  
@@ -1740,12 +1770,13 @@
 +static void hdtx_cls5_sample(struct hi5622_pci *ctx,
 +			     struct hi5622_data_tx *d,
 +			     const u8 *wire, u16 len);
++static void hdtx_cls5_rp_workfn(struct work_struct *work);
 +
 +
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1560,39 @@
+@@ -1125,19 +1584,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1792,7 +1823,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1147,7 +1602,8 @@
+@@ -1147,7 +1626,8 @@
  		return;
  	}
  	hash = hdtx_mirror_hash(d->eapol_mirror_mpdu, len);
@@ -1802,7 +1833,7 @@
  				    msecs_to_jiffies(40u))) {
  		hdtx_mirror.dup++;
  		hdtx_mirror.reason = 2u;
-@@ -1176,6 +1632,30 @@
+@@ -1176,6 +1656,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1833,7 +1864,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1678,303 @@
+@@ -1198,12 +1702,303 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -2139,7 +2170,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2353,18 @@
+@@ -1582,6 +2377,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -2158,7 +2189,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2541,14 @@
+@@ -1758,6 +2565,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -2173,7 +2204,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2561,13 @@
+@@ -1770,8 +2585,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -2188,7 +2219,23 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3067,6 +3863,813 @@
+@@ -2984,6 +3804,7 @@
+ 		}
+ 	}
+ 	INIT_WORK(&d->eapol_mirror_work, hdtx_eapol_mirror_workfn);
++	INIT_WORK(&d->cls5_rp_work, hdtx_cls5_rp_workfn);
+ 	INIT_DELAYED_WORK(&d->rx_early_drain, hdtx_rx_early_drain_workfn);
+ 	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
+ 	INIT_DELAYED_WORK(&d->kick, hdtx_kick_work);
+@@ -3045,6 +3866,7 @@
+ 	cancel_delayed_work_sync(&d->rx_early_drain);
+ 	cancel_work_sync(&d->rate_probe_work);
+ 	cancel_work_sync(&d->eapol_mirror_work);
++	cancel_work_sync(&d->cls5_rp_work);
+ 	if (d->ccmp_tfm) {
+ 		crypto_free_aead(d->ccmp_tfm);
+ 		d->ccmp_tfm = NULL;
+@@ -3067,6 +3889,889 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -2889,21 +2936,18 @@
 + * writes, no loops.  Gate is done by the caller (CLS5_MGMT_CLASS); default OFF
 + * leaves the wire/behavior byte-identical.  READ-ONLY diagnostics: cls5_rp*
 + * counters exposed via hi5622_data_tx_cls5_repost_counts(). */
-+int hi5622_data_tx_cls5_repost(struct hi5622_pci *ctx, const u8 *mpdu,
-+			       size_t len)
++static int hdtx_cls5_repost_run(struct hi5622_pci *ctx,
++				struct hi5622_data_tx *d,
++				const u8 *mpdu, size_t len)
 +{
-+	struct hi5622_data_tx *d;
 +	unsigned long flags;
 +	u16 seq;
 +	u32 key;
 +
-+	if (!ctx || !mpdu)
++	if (!ctx || !d || !mpdu)
 +		return -EINVAL;
 +	if (len < 24u || len > (size_t)HDTX_MPDU_MAX)
 +		return -EINVAL;
-+	if (!ctx->cfg || !ctx->cfg->data_tx)
-+		return -ENODEV;
-+	d = ctx->cfg->data_tx;
 +	if (!hi5622_ap_mlme || !hap_mlme_host_sme(hi5622_ap_mlme))
 +		return -EOPNOTSUPP;
 +	hdtx_mirror.cls5_rp++;
@@ -2986,6 +3030,85 @@
 +	return 0;
 +}
 +
++/* A118-fix54 (V1): the deferred class-5 re-post work item.  Runs in process
++ * context, sleeps the bounded delay (<=20 ms) so the re-post is an INDEPENDENT
++ * g0-id6 invocation after the outer mgmt-carrier post completes (no
++ * back-to-back frames from the same call stack), then runs the SAME bounded
++ * L3' re-post body.  At most one pending item (single work item, no loops). */
++static void hdtx_cls5_rp_workfn(struct work_struct *work)
++{
++	struct hi5622_data_tx *d = container_of(work, struct hi5622_data_tx,
++						cls5_rp_work);
++	struct hi5622_pci *ctx;
++	u8 *buf;
++	u16 len;
++	unsigned long flags;
++	u32 delay;
++
++	if (!d || !d->c || !d->c->ctx)
++		return;
++	ctx = d->c->ctx;
++	delay = (u32)hi5622_cls5_rp_delay_ms;
++	if (delay > 20u)
++		delay = 20u;
++	if (delay)
++		msleep(delay);
++	spin_lock_irqsave(&d->lock, flags);
++	if (!d->cls5_rp_pending) {
++		spin_unlock_irqrestore(&d->lock, flags);
++		return;
++	}
++	len = d->cls5_rp_len;
++	d->cls5_rp_pending = false;
++	spin_unlock_irqrestore(&d->lock, flags);
++	if (len < 24u || len > (u16)HDTX_MPDU_MAX)
++		return;
++	buf = kmalloc(len, GFP_KERNEL);
++	if (!buf)
++		return;
++	spin_lock_irqsave(&d->lock, flags);
++	memcpy(buf, d->cls5_rp_buf, len);
++	spin_unlock_irqrestore(&d->lock, flags);
++	d->cls5_rp_busy = 1u;
++	hdtx_mirror.cls5_rp_defer_run++;
++	hdtx_cls5_repost_run(ctx, d, buf, len);
++	d->cls5_rp_busy = 0u;
++	kfree(buf);
++}
++
++/* A118-fix54: public entry - validates, then either defers (CLS5_RP_DELAY_MS>0)
++ * or runs the fix53 inline path.  Default 0 = byte-identical to fix53. */
++int hi5622_data_tx_cls5_repost(struct hi5622_pci *ctx, const u8 *mpdu,
++			       size_t len)
++{
++	struct hi5622_data_tx *d;
++	unsigned long flags;
++
++	if (!ctx || !mpdu)
++		return -EINVAL;
++	if (len < 24u || len > (size_t)HDTX_MPDU_MAX)
++		return -EINVAL;
++	if (!ctx->cfg || !ctx->cfg->data_tx)
++		return -ENODEV;
++	d = ctx->cfg->data_tx;
++	if (!hi5622_ap_mlme || !hap_mlme_host_sme(hi5622_ap_mlme))
++		return -EOPNOTSUPP;
++	if (hi5622_cls5_rp_delay_ms && !d->cls5_rp_busy) {
++		/* Defer: copy the MPDU into the single work item (latest msg1 wins;
++		 * one pending item, no loops) and let the work item post it after
++		 * the bounded delay as an independent invocation. */
++		spin_lock_irqsave(&d->lock, flags);
++		memcpy(d->cls5_rp_buf, mpdu, len);
++		d->cls5_rp_len = (u16)len;
++		d->cls5_rp_pending = true;
++		spin_unlock_irqrestore(&d->lock, flags);
++		hdtx_mirror.cls5_rp_defer++;
++		schedule_work(&d->cls5_rp_work);
++		return 0;
++	}
++	return hdtx_cls5_repost_run(ctx, d, mpdu, len);
++}
++
 +/* A118-fix44: read-only counters for the mgmt_del line. */
 +void hi5622_data_tx_cls5_repost_counts(u32 *rp, u32 *ok, u32 *dedup, u32 *fail)
 +{
@@ -3002,7 +3125,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +4688,143 @@
+@@ -3085,6 +4790,145 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -3094,7 +3217,7 @@
 +	 * ctl[4]/[5]/[7] class-selector bytes the firmware sees. */
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
-+			       "data-tx cls5h: n=%u nrp=%u nout=%u st=%u rp=%u len=%u w4=0x%08x w8=0x%08x ctl=%02x/%02x/%02x rpctl=%02x/%02x/%02x cookie=0x%02x user=0x%04x f=0x%02x/0x%02x rc=%d c=%u\n",
++			       "data-tx cls5h: n=%u nrp=%u nout=%u st=%u rp=%u len=%u w4=0x%08x w8=0x%08x ctl=%02x/%02x/%02x rpctl=%02x/%02x/%02x cookie=0x%02x user=0x%04x f=0x%02x/0x%02x rc=%d c=%u dfr=%u/%u\n",
 +			       hdtx_mirror.hh_n, hdtx_mirror.hh_n_rp,
 +			       hdtx_mirror.hh_n_out, hdtx_mirror.hh_st,
 +			       hdtx_mirror.hh_rp, hdtx_mirror.hh_len,
@@ -3105,7 +3228,9 @@
 +			       hdtx_mirror.hh_rp_ctl7, hdtx_mirror.hh_cookie,
 +			       hdtx_mirror.hh_user, hdtx_mirror.hh_f0,
 +			       hdtx_mirror.hh_f1, hdtx_mirror.hh_rc,
-+			       hdtx_mirror.hh_committed);
++			       hdtx_mirror.hh_committed,
++			       hdtx_mirror.cls5_rp_defer,
++			       hdtx_mirror.cls5_rp_defer_run);
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
 +			       "data-tx gate2: en=%u cnt=%u vw=0x%08x mctx=0x%08x vap=0x%08x pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x\n",
@@ -3146,7 +3271,7 @@
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +4860,10 @@
+@@ -3120,9 +4964,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -3159,7 +3284,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +4887,7 @@
+@@ -3146,7 +4991,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -3168,7 +3293,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +4898,8 @@
+@@ -3157,6 +5002,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -3177,7 +3302,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +5233,38 @@
+@@ -3490,6 +5337,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -3218,20 +3343,21 @@
  
 --- a/hi5622_data_tx.h
 +++ b/hi5622_data_tx.h
-@@ -44,6 +44,12 @@
+@@ -44,6 +44,13 @@
  extern unsigned int hi5622_data_tx_kick;	/* A38: H2D TX-schedule kick */
  extern unsigned int hi5622_data_tx_notify_mode;	/* A40: 0 one-shot, 1 per-push */
  extern int hi5622_wedge_recover;		/* A115: owner-approved one-shot 0x0516 recovery (0=off) */
 +extern int hi5622_l2_wedge_recover;	/* A118-fix46/D259: L2 one-shot 0x0516 recovery (0=off) */
 +extern int hi5622_wedge_when;		/* A118-fix48/D261: 0=post-repost, 1=pre-drain */
 +extern int hi5622_cls5_ctl7;		/* A118-fix52/D264: 1=stamp ctl[7]=0x50 on L3' re-post only */
++extern int hi5622_cls5_rp_delay_ms;	/* A118-fix54: 0=inline, >0=deferred re-post */
 +struct hi5622_data_tx;
 +void hi5622_data_tx_l2_wedge_recover(struct hi5622_pci *ctx,
 +				     struct hi5622_data_tx *d);
  
  /* A34 (data_tx_user=1): the AP MLME work item calls this with the station's
   * firmware user (the AID posted by user_add g0 id7) after a successful
-@@ -52,6 +58,26 @@
+@@ -52,6 +59,26 @@
   * at 0 it is a no-op and nothing is allocated. */
  void hi5622_data_tx_peer_set(struct hi5622_pci *ctx, u16 user);
  
@@ -3258,7 +3384,7 @@
  /* A112: arm the one-shot DP-fetch-alive probe at the AUTHORIZED edge (records
   * the station MAC/AID, caps DP in-flight at the firmware 2-node bound until
   * the probe passes; called from hi5622_ap_mlme.c). */
-@@ -83,4 +109,95 @@
+@@ -83,4 +110,95 @@
  struct hi5622_cfg80211;
  void hi5622_data_tx_rx_early_start(struct hi5622_cfg80211 *c);
  

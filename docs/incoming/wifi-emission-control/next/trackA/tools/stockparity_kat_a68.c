@@ -1594,6 +1594,20 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.hh_rp = hdtx_cls5_repost_active ? 1u : 0u;") != NULL &&
 	      dt && strstr(dt, "rpctl=%02x/%02x/%02x") != NULL &&
 	      dt && strstr(dt, "n=%u nrp=%u nout=%u st=%u rp=%u") != NULL);
+	/* ---- A118-fix54 guards (V1 cadence): NEW default-OFF param
+	 * CLS5_RP_DELAY_MS defers the L3' class-5 re-post to ONE bounded work item
+	 * (payload copied, no lifetime race) after min(delay,20) ms as an
+	 * independent g0-id6 invocation; 0 = fix53 inline path byte-identical.
+	 * cls5h keeps st/nrp/rpctl and gains dfr=scheduled/run. */
+	check("A118-fix54 V1 deferred class-5 re-post work item (default-off)",
+	      dt && strstr(dt, "module_param_named(CLS5_RP_DELAY_MS, hi5622_cls5_rp_delay_ms, uint, 0644);") != NULL &&
+	      dt && strstr(dt, "static void hdtx_cls5_rp_workfn(struct work_struct *work)") != NULL &&
+	      dt && strstr(dt, "INIT_WORK(&d->cls5_rp_work, hdtx_cls5_rp_workfn);") != NULL &&
+	      dt && strstr(dt, "cancel_work_sync(&d->cls5_rp_work);") != NULL &&
+	      dt && strstr(dt, "if (hi5622_cls5_rp_delay_ms && !d->cls5_rp_busy)") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.cls5_rp_defer++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.cls5_rp_defer_run++;") != NULL &&
+	      dt && strstr(dt, "dfr=%u/%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
