@@ -25,6 +25,17 @@ TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.lo
   stock_setmac_once 87/87 PASS (29-call-site census); A68 84/84; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
+FIX35 DECODE MEMO (round426, DECODE ONLY - no module rebuild, no behavior change):
+  build/audit/a118fix35-decode.md sha256 c5684fd251db6f9b255d4e1db1253c8a04b7d895c97531202a3ec2a9155854ec
+  (139 lines): scheduler-submit condition FUN_0008F120 CA 0x8F120 - requires u8[vap+0xDF0]==1
+  (written ONLY by H2D g0 id 0x23 handler CA 0x8D4BC), a band TX-enabled VAP (vap[0x533]&3), and a
+  FILLED HAL request gate (*(u16*)(req+0x22) & 0x3F80) != 0 from the per-TID pending/validity assembler
+  (FUN_000EE4D4/FUN_000EF2A8) - then FUN_000B7474 + FUN_000961B6 + submit FUN_000B89C4.  sch0=0/err=0
+  means the df0 entry guard was false (the single id 0x23 switch never took).  Recommended read-only
+  test: the existing tx_kick row (vapsched enable/count, sched submit, handler_runs, direct_flag) on a
+  radiating vs silent boot; follow-up fix patch (bounded id 0x23 re-send or direct (user,tid) id 0x22)
+  needs owner approval + audit, NOT included here.
+
 FIRE-READ: data-tx mac2 line on a radiating vs silent boot; expect divergence in sch/cons-prod/drn/
   dfd/n33/m1-m2 even though mac{arm=2 g12=1} is identical.  If identical too, the gate is below the
   current host-readable map (next: class-5 announce-timeout/quarantine decode).  On a radiating boot
