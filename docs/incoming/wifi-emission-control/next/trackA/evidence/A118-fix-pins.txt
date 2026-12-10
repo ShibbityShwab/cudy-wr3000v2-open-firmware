@@ -1,36 +1,40 @@
-A118-fix (amended for round442/fix42) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round443/fix43) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix42, round442 pins) - params 113 unchanged (no new params)
-  module 135e46509443ff91c69eb9005a643f2315b485fe4688a47e47879e0c9ab40177 2323224 B 113 params
-  deploy fcecaade32679381d343854f8753bb3ab160ebb52aa1fe805f6d6bc1d68213fe  725612 B
-  builds /tmp/a118fix42/build2|build3 -> evidence build/audit/a118fix42/build{1,2}.log
+NEW (A118-fix43, round443 pins) - params 113 unchanged (no new params)
+  module acab09a7a820baf0167a02a6d010d44f51d8a9274d19424644f511e6ee19b4fe 2323396 B 113 params
+  deploy 184637cb6dcbec557a353ca4b99a3d3fdcca3d16b69bf3650d943ccae9b0fb20  725736 B
+  builds /tmp/a118fix43/build2|build3 -> evidence build/audit/a118fix43/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=113.
 
 PATCH 0088
-  sha256 29dcad9506b9de1715c90c3ddc8da12c8ea35f70c50463b2dbf3df984e065f9c
-         190256 B, 4536 lines, 101 hunks, 20 files, +3559/-121 lines
-  forward/reverse: build/audit/a118fix42/fwd-rev-check.txt
+  sha256 f66c6e41d1ed6f998d0f16a1bf7a0da769854ad7ce4a4342c393a18e45ebce6c
+         191160 B, 4552 lines, 101 hunks, 20 files, +3575/-121 lines
+  forward/reverse: build/audit/a118fix43/fwd-rev-check.txt
 
-FIX42 (mgmt-delivery variability, READ-ONLY): the dominant WPA3 blocker - client unicast mgmt auth
-  (subtype 0x0b) is not reliably delivered to the host boot-to-boot (A69 auth_to_client=0 vs 5-6).
-  New per-frame delivery counters (seen/auth/ok/drop/cntonly) + the g1-id13 census (id13/a30/p191) +
-  the cached RX mgmt filter state (filt/fv/fp/fe) + ap/sme state, emitted FIRST:
-    mgmt_del: seen=%u ok=%u drop=%u cntonly=%u auth=%u rx_ev=%u id13=%u a30=%u p191=%u
-              filt=0x%04x fv=%u fp=%u fe=%u ap=%u sme=%u
-  Candidate gates documented (filter 0x02EA programming/refresh, AP-start H2D ordering/host-SME
-  install, rx_enable/drain gate, hostapd registration timing) + bounded re-arm design R1 (re-post
-  existing 0x02EA filter frame once when fv=0), R2 (re-post existing per-VAP config family once when
-  fv=0 && id13>0), R3 (existing H2D liveness kick once after AP start) - design only, NO behavior
-  change in this patch; owner approval + audit required before implementing.
+DECODE MEMO (round443, READ-ONLY decode + one host-buffer ctl capture):
+  build/audit/a118fix43-decode.md sha256 ab0b28088204514eadbb68d90302c1ef5f80f078daff33715ac60c933266b52e
+  (106 lines): (b) cls5p ctl sample staleness explained - it reads the CLASS-5 MIRROR wire, never the
+  fix22 mgmt carrier's wire (hdtx_cls5_sample called only from hdtx_mirror_post_one; late refresh
+  passes NULL), ctl[7]=0x50 is stamped firmware-side by CA 0x60860 fallback; (a) A33 eapol_tx/msg1
+  count the DP-ring path which the mgmt carrier bypasses -> 0 expected; the real datum is A69
+  eapol_to_client=0 (class-5 submit/emission intermittency, same class as fix40 rw=0).  Override writes
+  correct offsets but ctl[5] is the frame-class nibble (must be 0 for a data-type EAPOL) - ctl[5] is
+  NOT the lever; emitting class is selected firmware-side (parity=0 fallback).  Fix43 instrumentation:
+  mgmt carrier captures the ACTUAL submitted ctl[4]/ctl[5]/ctl[7] into mgmt_state and exposes them on
+  the first line: 'mgmt_del: ... ctl=%02x/%02x/%02x ap_posts=%u ap_applied=%u'.  RECOMMENDED NEXT
+  BOUNDED FIX (needs owner approval + audit): L3' = after a committed msg1 post, also run the existing
+  class-5 direct mirror post for the same MPDU once (existing frame family + A27 fill, committed-safe
+  A115, one re-post per msg1) - the path that radiated in round437; alternative L2 bounded 0x0516
+  wedge recovery if the class-ring state is the blocker.  Do NOT stamp ctl[7] host-side, do NOT use
+  ctl[5] for emitting-class selection.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 99/99; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 100/100; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: a boot with auth_to_client=0 vs >=1 must differ in mgmt_del.  Expected signatures:
-  (a) filt=0x0000/fv=0 with id13>0 => RX mgmt filter not programmed (firmware drops unicast auth);
-  (b) seen/auth rising but ok=0 drop>0 => host dispatch drop; (c) id13=0 with drop/cntonly=0 =>
-  nothing reached the host path (rx-enable/arming gate); (d) cntonly>0 => mgmt_rx=0 misconfig.
-  Healthy: auth>=1 seen, ok>=1, filt nonzero/fv=1, then the A118 chain (auth response on air, msg1/2
-  -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED).  Default
-  behaviour byte-identical to fix41 (KAT/status only).
+FIRE-READ: mgmt_del ctl=%02x/%02x/%02x actual submitted mgmt wire (01/00/00 data-class; 01/<cls>/00
+  only with the override; 0x50 is firmware-side) + ap_posts/ap_applied; cls5p posts/applied + ring
+  ctrl w8; cls5 rw/ran/rh/rt; cls5d desc words; A69 eapol_to_client (real emission datum); A33
+  eapol_posts/msg1 expected 0 on the mgmt-carrier path (not a drop signal).  Radiating boot: A33
+  msg1=4, A69 eapol_to_client>=1 -> client msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED /
+  AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.

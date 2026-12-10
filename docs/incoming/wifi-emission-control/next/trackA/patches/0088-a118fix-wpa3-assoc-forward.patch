@@ -2960,7 +2960,7 @@
  MODULE_PARM_DESC(mgmt_ctl_parity,
  		 "mgmt TX control-block parity (A27 P1): 0=accepted line, ctl[4]/ctl[5] left zero (default), 1=vendor fill ctl[4]=0x01, ctl[5]=802.11 subtype");
  
-@@ -94,6 +109,54 @@
+@@ -94,6 +109,60 @@
  	u32		tx_posts;
  	u32		tx_refused;
  	u32		tx_errors;
@@ -2999,6 +2999,12 @@
 +	u32		eapol_body_bad;
 +	u32		cls5_posts;	/* A118-fix41 L3 msg1 posts seen */
 +	u32		cls5_applied;	/* ... with the L3 class override applied */
++	u8		cls5_ctl4;	/* A118-fix43: the ACTUAL submitted mgmt-carrier
++					 * ctl[4]/ctl[5]/ctl[7] bytes after the L3
++					 * override (the cls5p sample reads the
++					 * class-5 mirror wire, not this one) */
++	u8		cls5_ctl5;
++	u8		cls5_ctl7;
 +	u16		eapol_last_user;	/* A118-fix23: station user on the carrier */
 +	u8		tx_err_subtype;
 +	u16		tx_err_len;
@@ -3015,7 +3021,7 @@
  	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
  	 * deauth/disassoc/action requests; tx_protected counts the subset sent
  	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
-@@ -101,6 +164,12 @@
+@@ -101,6 +170,12 @@
  	u32		tx_robust;
  	u32		tx_protected;
  	u32		tx_status_events;	/* observed 0x01F3 config-syn */
@@ -3028,7 +3034,7 @@
  	u32		rx_events;		/* valid id-13 frames decoded */
  	u32		rx_delivered;
  	u32		rx_malformed;
-@@ -133,10 +202,18 @@
+@@ -133,10 +208,18 @@
  	u32		filter_errors;		/* build/post refusals */
  	u32		filter_last_bitmap;	/* last bitmap accepted by the gate */
  	bool		filter_valid;
@@ -3047,7 +3053,7 @@
  };
  
  /* The corrected carrier (sibling-gpl task-151) carries the 802.11 frame
-@@ -150,6 +227,7 @@
+@@ -150,6 +233,7 @@
  	return (u16)((u16)p[0] | ((u16)p[1] << 8));
  }
  
@@ -3055,7 +3061,7 @@
  /* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
   * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
   * Returns NULL when cfg80211 has not recorded one (before start_ap). */
-@@ -271,6 +349,13 @@
+@@ -271,6 +355,13 @@
  	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
  	if (p.protect)
  		mgmt_state.tx_protected++;
@@ -3069,7 +3075,7 @@
  	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
  	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
  	 * build the pair from one value - never "band" and "dst" separately. */
-@@ -279,16 +364,154 @@
+@@ -279,16 +370,154 @@
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
  		mgmt_state.tx_errors++;
@@ -3232,7 +3238,7 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
-@@ -419,6 +642,43 @@
+@@ -419,6 +648,43 @@
  	if (syn != HIMG_SYN_MGMT_TX_STATUS)
  		return false;
  	mgmt_state.tx_status_events++;
@@ -3276,7 +3282,7 @@
  	/* [U] body layout: log the prefix so the next lane can pin it.  Never
  	 * used for the cfg80211 status (see the completion policy). */
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -546,13 +806,56 @@
+@@ -546,13 +812,56 @@
  				     info_len, wire_len);
  	}
  	mgmt_state.rx_events++;
@@ -3335,7 +3341,7 @@
  		return;
  	}
  	for (i = 0; i < HI5622_CFG_MAX_VAPS; i++) {
-@@ -564,6 +867,7 @@
+@@ -564,6 +873,7 @@
  	}
  	if (!wdev) {
  		mgmt_state.rx_no_wdev++;
@@ -3343,7 +3349,7 @@
  		mutex_unlock(&c->lock);
  		return;
  	}
-@@ -579,13 +883,28 @@
+@@ -579,13 +889,28 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -3375,7 +3381,7 @@
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
  			     "cfg80211: mgmt RX delivered (subtype 0x%02x ch %u %u MHz rssi %d len %u) to the AP wdev\n",
-@@ -593,13 +912,228 @@
+@@ -593,13 +918,238 @@
  			     rx.frame_len);
  }
  
@@ -3489,6 +3495,13 @@
 +			(u8)(hi5622_cls5_mgmt_cls & 0x0fu);
 +		mgmt_state.cls5_applied++;
 +	}
++	/* A118-fix43: capture the ACTUAL submitted ctl bytes of the mgmt-carrier
++	 * wire (READ-ONLY host-buffer copy) so the next fire can prove the
++	 * override landed at the right offsets - the cls5p ctl= fields sample the
++	 * class-5 MIRROR wire, never this carrier's wire. */
++	mgmt_state.cls5_ctl4 = wire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS];
++	mgmt_state.cls5_ctl5 = wire[HIMG_HCC_HDR_LEN + HIMG_CTL_FRAME_CLASS];
++	mgmt_state.cls5_ctl7 = wire[HIMG_HCC_HDR_LEN + 7u];
 +	for (attempt = 0u; attempt < 3u; attempt++) {
 +		if (attempt) {
 +			mgmt_state.eapol_retries++;
@@ -3558,7 +3571,7 @@
 +	 * read-only counters + the cached RX mgmt filter state programmed at AP
 +	 * start) - the boot-to-boot auth(0x0b) delivery variability decider. */
 +	n = scnprintf(buf, len,
-+		      "mgmt_del: seen=%u ok=%u drop=%u cntonly=%u auth=%u rx_ev=%u id13=%u a30=%u p191=%u filt=0x%04x fv=%u fp=%u fe=%u ap=%u sme=%u\n",
++		      "mgmt_del: seen=%u ok=%u drop=%u cntonly=%u auth=%u rx_ev=%u id13=%u a30=%u p191=%u filt=0x%04x fv=%u fp=%u fe=%u ap=%u sme=%u ctl=%02x/%02x/%02x ap_posts=%u ap_applied=%u\n",
 +		      mgmt_state.del_seen, mgmt_state.del_ok,
 +		      mgmt_state.del_drop, mgmt_state.del_count_only,
 +		      mgmt_state.del_auth, mgmt_state.rx_events,
@@ -3568,7 +3581,10 @@
 +		      mgmt_state.filter_valid ? 1u : 0u,
 +		      mgmt_state.filter_posts, mgmt_state.filter_errors,
 +		      hi5622_ap_mlme,
-+		      hap_mlme_host_sme(hi5622_ap_mlme) ? 1u : 0u);
++		      hap_mlme_host_sme(hi5622_ap_mlme) ? 1u : 0u,
++		      mgmt_state.cls5_ctl4, mgmt_state.cls5_ctl5,
++		      mgmt_state.cls5_ctl7, mgmt_state.cls5_posts,
++		      mgmt_state.cls5_applied);
 +	if (n > 0 && n < (int)len) {
 +		int m2 = scnprintf(buf + n, len - (size_t)n,
 +				   "mgmt_dup: posts=%u skip=%u fail=%u\n",
@@ -3606,7 +3622,7 @@
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +1150,20 @@
+@@ -616,7 +1166,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,

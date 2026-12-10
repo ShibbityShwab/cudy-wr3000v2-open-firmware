@@ -1461,6 +1461,15 @@ int main(void)
 	      mg && strstr(mg, "mgmt_state.del_drop++;") != NULL &&
 	      mg && strstr(mg, "mgmt_state.del_count_only++;") != NULL &&
 	      mg && strstr(mg, "mgmt_del: seen=%u ok=%u drop=%u cntonly=%u auth=%u rx_ev=%u id13=%u a30=%u p191=%u") != NULL);
+	/* ---- A118-fix43 guards: capture the ACTUAL submitted mgmt-carrier ctl
+	 * bytes (host-buffer copy) after the L3 override - the cls5p ctl= fields
+	 * sample the class-5 MIRROR wire, never this carrier's wire, which is why
+	 * round442 read ctl[5]=0x00 despite CLS5_MGMT_CLS=1.  Read-only. */
+	check("A118-fix43 actual mgmt-carrier ctl capture (fix-staleness decider)",
+	      mg && strstr(mg, "A118-fix43: capture the ACTUAL submitted ctl bytes") != NULL &&
+	      mg && strstr(mg, "mgmt_state.cls5_ctl4 = wire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS];") != NULL &&
+	      mg && strstr(mg, "mgmt_state.cls5_ctl5 = wire[HIMG_HCC_HDR_LEN + HIMG_CTL_FRAME_CLASS];") != NULL &&
+	      mg && strstr(mg, "ctl=%02x/%02x/%02x ap_posts=%u ap_applied=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
