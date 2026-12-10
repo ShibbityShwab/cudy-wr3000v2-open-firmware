@@ -1570,6 +1570,18 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.hh_ctl7 = c0[7u];") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.hh_rc = rc;") != NULL &&
 	      dt && strstr(dt, "data-tx cls5h: n=%u len=%u w4=0x%08x w8=0x%08x") != NULL);
+	/* ---- A118-fix52 guards (D264): NEW default-OFF param CLS5_CTL7 gates the V2
+	 * test - host-stamp ctl[7]=0x50 on the deliberate L3' class-5 mirror re-post
+	 * wire ONLY (scoped by hdtx_cls5_repost_active, requires CLS5_MGMT_CLASS);
+	 * normal mirror posts / the mgmt carrier keep ctl[7]=0; one bounded frame per
+	 * committed msg1, existing g0-id6 family, committed-safe A115. */
+	check("A118-fix52 V2 ctl[7]=0x50 stamp scoped to the L3' re-post (default-off)",
+	      dt && strstr(dt, "module_param_named(CLS5_CTL7, hi5622_cls5_ctl7, uint, 0644);") != NULL &&
+	      dt && strstr(dt, "A118-fix52 (D264, V2 default-off)") != NULL &&
+	      dt && strstr(dt, "if (hdtx_cls5_repost_active && hi5622_cls5_ctl7 &&") != NULL &&
+	      dt && strstr(dt, "hi5622_mgmt_cls5_enabled())") != NULL &&
+	      dt && strstr(dt, "ctl0[7u] = 0x50u;") != NULL &&
+	      mg && strstr(mg, "int hi5622_mgmt_cls5_enabled(void)") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

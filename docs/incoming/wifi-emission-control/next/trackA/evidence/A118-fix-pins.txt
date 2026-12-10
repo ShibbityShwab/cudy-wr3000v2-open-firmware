@@ -1,39 +1,30 @@
-A118-fix (amended for round451/fix51) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round452/fix52) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix51, round451 pins) - params 115 unchanged (READ-ONLY decode + cls5h instrumentation)
-  module 5bf32b609fc51e4d0788cdaa054659eed39db04d6de0048ca5fa36055a1173af 2337068 B 115 params
-  deploy c4a95bd77f4f56c887d7770dd4141d5e0513f79341e75d0c829a73b7ed9c2363  731088 B
-  builds /tmp/a118fix51/build2|build3 -> evidence build/audit/a118fix51/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=115.
+NEW (A118-fix52, round452 pins) - params 116 (115 + CLS5_CTL7 default 0; D264 owner approval)
+  module b43d62656f83820d0a0922a8bd8a4dc30fecdd319ff9ff3dae0d3ee231fcf03d 2337864 B 116 params
+  deploy bcb4c771180524cb3ddf5299365871e781e4909031f067c58bdf17e0b6c594d4  731448 B
+  builds /tmp/a118fix52/build2|build3 -> evidence build/audit/a118fix52/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=116 (build.sh EXPECT_PARAMS updated).
 
 PATCH 0088
-  sha256 c346155dc0b2c784d671bf6dbe0ff324346351668925a5bfb81e330ac9f97810
-         213124 B, 5042 lines, 103 hunks, 20 files, +4046/-122 lines
-  forward/reverse: build/audit/a118fix51/fwd-rev-check.txt
+  sha256 10b2a5561e6d3bdc14bd03bf197d76f4c1069a5889c1d36f06e5f25369aa288c
+         214784 B, 5071 lines, 103 hunks, 20 files, +4075/-122 lines
+  forward/reverse: build/audit/a118fix52/fwd-rev-check.txt
 
-DECODE MEMO (round451): build/audit/a118fix51-decode.md sha256
-  df8b0a6b732b02b4db0146f87239d36bca945f21303950edebff810f5ca53210 (109 lines).  Round450 cls5q:
-  n=3 pok=3 ev=16/16, ctlpre==ctlpost, db/sts/an/ant all unchanged => hypothesis 1 CONFIRMED - the
-  mirror re-post never reaches the firmware class-5 submit.  Family trace: mirror re-post =
-  himg_build_hcc_mgmt_tx_data(data=true), g0 id 6 (HIMG_HCC_ID_MGMT at wire[6..7]), 48-B ctl block,
-  ctl[4]=0x01/ctl[5]=0x00/ctl[7]=0 host-side; the fix22 mgmt carrier uses the SAME builder/fields -
-  the class-5 direct submit is a firmware g0-id6 handler branch (parity=0 -> CA 0x60860 fallback stamps
-  ctl[7]=0x50 + class 5 -> CA 0xBFE54 chain -> CA 0xA7044 push+doorbell), not a separate host path.
-  New READ-ONLY line (host-buffer capture of the ACTUAL posted header/ctl words):
-  'data-tx cls5h: n=%u len=%u w4=0x%08x w8=0x%08x ctl=%02x/%02x/%02x cookie=0x%02x
-   user=0x%04x f=0x%02x/0x%02x rc=%d c=%u'.
-
-PROPOSED NEXT BOUNDED VARIANTS (D263, owner approval + audit; existing g0-id6 family only, one extra
-  frame per msg1, committed-safe A115, no new register addresses/writes): V2 (recommended first)
-  host-stamp ctl[7]=0x50 on the L3' re-post wire only; V1 decouple cadence via the mirror workqueue;
-  V3 independent mgmt-carrier invocation.  Deciders: cls5h family/id/ctl/rc, cls5q ring-word movement
-  + 0x01F3 delta, cls5 anchor node (rw=1), then A69 eapol_to_client>=1 -> handshake.
+FIX52 (D264, bounded V2): NEW param CLS5_CTL7 (uint 0644, default 0).  When CLS5_CTL7=1 AND
+  CLS5_MGMT_CLASS=1, the deliberate L3' class-5 mirror re-post host-stamps ctl[7]=0x50 on ITS wire
+  only (scoped by hdtx_cls5_repost_active; normal mirror posts + the fix22 mgmt carrier keep
+  ctl[7]=0; new read-only accessor hi5622_mgmt_cls5_enabled()).  One bounded g0-id6 frame per
+  committed msg1, committed-safe A115, no new register addresses/writes/loops.  cls5h shows the
+  posted ctl bytes (01/00/50 when applied); cls5q pre/post ring words + ev delta kept.  Defaults 0
+  byte-identical to fix51 (KAT).
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 108/108; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 109/109; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: cls5h family/id should be g0 id 6, f=0x08/0x02, ctl=01/00/00 (01/00/50 after V2), rc=0/c=1;
-  with V2 expect cls5q w8/db movement and/or cls5 anchor node rw=1 + 0x01F3 delta => class-5 submit
-  entered -> A69 eapol_to_client>=1 (0x888e PPDU) -> client msg1/msg2 -> hostapd msg3 -> 4-way, or the
-  next precise stop link.
+FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + WEDGE_WHEN=1 + CLS5_CTL7=1 => cls5h ctl=01/00/50 on
+  the L3' re-post frames (normal posts 01/00/00); then cls5q pre/post ring words and/or ev delta >0
+  and/or cls5 anchor node rw=1 => class-5 submit entered; then A69 eapol_to_client>=1 (0x888e PPDU)
+  -> client msg1/msg2 -> hostapd msg3 -> 4-way; or the next precise stop (then V1 cadence next).
+  Defaults 0 => byte-identical to fix51 (cls5h ctl=01/00/00, cls5q flat).
