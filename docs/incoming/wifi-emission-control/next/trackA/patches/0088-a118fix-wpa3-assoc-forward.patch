@@ -2315,7 +2315,7 @@
  	if (d->ccmp_tfm) {
  		crypto_free_aead(d->ccmp_tfm);
  		d->ccmp_tfm = NULL;
-@@ -3067,6 +3969,1064 @@
+@@ -3067,6 +3969,1076 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -2841,13 +2841,15 @@
 + *  - band0 lastauth snapshot at band+0x1AC4.. (A12/A14 decoded witness; band
 + *    object = u32[mctx+0x4B8], the verified mctx read);
 + *  - band-VAP list count u8[0x15CA1A] (A14 EV-456 verified literal);
-+ *  - band decode/forward counters band+0xCC5/+0xCCC/+0xCCD/+0xCCE (A27/A14).
++ *  - band0 RXCTX cc block CA 0x001758B0 (+0xCC0 of the band0 dev object CA
++ *    0x00174BF0): +0xCC5/+0xCCC/+0xCCD/+0xCCE (A12 O6 / A13 B0 / A16 pins).
 + *  The g1 item[20]/[21] counters (item_array+0x148/+0x158) are NOT read: the
 + *  item-array base is not in a verified read set (flagged [U] in the report).
 + *  No writes/loops/new addresses beyond these verified words. */
 +static void hdtx_split_confirm_sample(struct hi5622_pci *ctx)
 +{
 +	u32 slot0, base, mctx, band;
++	u32 w, x, y, z;
 +
 +	if (!ctx || !ctx->windows_programmed || !ctx->bar0)
 +		return;
@@ -2862,10 +2864,20 @@
 +		hdtx_mirror.sc_la0 = hi5622_fw_ram_read(ctx, band + 0x1AC4u);
 +		hdtx_mirror.sc_la1 = hi5622_fw_ram_read(ctx, band + 0x1AC8u);
 +		hdtx_mirror.sc_la2 = hi5622_fw_ram_read(ctx, band + 0x1ACCu);
-+		hdtx_mirror.sc_cc5 = hi5622_fw_ram_read(ctx, band + 0xCC5u) & 0xffu;
-+		hdtx_mirror.sc_ccc = hi5622_fw_ram_read(ctx, band + 0xCCCu) & 0xffu;
-+		hdtx_mirror.sc_ccd = hi5622_fw_ram_read(ctx, band + 0xCCDu) & 0xffu;
-+		hdtx_mirror.sc_cce = hi5622_fw_ram_read(ctx, band + 0xCCEu) & 0xffu;
++		/* A118-fix70b (audit B1): the cc block lives in the band0 RXCTX
++		 * block, NOT at bandobj+0xCC5.  A16 pins: band0 dev object CA
++		 * 0x00174BF0, cc block base +0xCC0 = CA 0x001758B0 (A12 O6 / A13
++		 * B0 / A14); fields are rxctx+0xCC5 = 0x001758B5 (cc5 = CRX-builder
++		 * G8 drop), +0xCCC/+0xCCD, +0xCCE = 0x001758BE (post failure).
++		 * Read the 16-byte block as four words and extract the byte lanes. */
++		w = hi5622_fw_ram_read(ctx, 0x001758B0u);
++		x = hi5622_fw_ram_read(ctx, 0x001758B4u);
++		y = hi5622_fw_ram_read(ctx, 0x001758B8u);
++		z = hi5622_fw_ram_read(ctx, 0x001758BCu);
++		hdtx_mirror.sc_cc5 = (x >> 8) & 0xffu;
++		hdtx_mirror.sc_ccc = z & 0xffu;
++		hdtx_mirror.sc_ccd = (z >> 8) & 0xffu;
++		hdtx_mirror.sc_cce = (z >> 16) & 0xffu;
 +	}
 +	hdtx_mirror.sc_vlist = hi5622_fw_ram_read(ctx, 0x0015CA1Au) & 0xffu;
 +	hdtx_mirror.sc_n++;
@@ -3380,7 +3392,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +5045,193 @@
+@@ -3085,6 +5057,193 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -3574,7 +3586,7 @@
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +5267,10 @@
+@@ -3120,9 +5279,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -3587,7 +3599,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +5294,7 @@
+@@ -3146,7 +5306,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -3596,7 +3608,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +5305,8 @@
+@@ -3157,6 +5317,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -3605,7 +3617,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +5640,38 @@
+@@ -3490,6 +5652,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);

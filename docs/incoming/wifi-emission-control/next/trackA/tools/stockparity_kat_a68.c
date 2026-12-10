@@ -1738,6 +1738,7 @@ int main(void)
 	      dt && strstr(dt, "A118-fix70 (READ-ONLY): bounded SPLIT-route confirm sampler") != NULL &&
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x00171329u)") != NULL &&
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, band + 0x1AC4u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x001758B0u)") != NULL &&
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015CA1Au)") != NULL &&
 	      dt && strstr(dt, "hdtx_split_confirm_sample(c->ctx);") != NULL &&
 	      dt && strstr(dt, "data-tx split_confirm: chip501=0x%02x la=0x%08x/0x%08x/0x%08x vlist=%u") != NULL &&

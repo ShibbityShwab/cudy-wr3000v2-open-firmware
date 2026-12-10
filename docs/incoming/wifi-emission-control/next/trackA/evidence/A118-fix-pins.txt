@@ -1,12 +1,23 @@
 A118-fix (amended for round465/fix68) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix70, round467 pins) - params 121 UNCHANGED (fix69 SPLIT-route read-only confirm)
-  module fd46c6d39c8e7380779c2d2a14f3a0cae5ddce34b4335acf47136a473ff4416a 2356088 B 121 params
-  deploy fbade5002c5fb0cdb22c43fec0f3affac0f1605fdfcd373474864a9b7863776d  737984 B
-  patch 0088 c9c92c272a119aeedaf6266c042a92a15d1b9c9d372117352ffb9ed539daad49 244524 B
-  builds /tmp/a118fix70/build2 -> evidence build/audit/a118fix70/build1.log
+NEW (A118-fix70b, round467 pins) - params 121 UNCHANGED (fix70 + audit-B1 cc address correction)
+  module 389a031579db6c13744e86bbe77858eed81f901007d7ae78f931e0d978d29220 2356144 B 121 params
+  deploy ca5cdedbac578ef13d646d1092b9ca4aca5313ea0d07bc3671cd412579a962b7  737988 B
+  patch 0088 16067de84931ec532afd75968cb17f995138facbdf421fd2e40bdab8825a23dd 245088 B
+  builds /tmp/a118fix70b/build2 -> evidence build/audit/a118fix70b/build1.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121; FULL KAT 28/28 EXIT 0 (A68 122/122;
-  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix70/).
+  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix70b/).
+
+FIX70b (audit B1): split_confirm's cc block CORRECTED to the A16-verified band0 RXCTX block - CA
+  0x001758B0 = band0 dev object CA 0x00174BF0 + 0xCC0 (A12 O6 / A13 B0 / A16 pins); fields
+  rxctx+0xCC5/+0xCCC/+0xCCD/+0xCCE = CAs 0x001758B5 / 0x001758BC / 0x001758BD / 0x001758BE (read as
+  words 0x1758B0/B4/B8/BC and byte-extracted), NOT bandobj+0xCC5.  Everything else unchanged: chip501
+  CA 0x00171329 (authgate mirror, A14; expect 0x02); la = band+0x1AC4/+0x1AC8/+0x1ACC (band from
+  verified mctx+0x4B8; A12/A14; expect 0 on no-auth); vlist = u8[0x0015CA1A] (A14 EV-456);
+  g1 item[20]/[21] still [U] (item-array base not verified) and NOT read - line keeps g1=NA/NA.
+  Strictly read-only, one bounded sample per status read; params 121; defaults byte-identical.
+  Fire-69 memo (build/audit/a118fix69-proposal2.md) also corrected to the rxctx cc addresses (sha now
+  02a6f3029300c1bc326a75e0f0e52dedcb36d690cdea799e4f559cb66a9e5daf).
 
 FIX70 (fix69 SPLIT-route confirm, READ-ONLY): new line 'data-tx split_confirm: chip501=0x%02x
   la=0x%08x/0x%08x/0x%08x vlist=%u cc=0x%02x/0x%02x/0x%02x/0x%02x g1=NA/NA n=%u', once per status
