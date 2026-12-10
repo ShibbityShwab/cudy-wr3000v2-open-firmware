@@ -1421,6 +1421,17 @@ int main(void)
 	check("A118-fix39f cand=1 always qual=0 (qual gate excludes dt candidate)",
 	      dt && strstr(dt, "A118-fix39f (round438 audit B1)") != NULL &&
 	      dt && strstr(dt, "if (hdtx_mirror.c5_cand != 1u &&") != NULL);
+	/* ---- A118-fix40 guards: P2 desc decode - raw descriptor-builder words for
+	 * the decoded node (0x00/0x04/0x08/0x10/0x1C/0x40 + f28/f2c) plus a bounded
+	 * ONE-STEP class-5 ring walk (anchor 0x0015D860 head/tail via fw_ram_read,
+	 * node via PKTRAM CA) so P2 (MAC processed/rejected) vs P3 (never processed)
+	 * vs P4 (host ring) is decidable.  Read-only; np/nl contract kept. */
+	check("A118-fix40 P2 desc decode + bounded class-5 ring walk (cls5d line)",
+	      dt && strstr(dt, "A118-fix40: P2 desc decode - raw descriptor-builder words") != NULL &&
+	      dt && strstr(dt, "A118-fix40: bounded ONE-STEP class-5 ring walk") != NULL &&
+	      dt && strstr(dt, "data-tx cls5d: w00=0x%08x w04=0x%08x w08=0x%08x w10=0x%08x w1c=0x%08x w40=0x%08x") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.d5_ran = hi5622_fw_ram_read(ctx, 0x0015D860u);") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.d5_rw = 1u;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
