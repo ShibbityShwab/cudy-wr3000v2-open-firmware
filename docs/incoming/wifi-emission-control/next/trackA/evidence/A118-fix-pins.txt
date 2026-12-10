@@ -1,33 +1,33 @@
-A118-fix (amended for round437/fix39d) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round438/fix39e) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix39d, round437 pins)
-  module b00435b66c617e48062e3c6a77f8c906d84ae843673d8540c1ca01c277a7fac7 2317272 B 111 params
-  deploy e4233932c8801ec6411d8833406b1ae7650d84a3ca6f7dec738f8e45b85e6722  722708 B
-  builds /tmp/a118fix39d/build2|build3 -> evidence build/audit/a118fix39d/build{1,2}.log
+NEW (A118-fix39e, round438 pins)
+  module 5b4542611b9f33a000b980af03487690cf0a0c025bd70f5e05acd510e87c982b 2317300 B 111 params
+  deploy d9a8659309696abaeca7a0e6605bbb1c028a98b221e9bb1795c72545684f058f  722708 B
+  builds /tmp/a118fix39e/build2|build3 -> evidence build/audit/a118fix39e/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 8f1db2749d7d9b67aae1fbf3bebc95bd0fd2f089ef5896aad5dcbec60ba60aec
-         179390 B, 4293 lines, 99 hunks, 20 files, +3342/-119 lines
-  forward/reverse: build/audit/a118fix39d/fwd-rev-check.txt
+  sha256 5a18fa6994dee2a72ee7eafeffc097eed2e977b8823c6c2aac8bd50d4963fe98
+         179812 B, 4299 lines, 99 hunks, 20 files, +3348/-119 lines
+  forward/reverse: build/audit/a118fix39e/fwd-rev-check.txt
 
-FIX39d (round436 fix39c smoke): head/tailp read as 0x0015d860 (anchor self-reference) so dec=0, but
-  dt=u32[0x0015D800]=0x0101cf48 IS a PKTRAM CA node pointer.  Addressing re-verified against the
-  proven A59 sampler (anchors A(c)=0x0015CA08+0xDF4+0x14*c, head=u32[A], tail=u32[A+4] via
-  fw_ram_read; data tail u32[0x0015D800]; node pointers PKTRAM CA 0x01000000..0x011DFFFF, node fields
-  via reg_read_ca).  Decode now tries dt -> tailp -> head (first in PKTRAM window), sets node/dec=1 and
-  evaluates the qual gate; exposes cand (0=none,1=dt,2=tailp,3=head).  Line (first, changed):
-  "data-tx cls5: node=0x%08x head=0x%08x tailp=0x%08x dt=0x%08x cand=%u st=0x%02x f28=0x%08x
-   f2c=0x%08x cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u cc=%u e4=%u cls=0x%02x len=%u fl=0x%02x
-   ctl=0x%02x/0x%02x/0x%02x qual=%u dec=%u nd=%u drn=%u n=%u np=%u nl=%u ev=%u kf=%u kn=%u"
-  Read-only; cls5 line FIRST; np/nl/n contract kept; one sample per committed direct EAPOL post +
-  one on the bounded late refresh.
+FIX39e (round437 audit B1): fix39d selected node=datalast (cand=1) but the node-field block required
+  node != datalast, so its fields were never decoded (dec=0 nd++).  Fix: guard is now
+  (node && (node != datalast || c5_cand == 1u)) - the cand=1 dt node is decoded unconditionally
+  (reg_read_ca +0x0C class/flags/len, +0xCC, +0xE4, +0x30->+0x33 st, +0x28, +0x2C), dec=1 set; the
+  node != datalast exclusion now only applies to the tailp/head fallbacks (cand 2/3).  Qual gate is
+  unchanged, so for cand=1 (node==dt) qual stays 0 BY DESIGN; dec=1 + D2 markers are the Test-A datum.
+  Line format unchanged (cand= marker): "data-tx cls5: node=0x%08x head=0x%08x tailp=0x%08x
+  dt=0x%08x cand=%u st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u
+  cc=%u e4=%u cls=0x%02x len=%u fl=0x%02x ctl=0x%02x/0x%02x/0x%02x qual=%u dec=%u nd=%u drn=%u
+  n=%u np=%u nl=%u ev=%u kf=%u kn=%u".  Read-only; cls5 FIRST; np/nl/n contract kept.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 94/94; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 95/95; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: cand=1 dt-decoded (round436 pattern) or cand=2/3 tailp/head; dec=1 sets node and D2
-  markers decide P2 (st==0x7/f28/f2c set) vs P3/A112 wedge (st==0 dfd==2); cand=0 nd>0 => anchor
-  self-reference, dt node is the classification datum; sampling contract np/nl/n holds (np=posts,
-  nl<=np, n=np+nl).  Then fix38 Test-A -> lever L2/L3/L4 (owner approval + audit).
+FIRE-READ: cand=1 dec=1 node=dt now populated (D2 st/f28/f2c); cand=2/3 can give qual=1; cand=0 nd>0
+  => anchor self-reference, dt node is the classification datum.  Then Test A: (i) no class-5 ring
+  node / qual=0 + drained => submit-side L3; (ii) st==0 dfd==2 => P3/A112 wedge L2; (iii) st==0x7 +
+  f28/f2c set + no air => P2; (iv) DP fetched (m1==m2) no air => DP-node fetch/emit gate.  np/nl/n
+  contract: np=committed direct posts, nl<=np, n=np+nl.

@@ -1991,7 +1991,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3067,6 +3679,437 @@
+@@ -3067,6 +3679,443 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -2316,7 +2316,13 @@
 +		hdtx_mirror.c5_node = node;
 +		hdtx_mirror.c5_qual = 0u;
 +		hdtx_mirror.c5_dec = 0u;
-+		if (node && node != datalast) {
++		/* A118-fix39e (round437 audit B1): the cand=1 (dt) candidate IS the
++		 * selected node - decode its fields unconditionally; the node !=
++		 * datalast guard now only excludes the data-tail for the tailp/head
++		 * fallbacks (cand 2/3).  For cand=1 the qual gate still requires
++		 * node != dt, so qual stays 0 by design while dec=1 and the D2
++		 * markers are reported for Test A. */
++		if (node && (node != datalast || hdtx_mirror.c5_cand == 1u)) {
 +			u32 w0c = hi5622_reg_read_ca(ctx, node + 0x0Cu);
 +
 +			hdtx_mirror.c5_dec = 1u;
@@ -2429,7 +2435,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +4128,73 @@
+@@ -3085,6 +4134,73 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -2503,7 +2509,7 @@
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +4230,10 @@
+@@ -3120,9 +4236,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2516,7 +2522,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +4257,7 @@
+@@ -3146,7 +4263,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2525,7 +2531,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +4268,8 @@
+@@ -3157,6 +4274,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -2534,7 +2540,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +4603,38 @@
+@@ -3490,6 +4609,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
