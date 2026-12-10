@@ -1,33 +1,31 @@
-A118-fix (amended for round461/fix63) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round462/fix64) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix63, round461 pins) - params 120 unchanged (audit-B1 R1 reachability fix)
-  module f26a53fde40d7b1d899427ac6afab839e8999c68e1e83a05b38cffcbd7d8915e 2349460 B 120 params
-  deploy a8cc536b248cc5c8c6d630cd67dfb8da009ac84990b38a43e2c4d97c2bc4522c  735544 B
-  builds /tmp/a118fix63/build2|build3 -> evidence build/audit/a118fix63/build{1,2}.log
+NEW (A118-fix64, round462 pins) - params 120 unchanged (D279 eligibility gating fix)
+  module e5acef094c74aec8058b27a1a8c932b81a74ca0290e6f654887c6d7389f3714d 2349540 B 120 params
+  deploy cc967b7837ef4a7381d6ef4e1357d1ecc7da81d181942fe93cc7dbf29d27f687  735568 B
+  builds /tmp/a118fix64/build2|build3 -> evidence build/audit/a118fix64/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=120.
 
 PATCH 0088
-  sha256 871afbf0d17253bd21478e07e25092c4ceeea717a6ee0944e9b3d1264cee67e9
-         234736 B, 5503 lines, 107 hunks, 20 files, +4479/-122 lines
-  forward/reverse: build/audit/a118fix63/fwd-rev-check.txt
+  sha256 60c5441aa11f3c577c82d83867c634270e77329bab533090aa645d0fac3f353a
+         235124 B, 5509 lines, 107 hunks, 20 files, +4485/-122 lines
+  forward/reverse: build/audit/a118fix64/fwd-rev-check.txt
 
-FIX63 (round460 audit B1): hi5622_mgmt_rearm_try() could never post - the intended fv=0/filt=0 trigger
-  makes filter_valid false, so the post condition (!filter_valid -> fail) took the FAIL branch, while
-  the healthy state (valid && bitmap) already returned at the early-out.  Fix: keep the healthy
-  early-out and the one-shot latch/counters; the post condition now requires only a usable cached
-  bitmap (fail only when !ctx || !hi5622_mgmt_filter || !filter_last_bitmap), so an fv=0/filt=0 boot
-  actually posts the cached RX mgmt filter once through the existing per-VAP config path
-  (himg_build_mgmt_filter + g0 id1 key 0x02EA frame post) and dmesg RE-ARMED fires on success; decider
-  rearm=attempts/ok/fail/done on the first mgmt_del line now reflects reality (1/1/0/1 with a cached
-  bitmap; 1/0/1/1 if no bitmap usable).  Bounds unchanged: one bounded action per boot, existing
-  config/frame-post path only, committed-safe A115, no loops/new registers; defaults 0 byte-identical.
+FIX64 (round461 fire D279): hi5622_mgmt_rearm_try() consumed the one-shot latch on an early status
+  read before the AP start cached the filter bitmap (filter_last_bitmap=0 -> rearm=1/0/1/1, no post).
+  Fix: ELIGIBILITY GATE before touching latch/counters - return unless hi5622_data_tx_ap_ready &&
+  mgmt_state.filter_last_bitmap != 0; the healthy early-out (filter_valid && bitmap) stays AFTER the
+  gate; latch/counters/post path unchanged after it (existing himg_build_mgmt_filter + g0 id1 key
+  0x02EA per-VAP config post, one bounded action per boot, committed-safe A115, no loops/new
+  registers).  A boot that never caches a bitmap stays rearm=0/0/0/0 (latch untouched; R2/R3 are the
+  documented fallbacks).  Defaults 0 byte-identical (KAT).
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 118/118; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 119/119; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: MGMT_REARM=1 on a no-auth boot class => mgmt_del rearm=1/1/0/1 + dmesg RE-ARMED (post
-  actually executed; 1/0/1/1 with no usable cached bitmap), post-re-arm fv/filt on the next status
-  read; if delivery recovers auth_to_client>=1 and the boot becomes a msg1 boot (A33 msg1>=1) -> WPA3
-  lane proceeds; if auth stays 0 => R1 insufficient -> R2/R3 next.  Healthy fv=1 boot / defaults 0 =>
-  rearm=0/0/0/0 (healthy early-out), byte-identical to fix61/fix62.
+FIRE-READ: MGMT_REARM=1 no-auth boot class => post-AP-start status read rearm=1/1/0/1 + dmesg
+  RE-ARMED (post actually executed), post-re-arm fv/filt next read; auth_to_client>=1 if delivery
+  recovers (boot becomes a msg1 boot, A33 msg1>=1) -> WPA3 lane proceeds; auth stays 0 => R1
+  insufficient -> R2/R3 next.  Healthy fv=1 / no-cache / defaults 0 => rearm=0/0/0/0 (byte-identical
+  to fix61/fix62/fix63).

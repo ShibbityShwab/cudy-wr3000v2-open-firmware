@@ -4259,7 +4259,7 @@
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
  			     "cfg80211: mgmt RX delivered (subtype 0x%02x ch %u %u MHz rssi %d len %u) to the AP wdev\n",
-@@ -593,13 +936,310 @@
+@@ -593,13 +936,316 @@
  			     rx.frame_len);
  }
  
@@ -4460,8 +4460,14 @@
 +
 +	if (!hi5622_mgmt_rearm || mgmt_state.rearm_done)
 +		return;
++	/* A118-fix64 (D279): ELIGIBILITY GATE - the one-shot latch may only be
++	 * consumed once the AP start sequence has completed AND the driver has
++	 * cached the mgmt filter bitmap.  Status reads before that (e.g. the early
++	 * boot read) must NOT consume the latch or bump the attempt counters. */
++	if (!hi5622_data_tx_ap_ready || !mgmt_state.filter_last_bitmap)
++		return;
 +	if (mgmt_state.filter_valid && mgmt_state.filter_last_bitmap)
-+		return;		/* the device filter state is already valid */
++		return;		/* healthy: the device filter state is already valid */
 +	mgmt_state.rearm_done = 1u;	/* one-shot, whatever the outcome */
 +	mgmt_state.rearm_attempts++;
 +	/* A118-fix63 (round460 audit B1): the intended trigger is fv=0/filt=0,
@@ -4572,7 +4578,7 @@
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +1256,20 @@
+@@ -616,7 +1262,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,

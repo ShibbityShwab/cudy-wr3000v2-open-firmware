@@ -1694,6 +1694,15 @@ int main(void)
 	      mg && strstr(mg, "if (!ctx || !hi5622_mgmt_filter || !mgmt_state.filter_last_bitmap) {") != NULL &&
 	      mg && strstr(mg, "if (mgmt_state.filter_valid && mgmt_state.filter_last_bitmap)") != NULL &&
 	      mg && strstr(mg, "mgmt_state.rearm_done = 1u;") != NULL);
+	/* ---- A118-fix64 guards (D279): the R1 re-arm one-shot latch must not be
+	 * consumed before the AP start sequence has cached the filter bitmap - an
+	 * eligibility gate (AP ready && cached bitmap != 0) returns WITHOUT touching
+	 * rearm_done/attempts; the healthy early-out stays after it. */
+	check("A118-fix64 R1 re-arm eligibility gate (no latch before AP start cache)",
+	      mg && strstr(mg, "A118-fix64 (D279): ELIGIBILITY GATE") != NULL &&
+	      mg && strstr(mg, "if (!hi5622_data_tx_ap_ready || !mgmt_state.filter_last_bitmap)") != NULL &&
+	      mg && strstr(mg, "if (mgmt_state.filter_valid && mgmt_state.filter_last_bitmap)") != NULL &&
+	      mg && strstr(mg, "mgmt_state.rearm_done = 1u;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
