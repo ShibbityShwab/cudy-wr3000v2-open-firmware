@@ -1,12 +1,24 @@
 A118-fix (amended for round465/fix68) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix70b, round467 pins) - params 121 UNCHANGED (fix70 + audit-B1 cc address correction)
-  module 389a031579db6c13744e86bbe77858eed81f901007d7ae78f931e0d978d29220 2356144 B 121 params
-  deploy ca5cdedbac578ef13d646d1092b9ca4aca5313ea0d07bc3671cd412579a962b7  737988 B
-  patch 0088 16067de84931ec532afd75968cb17f995138facbdf421fd2e40bdab8825a23dd 245088 B
-  builds /tmp/a118fix70b/build2 -> evidence build/audit/a118fix70b/build1.log
+NEW (A118-fix71, round468 pins) - params 121 UNCHANGED (g1 item[20]/[21] decisive counters)
+  module d8f3c4076003f0bcc19893c06d4c126b61fede0ab4b9917ff06ef836752deed8 2356644 B 121 params
+  deploy dc27179198c75b3d8616e01501cc7975a328c884c548bd091e5d8095f910b33a  738184 B
+  patch 0088 77b26f6ef79c3a55fe019731227cb0dc4c7a8725dab5218907938a523c514ebd 246246 B
+  builds /tmp/a118fix71/build2 -> evidence build/audit/a118fix71/build1.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121; FULL KAT 28/28 EXIT 0 (A68 122/122;
-  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix70b/).
+  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix71/).
+
+FIX71 (decisive SPLIT delta): g1 item-array decode - group1 item_array = 0x001191B8 (static template;
+  live via gbase=u32[0x00171FC4], item_array=u32[gbase+0x10]); item layout 16 B, per-item post-stats
+  counter = u32 at item_array+id*16+8 (A12 g1 id13 +13*16+8; A13 I1) => item[20] (g1/id0x14 local
+  report) CA 0x00119300, item[21] (g1/id0x15) CA 0x00119310, 32-bit LE.  split_confirm line format now:
+  'data-tx split_confirm: chip501=0x%02x la=0x%08x/0x%08x/0x%08x vlist=%u cc=0x%02x/0x%02x/0x%02x/
+  0x%02x g1=0x%08x i20=0x%08x i21=0x%08x n=%u' (g1=live item_array pointer, expect 0x001191b8;
+  i20/i21 raw counters).  Read-only, one bounded sample per status read, pointer chain validated to
+  fw-RAM CA range; params 121; defaults byte-identical.  EXPECTED fire (genuine no-auth boot, after
+  client auth burst): chip501=0x02, la=0/0/0, g1=0x001191b8; if i20/i21 DELTA across the burst >0 =>
+  SPLIT confirmed (scoped CA 0xB9D16-0xB9D20 patch candidate, OWNER APPROVAL required); delta=0 =>
+  pre-class/log-free drop => NOT addressable read-only => STOP.  (cc static 0 supports the latter.)
 
 FIX70b (audit B1): split_confirm's cc block CORRECTED to the A16-verified band0 RXCTX block - CA
   0x001758B0 = band0 dev object CA 0x00174BF0 + 0xCC0 (A12 O6 / A13 B0 / A16 pins); fields

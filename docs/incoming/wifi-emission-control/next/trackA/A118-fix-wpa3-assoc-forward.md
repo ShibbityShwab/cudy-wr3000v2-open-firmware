@@ -1,8 +1,8 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round467/fix70b; module 389a0315, params 121)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round468/fix71; module d8f3c407, params 121)
 
-STATUS: host-only tree at fix70b (module **389a0315** 2,356,144 B, params 121; deploy **ca5cdedb**
-737,988 B; patch 0088 sha **16067de8**).  fix70b = audit-B1 address correction: split_confirm's cc
-block now reads the A16-verified band0 RXCTX block CA 0x001758B0 (rxctx+0xCC0), NOT bandobj+0xCC5.  fix66 = READ-ONLY decode (R4 no-op, host filter lane
+STATUS: host-only tree at fix71 (module **d8f3c407** 2,356,644 B, params 121; deploy **dc271791**
+738,184 B; patch 0088 sha **77b26f6e**).  fix71 = READ-ONLY g1 item[20]/[21] counter decode +
+instrumentation (decisive SPLIT-route delta; item-array base established: 0x001191B8).  fix66 = READ-ONLY decode (R4 no-op, host filter lane
 closed); fix67 = READ-ONLY firmware decode + FIRMWARE-PATCH PROPOSAL (CA 0x906C8 FC 0xB0 forward-flag
 store; owner approval required, NOT applied); fix67b/fix68 = audit corrections + bounded READ-ONLY
 class-object confirm instrumentation (`data-tx mgmt_cls:`, params 121).
@@ -53,9 +53,9 @@ stay 121; defaults 0 remain fix65 behavior; no driver change in this round.
 
 ## Pins
 
-module      389a031579db6c13744e86bbe77858eed81f901007d7ae78f931e0d978d29220 2356144 B 121 params
-deploy      ca5cdedbac578ef13d646d1092b9ca4aca5313ea0d07bc3671cd412579a962b7  737988 B
-patch 0088  16067de84931ec532afd75968cb17f995138facbdf421fd2e40bdab8825a23dd 245088 B
+module      d8f3c4076003f0bcc19893c06d4c126b61fede0ab4b9917ff06ef836752deed8 2356644 B 121 params
+deploy      dc27179198c75b3d8616e01501cc7975a328c884c548bd091e5d8095f910b33a  738184 B
+patch 0088  77b26f6ef79c3a55fe019731227cb0dc4c7a8725dab5218907938a523c514ebd 246246 B
 split_confirm memo  build/audit/a118fix69-proposal2.md sha 6ab3b5964610fdb770aa727b51ca9af2dbde8a8172bb65d0770a9469c644091f
 memo        build/audit/a118fix66-decode.md sha 7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87
 KAT         last full run 28/28 exit 0 (A68 120/120; TrackA-5 87/87; harness 55/55) - unchanged by fix66.
@@ -100,6 +100,34 @@ authored bytes must still be applied to F1b and re-verified/hash-pinned before a
 
 No firmware patch applied; no flash writes; module unchanged at the fix67 round (7ed2c3ee, params
 121, patch 0088 0dee3795) at that time.
+
+## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
+
+* Static decode (A12 sections 2/4-5, A13 G2/I1, A14 section 5.2): the group1 HCC item array is
+  **0x001191B8** (static template, also reachable live via group array: gbase = u32[0x00171FC4],
+  item_array = u32[gbase+0x10]); item layout is 16 B, the per-item post-stats counter is the u32 at
+  **item_array + id*16 + 8** (A12: g1 id13 stats = +13*16+8; A13 I1) => **item[20] (g1/id0x14
+  firmware-local report) counter CA 0x00119300, item[21] (g1/id0x15) counter CA 0x00119310**, 32-bit
+  little-endian.  The driver reads the pointer chain (u32[0x00171FC4] -> +0x10) and validates the
+  result is in the fw-RAM CA range before reading the two counters - bounded, read-only.
+* `data-tx split_confirm:` now exposes (format updated, same single once-per-status-read sample):
+
+      data-tx split_confirm: chip501=0x%02x la=0x%08x/0x%08x/0x%08x vlist=%u cc=0x%02x/0x%02x/0x%02x/0x%02x g1=0x%08x i20=0x%08x i21=0x%08x n=%u
+
+  where g1 = the live item_array pointer (expect 0x001191B8), i20/item21 = the raw 32-bit counters.
+  Nothing else changes (chip501 CA 0x00171329; la = band0 lastauth band+0x1AC4..; vlist u8[0x15CA1A];
+  cc = band0 RXCTX block CA 0x001758B0 fields).  Strictly read-only, one bounded sample per status
+  read, no writes/loops; params 121; defaults byte-identical.
+* Expected first-fire reads (GENUINE NO-AUTH boot, after the client auth burst): `chip501=0x02`;
+  `la=0/0/0`; `g1=0x001191b8`; **i20/i21 delta across the auth burst is the decisive field**: delta>0
+  => the firmware-LOCAL g1 id0x14/0x15 report path ran => **SPLIT confirmed** (scoped CA
+  0xB9D16-0xB9D20 patch candidate; OWNER APPROVAL required); delta=0 => the frame never reached the
+  local-report path either => pre-class/log-free drop => **NOT addressable read-only => STOP** and
+  record the firmware-side consequence.  (cc counters static 0 would support the latter.)
+* Build pins: module d8f3c407 (2,356,644 B, params 121), deploy dc271791 (738,184 B), patch 0088
+  77b26f6e (246,246 B / 5751 lines / 107 hunks / 20 files); two clean byte-identical builds (CC=64,
+  warnings=0, ALL GATES PASS); FULL KAT 28/28 exit 0 (A68 122/122; TrackA-5 87/87; harness 55/55);
+  fwd/rev identical (build/audit/a118fix71/).
 
 ## A118-fix70 - bounded READ-ONLY SPLIT-route confirm instrumentation (round467)
 

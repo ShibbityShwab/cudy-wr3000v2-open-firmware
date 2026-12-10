@@ -1742,7 +1742,13 @@ int main(void)
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015CA1Au)") != NULL &&
 	      dt && strstr(dt, "hdtx_split_confirm_sample(c->ctx);") != NULL &&
 	      dt && strstr(dt, "data-tx split_confirm: chip501=0x%02x la=0x%08x/0x%08x/0x%08x vlist=%u") != NULL &&
-	      dt && strstr(dt, "g1=NA/NA n=%u") != NULL);
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x00171FC4u)") != NULL &&
+	      dt && strstr(dt, "iarr + 20u * 16u + 8u") != NULL &&
+	      dt && strstr(dt, "gbase <= 0x0217FFECu") != NULL &&
+	      dt && strstr(dt, "iarr <= 0x0217FEA4u") != NULL &&
+	      dt && strstr(dt, "A118-fix71b (audit B1)") != NULL &&
+	      dt && strstr(dt, "A118-fix71b (audit B2)") != NULL &&
+	      dt && strstr(dt, "g1=0x%08x i20=0x%08x i21=0x%08x n=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
