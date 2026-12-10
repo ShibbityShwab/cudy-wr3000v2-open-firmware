@@ -1,74 +1,66 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round458/fix60; module 3c95e793)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round459/fix61; module 5c6aae73)
 
-STATUS: host-only driver change (NO firmware/device/box contact; fix60 = D270 Option A carrier-lane
-variant behind NEW default-0 param CLS5_LANE).  Base tree = A118 (module 6de1b06c...).  Current module
-**3c95e793...** (2,347,512 B, **params 119**); strip-debug deploy **8dfc3187...** (734,520 B).
-params 119 = 118 + CLS5_LANE (default 0).  ap_mlme=0/1 + WPA2 unchanged.  Patch 0088 (sha
-**88b9aaa4...**, 229,840 B / 5407 lines / 106 hunks / 20 files, +4390/-122).
+STATUS: host-only driver change (NO firmware/device/box contact; fix61 = round458 audit-B1 fix on the
+CLS5_LANE carrier lane: re-entry guard + sticky lane tag).  Base tree = A118 (module 6de1b06c...).
+Current module **5c6aae73...** (2,347,804 B, **params 119**); strip-debug deploy **1377d1bb...**
+(734,652 B).  NO new params (119 unchanged).  ap_mlme=0/1 + WPA2 unchanged.  Patch 0088 (sha
+**e18e8fa0...**, 231,025 B / 5428 lines / 106 hunks / 20 files, +4411/-122).
 
-## 0. D270 Option A rationale
+## 0. Round458 audit B1 evidence and this fix
 
-round457 cls5qd fire: g0-id6 mirror/post fallback NOT taken (queue words bandobj+0xD78..0xD84
-identical pre/post, credit/window/desc zero, 0x01F3 ev flat 14/14) even though V5 ctl[4]=0x00
-(rpctl=00/00/50) was wire-verified => host-side emission lane through the g0-id6 mirror/post family is
-EXHAUSTED (V1/V2/V5 negative).  CONTRAST: round437-a118fix39d RADIATED (A69 eapol_to_client=2
-min=max=155 FromDS + hostapd RSN Message 1/4 PMKID x3) via the fix37c publish-first mgmt-class
-carrier path; round439 attempt3 decoded a class-5 node.  D270 (owner, standing continue): Option A -
-re-test that carrier lane with a DATA-SHAPE body/EAPOL payload, no firmware patch, no new register
-addresses.
+With CLS5_LANE=1, hi5622_data_tx_cls5_repost() called hi5622_mgmt_tx_eapol_host_sme(ctx, mpdu, len,
+0u); that function after its committed post calls hi5622_data_tx_cls5_repost(ctx, mpdu, len) (fix44
+hook) whenever CLS5_MGMT_CLASS=1 - so the lane path called the mgmt carrier again.  No lane-active
+guard existed (hi5622_cls5_lane is only the module param); each new committed msg1 re-entered the
+lane => recursion/re-posts beyond the announced ONE bounded additional frame (violating A115/no-loops).
+Also hh_lane was the last-sample tag (reset to 0 by normal mirror posts), so ln=1 was not sticky.
 
-## 1. Fix60 - CLS5_LANE carrier-lane variant (NEW param, DEFAULT 0)
+**Fix61:**
+1. **Re-entry guard:** new file-scope `static bool hdtx_cls5_lane_active`, set TRUE only around the
+   lane's carrier call and cleared immediately after; the public L3' entry now starts with
+   `if (hdtx_cls5_lane_active) return 0;` so the nested entry from the carrier's own fix44 post-commit
+   hook returns immediately.  Result: **exactly ONE bounded additional carrier frame per committed
+   msg1, no recursion, no loops** (documented choice: guard at the public entry - simplest safe
+   combination; the fix44 hook remains untouched for non-lane paths).
+2. **Sticky lane tag for the fire verdict:** new `hh_lane_sticky` set to 1 whenever a lane sample
+   occurs; cls5h keeps `ln=%u` (last-sample lane) and now also prints **`hls=%u`** (sticky lane-used
+   tag) at the end of the line, so a later normal mirror post cannot hide that lane 1 ran.
+3. Bounds unchanged: one bounded additional frame per committed msg1, existing fix37c carrier function
+   only, committed-safe A115 additional bounded transmission, no new register addresses/writes/loops.
+   Defaults 0 (CLS5_LANE=0 or CLS5_MGMT_CLASS=0) remain byte-identical to fix59 (KAT clause).
 
-* **NEW module param `CLS5_LANE`** (uint 0644, default **0**; params 119).
-* When `CLS5_LANE=1` AND `CLS5_MGMT_CLASS=1`, the deliberate per-committed-msg1 emission uses the
-  **PROVEN fix37c publish-first mgmt-class carrier path** (the round437 radiation path): the public
-  L3' entry returns the SAME committed msg1 MPDU to
-  `hi5622_mgmt_tx_eapol_host_sme(ctx, mpdu, len, 0u)` - the fix22 g0-id6 mgmt carrier with the
-  fix37b publish-first ordering - as ONE bounded additional frame per committed msg1.  It carries the
-  committed msg1 MPDU itself (EAPOL-Key 1/4 shape: ethertype 0x888e, FromDS data header
-  f=0x08/0x02, AP BSSID/client addresses from the msg1 frame), committed-safe per A115 (additional
-  bounded transmission, never a retry of the committed post), existing carrier functions only, no new
-  register addresses/writes/loops.
-* **Defaults 0 (CLS5_LANE=0 and/or CLS5_MGMT_CLASS=0) are byte-identical to fix59** (KAT clause).
-* **Instrumentation:** counters `cls5_lane_posts/ok/fail`; cls5h now tags the lane used with
-  **`ln=%u`** (0 = mirror/fallback lane, 1 = carrier lane) at the end of the line; posted fc/ctl remain
-  on cls5h (and on the msg-carrier dmesg/summary).  All cls5q/cls5qd sampling stays; cls5p/cls5_rp
-  unchanged.
-
-## 2. Expected first-fire reads (round458)
+## 1. Expected first-fire reads (round459)
 
 Fuel: CLS5_MGMT_CLASS=1 WEDGE_RECOVER=1 (+WEDGE_WHEN=1) **CLS5_LANE=1**:
-* cls5h `ln=1` on the carrier-lane re-posts; `cls5_lane_posts/ok` advance (one bounded carrier frame
-  per committed msg1); posted fc/ctl as expected (the msg1 carrier wire: ctl=01/00/00 per the round443
-  mgmt_del evidence; the lane re-post re-uses the proven carrier builder);
-* then **A69 eapol_to_client>=1** (0x888e PPDU on air; 155-B FromDS expected as round437) + hostapd
-  **RSN Message 1/4** => the carrier lane emits; then client msg1/msg2 -> hostapd msg3 -> 4-way
-  (AUTHORIZED/CONNECTED);
-* if no air: cls5h `ln=1` + cls5q/cls5qd show which firmware route the carrier frame takes (the
-  existing instrumentation now covers both lanes); the carrier frame itself is wire-verified by the
-  earlier rounds (round443 mgmt_del ctl/accepted posts).
-* **Defaults 0:** byte-identical to fix59 (ln=0, mirror lane, no new behavior).
+* `cls5_lane_posts/ok = 1 per committed msg1` with NO recursion (guarded) - the counters in the mgmt
+  summary / cls5h context;
+* cls5h `ln=1` and sticky **`hls=1`** (lane tag survives later mirror posts); posted fc/ctl on cls5h;
+* then **A69 eapol_to_client>=1** + hostapd **RSN Message 1/4** => the carrier lane emits (round437
+  radiation path) -> client msg1/msg2 -> hostapd msg3 -> 4-way (AUTHORIZED/CONNECTED);
+* if no air: `cls5q`/`cls5qd` show which firmware route the carrier frame takes (both lanes now
+  instrumented); the carrier frame itself is wire-verified by the earlier rounds (round443 mgmt_del
+  ctl evidence).
+* **Defaults 0:** byte-identical to fix59 (`ln=0 hls=0`, mirror lane, no new behavior).
 
-## 3. Tests / pins
+## 2. Tests / pins
 
 * Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=119;
-  module 3c95e7938c56845321cbd5df318108fed1dc91a82686080bad522e8fce7d39c9 2347512 B,
-  deploy 8dfc318752df438ff21256a50ee75498c7483d389eff48f36e0c68a75369de2f 734520 B.
+  module 5c6aae7340bac6341601fed859eba56c62b92ee2064a55e354112d0b72571cd0 2347804 B,
+  deploy 1377d1bb1aac1b4623fba82268352290f3238715b324b7474872f8868ec86754 734652 B.
 * FULL run-kat.sh all 28 blocks: exit 0 (FULL_KAT_RC=0), 28/28 KAT: PASS, 0 FAIL
-  (build/audit/a118fix60/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site census);
-  A68 115/115 (new fix60 guard: lane scoping + inertness), A60 PASS, A56 24/24; harness 55/55.
-* Patch 0088: 229,840 B, 5407 lines, 106 hunks, 20 files, +4390/-122; fwd/rev identical
-  (build/audit/a118fix60/).
-* build.sh EXPECT_PARAMS updated 118 -> 119 (A118-fix60 CLS5_LANE; comment records the reason).
+  (build/audit/a118fix61/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site census);
+  A68 116/116 (new fix61 guard: re-entry guard/no-recursion/one-additional-frame + sticky tag),
+  A60 PASS, A56 24/24; harness 55/55.
+* Patch 0088: 231,025 B, 5428 lines, 106 hunks, 20 files, +4411/-122; fwd/rev identical
+  (build/audit/a118fix61/).
 
-## 4. Pins
+## 3. Pins
 
-new module  3c95e7938c56845321cbd5df318108fed1dc91a82686080bad522e8fce7d39c9 2347512 B 119 params
-new deploy  8dfc318752df438ff21256a50ee75498c7483d389eff48f36e0c68a75369de2f  734520 B
-patch 0088  88b9aaa4a4b89de5e50eb812a52fe6a45ed4347e2994b9f4721d35e4bd1f52b9 229840 B
-            5407 lines 106 hunks 20 files +4390/-122
-KAT full 28/28 exit 0 (A68 115/115; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
+new module  5c6aae7340bac6341601fed859eba56c62b92ee2064a55e354112d0b72571cd0 2347804 B 119 params
+new deploy  1377d1bb1aac1b4623fba82268352290f3238715b324b7474872f8868ec86754  734652 B
+patch 0088  e18e8fa07a0a240abf063b0586abd4169af659f48c60a8162afa3c71880e3ab0 231025 B
+            5428 lines 106 hunks 20 files +4411/-122
+KAT full 28/28 exit 0 (A68 116/116; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
 References: A118 report; A27 sections 3.1-3.6 [V]; A28; A29; A59/A60; fix56 memo sha 4945c090;
-fix58 memo sha 3d85b810; round457 cls5qd evidence; round437 radiation reference; D256/D258/D259/D261/
-D264/D267/D270 approvals; firmware F1b sha bac39a19; box hostapd full/mbedtls sha fef44f3b; hostapd
-2026.08.07~831364bf.
+fix58 memo sha 3d85b810; D256/D258/D259/D261/D264/D267/D270 approvals; firmware F1b sha bac39a19; box
+hostapd full/mbedtls sha fef44f3b; hostapd 2026.08.07~831364bf.

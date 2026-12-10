@@ -1,32 +1,32 @@
-A118-fix (amended for round458/fix60) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round459/fix61) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix60, round458 pins) - params 119 (118 + CLS5_LANE default 0; D270 Option A approval)
-  module 3c95e7938c56845321cbd5df318108fed1dc91a82686080bad522e8fce7d39c9 2347512 B 119 params
-  deploy 8dfc318752df438ff21256a50ee75498c7483d389eff48f36e0c68a75369de2f  734520 B
-  builds /tmp/a118fix60/build2|build3 -> evidence build/audit/a118fix60/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=119 (build.sh EXPECT_PARAMS updated).
+NEW (A118-fix61, round459 pins) - params 119 unchanged (audit-B1 lane recursion fix)
+  module 5c6aae7340bac6341601fed859eba56c62b92ee2064a55e354112d0b72571cd0 2347804 B 119 params
+  deploy 1377d1bb1aac1b4623fba82268352290f3238715b324b7474872f8868ec86754  734652 B
+  builds /tmp/a118fix61/build2|build3 -> evidence build/audit/a118fix61/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=119.
 
 PATCH 0088
-  sha256 88b9aaa4a4b89de5e50eb812a52fe6a45ed4347e2994b9f4721d35e4bd1f52b9
-         229840 B, 5407 lines, 106 hunks, 20 files, +4390/-122 lines
-  forward/reverse: build/audit/a118fix60/fwd-rev-check.txt
+  sha256 e18e8fa07a0a240abf063b0586abd4169af659f48c60a8162afa3c71880e3ab0
+         231025 B, 5428 lines, 106 hunks, 20 files, +4411/-122 lines
+  forward/reverse: build/audit/a118fix61/fwd-rev-check.txt
 
-FIX60 (D270 Option A): round457 cls5qd proved the g0-id6 mirror/post fallback is NOT taken (queue
-  words band+0xD78.. unchanged, credit/window zero, ev flat) => host emission lane exhausted.  NEW param
-  CLS5_LANE (uint 0644, default 0): when 1 AND CLS5_MGMT_CLASS=1, the deliberate per-committed-msg1
-  emission uses the PROVEN fix37c publish-first mgmt-class carrier path (round437 radiation path:
-  hi5622_mgmt_tx_eapol_host_sme with fix37b ordering) to post ONE bounded additional frame carrying
-  the SAME committed msg1 MPDU (EAPOL-Key 0x888e shape, FromDS f=0x08/0x02, AP/client addresses from
-  msg1), committed-safe A115, existing carrier functions only, no new register addresses/writes/loops.
-  Counters cls5_lane_posts/ok/fail; cls5h tags the lane with ln=%u (0=mirror, 1=carrier); cls5q/cls5qd
-  sampling unchanged; cls5p/cls5_rp unchanged.  Defaults 0 => byte-identical to fix59 (KAT).
+FIX61 (round458 audit B1): the CLS5_LANE carrier-lane call to hi5622_mgmt_tx_eapol_host_sme re-enters
+  the lane via that function's post-commit fix44 hook (hi5622_data_tx_cls5_repost) with no guard =>
+  recursion/re-posts beyond the one-frame bound; hh_lane (last-sample tag) was not sticky.  Fix:
+  file-scope static bool hdtx_cls5_lane_active set TRUE only around the lane's carrier call, cleared
+  after, and the public L3' entry returns immediately when the guard is set (nested hook entry ->
+  EXACTLY ONE bounded additional carrier frame per committed msg1, no recursion/loops, fix44 hook
+  untouched for non-lane paths).  Sticky hh_lane_sticky tag set on lane use; cls5h keeps ln=%u and
+  adds hls=%u (sticky).  Bounds unchanged (existing fix37c carrier only, committed-safe A115, no new
+  registers/writes/loops); defaults 0 byte-identical to fix59 (KAT).
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 115/115; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 116/116; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + CLS5_LANE=1 => cls5h ln=1 + cls5_lane_posts/ok >=1
-  (one bounded carrier frame per committed msg1, posted fc/ctl on cls5h); then A69
-  eapol_to_client>=1 (0x888e on air, 155-B FromDS expected as round437) + hostapd RSN Message 1/4 =>
-  carrier lane emits; then client msg1/msg2 -> hostapd msg3 -> 4-way.  If no air: cls5q/cls5qd show
-  which route the carrier frame takes.  Defaults 0 => byte-identical to fix59 (ln=0).
+FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + CLS5_LANE=1 => cls5_lane_posts/ok = 1 per committed
+  msg1 with NO recursion (guarded); cls5h ln=1 hls=1 (sticky) + posted fc/ctl; then A69
+  eapol_to_client>=1 + hostapd RSN Message 1/4 => carrier lane emits -> client msg1/msg2 -> hostapd
+  msg3 -> 4-way (AUTHORIZED/CONNECTED); if no air: cls5q/cls5qd show the route taken.  Defaults 0 =>
+  byte-identical to fix59 (ln=0 hls=0).

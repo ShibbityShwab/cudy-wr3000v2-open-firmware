@@ -1401,7 +1401,7 @@
  	struct delayed_work	rx_early_drain;
  	u32			rx_early_left;
  	/* A68: software CCMP TX for the mirror */
-@@ -939,6 +1081,275 @@
+@@ -939,6 +1081,276 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1594,6 +1594,7 @@
 +	u32 cls5_lane_ok;
 +	u32 cls5_lane_fail;
 +	u32 hh_lane;		/* lane of the LAST cls5h sample (0=mirror, 1=carrier) */
++	u32 hh_lane_sticky;	/* A118-fix61: sticky 'lane 1 was used' tag */
 +	u32 cls5_rp_valid;
 +	u16 cls5_rp_seq;
 +	u32 cls5_rp_key;
@@ -1677,7 +1678,7 @@
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1399,6 @@
+@@ -988,21 +1400,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1699,7 +1700,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1416,62 @@
+@@ -1020,6 +1417,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1762,7 +1763,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1567,58 @@
+@@ -1115,6 +1568,64 @@
  	return 0;
  }
  
@@ -1809,6 +1810,12 @@
 + * latched the same MPDU hash).  This flag is set ONLY around the L3' inner
 + * post; the dedup check/latch runs for every normal post as before. */
 +static bool hdtx_repost_bypass_dedup;
++/* A118-fix61 (round458 audit B1): the CLS5_LANE carrier-lane call invokes the
++ * fix37c mgmt carrier, whose post-commit fix44 hook calls
++ * hi5622_data_tx_cls5_repost() again.  This flag makes that nested entry return
++ * immediately, so exactly ONE bounded additional carrier frame is issued per
++ * committed msg1 and there is no recursion. */
++static bool hdtx_cls5_lane_active;
 +
 +static void hdtx_gate2_sample(struct hi5622_data_tx *d);
 +static void hdtx_schedlast_sample(struct hi5622_data_tx *d);
@@ -1821,7 +1828,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1629,39 @@
+@@ -1125,19 +1636,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1868,7 +1875,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1147,7 +1671,8 @@
+@@ -1147,7 +1678,8 @@
  		return;
  	}
  	hash = hdtx_mirror_hash(d->eapol_mirror_mpdu, len);
@@ -1878,7 +1885,7 @@
  				    msecs_to_jiffies(40u))) {
  		hdtx_mirror.dup++;
  		hdtx_mirror.reason = 2u;
-@@ -1176,6 +1701,30 @@
+@@ -1176,6 +1708,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1909,7 +1916,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1747,315 @@
+@@ -1198,12 +1754,315 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -2227,7 +2234,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2434,18 @@
+@@ -1582,6 +2441,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -2246,7 +2253,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2622,14 @@
+@@ -1758,6 +2629,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -2261,7 +2268,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2642,13 @@
+@@ -1770,8 +2649,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -2276,7 +2283,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -2984,6 +3861,7 @@
+@@ -2984,6 +3868,7 @@
  		}
  	}
  	INIT_WORK(&d->eapol_mirror_work, hdtx_eapol_mirror_workfn);
@@ -2284,7 +2291,7 @@
  	INIT_DELAYED_WORK(&d->rx_early_drain, hdtx_rx_early_drain_workfn);
  	INIT_DELAYED_WORK(&d->poll, hdtx_poll_work);
  	INIT_DELAYED_WORK(&d->kick, hdtx_kick_work);
-@@ -3045,6 +3923,7 @@
+@@ -3045,6 +3930,7 @@
  	cancel_delayed_work_sync(&d->rx_early_drain);
  	cancel_work_sync(&d->rate_probe_work);
  	cancel_work_sync(&d->eapol_mirror_work);
@@ -2292,7 +2299,7 @@
  	if (d->ccmp_tfm) {
  		crypto_free_aead(d->ccmp_tfm);
  		d->ccmp_tfm = NULL;
-@@ -3067,6 +3946,991 @@
+@@ -3067,6 +3953,1004 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -3221,6 +3228,11 @@
 +	d = ctx->cfg->data_tx;
 +	if (!hi5622_ap_mlme || !hap_mlme_host_sme(hi5622_ap_mlme))
 +		return -EOPNOTSUPP;
++	/* A118-fix61 (audit B1): nested entry from the lane's own carrier post
++	 * (fix44 hook) must return immediately - exactly one additional carrier
++	 * frame per committed msg1, no recursion, no loops. */
++	if (hdtx_cls5_lane_active)
++		return 0;
 +	if (hi5622_cls5_lane) {
 +		/* A118-fix60 (D270 Option A): OPTION A carrier lane - re-post the SAME
 +		 * committed msg1 MPDU through the PROVEN fix37c publish-first
@@ -3232,12 +3244,20 @@
 +		if (!hi5622_mgmt_cls5_enabled())
 +			return -EOPNOTSUPP;
 +		hdtx_mirror.cls5_lane_posts++;
++		/* A118-fix61: set the lane-active guard for the duration of the
++		 * carrier call (its fix44 post-commit hook will hit the guard and
++		 * return) -> exactly ONE bounded additional carrier frame. */
++		hdtx_cls5_lane_active = true;
 +		lrc = hi5622_mgmt_tx_eapol_host_sme(ctx, mpdu, len, 0u);
++		hdtx_cls5_lane_active = false;
 +		if (!lrc)
 +			hdtx_mirror.cls5_lane_ok++;
 +		else
 +			hdtx_mirror.cls5_lane_fail++;
 +		hdtx_mirror.hh_lane = 1u;
++		/* A118-fix61: sticky lane tag for the fire verdict (hh_lane itself
++		 * is reset to 0 by later normal mirror samples). */
++		hdtx_mirror.hh_lane_sticky = 1u;
 +		return lrc;
 +	}
 +	if (hi5622_cls5_rp_delay_ms) {
@@ -3284,7 +3304,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +4949,167 @@
+@@ -3085,6 +4969,168 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -3396,7 +3416,7 @@
 +			       hdtx_mirror.qd_ev_post);
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
-+			       "data-tx cls5h: n=%u nrp=%u nout=%u st=%u rp=%u len=%u w4=0x%08x w8=0x%08x ctl=%02x/%02x/%02x rpctl=%02x/%02x/%02x cookie=0x%02x user=0x%04x f=0x%02x/0x%02x rc=%d c=%u dfr=%u/%u/%u ln=%u\n",
++			       "data-tx cls5h: n=%u nrp=%u nout=%u st=%u rp=%u len=%u w4=0x%08x w8=0x%08x ctl=%02x/%02x/%02x rpctl=%02x/%02x/%02x cookie=0x%02x user=0x%04x f=0x%02x/0x%02x rc=%d c=%u dfr=%u/%u/%u ln=%u hls=%u\n",
 +			       hdtx_mirror.hh_n, hdtx_mirror.hh_n_rp,
 +			       hdtx_mirror.hh_n_out, hdtx_mirror.hh_st,
 +			       hdtx_mirror.hh_rp, hdtx_mirror.hh_len,
@@ -3411,7 +3431,8 @@
 +			       hdtx_mirror.cls5_rp_defer,
 +			       hdtx_mirror.cls5_rp_defer_run,
 +			       hdtx_mirror.cls5_rp_follow,
-+			       hdtx_mirror.hh_lane);
++			       hdtx_mirror.hh_lane,
++			       hdtx_mirror.hh_lane_sticky);
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
 +			       "data-tx gate2: en=%u cnt=%u vw=0x%08x mctx=0x%08x vap=0x%08x pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x\n",
@@ -3452,7 +3473,7 @@
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +5145,10 @@
+@@ -3120,9 +5166,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -3465,7 +3486,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +5172,7 @@
+@@ -3146,7 +5193,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -3474,7 +3495,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +5183,8 @@
+@@ -3157,6 +5204,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -3483,7 +3504,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +5518,38 @@
+@@ -3490,6 +5539,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);

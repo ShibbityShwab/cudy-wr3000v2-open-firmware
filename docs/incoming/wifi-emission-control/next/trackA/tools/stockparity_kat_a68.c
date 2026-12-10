@@ -1658,6 +1658,19 @@ int main(void)
 	      dt && strstr(dt, "hi5622_mgmt_tx_eapol_host_sme(ctx, mpdu, len, 0u);") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.cls5_lane_posts++;") != NULL &&
 	      dt && strstr(dt, "ln=%u") != NULL);
+	/* ---- A118-fix61 guards (round458 audit B1): the CLS5_LANE carrier-lane call
+	 * invokes the fix37c mgmt carrier whose fix44 post-commit hook re-enters the
+	 * L3' lane entry; a file-scope lane-active guard makes the nested entry return
+	 * immediately => exactly ONE bounded additional carrier frame per committed
+	 * msg1, no recursion/loops.  Sticky hh_lane_sticky tag for the verdict. */
+	check("A118-fix61 lane re-entry guard (one additional frame, no recursion)",
+	      dt && strstr(dt, "static bool hdtx_cls5_lane_active;") != NULL &&
+	      dt && strstr(dt, "A118-fix61 (round458 audit B1)") != NULL &&
+	      dt && strstr(dt, "if (hdtx_cls5_lane_active)") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_lane_active = true;") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_lane_active = false;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.hh_lane_sticky = 1u;") != NULL &&
+	      dt && strstr(dt, "hls=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
