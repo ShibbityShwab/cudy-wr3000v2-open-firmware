@@ -1395,6 +1395,17 @@ int main(void)
 	      dt && strstr(dt, "n=%u np=%u nl=%u") != NULL &&
 	      dt && strstr(dt, "hdtx_cls5_sample(ctx, d, wire, (u16)len);") != NULL &&
 	      dt && strstr(dt, "hdtx_cls5_sample(d->c->ctx, d, NULL, 0u);") != NULL);
+	/* ---- A118-fix39d guards: the data tail u32[0x0015D800] is ALSO a node
+	 * pointer candidate (round436: dt=0x0101cf48 in PKTRAM CA range); the node
+	 * decode tries dt -> tailp -> head (PKTRAM CA 0x01000000..0x011DFFFF) and
+	 * exposes cand (0=none,1=dt,2=tailp,3=head) for unambiguous classification.
+	 * Read-only, A59-matched addressing. */
+	check("A118-fix39d dt node candidate + cand marker (A59-matched addressing)",
+	      dt && strstr(dt, "A118-fix39d: the data tail u32[0x0015D800] is ALSO a node-pointer") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_cand = 1u;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_cand = 2u;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_cand = 3u;") != NULL &&
+	      dt && strstr(dt, "cand=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
