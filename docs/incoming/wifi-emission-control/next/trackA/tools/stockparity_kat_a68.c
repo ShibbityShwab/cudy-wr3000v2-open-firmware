@@ -1561,6 +1561,15 @@ int main(void)
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x001750C8u)") != NULL &&
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015D860u)") != NULL &&
 	      dt && strstr(dt, "data-tx cls5q: n=%u pok=%u ev=%u/%u ctlpre=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x") != NULL);
+	/* ---- A118-fix51 guards: READ-ONLY cls5h line captures the EXACT posted H2D
+	 * header/ctl words of the mirror direct post (family/id at wire[4..7],
+	 * ctl[4]/[5]/[7]) so the g0-id6 class selector is provable from box-out. */
+	check("A118-fix51 cls5h actual H2D header/ctl capture (read-only)",
+	      dt && strstr(dt, "A118-fix51: exact H2D header/ctl words of the MIRROR direct post") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.hh_w4 = (u32)wire[4]") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.hh_ctl7 = c0[7u];") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.hh_rc = rc;") != NULL &&
+	      dt && strstr(dt, "data-tx cls5h: n=%u len=%u w4=0x%08x w8=0x%08x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

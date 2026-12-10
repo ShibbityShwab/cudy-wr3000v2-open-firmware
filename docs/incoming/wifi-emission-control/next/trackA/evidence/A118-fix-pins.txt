@@ -1,34 +1,39 @@
-A118-fix (amended for round450/fix50) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round451/fix51) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix50, round450 pins) - params 115 unchanged
-  module 2a134b4c66ab816d5b67f4df3174c4ffaa9946899110d868cef612ebb9415a16 2335952 B 115 params
-  deploy 00a73564bebf8fc07eb3f2d9aa64561853c9102ab5e8cb9e6570707ccc266299  730604 B
-  builds /tmp/a118fix50/build2|build3 -> evidence build/audit/a118fix50/build{1,2}.log
+NEW (A118-fix51, round451 pins) - params 115 unchanged (READ-ONLY decode + cls5h instrumentation)
+  module 5bf32b609fc51e4d0788cdaa054659eed39db04d6de0048ca5fa36055a1173af 2337068 B 115 params
+  deploy c4a95bd77f4f56c887d7770dd4141d5e0513f79341e75d0c829a73b7ed9c2363  731088 B
+  builds /tmp/a118fix51/build2|build3 -> evidence build/audit/a118fix51/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=115.
 
 PATCH 0088
-  sha256 b722d3361a18bd0f5fb166f26ee415b0d29af984f50f6a69fc2ef9447c1fcf59
-         210795 B, 4990 lines, 103 hunks, 20 files, +3994/-122 lines
-  forward/reverse: build/audit/a118fix50/fwd-rev-check.txt
+  sha256 c346155dc0b2c784d671bf6dbe0ff324346351668925a5bfb81e330ac9f97810
+         213124 B, 5042 lines, 103 hunks, 20 files, +4046/-122 lines
+  forward/reverse: build/audit/a118fix51/fwd-rev-check.txt
 
-FIX50 (READ-ONLY chain-stop decode): round449 pre-drain fire VERIFIED the ordering (cls5p wedge
-  =1/1/1/0 dfdb=2 dfda=0 wh=1 dfde=2 - recovery ran BEFORE the re-post and drained 2->0) and
-  cls5_rp=4/4/0/0 real re-posts, yet cls5 node=0 cand=0 rw=0 ran/rh/rt=0x0015D860 and A69
-  eapol_to_client=0; independent pcap 240 frames with 0 x 0x888e (no EAPOL on air).  Fix50 adds a
-  bounded PAIRED pre/post read-only sample around the L3' mirror re-post: class-5 ring ctrl literal
-  0x001750C8 words (w0/w4/w8/wC/w10), class-5 anchor 0x0015D860 head/tail (fw-RAM; A59 constants
-  re-verified: A(5)=0x0015CA08+0xDF4+0x14*5), class-ring doorbell/status CAs (perlink+0x410/+0x10/
-  +0x14 reg reads), 0x01F3 count + mirror post_ok delta.  New line:
-  'data-tx cls5q: n=%u pok=%u ev=%u/%u ctlpre=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x
-   ctlpost=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x db=0x%08x/0x%08x sts=0x%08x/0x%08x
-   an=0x%08x/0x%08x ant=0x%08x/0x%08x'.  Read-only, one bounded set per sample, no writes/loops.
+DECODE MEMO (round451): build/audit/a118fix51-decode.md sha256
+  df8b0a6b732b02b4db0146f87239d36bca945f21303950edebff810f5ca53210 (109 lines).  Round450 cls5q:
+  n=3 pok=3 ev=16/16, ctlpre==ctlpost, db/sts/an/ant all unchanged => hypothesis 1 CONFIRMED - the
+  mirror re-post never reaches the firmware class-5 submit.  Family trace: mirror re-post =
+  himg_build_hcc_mgmt_tx_data(data=true), g0 id 6 (HIMG_HCC_ID_MGMT at wire[6..7]), 48-B ctl block,
+  ctl[4]=0x01/ctl[5]=0x00/ctl[7]=0 host-side; the fix22 mgmt carrier uses the SAME builder/fields -
+  the class-5 direct submit is a firmware g0-id6 handler branch (parity=0 -> CA 0x60860 fallback stamps
+  ctl[7]=0x50 + class 5 -> CA 0xBFE54 chain -> CA 0xA7044 push+doorbell), not a separate host path.
+  New READ-ONLY line (host-buffer capture of the ACTUAL posted header/ctl words):
+  'data-tx cls5h: n=%u len=%u w4=0x%08x w8=0x%08x ctl=%02x/%02x/%02x cookie=0x%02x
+   user=0x%04x f=0x%02x/0x%02x rc=%d c=%u'.
+
+PROPOSED NEXT BOUNDED VARIANTS (D263, owner approval + audit; existing g0-id6 family only, one extra
+  frame per msg1, committed-safe A115, no new register addresses/writes): V2 (recommended first)
+  host-stamp ctl[7]=0x50 on the L3' re-post wire only; V1 decouple cadence via the mirror workqueue;
+  V3 independent mgmt-carrier invocation.  Deciders: cls5h family/id/ctl/rc, cls5q ring-word movement
+  + 0x01F3 delta, cls5 anchor node (rw=1), then A69 eapol_to_client>=1 -> handshake.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 107/107; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 108/108; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: cls5q n>=1 pok>=1 per L3' re-post.  All pre==post + anchor stays 0x0015D860 => push never
-  happens (hypothesis 1: the host mirror re-post does not reach the firmware class-5 submit);
-  w8/db move but no anchor node => hypothesis 2 (pushed but not enqueued on the sampled ring / gate
-  word zero); anchor node appears (rw=1) => hypothesis 3 (fetch/emit gate despite the L2 drain).
-  Then A69 eapol_to_client>=1 or the precise chain link that stops.
+FIRE-READ: cls5h family/id should be g0 id 6, f=0x08/0x02, ctl=01/00/00 (01/00/50 after V2), rc=0/c=1;
+  with V2 expect cls5q w8/db movement and/or cls5 anchor node rw=1 + 0x01F3 delta => class-5 submit
+  entered -> A69 eapol_to_client>=1 (0x888e PPDU) -> client msg1/msg2 -> hostapd msg3 -> 4-way, or the
+  next precise stop link.
