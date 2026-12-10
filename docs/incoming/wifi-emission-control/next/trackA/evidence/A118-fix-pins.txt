@@ -1,33 +1,32 @@
-A118-fix (amended for round447/fix47) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round448/fix48) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix47, round447 pins) - params 114 unchanged (D258/D259/D260 approvals)
-  module 4fd42d58d897dfc91ef1950cd91aa273e47cd02ecbb42c39fb13641adb8cff6e 2331100 B 114 params
-  deploy 3e4648cccb16d4f75c92c7133f1f19e7d7f0e76a56211acc02eb6b23e3ca5d48  728620 B
-  builds /tmp/a118fix47/build2|build3 -> evidence build/audit/a118fix47/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=114.
+NEW (A118-fix48, round448 pins) - params 115 (114 + WEDGE_WHEN, default 0; D261 owner approval)
+  module 57bb9aa2ee3aab30e9786cff183108941724e1a75a7c4de0cc17159bb4ea111c 2331744 B 115 params
+  deploy cda1d734fae59d1b4081850ed9e114127246d1ff19ce6150b55a3a890df53a9f  728936 B
+  builds /tmp/a118fix48/build2|build3 -> evidence build/audit/a118fix48/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=115 (tools/build.sh EXPECT_PARAMS updated).
 
 PATCH 0088
-  sha256 7bf51ff79f9e772fe9452cf2d3d5bf8a21e694889586d6a93430798d51e41c97
-         203035 B, 4835 lines, 103 hunks, 20 files, +3839/-122 lines
-  forward/reverse: build/audit/a118fix47/fwd-rev-check.txt
+  sha256 944755dff830f22a2a07e6e45270c88854d85657bece261c6976c65f461d7a35
+         204811 B, 4864 lines, 103 hunks, 20 files, +3868/-122 lines
+  forward/reverse: build/audit/a118fix48/fwd-rev-check.txt
 
-FIX47 (round446 audit B1 - L3' dedup suppression fix): the outer hdtx_mirror_post_one() latched the
-  MPDU hash, so the inner L3' post hit the 40 ms mirror dedup and returned before the class-5 post;
-  cls5_rp ok counted the attempt, no fresh sample was taken and the L2 signature check ran on the
-  outer/stale sample.  Fix: scoped `hdtx_repost_bypass_dedup` bool set ONLY around the inner L3' post
-  (dedup gate `if (!hdtx_repost_bypass_dedup && hdtx_mirror_dedup_check(...))`, no latch recorded for
-  the bypassed re-post); honest counters (ok only if post_ok advanced && dup unchanged, else fail++);
-  cls5/cls5d + gate2 samples refreshed AFTER the re-post and BEFORE the L2 signature check.  L2
-  one-shot recovery unchanged (l2_done latch, existing 0x0516 family, committed-safe A115).  Defaults 0
-  byte-identical to fix46 (KAT clause).  Expected: cls5_rp=attempts/attempts/0/0 per committed msg1
-  with CLS5_MGMT_CLASS=1; wedge ran/ok>=1 with dfdb=2 -> dfda<=1 only after the refreshed signature.
+FIX48 (D261 wedge timing): round447 fires showed the L2 gating works (fire A: cls5_rp=5/5/0/0,
+  wedge=1/1/1/0 dfdb=2 dfda=0 - drain ran 2->0; fire B dfd=0 boot: wedge=0/0/0/0) but BOTH silent:
+  the re-posts had already happened BEFORE the wedge drain.  NEW param WEDGE_WHEN (uint 0644, default
+  0): 0 = current post-repost ordering; 1 = PRE-DRAIN - when WEDGE_RECOVER=1 and the early read-only
+  sample shows dfd==2 BEFORE the first committed msg1 class-5 re-post, run the SAME existing 0x0516
+  one-shot recovery BEFORE the re-post window.  SHARED l2_done latch: max ONE recovery per boot across
+  both timings; signature-gated, existing 0x0516 family only, committed-safe A115, no new register
+  addresses.  cls5p line exposes the timing used: wedge=%u/%u/%u/%u dfdb=%u dfda=%u wh=%u (wh=0/1).
+  Defaults WEDGE_WHEN=0 + WEDGE_RECOVER=0 byte-identical to fix47 (KAT).
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 104/104; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 105/105; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 => cls5_rp=attempts/attempts/0/0 (actual class-5 push)
-  + fresh cls5/cls5d sample after the re-post; wedge ran>=1 ok>=1 dfdb=2 dfda<=1; then A69
-  eapol_to_client>=1 (153-B FromDS -> client msg1/msg2 -> hostapd msg3 -> PTKINITDONE/
+FIRE-READ: WEDGE_WHEN=1 + WEDGE_RECOVER=1 + CLS5_MGMT_CLASS=1 => wedge ran=1 ok=1 dfdb=2 dfda<=1
+  wh=1 BEFORE the first class-5 re-post, then cls5_rp attempts/ok>=1 with a fresh real class-5 push,
+  then A69 eapol_to_client>=1 (153-B FromDS -> client msg1/msg2 -> hostapd msg3 -> PTKINITDONE/
   AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED) or a new ring diagnostic.
-  Defaults 0 => byte-identical to fix46 (cls5_rp=0/0/0/0 wedge=0/0/0/0).
+  Defaults 0 => byte-identical to fix47 (wedge=0/0/0/0 dfdb=0 dfda=0 wh=0, cls5_rp=0/0/0/0).

@@ -1506,7 +1506,8 @@ int main(void)
 	      dt && strstr(dt, "A118-fix46 (L2, OWNER-APPROVED D259)") != NULL &&
 	      dt && strstr(dt, "if (!hi5622_l2_wedge_recover || hdtx_mirror.l2_done)") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.l2_done = 1u;") != NULL &&
-	      dt && strstr(dt, "if (hdtx_mirror.g2_dfd == 2u && hdtx_mirror.d5_rw == 0u)") != NULL &&
+	      dt && strstr(dt, "if (!hi5622_wedge_when && hdtx_mirror.g2_dfd == 2u &&") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.d5_rw == 0u") != NULL &&
 	      dt && strstr(dt, "h2d_build_cfg_0516(pf, 0u, 0u, 0u, &herr)") != NULL &&
 	      dt && strstr(dt, "wedge=%u/%u/%u/%u dfdb=%u dfda=%u") != NULL);
 	/* ---- A118-fix47 guards (round446 audit B1): the deliberate L3' class-5
@@ -1523,6 +1524,18 @@ int main(void)
 	      dt && strstr(dt, "hdtx_repost_bypass_dedup = false;") != NULL &&
 	      dt && strstr(dt, "if (hdtx_mirror.post_ok > post_ok0 && hdtx_mirror.dup == dup0)") != NULL &&
 	      dt && strstr(dt, "hdtx_cls5_sample(ctx, d, NULL, 0u);") != NULL);
+	/* ---- A118-fix48 guards (D261): NEW default-OFF WEDGE_WHEN selector
+	 * (0 = fix46/47 post-repost ordering; 1 = PRE-DRAIN before the first msg1
+	 * class-5 re-post), same one-shot 0x0516 family, SHARED l2_done latch
+	 * (still max ONE recovery per boot), l2_wh decider exposed on cls5p. */
+	check("A118-fix48 WEDGE_WHEN pre-drain selector (shared one-shot latch)",
+	      dt && strstr(dt, "module_param_named(WEDGE_WHEN, hi5622_wedge_when, int, 0644);") != NULL &&
+	      dt && strstr(dt, "A118-fix48 (OWNER-APPROVED D261, default-off selector)") != NULL &&
+	      dt && strstr(dt, "if (hi5622_wedge_when && hi5622_l2_wedge_recover &&") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.l2_wh = 1u;") != NULL &&
+	      dt && strstr(dt, "if (!hi5622_wedge_when && hdtx_mirror.g2_dfd == 2u &&") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.l2_wh = 0u;") != NULL &&
+	      dt && strstr(dt, "wh=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

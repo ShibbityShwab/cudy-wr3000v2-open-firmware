@@ -1274,7 +1274,7 @@
  
  /* A112 (decode build/audit/a112-dp-fetch-stall-decode.md): witness-gated DP
   * enable - one 64-B plaintext MSDU through the DP lane uid1/TID0 before any
-@@ -279,13 +322,30 @@
+@@ -279,13 +322,42 @@
  MODULE_PARM_DESC(wedge_recover,
  	"A115 owner-approved experimental one-shot cfg 0x0516 DP wedge recovery: 0 (default) = off / 1 = on the A112 probe WEDGE post ONE cfg 0x0516 flush and re-probe once");
  
@@ -1288,6 +1288,18 @@
 +module_param_named(WEDGE_RECOVER, hi5622_l2_wedge_recover, int, 0644);
 +MODULE_PARM_DESC(WEDGE_RECOVER,
 +	"A118-fix46/D259 L2 one-shot cfg 0x0516 wedge recovery when the cls5 sample shows dfd==2 && rw==0 after the L3' re-post: 0 (default) = off, 1 = enabled (one attempt per boot)");
++
++/* A118-fix48 (OWNER-APPROVED D261, default-off selector): wedge TIMING.
++ * 0 (default) = current ordering: recover AFTER the L3' re-post when the
++ * refreshed sample still shows dfd==2 && rw==0.
++ * 1 = PRE-DRAIN: when WEDGE_RECOVER=1 and the early read-only sample shows the
++ * A112 signature (dfd==2) BEFORE the first committed msg1 class-5 re-post, run
++ * the SAME existing 0x0516 one-shot recovery BEFORE the re-post window.  The
++ * l2_done latch is SHARED across both timings: at most ONE recovery per boot. */
++int hi5622_wedge_when;
++module_param_named(WEDGE_WHEN, hi5622_wedge_when, int, 0644);
++MODULE_PARM_DESC(WEDGE_WHEN,
++	"A118-fix48/D261 wedge-recovery timing: 0 (default) = after the L3' re-post (fix46/47 ordering), 1 = PRE-DRAIN before the first msg1 class-5 re-post (same one-shot 0x0516 family, shared l2_done latch)");
 +
  /* A32 P1 gate state: set by hi5622_scan_op_start_ap() after the committed
   * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
@@ -1305,7 +1317,7 @@
  }
  
  /* A34 (data_tx_user=1): one completion bucket per TX ring key the lane uses
-@@ -422,6 +482,16 @@
+@@ -422,6 +494,16 @@
  	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
  	u32	eapol_tx;
  	u32	eapol_msg1;
@@ -1322,7 +1334,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +1009,218 @@
+@@ -939,6 +1021,219 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1517,7 +1529,8 @@
 +	u32 l2_fail;
 +	u32 l2_dfd_before;
 +	u32 l2_dfd_after;
-+	u32 l2_done;		/* one-shot latch */
++	u32 l2_wh;		/* A118-fix48: timing actually used (0=post-repost, 1=pre-drain) */
++	u32 l2_done;		/* one-shot latch (shared across both timings) */
 +	/* A118-fix36b: LAST-SCHED snapshot taken after the msg1/TX-done point,
 +	 * so the fire can compare the direct-post sample (often zeros) with the
 +	 * post-run scheduler state on one short line. */
@@ -1541,7 +1554,7 @@
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1270,6 @@
+@@ -988,21 +1283,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1563,7 +1576,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1287,62 @@
+@@ -1020,6 +1300,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1626,7 +1639,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1438,57 @@
+@@ -1115,6 +1451,57 @@
  	return 0;
  }
  
@@ -1684,7 +1697,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1499,39 @@
+@@ -1125,19 +1512,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1731,7 +1744,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1147,7 +1541,8 @@
+@@ -1147,7 +1554,8 @@
  		return;
  	}
  	hash = hdtx_mirror_hash(d->eapol_mirror_mpdu, len);
@@ -1741,7 +1754,7 @@
  				    msecs_to_jiffies(40u))) {
  		hdtx_mirror.dup++;
  		hdtx_mirror.reason = 2u;
-@@ -1176,6 +1571,30 @@
+@@ -1176,6 +1584,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1772,7 +1785,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1617,259 @@
+@@ -1198,12 +1630,259 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -2034,7 +2047,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2248,18 @@
+@@ -1582,6 +2261,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -2053,7 +2066,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2436,14 @@
+@@ -1758,6 +2449,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -2068,7 +2081,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2456,13 @@
+@@ -1770,8 +2469,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -2083,7 +2096,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3067,6 +3758,704 @@
+@@ -3067,6 +3771,718 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -2735,6 +2748,15 @@
 +	d->eapol_mirror_user = 0u;
 +	d->eapol_mirror_pending = true;
 +	spin_unlock_irqrestore(&d->lock, flags);
++	/* A118-fix48 (D261, WEDGE_WHEN=1 PRE-DRAIN): if the read-only sample
++	 * already shows the A112 signature (dfd==2) BEFORE this first msg1 class-5
++	 * re-post, drain the wedge with the SAME one-shot cfg 0x0516 recovery
++	 * first (shared l2_done latch -> still at most ONE recovery per boot). */
++	if (hi5622_wedge_when && hi5622_l2_wedge_recover &&
++	    !hdtx_mirror.l2_done && hdtx_mirror.g2_dfd == 2u) {
++		hdtx_mirror.l2_wh = 1u;
++		hi5622_data_tx_l2_wedge_recover(ctx, d);
++	}
 +	{
 +		u32 post_ok0 = hdtx_mirror.post_ok;
 +		u32 dup0 = hdtx_mirror.dup;
@@ -2764,11 +2786,16 @@
 +	 * re-posted frame state (not the outer/stale sample). */
 +	hdtx_gate2_sample(d);
 +	hdtx_cls5_sample(ctx, d, NULL, 0u);
-+	/* A118-fix46 (L2, D259): after the L3' re-post + fresh sample, if the
-+	 * A112 wedge signature (dfd==2 while the class-5 ring walk found rw==0)
-+	 * is still present, run the ONE-SHOT cfg 0x0516 recovery. */
-+	if (hdtx_mirror.g2_dfd == 2u && hdtx_mirror.d5_rw == 0u)
++	/* A118-fix46 (L2, D259) post-repost ordering, kept for WEDGE_WHEN=0 (the
++	 * default): after the L3' re-post + fresh sample, if the A112 wedge
++	 * signature (dfd==2 while the class-5 ring walk found rw==0) is still
++	 * present, run the ONE-SHOT cfg 0x0516 recovery.  With WEDGE_WHEN=1 the
++	 * pre-drain above is the only recovery timing (shared latch). */
++	if (!hi5622_wedge_when && hdtx_mirror.g2_dfd == 2u &&
++	    hdtx_mirror.d5_rw == 0u) {
++		hdtx_mirror.l2_wh = 0u;
 +		hi5622_data_tx_l2_wedge_recover(ctx, d);
++	}
 +	return 0;
 +}
 +
@@ -2788,7 +2815,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +4474,105 @@
+@@ -3085,6 +4501,106 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -2841,7 +2868,7 @@
 +	/* A118-fix41: class-5 direct ring submit-path deciders (read-only). */
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
-+			       "data-tx cls5p: ctrl=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x anchor=0x%08x/0x%08x/0x%08x posts=%u applied=%u parity=%u mode=%u ctl=%02x/%02x/%02x wedge=%u/%u/%u/%u dfdb=%u dfda=%u\n",
++			       "data-tx cls5p: ctrl=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x anchor=0x%08x/0x%08x/0x%08x posts=%u applied=%u parity=%u mode=%u ctl=%02x/%02x/%02x wedge=%u/%u/%u/%u dfdb=%u dfda=%u wh=%u\n",
 +			       hdtx_mirror.p_c0, hdtx_mirror.p_c4,
 +			       hdtx_mirror.p_c8, hdtx_mirror.p_cc,
 +			       hdtx_mirror.p_c10, hdtx_mirror.p_a0,
@@ -2853,7 +2880,8 @@
 +			       hdtx_mirror.l2_armed, hdtx_mirror.l2_ran,
 +			       hdtx_mirror.l2_ok, hdtx_mirror.l2_fail,
 +			       hdtx_mirror.l2_dfd_before,
-+			       hdtx_mirror.l2_dfd_after);
++			       hdtx_mirror.l2_dfd_after,
++			       hdtx_mirror.l2_wh);
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
 +			       "data-tx gate2: en=%u cnt=%u vw=0x%08x mctx=0x%08x vap=0x%08x pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x\n",
@@ -2894,7 +2922,7 @@
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +4608,10 @@
+@@ -3120,9 +4636,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2907,7 +2935,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +4635,7 @@
+@@ -3146,7 +4663,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2916,7 +2944,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +4646,8 @@
+@@ -3157,6 +4674,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -2925,7 +2953,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +4981,38 @@
+@@ -3490,6 +5009,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -2966,18 +2994,19 @@
  
 --- a/hi5622_data_tx.h
 +++ b/hi5622_data_tx.h
-@@ -44,6 +44,10 @@
+@@ -44,6 +44,11 @@
  extern unsigned int hi5622_data_tx_kick;	/* A38: H2D TX-schedule kick */
  extern unsigned int hi5622_data_tx_notify_mode;	/* A40: 0 one-shot, 1 per-push */
  extern int hi5622_wedge_recover;		/* A115: owner-approved one-shot 0x0516 recovery (0=off) */
 +extern int hi5622_l2_wedge_recover;	/* A118-fix46/D259: L2 one-shot 0x0516 recovery (0=off) */
++extern int hi5622_wedge_when;		/* A118-fix48/D261: 0=post-repost, 1=pre-drain */
 +struct hi5622_data_tx;
 +void hi5622_data_tx_l2_wedge_recover(struct hi5622_pci *ctx,
 +				     struct hi5622_data_tx *d);
  
  /* A34 (data_tx_user=1): the AP MLME work item calls this with the station's
   * firmware user (the AID posted by user_add g0 id7) after a successful
-@@ -52,6 +56,26 @@
+@@ -52,6 +57,26 @@
   * at 0 it is a no-op and nothing is allocated. */
  void hi5622_data_tx_peer_set(struct hi5622_pci *ctx, u16 user);
  
@@ -3004,7 +3033,7 @@
  /* A112: arm the one-shot DP-fetch-alive probe at the AUTHORIZED edge (records
   * the station MAC/AID, caps DP in-flight at the firmware 2-node bound until
   * the probe passes; called from hi5622_ap_mlme.c). */
-@@ -83,4 +107,95 @@
+@@ -83,4 +108,95 @@
  struct hi5622_cfg80211;
  void hi5622_data_tx_rx_early_start(struct hi5622_cfg80211 *c);
  
