@@ -1277,6 +1277,18 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.gate_arm = g.arm;") != NULL &&
 	      dth && strstr(dth, "gate_c") != NULL &&
 	      hd && strstr(hd, "mac{arm=%u g12=%u gate=0x%08x cnt=%u}") != NULL);
+	/* ---- A118-fix34 guards: READ-ONLY downstream MAC/DDM emission-gate
+	 * sampler (the fix33 bandobj/mctx gate is NOT the silent-boot
+	 * discriminator - silent boots show arm=2 g12=1 armed - so sample the
+	 * next layer: perlink/publish, per-band scheduler stats, MAC ring
+	 * consumer/producer + drained, AC0 dfd/node status, DP cell).  One
+	 * read-only snapshot per committed direct post. */
+	check("A118-fix34 read-only downstream mac2 sampler (A110/A111 words, one sample per direct post)",
+	      dt && strstr(dt, "A118-fix34: READ-ONLY downstream MAC/DDM emission-gate sample") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2_sch0 = hi5622_fw_ram_read(ctx, saddr);") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2_drn =") != NULL &&
+	      dt && strstr(dt, "hdtx_gate2_sample(d);") != NULL &&
+	      dt && strstr(dt, "data-tx mac2: per=0x%08x pub=0x%08x sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u st=0x%08x db=0x%08x n33=%u m1=0x%08x m2=0x%08x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

@@ -1,32 +1,31 @@
-A118-fix (amended for round425/fix33) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round426/fix34) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix33, round425 pins)
-  module f7f0a70f987c7fe7a397dad44ae9467b28272064200c532f4d99be30ee8dd691 2300084 B 111 params
-  deploy 3ad8be787a02554475f478836c04808e8b8346f4cf5ace3a360a7877d7df1e75  715568 B
-  builds /tmp/a118fix33/build2|build3 -> evidence build/audit/a118fix33/build{1,2}.log
+NEW (A118-fix34, round426 pins)
+  module 0a176893d18b71eab44e0bf3c88383d552b89f777a863c4b679dc35c12ca78f4 2302924 B 111 params
+  deploy 2ffa890c551110fa11fb4c38580b8e5d7f2f3243609a9cf62387b4aed4ed1468  716752 B
+  builds /tmp/a118fix34/build2|build3 -> evidence build/audit/a118fix34/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 f67b59e0228ea4c84534471703e4f9d3b0e852cf2485eb3964cea5150ec98e47
-         147763 B, 3568 lines, 96 hunks, 20 files, +2641/-119 lines
-  forward/reverse: build/audit/a118fix33/fwd-rev-check.txt
+  sha256 c3b34c53d7340b646194d0b5a91eee4ac620e40b4fd3b531a8dc5b727ae5d896
+         152696 B, 3684 lines, 97 hunks, 20 files, +2750/-119 lines
+  forward/reverse: build/audit/a118fix34/fwd-rev-check.txt
 
-FIX33 (READ-ONLY emission-gate instrumentation): hi5622_scan_gate_sample() resolves the runtime mctx
-  (module-table slot0+base -> hi5622_beacon5g_mctx_ca) and reads u32[mctx+0x0C] (A2 gate word),
-  u8[mctx+0x0E] (G12), bandobj=u32[mctx+0x4B8], u8[bandobj+0x14D0+1] (ARM marker, 2=armed),
-  u8[+4] (VAP idx), u32[+0x64] (start counter) - sampled ONCE per committed direct post (no writes,
-  no polling) and exposed as the direct-eapol row suffix "mac{arm=%u g12=%u gate=0x%08x cnt=%u}"
-  next to the existing "e2e{ring=%u/%u done=%u ev=%u}".  Everything else unchanged (fix21-32).
-
-EVIDENCE TABLE (radiating vs silent): 423 fire1 client SAE+assoc complete, hostapd msg1 x4,
-  eapol_to_client=0; 424 attempt2 A33 PARTIAL-TX eapol_posts=3 eapol_tx=0 msg1=0,
-  post_ok=4 post_committed=10 fallback_reposts=6 e2e{ring=0/2 done=0 ev=15}; radiating 416
-  attempt2 eapol_to_client=2 fromds_client=2 min=max=155 post_ok=5 post_committed=11
-  fallback_reposts=6.  Post-level deciders identical -> compare the mac{...}/e2e{...} suffixes.
+FIX34 (READ-ONLY downstream sampler): fix33 showed SILENT boots are already fully ARMED
+  (mac{arm=2 g12=1 gate=0x05010000 cnt=14/42}) -> suppression is downstream.  A read-only sample at
+  each committed direct post reads A110/A111 words: per=u32[mctx+0x4B0], pub=u32[bandobj+0x1A00],
+  per-band scheduler stats (CA 0x1675AC + d6d*0x10: success + last-run error bits), MAC ring
+  controller at perlink+0x410 (+8 cons/prod shadow, +0x10 doorbell CA, +0x14 status CA -> drn), literal
+  st/db words (0x4004C024/0x40044064), band AC0 dfd and AC0 node status n33 (node+0x30>>24), DP u1t0
+  cell m1/m2 (CA 0x01060850+100/+104).  Own short line:
+  "data-tx mac2: per=0x%08x pub=0x%08x sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u st=0x%08x
+   db=0x%08x n33=%u m1=0x%08x m2=0x%08x".  No writes, no polling; everything else unchanged.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS; A68 83/83; A60 PASS; A56 24/24; harness 55/55; fwd/rev identical.
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 84/84; A60 PASS; A56 24/24; harness 55/55;
+  fwd/rev identical.
 
-FIRE-READ: direct-eapol mac{arm,g12,gate,cnt} + e2e{ring,done,ev} on a radiating vs silent boot; if
-  identical, the gate is upstream in MAC TXQ/DDM (next decode); on a radiating boot the EAPOL msg1 ->
-  msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / CTRL-EVENT-CONNECTED chain.
+FIRE-READ: data-tx mac2 line on a radiating vs silent boot; expect divergence in sch/cons-prod/drn/
+  dfd/n33/m1-m2 even though mac{arm=2 g12=1} is identical.  If identical too, the gate is below the
+  current host-readable map (next: class-5 announce-timeout/quarantine decode).  On a radiating boot
+  the EAPOL msg1 -> msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CONNECTED.
