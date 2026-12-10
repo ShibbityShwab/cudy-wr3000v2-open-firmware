@@ -322,7 +322,7 @@
  	int rc;
  
  	if (!what || !body || body_len != H2D_ALG_BODY_LEN ||
-@@ -950,7 +1134,21 @@
+@@ -950,7 +1134,48 @@
  	memcpy(b + H2D_HDR_LEN + H2D_ALG_PREFIX_LEN, body, body_len);
  	memset(b + H2D_HDR_LEN + H2D_ALG_PREFIX_LEN + body_len,
  	       HSOP_CFG_PAD_VALUE, H2D_ALG_PAD_LEN);
@@ -342,10 +342,37 @@
 +		if (rc != -EBUSY && rc != -EAGAIN)
 +			break;
 +	}
++	return rc;
++}
++
++/* A118-fix37 (approved CASE-2 behavior fix, option A publish-first): re-post the
++ * EXISTING per-TID0 validity writer (cfg 0x322, the same H2D config-event family
++ * the assoc path uses) so the per-(uid,TID) validity is current immediately
++ * BEFORE the g0 id 0x22 scheduler trigger of the direct EAPOL posting window.
++ * One post per call (the helper's own bounded 3-attempt pre-commit retry),
++ * existing frame family only - no new firmware/register writes. */
++int hi5622_ap_mlme_republish_valid_0x322(struct hi5622_pci *ctx, u16 aid)
++{
++	u8 body[H2D_ALG_BODY_LEN];
++	int rc;
++
++	(void)aid;
++	if (!ctx || !hap.ctx || hap.ctx != ctx || !hap.up)
++		return -ENODEV;
++	if (!hap_mlme_host_sme(hi5622_ap_mlme))
++		return -EOPNOTSUPP;
++	memset(body, 0, sizeof(body));
++	body[0] = (u8)(H2D_ALG_CFG_VALID & 0xffu);
++	body[1] = (u8)(H2D_ALG_CFG_VALID >> 8);
++	body[12] = 0u;		/* TID 0 */
++	rc = hap_post_band_ctx("ap_mlme_valid_0x322_republish",
++			       H2D_ALG_CFG_VALID, body, H2D_ALG_BODY_LEN);
++	if (!rc)
++		hap.assoc_band_ctx_322++;
  	return rc;
  }
  
-@@ -1012,6 +1210,33 @@
+@@ -1012,6 +1237,33 @@
  				     (u8)(hap.vap_id & 0x0fu), 0xffu);
  }
  
@@ -379,7 +406,7 @@
  static unsigned int hap_collect_rates(const u8 *ies, u32 ies_len, u8 *rates)
  {
  	unsigned int n = 0;
-@@ -1036,6 +1261,21 @@
+@@ -1036,6 +1288,21 @@
  	return n;
  }
  
@@ -401,7 +428,7 @@
  static int hap_post_user_cfg(u16 aid, const u8 *sta, const u8 *ies,
  			     u32 ies_len)
  {
-@@ -1187,8 +1427,8 @@
+@@ -1187,8 +1454,8 @@
  		default:
  			break;
  		}
@@ -412,7 +439,7 @@
  		if (rc) {
  			hap.assoc_user_cfg_refused++;
  			hap.last_err = rc;
-@@ -1212,8 +1452,8 @@
+@@ -1212,8 +1479,8 @@
  			sv[1] = (u8)(aid >> 8);
  			sv[2] = 0u;	/* uapsd   */
  			sv[3] = 0u;	/* txopps  */
@@ -423,7 +450,7 @@
  			if (rc) {
  				hap.assoc_user_cfg_refused++;
  				hap.last_err = rc;
-@@ -1245,10 +1485,9 @@
+@@ -1245,10 +1512,9 @@
  					H2D_ALG_CFG_SEL, body,
  					H2D_ALG_BODY_LEN);
  		if (brc) {
@@ -436,7 +463,7 @@
  				 aid, brc);
  		} else {
  			hap.assoc_band_ctx++;
-@@ -1268,10 +1507,9 @@
+@@ -1268,10 +1534,9 @@
  					H2D_ALG_CFG_USERMAC, body,
  					H2D_ALG_BODY_LEN);
  		if (brc) {
@@ -449,7 +476,7 @@
  				 aid, brc);
  		} else {
  			hap.assoc_band_ctx++;
-@@ -1287,10 +1525,9 @@
+@@ -1287,10 +1552,9 @@
  					H2D_ALG_CFG_MAC, body,
  					H2D_ALG_BODY_LEN);
  		if (brc) {
@@ -462,7 +489,7 @@
  				 aid, brc);
  		} else {
  			hap.assoc_band_ctx++;
-@@ -1308,16 +1545,17 @@
+@@ -1308,16 +1572,17 @@
  					H2D_ALG_CFG_VALID, body,
  					H2D_ALG_BODY_LEN);
  		if (brc) {
@@ -483,7 +510,7 @@
  	return first_err;
  }
  
-@@ -1883,7 +2121,7 @@
+@@ -1883,7 +2148,7 @@
  {
  	u8 body[26];
  	u32 live_user_ca = 0u, val;
@@ -492,7 +519,7 @@
  	int rc;
  
  	if (hi5622_ap_mlme_rate_vector_cfg != 1u)
-@@ -1920,12 +2158,25 @@
+@@ -1920,12 +2185,25 @@
  		if (hap_build_ctx_init_body((char *)body, hap_ctx_init_addr[i],
  					    val) != 26u)
  			break;
@@ -521,7 +548,7 @@
  				 i, hap_ctx_init_addr[i], rc);
  			hap_witness_ctx_init();
  			return;
-@@ -1955,16 +2206,49 @@
+@@ -1955,16 +2233,49 @@
  	*posted = hap.ctx_init_posted;
  }
  
@@ -573,7 +600,7 @@
  	if (rc == 1)
  		return;
  	if (rc < 0) {
-@@ -1974,21 +2258,55 @@
+@@ -1974,21 +2285,55 @@
  			 hi5622_ap_mlme_rate_vector_cfg);
  		return;
  	}
@@ -633,7 +660,7 @@
  static void hap_handle_assoc(struct himg2_rx_frame *f)
  {
  	struct hap_assoc_req req;
-@@ -2200,6 +2518,303 @@
+@@ -2200,6 +2545,303 @@
  		 hap.assoc_rsp_tx, hap.rx_auth, hap.rx_assoc);
  }
  
@@ -937,7 +964,7 @@
  static void hap_handle_teardown(struct himg2_rx_frame *f, u8 subtype)
  {
  	const u8 *mac = f->addr2;
-@@ -2384,6 +2999,17 @@
+@@ -2384,6 +3026,17 @@
  	int type;
  	bool is_auth = false;
  
@@ -955,7 +982,7 @@
  	if (!hap_mlme_gate(hi5622_ap_mlme)) {
  		hap.rx_rj_gate++;
  		return 0;
-@@ -2508,10 +3134,12 @@
+@@ -2508,10 +3161,12 @@
  	bool found = false;
  	unsigned int i;
  
@@ -971,7 +998,7 @@
  			     hi5622_ap_mlme);
  		return 0;
  	}
-@@ -2571,10 +3199,15 @@
+@@ -2571,10 +3226,15 @@
  				 HAP_MGMT_FILTER_BITS);
  	}
  	dev_info(&c->ctx->pdev->dev,
@@ -989,7 +1016,7 @@
  	/* A64: the ap_mlme=1 line actually starts the AP here (the scan
  	 * start_ap success hook is not the exercised path in that line); open
  	 * the bounded early RX arm+drain window from this common AP-UP point.
-@@ -2754,7 +3387,7 @@
+@@ -2754,7 +3414,7 @@
  		u8 wnrates = 0;
  		int wrc = hap_user_rate_witness(&waid, &wnrates);
  		int m = scnprintf(buf + n, len - (size_t)n,
@@ -998,7 +1025,7 @@
  				  hi5622_ap_mlme_user_cfg,
  				  wrc == 0 ? (unsigned int)waid : 0u,
  				  wrc == 0 ? (unsigned int)wnrates : 0u,
-@@ -2763,6 +3396,8 @@
+@@ -2763,6 +3423,8 @@
  				  "SKIPPED-window",
  				  hap.assoc_user_cfg,
  				  hap.assoc_user_cfg_refused,
@@ -1007,7 +1034,7 @@
  				  hap.assoc_band_ctx,
  				  hap.assoc_band_ctx_refused,
  				  hap.assoc_band_ctx_320,
-@@ -2777,6 +3412,30 @@
+@@ -2777,6 +3439,30 @@
  		if (m > 0)
  			n += m;
  	}
@@ -1070,7 +1097,7 @@
  /* HCC delivery hook, called by hi5622_hcc_deliver() for EVERY frame on both
   * receive paths, before the legacy mgmt/rx_parse hooks.
   * Returns 1 when the MLME owns the frame (the caller must NOT run the
-@@ -93,4 +103,36 @@
+@@ -93,4 +103,40 @@
  int hi5622_ap_mlme_authorized_republish(struct hi5622_cfg80211 *c,
  					const u8 *mac, u16 aid);
  
@@ -1085,6 +1112,10 @@
 + * hi5622_ap_mlme_host_sme_sta_del()/flush() drop the cached request/mirror
 + * on .del_station; the firmware user record is deliberately kept. */
 +void hi5622_ap_mlme_host_sme_cache(const u8 *frame, size_t len, s8 rssi);
++/* A118-fix37: bounded publish-first helper for the direct EAPOL posting window -
++ * re-post the existing per-TID0 validity writer (cfg 0x322) before the g0 id 0x22
++ * scheduler trigger.  Host-SME only; one post per call. */
++int  hi5622_ap_mlme_republish_valid_0x322(struct hi5622_pci *ctx, u16 aid);
 +int  hi5622_ap_mlme_host_sme_sta_add(struct hi5622_cfg80211 *c, u16 aid,
 +				     const u8 *mac);
 +int  hi5622_ap_mlme_host_sme_has_ctx(const u8 *mac);
@@ -1276,7 +1307,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +998,107 @@
+@@ -939,6 +998,118 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1361,6 +1392,17 @@
 +	u32 g2_vw;
 +	u32 g2_mctx;
 +	u32 g2_vap;
++	/* A118-fix37 (approved CASE-2 behavior fix): publish-first ordering trace
++	 * for the direct EAPOL posting window - per-TID0 validity re-post (cfg
++	 * 0x322) BEFORE one g0 id 0x22 trigger, with the val/cls sampled at the
++	 * trigger. */
++	u32 ord_pub;
++	u32 ord_pub_ok;
++	u32 ord_trig;
++	u32 ord_trig_ok;
++	u32 ord_trig_after_pub;
++	u32 ord_val_at_trig;
++	u32 ord_cls_at_trig;
 +	/* A118-fix36b: LAST-SCHED snapshot taken after the msg1/TX-done point,
 +	 * so the fire can compare the direct-post sample (often zeros) with the
 +	 * post-run scheduler state on one short line. */
@@ -1384,7 +1426,7 @@
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1148,6 @@
+@@ -988,21 +1159,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1406,7 +1448,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1165,62 @@
+@@ -1020,6 +1176,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1469,7 +1511,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1316,40 @@
+@@ -1115,6 +1327,42 @@
  	return 0;
  }
  
@@ -1506,11 +1548,13 @@
 +
 +static void hdtx_gate2_sample(struct hi5622_data_tx *d);
 +static void hdtx_schedlast_sample(struct hi5622_data_tx *d);
++static void hdtx_ord_publish_trigger(struct hi5622_pci *ctx,
++				     struct hi5622_data_tx *d);
 +
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1360,39 @@
+@@ -1125,19 +1373,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1557,7 +1601,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1431,30 @@
+@@ -1176,6 +1444,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1588,7 +1632,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1477,246 @@
+@@ -1198,12 +1490,251 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1676,6 +1720,11 @@
 +			}
 +			/* A118-fix34: downstream MAC/DDM TXQ state sample. */
 +			hdtx_gate2_sample(d);
++			/* A118-fix37: approved CASE-2 behavior fix - publish-first
++			 * ordering for the direct EAPOL posting window (one 0x322
++			 * validity re-post, then one g0 id 0x22 trigger). */
++			if (is_uni_eapol)
++				hdtx_ord_publish_trigger(ctx, d);
 +			if (is_uni_eapol) {
 +				/* A118-fix12: the direct class-5 DATA EAPOL post has
 +				 * no demonstrated per-frame 0x01F3 completion (round403:
@@ -1837,7 +1886,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2095,18 @@
+@@ -1582,6 +2113,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -1856,7 +1905,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2283,14 @@
+@@ -1758,6 +2301,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1871,7 +1920,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2303,13 @@
+@@ -1770,8 +2321,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1886,7 +1935,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3067,6 +3605,203 @@
+@@ -3067,6 +3623,253 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -2053,6 +2102,56 @@
 +	hdtx_mirror.g2s_j = jiffies;
 +}
 +
++/* A118-fix37 (approved CASE-2 fix, option A: PUBLISH-FIRST ORDERING): for the
++ * direct EAPOL posting window, re-post the existing per-TID0 validity writer
++ * (cfg 0x322 - the same H2D config-event family the assoc path uses) BEFORE one
++ * g0 id 0x22 scheduler trigger, so the firmware HAL request gate
++ * ((*(u16*)(req+0x22) & 0x3f80), set by the per-(uid,TID) filler when the
++ * pending bytes/validity are present) is satisfiable at the trigger instead of
++ * ~156 s later (round429 case-2 evidence).  Bounded: ONE validity post (the
++ * helper's own bounded pre-commit retry) and ONE trigger per committed direct
++ * EAPOL post; no re-commit after A115; read-only val/cls sample at the trigger
++ * for the ord deciders; host-SME only; existing H2D families only. */
++static void hdtx_ord_publish_trigger(struct hi5622_pci *ctx,
++				     struct hi5622_data_tx *d)
++{
++	u32 band, val_ca, val = 0u, cls = 0u;
++	int prc, trc;
++
++	if (!ctx || !d || !d->c)
++		return;
++	if (!hi5622_ap_mlme || !hap_mlme_host_sme(hi5622_ap_mlme))
++		return;
++	/* 1) publish/validity update FIRST (existing frame family). */
++	hdtx_mirror.ord_pub++;
++	prc = hi5622_ap_mlme_republish_valid_0x322(ctx, d->peer_user);
++	if (!prc)
++		hdtx_mirror.ord_pub_ok++;
++	/* 2) read-only val/cls sample just before the trigger. */
++	band = (u32)d->c->band;
++	val_ca = 0x1A8480u + 0x380u * band + 0x1C0u * 0u + 0xACu;
++	if (ctx->windows_programmed && ctx->bar0) {
++		val = (hi5622_fw_ram_read(ctx, val_ca) >> 16) & 0xffu;
++		cls = hi5622_fw_ram_read(ctx, 0x1A6C1Au) & 0xffu;
++	}
++	hdtx_mirror.ord_val_at_trig = val;
++	hdtx_mirror.ord_cls_at_trig = cls;
++	/* 3) ONE g0 id 0x22 trigger after the publish (existing family). */
++	hdtx_mirror.ord_trig++;
++	trc = h2d_post_tx_sched_notify(ctx);
++	if (!trc)
++		hdtx_mirror.ord_trig_ok++;
++	if (!prc && !trc)
++		hdtx_mirror.ord_trig_after_pub++;
++	dev_info_ratelimited(&ctx->pdev->dev,
++			     "data_tx: ord publish-first: pub_rc=%d pub_ok=%u trig_rc=%d trig_ok=%u after_pub=%u val=0x%02x cls=0x%02x aid=%u\n",
++			     prc, hdtx_mirror.ord_pub_ok, trc,
++			     hdtx_mirror.ord_trig_ok,
++			     hdtx_mirror.ord_trig_after_pub,
++			     (unsigned int)val, (unsigned int)cls,
++			     (unsigned int)d->peer_user);
++}
++
 +/* A118-fix36c: ONE bounded late refresh of the last-sched snapshot, called
 + * from a later existing status read (not a polling loop): if a direct post
 + * happened and >=100 ms have passed, re-sample once and record whether the
@@ -2090,7 +2189,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +3820,34 @@
+@@ -3085,6 +3888,45 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -2122,10 +2221,21 @@
 +			       hdtx_mirror.g2s_n ?
 +				jiffies_to_msecs(jiffies - hdtx_mirror.g2s_j) : 0u,
 +			       hdtx_mirror.g2s_diff, hdtx_mirror.g2s_fin);
++	/* A118-fix37: publish-first ordering trace (approved CASE-2 behavior fix):
++	 * pub_before = successful per-TID0 validity re-posts, trig = g0 id 0x22
++	 * triggers, trig_after_pub = both succeeded for the same direct post, and
++	 * the read-only val/cls sampled at the trigger. */
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
++			       "data-tx ord: pub_before=%u trig=%u trig_after_pub=%u val_at_trig=0x%02x cls_at_trig=0x%02x\n",
++			       hdtx_mirror.ord_pub_ok, hdtx_mirror.ord_trig,
++			       hdtx_mirror.ord_trig_after_pub,
++			       hdtx_mirror.ord_val_at_trig,
++			       hdtx_mirror.ord_cls_at_trig);
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +3883,10 @@
+@@ -3120,9 +3962,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2138,7 +2248,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3910,7 @@
+@@ -3146,7 +3989,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2147,7 +2257,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3921,8 @@
+@@ -3157,6 +4000,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -2156,7 +2266,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +4256,38 @@
+@@ -3490,6 +4335,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);

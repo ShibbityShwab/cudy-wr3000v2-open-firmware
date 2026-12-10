@@ -1,31 +1,32 @@
-A118-fix (amended for round429/fix36c) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round430/fix37) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix36c, round429 pins)
-  module b6c713bb7aa71d4801f249e02546af16f89e8f6ed0889269785659154ac92ede 2307532 B 111 params
-  deploy 1921063d2c45ecb3e8d6022b055def7c9a1f0ef7c0e63c079a012a45cc48cea9  718728 B
-  builds /tmp/a118fix36c/build2|build3 -> evidence build/audit/a118fix36c/build{1,2}.log
+NEW (A118-fix37, round430 pins)
+  module 93d4d05bec8d5ed927a7c01786f40250a20eb21f71a1a345704cf67ad7badf7d 2310512 B 111 params
+  deploy 7d8b33daad543eba570b87977079de3e943a4d9d537639f3d32e5df30b858b89  720140 B
+  builds /tmp/a118fix37/build2|build3 -> evidence build/audit/a118fix37/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 3a1a9b2ada1ffdb6ce7eb0c882a22d36dcb1e0e7856a4457c65a421111f0278a
-         161298 B, 3881 lines, 98 hunks, 20 files, +2940/-119 lines
-  forward/reverse: build/audit/a118fix36c/fwd-rev-check.txt
+  sha256 93d39f56b223faaa485eb7fb22ffd2faaf2de118388c8c2407b0668bc9276784
+         166260 B, 3991 lines, 98 hunks, 20 files, +3050/-119 lines
+  forward/reverse: build/audit/a118fix37/fwd-rev-check.txt
 
-FIX36c (READ-ONLY fix-up): round428 gate2 read en=255/cnt=255 through VAP=u32[mctx+0x190]+0xDF0
-  (invalid object) and schedlast was still all-zero at the msg1/TX-done point.  Now: gate2 reads
-  en/cnt from the tx_kick row's working CA 0x0015D7F8 and emits raw vw/mctx/vap evidence; schedlast is
-  refreshed ONCE on a LATER existing status read (>=100 ms after the direct post, g2s_fin guards, no
-  polling) and records the direct-vs-late difference mask (diff bits: sch/cons-prod/dfd/m1-m2).  Emit
-  order kept (short lines first).  Line formats:
-  "data-tx gate2: en=%u cnt=%u vw=0x%08x mctx=0x%08x vap=0x%08x pend=0x%08x/0x%08x val=0x%02x
-   cls=0x%02x df=0x%08x ac=0x%02x"
-  "data-tx schedlast: n=%u sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u m1=0x%08x m2=0x%08x
-   ev=%u ms=%u diff=0x%x fin=%u"
+FIX37 (APPROVED CASE-2 BEHAVIOR FIX, option A PUBLISH-FIRST ORDERING): round429 fix36c showed at the
+  direct post gate2 val=0x00 cls=0x00 pend=0xc4/0 with no scheduler submit (sch=0/0x00), while ~156 s
+  later val=0x01 cls=0x01 and sch=0x1554/0x01 diff=0xf -> the g0 id 0x22 trigger ran BEFORE the
+  per-TID TXQ publish/validity update.  Fix: per committed direct EAPOL post in host-SME mode ->
+  (1) re-post the existing per-TID0 validity writer cfg 0x322 (hi5622_ap_mlme_republish_valid_0x322,
+  one post per call, existing H2D family, bounded pre-commit retry only); (2) read-only val/cls sample
+  at the trigger; (3) ONE g0 id 0x22 trigger (h2d_post_tx_sched_notify, existing family/cap) - no
+  unbounded loop, committed-safe A115, EAPOL body/wire untouched.  Option B (direct (user,tid) id 0x22
+  when CA 0x1A8478==1) remains the decoded fallback.  New decider line (emitted first):
+  "data-tx ord: pub_before=%u trig=%u trig_after_pub=%u val_at_trig=0x%02x cls_at_trig=0x%02x".
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 87/87; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 88/88; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: gate2 en/cnt from the correct CA (0/0 or 1/1, never 255/255) + vw/mctx/vap object evidence;
-  schedlast with diff=0x.. fin=1 after the msg1 window -> classify case 2 vs direct-carrier accounting;
-  radiating boot = same fields progressing + A69 eapol_to_client>=1 in the same window.
+FIRE-READ: ord pub_before>=1 trig>=1 trig_after_pub>=1 val_at_trig=0x01 cls_at_trig>=0x01 in the msg1
+  window; gate2 val=0x01/cls>=0x01; schedlast progress within the window (diff!=0); A69
+  eapol_to_client>=1 (153-B FromDS) -> client EAPOL-Key msg 1/4 + msg2 -> hostapd msg 3/4 ->
+  AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
