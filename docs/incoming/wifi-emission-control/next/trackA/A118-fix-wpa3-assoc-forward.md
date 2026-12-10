@@ -1,9 +1,10 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round464/fix66; module 7ed2c3ee, params 121)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round465/fix68; module ec102abd, params 121)
 
-STATUS: host-only tree UNCHANGED since fix65 (module **7ed2c3ee** 2,353,760 B, params 121; deploy
-**38bf888a** 736,960 B; patch 0088 sha **0dee3795**).  fix66 is a READ-ONLY decode round: NO behavior
-change, NO rebuild, NO writes/new register reads, NO R4 implementation (see below).  Deliverable:
-decode memo build/audit/a118fix66-decode.md sha 7da436b0.
+STATUS: host-only tree at fix68 (module **ec102abd** 2,354,524 B, params 121; deploy **d02cb5a8**
+737,288 B; patch 0088 sha **d0a8e17c**).  fix66 = READ-ONLY decode (R4 no-op, host filter lane
+closed); fix67 = READ-ONLY firmware decode + FIRMWARE-PATCH PROPOSAL (CA 0x906C8 FC 0xB0 forward-flag
+store; owner approval required, NOT applied); fix67b/fix68 = audit corrections + bounded READ-ONLY
+class-object confirm instrumentation (`data-tx mgmt_cls:`, params 121).
 
 ## A118-fix66 - mgmt RX filter bitmap decode: 0x0B is ALREADY covered; R4 lane CLOSED
 
@@ -51,9 +52,9 @@ stay 121; defaults 0 remain fix65 behavior; no driver change in this round.
 
 ## Pins
 
-module      7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B 121 params
-deploy      38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e  736960 B
-patch 0088  0dee3795bb486320aace7acf3bca9c323002857548874c555295cb178b0a9ae2 239594 B
+module      ec102abdeffb63e66b0bb526c8a758026ba78e8244b4486bb987501de6059468 2354524 B 121 params
+deploy      d02cb5a82208d44478fcd5ab3b5a1c7a579843fbccde66446d99e4dc8d60bf7b  737288 B
+patch 0088  d0a8e17c48844bd28beffd2e7a1597e9579d135cce886031b3f2e2f002f2216f 241487 B
 memo        build/audit/a118fix66-decode.md sha 7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87
 KAT         last full run 28/28 exit 0 (A68 120/120; TrackA-5 87/87; harness 55/55) - unchanged by fix66.
 References: A27-auth-rsp-tx-decode [V]; hi5622_mgmt_op_update_regs + himg_build_mgmt_filter;
@@ -83,9 +84,43 @@ auth_to_client>=1 -> boot becomes msg1 -> WPA3 lane carriers apply; healthy-boot
 no doubled auth, PMF/action/data unchanged).
 
 Bounded read-only confirm BEFORE any patch (later audited fire; no writes): one no-auth + one healthy
-boot, read the already-verified class-object words u32[mctx+0x0C] (type at +4 / state at +0xE) and
-u32[mctx+0x0E] (existing fix33 g12). Expect a state difference. If equal, the alternate site is the
-forwarder return path (0x91948 log 0x7F8) and NO patch should be attempted until further decode.
+boot, read the class type u32[mctx+0x04] and the class state u32[mctx+0x0E] (existing fix33 g12)
+SEPARATELY (fix67b B1: u32[mctx+0x0C] covers only bytes 0x0C-0x0F and does NOT contain the type at
++4). Expect a state difference. If equal, the alternate site is the forwarder return path (0x91948
+log 0x7F8) and NO patch should be attempted until further decode.
 
-No firmware patch applied; no flash writes; module unchanged (7ed2c3ee, params 121, patch 0088
-0dee3795); no rebuild this round.
+IMAGE PINS (fix67b B3, byte-verified this session): decode image = vendor stock FIRMWARE.bin sha
+7fc87e20 (928,920 B; CA=offset+0x40000); accepted bench base PD4 = cfe24bfb (= stock + 59-byte PD4
+patch); fired F1b = bac39a19 (= PD4 + F1b edits). The byte blocks at file 0x506C0-0x506DF (CA
+0x906C0-0x906DF, the 0x906C8 store), CA 0x918E0 region and CA 0x40000 are IDENTICAL across all three
+images => the decoded gate addresses and the proposed patch target are valid for the fired F1b image;
+authored bytes must still be applied to F1b and re-verified/hash-pinned before any flash.
+
+No firmware patch applied; no flash writes; module unchanged at the fix67 round (7ed2c3ee, params
+121, patch 0088 0dee3795) at that time.
+
+## A118-fix68 - bounded READ-ONLY class-object confirm instrumentation (round465 fix67b/68)
+
+* Audit B1/B2/B3 corrections applied to the fix67 proposal memo, this report and the pins (see the
+  image-pins paragraph above and the fix67 memo: confirm read set = u32[mctx+0x04] TYPE and
+  u32[mctx+0x0E] STATE read SEPARATELY - u32[mctx+0x0C] does not contain the type; R1 NOT APPLICABLE /
+  R2 NOT IMPLEMENTED / R3 executed once-and-insufficient; image pins stock 7fc87e20 -> PD4 cfe24bfb ->
+  F1b bac39a19 with byte-identical gate/patch sites).
+* NEW small READ-ONLY instrumentation, params 121 UNCHANGED: `hdtx_mgmt_cls_sample()` reads the
+  existing verified mctx words once per status read - class-object pointer mctx, the class TYPE word
+  **u32[mctx+0x04]**, the class STATE word **u32[mctx+0x0E]** (the fix67 FC 0xB0 forward-flag
+  source) - and emits a compact first line:
+
+      data-tx mgmt_cls: p=0x%08x w04=0x%08x w0e=0x%08x n=%u
+
+  Strictly read-only, one bounded read set, no writes/loops/new register addresses; no behavior
+  change; defaults unchanged (params 121).
+* Expected first-fire reads (bounded read-only confirm): on a NO-AUTH boot vs a HEALTHY msg1 boot the
+  class type/state words should DIFFER (healthy pin: type=2, state=1); if the state word equals 1 on
+  the no-auth boot too, the 0x906C8 flag-source hypothesis is refuted and the alternate site is the
+  forwarder return path (CA 0x91948, log 0x7F8) - NO firmware patch should be attempted until further
+  decode.
+* Build pins: module ec102abd (2,354,524 B, params 121), deploy d02cb5a8 (737,288 B), patch 0088
+  d0a8e17c (241,487 B / 5652 lines / 107 hunks / 20 files, +4628/-122); two clean byte-identical
+  builds (CC=64, warnings=0, ALL GATES PASS); FULL KAT 28/28 exit 0, A68 121/121, TrackA-5 87/87,
+  harness 55/55; fwd/rev identical (evidence build/audit/a118fix68/).

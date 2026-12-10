@@ -1,11 +1,12 @@
-A118-fix (amended for round464/fix66) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round465/fix68) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix66, round464 pins) - READ-ONLY decode memo; module UNCHANGED (fix65): params 121
-  module 7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B 121 params
-  deploy 38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e  736960 B
-  patch 0088 0dee3795bb486320aace7acf3bca9c323002857548874c555295cb178b0a9ae2 239594 B
-  NOTE: no rebuild this round (no code change); last full KAT 28/28 EXIT 0, TrackA-5 87/87, A68 120/120,
-  harness 55/55 (build/audit/a118fix65/).
+NEW (A118-fix68, round465 pins) - params 121 UNCHANGED (fix67b B1 read-only confirm instrumentation)
+  module ec102abdeffb63e66b0bb526c8a758026ba78e8244b4486bb987501de6059468 2354524 B 121 params
+  deploy d02cb5a82208d44478fcd5ab3b5a1c7a579843fbccde66446d99e4dc8d60bf7b  737288 B
+  patch 0088 d0a8e17c48844bd28beffd2e7a1597e9579d135cce886031b3f2e2f002f2216f 241487 B
+  builds /tmp/a118fix68/build2|build3 -> evidence build/audit/a118fix68/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121; FULL KAT 28/28 EXIT 0 (A68 121/121;
+  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix68/).
 
 DECODE MEMO (round464, READ-ONLY; corrected round464 fix66b audit B1 - TEXT ONLY):
   build/audit/a118fix66-decode.md sha256
@@ -34,7 +35,10 @@ DECODE MEMO (round464, READ-ONLY; corrected round464 fix66b audit B1 - TEXT ONLY
 
 FIX67 PROPOSAL MEMO (round465, READ-ONLY decode + FIRMWARE-PATCH PROPOSAL; NO patch applied):
   build/audit/a118fix67-proposal.md sha256
-  70db96af46cf1ec231d5f05434d9d3f1d607990f00659feab23c68d29a870859 (129 lines).
+  b0ec8e6d826e0ed48b20bb04d13389a8a72c87f7105f81c0856a2eabe180d69a (150 lines; fix67b B1/B2/B3
+  corrected: read u32[mctx+0x04] type + u32[mctx+0x0E] state SEPARATELY; R1 NOT APPLICABLE / R2 NOT
+  IMPLEMENTED / R3 executed exactly once; image pins stock 7fc87e20 -> PD4 cfe24bfb -> F1b bac39a19,
+  byte-identical at CA 0x906C0 region/0x918E0/0x40000).
   DECODED GATE: host-list append (FUN_914CC) runs only when the management forwarder FUN_8F77C
   returns 0 AND the stack forward flag == 1 (0x9195E-0x9196A).  The mgmt bitmap at 0x918EC (fp+0x188)
   only sets the info[+5]|=0x20 marker (0x918FA-0x91904) - NOT a delivery filter (R4 no-op confirmed).
@@ -50,7 +54,14 @@ FIX67 PROPOSAL MEMO (round465, READ-ONLY decode + FIRMWARE-PATCH PROPOSAL; NO pa
   a30>=1 -> A69 auth_to_client>=1 -> boot becomes msg1; healthy-boot regression (auth 2-5, no doubled
   auth, PMF/action/data unchanged).
   BOUNDED READ-ONLY CONFIRM before any patch (later audited fire; no writes): one no-auth + one healthy
-  boot, read the already-verified class-object words u32[mctx+0x0C] (type at +4 / state at +0xE) and
-  u32[mctx+0x0E] (existing fix33 g12); expect a state difference.  If equal, alternate site is the
-  forwarder return path (0x91948 log 0x7F8) - NO patch until further decode.  Module unchanged
-  (7ed2c3ee, params 121, patch 0088 0dee3795) - no rebuild this round.
+  boot, read the class TYPE u32[mctx+0x04] and STATE u32[mctx+0x0E] (existing fix33 g12) SEPARATELY
+  (fix67b B1: u32[mctx+0x0C] covers only bytes 0x0C-0x0F, no type at +4); expect a state difference.
+  If equal, alternate site is the forwarder return path (0x91948 log 0x7F8) - NO patch until further
+  decode.  R1/R2/R3 status (fix67b B2): R1 NOT APPLICABLE (rearm=0/0/0/0 early-out; dir
+  noauth-valid-filter-r1-not-applicable), R2 NOT IMPLEMENTED, R3 executed exactly once (r3=1/1/0/1)
+  and insufficient; host filter/bitmap lane closure stands from the marker-only bitmap + R4 no-op.
+  IMAGE PINS (fix67b B3, byte-verified): decode stock 7fc87e20 (CA=offset+0x40000); PD4 cfe24bfb =
+  stock+PD4 patch; fired F1b bac39a19 = PD4+F1b edits; bytes at CA 0x906C0 region (0x906C8 store),
+  CA 0x918E0 region and CA 0x40000 are IDENTICAL across stock/PD4/F1b => decode addresses + patch
+  target valid for F1b; authored bytes still applied/re-verified/hash-pinned on the F1b base.
+  Module unchanged (7ed2c3ee, params 121, patch 0088 0dee3795) - no rebuild this round.

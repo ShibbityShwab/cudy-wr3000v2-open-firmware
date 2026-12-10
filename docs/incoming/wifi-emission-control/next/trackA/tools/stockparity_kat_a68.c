@@ -1719,6 +1719,16 @@ int main(void)
 	      mg && strstr(mg, "hi5622_fw_ram_read(ctx, perlink + 0x115u)") != NULL &&
 	      mg && strstr(mg, "hi5622_mgmt_r3_try(ctx);") != NULL &&
 	      mg && strstr(mg, "r3=%u/%u/%u/%u w=0x%02x/0x%08x") != NULL);
+	/* ---- A118-fix68 guards (fix67b B1 read-only confirm): compact class-object
+	 * line - existing verified mctx words only: pointer mctx, class TYPE at
+	 * mctx+0x04, class STATE at mctx+0x0E (the fix67 FC 0xB0 forward-flag
+	 * source); sampled once per status read; strictly read-only, params 121. */
+	check("A118-fix68 class-object confirm read-only sampler (params unchanged)",
+	      dt && strstr(dt, "A118-fix68 (READ-ONLY): bounded class-object confirm sampler") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, mctx + 0x04u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, mctx + 0x0Eu)") != NULL &&
+	      dt && strstr(dt, "hdtx_mgmt_cls_sample(c->ctx);") != NULL &&
+	      dt && strstr(dt, "data-tx mgmt_cls: p=0x%08x w04=0x%08x w0e=0x%08x n=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
