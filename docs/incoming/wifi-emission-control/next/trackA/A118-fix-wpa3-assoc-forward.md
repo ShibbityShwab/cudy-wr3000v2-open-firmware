@@ -1,86 +1,79 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round430/fix37; module 93d4d05b)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round431/fix37b; module bc183842)
 
 STATUS: host-only driver change (NO firmware/device/box contact).  Base tree = A118 (module
-6de1b06c...).  Current module **93d4d05b...** (2,310,512 B, 111 params); strip-debug deploy
-**7d8b33da...** (720,140 B).  NO new module parameter; params 111; ap_mlme=0/1 + WPA2 unchanged.
-Patch 0088 (sha **93d39f56...**, 166,260 B / 3991 lines / 98 hunks / 20 files, +3050/-119).
+6de1b06c...).  Current module **bc183842...** (2,311,956 B, 111 params); strip-debug deploy
+**80586f78...** (720,636 B).  NO new module parameter; params 111; ap_mlme=0/1 + WPA2 unchanged.
+Patch 0088 (sha **59738fa8...**, 169,576 B / 4061 lines / 99 hunks / 20 files, +3110/-119).
 
-## 0. CASE-2 evidence (round429 fix36c, audited FINAL GO) and this approved fix
+## 0. Wrong-carrier evidence (round430 fix37 smoke) and this amendment
 
-Round429 fire (module b6c713bb, healthy AP + msg1 posted+completed: A33 `eapol_posts=4 eapol_tx=4
-msg1=4 ap_ready=1 recovered=1 client_eapol_rx=1`, but A69 `eapol_to_client=0`) gave:
+Round430 fix37 smoke (module 93d4d05b): attempt2 was a HEALTHY AP WITH MSG1 POSTED+COMPLETED (A33
+PASS-STEP: eapol_posts=4 eapol_tx=4 msg1=4 ap_ready=1 recovered=1 client_eapol_rx=1) but A69
+eapol_to_client=0; the fix37 decider read `data-tx ord: pub_before=0 trig=0 trig_after_pub=0
+val_at_trig=0x00 cls_at_trig=0x00` and there was **no `direct-eapol` row** in the capture.
+`data-tx eapol: posts=4 tx=4 msg1=4` shows the msg1 posts were made by the **fix22 MGMT-PATH EAPOL
+carrier (`hi5622_mgmt_tx_eapol_host_sme`)**, not by the class-5 mirror path
+(`hdtx_mirror_post_one`) where fix37's call site lived - so the ordering never ran.
 
-| sampling point | gate2 | schedlast |
-| --- | --- | --- |
-| AT THE DIRECT POST | en=1 cnt=10 vw=0x00000a01 mctx=0x00119758 vap=0x01010f18 **pend=0x000000c4/0x00000000 val=0x00 cls=0x00 df=0x0 ac=0x00** | n=3 sch=0x00000000/0x00 cons/prod=0/0 drn=1 dfd=0 m1=0 m2=0 ev=7 ms=1020 diff=0x0 |
-| AT THE LATE REFRESH (~156 s later) | en=1 cnt=1 vw=0x00000101 **pend=0x0000021c/0x00000000 val=0x01 cls=0x01 df=0x0 ac=0x02** | n=10 **sch=0x00001554/0x01 cons/prod=3/32768** drn=1 dfd=1 m1=0x4 m2=0x4 ev=15 ms=156560 **diff=0xf fin=1** |
+**Fix37b:** wire the approved publish-first ordering into the carrier that actually posts msg1:
+1. the ordering entry is now exported `hi5622_data_tx_ord_publish_trigger(ctx, user, seq_ctrl, site)`
+   and called from BOTH carriers - site 1 = the class-5 mirror (kept), site 2 = the **mgmt-path EAPOL
+   carrier** in `hi5622_mgmt_tx_eapol_host_sme()` after a committed msg1 post;
+2. **carrier-wiring counters:** `ord_seen` (helper entries), `ord_seen_mirror`, `ord_seen_mgmt`
+   prove which carrier(s) ran; exposed in the `data-tx ord` line;
+3. **dedupe by (user, seq_ctrl):** the mirror and mgmt carriers can post the same committed MPDU
+   (same 802.11 seq_ctrl); the ordering runs ONCE per frame - the second call is skipped
+   (`ord_dedup`) so the g0 id 0x22 trigger count stays bounded;
+4. each ordering run is still the same bounded sequence: ONE cfg-0x322 per-TID0 validity re-post
+   (existing H2D family), one read-only val/cls sample, ONE g0 id 0x22 trigger; committed-safe A115;
+   no new firmware/register writes; EAPOL body/wire copy untouched (A27 fill, host-SME gate,
+   body-sanity guard unchanged).  Everything else from fix21-37 unchanged, params 111.
 
-=> **CASE 2 confirmed:** the g0 id 0x22 trigger runs BEFORE the per-TID TXQ publish/validity update;
-the HAL request gate ((*(u16 *)(req+0x22) & 0x3F80), set by the per-(uid,TID) filler when the pending
-bytes/validity/AC-flow are present) is not satisfiable at the msg1 trigger, so the scheduler submits
-only ~156 s later (outside the msg1 window).
-
-**Fix37 (approved behavior fix, option A PUBLISH-FIRST ORDERING; bounded, existing H2D families only):**
-for each committed direct EAPOL post in host-SME mode:
-1. **re-post the existing per-TID0 validity writer (cfg 0x322)** - the same H2D config-event family the
-   assoc path already uses (`hi5622_ap_mlme_republish_valid_0x322()`, one post per call with the
-   helper's existing bounded pre-commit retry; no new firmware/register writes);
-2. **sample the read-only val/cls** just before the trigger;
-3. **send ONE g0 id 0x22 trigger** (`h2d_post_tx_sched_notify()`, existing family, existing per-load
-   cap) - after the publish, one trigger per committed direct post, no unbounded loop, no re-commit
-   after A115.
-The EAPOL body/wire copy is untouched (A27 fill, host-SME gate, body-sanity guard unchanged);
-option B (direct (user,tid) id 0x22 variant when CA 0x1A8478==1) remains as the decoded fallback if the
-fire shows the ordering fix insufficient.
-
-## 1. Exact new deciders (emitted FIRST with gate2/schedlast)
+## 1. Exact changed line format (emitted FIRST)
 
     data-tx ord: pub_before=%u trig=%u trig_after_pub=%u val_at_trig=0x%02x cls_at_trig=0x%02x
+                 seen=%u seen_m=%u seen_g=%u dedup=%u
 
-`pub_before` = successful cfg-0x322 validity re-posts, `trig` = g0 id 0x22 triggers, `trig_after_pub`
-= both succeeded for the same committed direct post, `val_at_trig`/`cls_at_trig` = the read-only
-per-TID validity / class selector sampled at the trigger.  Plus the existing `data-tx gate2` /
-`data-tx schedlast` lines (fix36c format) and mac2/txclass.
+(`seen_m` = entries from the class-5 mirror carrier, `seen_g` = entries from the mgmt-path carrier;
+`seen = seen_m + seen_g`; `dedup` = duplicate (user,seq_ctrl) skips.)
 
-## 2. Expected first-fire reads (round430)
+## 2. Expected first-fire reads (round431)
 
-1. `data-tx ord: pub_before>=1 trig>=1 trig_after_pub>=1 val_at_trig=0x01 cls_at_trig>=0x01` in the
-   msg1 window (the validity is now live at the trigger).
-2. **At the msg1 point** gate2 `val=0x01 cls>=0x01` (not 0x00), pend nonzero, and `schedlast` shows
-   scheduler progress **within the window** (sch/cons-prod/dfd/m1-m2 moving, `diff!=0`) instead of only
-   after ~156 s.
-3. **A69 `eapol_to_client>=1`** with a 153-B FromDS EAPOL to the client; client logs **EAPOL-Key
-   msg 1/4** and sends msg2 -> hostapd receives msg2 -> **msg 3/4** -> 4-way completes:
-   **PTKINITDONE / AP-STA-CONNECTED**, change **AUTHORIZED found=1**, client **CTRL-EVENT-CONNECTED**,
-   then A69 protected mgmt.
-4. Discrimination: `pub_before=0` => the 0x322 re-post was refused (H2D gate; check ord dmesg rc);
-   `trig_after_pub=0` but posts say ok => the id 0x22 was gated by the per-load notify cap (raise
-   analysis) or refused (-EBUSY); val/cls live but no scheduler progress => the HAL tally input still
-   incomplete (fall back to option B direct variant / next decode); scheduler progress but no air =>
-   MAC-side class-ring consumer (A112 family, downstream of this ordering fix).
+1. `data-tx ord: ... seen_g>=1` (the mgmt-path carrier ran the ordering) and `seen_m` either 0 or,
+   if the class-5 mirror also posted, `dedup>=1` with `trig` bounded (one trigger per committed frame,
+   not two).
+2. `pub_before>=1 trig>=1 trig_after_pub>=1 val_at_trig=0x01 cls_at_trig>=0x01` in the msg1 window;
+   gate2 `val=0x01 cls>=0x01`; schedlast scheduler progress within the window (`diff!=0`).
+3. **A69 `eapol_to_client>=1`** with a 153-B FromDS EAPOL -> client **EAPOL-Key msg 1/4** + msg2 ->
+   hostapd **msg 3/4** -> **PTKINITDONE / AP-STA-CONNECTED**, **AUTHORIZED found=1**, client
+   **CTRL-EVENT-CONNECTED**, then A69 protected mgmt.
+4. Discrimination: `seen_g=0` with msg1 posts>0 => the mgmt carrier call site was not reached (wiring
+   regression); `dedup>0 trig>1` => dedupe key issue; `pub_before=0` => 0x322 re-post refused (H2D
+   gate); val/cls live but no scheduler progress => HAL tally input still incomplete (option B direct
+   (user,tid) id 0x22 variant when CA 0x1A8478==1 is the decoded next lever); scheduler progress but
+   no air => MAC class-ring consumer (A112 family).
 
 ## 3. Tests / pins
 
 * Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=111,
   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8.
-  module   93d4d05bec8d5ed927a7c01786f40250a20eb21f71a1a345704cf67ad7badf7d 2310512 B
-  deploy   7d8b33daad543eba570b87977079de3e943a4d9d537639f3d32e5df30b858b89  720140 B
+  module   bc183842f2ff49c3329bbee4c72b43363c518d53614154b69a5168db53d67799 2311956 B
+  deploy   80586f78a0e396dde36a15b85cd9d533957551fd5bbe77d293e94c049b272999  720636 B
 * FULL run-kat.sh all 28 blocks: exit 0 (FULL_KAT_RC=0), 28/28 blocks KAT: PASS, 0 FAIL
-  (log build/audit/a118fix37/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site
-  census held - the new post is in hi5622_ap_mlme.c via the existing frame family); A68 88/88
-  (new fix37 guard + earlier), A60 PASS, A56 24/24.
+  (log build/audit/a118fix37b/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site
+  census held); A68 89/89 (new fix37b guard + adjusted fix37 guard), A60 PASS, A56 24/24.
 * Host harness: 55/55 PASS.
-* Patch 0088: 166,260 B, 3991 lines, 98 hunks, 20 files, +3050/-119; forward/reverse identical
-  (git apply --check/apply/-R) - build/audit/a118fix37/.
+* Patch 0088: 169,576 B, 4061 lines, 99 hunks, 20 files, +3110/-119; forward/reverse identical
+  (git apply --check/apply/-R) - build/audit/a118fix37b/.
 
 ## 4. Pins
 
-new module  93d4d05bec8d5ed927a7c01786f40250a20eb21f71a1a345704cf67ad7badf7d 2310512 B 111 params
-new deploy  7d8b33daad543eba570b87977079de3e943a4d9d537639f3d32e5df30b858b89  720140 B
-patch 0088  93d39f56b223faaa485eb7fb22ffd2faaf2de118388c8c2407b0668bc9276784 166260 B
-            3991 lines 98 hunks 20 files +3050/-119
-KAT full 28/28 exit 0 (A68 88/88; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
-References: A118 report; A27-auth-rsp-tx-decode; A38-tx-pump-decode; A101/A102/A103 (HAL tally,
-notify cadence, 0x322 validity); A110/A111/A112 read-only deciders; fix35 decode memo
-build/audit/a118fix35-decode.md sha c5684fd2; round429 fix36c fire evidence (CASE 2); firmware F1b sha
-bac39a19; box hostapd full/mbedtls sha fef44f3b; hostapd 2026.08.07~831364bf.
+new module  bc183842f2ff49c3329bbee4c72b43363c518d53614154b69a5168db53d67799 2311956 B 111 params
+new deploy  80586f78a0e396dde36a15b85cd9d533957551fd5bbe77d293e94c049b272999  720636 B
+patch 0088  59738fa8ff408db7b38f3b5a157dc6d14c4b554d34eb0277eead1b6682f04b82 169576 B
+            4061 lines 99 hunks 20 files +3110/-119
+KAT full 28/28 exit 0 (A68 89/89; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
+References: A118 report; A27-auth-rsp-tx-decode; A38-tx-pump-decode; A101/A102/A103; A110/A111/A112
+read-only deciders; fix35 decode memo build/audit/a118fix35-decode.md sha c5684fd2; round429 fix36c
+CASE-2 fire evidence; round430 fix37 wrong-carrier smoke; firmware F1b sha bac39a19; box hostapd
+full/mbedtls sha fef44f3b; hostapd 2026.08.07~831364bf.

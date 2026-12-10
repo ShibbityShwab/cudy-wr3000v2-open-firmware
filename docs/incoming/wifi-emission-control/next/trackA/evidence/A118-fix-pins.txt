@@ -1,32 +1,32 @@
-A118-fix (amended for round430/fix37) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round431/fix37b) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix37, round430 pins)
-  module 93d4d05bec8d5ed927a7c01786f40250a20eb21f71a1a345704cf67ad7badf7d 2310512 B 111 params
-  deploy 7d8b33daad543eba570b87977079de3e943a4d9d537639f3d32e5df30b858b89  720140 B
-  builds /tmp/a118fix37/build2|build3 -> evidence build/audit/a118fix37/build{1,2}.log
+NEW (A118-fix37b, round431 pins)
+  module bc183842f2ff49c3329bbee4c72b43363c518d53614154b69a5168db53d67799 2311956 B 111 params
+  deploy 80586f78a0e396dde36a15b85cd9d533957551fd5bbe77d293e94c049b272999  720636 B
+  builds /tmp/a118fix37b/build2|build3 -> evidence build/audit/a118fix37b/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 93d39f56b223faaa485eb7fb22ffd2faaf2de118388c8c2407b0668bc9276784
-         166260 B, 3991 lines, 98 hunks, 20 files, +3050/-119 lines
-  forward/reverse: build/audit/a118fix37/fwd-rev-check.txt
+  sha256 59738fa8ff408db7b38f3b5a157dc6d14c4b554d34eb0277eead1b6682f04b82
+         169576 B, 4061 lines, 99 hunks, 20 files, +3110/-119 lines
+  forward/reverse: build/audit/a118fix37b/fwd-rev-check.txt
 
-FIX37 (APPROVED CASE-2 BEHAVIOR FIX, option A PUBLISH-FIRST ORDERING): round429 fix36c showed at the
-  direct post gate2 val=0x00 cls=0x00 pend=0xc4/0 with no scheduler submit (sch=0/0x00), while ~156 s
-  later val=0x01 cls=0x01 and sch=0x1554/0x01 diff=0xf -> the g0 id 0x22 trigger ran BEFORE the
-  per-TID TXQ publish/validity update.  Fix: per committed direct EAPOL post in host-SME mode ->
-  (1) re-post the existing per-TID0 validity writer cfg 0x322 (hi5622_ap_mlme_republish_valid_0x322,
-  one post per call, existing H2D family, bounded pre-commit retry only); (2) read-only val/cls sample
-  at the trigger; (3) ONE g0 id 0x22 trigger (h2d_post_tx_sched_notify, existing family/cap) - no
-  unbounded loop, committed-safe A115, EAPOL body/wire untouched.  Option B (direct (user,tid) id 0x22
-  when CA 0x1A8478==1) remains the decoded fallback.  New decider line (emitted first):
-  "data-tx ord: pub_before=%u trig=%u trig_after_pub=%u val_at_trig=0x%02x cls_at_trig=0x%02x".
+FIX37b (WRONG-CARRIER WIRING FIX): round430 fix37 smoke showed ord pub_before=0/trig=0 and NO
+  direct-eapol row while data-tx eapol posts=4 tx=4 msg1=4 - the msg1 posts came from the fix22
+  MGMT-PATH carrier (hi5622_mgmt_tx_eapol_host_sme), not the class-5 mirror where the fix37 call site
+  lived.  Fix: the ordering entry is exported as hi5622_data_tx_ord_publish_trigger(ctx, user,
+  seq_ctrl, site) and called from BOTH carriers (site 1 = class-5 mirror, site 2 = mgmt-path EAPOL
+  carrier after a committed msg1 post), with carrier counters ord_seen/ord_seen_mirror/ord_seen_mgmt
+  and a (user,seq_ctrl) dedupe so the ordering (one 0x322 validity re-post + one read-only val/cls
+  sample + ONE g0 id 0x22 trigger) runs ONCE per committed frame.  Line format (emitted first):
+  "data-tx ord: pub_before=%u trig=%u trig_after_pub=%u val_at_trig=0x%02x cls_at_trig=0x%02x
+   seen=%u seen_m=%u seen_g=%u dedup=%u".
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 88/88; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 89/89; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: ord pub_before>=1 trig>=1 trig_after_pub>=1 val_at_trig=0x01 cls_at_trig>=0x01 in the msg1
-  window; gate2 val=0x01/cls>=0x01; schedlast progress within the window (diff!=0); A69
-  eapol_to_client>=1 (153-B FromDS) -> client EAPOL-Key msg 1/4 + msg2 -> hostapd msg 3/4 ->
-  AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
+FIRE-READ: ord seen_g>=1 (mgmt carrier ran) and dedup/trig bounded; pub_before>=1 trig>=1
+  trig_after_pub>=1 val_at_trig=0x01 cls_at_trig>=0x01 in the msg1 window; gate2 val=0x01 cls>=0x01;
+  schedlast progress in-window (diff!=0); A69 eapol_to_client>=1 (153-B FromDS) -> client msg1/msg2 ->
+  hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.

@@ -1329,11 +1329,24 @@ int main(void)
 	      am && strstr(am, "A118-fix37 (approved CASE-2 behavior fix, option A publish-first)") != NULL &&
 	      am && strstr(am, "hi5622_ap_mlme_republish_valid_0x322") != NULL &&
 	      am && strstr(am, "H2D_ALG_CFG_VALID, body, H2D_ALG_BODY_LEN") != NULL &&
-	      dt && strstr(dt, "A118-fix37 (approved CASE-2 fix, option A: PUBLISH-FIRST ORDERING)") != NULL &&
+	      dt && strstr(dt, "A118-fix37/37b (approved CASE-2 fix, option A: PUBLISH-FIRST ORDERING)") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.ord_pub++;") != NULL &&
 	      dt && strstr(dt, "h2d_post_tx_sched_notify(ctx);") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.ord_trig_after_pub++;") != NULL &&
 	      dt && strstr(dt, "data-tx ord: pub_before=%u trig=%u trig_after_pub=%u val_at_trig=0x%02x cls_at_trig=0x%02x") != NULL);
+	/* ---- A118-fix37b guards: the approved publish-first ordering is wired to
+	 * the MGMT-PATH EAPOL carrier too (it is the carrier that posts host-SME
+	 * msg1 - round430 evidence), with entry counters (ord_seen/mirror/mgmt) and
+	 * a (user, seq_ctrl) dedupe so the id 0x22 trigger stays bounded once per
+	 * committed frame. */
+	check("A118-fix37b ord wired to mgmt-path carrier + dedupe/carrier counters",
+	      dt && strstr(dt, "A118-fix37b: callable from BOTH carriers") != NULL &&
+	      dt && strstr(dt, "void hi5622_data_tx_ord_publish_trigger(struct hi5622_pci *ctx, u16 user,") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.ord_seen_mgmt++") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.ord_dedup++") != NULL &&
+	      dt && strstr(dt, "seen=%u seen_m=%u seen_g=%u dedup=%u") != NULL &&
+	      mg && strstr(mg, "A118-fix37b: the MGMT-PATH carrier is the one that actually posts msg1") != NULL &&
+	      mg && strstr(mg, "hi5622_data_tx_ord_publish_trigger(ctx, user_id,") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
