@@ -47,7 +47,7 @@ stay 121; defaults 0 remain fix65 behavior; no driver change in this round.
   remains 28/28 exit 0 (A68 120/120; A60 PASS; A56 24/24; TrackA-5 87/87; harness 55/55,
   build/audit/a118fix65/fullkat.log).
 * Decode memo: build/audit/a118fix66-decode.md sha
-  7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87 (79 lines).
+  ff925cdb200cad068d6fc0fb34fea9c062aa69dee742de5a17f70bbf7746aae4 (79 lines; fix66b correction).
 
 ## Pins
 
@@ -59,3 +59,33 @@ KAT         last full run 28/28 exit 0 (A68 120/120; TrackA-5 87/87; harness 55/
 References: A27-auth-rsp-tx-decode [V]; hi5622_mgmt_op_update_regs + himg_build_mgmt_filter;
 hi5622_mgmt_logic.h section 2c; fix42 classifier; D282/D284 fire evidence; D256/D258/D259/D261/D264/
 D267/D270/D283 approvals; firmware F1b sha bac39a19; box hostapd full/mbedtls sha fef44f3b.
+
+## A118-fix67 - READ-ONLY firmware decode + FIRMWARE-PATCH PROPOSAL (round465; NO patch applied)
+
+Deliverable memo: build/audit/a118fix67-proposal.md sha
+70db96af46cf1ec231d5f05434d9d3f1d607990f00659feab23c68d29a870859 (129 lines).
+
+Decoded gate (A12/A9/A14/A27 artifacts; pinned FIRMWARE.bin): the host-list append of a mgmt frame
+(FUN_914CC) runs only when the management forwarder FUN_8F77C returns 0 AND the stack forward flag
+is 1 (0x9195E-0x9196A). The mgmt bitmap at 0x918EC (fp+0x188) only sets the info[+5]|=0x20 marker
+(0x918FA-0x91904) - it is NOT a delivery filter (confirming the R4 no-op verdict). For FC 0xB0
+(unicast auth) the flag is loaded from the per-class state byte at CA 0x906C8 (flag = class_obj[0xE]);
+round268 healthy pin: class00 type=2 state=1 -> forward; the no-auth boot class state differs ->
+flag=0 -> append skipped -> no g1 id13 (matches id13 census a30=0).
+
+Minimal proposal (OWNER APPROVAL REQUIRED; not applied): force the FC 0xB0 forward flag to 1 at
+CA 0x906C8 (replace the load with movs r3,#1 / strb; 2-4 bytes, code cave only if in-place does not
+fit; no data/calibration changes; other subtypes/the bitmap marker path untouched). Risks: possible
+firmware+host auth duplication on that path (bench must show exactly one auth response per request);
+PMF/robust mgmt, other subtypes and the data plane unchanged. Rollback: re-flash original image or
+revert the 2-4 bytes. Test plan: no-auth boot with patch -> mgmt_del auth>=1 + a30>=1 -> A69
+auth_to_client>=1 -> boot becomes msg1 -> WPA3 lane carriers apply; healthy-boot regression (auth 2-5,
+no doubled auth, PMF/action/data unchanged).
+
+Bounded read-only confirm BEFORE any patch (later audited fire; no writes): one no-auth + one healthy
+boot, read the already-verified class-object words u32[mctx+0x0C] (type at +4 / state at +0xE) and
+u32[mctx+0x0E] (existing fix33 g12). Expect a state difference. If equal, the alternate site is the
+forwarder return path (0x91948 log 0x7F8) and NO patch should be attempted until further decode.
+
+No firmware patch applied; no flash writes; module unchanged (7ed2c3ee, params 121, patch 0088
+0dee3795); no rebuild this round.

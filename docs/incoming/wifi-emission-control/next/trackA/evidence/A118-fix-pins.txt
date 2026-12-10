@@ -31,3 +31,26 @@ DECODE MEMO (round464, READ-ONLY; corrected round464 fix66b audit B1 - TEXT ONLY
   further read-only decode of the firmware enqueue state word if its address is ever identified
   (currently [U]); no further host driver lane justified.  params stay 121; defaults 0 remain fix65
   behavior.
+
+FIX67 PROPOSAL MEMO (round465, READ-ONLY decode + FIRMWARE-PATCH PROPOSAL; NO patch applied):
+  build/audit/a118fix67-proposal.md sha256
+  70db96af46cf1ec231d5f05434d9d3f1d607990f00659feab23c68d29a870859 (129 lines).
+  DECODED GATE: host-list append (FUN_914CC) runs only when the management forwarder FUN_8F77C
+  returns 0 AND the stack forward flag == 1 (0x9195E-0x9196A).  The mgmt bitmap at 0x918EC (fp+0x188)
+  only sets the info[+5]|=0x20 marker (0x918FA-0x91904) - NOT a delivery filter (R4 no-op confirmed).
+  For FC 0xB0 (unicast auth) the flag is loaded from the per-class state byte at CA 0x906C8
+  (flag = class_obj[0xE]); healthy round268 pin class00 type=2 state=1 -> forward; the no-auth boot
+  class state differs -> flag=0 -> append skipped -> no g1 id13 (matches id13 census a30=0).
+  MINIMAL PROPOSAL (OWNER APPROVAL REQUIRED; not applied): force the FC 0xB0 forward flag to 1 at
+  CA 0x906C8 (replace the load with movs r3,#1 / strb; 2-4 bytes, code cave only if in-place does not
+  fit; no data/calibration changes).  Risks: possible firmware+host auth duplication on that path
+  (bench must show one auth response per request); PMF/robust mgmt, other subtypes and the data plane
+  unchanged (scoped store; A12 census: other flag=0 stores are non-auth).  Rollback: re-flash the
+  original image or revert the 2-4 bytes.  Test plan: no-auth boot with patch -> mgmt_del auth>=1 +
+  a30>=1 -> A69 auth_to_client>=1 -> boot becomes msg1; healthy-boot regression (auth 2-5, no doubled
+  auth, PMF/action/data unchanged).
+  BOUNDED READ-ONLY CONFIRM before any patch (later audited fire; no writes): one no-auth + one healthy
+  boot, read the already-verified class-object words u32[mctx+0x0C] (type at +4 / state at +0xE) and
+  u32[mctx+0x0E] (existing fix33 g12); expect a state difference.  If equal, alternate site is the
+  forwarder return path (0x91948 log 0x7F8) - NO patch until further decode.  Module unchanged
+  (7ed2c3ee, params 121, patch 0088 0dee3795) - no rebuild this round.
