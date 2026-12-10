@@ -1,33 +1,33 @@
-A118-fix (amended for round446/fix46) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round447/fix47) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix46, round446 pins) - params 114 (113 + WEDGE_RECOVER, default 0; D259 owner approval)
-  module de21181943e6c3fa35ab111e1207ce3f247c5bda9728deaf34e61e354fc45127 2330812 B 114 params
-  deploy 4aa28b2ce91bc6825214df15a589b03bcbd842eae693c4760c75f67b877fecbf  728524 B
-  builds /tmp/a118fix46/build2|build3 -> evidence build/audit/a118fix46/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=114 (tools/build.sh EXPECT_PARAMS updated).
+NEW (A118-fix47, round447 pins) - params 114 unchanged (D258/D259/D260 approvals)
+  module 4fd42d58d897dfc91ef1950cd91aa273e47cd02ecbb42c39fb13641adb8cff6e 2331100 B 114 params
+  deploy 3e4648cccb16d4f75c92c7133f1f19e7d7f0e76a56211acc02eb6b23e3ca5d48  728620 B
+  builds /tmp/a118fix47/build2|build3 -> evidence build/audit/a118fix47/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=114.
 
 PATCH 0088
-  sha256 871e2abc0c953057fc50468b5193ca37d383bc070c18956fd72111447b45d8c9
-         201428 B, 4798 lines, 102 hunks, 20 files, +3810/-121 lines
-  forward/reverse: build/audit/a118fix46/fwd-rev-check.txt
+  sha256 7bf51ff79f9e772fe9452cf2d3d5bf8a21e694889586d6a93430798d51e41c97
+         203035 B, 4835 lines, 103 hunks, 20 files, +3839/-122 lines
+  forward/reverse: build/audit/a118fix47/fwd-rev-check.txt
 
-FIX46 (L2, D259): round445 fix45 evidence = L3' re-post works (mgmt_del cls5_rp=3/3/0/0, one outer
-  mgmt post + one class-5 direct re-post per msg1) but A69 eapol_to_client=0 with the A112 wedge
-  signature (cls5 dfd=2, rw=0, ran/rh/rt=0x0015D860, class-5 ring walk finds no node).  NEW param
-  WEDGE_RECOVER (uint 0644, default 0, params 114): when enabled and the read-only cls5 sample shows
-  dfd==2 && rw==0 after a committed msg1 + L3' re-post, ONE bounded recovery action using the
-  EXISTING cfg 0x0516 family (h2d_build_cfg_0516, A115/A112 audited; no new register addresses),
-  once per boot (l2_done latch), committed-safe A115, normal post paths unaffected; default 0 =
-  byte-identical to fix45 (KAT clause).  New cls5p deciders: wedge=%u/%u/%u/%u (armed/ran/ok/fail)
-  dfdb=%u dfda=%u on the cls5p line.
+FIX47 (round446 audit B1 - L3' dedup suppression fix): the outer hdtx_mirror_post_one() latched the
+  MPDU hash, so the inner L3' post hit the 40 ms mirror dedup and returned before the class-5 post;
+  cls5_rp ok counted the attempt, no fresh sample was taken and the L2 signature check ran on the
+  outer/stale sample.  Fix: scoped `hdtx_repost_bypass_dedup` bool set ONLY around the inner L3' post
+  (dedup gate `if (!hdtx_repost_bypass_dedup && hdtx_mirror_dedup_check(...))`, no latch recorded for
+  the bypassed re-post); honest counters (ok only if post_ok advanced && dup unchanged, else fail++);
+  cls5/cls5d + gate2 samples refreshed AFTER the re-post and BEFORE the L2 signature check.  L2
+  one-shot recovery unchanged (l2_done latch, existing 0x0516 family, committed-safe A115).  Defaults 0
+  byte-identical to fix46 (KAT clause).  Expected: cls5_rp=attempts/attempts/0/0 per committed msg1
+  with CLS5_MGMT_CLASS=1; wedge ran/ok>=1 with dfdb=2 -> dfda<=1 only after the refreshed signature.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 103/103; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 104/104; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: WEDGE_RECOVER=1 => cls5p wedge armed>=1 ran=1 ok=1 fail=0, dfdb=2 dfda<=1, then A69
+FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 => cls5_rp=attempts/attempts/0/0 (actual class-5 push)
+  + fresh cls5/cls5d sample after the re-post; wedge ran>=1 ok>=1 dfdb=2 dfda<=1; then A69
   eapol_to_client>=1 (153-B FromDS -> client msg1/msg2 -> hostapd msg3 -> PTKINITDONE/
-  AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED) or a new ring diagnostic
-  (cls5/cls5d after the recovery) showing the class-5 ring still empty -> A112-4 firmware-side decode
-  next.  WEDGE_RECOVER=0 => byte-identical to fix45 (wedge=0/0/0/0); cls5_rp=1/1/0/0 per committed
-  msg1 with CLS5_MGMT_CLASS=1.
+  AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED) or a new ring diagnostic.
+  Defaults 0 => byte-identical to fix46 (cls5_rp=0/0/0/0 wedge=0/0/0/0).

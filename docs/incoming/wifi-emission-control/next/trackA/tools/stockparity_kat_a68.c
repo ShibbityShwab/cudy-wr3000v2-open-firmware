@@ -1509,6 +1509,20 @@ int main(void)
 	      dt && strstr(dt, "if (hdtx_mirror.g2_dfd == 2u && hdtx_mirror.d5_rw == 0u)") != NULL &&
 	      dt && strstr(dt, "h2d_build_cfg_0516(pf, 0u, 0u, 0u, &herr)") != NULL &&
 	      dt && strstr(dt, "wedge=%u/%u/%u/%u dfdb=%u dfda=%u") != NULL);
+	/* ---- A118-fix47 guards (round446 audit B1): the deliberate L3' class-5
+	 * re-post must bypass the normal 40 ms mirror dedup (the outer post_one
+	 * already latched the same MPDU hash) via a scoped hdtx_repost_bypass_dedup
+	 * flag; ok/fail counters are honest (post_ok advanced, dup not); the
+	 * cls5/cls5d + gate2 samples are refreshed AFTER the re-post and BEFORE
+	 * the L2 signature check.  Defaults 0 stay byte-identical. */
+	check("A118-fix47 scoped dedup bypass + post-repost sampling (audit B1)",
+	      dt && strstr(dt, "A118-fix47 (round446 audit B1)") != NULL &&
+	      dt && strstr(dt, "static bool hdtx_repost_bypass_dedup;") != NULL &&
+	      dt && strstr(dt, "if (!hdtx_repost_bypass_dedup &&") != NULL &&
+	      dt && strstr(dt, "hdtx_repost_bypass_dedup = true;") != NULL &&
+	      dt && strstr(dt, "hdtx_repost_bypass_dedup = false;") != NULL &&
+	      dt && strstr(dt, "if (hdtx_mirror.post_ok > post_ok0 && hdtx_mirror.dup == dup0)") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_sample(ctx, d, NULL, 0u);") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
