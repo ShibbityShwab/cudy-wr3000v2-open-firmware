@@ -1347,6 +1347,17 @@ int main(void)
 	      dt && strstr(dt, "seen=%u seen_m=%u seen_g=%u dedup=%u") != NULL &&
 	      mg && strstr(mg, "A118-fix37b: the MGMT-PATH carrier is the one that actually posts msg1") != NULL &&
 	      mg && strstr(mg, "hi5622_data_tx_ord_publish_trigger(ctx, user_id,") != NULL);
+	/* ---- A118-fix37c guards: the two carriers pass DIFFERENT user values
+	 * (mirror = AID, mgmt carrier = 0 by fix24), so the ordering dedupe key is
+	 * carrier-independent: (seq_ctrl, frame_key) with frame_key packing the
+	 * 802.11 fc bytes + MPDU length, identical at both call sites.  Audited B1
+	 * fix: the ordering must run exactly ONCE per committed MPDU. */
+	check("A118-fix37c carrier-independent dedupe key (seq_ctrl + frame_key)",
+	      dt && strstr(dt, "A118-fix37c dedupe: the two carriers pass DIFFERENT user values") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.ord_last_key == frame_key") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.ord_last_key = frame_key;") != NULL &&
+	      dt && strstr(dt, "((u32)snap[0] << 16)") != NULL &&
+	      mg && strstr(mg, "((u32)mpdu[0] << 16)") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
