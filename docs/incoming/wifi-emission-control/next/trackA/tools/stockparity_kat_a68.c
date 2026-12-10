@@ -1604,10 +1604,21 @@ int main(void)
 	      dt && strstr(dt, "static void hdtx_cls5_rp_workfn(struct work_struct *work)") != NULL &&
 	      dt && strstr(dt, "INIT_WORK(&d->cls5_rp_work, hdtx_cls5_rp_workfn);") != NULL &&
 	      dt && strstr(dt, "cancel_work_sync(&d->cls5_rp_work);") != NULL &&
-	      dt && strstr(dt, "if (hi5622_cls5_rp_delay_ms && !d->cls5_rp_busy)") != NULL &&
+	      dt && strstr(dt, "if (hi5622_cls5_rp_delay_ms) {") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.cls5_rp_defer++;") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.cls5_rp_defer_run++;") != NULL &&
 	      dt && strstr(dt, "dfr=%u/%u") != NULL);
+	/* ---- A118-fix55 guards (round454 audit B1): with CLS5_RP_DELAY_MS>0 the
+	 * L3' re-post is NEVER run inline from the msg1 carrier - a new committed
+	 * msg1 while the worker is busy is stored as ONE latest-wins follow-up
+	 * (max 2 bounded passes per work item, no loops, no silent drops: follow
+	 * counter).  Inline path only when the delay param is 0 (fix53 semantics). */
+	check("A118-fix55 busy-path latest-wins (no inline re-post when deferred)",
+	      dt && strstr(dt, "A118-fix54/55 V1 deferred path ONLY: NO inline re-post") != NULL &&
+	      dt && strstr(dt, "if (hi5622_cls5_rp_delay_ms) {") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.cls5_rp_follow++;") != NULL &&
+	      dt && strstr(dt, "for (pass = 0u; pass < 2u; pass++)") != NULL &&
+	      dt && strstr(dt, "dfr=%u/%u/%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

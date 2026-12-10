@@ -1,34 +1,33 @@
-A118-fix (amended for round454/fix54) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round455/fix55) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix54, round454 pins) - params 117 (116 + CLS5_RP_DELAY_MS default 0; V1 approval)
-  module 977252d61f32a7dd1015c6ce2ec0104300d27f1aeb13fc1cd888a42ac7df0e41 2342936 B 117 params
-  deploy 6001e615da166e786ab99b8c9f56281bb7084aa4e5cc7d5e03460f927e4bb233  732688 B
-  builds /tmp/a118fix54/build2|build3 -> evidence build/audit/a118fix54/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=117 (build.sh EXPECT_PARAMS updated).
+NEW (A118-fix55, round455 pins) - params 117 unchanged (busy-path fix)
+  module dcd3a51c1a75abb63d236226bf5ec4a9a9a546dd83c065695e1efb8a69c608ff 2343240 B 117 params
+  deploy fbfb0c03c7a045c7e7123ab85478d4d96140fd8f295cd597ee306b3b73859a8c  732816 B
+  builds /tmp/a118fix55/build2|build3 -> evidence build/audit/a118fix55/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=117.
 
 PATCH 0088
-  sha256 287272a3ffd506f9ce37ee2dfba0974f648df6f382a3f42c708239ea64549ad6
-         221010 B, 5224 lines, 106 hunks, 20 files, +4207/-122 lines
-  forward/reverse: build/audit/a118fix54/fwd-rev-check.txt
+  sha256 69832f413547ddac2973e870545dc7a7b32c07ef6a560d3aae98dc5abf09d3e9
+         222020 B, 5248 lines, 106 hunks, 20 files, +4231/-122 lines
+  forward/reverse: build/audit/a118fix55/fwd-rev-check.txt
 
-FIX54 (V1 cadence): round453 V2-2 confirmed the ctl[7]=0x50 stamp on all re-posts (cls5h st=4
-  rpctl=01/00/50) yet cls5q stayed flat (ev=15/15, ring words/doorbell/anchor unchanged) - the
-  class-selector is NOT the blocker.  NEW param CLS5_RP_DELAY_MS (uint 0644, default 0): when >0 and
-  CLS5_MGMT_CLASS=1, the L3' class-5 re-post is DEFERRED - MPDU copied into a dedicated one-shot work
-  item (cls5_rp_buf, pending flag under lock) and posted after min(delay,20) ms as an independent
-  g0-id6 invocation after the outer mgmt-carrier post (no back-to-back frames from the same stack).
-  Bounded: one deferred re-post per committed msg1 (single work item, no loops), kmalloc'd copy (no
-  lifetime race), committed-safe A115, existing family only, no new register addresses/writes;
-  INIT_WORK + cancel_work_sync on teardown; default 0 = fix53 inline path byte-identical (KAT).
-  cls5h gains dfr=%u/%u (deferred scheduled/run) at the end of the line.
+FIX55 (round454 audit B1): fix54 deferred only when !cls5_rp_busy and fell back to an INLINE class-5
+  re-post from the msg1 carrier when busy (violating V1 no-back-to-back; misleading dfr).  Fix: when
+  CLS5_RP_DELAY_MS>0 the msg1 carrier NEVER runs the re-post inline - the MPDU is copied into the
+  single pending buffer (latest wins); if already pending/running it is counted as ONE bounded
+  latest-wins follow-up (cls5_rp_follow++); worker runs at most 2 bounded passes per work item (no
+  loops).  Inline path only when CLS5_RP_DELAY_MS==0 (fix53 byte-identical).  cls5h now ends with
+  dfr=scheduled/run/follow.  Bounds unchanged (single work item, kmalloc copy, min(delay,20) ms,
+  committed-safe A115, existing g0-id6 family, no new register addresses/writes, INIT_WORK +
+  cancel_work_sync, pending under d->lock); CLS5_CTL7 stamp still only on the re-post.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 111/111; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 112/112; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + WEDGE_WHEN=1 + CLS5_CTL7=1 + CLS5_RP_DELAY_MS=5
-  => cls5h st>=nrp>=1, rpctl=01/00/50, dfr=4/4 (deferred re-post scheduled AND run after the outer
-  post); then cls5q pre/post ring words / ev delta / cls5 anchor node rw=1 => class-5 submit entered
-  -> A69 eapol_to_client>=1 (0x888e PPDU) -> client msg1/msg2 -> hostapd msg3 -> 4-way; if still
-  flat => cadence is not the blocker either -> A112-4 firmware-side instrumentation next.  Defaults 0
-  => dfr=0/0, byte-identical to fix53.
+FIRE-READ: CLS5_RP_DELAY_MS=5 + CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + WEDGE_WHEN=1 + CLS5_CTL7=1
+  => cls5h st>=nrp>=1 rpctl=01/00/50 dfr=scheduled/run/follow with run==scheduled and no inline
+  re-posts when busy; then cls5q pre/post ring words / ev delta / cls5 anchor rw=1 => class-5 submit
+  entered -> A69 eapol_to_client>=1 (0x888e PPDU) -> client msg1/msg2 -> hostapd msg3 -> 4-way;
+  still flat => A112-4 firmware-side instrumentation next.  Defaults 0 => inline fix53 semantics
+  byte-identical, dfr=0/0/0.
