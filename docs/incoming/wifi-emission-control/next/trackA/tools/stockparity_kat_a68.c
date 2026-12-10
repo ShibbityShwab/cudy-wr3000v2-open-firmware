@@ -1358,6 +1358,19 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.ord_last_key = frame_key;") != NULL &&
 	      dt && strstr(dt, "((u32)snap[0] << 16)") != NULL &&
 	      mg && strstr(mg, "((u32)mpdu[0] << 16)") != NULL);
+	/* ---- A118-fix39 guards (fix38 Test A): READ-ONLY in-window class-5 carrier
+	 * sampler - D1 anchor 0x0015D860 + data tail 0x0015D800 + qual gate, D2
+	 * node +0x33/+0x28/+0x2C, D3 class-ring cons/prod/doorbell/status/drained,
+	 * D4 per-AC dfd, D6 txdone/kick/ctl class.  Sampled at each committed direct
+	 * EAPOL post + on the bounded late refresh; no writes, no polling loops. */
+	check("A118-fix39 read-only in-window class-5 carrier sampler (cls5 deciders)",
+	      dt && strstr(dt, "A118-fix39 (fix38 Test A): READ-ONLY class-5 carrier sampler") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_sample(ctx, d, wire, (u16)len);") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_sample(d->c->ctx, d, NULL, 0u);") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015D860u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015D800u)") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_qual = 1u;") != NULL &&
+	      dt && strstr(dt, "data-tx cls5: node=0x%08x tail=0x%08x st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u cc=%u e4=%u cls=0x%02x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

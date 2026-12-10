@@ -1,47 +1,32 @@
-A118-fix (amended for round432/fix37c) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round434/fix39) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix37c, round432 pins)
-  module 7445c4377e222478b0ac74698e92d9abce037b57c86da244799c9aaf33488b13 2312184 B 111 params
-  deploy 16e5b5dec0bb3783382797474c0a3d1be52b8f1fc1efe1bb8c1d777aa9f38c82  720708 B
-  builds /tmp/a118fix37c/build2|build3 -> evidence build/audit/a118fix37c/build{1,2}.log
+NEW (A118-fix39, round434 pins)
+  module 5b8f4f06f32355427a3918a4c5766e6793c6c867fb169f04749e0c13cb9f0217 2316256 B 111 params
+  deploy 6ca11ddf7a0a6766dceccfeb84f8c33a884d82bfd585b70f5452f1c449bb672f  722384 B
+  builds /tmp/a118fix39/build2|build3 -> evidence build/audit/a118fix39/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 f0f72dbd9fa4b02e3c3016fde34bb7f14ee8553130ee246a9c3a80badf62012f
-         170099 B, 4074 lines, 99 hunks, 20 files, +3123/-119 lines
-  forward/reverse: build/audit/a118fix37c/fwd-rev-check.txt
+  sha256 c717d6e82b8379ca5b843f7061ebe0ec7e05fdcddebfe8a977c4c15ea28324c2
+         176670 B, 4227 lines, 99 hunks, 20 files, +3276/-119 lines
+  forward/reverse: build/audit/a118fix39/fwd-rev-check.txt
 
-FIX37c (AUDIT B1 FIX): the fix37b dedupe key (user, seq_ctrl) could not fire because the two EAPOL
-  carriers pass different users (class-5 mirror = bound AID; mgmt-path carrier = 0 by fix24 design),
-  so one 0x322 re-post + one id 0x22 trigger ran TWICE per MPDU.  The key is now carrier-independent:
-  (seq_ctrl, frame_key) with frame_key = (frame[0]<<16) | (frame[1]<<24) | len, computed identically
-  at both sites; last-only bounded dedupe -> the ordering runs exactly ONCE per committed MPDU.
-  Each run is unchanged (ONE cfg-0x322 validity re-post + one read-only val/cls sample + ONE g0 id
-  0x22 trigger, committed-safe A115, existing H2D families only).  Ord line format unchanged:
-  "data-tx ord: pub_before=%u trig=%u trig_after_pub=%u val_at_trig=0x%02x cls_at_trig=0x%02x
-   seen=%u seen_m=%u seen_g=%u dedup=%u".
+FIX39 (fix38 TEST A - READ-ONLY): in-window class-5 carrier sampler sampled at each committed direct
+  EAPOL post (and on the bounded late refresh), emitted FIRST:
+  "data-tx cls5: node=0x%08x tail=0x%08x st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x
+   sts=0x%08x dfd=%u cc=%u e4=%u cls=0x%02x len=%u fl=0x%02x ctl=0x%02x/0x%02x/0x%02x qual=%u
+   drn=%u n=%u ev=%u kf=%u kn=%u"
+  Deciders: D1 anchor 0x0015D860 head + data tail 0x0015D800 + qual gate (class==5, flags==0, len
+  26..588, cc==0, e4==0, node!=tail); D2 node+0x33/+0x28/+0x2C; D3 class-ring ctrl perlink+0x410
+  cons/prod/doorbell/status/drained; D4 per-AC dfd; D6 ctl[4]/[5]/[7] + 0x01F3 + kick frames/notifies.
+  All reads hi5622_fw_ram_read/hi5622_reg_read_ca only; no writes, no polling loops.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 90/90; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 91/91; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIX38 DECODE MEMO (round433, DECODE ONLY - no module rebuild, no behavior change):
-  build/audit/a118fix38-decode.md sha256 dccd8830b414484fdc604c3204e2633dfb89317d572b7d06f47f0f88817109c4
-  (146 lines): in-window fix37c evidence (ord pub_before=4 trig=4 dedup=4, gate2 val/cls=1, schedlast
-  in-window sch=0x20ba/0x01 cons/prod=1/2 drn=1 dfd=2 m1=m2=4 diff=0x7) => scheduler-submit stage clean;
-  remaining gate downstream = MAC class-ring consumer/DDM fetch of the class-5 direct EAPOL node
-  (A112 2-node dfd cap class) or the class-5 node never entering the ring.  Decoded chains/addresses:
-  class-5 direct submit FUN_000BFE54 -> B8528 -> 93C70 -> B7334 -> desc builder CA 0xA7234/B739C ->
-  CA 0xA7044 ring push; class-5 anchor 0x0015D860, ring ctrl literal 0x001750C8; qual gate class==5
-  flags==0 len 26..588 node+0xCC==0 node+0xE4==0; scheduler FUN_0008F120 (df0/id0x23, HAL tally
-  req+0x22&0x3F80) -> submit FUN_000B89C4; TXQ assembler CA 0xEF2A8 dfd<2 cap; consumer witness
-  doorbell 0x40044064 / status 0x4004C024, node+0x33 nibble, TX-done reaper CA 0x91BB4; P2/P3/P4
-  classification; DDM internal [U].  Discriminators D1-D8 + recommended read-only in-window class-5
-  sampler (Test A) + levers L1-L5 (L2 bounded 0x0516 wedge recovery, L3 mgmt-class ctl[5] variant,
-  L4 option-B direct (user,tid) id0x22 when CA 0x1A8478==1, L5 A112-4 fw instrumentation); follow-up
-  fix patch likely needed after Test A classification; owner approval + audit for L2/L3/L4.
-
-FIRE-READ (healthy msg1 boot): ord seen_g>=1, dedup>=1, pub_before/trig/trig_after_pub counting ONE
-  publish + ONE trigger per MPDU, val_at_trig=0x01 cls_at_trig>=0x01; gate2 val=0x01 cls>=0x01;
-  schedlast progress in-window (diff!=0); A69 eapol_to_client>=1 (153-B FromDS) -> client msg1/msg2 ->
-  hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
+FIRE-READ/CLASSIFICATION: (i) D1 absent+drained => submit-side (class-5 node never entered the ring);
+  (ii) D1 present + st==0 + dfd==2 => P3/A112 wedge (MAC never processed); (iii) st==0x7 + f28/f2c set
+  + no air => P2 MAC rejected/decoded desc; (iv) DP copy fetched (m1==m2) but no air => DP-node
+  fetch/emit gate.  Also expected ctl=0x01/0x00/0x50 for the data-class direct frame;
+  drn/cons/prod watch the class-ring controller; ev/kf/kn track TX-done/kick progress.
