@@ -1383,6 +1383,18 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.c5_dec = 1u;") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.c5_nd++;") != NULL &&
 	      dt && strstr(dt, "qual=%u dec=%u nd=%u drn=%u") != NULL);
+	/* ---- A118-fix39c guards (round435 audit NO-GO B2/B3): the class-5 line is
+	 * emitted FIRST (before gate2/schedlast/ord), and the sampling contract is
+	 * literal - the sampler is called ONLY once per committed direct EAPOL post
+	 * (wire != NULL, np++) and once on the bounded late-refresh path (wire ==
+	 * NULL, nl++); n = np + nl is exposed for verification. */
+	check("A118-fix39c cls5 emitted first + literal sampling contract (np/nl)",
+	      dt && strstr(dt, "A118-fix39c: the class-5 carrier line is emitted FIRST") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_np++") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_nl++") != NULL &&
+	      dt && strstr(dt, "n=%u np=%u nl=%u") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_sample(ctx, d, wire, (u16)len);") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_sample(d->c->ctx, d, NULL, 0u);") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
