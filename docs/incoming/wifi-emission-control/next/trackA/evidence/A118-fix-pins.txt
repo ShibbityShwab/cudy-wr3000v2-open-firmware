@@ -1,40 +1,33 @@
-A118-fix (amended for round443/fix43) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round444/fix44) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix43, round443 pins) - params 113 unchanged (no new params)
-  module acab09a7a820baf0167a02a6d010d44f51d8a9274d19424644f511e6ee19b4fe 2323396 B 113 params
-  deploy 184637cb6dcbec557a353ca4b99a3d3fdcca3d16b69bf3650d943ccae9b0fb20  725736 B
-  builds /tmp/a118fix43/build2|build3 -> evidence build/audit/a118fix43/build{1,2}.log
+NEW (A118-fix44, round444 pins) - params 113 unchanged (reuses CLS5_MGMT_CLASS/CLS5_MGMT_CLS, D258)
+  module ec6e9c585234080e14bb9b26783d3a1a06e08321346feeb35150d289e5cbec11 2326420 B 113 params
+  deploy e41affaa1d2847c5c816b5d2c5c2a0b91e52d446336cdf92dacdf87d2594a64b  726640 B
+  builds /tmp/a118fix44/build2|build3 -> evidence build/audit/a118fix44/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=113.
 
 PATCH 0088
-  sha256 f66c6e41d1ed6f998d0f16a1bf7a0da769854ad7ce4a4342c393a18e45ebce6c
-         191160 B, 4552 lines, 101 hunks, 20 files, +3575/-121 lines
-  forward/reverse: build/audit/a118fix43/fwd-rev-check.txt
+  sha256 055601e2e69b77d265466cfcdd1a8d6f132c01c056f907ff157fce2f8731511b
+         195083 B, 4649 lines, 101 hunks, 20 files, +3672/-121 lines
+  forward/reverse: build/audit/a118fix44/fwd-rev-check.txt
 
-DECODE MEMO (round443, READ-ONLY decode + one host-buffer ctl capture):
-  build/audit/a118fix43-decode.md sha256 ab0b28088204514eadbb68d90302c1ef5f80f078daff33715ac60c933266b52e
-  (106 lines): (b) cls5p ctl sample staleness explained - it reads the CLASS-5 MIRROR wire, never the
-  fix22 mgmt carrier's wire (hdtx_cls5_sample called only from hdtx_mirror_post_one; late refresh
-  passes NULL), ctl[7]=0x50 is stamped firmware-side by CA 0x60860 fallback; (a) A33 eapol_tx/msg1
-  count the DP-ring path which the mgmt carrier bypasses -> 0 expected; the real datum is A69
-  eapol_to_client=0 (class-5 submit/emission intermittency, same class as fix40 rw=0).  Override writes
-  correct offsets but ctl[5] is the frame-class nibble (must be 0 for a data-type EAPOL) - ctl[5] is
-  NOT the lever; emitting class is selected firmware-side (parity=0 fallback).  Fix43 instrumentation:
-  mgmt carrier captures the ACTUAL submitted ctl[4]/ctl[5]/ctl[7] into mgmt_state and exposes them on
-  the first line: 'mgmt_del: ... ctl=%02x/%02x/%02x ap_posts=%u ap_applied=%u'.  RECOMMENDED NEXT
-  BOUNDED FIX (needs owner approval + audit): L3' = after a committed msg1 post, also run the existing
-  class-5 direct mirror post for the same MPDU once (existing frame family + A27 fill, committed-safe
-  A115, one re-post per msg1) - the path that radiated in round437; alternative L2 bounded 0x0516
-  wedge recovery if the class-ring state is the blocker.  Do NOT stamp ctl[7] host-side, do NOT use
-  ctl[5] for emitting-class selection.
+FIX44 (L3', D258): when CLS5_MGMT_CLASS=1, after a COMMITTED msg1 post on the fix22 mgmt carrier the
+  driver also runs the EXISTING class-5 DIRECT carrier mirror post (hdtx_mirror_post_one - the path
+  that radiated in round437) ONCE for the same MPDU: bounded one re-post per msg1, last-only
+  (seq_ctrl, frame_key) dedupe, committed-safe A115 (additional bounded transmission, not a retry),
+  existing frame family/A27 fill parity=0 only, no new register writes/loops; mgmt carrier behavior
+  itself unchanged.  Default 0 = byte-identical to fix43 (KAT clause).  New counters on the mgmt_del
+  first line: cls5_rp=%u/%u/%u/%u (attempts/ok/dedup/fail); existing mgmt_del ctl=actual submitted
+  mgmt wire + cls5p posts/applied/cls5 ring fields unchanged.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 100/100; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 101/101; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: mgmt_del ctl=%02x/%02x/%02x actual submitted mgmt wire (01/00/00 data-class; 01/<cls>/00
-  only with the override; 0x50 is firmware-side) + ap_posts/ap_applied; cls5p posts/applied + ring
-  ctrl w8; cls5 rw/ran/rh/rt; cls5d desc words; A69 eapol_to_client (real emission datum); A33
-  eapol_posts/msg1 expected 0 on the mgmt-carrier path (not a drop signal).  Radiating boot: A33
-  msg1=4, A69 eapol_to_client>=1 -> client msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED /
-  AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
+FIRE-READ: flag=1 => mgmt_del cls5_rp>=1 (dedup=0 for distinct msg1s), cls5/cls5p/cls5d update with
+  the re-post sample, then either A69 eapol_to_client>=1 (153-B FromDS -> client msg1/msg2 ->
+  hostapd msg3 -> PTKINITDONE/AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED)
+  or a ring diagnostic (cls5 rw=0/ran/rh/rt + cls5p ring ctrl words) showing the class-5 ring still
+  never receives the node (then L2 bounded 0x0516 wedge recovery is the next lever).  flag=0 =>
+  byte-identical to fix43, cls5_rp=0/0/0/0.  Keep fix43 diagnostics: mgmt_del ctl=%02x/%02x/%02x
+  actual submitted mgmt wire, ap_posts/ap_applied; A33 eapol_posts/msg1 expected 0 on the mgmt path.

@@ -1470,6 +1470,20 @@ int main(void)
 	      mg && strstr(mg, "mgmt_state.cls5_ctl4 = wire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS];") != NULL &&
 	      mg && strstr(mg, "mgmt_state.cls5_ctl5 = wire[HIMG_HCC_HDR_LEN + HIMG_CTL_FRAME_CLASS];") != NULL &&
 	      mg && strstr(mg, "ctl=%02x/%02x/%02x ap_posts=%u ap_applied=%u") != NULL);
+	/* ---- A118-fix44 guards (L3', owner approval D258): behind the existing
+	 * default-OFF CLS5_MGMT_CLASS flag, a committed msg1 post ALSO runs the
+	 * EXISTING class-5 DIRECT carrier mirror post once (bounded, seq/key
+	 * deduped, committed-safe A115, existing frame family only); default 0 =
+	 * byte-identical to fix43.  cls5_rp counters exposed on mgmt_del. */
+	check("A118-fix44 L3' bounded class-5 direct re-post (default-off)",
+	      mg && strstr(mg, "A118-fix44 (L3', owner approval D258)") != NULL &&
+	      mg && strstr(mg, "hi5622_data_tx_cls5_repost(ctx, mpdu, len);") != NULL &&
+	      mg && strstr(mg, "if (hi5622_cls5_mgmt_class && (!last || committed) && len >= 24u)") != NULL &&
+	      mg && strstr(mg, "cls5_rp=%u/%u/%u/%u") != NULL &&
+	      dt && strstr(dt, "int hi5622_data_tx_cls5_repost(struct hi5622_pci *ctx, const u8 *mpdu,") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.cls5_rp++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.cls5_rp_dedup++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror_post_one(d);") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
