@@ -1406,6 +1406,15 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.c5_cand = 2u;") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.c5_cand = 3u;") != NULL &&
 	      dt && strstr(dt, "cand=%u") != NULL);
+	/* ---- A118-fix39e guards (round437 audit B1): the cand=1 (dt) candidate is
+	 * the selected node and must be decoded - the node != datalast guard now
+	 * only excludes the data-tail for the tailp/head fallbacks (cand 2/3).
+	 * For cand=1 the qual gate still requires node != dt (qual stays 0 by
+	 * design) but dec=1 and the D2 markers are reported for Test A. */
+	check("A118-fix39e cand=1 dt node decoded (audit B1 guard fix)",
+	      dt && strstr(dt, "A118-fix39e (round437 audit B1)") != NULL &&
+	      dt && strstr(dt, "node != datalast || hdtx_mirror.c5_cand == 1u") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_dec = 1u;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
