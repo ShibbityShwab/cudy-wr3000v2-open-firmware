@@ -3028,7 +3028,18 @@
  	u32		rx_events;		/* valid id-13 frames decoded */
  	u32		rx_delivered;
  	u32		rx_malformed;
-@@ -137,6 +206,7 @@
+@@ -133,10 +202,18 @@
+ 	u32		filter_errors;		/* build/post refusals */
+ 	u32		filter_last_bitmap;	/* last bitmap accepted by the gate */
+ 	bool		filter_valid;
++	/* A118-fix42: firmware->host mgmt delivery census (READ-ONLY) - the
++	 * auth (subtype 0x0b) delivery variability classifier. */
++	u32		del_seen;		/* parsed mgmt RX frames */
++	u32		del_auth;		/* subtype 0x0b among them */
++	u32		del_ok;			/* handed to cfg80211_rx_mgmt */
++	u32		del_drop;		/* dropped (busy/no wdev/not ready) */
++	u32		del_count_only;		/* mgmt_rx=0 count-only path */
+ };
  
  static struct hi5622_mgmt_state mgmt_state = {
  	.lock = __MUTEX_INITIALIZER(mgmt_state.lock),
@@ -3036,7 +3047,7 @@
  };
  
  /* The corrected carrier (sibling-gpl task-151) carries the 802.11 frame
-@@ -150,6 +220,7 @@
+@@ -150,6 +227,7 @@
  	return (u16)((u16)p[0] | ((u16)p[1] << 8));
  }
  
@@ -3044,7 +3055,7 @@
  /* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
   * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
   * Returns NULL when cfg80211 has not recorded one (before start_ap). */
-@@ -271,6 +342,13 @@
+@@ -271,6 +349,13 @@
  	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
  	if (p.protect)
  		mgmt_state.tx_protected++;
@@ -3058,7 +3069,7 @@
  	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
  	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
  	 * build the pair from one value - never "band" and "dst" separately. */
-@@ -279,16 +357,154 @@
+@@ -279,16 +364,154 @@
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
  		mgmt_state.tx_errors++;
@@ -3221,7 +3232,7 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
-@@ -419,6 +635,43 @@
+@@ -419,6 +642,43 @@
  	if (syn != HIMG_SYN_MGMT_TX_STATUS)
  		return false;
  	mgmt_state.tx_status_events++;
@@ -3265,10 +3276,14 @@
  	/* [U] body layout: log the prefix so the next lane can pin it.  Never
  	 * used for the cfg80211 status (see the completion policy). */
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -546,6 +799,41 @@
+@@ -546,13 +806,56 @@
  				     info_len, wire_len);
  	}
  	mgmt_state.rx_events++;
+-	if (!hi5622_mgmt_rx)
++	mgmt_state.del_seen++;
++	if (rx.subtype == 0x0bu)
++		mgmt_state.del_auth++;
 +	/* A118-fix3 (ap_mlme=2 host userspace AP-SME): classify the forwarded
 +	 * Authentication/(Re)Association frames so the status row proves what
 +	 * hostapd was handed: an SAE exchange is commit (0x0b, len >= 100) ->
@@ -3304,10 +3319,31 @@
 +				 (int)dump, rx.frame);
 +		}
 +	}
- 	if (!hi5622_mgmt_rx)
++	if (!hi5622_mgmt_rx) {
++		mgmt_state.del_count_only++;
  		return;		/* count only (fail-closed default) */
++	}
  	c = ctx->cfg;
-@@ -579,12 +867,26 @@
+-	if (!c || !c->wiphy_registered)
++	if (!c || !c->wiphy_registered) {
++		mgmt_state.del_drop++;
+ 		return;
++	}
+ 	if (!mutex_trylock(&c->lock)) {
+ 		mgmt_state.rx_busy++;	/* dropped, never retried */
++		mgmt_state.del_drop++;
+ 		return;
+ 	}
+ 	for (i = 0; i < HI5622_CFG_MAX_VAPS; i++) {
+@@ -564,6 +867,7 @@
+ 	}
+ 	if (!wdev) {
+ 		mgmt_state.rx_no_wdev++;
++		mgmt_state.del_drop++;
+ 		mutex_unlock(&c->lock);
+ 		return;
+ 	}
+@@ -579,13 +883,28 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -3335,9 +3371,11 @@
 +	    (rx.subtype == 0u || rx.subtype == 2u))
 +		hi5622_ap_mlme_host_sme_fwd++;	/* host-SME assoc forward */
  	mgmt_state.rx_delivered++;
++	mgmt_state.del_ok++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -593,13 +895,209 @@
+ 			     "cfg80211: mgmt RX delivered (subtype 0x%02x ch %u %u MHz rssi %d len %u) to the AP wdev\n",
+@@ -593,13 +912,228 @@
  			     rx.frame_len);
  }
  
@@ -3516,11 +3554,30 @@
 +	 * append-after ordering left it empty in the A28 capture. */
 +	/* A118-fix27: bounded mgmt delivery-duplication deciders (own short
 +	 * line, emitted first like the other compact rows). */
++	/* A118-fix42: firmware->host mgmt delivery classifier FIRST (short line,
++	 * read-only counters + the cached RX mgmt filter state programmed at AP
++	 * start) - the boot-to-boot auth(0x0b) delivery variability decider. */
 +	n = scnprintf(buf, len,
-+		      "mgmt_dup: posts=%u skip=%u fail=%u\n",
-+		      mgmt_state.mgmt_dup_posts,
-+		      mgmt_state.mgmt_dup_skip,
-+		      mgmt_state.mgmt_dup_fail);
++		      "mgmt_del: seen=%u ok=%u drop=%u cntonly=%u auth=%u rx_ev=%u id13=%u a30=%u p191=%u filt=0x%04x fv=%u fp=%u fe=%u ap=%u sme=%u\n",
++		      mgmt_state.del_seen, mgmt_state.del_ok,
++		      mgmt_state.del_drop, mgmt_state.del_count_only,
++		      mgmt_state.del_auth, mgmt_state.rx_events,
++		      mgmt_state.rx_id13_events, mgmt_state.rx_id13_auth30,
++		      mgmt_state.rx_id13_probe191,
++		      mgmt_state.filter_last_bitmap,
++		      mgmt_state.filter_valid ? 1u : 0u,
++		      mgmt_state.filter_posts, mgmt_state.filter_errors,
++		      hi5622_ap_mlme,
++		      hap_mlme_host_sme(hi5622_ap_mlme) ? 1u : 0u);
++	if (n > 0 && n < (int)len) {
++		int m2 = scnprintf(buf + n, len - (size_t)n,
++				   "mgmt_dup: posts=%u skip=%u fail=%u\n",
++				   mgmt_state.mgmt_dup_posts,
++				   mgmt_state.mgmt_dup_skip,
++				   mgmt_state.mgmt_dup_fail);
++
++		n += m2;
++	}
 +	if (n > 0 && n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
 +			       "mgmt_fill: posts=%u initial=%u body_bad=%u auth=%u assoc=%u action=%u other=%u\n",
@@ -3549,7 +3606,7 @@
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +1114,20 @@
+@@ -616,7 +1150,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,

@@ -1448,6 +1448,19 @@ int main(void)
 	      dt && strstr(dt, "A118-fix41: class-5 direct ring submit-path deciders") != NULL &&
 	      dt && strstr(dt, "data-tx cls5p: ctrl=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x anchor=0x%08x/0x%08x/0x%08x") != NULL &&
 	      dt && strstr(dt, "hi5622_mgmt_cls5_counts(&posts, &applied);") != NULL);
+	/* ---- A118-fix42 guards: READ-ONLY firmware->host mgmt delivery classifier -
+	 * per-frame delivery counters (seen/auth/ok/drop/count-only) next to the
+	 * g1-id13 census (id13/a30/p191) and the cached RX mgmt filter state
+	 * programmed at AP start; emitted FIRST on a short mgmt_del: line.  This
+	 * is the boot-to-boot auth(0x0b) delivery variability decider. */
+	check("A118-fix42 mgmt_del delivery classifier line (read-only)",
+	      mg && strstr(mg, "A118-fix42: firmware->host mgmt delivery census") != NULL &&
+	      mg && strstr(mg, "mgmt_state.del_seen++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.del_auth++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.del_ok++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.del_drop++;") != NULL &&
+	      mg && strstr(mg, "mgmt_state.del_count_only++;") != NULL &&
+	      mg && strstr(mg, "mgmt_del: seen=%u ok=%u drop=%u cntonly=%u auth=%u rx_ev=%u id13=%u a30=%u p191=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
