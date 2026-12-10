@@ -1671,6 +1671,29 @@ int main(void)
 	      dt && strstr(dt, "hdtx_cls5_lane_active = false;") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.hh_lane_sticky = 1u;") != NULL &&
 	      dt && strstr(dt, "hls=%u") != NULL);
+	/* ---- A118-fix62 guards (R1 re-arm, default-off): NEW param MGMT_REARM -
+	 * ONE bounded per-boot re-arm of the RX mgmt filter through the SAME
+	 * existing g0 id1 key 0x02EA path when the mgmt_del classifier reads
+	 * fv=0/filt=0; rearm_done latch, counters attempts/ok/fail/done exposed on
+	 * the mgmt_del line; default 0 = no behavior change. */
+	check("A118-fix62 MGMT_REARM R1 one-shot filter re-arm (default-off)",
+	      mg && strstr(mg, "static uint hi5622_mgmt_rearm;") != NULL &&
+	      mg && strstr(mg, "module_param_named(MGMT_REARM, hi5622_mgmt_rearm, uint, 0644);") != NULL &&
+	      mg && strstr(mg, "A118-fix62 (R1): bounded ONE-SHOT mgmt RX filter re-arm") != NULL &&
+	      mg && strstr(mg, "if (!hi5622_mgmt_rearm || mgmt_state.rearm_done)") != NULL &&
+	      mg && strstr(mg, "mgmt_state.rearm_done = 1u;") != NULL &&
+	      mg && strstr(mg, "hi5622_mgmt_rearm_try(ctx);") != NULL &&
+	      mg && strstr(mg, "rearm=%u/%u/%u/%u") != NULL);
+	/* ---- A118-fix63 guards (round460 audit B1): the R1 re-arm post must be
+	 * REACHABLE on the intended fv=0/filt=0 boot - the post condition requires
+	 * only a usable cached bitmap (not filter_valid, which is false exactly when
+	 * the re-arm is supposed to fire); healthy fv=1 boot keeps the early-out;
+	 * one-shot latch/counters unchanged; default 0 inert. */
+	check("A118-fix63 R1 re-arm post reachable on invalid-state boot",
+	      mg && strstr(mg, "A118-fix63 (round460 audit B1)") != NULL &&
+	      mg && strstr(mg, "if (!ctx || !hi5622_mgmt_filter || !mgmt_state.filter_last_bitmap) {") != NULL &&
+	      mg && strstr(mg, "if (mgmt_state.filter_valid && mgmt_state.filter_last_bitmap)") != NULL &&
+	      mg && strstr(mg, "mgmt_state.rearm_done = 1u;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

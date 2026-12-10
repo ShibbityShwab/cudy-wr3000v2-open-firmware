@@ -3795,7 +3795,27 @@
  #include "hi5622_mgmt_logic.h"
  #include "hi5622_sta_ops_logic.h"
  
-@@ -80,6 +84,17 @@
+@@ -70,6 +74,19 @@
+ MODULE_PARM_DESC(mgmt_filter,
+ 		 "mgmt-frame RX filter: 0=no device write (fail-closed default), 1=translate cfg80211 mgmt-frame registrations into the vendor g0 id1 key 0x02EA frame (u16 subtype pass bitmap; firmware programs the VAP RX mgmt filter)");
+ 
++/* A118-fix62 (OWNER-APPROVED R1 re-arm, default-off): the original mission defect
++ * is intermittent firmware->host UNICAST mgmt auth (subtype 0x0B) delivery.  R1 =
++ * when the read-only mgmt_del classifier shows fv=0/filt=0 after the AP start
++ * sequence, re-apply ONCE the RX mgmt filter config through the SAME per-VAP
++ * config write path the AP start uses (himg_build_mgmt_filter + the g0 id1 key
++ * 0x02EA post).  At most ONE bounded re-arm per boot (rearm_done latch), no
++ * loops, no new register addresses, committed-safe A115 additional transmission.
++ * 0 (default) = no behavior change. */
++static uint hi5622_mgmt_rearm;
++module_param_named(MGMT_REARM, hi5622_mgmt_rearm, uint, 0644);
++MODULE_PARM_DESC(MGMT_REARM,
++	"A118-fix62 R1 default-off re-arm: 0=off, 1=re-post the RX mgmt filter (existing g0 id1 key 0x02EA path) ONCE per boot when mgmt_del shows fv=0/filt=0");
++
+ /* A27 P1 (2026-12-04): restore the vendor 48-byte TX-control fill in
+  * himg_build_hcc_mgmt_tx() (hi5622_mgmt_logic.c) behind a default-off
+  * parameter, so the accepted line's wire bytes are unchanged at 0.
+@@ -80,6 +97,17 @@
   * rewrite dropped it (A27 sec. 5.1).  Host-side byte change only; this file
   * still performs no device write outside the existing frame-post carrier. */
  module_param_named(mgmt_ctl_parity, hi5622_mgmt_ctl_parity, uint, 0644);
@@ -3813,7 +3833,7 @@
  MODULE_PARM_DESC(mgmt_ctl_parity,
  		 "mgmt TX control-block parity (A27 P1): 0=accepted line, ctl[4]/ctl[5] left zero (default), 1=vendor fill ctl[4]=0x01, ctl[5]=802.11 subtype");
  
-@@ -94,6 +109,60 @@
+@@ -94,6 +122,60 @@
  	u32		tx_posts;
  	u32		tx_refused;
  	u32		tx_errors;
@@ -3874,7 +3894,7 @@
  	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
  	 * deauth/disassoc/action requests; tx_protected counts the subset sent
  	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
-@@ -101,6 +170,12 @@
+@@ -101,6 +183,12 @@
  	u32		tx_robust;
  	u32		tx_protected;
  	u32		tx_status_events;	/* observed 0x01F3 config-syn */
@@ -3887,7 +3907,7 @@
  	u32		rx_events;		/* valid id-13 frames decoded */
  	u32		rx_delivered;
  	u32		rx_malformed;
-@@ -133,10 +208,18 @@
+@@ -133,10 +221,23 @@
  	u32		filter_errors;		/* build/post refusals */
  	u32		filter_last_bitmap;	/* last bitmap accepted by the gate */
  	bool		filter_valid;
@@ -3898,6 +3918,11 @@
 +	u32		del_ok;			/* handed to cfg80211_rx_mgmt */
 +	u32		del_drop;		/* dropped (busy/no wdev/not ready) */
 +	u32		del_count_only;		/* mgmt_rx=0 count-only path */
++	/* A118-fix62 (R1): bounded one-shot mgmt-filter re-arm deciders. */
++	u32		rearm_attempts;
++	u32		rearm_ok;
++	u32		rearm_fail;
++	u8		rearm_done;		/* one-shot per boot latch */
  };
  
  static struct hi5622_mgmt_state mgmt_state = {
@@ -3906,7 +3931,7 @@
  };
  
  /* The corrected carrier (sibling-gpl task-151) carries the 802.11 frame
-@@ -150,6 +233,7 @@
+@@ -150,6 +251,7 @@
  	return (u16)((u16)p[0] | ((u16)p[1] << 8));
  }
  
@@ -3914,7 +3939,7 @@
  /* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
   * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
   * Returns NULL when cfg80211 has not recorded one (before start_ap). */
-@@ -271,6 +355,13 @@
+@@ -271,6 +373,13 @@
  	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
  	if (p.protect)
  		mgmt_state.tx_protected++;
@@ -3928,7 +3953,7 @@
  	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
  	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
  	 * build the pair from one value - never "band" and "dst" separately. */
-@@ -279,16 +370,154 @@
+@@ -279,16 +388,154 @@
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
  		mgmt_state.tx_errors++;
@@ -4091,7 +4116,7 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
-@@ -419,6 +648,43 @@
+@@ -419,6 +666,43 @@
  	if (syn != HIMG_SYN_MGMT_TX_STATUS)
  		return false;
  	mgmt_state.tx_status_events++;
@@ -4135,7 +4160,7 @@
  	/* [U] body layout: log the prefix so the next lane can pin it.  Never
  	 * used for the cfg80211 status (see the completion policy). */
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -546,13 +812,56 @@
+@@ -546,13 +830,56 @@
  				     info_len, wire_len);
  	}
  	mgmt_state.rx_events++;
@@ -4194,7 +4219,7 @@
  		return;
  	}
  	for (i = 0; i < HI5622_CFG_MAX_VAPS; i++) {
-@@ -564,6 +873,7 @@
+@@ -564,6 +891,7 @@
  	}
  	if (!wdev) {
  		mgmt_state.rx_no_wdev++;
@@ -4202,7 +4227,7 @@
  		mutex_unlock(&c->lock);
  		return;
  	}
-@@ -579,13 +889,28 @@
+@@ -579,13 +907,28 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -4234,7 +4259,7 @@
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
  			     "cfg80211: mgmt RX delivered (subtype 0x%02x ch %u %u MHz rssi %d len %u) to the AP wdev\n",
-@@ -593,13 +918,260 @@
+@@ -593,13 +936,306 @@
  			     rx.frame_len);
  }
  
@@ -4421,6 +4446,47 @@
 +	return last;
 +}
 +
++/* A118-fix62 (R1): bounded ONE-SHOT mgmt RX filter re-arm.  Called from the
++ * mgmt status read; only when MGMT_REARM=1 and the cached device-filter state
++ * reads fv=0/filt=0; posts the SAME per-VAP config frame the AP start uses
++ * (himg_build_mgmt_filter -> g0 id1 key 0x02EA) with the last cached bitmap.
++ * One attempt per boot (latch), no loops/new register addresses. */
++static void hi5622_mgmt_rearm_try(struct hi5622_pci *ctx)
++{
++	u8 wire[HIMG_MGMT_FILTER_WIRE_LEN];
++	size_t wire_len = 0u;
++	u16 bitmap;
++	int rc;
++
++	if (!hi5622_mgmt_rearm || mgmt_state.rearm_done)
++		return;
++	if (mgmt_state.filter_valid && mgmt_state.filter_last_bitmap)
++		return;		/* the device filter state is already valid */
++	mgmt_state.rearm_done = 1u;	/* one-shot, whatever the outcome */
++	mgmt_state.rearm_attempts++;
++	if (!ctx || !hi5622_mgmt_filter || !mgmt_state.filter_valid ||
++	    !mgmt_state.filter_last_bitmap) {
++		mgmt_state.rearm_fail++;
++		return;
++	}
++	bitmap = (u16)mgmt_state.filter_last_bitmap;
++	rc = himg_build_mgmt_filter(wire, sizeof(wire), &wire_len, bitmap);
++	if (rc) {
++		mgmt_state.rearm_fail++;
++		return;
++	}
++	rc = hi5622_frame_post(ctx, wire, wire_len, "mgmt_rearm_filter", NULL);
++	if (rc) {
++		mgmt_state.rearm_fail++;
++		return;
++	}
++	mgmt_state.rearm_ok++;
++	dev_info(&ctx->pdev->dev,
++		 "cfg80211: mgmt RX filter RE-ARMED once (g0 id1 key 0x02EA bitmap 0x%04x, attempts %u ok %u fail %u)\n",
++		 bitmap, mgmt_state.rearm_attempts, mgmt_state.rearm_ok,
++		 mgmt_state.rearm_fail);
++}
++
  int hi5622_mgmt_status(struct hi5622_pci *ctx, char *buf, size_t len)
  {
 +	int n;
@@ -4430,6 +4496,9 @@
  		return -EINVAL;
 -	return scnprintf(buf, len,
 -			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u\n",
++	/* A118-fix62 (R1, default-off): ONE bounded re-arm attempt per boot when the
++	 * filter state reads invalid (no loops; no effect when MGMT_REARM=0). */
++	hi5622_mgmt_rearm_try(ctx);
 +	/* A118-fix21c: emit the short fill line FIRST - the cfg80211 status
 +	 * buffer is near-full after the long mgmt row, so the previous
 +	 * append-after ordering left it empty in the A28 capture. */
@@ -4444,7 +4513,7 @@
 +		hi5622_data_tx_cls5_repost_counts(&rp, &rp_ok, &rp_dedup,
 +						  &rp_fail);
 +		n = scnprintf(buf, len,
-+		      "mgmt_del: seen=%u ok=%u drop=%u cntonly=%u auth=%u rx_ev=%u id13=%u a30=%u p191=%u filt=0x%04x fv=%u fp=%u fe=%u ap=%u sme=%u ctl=%02x/%02x/%02x ap_posts=%u ap_applied=%u cls5_rp=%u/%u/%u/%u\n",
++		      "mgmt_del: seen=%u ok=%u drop=%u cntonly=%u auth=%u rx_ev=%u id13=%u a30=%u p191=%u filt=0x%04x fv=%u fp=%u fe=%u ap=%u sme=%u ctl=%02x/%02x/%02x ap_posts=%u ap_applied=%u cls5_rp=%u/%u/%u/%u rearm=%u/%u/%u/%u\n",
 +		      mgmt_state.del_seen, mgmt_state.del_ok,
 +		      mgmt_state.del_drop, mgmt_state.del_count_only,
 +		      mgmt_state.del_auth, mgmt_state.rx_events,
@@ -4458,7 +4527,9 @@
 +		      mgmt_state.cls5_ctl4, mgmt_state.cls5_ctl5,
 +		      mgmt_state.cls5_ctl7, mgmt_state.cls5_posts,
 +		      mgmt_state.cls5_applied,
-+		      rp, rp_ok, rp_dedup, rp_fail);
++		      rp, rp_ok, rp_dedup, rp_fail,
++		      mgmt_state.rearm_attempts, mgmt_state.rearm_ok,
++		      mgmt_state.rearm_fail, mgmt_state.rearm_done);
 +	}
 +	if (n > 0 && n < (int)len) {
 +		int m2 = scnprintf(buf + n, len - (size_t)n,
@@ -4497,7 +4568,7 @@
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +1188,20 @@
+@@ -616,7 +1252,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,

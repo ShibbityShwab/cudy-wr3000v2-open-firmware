@@ -1,32 +1,31 @@
-A118-fix (amended for round459/fix61) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round460/fix62) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix61, round459 pins) - params 119 unchanged (audit-B1 lane recursion fix)
-  module 5c6aae7340bac6341601fed859eba56c62b92ee2064a55e354112d0b72571cd0 2347804 B 119 params
-  deploy 1377d1bb1aac1b4623fba82268352290f3238715b324b7474872f8868ec86754  734652 B
-  builds /tmp/a118fix61/build2|build3 -> evidence build/audit/a118fix61/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=119.
+NEW (A118-fix62, round460 pins) - params 120 (119 + MGMT_REARM default 0; R1 re-arm)
+  module 50b52f820f0abe69e0d070972cb761c6992ee5b99e0ae9d1f83ff0e084c8729c 2348832 B 120 params
+  deploy fb0cd93c500d7bd23d99bfd9c394a7aab3d5d9cd4f853f984880dc585470aca6  735040 B
+  builds /tmp/a118fix62/build2|build3 -> evidence build/audit/a118fix62/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=120 (build.sh EXPECT_PARAMS updated).
 
 PATCH 0088
-  sha256 e18e8fa07a0a240abf063b0586abd4169af659f48c60a8162afa3c71880e3ab0
-         231025 B, 5428 lines, 106 hunks, 20 files, +4411/-122 lines
-  forward/reverse: build/audit/a118fix61/fwd-rev-check.txt
+  sha256 6bfae7cd5ab96d5ae8c9b3649d7b63d8d93a919c1fc7c1e96dc76492894b0feb
+         234424 B, 5499 lines, 107 hunks, 20 files, +4475/-122 lines
+  forward/reverse: build/audit/a118fix62/fwd-rev-check.txt
 
-FIX61 (round458 audit B1): the CLS5_LANE carrier-lane call to hi5622_mgmt_tx_eapol_host_sme re-enters
-  the lane via that function's post-commit fix44 hook (hi5622_data_tx_cls5_repost) with no guard =>
-  recursion/re-posts beyond the one-frame bound; hh_lane (last-sample tag) was not sticky.  Fix:
-  file-scope static bool hdtx_cls5_lane_active set TRUE only around the lane's carrier call, cleared
-  after, and the public L3' entry returns immediately when the guard is set (nested hook entry ->
-  EXACTLY ONE bounded additional carrier frame per committed msg1, no recursion/loops, fix44 hook
-  untouched for non-lane paths).  Sticky hh_lane_sticky tag set on lane use; cls5h keeps ln=%u and
-  adds hls=%u (sticky).  Bounds unchanged (existing fix37c carrier only, committed-safe A115, no new
-  registers/writes/loops); defaults 0 byte-identical to fix59 (KAT).
+FIX62 (R1 re-arm for the ORIGINAL 0x0B delivery defect): NEW param MGMT_REARM (uint 0644, default 0).
+  When 1 and the mgmt_del classifier reads fv=0/filt=0 on a mgmt status read (bounded, after AP
+  start), the driver re-applies ONCE the RX mgmt filter config through the SAME existing per-VAP
+  config path the AP start uses (himg_build_mgmt_filter + g0 id1 key 0x02EA post, last cached bitmap).
+  Bounded single-shot (rearm_done latch, one action per boot, no loops), committed-safe A115 additional
+  bounded transmission, no new register addresses.  Decider on the mgmt_del first line:
+  rearm=%u/%u/%u/%u (attempts/ok/fail/done) plus the existing filt/fv fields and a dmesg RE-ARMED
+  line.  R2 (per-VAP config when fv=0 && id13>0) and R3 (H2D liveness kick once) remain documented
+  alternatives if R1 proves insufficient.  Default 0 byte-identical to fix61 (KAT).
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 116/116; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 117/117; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + CLS5_LANE=1 => cls5_lane_posts/ok = 1 per committed
-  msg1 with NO recursion (guarded); cls5h ln=1 hls=1 (sticky) + posted fc/ctl; then A69
-  eapol_to_client>=1 + hostapd RSN Message 1/4 => carrier lane emits -> client msg1/msg2 -> hostapd
-  msg3 -> 4-way (AUTHORIZED/CONNECTED); if no air: cls5q/cls5qd show the route taken.  Defaults 0 =>
-  byte-identical to fix59 (ln=0 hls=0).
+FIRE-READ: MGMT_REARM=1 on a NO-AUTH boot class => mgmt_del rearm=1/.../1 (one attempt, latch) +
+  dmesg RE-ARMED; if delivery recovers, auth_to_client>=1 and the boot becomes a msg1 boot (A33
+  msg1>=1) -> WPA3 lane can proceed; if auth still 0, R1 alone insufficient -> R2/R3 or A27 TX-path
+  reads next.  MGMT_REARM=0 => byte-identical to fix61, rearm=0/0/0/0.
