@@ -1,12 +1,22 @@
 A118-fix (amended for round465/fix68) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix71, round468 pins) - params 121 UNCHANGED (g1 item[20]/[21] decisive counters)
-  module d8f3c4076003f0bcc19893c06d4c126b61fede0ab4b9917ff06ef836752deed8 2356644 B 121 params
-  deploy dc27179198c75b3d8616e01501cc7975a328c884c548bd091e5d8095f910b33a  738184 B
-  patch 0088 77b26f6ef79c3a55fe019731227cb0dc4c7a8725dab5218907938a523c514ebd 246246 B
-  builds /tmp/a118fix71/build2 -> evidence build/audit/a118fix71/build1.log
+NEW (A118-fix71b, round468 pins) - params 121 UNCHANGED (fix71 + audit-B1/B2 range validation)
+  module bffe25d549a94aaeb606b7b558c076c28935682a76ef3a8f27217640f7b06bd6 2356664 B 121 params
+  deploy 9fe0d0bd3ea7656cabc5770584e15106e25f03edaa960d6b7ba236e048c3fa0b  738200 B
+  patch 0088 0a412953a8c04411dd4969240ad0ebcc92a8c3afa11ee4860c9b8a6230fc1690 246923 B
+  builds /tmp/a118fix71b/build2 -> evidence build/audit/a118fix71b/build1.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121; FULL KAT 28/28 EXIT 0 (A68 122/122;
-  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix71/).
+  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix71b/).
+
+FIX71b (audit B1/B2): g1 item counter reads now validate the FULL accessed span and fail closed.
+  B1: gbase must be in the driver's fw-RAM CA window INCLUDING the +0x10 word span:
+  'gbase >= 0x00100000u && gbase <= 0x0217FFECu' (0x02180000 - 0x14) before reading gbase+0x10.
+  B2: iarr must satisfy 'iarr >= 0x00100000u && iarr <= 0x0217FEA4u' (0x02180000 - 0x15C; counters at
+  iarr+0x148 and iarr+0x158..+0x15B) before the i20/i21 reads.
+  Any failure fails CLOSED: sc_g1p/sc_i20/sc_i21 stay 0 -> line 'g1=0x00000000 i20=0x00000000
+  i21=0x00000000' (no speculative CA read).  Line format UNCHANGED; one bounded sample per status
+  read; strictly read-only; params 121; defaults byte-identical.  Bounds constants documented with the
+  same fw-RAM CA window the other read-only samplers use (hdtx_cls5qd_sample/hdtx_mgmt_cls_sample).
 
 FIX71 (decisive SPLIT delta): g1 item-array decode - group1 item_array = 0x001191B8 (static template;
   live via gbase=u32[0x00171FC4], item_array=u32[gbase+0x10]); item layout 16 B, per-item post-stats

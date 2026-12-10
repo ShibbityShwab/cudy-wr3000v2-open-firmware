@@ -1,8 +1,8 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round468/fix71; module d8f3c407, params 121)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round468/fix71b; module bffe25d5, params 121)
 
-STATUS: host-only tree at fix71 (module **d8f3c407** 2,356,644 B, params 121; deploy **dc271791**
-738,184 B; patch 0088 sha **77b26f6e**).  fix71 = READ-ONLY g1 item[20]/[21] counter decode +
-instrumentation (decisive SPLIT-route delta; item-array base established: 0x001191B8).  fix66 = READ-ONLY decode (R4 no-op, host filter lane
+STATUS: host-only tree at fix71b (module **bffe25d5** 2,356,664 B, params 121; deploy **9fe0d0bd**
+738,200 B; patch 0088 sha **0a412953**).  fix71b = audit-B1/B2 range-validation fix on the g1 item
+counter reads (fail closed; no behavior change; params 121).  fix66 = READ-ONLY decode (R4 no-op, host filter lane
 closed); fix67 = READ-ONLY firmware decode + FIRMWARE-PATCH PROPOSAL (CA 0x906C8 FC 0xB0 forward-flag
 store; owner approval required, NOT applied); fix67b/fix68 = audit corrections + bounded READ-ONLY
 class-object confirm instrumentation (`data-tx mgmt_cls:`, params 121).
@@ -53,9 +53,9 @@ stay 121; defaults 0 remain fix65 behavior; no driver change in this round.
 
 ## Pins
 
-module      d8f3c4076003f0bcc19893c06d4c126b61fede0ab4b9917ff06ef836752deed8 2356644 B 121 params
-deploy      dc27179198c75b3d8616e01501cc7975a328c884c548bd091e5d8095f910b33a  738184 B
-patch 0088  77b26f6ef79c3a55fe019731227cb0dc4c7a8725dab5218907938a523c514ebd 246246 B
+module      bffe25d549a94aaeb606b7b558c076c28935682a76ef3a8f27217640f7b06bd6 2356664 B 121 params
+deploy      9fe0d0bd3ea7656cabc5770584e15106e25f03edaa960d6b7ba236e048c3fa0b  738200 B
+patch 0088  0a412953a8c04411dd4969240ad0ebcc92a8c3afa11ee4860c9b8a6230fc1690 246923 B
 split_confirm memo  build/audit/a118fix69-proposal2.md sha 6ab3b5964610fdb770aa727b51ca9af2dbde8a8172bb65d0770a9469c644091f
 memo        build/audit/a118fix66-decode.md sha 7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87
 KAT         last full run 28/28 exit 0 (A68 120/120; TrackA-5 87/87; harness 55/55) - unchanged by fix66.
@@ -118,6 +118,15 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   Nothing else changes (chip501 CA 0x00171329; la = band0 lastauth band+0x1AC4..; vlist u8[0x15CA1A];
   cc = band0 RXCTX block CA 0x001758B0 fields).  Strictly read-only, one bounded sample per status
   read, no writes/loops; params 121; defaults byte-identical.
+* **fix71b (audit B1/B2) range validation:** gbase must satisfy the driver's fw-RAM CA window AND
+  the full accessed span: `gbase >= 0x00100000u && gbase <= 0x0217FFECu` (the +0x10 word touches
+  gbase+0x10..+0x13; 0x02180000 - 0x14) before reading gbase+0x10; iarr must satisfy
+  `iarr >= 0x00100000u && iarr <= 0x0217FEA4u` (counters at iarr+0x148 and iarr+0x158..+0x15B;
+  0x02180000 - 0x15C) before the two counter reads.  Any failure fails CLOSED: iarr/counters stay 0
+  (`g1=0x00000000 i20=0x00000000 i21=0x00000000` on the line) - no speculative CA read.  Line format
+  unchanged.  Build pins now module bffe25d5 (2,356,664 B), deploy 9fe0d0bd (738,200 B), patch 0088
+  0a412953 (246,923 B / 5761 lines / 107 hunks / 20 files); KAT 28/28 exit 0 (A68 122/122; TrackA-5
+  87/87; harness 55/55); fwd/rev identical (build/audit/a118fix71b/).
 * Expected first-fire reads (GENUINE NO-AUTH boot, after the client auth burst): `chip501=0x02`;
   `la=0/0/0`; `g1=0x001191b8`; **i20/i21 delta across the auth burst is the decisive field**: delta>0
   => the firmware-LOCAL g1 id0x14/0x15 report path ran => **SPLIT confirmed** (scoped CA

@@ -2322,7 +2322,7 @@
  	if (d->ccmp_tfm) {
  		crypto_free_aead(d->ccmp_tfm);
  		d->ccmp_tfm = NULL;
-@@ -3067,6 +3976,1096 @@
+@@ -3067,6 +3976,1106 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -2897,9 +2897,19 @@
 +		u32 gbase = hi5622_fw_ram_read(ctx, 0x00171FC4u);
 +		u32 iarr = 0u;
 +
-+		if (gbase && gbase != 0xffffffffu)
++		/* A118-fix71b (audit B1): validate gbase against the same fw-RAM
++		 * CA window the driver's other read-only samplers use
++		 * (0x00100000..0x0217FFFF; hdtx_cls5qd_sample / hdtx_mgmt_cls_sample)
++		 * INCLUDING the full accessed span: the +0x10 word read touches
++		 * gbase+0x10..+0x13, so gbase must be <= 0x0217FFEC (0x02180000 -
++		 * 0x14).  Fail closed (iarr stays 0 -> zeros on the line). */
++		if (gbase >= 0x00100000u && gbase <= 0x0217FFECu)
 +			iarr = hi5622_fw_ram_read(ctx, gbase + 0x10u);
-+		if (iarr >= 0x00100000u && iarr <= 0x0217ffffu) {
++		/* A118-fix71b (audit B2): validate the FULL accessed span, not
++		 * just iarr: the counters are at iarr+0x148 (4 B) and
++		 * iarr+0x158..+0x15B, so require iarr + 0x15C <= 0x02180000,
++		 * i.e. iarr <= 0x0217FEA4.  Fail closed to zeros otherwise. */
++		if (iarr >= 0x00100000u && iarr <= 0x0217FEA4u) {
 +			hdtx_mirror.sc_g1p = iarr;
 +			hdtx_mirror.sc_i20 =
 +				hi5622_fw_ram_read(ctx, iarr + 20u * 16u + 8u);
@@ -3419,7 +3429,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +5084,194 @@
+@@ -3085,6 +5094,194 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -3614,7 +3624,7 @@
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +5307,10 @@
+@@ -3120,9 +5317,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -3627,7 +3637,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +5334,7 @@
+@@ -3146,7 +5344,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -3636,7 +3646,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +5345,8 @@
+@@ -3157,6 +5355,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -3645,7 +3655,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +5680,38 @@
+@@ -3490,6 +5690,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
