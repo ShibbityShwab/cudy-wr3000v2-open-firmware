@@ -1,80 +1,73 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round448/fix48; module 57bb9aa2)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round449/fix49; module 87d17b6c)
 
-STATUS: host-only driver change (NO firmware/device/box contact; fix48 = NEW default-OFF wedge TIMING
-selector WEDGE_WHEN on top of the fix46/47 L2 one-shot recovery; owner approval D261).  Base tree =
-A118 (module 6de1b06c...).  Current module **57bb9aa2...** (2,331,744 B, **params 115**); strip-debug
-deploy **cda1d734...** (728,936 B).  params 115 = 114 + WEDGE_WHEN (default 0).  ap_mlme=0/1 + WPA2
-unchanged.  Patch 0088 (sha **944755df...**, 204,811 B / 4864 lines / 103 hunks / 20 files,
-+3868/-122).
+STATUS: host-only driver change (NO firmware/device/box contact; fix49 = audit-B1/B2 fix on the fix48
+pre-drain timing; owner approvals D259/D261 apply).  Base tree = A118 (module 6de1b06c...).  Current
+module **87d17b6c...** (2,332,360 B, **params 115**); strip-debug deploy **640d623e...** (729,192 B).
+NO new params (115 unchanged).  ap_mlme=0/1 + WPA2 unchanged.  Patch 0088 (sha **5d4aecac...**,
+206,156 B / 4890 lines / 103 hunks / 20 files, +3894/-122).
 
-## 0. Round447 A/B fire evidence and the pre-drain rationale
+## 0. Round448 audit B1/B2 evidence and this fix
 
-* **fire A** (CLS5_MGMT_CLASS=1, WEDGE_RECOVER=1, dfd=2 boot): mgmt_del ap_posts=5 ap_applied=5
-  cls5_rp=5/5/0/0 (5 REAL class-5 re-posts) and cls5p wedge=1/1/1/0 dfdb=2 dfda=0 - the one-shot
-  0x0516 recovery ran and drained dfd 2->0, BUT A69 eapol_to_client=0: the re-posts had already
-  happened BEFORE the wedge drain.
-* **fire B** (same flags, dfd=0 boot): cls5_rp=3/3/0/0, wedge=0/0/0/0 (signature not met, recovery
-  correctly skipped), A69 eapol_to_client=0.
+* **B1:** `l2_wh = 1` was assigned ONLY inside the pre-drain branch (WEDGE_WHEN && WEDGE_RECOVER &&
+  !l2_done && g2_dfd==2), so on a boot where the early sample is dfd<2 the timing decider stayed 0
+  and could not distinguish 'pre-drain selected but unarmed' from post-repost.
+* **B2:** the pre-drain check read `hdtx_mirror.g2_dfd` BEFORE the outer msg1 class-5 post, but the
+  only early sample was from a previous class-5 post (or zero on the first msg1), so a dfd=2 boot
+  could fail to arm pre-drain at the intended first re-post.
 
-=> the L2 gating/one-shot semantics are verified, but the ORDERING (re-post -> recovery) may be wrong:
-if the class-5 node can only be fetched/emitted when the ring is drained, the wedge must be drained
-BEFORE the first msg1 re-post (or at least before the re-post window that matters).
+**Fix49:**
+1. **Unconditional timing decider:** at the L3' entry `hdtx_mirror.l2_wh = (u32)(hi5622_wedge_when ?
+   1u : 0u);` - set regardless of arming/recovery; armed/ran/ok/fail remain the recovery deciders.
+2. **Fresh early dfd sample:** new read-only helper `hdtx_read_dfd_early(ctx)` performs ONE bounded
+   fresh read of the per-AC dfd (same path/word as the cls5 sampler: slot0 + mctx +0x4B8 band object,
+   bandobj+0xDFC >> 8) at the pre-drain point BEFORE the first committed msg1 class-5 re-post; the
+   pre-drain gate now uses this fresh value (`l2_dfd_early == 2`).  The recovery's `dfdb` is also the
+   fresh sample, and the value is exposed as `dfde=%u` on the cls5p line.
+3. The pre-drain branch stays bounded as designed (shared `l2_done` latch => max ONE recovery per boot
+   TOTAL, signature-gated, existing 0x0516 family only, committed-safe A115, no loops/new register
+   addresses); the post-repost branch behind `!hi5622_wedge_when` is unchanged.
+4. Defaults WEDGE_WHEN=0 + WEDGE_RECOVER=0 are byte-identical to fix47 (KAT).  params 115.
 
-## 1. Fix48 - WEDGE_WHEN timing selector (NEW param, DEFAULT 0)
+## 1. Changed code / lines
 
-* **NEW module param `WEDGE_WHEN`** (uint 0644, default **0**; params 115):
-  - **0 (default)** = current fix46/47 ordering: recover AFTER the L3' re-post when the refreshed
-    sample still shows dfd==2 && rw==0;
-  - **1 = PRE-DRAIN:** when WEDGE_RECOVER=1 and the early read-only sample shows the A112 signature
-    (**dfd==2**) BEFORE the first committed msg1 class-5 re-post, run the SAME existing 0x0516
-    one-shot recovery BEFORE the re-post window, then proceed normally.
-* **Shared one-shot latch:** the pre-drain path uses the SAME `l2_done` latch as the post-repost path,
-  so at most ONE recovery attempt per boot TOTAL across both timings.  With WEDGE_WHEN=1 only the
-  pre-drain timing is used; with WEDGE_WHEN=0 only the post-repost timing (fix46/47 behavior).
-* Bounds unchanged: signature-gated (dfd==2), existing cfg 0x0516 family only
-  (`h2d_build_cfg_0516`, A115 audited), committed-safe A115, no loops, no new register addresses.
-* **Decider:** the cls5p line now exposes the timing actually used:
+* new `static u32 hdtx_read_dfd_early(struct hi5622_pci *ctx)` (read-only, bounded, guarded);
+* new field `l2_dfd_early`; recovery `l2_dfd_before = hdtx_read_dfd_early(ctx)` (fresh before value);
+* cls5_repost entry: `hdtx_mirror.l2_wh = (u32)(hi5622_wedge_when ? 1u : 0u);` +
+  `hdtx_mirror.l2_dfd_early = hdtx_read_dfd_early(ctx);` then the pre-drain gate uses
+  `hdtx_mirror.l2_dfd_early == 2u`;
+* cls5p line: `wedge=%u/%u/%u/%u dfdb=%u dfda=%u wh=%u dfde=%u` (wh = selected timing, dfde = fresh
+  early dfd used for arming).
 
-    data-tx cls5p: ... wedge=%u/%u/%u/%u dfdb=%u dfda=%u wh=%u
+## 2. Expected first-fire reads (round449)
 
-  wh = 0 (post-repost) / 1 (pre-drain); all existing deciders kept.
-* **Defaults WEDGE_WHEN=0 + WEDGE_RECOVER=0 are byte-identical to fix47** (both params zero-init,
-  gates scoped; KAT clause).
-
-## 2. Expected first-fire reads (round448)
-
-* **WEDGE_WHEN=1 + WEDGE_RECOVER=1 + CLS5_MGMT_CLASS=1:** cls5p wedge ran=1 ok=1 with dfdb=2 ->
-  dfda<=1 **BEFORE the first class-5 re-post** (wh=1), then cls5_rp attempts/ok>=1 with a fresh real
-  class-5 push, then either **A69 eapol_to_client>=1** (153-B FromDS EAPOL -> client msg1/msg2 ->
-  hostapd msg3 -> PTKINITDONE/AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED) or
-  a new ring diagnostic (cls5/cls5d after the drain).
-* **Defaults 0:** byte-identical to fix47 - wedge=0/0/0/0 dfdb=0 dfda=0 wh=0, cls5_rp=0/0/0/0, no
-  new frames.
-* Keep all existing diagnostics (mgmt_del ctl actual submitted mgmt wire, cls5_rp honesty, cls5/
-  cls5d ring words).
+* **WEDGE_WHEN=1 + WEDGE_RECOVER=1 + CLS5_MGMT_CLASS=1:** `wh=1` ALWAYS (unconditional decider).
+  When the fresh early `dfde==2`: wedge armed/ran/ok with `dfdb=2 -> dfda<=1` BEFORE the first
+  class-5 re-post, then cls5_rp attempts/ok>=1 with a fresh real class-5 push, then either
+  **A69 eapol_to_client>=1** (handshake completes) or a new ring diagnostic.  When early `dfde<2`:
+  `wh=1 armed=0` (correctly unarmed).
+* **Defaults 0:** byte-identical to fix47 - `wedge=0/0/0/0 dfdb=0 dfda=0 wh=0 dfde=0`, no new frames.
 
 ## 3. Tests / pins
 
 * Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=115,
   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8.
-  module   57bb9aa2ee3aab30e9786cff183108941724e1a75a7c4de0cc17159bb4ea111c 2331744 B
-  deploy   cda1d734fae59d1b4081850ed9e114127246d1ff19ce6150b55a3a890df53a9f  728936 B
+  module   87d17b6cfa799d9a814bbb2ce629309fa89f0eb498dee37845fb19fb5cdcaf1e 2332360 B
+  deploy   640d623e0e248ae9abe9e4dc104fd825edcbefc2f990b70d1d8c241ea12357c1  729192 B
 * FULL run-kat.sh all 28 blocks: exit 0 (FULL_KAT_RC=0), 28/28 blocks KAT: PASS, 0 FAIL
-  (log build/audit/a118fix48/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site
-  census held); A68 105/105 (new fix48 guard: pre-drain ordering + shared latch + inertness),
+  (log build/audit/a118fix49/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site
+  census held); A68 106/106 (new fix49 guard: unconditional wh + fresh early dfd + inertness),
   A60 PASS, A56 24/24.
 * Host harness: 55/55 PASS.
-* Patch 0088: 204,811 B, 4864 lines, 103 hunks, 20 files, +3868/-122; forward/reverse identical
-  (git apply --check/apply/-R) - build/audit/a118fix48/.
-* build.sh EXPECT_PARAMS updated 114 -> 115 (A118-fix48 WEDGE_WHEN; comment records the reason).
+* Patch 0088: 206,156 B, 4890 lines, 103 hunks, 20 files, +3894/-122; forward/reverse identical
+  (git apply --check/apply/-R) - build/audit/a118fix49/.
 
 ## 4. Pins
 
-new module  57bb9aa2ee3aab30e9786cff183108941724e1a75a7c4de0cc17159bb4ea111c 2331744 B 115 params
-new deploy  cda1d734fae59d1b4081850ed9e114127246d1ff19ce6150b55a3a890df53a9f  728936 B
-patch 0088  944755dff830f22a2a07e6e45270c88854d85657bece261c6976c65f461d7a35 204811 B
-            4864 lines 103 hunks 20 files +3868/-122
-KAT full 28/28 exit 0 (A68 105/105; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
+new module  87d17b6cfa799d9a814bbb2ce629309fa89f0eb498dee37845fb19fb5cdcaf1e 2332360 B 115 params
+new deploy  640d623e0e248ae9abe9e4dc104fd825edcbefc2f990b70d1d8c241ea12357c1  729192 B
+patch 0088  5d4aecac4329d3a738eb2b5c0e3fbdc060b47e4f76d359755db67b90c977e74d 206156 B
+            4890 lines 103 hunks 20 files +3894/-122
+KAT full 28/28 exit 0 (A68 106/106; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
 References: A118 report; A38/A112 decodes; A59/A60 class-5 direct path; A115 wedge-recovery (0x0516
 family); fix43 memo sha ab0b2808; fix35 memo c5684fd2; fix38 memo dccd8830; D256/D258/D259/D261
 owner approvals; firmware F1b sha bac39a19; box hostapd full/mbedtls sha fef44f3b; hostapd

@@ -1532,10 +1532,22 @@ int main(void)
 	      dt && strstr(dt, "module_param_named(WEDGE_WHEN, hi5622_wedge_when, int, 0644);") != NULL &&
 	      dt && strstr(dt, "A118-fix48 (OWNER-APPROVED D261, default-off selector)") != NULL &&
 	      dt && strstr(dt, "if (hi5622_wedge_when && hi5622_l2_wedge_recover &&") != NULL &&
-	      dt && strstr(dt, "hdtx_mirror.l2_wh = 1u;") != NULL &&
 	      dt && strstr(dt, "if (!hi5622_wedge_when && hdtx_mirror.g2_dfd == 2u &&") != NULL &&
-	      dt && strstr(dt, "hdtx_mirror.l2_wh = 0u;") != NULL &&
 	      dt && strstr(dt, "wh=%u") != NULL);
+	/* ---- A118-fix49 guards (round448 audit B1/B2): the timing decider is set
+	 * UNCONDITIONALLY to the selected WEDGE_WHEN at the L3' entry (independent
+	 * of arming); the pre-drain gate uses a FRESH bounded read-only early dfd
+	 * sample (hdtx_read_dfd_early) taken before the first msg1 class-5 re-post;
+	 * the recovery's dfdb is also the fresh sample.  Shared latch/0x0516 family
+	 * unchanged. */
+	check("A118-fix49 unconditional wh + fresh early dfd sample (audit B1/B2)",
+	      dt && strstr(dt, "A118-fix49 (audit B1): the timing decider is the SELECTED timing") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.l2_wh = (u32)(hi5622_wedge_when ? 1u : 0u);") != NULL &&
+	      dt && strstr(dt, "static u32 hdtx_read_dfd_early(struct hi5622_pci *ctx)") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.l2_dfd_early = hdtx_read_dfd_early(ctx);") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.l2_dfd_early == 2u") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.l2_dfd_before = hdtx_read_dfd_early(ctx);") != NULL &&
+	      dt && strstr(dt, "dfde=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
