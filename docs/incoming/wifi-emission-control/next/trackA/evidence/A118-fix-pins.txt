@@ -1,32 +1,37 @@
-A118-fix (amended for round440/fix40) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round441/fix41) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix40, round440 pins)
-  module 6bb6c4de42030a0394ce67a72a72dee8148ed00dbce16a9e52b9a7c51c989000 2319264 B 111 params
-  deploy 509dd909092e8a25f41c7cb904e9620f06a71af7ca982fbd5a903e760d8e7b72  723672 B
-  builds /tmp/a118fix40/build2|build3 -> evidence build/audit/a118fix40/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
+NEW (A118-fix41, round441 pins) - params 113 (111 + CLS5_MGMT_CLASS + CLS5_MGMT_CLS, both default 0,
+owner approval D256 recorded before firing)
+  module 4aaf908b3f34b3c57d264201b3535670c90481bfeb1bb6e68dd815cc165171f6 2322296 B 113 params
+  deploy dac9eb9509ba0ad692dfccb30075235bd5b15b65e24ccafd49e25e2a6f156faf  725068 B
+  builds /tmp/a118fix41/build2|build3 -> evidence build/audit/a118fix41/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=113 (tools/build.sh EXPECT_PARAMS updated).
 
 PATCH 0088
-  sha256 538ca3151a0f50787a121a0664c028b703d5fa19a34ef49ac24eeab7179042d7
-         183458 B, 4381 lines, 99 hunks, 20 files, +3430/-119 lines
-  forward/reverse: build/audit/a118fix40/fwd-rev-check.txt
+  sha256 3731acdc6da7235f71700af3a498288439d40bd66bd75ddd108d60bda944ed59
+         188096 B, 4479 lines, 100 hunks, 20 files, +3521/-119 lines
+  forward/reverse: build/audit/a118fix41/fwd-rev-check.txt
 
-FIX40 (round439 Test-A): the first decoded cand=1 node (node=dt) showed P2-style touched words
-  (st=0x71 f28=0x01d32957 f2c=0x01d20a9f) but the +0x0C word decodes as cls=0 len=0 fl=0x02 -
-  NOT the A59/0x118 class-5 layout - so the dt node is most likely the DP/data-tail node, not the
-  class-5 EAPOL node.  Fix40 exposes raw desc-builder words (w00/w04/w08/w10/w1c/w40 + f28/f2c) and a
-  bounded ONE-STEP class-5 ring walk (anchor 0x0015D860: ran=u32[A], rh/rt=u32[A]/u32[A+4] via
-  fw_ram_read; PKTRAM CA node decoded once as r0/rst/rcls/rlen/rfl/rcc/re4).  New line (second, right
-  after cls5): "data-tx cls5d: w00=0x%08x w04=0x%08x w08=0x%08x w10=0x%08x w1c=0x%08x w40=0x%08x
-  f28=0x%08x f2c=0x%08x rw=%u ran=0x%08x rh=0x%08x rt=0x%08x r0=0x%08x rst=0x%02x rcls=0x%02x
-  rlen=%u rfl=0x%02x rcc=%u re4=%u".  Read-only; cls5/cls5d FIRST; np/nl contract kept.
+FIX41 (round440 rw=0 submit-side evidence): on a healthy msg1-completed boot the class-5 ring walk
+  finds NO class-5 node (rw=0; ran/rh/rt stay at 0x0015D860) while msg1 posts/tx complete via the
+  fix22 MGMT-PATH carrier; the dt node desc words are mostly zero (+0x0C cls=0 len=0 fl=0x02) - so our
+  direct-EAPOL posts do not enter the class-5 direct ring (or its push is gated by ring-ctrl/per-link
+  state).  (A) READ-ONLY submit-path decoders: new line
+    data-tx cls5p: ctrl=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x anchor=0x%08x/0x%08x/0x%08x
+                   posts=%u applied=%u parity=%u mode=%u ctl=%02x/%02x/%02x
+  (ring ctrl literal 0x001750C8 raw words, anchor adjacent words, mgmt EAPOL posts/applied counters,
+  ctl class bytes); mgmt_eapol row gains cls5=%u/%u.  (B) ONE bounded behavior option, NEW module
+  params DEFAULT OFF (byte-inert): CLS5_MGMT_CLASS=0 (enable), CLS5_MGMT_CLS=0 (mgmt class value);
+  when enabled the mgmt-path EAPOL carrier posts msg1 with A27 fill ctl[4]=0x01 / ctl[5]=CLS5_MGMT_CLS
+  with the EAPOL DATA bytes intact (mgmt queue carrier), one post per msg1, no loops/new register
+  writes, parity=0 A59 fill; default 0 provably inert (KAT clause).
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 97/97; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 98/98; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: cls5d rw=1 with r0 in PKTRAM and rcls=5/rlen 26..588/rfl=0/rcc=0/re4=0 => class-5 EAPOL
-  node queued -> compare rst (0/0x7)+dfd for P3 vs P2 (P2 then decode w00..w40 desc/rate words);
-  rw=0 (rt/rh stay at anchor 0x0015D860) => no class-5 node in ring => submit-side L3 evidence.
-  dt node w0c cls=0 len=0 fl=0x02 confirms it is not a 0x118 class-5 desc node.  np/nl/n contract:
-  np=committed direct posts, nl<=np, n=np+nl.  Then Test A -> L2/L3/L4 (owner approval + audit).
+FIRE-READ: default 0 = identical to fix40 (cls5p shows posts>=1 applied=0 ctl=01/00/50 + ring words;
+  rw=0 expected on quiet boots); CLS5_MGMT_CLASS=1 [+CLS5_MGMT_CLS=0/1] => applied>=1 ctl=01/<cls>/50,
+  expect A69 eapol_to_client>=1 (then client msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED
+  found=1 / client CTRL-EVENT-CONNECTED) or a cls5p diagnostic showing the ring words changed (push
+  entered but gated).  np/nl/n contract unchanged.

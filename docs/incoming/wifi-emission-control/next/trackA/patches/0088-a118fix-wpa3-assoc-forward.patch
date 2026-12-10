@@ -1307,7 +1307,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +998,183 @@
+@@ -939,6 +998,201 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1468,6 +1468,24 @@
 +	u32 d5_rfl;
 +	u32 d5_rcc;
 +	u32 d5_re4;
++	/* A118-fix41: class-5 direct ring submit-path deciders (cls5p line) -
++	 * ring ctrl literal 0x001750C8 raw words, anchor words, host-side carrier
++	 * counters and the ctl class bytes.  READ-ONLY (fw reads + counters). */
++	u32 p_c0;
++	u32 p_c4;
++	u32 p_c8;
++	u32 p_cc;
++	u32 p_c10;
++	u32 p_a0;
++	u32 p_a1;
++	u32 p_a2;
++	u32 p_posts;	/* EAPOL msg1 posts seen by the mgmt carrier */
++	u32 p_applied;	/* ... with CLS5_MGMT_CLASS override applied */
++	u32 p_parity;
++	u32 p_mode;
++	u32 p_ctl4;
++	u32 p_ctl5;
++	u32 p_ctl7;
 +	/* A118-fix36b: LAST-SCHED snapshot taken after the msg1/TX-done point,
 +	 * so the fire can compare the direct-post sample (often zeros) with the
 +	 * post-run scheduler state on one short line. */
@@ -1491,7 +1509,7 @@
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1224,6 @@
+@@ -988,21 +1242,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1513,7 +1531,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1241,62 @@
+@@ -1020,6 +1259,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1576,7 +1594,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1392,44 @@
+@@ -1115,6 +1410,44 @@
  	return 0;
  }
  
@@ -1621,7 +1639,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1440,39 @@
+@@ -1125,19 +1458,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1668,7 +1686,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1511,30 @@
+@@ -1176,6 +1529,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1699,7 +1717,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1557,259 @@
+@@ -1198,12 +1575,259 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1961,7 +1979,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2188,18 @@
+@@ -1582,6 +2206,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -1980,7 +1998,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2376,14 @@
+@@ -1758,6 +2394,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1995,7 +2013,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2396,13 @@
+@@ -1770,8 +2414,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -2010,7 +2028,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3067,6 +3698,490 @@
+@@ -3067,6 +3716,513 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -2448,6 +2466,29 @@
 +		hdtx_mirror.c5_ctl7 = ctl[7u];
 +	}
 +	(void)len;
++	/* A118-fix41: class-5 direct ring submit-path deciders (READ-ONLY).
++	 * Ring ctrl literal 0x001750C8 (A59) + anchor words; host carrier counters
++	 * show which post path ran and whether the L3 override was applied. */
++	{
++		u32 posts = 0u, applied = 0u;
++
++		hdtx_mirror.p_c0 = hi5622_fw_ram_read(ctx, 0x001750C8u);
++		hdtx_mirror.p_c4 = hi5622_fw_ram_read(ctx, 0x001750CCu);
++		hdtx_mirror.p_c8 = hi5622_fw_ram_read(ctx, 0x001750D0u);
++		hdtx_mirror.p_cc = hi5622_fw_ram_read(ctx, 0x001750D4u);
++		hdtx_mirror.p_c10 = hi5622_fw_ram_read(ctx, 0x001750D8u);
++		hdtx_mirror.p_a0 = hi5622_fw_ram_read(ctx, 0x0015D868u);
++		hdtx_mirror.p_a1 = hi5622_fw_ram_read(ctx, 0x0015D86Cu);
++		hdtx_mirror.p_a2 = hi5622_fw_ram_read(ctx, 0x0015D870u);
++		hi5622_mgmt_cls5_counts(&posts, &applied);
++		hdtx_mirror.p_posts = posts;
++		hdtx_mirror.p_applied = applied;
++		hdtx_mirror.p_parity = hi5622_mgmt_ctl_parity;
++		hdtx_mirror.p_mode = hi5622_data_tx_notify_mode;
++		hdtx_mirror.p_ctl4 = hdtx_mirror.c5_ctl4;
++		hdtx_mirror.p_ctl5 = hdtx_mirror.c5_ctl5;
++		hdtx_mirror.p_ctl7 = hdtx_mirror.c5_ctl7;
++	}
 +	hdtx_mirror.c5_ev = hi5622_mgmt_tx_status_count();
 +	hdtx_mirror.c5_kf = d->kick_frames;
 +	hdtx_mirror.c5_kn = d->kick_notifies;
@@ -2501,7 +2542,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +4200,89 @@
+@@ -3085,6 +4241,101 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -2551,6 +2592,18 @@
 +			       hdtx_mirror.d5_rcls, hdtx_mirror.d5_rlen,
 +			       hdtx_mirror.d5_rfl, hdtx_mirror.d5_rcc,
 +			       hdtx_mirror.d5_re4);
++	/* A118-fix41: class-5 direct ring submit-path deciders (read-only). */
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
++			       "data-tx cls5p: ctrl=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x anchor=0x%08x/0x%08x/0x%08x posts=%u applied=%u parity=%u mode=%u ctl=%02x/%02x/%02x\n",
++			       hdtx_mirror.p_c0, hdtx_mirror.p_c4,
++			       hdtx_mirror.p_c8, hdtx_mirror.p_cc,
++			       hdtx_mirror.p_c10, hdtx_mirror.p_a0,
++			       hdtx_mirror.p_a1, hdtx_mirror.p_a2,
++			       hdtx_mirror.p_posts, hdtx_mirror.p_applied,
++			       hdtx_mirror.p_parity, hdtx_mirror.p_mode,
++			       hdtx_mirror.p_ctl4, hdtx_mirror.p_ctl5,
++			       hdtx_mirror.p_ctl7);
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
 +			       "data-tx gate2: en=%u cnt=%u vw=0x%08x mctx=0x%08x vap=0x%08x pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x\n",
@@ -2591,7 +2644,7 @@
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +4318,10 @@
+@@ -3120,9 +4371,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2604,7 +2657,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +4345,7 @@
+@@ -3146,7 +4398,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2613,7 +2666,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +4356,8 @@
+@@ -3157,6 +4409,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -2622,7 +2675,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +4691,38 @@
+@@ -3490,6 +4744,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -2889,7 +2942,25 @@
  #include "hi5622_mgmt_logic.h"
  #include "hi5622_sta_ops_logic.h"
  
-@@ -94,6 +98,52 @@
+@@ -80,6 +84,17 @@
+  * rewrite dropped it (A27 sec. 5.1).  Host-side byte change only; this file
+  * still performs no device write outside the existing frame-post carrier. */
+ module_param_named(mgmt_ctl_parity, hi5622_mgmt_ctl_parity, uint, 0644);
++
++/* A118-fix41: L3 bounded class experiment (default OFF = byte-inert, KAT-pinned).
++ * When CLS5_MGMT_CLASS=1, the fix22 mgmt-path EAPOL carrier posts unicast EAPOL
++ * msg1 with the proven A27 fill class bytes ctl[4]=0x01, ctl[5]=CLS5_MGMT_CLS (a
++ * MGMT class value) while the DATA frame bytes stay intact, so the mgmt queue
++ * (which provably radiates) carries the EAPOL payload.  Bounded: only EAPOL msg1
++ * posts, one post per msg1, no loops, no new register writes. */
++static uint hi5622_cls5_mgmt_class;
++module_param_named(CLS5_MGMT_CLASS, hi5622_cls5_mgmt_class, uint, 0644);
++static uint hi5622_cls5_mgmt_cls;
++module_param_named(CLS5_MGMT_CLS, hi5622_cls5_mgmt_cls, uint, 0644);
+ MODULE_PARM_DESC(mgmt_ctl_parity,
+ 		 "mgmt TX control-block parity (A27 P1): 0=accepted line, ctl[4]/ctl[5] left zero (default), 1=vendor fill ctl[4]=0x01, ctl[5]=802.11 subtype");
+ 
+@@ -94,6 +109,54 @@
  	u32		tx_posts;
  	u32		tx_refused;
  	u32		tx_errors;
@@ -2926,6 +2997,8 @@
 +	u32		eapol_fail;
 +	u32		eapol_retries;
 +	u32		eapol_body_bad;
++	u32		cls5_posts;	/* A118-fix41 L3 msg1 posts seen */
++	u32		cls5_applied;	/* ... with the L3 class override applied */
 +	u16		eapol_last_user;	/* A118-fix23: station user on the carrier */
 +	u8		tx_err_subtype;
 +	u16		tx_err_len;
@@ -2942,7 +3015,7 @@
  	/* A118 (WPA3-SAE + PMF): robust-mgmt TX accounting.  tx_robust counts
  	 * deauth/disassoc/action requests; tx_protected counts the subset sent
  	 * to a station whose STA_FLAG_MFP mirror is set (the frame leaves with
-@@ -101,6 +151,12 @@
+@@ -101,6 +164,12 @@
  	u32		tx_robust;
  	u32		tx_protected;
  	u32		tx_status_events;	/* observed 0x01F3 config-syn */
@@ -2955,7 +3028,7 @@
  	u32		rx_events;		/* valid id-13 frames decoded */
  	u32		rx_delivered;
  	u32		rx_malformed;
-@@ -137,6 +193,7 @@
+@@ -137,6 +206,7 @@
  
  static struct hi5622_mgmt_state mgmt_state = {
  	.lock = __MUTEX_INITIALIZER(mgmt_state.lock),
@@ -2963,7 +3036,7 @@
  };
  
  /* The corrected carrier (sibling-gpl task-151) carries the 802.11 frame
-@@ -150,6 +207,7 @@
+@@ -150,6 +220,7 @@
  	return (u16)((u16)p[0] | ((u16)p[1] << 8));
  }
  
@@ -2971,7 +3044,7 @@
  /* AP operating channel.  Linux 6.18 stores the AP chandef in the per-link
   * structure (wdev->links[].ap.chandef); a single-link AP has it on link 0.
   * Returns NULL when cfg80211 has not recorded one (before start_ap). */
-@@ -271,6 +329,13 @@
+@@ -271,6 +342,13 @@
  	p.protect = (himg_u8)((robust && st && st->mfp) ? 1u : 0u);
  	if (p.protect)
  		mgmt_state.tx_protected++;
@@ -2985,7 +3058,7 @@
  	/* hdr[1] high nibble IS the HCC dst nibble (the helper derives hdr[9]
  	 * from it and the h2d validator requires hdr[9] == hdr[1] >> 4), so
  	 * build the pair from one value - never "band" and "dst" separately. */
-@@ -279,16 +344,154 @@
+@@ -279,16 +357,154 @@
  	rc = ops->build_mgmt_tx(wire, sizeof(wire), &wire_len, &p);
  	if (rc) {
  		mgmt_state.tx_errors++;
@@ -3148,7 +3221,7 @@
  	}
  out_unlock:
  	mutex_unlock(&mgmt_state.lock);
-@@ -419,6 +622,43 @@
+@@ -419,6 +635,43 @@
  	if (syn != HIMG_SYN_MGMT_TX_STATUS)
  		return false;
  	mgmt_state.tx_status_events++;
@@ -3192,7 +3265,7 @@
  	/* [U] body layout: log the prefix so the next lane can pin it.  Never
  	 * used for the cfg80211 status (see the completion policy). */
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -546,6 +786,41 @@
+@@ -546,6 +799,41 @@
  				     info_len, wire_len);
  	}
  	mgmt_state.rx_events++;
@@ -3234,7 +3307,7 @@
  	if (!hi5622_mgmt_rx)
  		return;		/* count only (fail-closed default) */
  	c = ctx->cfg;
-@@ -579,12 +854,26 @@
+@@ -579,12 +867,26 @@
  			mgmt_state.rx_freq_fallback++;
  		}
  	}
@@ -3264,7 +3337,7 @@
  	mgmt_state.rx_delivered++;
  	mutex_unlock(&c->lock);
  	dev_info_ratelimited(&ctx->pdev->dev,
-@@ -593,13 +882,185 @@
+@@ -593,13 +895,209 @@
  			     rx.frame_len);
  }
  
@@ -3277,6 +3350,16 @@
 +u32 hi5622_mgmt_tx_status_count(void)
 +{
 +	return mgmt_state.tx_status_events;
++}
++
++/* A118-fix41: L3 experiment deciders - EAPOL msg1 posts seen and how many had
++ * the CLS5_MGMT_CLASS ctl[5] override applied (read-only). */
++void hi5622_mgmt_cls5_counts(u32 *posts, u32 *applied)
++{
++	if (posts)
++		*posts = mgmt_state.cls5_posts;
++	if (applied)
++		*applied = mgmt_state.cls5_applied;
 +}
 +
 +/* A118-fix11: newest-first snapshot of the decoded 0x01F3 event ring. */
@@ -3356,6 +3439,18 @@
 +					     len : (size_t)HIMG_TX_FILL_SNAP_MAX,
 +				     (size_t)HIMG_MGMT_TX_FRAME_OFF) != 0)
 +		mgmt_state.eapol_body_bad++;
++	/* A118-fix41 (L3, default OFF - byte-inert): when enabled, the A27 fill
++	 * class bytes are overridden to ctl[4]=0x01 / ctl[5]=CLS5_MGMT_CLS (mgmt
++	 * class) while the EAPOL DATA bytes stay intact - the mgmt queue (proven
++	 * to radiate) then carries the EAPOL payload.  One post per msg1, bounded,
++	 * no new register writes; default 0 leaves the wire byte-identical. */
++	mgmt_state.cls5_posts++;
++	if (hi5622_cls5_mgmt_class) {
++		wire[HIMG_HCC_HDR_LEN + HIMG_CTL_TYPE_CLASS] = 0x01u;
++		wire[HIMG_HCC_HDR_LEN + HIMG_CTL_FRAME_CLASS] =
++			(u8)(hi5622_cls5_mgmt_cls & 0x0fu);
++		mgmt_state.cls5_applied++;
++	}
 +	for (attempt = 0u; attempt < 3u; attempt++) {
 +		if (attempt) {
 +			mgmt_state.eapol_retries++;
@@ -3440,19 +3535,21 @@
 +	 * own short line, before the long mgmt row (fix21c ordering rule). */
 +	if (n > 0 && n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
-+			       "mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u user=%u\n",
++			       "mgmt_eapol: posts=%u ok=%u committed=%u fail=%u retries=%u body_bad=%u user=%u cls5=%u/%u\n",
 +			       mgmt_state.eapol_posts, mgmt_state.eapol_ok,
 +			       mgmt_state.eapol_committed, mgmt_state.eapol_fail,
 +			       mgmt_state.eapol_retries,
 +			       mgmt_state.eapol_body_bad,
-+			       mgmt_state.eapol_last_user);
++			       mgmt_state.eapol_last_user,
++			       mgmt_state.cls5_posts,
++			       mgmt_state.cls5_applied);
 +	if (n > 0 && n < (int)len) {
 +		n += scnprintf(buf + n, len - (size_t)n,
 +			 "mgmt: tx=%u rx=%u filter=%u filter_posts=%u filter_errors=%u filter_bitmap=0x%04x | posts=%u refused=%u errors=%u tx_status_0x1f3=%u | rx_events=%u delivered=%u malformed=%u relaxed=%u busy=%u no_wdev=%u freq_fallback=%u diag_dumps=%u | id13_events=%u auth30=%u probe191=%u b24_39=%u b40_79=%u b80_159=%u b160_511=%u b_other=%u min_wire=%u max_wire=%u | robust_tx=%u protected_tx=%u | txerr{build=%u post=%u retries=%u retry_ok=%u last_sub=0x%02x last_len=%u last_rc=%d committed=%u} | host_sme_rx{commit=%u confirm=%u assoc=%u other=%u dumps=%u}\n",
  			 hi5622_mgmt_tx, hi5622_mgmt_rx, hi5622_mgmt_filter,
  			 mgmt_state.filter_posts, mgmt_state.filter_errors,
  			 (unsigned int)(mgmt_state.filter_valid ?
-@@ -616,7 +1077,20 @@
+@@ -616,7 +1114,20 @@
  			 mgmt_state.rx_id13_b160_511, mgmt_state.rx_id13_other,
  			 mgmt_state.rx_id13_min_wire,
  			 mgmt_state.rx_id13_max_wire,
@@ -3476,7 +3573,7 @@
  void hi5622_mgmt_remove(struct hi5622_pci *ctx)
 --- a/hi5622_mgmt.h
 +++ b/hi5622_mgmt.h
-@@ -74,8 +74,37 @@
+@@ -74,8 +74,38 @@
   * itself; pure counters, no device access, no frame change. */
  void hi5622_mgmt_id13_census(const u8 *hdr, u32 wire_len);
  
@@ -3508,6 +3605,7 @@
 +	unsigned long j;
 +};
 +u32 hi5622_mgmt_tx_status_count(void);
++void hi5622_mgmt_cls5_counts(u32 *posts, u32 *applied);	/* A118-fix41 L3 */
 +int hi5622_mgmt_tx_status_snapshot(struct hi5622_mgmt_tx_status_ev *out,
 +				   int max);
 +u32 hi5622_mgmt_tx_status_bad(void);

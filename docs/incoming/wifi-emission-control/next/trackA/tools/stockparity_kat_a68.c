@@ -1432,6 +1432,22 @@ int main(void)
 	      dt && strstr(dt, "data-tx cls5d: w00=0x%08x w04=0x%08x w08=0x%08x w10=0x%08x w1c=0x%08x w40=0x%08x") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.d5_ran = hi5622_fw_ram_read(ctx, 0x0015D860u);") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.d5_rw = 1u;") != NULL);
+	/* ---- A118-fix41 guards (L3 bounded class experiment, PARAM-GATED DEFAULT
+	 * OFF): CLS5_MGMT_CLASS=0 / CLS5_MGMT_CLS=0 are zero-initialised (default
+	 * inert - wire byte-identical), and only when enabled does the fix22
+	 * mgmt-path EAPOL carrier override the A27 fill class bytes ctl[4]=0x01 /
+	 * ctl[5]=CLS5_MGMT_CLS with the EAPOL DATA bytes intact.  The read-only
+	 * cls5p deciders expose the class-5 submit-path/ring words. */
+	check("A118-fix41 L3 default-off class experiment + cls5p deciders",
+	      mg && strstr(mg, "module_param_named(CLS5_MGMT_CLASS, hi5622_cls5_mgmt_class, uint, 0644);") != NULL &&
+	      mg && strstr(mg, "module_param_named(CLS5_MGMT_CLS, hi5622_cls5_mgmt_cls, uint, 0644);") != NULL &&
+	      mg && strstr(mg, "if (hi5622_cls5_mgmt_class) {") != NULL &&
+	      mg && strstr(mg, "mgmt_state.cls5_applied++;") != NULL &&
+	      mg && strstr(mg, "wire[HIMG_HCC_HDR_LEN + HIMG_CTL_FRAME_CLASS] =") != NULL &&
+	      mg && strstr(mg, "cls5=%u/%u") != NULL &&
+	      dt && strstr(dt, "A118-fix41: class-5 direct ring submit-path deciders") != NULL &&
+	      dt && strstr(dt, "data-tx cls5p: ctrl=0x%08x/0x%08x/0x%08x/0x%08x/0x%08x anchor=0x%08x/0x%08x/0x%08x") != NULL &&
+	      dt && strstr(dt, "hi5622_mgmt_cls5_counts(&posts, &applied);") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
