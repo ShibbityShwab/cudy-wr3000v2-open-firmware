@@ -65,3 +65,27 @@ FIX67 PROPOSAL MEMO (round465, READ-ONLY decode + FIRMWARE-PATCH PROPOSAL; NO pa
   CA 0x918E0 region and CA 0x40000 are IDENTICAL across stock/PD4/F1b => decode addresses + patch
   target valid for F1b; authored bytes still applied/re-verified/hash-pinned on the F1b base.
   Module unchanged (7ed2c3ee, params 121, patch 0088 0dee3795) - no rebuild this round.
+
+FIX69 PROPOSAL2 MEMO (round466, READ-ONLY decode round 2; NO patch applied):
+  build/audit/a118fix69-proposal2.md sha256
+  6ab3b5964610fdb770aa727b51ca9af2dbde8a8172bb65d0770a9469c644091f (134 lines).
+  D290 REFUTED the fix67 0x906C8 class-state hypothesis (mgmt_cls identical: p=0x00119758
+  w04=0x00000002 type=2 w0e=0x00060501 state=1 on no-auth AND healthy boots) - patch spec withdrawn.
+  CALLER/0x7F8 PATH (A12 [V]): 0x91938 bl 0x8F77C(band,class,frame,&flag); 0x91948 cbz r0 -> append
+  path; NONZERO -> log 0x7F8 (r2=return code) -> return 100 -> builder frees node, no append; flag
+  (sp+0x19) must be 1 for FUN_102662 append.  A12: on entry boots the auth returns 0 with flag 1.
+  REAL SUPPRESSOR (strong inference, A14 reconciliation): the MAC-stamped SPLIT route nibble
+  rxinfo[0x15]&0xC==8 at CA 0xB9D16-0xB9D20 -> firmware-LOCAL g1 id0x14(20)/id0x15(21) report path,
+  dispatcher never entered (fits id13 a30=0, 17 other mgmt delivered, no 0x7F8 logs, class state equal);
+  witness gate chip+0x501 bit1 excluded by the A14 live read (0x02).  NOT yet proven on-box.
+  ADDRESSABILITY: CPU patch CAN force mgmt-class host route at 0xB9D16-0xB9D20 (2-4 B in-place, or
+  <=16 B scoped cave; OWNER APPROVAL REQUIRED, not authored) but it overwrites MAC/firmware routing
+  semantics: local report path loses those frames, duplicate-delivery risk, scope must be mgmt-class/
+  FC 0xB0 only.  Rollback: restore bytes/original image.  Test: no-auth boot -> auth>=1/a30>=1 ->
+  A69 auth_to_client>=1 -> msg1; healthy A/B regression (auth 2-5, local reports, no dupes, PMF/data).
+  BOUNDED READ-ONLY CONFIRM (future audited fire; existing verified sets only): chip+0x501 (authgate
+  mirror CA 0x171329, expect 0x02), g1 item[20]/[21] counters (item_array+0x148/+0x158; delta>0 during
+  the auth burst while band0 lastauth=0 => R1 confirmed), band0 lastauth snapshot, band+0xCC5/0xCCC/
+  0xCCD/0xCCE, band-VAP list count u8[0x15CA1A].  R1 confirmed => scoped SPLIT patch candidate
+  (owner approval) after A/B; not confirmed => pre-class/descriptor gate => NOT addressable read-only
+  => STOP and record the firmware-side consequence.  No on-box reads this round; module unchanged.
