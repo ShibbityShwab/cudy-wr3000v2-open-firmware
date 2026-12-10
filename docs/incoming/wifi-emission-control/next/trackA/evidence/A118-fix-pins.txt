@@ -1,33 +1,31 @@
-A118-fix (amended for round438/fix39e) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round439/fix39f) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix39e, round438 pins)
-  module 5b4542611b9f33a000b980af03487690cf0a0c025bd70f5e05acd510e87c982b 2317300 B 111 params
-  deploy d9a8659309696abaeca7a0e6605bbb1c028a98b221e9bb1795c72545684f058f  722708 B
-  builds /tmp/a118fix39e/build2|build3 -> evidence build/audit/a118fix39e/build{1,2}.log
+NEW (A118-fix39f, round439 pins)
+  module 69b200e870b10794b7b105ff03cb1ade8d3ae994b73ff439d7077740df2efab9 2317336 B 111 params
+  deploy e7e13af6107731c949f4227c6e626360aee7473d25cc7dd9283488f6388d2da0  722720 B
+  builds /tmp/a118fix39f/build2|build3 -> evidence build/audit/a118fix39f/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 5a18fa6994dee2a72ee7eafeffc097eed2e977b8823c6c2aac8bd50d4963fe98
-         179812 B, 4299 lines, 99 hunks, 20 files, +3348/-119 lines
-  forward/reverse: build/audit/a118fix39e/fwd-rev-check.txt
+  sha256 3d6c3d0bf0209f0ce1bfc07a1cf51f3dd60962ea9eeb5a87ae806b2c94dd30f9
+         180079 B, 4304 lines, 99 hunks, 20 files, +3353/-119 lines
+  forward/reverse: build/audit/a118fix39f/fwd-rev-check.txt
 
-FIX39e (round437 audit B1): fix39d selected node=datalast (cand=1) but the node-field block required
-  node != datalast, so its fields were never decoded (dec=0 nd++).  Fix: guard is now
-  (node && (node != datalast || c5_cand == 1u)) - the cand=1 dt node is decoded unconditionally
-  (reg_read_ca +0x0C class/flags/len, +0xCC, +0xE4, +0x30->+0x33 st, +0x28, +0x2C), dec=1 set; the
-  node != datalast exclusion now only applies to the tailp/head fallbacks (cand 2/3).  Qual gate is
-  unchanged, so for cand=1 (node==dt) qual stays 0 BY DESIGN; dec=1 + D2 markers are the Test-A datum.
-  Line format unchanged (cand= marker): "data-tx cls5: node=0x%08x head=0x%08x tailp=0x%08x
-  dt=0x%08x cand=%u st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u
-  cc=%u e4=%u cls=0x%02x len=%u fl=0x%02x ctl=0x%02x/0x%02x/0x%02x qual=%u dec=%u nd=%u drn=%u
-  n=%u np=%u nl=%u ev=%u kf=%u kn=%u".  Read-only; cls5 FIRST; np/nl/n contract kept.
+FIX39f (round438 audit B1): the fix39e qualification block did not test cand, so a matching dt node
+  could set qual=1 for cand=1, contradicting the documented Test-A semantics.  Qual gate now starts
+  with (hdtx_mirror.c5_cand != 1u) - cand=1 (node == dt) is NEVER qual=1; qual is only meaningful for
+  the tailp/head fallbacks (cand 2/3).  dec=1 for decoded cand=1 and the D2 markers remain the Test-A
+  datum.  Line format unchanged: "data-tx cls5: node=0x%08x head=0x%08x tailp=0x%08x dt=0x%08x
+  cand=%u st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u cc=%u e4=%u
+  cls=0x%02x len=%u fl=0x%02x ctl=0x%02x/0x%02x/0x%02x qual=%u dec=%u nd=%u drn=%u n=%u np=%u nl=%u
+  ev=%u kf=%u kn=%u".  Read-only; cls5 FIRST; np/nl/n contract kept.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 95/95; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 96/96; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: cand=1 dec=1 node=dt now populated (D2 st/f28/f2c); cand=2/3 can give qual=1; cand=0 nd>0
-  => anchor self-reference, dt node is the classification datum.  Then Test A: (i) no class-5 ring
-  node / qual=0 + drained => submit-side L3; (ii) st==0 dfd==2 => P3/A112 wedge L2; (iii) st==0x7 +
-  f28/f2c set + no air => P2; (iv) DP fetched (m1==m2) no air => DP-node fetch/emit gate.  np/nl/n
-  contract: np=committed direct posts, nl<=np, n=np+nl.
+FIRE-READ: cand=1 dec=1 node=dt qual=0 always (D2 st/f28/f2c classify P3 if st==0/dfd==2, P2 if
+  st==0x7+f28/f2c set and no air); cand=2/3 can give qual=1 (class-5 ring node present); cand=0 nd>0
+  => anchor self-reference, dt is the classification datum (absence of class-5 ring node = submit-side
+  L3 evidence).  np/nl/n contract: np=committed direct posts, nl<=np, n=np+nl.  Then Test A ->
+  L2/L3/L4 lever (owner approval + audit).
