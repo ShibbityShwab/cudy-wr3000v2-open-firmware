@@ -1415,6 +1415,12 @@ int main(void)
 	      dt && strstr(dt, "A118-fix39e (round437 audit B1)") != NULL &&
 	      dt && strstr(dt, "node != datalast || hdtx_mirror.c5_cand == 1u") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.c5_dec = 1u;") != NULL);
+	/* ---- A118-fix39f guards (round438 audit B1): cand=1 (node == dt) is NEVER
+	 * qual=1 - the qualification gate is only meaningful for the tailp/head
+	 * fallbacks (cand 2/3), matching the documented Test-A semantics. */
+	check("A118-fix39f cand=1 always qual=0 (qual gate excludes dt candidate)",
+	      dt && strstr(dt, "A118-fix39f (round438 audit B1)") != NULL &&
+	      dt && strstr(dt, "if (hdtx_mirror.c5_cand != 1u &&") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
