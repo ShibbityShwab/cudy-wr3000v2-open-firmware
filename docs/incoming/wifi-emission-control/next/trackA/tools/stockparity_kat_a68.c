@@ -1631,6 +1631,19 @@ int main(void)
 	      dt && strstr(dt, "if (hdtx_cls5_repost_active && !hi5622_cls5_ctl4)") != NULL &&
 	      dt && strstr(dt, "ctl0[HIMG_CTL_TYPE_CLASS] = 0x00u;") != NULL &&
 	      dt && strstr(dt, "A118-fix57/D267 V5 route test") != NULL);
+	/* ---- A118-fix59 guards: READ-ONLY cls5qd fallback-route queue sampler -
+	 * band object u32[mctx+0x4B8], per-class queue words bandobj+0xD78..0xD84,
+	 * credit byte bandobj+0xE61, per-link window perlink+0x115 + staged desc
+	 * perlink+0x40, 0x01F3 count; paired pre/post the L3' re-post; no writes. */
+	check("A118-fix59 cls5qd fallback-route queue deciders (read-only)",
+	      dt && strstr(dt, "A118-fix59 (READ-ONLY): class-5 fallback-route queue sampler") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, bandobj + 0xD78u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, bandobj + 0xE61u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, perlink + 0x115u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, perlink + 0x40u)") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5qd_sample(ctx, 0u);") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5qd_sample(ctx, 1u);") != NULL &&
+	      dt && strstr(dt, "data-tx cls5qd: n=%u band=0x%08x q=0x%08x/0x%08x/0x%08x/0x%08x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

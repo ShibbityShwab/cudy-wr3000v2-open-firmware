@@ -1,34 +1,33 @@
-A118-fix (amended for round457/fix58) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round457/fix59) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix58, round457 pins) - READ-ONLY decode memo; module UNCHANGED (fix57): params 118
-  module 0ab85e55757e2b7ab63f1748ef5ac1b7e740dc75524acb930e7ee91ac210c3ae 2343788 B 118 params
-  deploy d8b08c877bf3f97393a8493ced447c4429b6652a64d73dfdf9fb2b76c9798fb4  733092 B
-  patch 0088 6cd8f1247575d388012ed742d7b56df1d06c5ce0f185ee1334382dbc599b50bf 223559 B
-  NOTE: no rebuild this round (no code change); last full KAT 28/28 EXIT 0, TrackA-5 87/87,
-  A68 113/113, harness 55/55 (build/audit/a118fix57/).
+NEW (A118-fix59, round457 pins) - params 118 unchanged (READ-ONLY cls5qd instrumentation)
+  module 6e1a4b457ec64fb6ca19087054b6a0c21289a097e621c34fd2cb0764978c1cd7 2346704 B 118 params
+  deploy 6b731590c93000aa1cfd5382fdff81da27de05c384af8ece9390aa31641568b2  734176 B
+  builds /tmp/a118fix59/build2|build3 -> evidence build/audit/a118fix59/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=118.
 
-DECODE MEMO (round457, READ-ONLY):
-  build/audit/a118fix58-decode.md sha256
-  3d85b81095a71a2b41db75b7f1e2d67c14e1d4db252894a4411845d29d3d3bc4 (120 lines).
-  KEY FINDING: V5 is verified on the wire (rpctl=00/00/50 = ctl[4]=0/ctl[5]=0/ctl[7]=0x50, committed,
-  3 re-posts) yet the class-5 chain stays flat.  Candidate 1 (host ctl offset mismatch) RULED OUT:
-  ctl[4]=wire[16] in the 48-B block at HIMG_HCC_HDR_LEN=12 is exactly the block the A27 fill writes
-  and the handler 0x602B4 gate reads; cls5h captures actual posted bytes (V2 proof).  Candidate 2
-  (extra gates) mostly ruled out (parity is host builder switch; fallback tests only ctl[32] bit0=0;
-  auth pre-sync harmless miss 0x0fff; A59b data frame radiated via same fallback).  MOST LIKELY
-  candidates 3/4: the CA 0x60860 fallback -> queue manager CA 0xBFE54 class-5-ENQUEUES into the
-  per-class TX queue at [band+0xD78] (drain CA 0xB889E, publish CA 0xB8820; credit gate
-  band+class*20+0xDFD, class5 = band+0xE61), NOT the fixed literals 0x001750C8/0x0015D860 that our
-  cls5q samples (those are the A59 mgmt-class direct descriptor structures) - so a successful
-  fallback enqueue is INVISIBLE and a flat cls5q does not prove the fallback was not taken.  The
-  remaining 'not taken' possibility is the g0-id6 handler never running (frame-post rc=0 proves SR0
-  commit only; A27 residual [U]).
-  PROPOSED BOUNDED READ-ONLY DIAGNOSTIC (cls5qd, existing verified sets, params unchanged): bandobj =
-  u32[mctx+0x4B8]; queue words bandobj+0xD78/0xD7C/0xD80/0xD84; credit byte bandobj+0xE61; per-link
-  window perlink+0x115 + staged desc perlink+0x40; side-by-side cls5q set + 0x01F3 ev.  Matrix:
-  queue unchanged => fallback not taken; queue MOVED => fallback entered (then credit/window gates);
-  ev advances without queue => structure mismatch confirmed.
-  CONSEQUENCE: if queue words move -> host levers remain (bounded TX-event/window keep-alive);
-  if not -> host emission lane through this H2D family is EXHAUSTED (V1/V2/V5 all negative with
-  wire-verified frames) and the decision moves to a firmware patch (owner approval) or the
-  alternative mgmt-class carrier lane (round437 radiation path).
+PATCH 0088
+  sha256 5a3b0bc98357c4b4e261f677d5a33cd28362783184867eddff47bceb4f8b2cf9
+         227705 B, 5365 lines, 106 hunks, 20 files, +4348/-122 lines
+  forward/reverse: build/audit/a118fix59/fwd-rev-check.txt
+
+FIX59 (fix58 memo follow-through): cls5q reads fixed literals 0x001750C8/0x0015D860 (A59 mgmt-class
+  direct descriptor structures), NOT the queue-manager per-class queue at [band+0xD78] that the
+  CA 0x60860 fallback -> CA 0xBFE54 class-5 enqueue actually writes (drain CA 0xB889E, publish
+  CA 0xB8820; credit gate band+class*20+0xDFD = band+0xE61 for class 5; A27 3.5/3.6 stops = per-link
+  window perlink+0x115 / staged desc perlink+0x40).  NEW READ-ONLY paired sampler cls5qd (pre/post
+  the L3' re-post): band=u32[mctx+0x4B8]; q=bandobj+0xD78/0xD7C/0xD80/0xD84 pre -> post;
+  cred=bandobj+0xE61 pre/post; win=perlink+0x115 pre/post; desc=perlink+0x40 pre/post; ev=0x01F3
+  pre/post.  Line: 'data-tx cls5qd: n=%u band=0x%08x q=0x%08x/0x%08x/0x%08x/0x%08x ->
+  0x%08x/0x%08x/0x%08x/0x%08x cred=0x%02x/0x%02x win=0x%02x/0x%02x desc=0x%08x/0x%08x ev=%u/%u'.
+  Read-only, one bounded set per call, no writes/loops/new addresses, no behavior change; params 118.
+
+TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 114/114; A60 PASS; A56 24/24; harness 55/55;
+  fwd/rev identical.
+
+FIRE-READ (V5 fire + cls5qd): q unchanged pre==post => fallback NOT taken (handler missed / host lane
+  exhausted -> firmware-patch decision or alternative mgmt-class carrier lane); q MOVED => fallback
+  ENTERED into [band+0xD78] (then cred<=1 => drain gated per-class credit, win!=0/stale desc => SMAC
+  window stop A27 3.5/3.6 -> host keep-alive lever remains); q unchanged but ev advances => structure
+  mismatch confirmed.  cls5q pre/post + cls5h rpctl=00/00/50 run alongside for the side-by-side.
