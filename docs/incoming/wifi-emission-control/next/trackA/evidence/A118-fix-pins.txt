@@ -1,33 +1,33 @@
-A118-fix (amended for round444/fix44) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round445/fix45) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix44, round444 pins) - params 113 unchanged (reuses CLS5_MGMT_CLASS/CLS5_MGMT_CLS, D258)
-  module ec6e9c585234080e14bb9b26783d3a1a06e08321346feeb35150d289e5cbec11 2326420 B 113 params
-  deploy e41affaa1d2847c5c816b5d2c5c2a0b91e52d446336cdf92dacdf87d2594a64b  726640 B
-  builds /tmp/a118fix44/build2|build3 -> evidence build/audit/a118fix44/build{1,2}.log
+NEW (A118-fix45, round445 pins) - params 113 unchanged (D258 L3' approval)
+  module 01c28d6faf56e64ea58ad65902c00a39293294207823ecf7a03d30805963501b 2326604 B 113 params
+  deploy 0d6ffa289472d5c950ca663c9a1a59a1820408735e8db7ac7a0df861cce8b43a  726752 B
+  builds /tmp/a118fix45/build2|build3 -> evidence build/audit/a118fix45/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=113.
 
 PATCH 0088
-  sha256 055601e2e69b77d265466cfcdd1a8d6f132c01c056f907ff157fce2f8731511b
-         195083 B, 4649 lines, 101 hunks, 20 files, +3672/-121 lines
-  forward/reverse: build/audit/a118fix44/fwd-rev-check.txt
+  sha256 45cc896e265a837b3542cfd28c3b1dced89cb1323769996c1e5c18e4d2f3ab14
+         195869 B, 4662 lines, 101 hunks, 20 files, +3685/-121 lines
+  forward/reverse: build/audit/a118fix45/fwd-rev-check.txt
 
-FIX44 (L3', D258): when CLS5_MGMT_CLASS=1, after a COMMITTED msg1 post on the fix22 mgmt carrier the
-  driver also runs the EXISTING class-5 DIRECT carrier mirror post (hdtx_mirror_post_one - the path
-  that radiated in round437) ONCE for the same MPDU: bounded one re-post per msg1, last-only
-  (seq_ctrl, frame_key) dedupe, committed-safe A115 (additional bounded transmission, not a retry),
-  existing frame family/A27 fill parity=0 only, no new register writes/loops; mgmt carrier behavior
-  itself unchanged.  Default 0 = byte-identical to fix43 (KAT clause).  New counters on the mgmt_del
-  first line: cls5_rp=%u/%u/%u/%u (attempts/ok/dedup/fail); existing mgmt_del ctl=actual submitted
-  mgmt wire + cls5p posts/applied/cls5 ring fields unchanged.
+FIX45 (round444 audit B1 - L3' recursion fix): hi5622_data_tx_cls5_repost() calls
+  hdtx_mirror_post_one(), which itself called hi5622_mgmt_tx_eapol_host_sme() for the same unicast
+  EAPOL MPDU -> the inner mirror post re-entered the mgmt carrier (duplicate msg1 post + dedupe on
+  the re-post).  Fix: file-scope bool hdtx_cls5_repost_active, set TRUE only around the L3' call to
+  hdtx_mirror_post_one() and cleared immediately after; the post_one mgmt-carrier call is guarded
+  with (!hdtx_cls5_repost_active) -> during L3' the mirror post is a CLASS-5-ONLY emission, the outer
+  mgmt post is unaffected, no recursion/double posts.  Per committed msg1 with CLS5_MGMT_CLASS=1:
+  exactly one outer mgmt post + one class-5 direct re-post, mgmt_del cls5_rp=1/1/0/0; default 0 =
+  byte-identical to fix43 (cls5_rp=0/0/0/0).  Bounded, committed-safe A115, existing frame families
+  only, no register writes/loops.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 101/101; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 102/102; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: flag=1 => mgmt_del cls5_rp>=1 (dedup=0 for distinct msg1s), cls5/cls5p/cls5d update with
-  the re-post sample, then either A69 eapol_to_client>=1 (153-B FromDS -> client msg1/msg2 ->
-  hostapd msg3 -> PTKINITDONE/AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED)
-  or a ring diagnostic (cls5 rw=0/ran/rh/rt + cls5p ring ctrl words) showing the class-5 ring still
-  never receives the node (then L2 bounded 0x0516 wedge recovery is the next lever).  flag=0 =>
-  byte-identical to fix43, cls5_rp=0/0/0/0.  Keep fix43 diagnostics: mgmt_del ctl=%02x/%02x/%02x
-  actual submitted mgmt wire, ap_posts/ap_applied; A33 eapol_posts/msg1 expected 0 on the mgmt path.
+FIRE-READ: flag=1 => mgmt_del cls5_rp=1/1/0/0 per committed msg1 (single outer mgmt post + single
+  class-5 re-post), then A69 eapol_to_client>=1 (153-B FromDS -> client msg1/msg2 -> hostapd msg3 ->
+  PTKINITDONE/AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED) or the ring
+  diagnostic (cls5 rw=0/ran/rh/rt + cls5p ring ctrl words; then L2 bounded 0x0516 wedge recovery is
+  the next lever).  flag=0 => byte-identical to fix43, cls5_rp=0/0/0/0.

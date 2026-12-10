@@ -1484,6 +1484,17 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.cls5_rp++;") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.cls5_rp_dedup++;") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror_post_one(d);") != NULL);
+	/* ---- A118-fix45 guards (round444 audit B1): during the L3' class-5
+	 * DIRECT re-post, hdtx_mirror_post_one() must NOT re-enter the fix22 mgmt
+	 * carrier (no duplicate msg1 post, no recursion) - the hdtx_cls5_repost_active
+	 * guard makes the re-post a class5-only emission.  One committed msg1 =>
+	 * exactly one outer mgmt post + one class-5 re-post; cls5_rp=1/1/0/0. */
+	check("A118-fix45 class5-only re-post guard (audit B1 recursion fix)",
+	      dt && strstr(dt, "A118-fix45 (round444 audit B1)") != NULL &&
+	      dt && strstr(dt, "static bool hdtx_cls5_repost_active;") != NULL &&
+	      dt && strstr(dt, "if (!hdtx_cls5_repost_active && is_uni_eapol && hi5622_ap_mlme &&") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_repost_active = true;") != NULL &&
+	      dt && strstr(dt, "hdtx_cls5_repost_active = false;") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
