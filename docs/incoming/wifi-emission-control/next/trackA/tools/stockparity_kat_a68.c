@@ -1370,7 +1370,19 @@ int main(void)
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015D860u)") != NULL &&
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015D800u)") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.c5_qual = 1u;") != NULL &&
-	      dt && strstr(dt, "data-tx cls5: node=0x%08x tail=0x%08x st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u cc=%u e4=%u cls=0x%02x") != NULL);
+	      dt && strstr(dt, "data-tx cls5: node=0x%08x head=0x%08x tailp=0x%08x dt=0x%08x") != NULL);
+	/* ---- A118-fix39b guards (audit B1): the class-5 ANCHOR is firmware RAM
+	 * (0x0015D860: head/tail via hi5622_fw_ram_read); the node pointer is a
+	 * PKTRAM CA (0x01000000..0x011DFFFF) read via hi5622_reg_read_ca, exactly
+	 * like the proven A59 sampler hap_mgmt_desc_sample().  Undecodable anchors
+	 * now mark dec=0 / nd++ instead of silently zero-filling. */
+	check("A118-fix39b fw-RAM anchor + PKTRAM node decode with dec/nd marker",
+	      dt && strstr(dt, "A118-fix39b, audit B1") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015D864u)") != NULL &&
+	      dt && strstr(dt, "if (t >= 0x01000000u && t <= 0x011DFFFFu)") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_dec = 1u;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.c5_nd++;") != NULL &&
+	      dt && strstr(dt, "qual=%u dec=%u nd=%u drn=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

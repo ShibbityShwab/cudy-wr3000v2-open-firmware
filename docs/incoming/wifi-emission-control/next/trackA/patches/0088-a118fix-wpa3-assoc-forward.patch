@@ -1307,7 +1307,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +998,156 @@
+@@ -939,6 +998,161 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1418,6 +1418,11 @@
 +	 * cons/prod/doorbell/status/drained, D4 per-AC dfd, D6 txdone/kick/ctl
 +	 * class.  No writes, no polling loops. */
 +	u32 c5_node;
++	u32 c5_head;	/* anchor head u32[0x0015D860] (fw-RAM) */
++	u32 c5_tailp;	/* anchor tail u32[0x0015D864] (fw-RAM) */
++	u32 c5_dt;	/* data tail u32[0x0015D800] (fw-RAM) */
++	u32 c5_dec;	/* 1 = a node pointer was decodable */
++	u32 c5_nd;	/* not-decodable sample count */
 +	u32 c5_tail;
 +	u32 c5_st;
 +	u32 c5_f28;
@@ -1464,7 +1469,7 @@
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1197,6 @@
+@@ -988,21 +1202,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1486,7 +1491,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1214,62 @@
+@@ -1020,6 +1219,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1549,7 +1554,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1365,44 @@
+@@ -1115,6 +1370,44 @@
  	return 0;
  }
  
@@ -1594,7 +1599,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1413,39 @@
+@@ -1125,19 +1418,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1641,7 +1646,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1484,30 @@
+@@ -1176,6 +1489,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1672,7 +1677,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1530,259 @@
+@@ -1198,12 +1535,259 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1934,7 +1939,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2161,18 @@
+@@ -1582,6 +2166,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -1953,7 +1958,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2349,14 @@
+@@ -1758,6 +2354,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1968,7 +1973,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2369,13 @@
+@@ -1770,8 +2374,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1983,7 +1988,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3067,6 +3671,385 @@
+@@ -3067,6 +3676,417 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -2254,7 +2259,7 @@
 +			     const u8 *wire, u16 len)
 +{
 +	u32 slot0, base, mctx, bandobj, perlink, ctrl;
-+	u32 node, tail, w;
++	u32 node, tail, w, head = 0u, tailp = 0u;
 +
 +	if (!ctx || !d || !d->c)
 +		return;
@@ -2267,31 +2272,63 @@
 +		return;
 +	bandobj = hi5622_fw_ram_read(ctx, mctx + 0x4B8u);
 +	perlink = hi5622_fw_ram_read(ctx, mctx + 0x4B0u);
-+	/* D1: class-5 anchor + data tail. */
-+	tail = hi5622_fw_ram_read(ctx, 0x0015D800u);
-+	node = hi5622_fw_ram_read(ctx, 0x0015D860u);
-+	hdtx_mirror.c5_tail = tail;
-+	hdtx_mirror.c5_node = node;
-+	hdtx_mirror.c5_qual = 0u;
-+	if (node >= 0x01000000u && node < 0x01200000u) {
-+		u32 w0c = hi5622_reg_read_ca(ctx, node + 0x0Cu);
++	/* D1 (A118-fix39b, audit B1): the CLASS-5 ANCHOR is firmware RAM
++	 * (A = 0x0015CA08 + 0xDF4 + 0x14*5 = 0x0015D860): head = u32[A],
++	 * tail = u32[A+4] via hi5622_fw_ram_read; the NODE pointer itself is a
++	 * PKTRAM CA (0x01000000..0x011DFFFF) - same pattern as the proven A59
++	 * sampler hap_mgmt_desc_sample().  Node fields are then read via
++	 * hi5622_reg_read_ca (PKTRAM CA), header via hi5622_fw_ram_read.  If no
++	 * node pointer is decodable, mark dec=0 / nd++ instead of zero-filling. */
++	tail = 0u;
++	head = 0u;
++	tailp = 0u;
++	{
++		u32 datalast = hi5622_fw_ram_read(ctx, 0x0015D800u);
++		u32 h = hi5622_fw_ram_read(ctx, 0x0015D860u);
++		u32 t = hi5622_fw_ram_read(ctx, 0x0015D864u);
 +
-+		hdtx_mirror.c5_len = w0c & 0xffffu;
-+		hdtx_mirror.c5_cls = (w0c >> 16) & 0xffu;
-+		hdtx_mirror.c5_flags = (w0c >> 24) & 0xffu;
-+		hdtx_mirror.c5_cc = hi5622_reg_read_ca(ctx, node + 0xCCu);
-+		hdtx_mirror.c5_e4 = hi5622_reg_read_ca(ctx, node + 0xE4u);
-+		/* D2: MAC-processed markers. */
-+		w = hi5622_reg_read_ca(ctx, node + 0x30u);
-+		hdtx_mirror.c5_st = (w >> 24) & 0xffu;
-+		hdtx_mirror.c5_f28 = hi5622_reg_read_ca(ctx, node + 0x28u);
-+		hdtx_mirror.c5_f2c = hi5622_reg_read_ca(ctx, node + 0x2Cu);
-+		if (hdtx_mirror.c5_cls == 5u &&
-+		    hdtx_mirror.c5_flags == 0u &&
-+		    hdtx_mirror.c5_len >= 26u && hdtx_mirror.c5_len <= 588u &&
-+		    hdtx_mirror.c5_cc == 0u && hdtx_mirror.c5_e4 == 0u &&
-+		    node != tail)
-+			hdtx_mirror.c5_qual = 1u;
++		head = h;
++		tailp = t;
++		hdtx_mirror.c5_head = h;
++		hdtx_mirror.c5_tailp = t;
++		hdtx_mirror.c5_dt = datalast;
++		node = 0u;
++		if (t >= 0x01000000u && t <= 0x011DFFFFu)
++			node = t;
++		else if (h >= 0x01000000u && h <= 0x011DFFFFu)
++			node = h;
++		hdtx_mirror.c5_tail = datalast;
++		hdtx_mirror.c5_node = node;
++		hdtx_mirror.c5_qual = 0u;
++		hdtx_mirror.c5_dec = 0u;
++		if (node && node != datalast) {
++			u32 w0c = hi5622_reg_read_ca(ctx, node + 0x0Cu);
++
++			hdtx_mirror.c5_dec = 1u;
++			hdtx_mirror.c5_len = w0c & 0xffffu;
++			hdtx_mirror.c5_cls = (w0c >> 16) & 0xffu;
++			hdtx_mirror.c5_flags = (w0c >> 24) & 0xffu;
++			hdtx_mirror.c5_cc =
++				hi5622_reg_read_ca(ctx, node + 0xCCu) & 0xffffu;
++			hdtx_mirror.c5_e4 =
++				hi5622_reg_read_ca(ctx, node + 0xE4u) & 0xffffu;
++			/* D2: MAC-processed markers. */
++			w = hi5622_reg_read_ca(ctx, node + 0x30u);
++			hdtx_mirror.c5_st = (w >> 24) & 0xffu;
++			hdtx_mirror.c5_f28 =
++				hi5622_reg_read_ca(ctx, node + 0x28u);
++			hdtx_mirror.c5_f2c =
++				hi5622_reg_read_ca(ctx, node + 0x2Cu);
++			if (hdtx_mirror.c5_cls == 5u &&
++			    hdtx_mirror.c5_flags == 0u &&
++			    hdtx_mirror.c5_len >= 26u &&
++			    hdtx_mirror.c5_len <= 588u &&
++			    hdtx_mirror.c5_cc == 0u &&
++			    hdtx_mirror.c5_e4 == 0u)
++				hdtx_mirror.c5_qual = 1u;
++		} else {
++			hdtx_mirror.c5_nd++;
++		}
 +	}
 +	/* D3: class-ring ctrl (perlink+0x410) cons/prod shadow + doorbell/status. */
 +	ctrl = (perlink && perlink != 0xffffffffu) ? perlink + 0x410u : 0u;
@@ -2369,7 +2406,7 @@
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3085,6 +4068,67 @@
+@@ -3085,6 +4105,69 @@
  				 hi5622_data_tx_enable);
  	if (len == 0)
  		return 0;
@@ -2421,8 +2458,9 @@
 +	 * doorbell/status/drained, D4 per-AC dfd, D6 txdone/kick/ctl class. */
 +	if (n < (int)len)
 +		n += scnprintf(buf + n, len - (size_t)n,
-+			       "data-tx cls5: node=0x%08x tail=0x%08x st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u cc=%u e4=%u cls=0x%02x len=%u fl=0x%02x ctl=0x%02x/0x%02x/0x%02x qual=%u drn=%u n=%u ev=%u kf=%u kn=%u\n",
-+			       hdtx_mirror.c5_node, hdtx_mirror.c5_tail,
++			       "data-tx cls5: node=0x%08x head=0x%08x tailp=0x%08x dt=0x%08x st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u cc=%u e4=%u cls=0x%02x len=%u fl=0x%02x ctl=0x%02x/0x%02x/0x%02x qual=%u dec=%u nd=%u drn=%u n=%u ev=%u kf=%u kn=%u\n",
++			       hdtx_mirror.c5_node, hdtx_mirror.c5_head,
++			       hdtx_mirror.c5_tailp, hdtx_mirror.c5_dt,
 +			       hdtx_mirror.c5_st, hdtx_mirror.c5_f28,
 +			       hdtx_mirror.c5_f2c, hdtx_mirror.c5_cons,
 +			       hdtx_mirror.c5_prod, hdtx_mirror.c5_db,
@@ -2431,13 +2469,14 @@
 +			       hdtx_mirror.c5_cls, hdtx_mirror.c5_len,
 +			       hdtx_mirror.c5_flags, hdtx_mirror.c5_ctl4,
 +			       hdtx_mirror.c5_ctl5, hdtx_mirror.c5_ctl7,
-+			       hdtx_mirror.c5_qual, hdtx_mirror.c5_drn,
++			       hdtx_mirror.c5_qual, hdtx_mirror.c5_dec,
++			       hdtx_mirror.c5_nd, hdtx_mirror.c5_drn,
 +			       hdtx_mirror.c5_n, hdtx_mirror.c5_ev,
 +			       hdtx_mirror.c5_kf, hdtx_mirror.c5_kn);
  	spin_lock_irqsave(&d->lock, flags);
  	/* A106c: the true free count (the old formula lied while slots were
  	 * quarantined: it printed free=16 with 16/16 device-owned). */
-@@ -3120,9 +4164,10 @@
+@@ -3120,9 +4203,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2450,7 +2489,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +4191,7 @@
+@@ -3146,7 +4230,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -2459,7 +2498,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +4202,8 @@
+@@ -3157,6 +4241,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -2468,7 +2507,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +4537,38 @@
+@@ -3490,6 +4576,38 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);

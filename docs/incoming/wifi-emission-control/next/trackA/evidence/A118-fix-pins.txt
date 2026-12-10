@@ -1,32 +1,31 @@
-A118-fix (amended for round434/fix39) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round435/fix39b) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix39, round434 pins)
-  module 5b8f4f06f32355427a3918a4c5766e6793c6c867fb169f04749e0c13cb9f0217 2316256 B 111 params
-  deploy 6ca11ddf7a0a6766dceccfeb84f8c33a884d82bfd585b70f5452f1c449bb672f  722384 B
-  builds /tmp/a118fix39/build2|build3 -> evidence build/audit/a118fix39/build{1,2}.log
+NEW (A118-fix39b, round435 pins)
+  module efeefa3ef4176f06f370562b7fbf3b1b7514852b56b4c9da9869391ad1ff8cfc 2316932 B 111 params
+  deploy 051d97e61162fbcc868591600fc2a3adc98e48e86d1a6df8c4029f5e7119b357  722568 B
+  builds /tmp/a118fix39b/build2|build3 -> evidence build/audit/a118fix39b/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 c717d6e82b8379ca5b843f7061ebe0ec7e05fdcddebfe8a977c4c15ea28324c2
-         176670 B, 4227 lines, 99 hunks, 20 files, +3276/-119 lines
-  forward/reverse: build/audit/a118fix39/fwd-rev-check.txt
+  sha256 ee72c378eea01f7fdff5db428db752365e92f5c79343c61bd004f8e1a244c58c
+         178064 B, 4266 lines, 99 hunks, 20 files, +3315/-119 lines
+  forward/reverse: build/audit/a118fix39b/fwd-rev-check.txt
 
-FIX39 (fix38 TEST A - READ-ONLY): in-window class-5 carrier sampler sampled at each committed direct
-  EAPOL post (and on the bounded late refresh), emitted FIRST:
-  "data-tx cls5: node=0x%08x tail=0x%08x st=0x%02x f28=0x%08x f2c=0x%08x cons=%u prod=%u db=0x%08x
-   sts=0x%08x dfd=%u cc=%u e4=%u cls=0x%02x len=%u fl=0x%02x ctl=0x%02x/0x%02x/0x%02x qual=%u
-   drn=%u n=%u ev=%u kf=%u kn=%u"
-  Deciders: D1 anchor 0x0015D860 head + data tail 0x0015D800 + qual gate (class==5, flags==0, len
-  26..588, cc==0, e4==0, node!=tail); D2 node+0x33/+0x28/+0x2C; D3 class-ring ctrl perlink+0x410
-  cons/prod/doorbell/status/drained; D4 per-AC dfd; D6 ctl[4]/[5]/[7] + 0x01F3 + kick frames/notifies.
-  All reads hi5622_fw_ram_read/hi5622_reg_read_ca only; no writes, no polling loops.
+FIX39b (AUDIT B1): class-5 D1/D2 sampler corrected to the proven A59 decode - anchor 0x0015D860 is
+  firmware RAM: head=hi5622_fw_ram_read(0x0015D860), tail=hi5622_fw_ram_read(0x0015D864), data tail
+  hi5622_fw_ram_read(0x0015D800); node pointer = PKTRAM CA 0x01000000..0x011DFFFF (tail if in window else
+  head) read via hi5622_reg_read_ca (+0x0C len/class/flags, +0xCC, +0xE4, +0x30->+0x33 st, +0x28,
+  +0x2C); not-decodable anchors now mark dec=0 / nd++ instead of zero-filling.  D3/D4/D6 kept.
+  Changed line (emitted first):
+  "data-tx cls5: node=0x%08x head=0x%08x tailp=0x%08x dt=0x%08x st=0x%02x f28=0x%08x f2c=0x%08x
+   cons=%u prod=%u db=0x%08x sts=0x%08x dfd=%u cc=%u e4=%u cls=0x%02x len=%u fl=0x%02x
+   ctl=0x%02x/0x%02x/0x%02x qual=%u dec=%u nd=%u drn=%u n=%u ev=%u kf=%u kn=%u"
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 91/91; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 92/92; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ/CLASSIFICATION: (i) D1 absent+drained => submit-side (class-5 node never entered the ring);
-  (ii) D1 present + st==0 + dfd==2 => P3/A112 wedge (MAC never processed); (iii) st==0x7 + f28/f2c set
-  + no air => P2 MAC rejected/decoded desc; (iv) DP copy fetched (m1==m2) but no air => DP-node
-  fetch/emit gate.  Also expected ctl=0x01/0x00/0x50 for the data-class direct frame;
-  drn/cons/prod watch the class-ring controller; ev/kf/kn track TX-done/kick progress.
+FIRE-READ: cls5 head/tailp/dt (fw-RAM) + node (PKTRAM CA or 0) + dec/nd; then (i) dec=1 node!=dt
+  but qual=0 or dec=0 nd>0 + D3 drained => submit-side; (ii) qual=1 st==0 dfd==2 => P3/A112 wedge;
+  (iii) st==0x7 + f28/f2c set + no air => P2 MAC rejected; (iv) DP copy fetched (m1==m2) but no air =>
+  DP-node fetch/emit gate.  Expected ctl=0x01/0x00/0x50; drn/cons/prod; ev/kf/kn progress.
