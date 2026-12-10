@@ -1,71 +1,58 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round463/fix65; module 7ed2c3ee)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round464/fix66; module 7ed2c3ee, params 121)
 
-STATUS: host-only driver change (NO firmware/device/box contact; fix65 = R3 bounded one-shot liveness
-kick + read-only A27 routing-state sample behind NEW default-0 param MGMT_R3, D283).  Base tree = A118
-(module 6de1b06c...).  Current module **7ed2c3ee...** (2,353,760 B, **params 121**); strip-debug
-deploy **38bf888a...** (736,960 B).  params 121 = 120 + MGMT_R3 (default 0).  ap_mlme=0/1 + WPA2
-unchanged.  Patch 0088 (sha **0dee3795...**, 239,594 B / 5610 lines / 107 hunks / 20 files,
-+4586/-122).
+STATUS: host-only tree UNCHANGED since fix65 (module **7ed2c3ee** 2,353,760 B, params 121; deploy
+**38bf888a** 736,960 B; patch 0088 sha **0dee3795**).  fix66 is a READ-ONLY decode round: NO behavior
+change, NO rebuild, NO writes/new register reads, NO R4 implementation (see below).  Deliverable:
+decode memo build/audit/a118fix66-decode.md sha 7da436b0.
 
-## 0. D282 evidence and the R3/R2 rationale
+## A118-fix66 - mgmt RX filter bitmap decode: 0x0B is ALREADY covered; R4 lane CLOSED
 
-Round462 fix64 fire on the TARGET NO-AUTH boot class: mgmt_del seen=17 ok=17 drop=0 cntonly=0 auth=0
-rx_ev=17 id13=17 a30=0 p191=0 filt=0x3c15 fv=1 fp=7 fe=0 ap=2 sme=1 ctl=00/00/00 ap_posts=0
-cls5_rp=0/0/0/0 rearm=0/0/0/0; A33 eapol_posts=0 msg1=0 ap_ready=1; A69 eapol_to_client=0, auth_to_client=0
-vs auth_from_client=3.  The RX mgmt filter is VALID and 17 mgmt frames are delivered, but ZERO auth
-(subtype 0x0B) frames reach the host => **firmware-side frame-class routing of 0x0B**, not the filter.
-R1/R2 (filter/config re-post) are therefore NOT applicable (D282); R3 = one bounded H2D mgmt-family
-TX liveness kick after AP start, which is the stock supervisor's own keep-alive mechanism.
+**Mapping of filt=0x3c15** (plain 802.11-subtype bitmask; driver builds bitmap = cfg80211
+global_stypes | interface_stypes and posts it via himg_build_mgmt_filter as g0 id1 key 0x02EA; the
+firmware host-list enqueue tests (filter >> subtype) & 1 at CA 0x918EC per A27 [V]):
 
-## 1. Fix65 - MGMT_R3 (NEW param, DEFAULT 0)
+| bit | mask | subtype | meaning | in 0x3c15 |
+| --- | --- | --- | --- | --- |
+| 0 | 0x0001 | 0x00 | Association Request | YES |
+| 2 | 0x0004 | 0x02 | Reassociation Request | YES |
+| 4 | 0x0010 | 0x04 | Probe Request | YES |
+| 10 | 0x0400 | 0x0A | Disassociation | YES |
+| **11** | **0x0800** | **0x0B** | **Authentication** | **YES** |
+| 12 | 0x1000 | 0x0C | Deauthentication | YES |
+| 13 | 0x2000 | 0x0D | Action | YES |
 
-* **NEW module param `MGMT_R3`** (uint 0644, default **0**; params 121).
-* When `MGMT_R3=1` and the AP start sequence has completed (**`hi5622_data_tx_ap_ready`**), issue
-  **ONE bounded H2D liveness kick** after AP start through the SAME proven g0-id6 family the driver's
-  mgmt keepalive uses (`himg_build_hcc_mgmt_tx` benign 30-B auth-response-class frame with the AP's
-  own addr as SA/BSSID, `hi5622_frame_post(..., "mgmt_r3_kick", ...)`), then take **ONE read-only**
-  bounded sample of the A27 mgmt-class routing state (per-link SMAC window byte
-  **perlink+0x115**, staged descriptor **perlink+0x40**, and the 0x01F3 count before/after) - to
-  distinguish 'firmware received the 0x0B frame but did not deliver it' from 'never received'.
-* **Bounds:** one bounded frame per boot total (`r3_done` one-shot latch), committed-safe A115
-  additional bounded transmission, existing family/poster only, no loops/new register addresses.
-* **Deciders:** the mgmt_del first line now ends with
-  **`r3=%u/%u/%u/%u w=0x%02x/0x%08x`** = attempts/ok/fail/done + w115/w40; dmesg prints the R3 kick
-  line with rc/state/ev counter.  Existing `rearm=`, auth counters, filt/fv, cls5* all unchanged.
-* **Defaults 0 are byte-identical to fix64** (no call effect, no frames; KAT clause).
+**Verdict: 0x3c15 & (1<<11) = 0x800 != 0 => subtype 0x0B (auth) is explicitly covered by the
+programmed filter, and the coverage is NOT boot-state-dependent** (healthy and no-auth boots both
+print filt=0x3c15 fv=1).  The driver's own dmesg decode already asserts bit 11 = auth.
 
-## 2. Expected first-fire reads (round463)
+**R4 (MGMT_FWD_AUTH) NOT implemented - it would be a NO-OP:** OR-ing the auth bit into 0x3c15 changes
+nothing (bit already set) and cannot affect the observed failure.  The no-auth evidence is
+downstream of the filter: 17 mgmt frames delivered (seen=17 ok=17 drop=0), filter valid, yet
+auth=0, id13 census a30=0 (no auth-shaped frame ever reaches the host path), and R1 filter re-arm
+(D282), R2 per-VAP re-post (D282), R3 H2D liveness kick (r3=1/1/0/1, D284) all executed once with
+NO delivery recovery => firmware-side 0x0B frame-class routing/host-list handling in that boot state.
 
-* **MGMT_R3=1 (no-auth boot class):** mgmt_del `r3=1/1/0/1 w=0x.. /0x........` + dmesg R3 kick line;
-  if the kick restores the firmware TX-supervisor/route, auth frames start reaching the host ->
-  **auth>=1**, A69 `auth_to_client>=1`, and the boot becomes a msg1 boot (A33 `msg1>=1`) -> the WPA3
-  lane can proceed (carrier lane/CLS5 if enabled);
-  if auth stays 0 => the liveness kick alone is insufficient -> the A27 routing-state sample (w115/w40)
-  and the auth_to_client vs from_client contrast next: firmware-side 0x0B routing/class handling
-  (firmware-patch decision, owner approval) or another emission/delivery lane;
-* **Healthy fv=1 boots:** control deciders unchanged (r3 disabled or 0/0/0/0 when MGMT_R3=0);
-* **Default 0:** byte-identical to fix64.
+**Consequence:** the host-side filter/bitmap lane is CLOSED (proof above).  Remaining routes:
+(a) firmware-side 0x0B routing patch (owner-only firmware decision), or (b) further read-only decode
+of the firmware enqueue path's state word IF the artifacts identify its address (currently [U]), or
+(c) no further host driver lane is justified by the decode.  params stay 121; defaults 0 remain
+fix65 behavior; no driver change in this round.
 
-## 3. Tests / pins
+## Tests / pins (unchanged module; memo-only round)
 
-* Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=121;
-  module 7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B,
-  deploy 38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e 736960 B.
-* FULL run-kat.sh all 28 blocks: exit 0 (FULL_KAT_RC=0), 28/28 KAT: PASS, 0 FAIL
-  (build/audit/a118fix65/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site census);
-  A68 120/120 (new fix65 guard: R3 one-shot scoping + routing-read passivity + inertness), A60 PASS,
-  A56 24/24; harness 55/55.
-* Patch 0088: 239,594 B, 5610 lines, 107 hunks, 20 files, +4586/-122; fwd/rev identical
-  (build/audit/a118fix65/).
-* build.sh EXPECT_PARAMS updated 120 -> 121 (A118-fix65 MGMT_R3; comment records the reason).
+* Module 7ed2c3ee (params 121), deploy 38bf888a, patch 0088 0dee3795 - NO rebuild; last full KAT
+  remains 28/28 exit 0 (A68 120/120; A60 PASS; A56 24/24; TrackA-5 87/87; harness 55/55,
+  build/audit/a118fix65/fullkat.log).
+* Decode memo: build/audit/a118fix66-decode.md sha
+  7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87 (79 lines).
 
-## 4. Pins
+## Pins
 
-new module  7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B 121 params
-new deploy  38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e  736960 B
+module      7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B 121 params
+deploy      38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e  736960 B
 patch 0088  0dee3795bb486320aace7acf3bca9c323002857548874c555295cb178b0a9ae2 239594 B
-            5610 lines 107 hunks 20 files +4586/-122
-KAT full 28/28 exit 0 (A68 120/120; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
-References: A118 report; A27-auth-rsp-tx-decode sections 3.1-3.6 [V]; fix42 mgmt-delivery classifier;
-D256/D258/D259/D261/D264/D267/D270/D283 approvals; firmware F1b sha bac39a19; box hostapd
-full/mbedtls sha fef44f3b; hostapd 2026.08.07~831364bf.
+memo        build/audit/a118fix66-decode.md sha 7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87
+KAT         last full run 28/28 exit 0 (A68 120/120; TrackA-5 87/87; harness 55/55) - unchanged by fix66.
+References: A27-auth-rsp-tx-decode [V]; hi5622_mgmt_op_update_regs + himg_build_mgmt_filter;
+hi5622_mgmt_logic.h section 2c; fix42 classifier; D282/D284 fire evidence; D256/D258/D259/D261/D264/
+D267/D270/D283 approvals; firmware F1b sha bac39a19; box hostapd full/mbedtls sha fef44f3b.

@@ -1,31 +1,25 @@
-A118-fix (amended for round463/fix65) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round464/fix66) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix65, round463 pins) - params 121 (120 + MGMT_R3 default 0; D283 R3 approval)
+NEW (A118-fix66, round464 pins) - READ-ONLY decode memo; module UNCHANGED (fix65): params 121
   module 7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B 121 params
   deploy 38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e  736960 B
-  builds /tmp/a118fix65/build2|build3 -> evidence build/audit/a118fix65/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121 (build.sh EXPECT_PARAMS updated).
+  patch 0088 0dee3795bb486320aace7acf3bca9c323002857548874c555295cb178b0a9ae2 239594 B
+  NOTE: no rebuild this round (no code change); last full KAT 28/28 EXIT 0, TrackA-5 87/87, A68 120/120,
+  harness 55/55 (build/audit/a118fix65/).
 
-PATCH 0088
-  sha256 0dee3795bb486320aace7acf3bca9c323002857548874c555295cb178b0a9ae2
-         239594 B, 5610 lines, 107 hunks, 20 files, +4586/-122 lines
-  forward/reverse: build/audit/a118fix65/fwd-rev-check.txt
-
-FIX65 (R3, D283): round462 fix64 fire on the TARGET no-auth boot class proved the RX mgmt filter is
-  VALID (filt=0x3c15 fv=1, 17 mgmt frames delivered) with ZERO auth(0x0B) frames reaching the host =>
-  firmware-side 0x0B frame-class routing; R1/R2 not applicable (D282).  NEW param MGMT_R3 (uint 0644,
-  default 0): when 1 and hi5622_data_tx_ap_ready, issue ONE bounded H2D liveness kick through the SAME
-  proven g0-id6 family the mgmt keepalive uses (himg_build_hcc_mgmt_tx benign 30-B auth-response-class
-  frame + hi5622_frame_post "mgmt_r3_kick"), then ONE read-only A27 routing-state sample (per-link
-  window perlink+0x115, staged descriptor perlink+0x40, 0x01F3 count before/after).  One bounded frame
-  per boot (r3_done latch), committed-safe A115, no loops/new register addresses; mgmt_del first line
-  ends r3=attempts/ok/fail/done w=w115/w40; dmesg R3 kick line; defaults 0 byte-identical to fix64.
-
-TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 120/120; A60 PASS; A56 24/24; harness 55/55;
-  fwd/rev identical.
-
-FIRE-READ: MGMT_R3=1 no-auth boot => mgmt_del r3=1/1/0/1 w=w115/w40 + dmesg R3 kick; if delivery is
-  restored auth>=1 and the boot becomes a msg1 boot (A33 msg1>=1) -> WPA3 lane proceeds; if auth stays
-  0 => liveness kick insufficient, A27 routing-state + from/to contrast next (firmware-side 0x0B
-  routing patch decision, owner approval).  Healthy boots control deciders; defaults 0 byte-identical.
+DECODE MEMO (round464, READ-ONLY):
+  build/audit/a118fix66-decode.md sha256
+  7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87 (79 lines).
+  VERDICT: the mgmt RX filter is a plain 802.11-subtype bitmask (driver posts cfg80211
+  global_stypes|interface_stypes through himg_build_mgmt_filter, g0 id1 key 0x02EA; firmware enqueue
+  tests (filter >> subtype) & 1 at CA 0x918EC per A27 [V]).  filt=0x3c15 = bits 0,2,4,10,11,12,13 =
+  assoc req, reassoc req, probe req, disassoc, **AUTH 0x0B (bit 11)**, deauth, action => subtype 0x0B
+  IS explicitly covered (0x3c15 & (1<<11) = 0x800 != 0) and coverage is NOT boot-state dependent
+  (healthy + no-auth boots both print filt=0x3c15 fv=1).  Therefore R4 (MGMT_FWD_AUTH) was NOT
+  implemented - it would be a NO-OP (auth bit already set) and cannot fix the observed failure.
+  The no-auth evidence is downstream of the filter: 17 mgmt frames delivered, filter valid, yet
+  auth=0 and id13 census a30=0 (no auth-shaped frame reaches the host path); R1/R2/R3 all executed
+  once and none restored delivery (D282/D284) => firmware-side 0x0B frame-class routing/host-list
+  handling in that boot state.  Host-side filter lane CLOSED; remaining routes: firmware patch
+  (owner-only) or further read-only decode of the firmware enqueue state word if its address is ever
+  identified (currently [U]).  params stay 121; defaults 0 remain fix65 behavior.
