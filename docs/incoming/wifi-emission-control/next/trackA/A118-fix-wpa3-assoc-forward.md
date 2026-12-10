@@ -28,15 +28,18 @@ print filt=0x3c15 fv=1).  The driver's own dmesg decode already asserts bit 11 =
 **R4 (MGMT_FWD_AUTH) NOT implemented - it would be a NO-OP:** OR-ing the auth bit into 0x3c15 changes
 nothing (bit already set) and cannot affect the observed failure.  The no-auth evidence is
 downstream of the filter: 17 mgmt frames delivered (seen=17 ok=17 drop=0), filter valid, yet
-auth=0, id13 census a30=0 (no auth-shaped frame ever reaches the host path), and R1 filter re-arm
-(D282), R2 per-VAP re-post (D282), R3 H2D liveness kick (r3=1/1/0/1, D284) all executed once with
-NO delivery recovery => firmware-side 0x0B frame-class routing/host-list handling in that boot state.
+auth=0, id13 census a30=0 (no auth-shaped frame ever reaches the host path).  Precisely which
+host-side levers were exercised on the no-auth boot class: **R1 - NOT APPLICABLE** (filter valid,
+healthy early-out; rearm=0/0/0/0 - the round462 evidence dir is noauth-valid-filter-r1-not-applicable;
+R1 did NOT execute), **R2 - NOT IMPLEMENTED** (no code/counter/evidence), **R3 - executed exactly once**
+(r3=1/1/0/1) and was insufficient (auth stayed 0) => the no-auth evidence is downstream of the filter:
+firmware-side 0x0B frame-class routing/host-list handling in that boot state.
 
-**Consequence:** the host-side filter/bitmap lane is CLOSED (proof above).  Remaining routes:
-(a) firmware-side 0x0B routing patch (owner-only firmware decision), or (b) further read-only decode
-of the firmware enqueue path's state word IF the artifacts identify its address (currently [U]), or
-(c) no further host driver lane is justified by the decode.  params stay 121; defaults 0 remain
-fix65 behavior; no driver change in this round.
+**Consequence:** the host-side filter/bitmap lane is CLOSED (proof above: R4 would be a no-op OR of
+an already-set bit).  Remaining routes: (a) firmware-side 0x0B routing patch (**owner approval only**),
+or (b) further read-only decode of the firmware enqueue path's state word IF the artifacts identify
+its address (currently [U]).  **No further host driver lane is justified by this decode.**  params
+stay 121; defaults 0 remain fix65 behavior; no driver change in this round.
 
 ## Tests / pins (unchanged module; memo-only round)
 

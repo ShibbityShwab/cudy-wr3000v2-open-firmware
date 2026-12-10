@@ -7,9 +7,15 @@ NEW (A118-fix66, round464 pins) - READ-ONLY decode memo; module UNCHANGED (fix65
   NOTE: no rebuild this round (no code change); last full KAT 28/28 EXIT 0, TrackA-5 87/87, A68 120/120,
   harness 55/55 (build/audit/a118fix65/).
 
-DECODE MEMO (round464, READ-ONLY):
+DECODE MEMO (round464, READ-ONLY; corrected round464 fix66b audit B1 - TEXT ONLY):
   build/audit/a118fix66-decode.md sha256
-  7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87 (79 lines).
+  ff925cdb200cad068d6fc0fb34fea9c062aa69dee742de5a17f70bbf7746aae4 (79 lines).
+  CORRECTION (a51-verify audit B1): R1 did NOT execute on the valid-filter no-auth boot (rearm=0/0/0/0,
+  healthy early-out; evidence dir noauth-valid-filter-r1-not-applicable); R2 is NOT IMPLEMENTED (no
+  code/counter/evidence); R3 executed exactly once (r3=1/1/0/1) and was insufficient (auth stayed 0).
+  R4 no-op verdict unchanged (auth bit 11 already set in 0x3c15) - host filter/bitmap lane CLOSED;
+  no-auth evidence is downstream of the filter => firmware-side 0x0B routing/host-list handling;
+  firmware patch = owner approval only; no further host driver lane justified.
   VERDICT: the mgmt RX filter is a plain 802.11-subtype bitmask (driver posts cfg80211
   global_stypes|interface_stypes through himg_build_mgmt_filter, g0 id1 key 0x02EA; firmware enqueue
   tests (filter >> subtype) & 1 at CA 0x918EC per A27 [V]).  filt=0x3c15 = bits 0,2,4,10,11,12,13 =
@@ -18,8 +24,10 @@ DECODE MEMO (round464, READ-ONLY):
   (healthy + no-auth boots both print filt=0x3c15 fv=1).  Therefore R4 (MGMT_FWD_AUTH) was NOT
   implemented - it would be a NO-OP (auth bit already set) and cannot fix the observed failure.
   The no-auth evidence is downstream of the filter: 17 mgmt frames delivered, filter valid, yet
-  auth=0 and id13 census a30=0 (no auth-shaped frame reaches the host path); R1/R2/R3 all executed
-  once and none restored delivery (D282/D284) => firmware-side 0x0B frame-class routing/host-list
-  handling in that boot state.  Host-side filter lane CLOSED; remaining routes: firmware patch
-  (owner-only) or further read-only decode of the firmware enqueue state word if its address is ever
-  identified (currently [U]).  params stay 121; defaults 0 remain fix65 behavior.
+  auth=0 and id13 census a30=0 (no auth-shaped frame reaches the host path); R1 NOT APPLICABLE
+  (rearm=0/0/0/0 healthy early-out), R2 NOT IMPLEMENTED, R3 executed once (r3=1/1/0/1) and
+  insufficient (D282/D284) => firmware-side 0x0B frame-class routing/host-list handling in that boot
+  state.  Host-side filter lane CLOSED; remaining routes: firmware patch (owner approval only) or
+  further read-only decode of the firmware enqueue state word if its address is ever identified
+  (currently [U]); no further host driver lane justified.  params stay 121; defaults 0 remain fix65
+  behavior.
