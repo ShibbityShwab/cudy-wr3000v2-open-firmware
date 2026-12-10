@@ -1,68 +1,78 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round452/fix52; module b43d6265)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round453/fix53; module cd6d242e)
 
-STATUS: host-only driver change (NO firmware/device/box contact; fix52 = bounded V2 class-selector
-test behind NEW default-OFF param CLS5_CTL7; owner approval D264).  Base tree = A118 (module
-6de1b06c...).  Current module **b43d6265...** (2,337,864 B, **params 116**); strip-debug deploy
-**bcb4c771...** (731,448 B).  params 116 = 115 + CLS5_CTL7 (default 0).  ap_mlme=0/1 + WPA2
-unchanged.  Patch 0088 (sha **10b2a556...**, 214,784 B / 5071 lines / 103 hunks / 20 files,
-+4075/-122).
+STATUS: host-only driver change (NO firmware/device/box contact; fix53 = READ-ONLY stamp-path
+instrumentation correction on the fix52 V2 test).  Base tree = A118 (module 6de1b06c...).  Current
+module **cd6d242e...** (2,338,176 B, **params 116**); strip-debug deploy **5cf0a44d...** (731,544 B).
+NO new params.  ap_mlme=0/1 + WPA2 unchanged.  Patch 0088 (sha **73712970...**, 216,002 B / 5098
+lines / 103 hunks / 20 files, +4102/-122).
 
-## 0. Round451 evidence (fix51 fire)
+## 0. Round452 V2 evidence and the cls5h visibility problem
 
-* cls5h captured the actual re-post frames: n=10 len=213 w4=0x000600d5 w8=0x5a5a0000 ctl=01/00/00
-  cookie=0x90 user=0x0fff f=0x08/0x02 rc=0 c=1 - same g0-id6 family/layout as normal mirror posts;
-* cls5q: n=4 pok=4 ev=12/12, ctlpre==ctlpost, db=0x2/0x2 sts=0x2/0x2, an/ant=0x0015d860 - still no
-  class-5 chain entry; wedge 1/1/1/0 dfdb=2 dfda=0 wh=1 dfde=2 (pre-drain worked).
+On-box params CORRECT (/sys/module/hi5622_wifi/parameters: CLS5_CTL7=1, CLS5_MGMT_CLASS=1,
+CLS5_MGMT_CLS=0, WEDGE_RECOVER=1, WEDGE_WHEN=1; module bcb4c771 / 731448 B / 116 params; A28 identity
+gate PASS).  Yet cls5h read: n=10 len=213 w4=0x000600d5 w8=0x5a5a0000 **ctl=01/00/00**
+cookie=0x90 user=0x0fff f=0x08/0x02 rc=0 c=1 (NO 0x50) and cls5q n=4 pok=4 ev=14/14 ctlpre==ctlpost
+db=0x2/0x2 sts=0x2/0x2 an/ant=0x0015d860 (no class-5 chain entry); cls5p posts=4 applied=4 wedge
+1/1/1/0 dfdb=2 dfda=0 wh=1 dfde=2; mgmt_del auth=2 ap_posts=4 ap_applied=4 cls5_rp=4/4/0/0; A33
+eapol_posts=4 eapol_tx=0 msg1=0 ap_ready=1 recovered=3 client_eapol_rx=1; A69 eapol_to_client=0.
 
-=> hypothesis 1 stands: the mirror re-post never enters the firmware class-5 submit; the next cheap
-bounded test is V2 (host-stamp the class-selector byte the fallback normally writes).
+**Analysis:** cls5h stores only the LAST captured mirror-post ctl bytes, and the capture is shared by
+the L3' re-post and by normal/outer mirror posts.  With n=10 captures vs cls5_rp=4 re-posts, a later
+NORMAL mirror post overwrote ctl back to 01/00/00 - the stamped re-post wire (if the stamp branch ran)
+was NOT visible.  The stamp branch itself was untagged/uncounted, so the round452 data could not
+distinguish 'stamp not applied' from 'stamp applied but overwritten in the display'.
 
-## 1. Fix52 - V2 bounded ctl[7]=0x50 stamp (NEW param, DEFAULT 0)
+## 1. Fix53 - stamp-path visibility (READ-ONLY)
 
-* **NEW module param `CLS5_CTL7`** (uint 0644, default **0**; params 116).
-* When `CLS5_CTL7=1` **AND** the L3' experiment is enabled (`CLS5_MGMT_CLASS=1`), the deliberate L3'
-  class-5 mirror re-post host-stamps **ctl[7]=0x50** (the value the firmware CA 0x60860 fallback body
-  stamps) on ITS wire only.  Scoped in hdtx_mirror_post_one by the existing
-  `hdtx_cls5_repost_active` flag (only the deliberate re-post; normal mirror posts and the fix22 mgmt
-  carrier keep ctl[7]=0).  New read-only accessor `hi5622_mgmt_cls5_enabled()` exposes the static
-  CLS5_MGMT_CLASS state to data_tx.
-* Bounds unchanged: one bounded frame per committed msg1, existing H2D g0-id6 family only,
-  committed-safe A115 (an additional bounded transmission, never a retry of the committed post), no
-  new register addresses/writes/loops.
-* **Defaults 0 (CLS5_CTL7=0 and/or CLS5_MGMT_CLASS=0) are byte-identical to fix51** (KAT clause).
-* Diagnostics: cls5h already shows the posted ctl bytes (`ctl=01/00/50` when applied); cls5q keeps the
-  pre/post ring words + 0x01F3 delta; all existing deciders kept.
+* **stamp counter**: the ctl[7]=0x50 branch now increments `hh_st` when it actually executes;
+* **path tag + counters**: each cls5h capture records `rp = hdtx_cls5_repost_active ? 1 : 0` and
+  increments `hh_n_rp` (L3' re-post samples) or `hh_n_out` (normal/outer samples);
+* **dedicated stamped bytes**: when the sample is an L3' re-post, its ctl[4]/[5]/[7] are saved to
+  `hh_rp_ctl4/5/7` so a later normal post cannot hide the stamped sample;
+* cls5h line extended:
 
-## 2. Expected first-fire reads (round452)
+    data-tx cls5h: n=%u nrp=%u nout=%u st=%u rp=%u len=%u w4=0x%08x w8=0x%08x
+                   ctl=%02x/%02x/%02x rpctl=%02x/%02x/%02x cookie=0x%02x user=0x%04x
+                   f=0x%02x/0x%02x rc=%d c=%u
 
-* **CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + WEDGE_WHEN=1 + CLS5_CTL7=1:** cls5h `ctl=01/00/50` on the
-  L3' re-post frames (normal mirror posts/mgmt carrier remain 01/00/00); then either
-  **cls5q pre/post ring words move and/or ev delta > 0 and/or cls5 anchor node appears (rw=1)** =>
-  the class-5 submit was entered, and finally **A69 eapol_to_client>=1** (0x888e PPDU) -> client
-  msg1/msg2 -> hostapd msg3 -> 4-way; or the next precise stop link (if nothing moves, the class
-  selector is not the blocker and the cadence variant V1 is next).
-* **Defaults 0:** byte-identical to fix51 - cls5h ctl=01/00/00, cls5q flat, ev unchanged, no new
-  behavior.
+* Bounds/scoping unchanged: the stamp still runs ONLY inside
+  `hdtx_cls5_repost_active && hi5622_cls5_ctl7 && hi5622_mgmt_cls5_enabled()`; one bounded g0-id6
+  frame per committed msg1, committed-safe A115, no new register addresses/writes/loops; defaults 0
+  remain byte-identical (KAT).
+
+## 2. Expected first-fire reads (round453)
+
+* With CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + WEDGE_WHEN=1 + CLS5_CTL7=1:
+  - `st >= nrp >= 1` and `rp=1` on the last L3' re-post sample;
+  - **`rpctl=01/00/50`** (the stamped re-post wire) while plain `ctl` may be 01/00/00 (last normal
+    post) - this is the decisive visibility fix;
+  - if `st >= 1` but `rpctl` still reads 00, the capture point/ordering is wrong (next: move the
+    capture after the stamp - already the case - or a scoping bug) and that would be fixed before any
+    further behavior test;
+  - then cls5q pre/post ring words / ev delta / cls5 anchor node (rw=1): if the stamped re-post enters
+    the class-5 submit, expect movement and eventually **A69 eapol_to_client>=1** (0x888e PPDU) ->
+    client msg1/msg2 -> hostapd msg3 -> 4-way; if the stamp applies but the chain stays flat, the
+    memo's V1 (cadence decoupling via the mirror workqueue) is next.
+* Defaults 0: cls5h st=0 nrp=0 rp=0, ctl/rpctl unchanged (byte-identical behavior).
 
 ## 3. Tests / pins
 
 * Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=116;
-  module b43d62656f83820d0a0922a8bd8a4dc30fecdd319ff9ff3dae0d3ee231fcf03d 2337864 B,
-  deploy bcb4c771180524cb3ddf5299365871e781e4909031f067c58bdf17e0b6c594d4 731448 B.
+  module cd6d242e628b353f99b56b5615848b696ebec10686bbd4e74677b9385558f0a5 2338176 B,
+  deploy 5cf0a44d078aeb4e2046b00573c8c3a2ec7537c36879d4e4b392b5061b67d57c 731544 B.
 * FULL run-kat.sh all 28 blocks: exit 0 (FULL_KAT_RC=0), 28/28 KAT: PASS, 0 FAIL
-  (build/audit/a118fix52/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site census);
-  A68 109/109 (new fix52 guard: V2 scoping + inertness), A60 PASS, A56 24/24; harness 55/55.
-* Patch 0088: 214,784 B, 5071 lines, 103 hunks, 20 files, +4075/-122; fwd/rev identical
-  (build/audit/a118fix52/).
-* build.sh EXPECT_PARAMS updated 115 -> 116 (A118-fix52 CLS5_CTL7; comment records the reason).
+  (build/audit/a118fix53/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site census);
+  A68 110/110 (new fix53 guard + adjusted fix51 line clause), A60 PASS, A56 24/24; harness 55/55.
+* Patch 0088: 216,002 B, 5098 lines, 103 hunks, 20 files, +4102/-122; fwd/rev identical
+  (build/audit/a118fix53/).
 
 ## 4. Pins
 
-new module  b43d62656f83820d0a0922a8bd8a4dc30fecdd319ff9ff3dae0d3ee231fcf03d 2337864 B 116 params
-new deploy  bcb4c771180524cb3ddf5299365871e781e4909031f067c58bdf17e0b6c594d4  731448 B
-patch 0088  10b2a5561e6d3bdc14bd03bf197d76f4c1069a5889c1d36f06e5f25369aa288c 214784 B
-            5071 lines 103 hunks 20 files +4075/-122
-KAT full 28/28 exit 0 (A68 109/109; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
+new module  cd6d242e628b353f99b56b5615848b696ebec10686bbd4e74677b9385558f0a5 2338176 B 116 params
+new deploy  5cf0a44d078aeb4e2046b00573c8c3a2ec7537c36879d4e4b392b5061b67d57c  731544 B
+patch 0088  737129708ad1ed6630079a5a4a7f480c3f546e158955ac1e08baebb69de8dd30 216002 B
+            5098 lines 103 hunks 20 files +4102/-122
+KAT full 28/28 exit 0 (A68 110/110; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
 References: A118 report; A38/A59/A60/A112 decodes; fix43 memo sha ab0b2808; fix51 decode memo sha
 df8b0a6b; D256/D258/D259/D261/D264 owner approvals; firmware F1b sha bac39a19; box hostapd
 full/mbedtls sha fef44f3b; hostapd 2026.08.07~831364bf.

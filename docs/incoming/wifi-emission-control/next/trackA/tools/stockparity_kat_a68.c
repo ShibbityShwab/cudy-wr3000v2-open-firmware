@@ -1569,7 +1569,7 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.hh_w4 = (u32)wire[4]") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.hh_ctl7 = c0[7u];") != NULL &&
 	      dt && strstr(dt, "hdtx_mirror.hh_rc = rc;") != NULL &&
-	      dt && strstr(dt, "data-tx cls5h: n=%u len=%u w4=0x%08x w8=0x%08x") != NULL);
+	      dt && strstr(dt, "data-tx cls5h: n=%u nrp=%u nout=%u st=%u rp=%u len=%u w4=0x%08x") != NULL);
 	/* ---- A118-fix52 guards (D264): NEW default-OFF param CLS5_CTL7 gates the V2
 	 * test - host-stamp ctl[7]=0x50 on the deliberate L3' class-5 mirror re-post
 	 * wire ONLY (scoped by hdtx_cls5_repost_active, requires CLS5_MGMT_CLASS);
@@ -1582,6 +1582,18 @@ int main(void)
 	      dt && strstr(dt, "hi5622_mgmt_cls5_enabled())") != NULL &&
 	      dt && strstr(dt, "ctl0[7u] = 0x50u;") != NULL &&
 	      mg && strstr(mg, "int hi5622_mgmt_cls5_enabled(void)") != NULL);
+	/* ---- A118-fix53 guards (round452 V2 evidence): the ctl[7]=0x50 stamp path
+	 * is now counted/tagged (hh_st, hh_rp, hh_n_rp/hh_n_out) and the L3'
+	 * re-post ctl bytes are kept in dedicated fields (rpctl) so a later normal
+	 * post cannot hide the stamped sample; cls5h shows n/nrp/nout/st/rp +
+	 * ctl + rpctl. */
+	check("A118-fix53 cls5h stamp-path tag/counters + dedicated rpctl",
+	      dt && strstr(dt, "A118-fix53: tag the sample with the path") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.hh_st++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.hh_n_rp++;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.hh_rp = hdtx_cls5_repost_active ? 1u : 0u;") != NULL &&
+	      dt && strstr(dt, "rpctl=%02x/%02x/%02x") != NULL &&
+	      dt && strstr(dt, "n=%u nrp=%u nout=%u st=%u rp=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
