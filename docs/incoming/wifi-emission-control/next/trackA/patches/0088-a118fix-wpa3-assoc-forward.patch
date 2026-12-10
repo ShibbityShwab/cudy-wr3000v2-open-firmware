@@ -1276,7 +1276,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +998,75 @@
+@@ -939,6 +998,83 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1346,13 +1346,21 @@
 +	u32 g2_n33;
 +	u32 g2_m1;
 +	u32 g2_m2;
++	/* A118-fix36: scheduler-submit gate classification at the direct post. */
++	u32 g2_en;	/* u8[vap+0xDF0]: schedule enable (id 0x23) */
++	u32 g2_cnt;	/* u8[vap+0xDF1]: schedule loop count */
++	u32 g2_p0;	/* per-(uid,TID) pending bytes lo (A102) */
++	u32 g2_p1;	/* per-(uid,TID) pending bytes hi (A102) */
++	u32 g2_val;	/* per-TID validity byte (A103: (v>>16)&0xff) */
++	u32 g2_cls;	/* class selector 0x1A6C1A */
++	u32 g2_df;	/* direct-request flag 0x1A8478 */
 +	u32 post_ring[HDTX_MIRROR_EV_RING];
 +	u32 post_ring_n;
 +	u32 post_seq;
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1116,6 @@
+@@ -988,21 +1124,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1374,7 +1382,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1133,62 @@
+@@ -1020,6 +1141,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1437,7 +1445,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1284,39 @@
+@@ -1115,6 +1292,39 @@
  	return 0;
  }
  
@@ -1477,7 +1485,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1327,39 @@
+@@ -1125,19 +1335,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1524,7 +1532,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1398,30 @@
+@@ -1176,6 +1406,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1555,7 +1563,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1444,241 @@
+@@ -1198,12 +1452,241 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1799,7 +1807,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2057,18 @@
+@@ -1582,6 +2065,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -1818,7 +1826,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2245,14 @@
+@@ -1758,6 +2253,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1833,7 +1841,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2265,13 @@
+@@ -1770,8 +2273,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1848,7 +1856,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3067,6 +3567,81 @@
+@@ -3067,6 +3575,109 @@
  /* ------------------------------------------------------------------ */
  /* sysfs: status + probe                                              */
  /* ------------------------------------------------------------------ */
@@ -1925,12 +1933,40 @@
 +	m2 = hi5622_reg_read_ca(ctx, 0x01060850u + 104u);
 +	hdtx_mirror.g2_m1 = m1;
 +	hdtx_mirror.g2_m2 = m2;
++	/* A118-fix36: scheduler-submit gate classification (read-only).  The VAP
++	 * object is u32[mctx+0x190]; vap+0xDF0/0xDF1 are the id-0x23-written
++	 * schedule enable/count.  The HAL request gate (*(u16*)(req+0x22) &
++	 * 0x3f80) is not host-visible (req is a firmware object), so the closest
++	 * read-only proxy is sampled: the per-(uid,TID) pending-byte pair and the
++	 * per-TID validity byte the filler FUN_000EE4D4/assembler FUN_000EF2A8
++	 * test, plus the class selector and the direct-request flag. */
++	{
++		u32 vap = hi5622_fw_ram_read(ctx, mctx + 0x190u);
++		u32 band = (u32)d->c->band;
++		u32 uid = (u32)d->peer_user;
++		u32 pend_ca = 0x167954u + 0x252cu * band + 0x524u +
++			      0x40u * uid + 0x20u;
++		u32 val_ca = 0x1A8480u + 0x380u * band + 0x1C0u * 0u + 0xACu;
++
++		if (vap && vap != 0xffffffffu) {
++			u32 dfw = hi5622_fw_ram_read(ctx, vap + 0xDF0u);
++
++			hdtx_mirror.g2_en = dfw & 0xffu;
++			hdtx_mirror.g2_cnt = (dfw >> 8) & 0xffu;
++		}
++		hdtx_mirror.g2_p0 = hi5622_fw_ram_read(ctx, pend_ca);
++		hdtx_mirror.g2_p1 = hi5622_fw_ram_read(ctx, pend_ca + 4u);
++		hdtx_mirror.g2_val =
++			(hi5622_fw_ram_read(ctx, val_ca) >> 16) & 0xffu;
++		hdtx_mirror.g2_cls = hi5622_fw_ram_read(ctx, 0x1A6C1Au) & 0xffu;
++		hdtx_mirror.g2_df = hi5622_fw_ram_read(ctx, 0x1A8478u);
++	}
 +}
 +
  int hi5622_data_tx_status(struct hi5622_cfg80211 *c, char *buf, size_t len)
  {
  	struct hi5622_data_tx *d;
-@@ -3120,9 +3695,10 @@
+@@ -3120,9 +3731,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1943,7 +1979,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3722,7 @@
+@@ -3146,7 +3758,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1952,7 +1988,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3733,8 @@
+@@ -3157,6 +3769,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -1961,7 +1997,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +4068,36 @@
+@@ -3490,6 +4104,45 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -1995,6 +2031,15 @@
 +			       hdtx_mirror.g2_st, hdtx_mirror.g2_db,
 +			       hdtx_mirror.g2_n33, hdtx_mirror.g2_m1,
 +			       hdtx_mirror.g2_m2);
++	/* A118-fix36: read-only scheduler-submit gate classification at the
++	 * direct post (id-0x23 enable/count + the A102 HAL-request inputs). */
++	if (n < (int)len)
++		n += scnprintf(buf + n, len - (size_t)n,
++			       "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x (read-only: vap+0xDF0/DF1 schedule enable/count, per-(uid,TID) pending bytes + per-TID validity + class selector + direct flag; HAL req gate proxy)\n",
++			       hdtx_mirror.g2_en, hdtx_mirror.g2_cnt,
++			       hdtx_mirror.g2_p0, hdtx_mirror.g2_p1,
++			       hdtx_mirror.g2_val, hdtx_mirror.g2_cls,
++			       hdtx_mirror.g2_df, hdtx_mirror.g2_dfd);
  	return n;
  }
  

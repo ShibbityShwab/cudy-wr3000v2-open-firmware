@@ -1,87 +1,86 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round426/fix34; module 0a176893)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round427/fix36; module 387c4997)
 
-STATUS: host-only driver change (NO firmware/device/box contact; fix34 is READ-ONLY instrumentation -
+STATUS: host-only driver change (NO firmware/device/box contact; fix36 is READ-ONLY instrumentation -
 no writes, no firmware patch, no polling).  Base tree = A118 (module 6de1b06c...).  Current module
-**0a176893...** (2,302,924 B, 111 params); strip-debug deploy **2ffa890c...** (716,752 B).  NO new
-module parameter; params 111; ap_mlme=0/1 + WPA2 unchanged.  Patch 0088 (sha **c3b34c53...**,
-152,696 B / 3684 lines / 97 hunks / 20 files, +2750/-119).
+**387c4997...** (2,304,252 B, 111 params); strip-debug deploy **4ebbcf02...** (717,424 B).  NO new
+module parameter; params 111; ap_mlme=0/1 + WPA2 unchanged.  Patch 0088 (sha **f93d47dd...**,
+155,112 B / 3729 lines / 97 hunks / 20 files, +2795/-119).
 
-## 0. fix33 result: the bandobj/mctx gate is NOT the silent-boot discriminator
+## 0. Case classification evidence (round426) and this amendment
 
-fix33 sampled the mctx/bandobj gate at each committed direct post.  On SILENT boots the whole gate
-family is already in the ARMED state:
+The fix35 decode memo named two candidate cases for the silent-boot scheduler gate:
+case 1 = vap+0xDF0 (schedule enable, written only by H2D g0 id 0x23 handler CA 0x8D4BC) never took;
+case 2 = df0=1 but the HAL request gate (*(u16 *)(req+0x22)&0x3F80) never set because the per-TID
+pending/validity input (FUN_000EE4D4 / FUN_000EF2A8, A101/A102) was absent at trigger time.
 
-| sample | e2e | mac (fix33) |
-| --- | --- | --- |
-| smoke | e2e{ring=0/3 done=0 ev=16} | mac{arm=2 g12=1 gate=0x05010000 cnt=14} |
-| fire attempt1 | e2e{ring=0/2 done=0 ev=15} | mac{arm=2 g12=1 gate=0x05010000 cnt=42} |
+**Round426 fire attempt 2 evidence:** the tx_kick row showed
+`vapsched enable=0x01 count=0x01, sched submit=1158, handler_runs=3 handler_flag=513, state=0x1`
+while fix34 `mac2` still showed `sch=0x00000000/0x00 cons/prod=0/0 drn=1`.
+=> **case 1 is ruled out for that boot** (the id 0x23 enable/count are set and the id 0x22 handler
+ran); we need to separate **case 2** (HAL request gate inputs absent at the trigger) from a
+**direct-carrier accounting issue** (the class-5 direct EAPOL carrier is not represented in the
+per-(uid,TID) TXQ/pending accounting at all, so FUN_0008F120 has nothing to submit for it).
 
-(arm=2 = MAC started, g12=1 = the 0x0242 may arm, A2 gate word 0x05010000, start counter live.)  So the
-DATA-class EAPOL emission suppression is DOWNSTREAM of the bandobj gate - MAC TXQ/DDM scheduler /
-class-ring state.
+**Fix36 (READ-ONLY):** the committed-direct-post sampler now also reads the classification words,
+one sample per committed direct post (no writes, no polling):
+1. **vap+0xDF0 / vap+0xDF1** (id-0x23-written schedule enable/count; VAP = u32[mctx+0x190], guarded);
+2. **A102 fw-decide HAL-request inputs**: per-(uid,TID) pending-byte pair at
+   0x167954 + 0x252C*band + 0x524 + 0x40*uid + 0x20 (+4), per-TID validity byte at
+   0x1A8480 + 0x380*band + 0x1C0*vap + 0xAC ((v>>16)&0xff), class selector 0x1A6C1A, direct-request
+   flag 0x1A8478;
+3. **HAL request gate proxy**: the req object is not host-visible, so the pending/validity/class words
+   above are the closest read-only proxy for (*(u16 *)(req+0x22)&0x3F80); the band AC0 dfd (already in
+   mac2) covers the A112 2-node cap side.
+Exposed as a second short line right after mac2 (bounded line length):
 
-**Fix34 (READ-ONLY):** a new sampler reads the next decode layer down once per committed direct post
-using ONLY the existing A110/A111 decode words (hi5622_fw_ram_read / hi5622_reg_read_ca - no writes, no
-polling, about 20 reads per post):
-* perlink = u32[mctx+0x4B0], publish = u32[bandobj+0x1A00] (bind/publish words);
-* per-band scheduler stats at CA 0x001675AC + (u8[bandobj+0xD6C]>>8)*0x10: success counter and the
-  last-run error bits (1 submit ok, 2 alloc, 4 HAL build, 8 uid->user, 0x20 post-miss);
-* MAC ring controller at perlink+0x410: consumer/producer shadow (+8), doorbell CA (+0x10, read via
-  hi5622_reg_read_ca), status CA (+0x14 -> drained = ST low16 == producer), plus the literal
-  doorbell/status words 0x40044064 / 0x4004C024;
-* band AC0 outstanding count (u32[bandobj+0xDFC]>>8)&0xff and AC0 node status nibble
-  (u32[node+0x30]>>24)&0xff (node = u32[bandobj+0xDF4]);
-* DP u1t0 MSDU-table cell words m1/m2 at CA 0x01060850+100/+104 (published wptr / device rptr).
-mctx resolved as u32[0x171458] + u16[0x172504] (A110 formula).  Exposed as its own short status line
-(keeps the direct-eapol row bounded):
+    data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x
 
-    data-tx mac2: per=0x%08x pub=0x%08x sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u
-                  st=0x%08x db=0x%08x n33=%u m1=0x%08x m2=0x%08x
+Everything else unchanged (fix21-35 behavior), params 111; 29-call-site census kept.
 
-Everything else unchanged (fix21-33 behavior), params 111; the green_ap arm still posts via
-hi5622_frame_post_phase (29-call-site census kept).
+## 1. Exact new decider fields (data-tx gate2 line)
 
-## 1. Exact new decider fields (data-tx mac2 line)
+`en` u8[vap+0xDF0] schedule enable (id 0x23) · `cnt` u8[vap+0xDF1] loop count · `pend` per-(uid,TID)
+pending bytes pair (A102) · `val` per-TID validity byte (A103 corrected position) · `cls` class
+selector 0x1A6C1A · `df` direct-request flag 0x1A8478 · `ac` band AC0 dfd (A112 cap side).
+Plus the existing mac2 (per/pub/sch/cons-prod/drn/dfd/st/db/n33/m1/m2), mac (arm/g12/gate/cnt),
+e2e (ring/done/ev) and txclass fields.
 
-per u32[mctx+0x4B0] (per-link bind); pub u32[bandobj+0x1A00] (band publish); sch per-band scheduler
-success counter / last-run error bits; cons/prod MAC ring consumer/producer shadow; drn drained
-(ST == producer); dfd band AC0 outstanding count; st/db literal status/doorbell words; n33 AC0 node
-status nibble; m1/m2 DP u1t0 cell published wptr / device rptr.
-Plus the existing e2e{ring,done,ev} and mac{arm,g12,gate,cnt} on the direct-eapol row and the txclass
-boot-class line.
+## 2. Expected first-fire reads (round427)
 
-## 2. Expected first-fire reads (round426)
-
-1. Each boot prints "data-tx mac2: ..." for the direct EAPOL post(s); compare a radiating vs silent
-   boot: expect divergence in sch error bits / consumer-producer / drn / dfd / n33 / m1/m2 even though
-   mac{arm=2 g12=1 ...} is identical.
-2. If mac2 is identical too, the gate is below these words (MAC HW TXQ/DDM scheduler state not in the
-   current host-readable map) - next round: targeted decode of the class-5 announce-timeout/quarantine
-   family.
-3. On a radiating boot: A69 eapol_to_client>=1 (153-B FromDS; round416 min=max=155) -> client msg 1/4
-   + msg2 -> hostapd msg 3/4 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
+1. Each direct EAPOL post prints `data-tx gate2: en=.. cnt=.. pend=0x..../0x.... val=0x.. cls=0x..
+   df=0x........ ac=..`.
+2. **Silent boot classification:** en=1 cnt=1 (case 1 excluded, matching round426) with
+   **pend/val/df showing the case-2 vs direct-carrier split**: if pend/val show the per-TID request
+   inputs present (pend nonzero / val=1) yet sch stays 0, the msg1 frame is **not in the TXQ accounting
+   the scheduler reads** (direct-carrier accounting issue); if pend/val are zero while the ring was
+   published, the id 0x22 trigger ran before the publish/validity landed (case 2, ordering).
+3. Radiating boot: capture the same fields for comparison (expect en=1 cnt>=1 plus submit/handler
+   progress in tx_kick and a nonzero class-ring consumer / A69 eapol_to_client>=1 within the same
+   window).
+4. On a radiating boot the chain continues: 153-B FromDS EAPOL -> client msg 1/4 + msg2 -> hostapd
+   msg 3/4 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
 
 ## 3. Tests / pins
 
 * Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=111,
   vermagic 6.18.60 SMP mod_unload ARMv7 p2v8.
-  module   0a176893d18b71eab44e0bf3c88383d552b89f777a863c4b679dc35c12ca78f4 2302924 B
-  deploy   2ffa890c551110fa11fb4c38580b8e5d7f2f3243609a9cf62387b4aed4ed1468  716752 B
+  module   387c4997a1ab5316aca102216d3fca0460e97efe19e64254643c02b6142b78f6 2304252 B
+  deploy   4ebbcf02502487689b14b673bd37193ea8955a3c124de38491f7c2a73045f17c  717424 B
 * FULL run-kat.sh all 28 blocks: exit 0 (FULL_KAT_RC=0), 28/28 blocks KAT: PASS, 0 FAIL
-  (log build/audit/a118fix34/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site
-  census held); A68 84/84 (new fix34 guard + earlier), A60 PASS, A56 24/24.
+  (log build/audit/a118fix36/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site
+  census held); A68 85/85 (new fix36 guard + earlier), A60 PASS, A56 24/24.
 * Host harness: 55/55 PASS.
-* Patch 0088: 152,696 B, 3684 lines, 97 hunks, 20 files, +2750/-119; forward/reverse identical
-  (git apply --check/apply/-R) - build/audit/a118fix34/.
+* Patch 0088: 155,112 B, 3729 lines, 97 hunks, 20 files, +2795/-119; forward/reverse identical
+  (git apply --check/apply/-R) - build/audit/a118fix36/.
 
 ## 4. Pins
 
-new module  0a176893d18b71eab44e0bf3c88383d552b89f777a863c4b679dc35c12ca78f4 2302924 B 111 params
-new deploy  2ffa890c551110fa11fb4c38580b8e5d7f2f3243609a9cf62387b4aed4ed1468  716752 B
-patch 0088  c3b34c53d7340b646194d0b5a91eee4ac620e40b4fd3b531a8dc5b727ae5d896 152696 B
-            3684 lines 97 hunks 20 files +2750/-119
-KAT full 28/28 exit 0 (A68 84/84; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
-References: A118 report; A27-auth-rsp-tx-decode; A55f/A55g/A55h/A55j/A59/A60/A96/A99/A103/A107/A110/
-A111/A112 reports; wifi-band1-start TABLES T1/T2/T5 (CA 0x4AF0C, key 0x0242); a110-dp-onair-decode;
-a111-mac-ring-decode; firmware F1b sha bac39a19; box hostapd full/mbedtls sha fef44f3b; hostapd
-2026.08.07~831364bf.
+new module  387c4997a1ab5316aca102216d3fca0460e97efe19e64254643c02b6142b78f6 2304252 B 111 params
+new deploy  4ebbcf02502487689b14b673bd37193ea8955a3c124de38491f7c2a73045f17c  717424 B
+patch 0088  f93d47dda3e9817e140866437400d899bb4d1ee7ecbb176f7f26fa31a43d3cac 155112 B
+            3729 lines 97 hunks 20 files +2795/-119
+KAT full 28/28 exit 0 (A68 85/85; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
+References: A118 report; A27-auth-rsp-tx-decode; A38-tx-pump-decode (sections 3.4-3.7); A101/A102/A103
+(HAL tally, notify cadence, switch validity); A110/A111/A112 read-only deciders; fix35 decode memo
+build/audit/a118fix35-decode.md sha c5684fd2; firmware F1b sha bac39a19; box hostapd full/mbedtls sha
+fef44f3b; hostapd 2026.08.07~831364bf.

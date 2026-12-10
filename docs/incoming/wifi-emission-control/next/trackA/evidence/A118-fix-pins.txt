@@ -1,42 +1,30 @@
-A118-fix (amended for round426/fix34) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round427/fix36) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix34, round426 pins)
-  module 0a176893d18b71eab44e0bf3c88383d552b89f777a863c4b679dc35c12ca78f4 2302924 B 111 params
-  deploy 2ffa890c551110fa11fb4c38580b8e5d7f2f3243609a9cf62387b4aed4ed1468  716752 B
-  builds /tmp/a118fix34/build2|build3 -> evidence build/audit/a118fix34/build{1,2}.log
+NEW (A118-fix36, round427 pins)
+  module 387c4997a1ab5316aca102216d3fca0460e97efe19e64254643c02b6142b78f6 2304252 B 111 params
+  deploy 4ebbcf02502487689b14b673bd37193ea8955a3c124de38491f7c2a73045f17c  717424 B
+  builds /tmp/a118fix36/build2|build3 -> evidence build/audit/a118fix36/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 c3b34c53d7340b646194d0b5a91eee4ac620e40b4fd3b531a8dc5b727ae5d896
-         152696 B, 3684 lines, 97 hunks, 20 files, +2750/-119 lines
-  forward/reverse: build/audit/a118fix34/fwd-rev-check.txt
+  sha256 f93d47dda3e9817e140866437400d899bb4d1ee7ecbb176f7f26fa31a43d3cac
+         155112 B, 3729 lines, 97 hunks, 20 files, +2795/-119 lines
+  forward/reverse: build/audit/a118fix36/fwd-rev-check.txt
 
-FIX34 (READ-ONLY downstream sampler): fix33 showed SILENT boots are already fully ARMED
-  (mac{arm=2 g12=1 gate=0x05010000 cnt=14/42}) -> suppression is downstream.  A read-only sample at
-  each committed direct post reads A110/A111 words: per=u32[mctx+0x4B0], pub=u32[bandobj+0x1A00],
-  per-band scheduler stats (CA 0x1675AC + d6d*0x10: success + last-run error bits), MAC ring
-  controller at perlink+0x410 (+8 cons/prod shadow, +0x10 doorbell CA, +0x14 status CA -> drn), literal
-  st/db words (0x4004C024/0x40044064), band AC0 dfd and AC0 node status n33 (node+0x30>>24), DP u1t0
-  cell m1/m2 (CA 0x01060850+100/+104).  Own short line:
-  "data-tx mac2: per=0x%08x pub=0x%08x sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u st=0x%08x
-   db=0x%08x n33=%u m1=0x%08x m2=0x%08x".  No writes, no polling; everything else unchanged.
+FIX36 (READ-ONLY classification extension): the fix35 memo named the scheduler gate cases; round426
+  attempt2 showed tx_kick vapsched enable=0x01 count=0x01 sched submit=1158 handler_runs=3 state=0x1
+  while mac2 sch=0x0/0x00 cons/prod=0/0 drn=1 -> case 1 ruled out, need case 2 vs direct-carrier
+  accounting.  The committed-direct-post sampler now also reads (one sample/post, read-only):
+  vap+0xDF0/DF1 (VAP=u32[mctx+0x190], id-0x23 enable/count), per-(uid,TID) pending bytes
+  (0x167954+0x252C*band+0x524+0x40*uid+0x20, +4), per-TID validity byte (0x1A8480+0x380*band+
+  0x1C0*vap+0xAC >>16 &0xff), class selector 0x1A6C1A, direct flag 0x1A8478, band AC0 dfd.  Own line:
+  "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x".
+  No writes/no polling; everything else unchanged; 29-call-site census kept.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 84/84; A60 PASS; A56 24/24; harness 55/55;
-  fwd/rev identical.
+  stock_setmac_once 87/87 PASS; A68 85/85; A60 PASS; A56 24/24; harness 55/55; fwd/rev identical.
 
-FIX35 DECODE MEMO (round426, DECODE ONLY - no module rebuild, no behavior change):
-  build/audit/a118fix35-decode.md sha256 c5684fd251db6f9b255d4e1db1253c8a04b7d895c97531202a3ec2a9155854ec
-  (139 lines): scheduler-submit condition FUN_0008F120 CA 0x8F120 - requires u8[vap+0xDF0]==1
-  (written ONLY by H2D g0 id 0x23 handler CA 0x8D4BC), a band TX-enabled VAP (vap[0x533]&3), and a
-  FILLED HAL request gate (*(u16*)(req+0x22) & 0x3F80) != 0 from the per-TID pending/validity assembler
-  (FUN_000EE4D4/FUN_000EF2A8) - then FUN_000B7474 + FUN_000961B6 + submit FUN_000B89C4.  sch0=0/err=0
-  means the df0 entry guard was false (the single id 0x23 switch never took).  Recommended read-only
-  test: the existing tx_kick row (vapsched enable/count, sched submit, handler_runs, direct_flag) on a
-  radiating vs silent boot; follow-up fix patch (bounded id 0x23 re-send or direct (user,tid) id 0x22)
-  needs owner approval + audit, NOT included here.
-
-FIRE-READ: data-tx mac2 line on a radiating vs silent boot; expect divergence in sch/cons-prod/drn/
-  dfd/n33/m1-m2 even though mac{arm=2 g12=1} is identical.  If identical too, the gate is below the
-  current host-readable map (next: class-5 announce-timeout/quarantine decode).  On a radiating boot
-  the EAPOL msg1 -> msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CONNECTED.
+FIRE-READ: gate2 line on a silent vs radiating boot.  Silent: en=1 cnt=1 (case 1 excluded) and
+  pend/val/df classify case 2 (inputs absent/ordering) vs direct-carrier accounting (inputs present but
+  the msg1 direct post is not in the TXQ accounting the scheduler reads).  Radiating: same fields plus
+  A69 eapol_to_client>=1 -> client msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED / CONNECTED.

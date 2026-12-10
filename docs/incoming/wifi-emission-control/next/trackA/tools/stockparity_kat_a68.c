@@ -1289,6 +1289,17 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.g2_drn =") != NULL &&
 	      dt && strstr(dt, "hdtx_gate2_sample(d);") != NULL &&
 	      dt && strstr(dt, "data-tx mac2: per=0x%08x pub=0x%08x sch=0x%08x/0x%02x cons/prod=%u/%u drn=%u dfd=%u st=0x%08x db=0x%08x n33=%u m1=0x%08x m2=0x%08x") != NULL);
+	/* ---- A118-fix36 guards: READ-ONLY scheduler-submit gate classification at
+	 * the committed direct post (fix35 cases 1 vs 2): vap+0xDF0/0xDF1 enable/
+	 * count (id 0x23), per-(uid,TID) pending bytes + per-TID validity + class
+	 * selector + direct flag as the host-visible proxy for the HAL request gate
+	 * (*(u16*)(req+0x22) & 0x3f80); own "data-tx gate2:" short line. */
+	check("A118-fix36 read-only scheduler-submit gate classification (gate2 line)",
+	      dt && strstr(dt, "A118-fix36: scheduler-submit gate classification") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2_en = dfw & 0xffu;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2_val =") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.g2_df = hi5622_fw_ram_read(ctx, 0x1A8478u);") != NULL &&
+	      dt && strstr(dt, "data-tx gate2: en=%u cnt=%u pend=0x%08x/0x%08x val=0x%02x cls=0x%02x df=0x%08x ac=0x%02x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
