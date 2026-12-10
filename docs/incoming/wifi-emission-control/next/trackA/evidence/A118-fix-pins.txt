@@ -1,31 +1,31 @@
-A118-fix (amended for round462/fix64) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round463/fix65) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix64, round462 pins) - params 120 unchanged (D279 eligibility gating fix)
-  module e5acef094c74aec8058b27a1a8c932b81a74ca0290e6f654887c6d7389f3714d 2349540 B 120 params
-  deploy cc967b7837ef4a7381d6ef4e1357d1ecc7da81d181942fe93cc7dbf29d27f687  735568 B
-  builds /tmp/a118fix64/build2|build3 -> evidence build/audit/a118fix64/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=120.
+NEW (A118-fix65, round463 pins) - params 121 (120 + MGMT_R3 default 0; D283 R3 approval)
+  module 7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B 121 params
+  deploy 38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e  736960 B
+  builds /tmp/a118fix65/build2|build3 -> evidence build/audit/a118fix65/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121 (build.sh EXPECT_PARAMS updated).
 
 PATCH 0088
-  sha256 60c5441aa11f3c577c82d83867c634270e77329bab533090aa645d0fac3f353a
-         235124 B, 5509 lines, 107 hunks, 20 files, +4485/-122 lines
-  forward/reverse: build/audit/a118fix64/fwd-rev-check.txt
+  sha256 0dee3795bb486320aace7acf3bca9c323002857548874c555295cb178b0a9ae2
+         239594 B, 5610 lines, 107 hunks, 20 files, +4586/-122 lines
+  forward/reverse: build/audit/a118fix65/fwd-rev-check.txt
 
-FIX64 (round461 fire D279): hi5622_mgmt_rearm_try() consumed the one-shot latch on an early status
-  read before the AP start cached the filter bitmap (filter_last_bitmap=0 -> rearm=1/0/1/1, no post).
-  Fix: ELIGIBILITY GATE before touching latch/counters - return unless hi5622_data_tx_ap_ready &&
-  mgmt_state.filter_last_bitmap != 0; the healthy early-out (filter_valid && bitmap) stays AFTER the
-  gate; latch/counters/post path unchanged after it (existing himg_build_mgmt_filter + g0 id1 key
-  0x02EA per-VAP config post, one bounded action per boot, committed-safe A115, no loops/new
-  registers).  A boot that never caches a bitmap stays rearm=0/0/0/0 (latch untouched; R2/R3 are the
-  documented fallbacks).  Defaults 0 byte-identical (KAT).
+FIX65 (R3, D283): round462 fix64 fire on the TARGET no-auth boot class proved the RX mgmt filter is
+  VALID (filt=0x3c15 fv=1, 17 mgmt frames delivered) with ZERO auth(0x0B) frames reaching the host =>
+  firmware-side 0x0B frame-class routing; R1/R2 not applicable (D282).  NEW param MGMT_R3 (uint 0644,
+  default 0): when 1 and hi5622_data_tx_ap_ready, issue ONE bounded H2D liveness kick through the SAME
+  proven g0-id6 family the mgmt keepalive uses (himg_build_hcc_mgmt_tx benign 30-B auth-response-class
+  frame + hi5622_frame_post "mgmt_r3_kick"), then ONE read-only A27 routing-state sample (per-link
+  window perlink+0x115, staged descriptor perlink+0x40, 0x01F3 count before/after).  One bounded frame
+  per boot (r3_done latch), committed-safe A115, no loops/new register addresses; mgmt_del first line
+  ends r3=attempts/ok/fail/done w=w115/w40; dmesg R3 kick line; defaults 0 byte-identical to fix64.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 119/119; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 120/120; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ: MGMT_REARM=1 no-auth boot class => post-AP-start status read rearm=1/1/0/1 + dmesg
-  RE-ARMED (post actually executed), post-re-arm fv/filt next read; auth_to_client>=1 if delivery
-  recovers (boot becomes a msg1 boot, A33 msg1>=1) -> WPA3 lane proceeds; auth stays 0 => R1
-  insufficient -> R2/R3 next.  Healthy fv=1 / no-cache / defaults 0 => rearm=0/0/0/0 (byte-identical
-  to fix61/fix62/fix63).
+FIRE-READ: MGMT_R3=1 no-auth boot => mgmt_del r3=1/1/0/1 w=w115/w40 + dmesg R3 kick; if delivery is
+  restored auth>=1 and the boot becomes a msg1 boot (A33 msg1>=1) -> WPA3 lane proceeds; if auth stays
+  0 => liveness kick insufficient, A27 routing-state + from/to contrast next (firmware-side 0x0B
+  routing patch decision, owner approval).  Healthy boots control deciders; defaults 0 byte-identical.

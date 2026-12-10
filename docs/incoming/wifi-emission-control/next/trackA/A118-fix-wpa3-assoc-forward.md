@@ -1,74 +1,71 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round462/fix64; module e5acef09)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round463/fix65; module 7ed2c3ee)
 
-STATUS: host-only driver change (NO firmware/device/box contact; fix64 = round461 fire D279 fix on
-the R1 re-arm eligibility gating).  Base tree = A118 (module 6de1b06c...).  Current module
-**e5acef09...** (2,349,540 B, **params 120**); strip-debug deploy **cc967b78...** (735,568 B).  NO new
-params (120 unchanged).  ap_mlme=0/1 + WPA2 unchanged.  Patch 0088 (sha **60c5441a...**, 235,124 B /
-5509 lines / 107 hunks / 20 files, +4485/-122).
+STATUS: host-only driver change (NO firmware/device/box contact; fix65 = R3 bounded one-shot liveness
+kick + read-only A27 routing-state sample behind NEW default-0 param MGMT_R3, D283).  Base tree = A118
+(module 6de1b06c...).  Current module **7ed2c3ee...** (2,353,760 B, **params 121**); strip-debug
+deploy **38bf888a...** (736,960 B).  params 121 = 120 + MGMT_R3 (default 0).  ap_mlme=0/1 + WPA2
+unchanged.  Patch 0088 (sha **0dee3795...**, 239,594 B / 5610 lines / 107 hunks / 20 files,
++4586/-122).
 
-## 0. Round461 fire D279 evidence and this fix
+## 0. D282 evidence and the R3/R2 rationale
 
-MGMT_REARM=1 fire (module f26a53fd) was a HEALTHY msg1 boot (A33 eapol_posts=4 eapol_tx=4 msg1=4
-ap_ready=1; mgmt_del seen=17 ok=17 auth=2 filt=0x3c15 fv=1) but rearm=1/0/1/1: the single attempt ran
-BEFORE the AP start cached the filter bitmap (filter_last_bitmap=0 -> fail, done=1, no post).  On a
-genuine no-auth boot (fv=0/filt=0) this would consume the one-shot latch before the intended post and
-the re-arm would never fire.  The healthy fv=1 early-out itself was fine.
+Round462 fix64 fire on the TARGET NO-AUTH boot class: mgmt_del seen=17 ok=17 drop=0 cntonly=0 auth=0
+rx_ev=17 id13=17 a30=0 p191=0 filt=0x3c15 fv=1 fp=7 fe=0 ap=2 sme=1 ctl=00/00/00 ap_posts=0
+cls5_rp=0/0/0/0 rearm=0/0/0/0; A33 eapol_posts=0 msg1=0 ap_ready=1; A69 eapol_to_client=0, auth_to_client=0
+vs auth_from_client=3.  The RX mgmt filter is VALID and 17 mgmt frames are delivered, but ZERO auth
+(subtype 0x0B) frames reach the host => **firmware-side frame-class routing of 0x0B**, not the filter.
+R1/R2 (filter/config re-post) are therefore NOT applicable (D282); R3 = one bounded H2D mgmt-family
+TX liveness kick after AP start, which is the stock supervisor's own keep-alive mechanism.
 
-**Fix64 - eligibility gating:** hi5622_mgmt_rearm_try() now returns BEFORE touching the latch or the
-attempt counters unless the re-arm is eligible:
+## 1. Fix65 - MGMT_R3 (NEW param, DEFAULT 0)
 
-    if (!hi5622_mgmt_rearm || mgmt_state.rearm_done)
-            return;
-    /* A118-fix64 (D279): ELIGIBILITY GATE - only AFTER the AP start sequence
-     * completed AND the mgmt filter bitmap is cached. */
-    if (!hi5622_data_tx_ap_ready || !mgmt_state.filter_last_bitmap)
-            return;
-    if (mgmt_state.filter_valid && mgmt_state.filter_last_bitmap)
-            return;          /* healthy early-out, kept after the gate */
-    mgmt_state.rearm_done = 1u;    /* latch only when a real decision is possible */
-    ...
+* **NEW module param `MGMT_R3`** (uint 0644, default **0**; params 121).
+* When `MGMT_R3=1` and the AP start sequence has completed (**`hi5622_data_tx_ap_ready`**), issue
+  **ONE bounded H2D liveness kick** after AP start through the SAME proven g0-id6 family the driver's
+  mgmt keepalive uses (`himg_build_hcc_mgmt_tx` benign 30-B auth-response-class frame with the AP's
+  own addr as SA/BSSID, `hi5622_frame_post(..., "mgmt_r3_kick", ...)`), then take **ONE read-only**
+  bounded sample of the A27 mgmt-class routing state (per-link SMAC window byte
+  **perlink+0x115**, staged descriptor **perlink+0x40**, and the 0x01F3 count before/after) - to
+  distinguish 'firmware received the 0x0B frame but did not deliver it' from 'never received'.
+* **Bounds:** one bounded frame per boot total (`r3_done` one-shot latch), committed-safe A115
+  additional bounded transmission, existing family/poster only, no loops/new register addresses.
+* **Deciders:** the mgmt_del first line now ends with
+  **`r3=%u/%u/%u/%u w=0x%02x/0x%08x`** = attempts/ok/fail/done + w115/w40; dmesg prints the R3 kick
+  line with rc/state/ev counter.  Existing `rearm=`, auth counters, filt/fv, cls5* all unchanged.
+* **Defaults 0 are byte-identical to fix64** (no call effect, no frames; KAT clause).
 
-* AP-start-completed signal = `hi5622_data_tx_ap_ready` (the existing driver AP-start flag); cached
-  bitmap = `filter_last_bitmap != 0`.  A status read before either is true leaves
-  **rearm=0/0/0/0 and does not consume the latch** (documented: if the boot never caches a bitmap the
-  re-arm stays 0/0/0/0 - R2/R3 are the fallbacks).
-* Healthy fv=1 early-out kept AFTER the gate; one-shot latch/counters unchanged after it; post path
-  unchanged (existing per-VAP config: himg_build_mgmt_filter + g0 id1 key 0x02EA frame post, last
-  cached bitmap).
-* Bounds unchanged: one bounded action per boot, existing config/frame-post path only, committed-safe
-  A115 additional bounded transmission, no loops/new register addresses; defaults 0 byte-identical
-  (KAT).
+## 2. Expected first-fire reads (round463)
 
-## 1. Expected first-fire reads (round462)
+* **MGMT_R3=1 (no-auth boot class):** mgmt_del `r3=1/1/0/1 w=0x.. /0x........` + dmesg R3 kick line;
+  if the kick restores the firmware TX-supervisor/route, auth frames start reaching the host ->
+  **auth>=1**, A69 `auth_to_client>=1`, and the boot becomes a msg1 boot (A33 `msg1>=1`) -> the WPA3
+  lane can proceed (carrier lane/CLS5 if enabled);
+  if auth stays 0 => the liveness kick alone is insufficient -> the A27 routing-state sample (w115/w40)
+  and the auth_to_client vs from_client contrast next: firmware-side 0x0B routing/class handling
+  (firmware-patch decision, owner approval) or another emission/delivery lane;
+* **Healthy fv=1 boots:** control deciders unchanged (r3 disabled or 0/0/0/0 when MGMT_R3=0);
+* **Default 0:** byte-identical to fix64.
 
-* **MGMT_REARM=1 on a NO-AUTH boot class:** once the AP start has cached the bitmap, the post-AP-start
-  status read yields **`rearm=1/1/0/1`** + dmesg **RE-ARMED** (the post actually executed);
-  post-re-arm `fv`/`filt` visible on the next status read; if delivery recovers ->
-  **auth_to_client>=1** and the boot becomes a msg1 boot (A33 `msg1>=1`) -> WPA3 lane proceeds; if
-  auth stays 0 => R1 insufficient -> R2/R3 or A27 TX-state reads next.
-* **Healthy fv=1 boot:** `rearm=0/0/0/0` (early-out after the gate, no frames).
-* **Boot that never caches a bitmap:** `rearm=0/0/0/0`, latch untouched (R2/R3 fallback documented).
-* **Default 0:** byte-identical to fix61/fix62/fix63 - `rearm=0/0/0/0`, no frame.
+## 3. Tests / pins
 
-## 2. Tests / pins
-
-* Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=120;
-  module e5acef094c74aec8058b27a1a8c932b81a74ca0290e6f654887c6d7389f3714d 2349540 B,
-  deploy cc967b7837ef4a7381d6ef4e1357d1ecc7da81d181942fe93cc7dbf29d27f687 735568 B.
+* Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=121;
+  module 7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B,
+  deploy 38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e 736960 B.
 * FULL run-kat.sh all 28 blocks: exit 0 (FULL_KAT_RC=0), 28/28 KAT: PASS, 0 FAIL
-  (build/audit/a118fix64/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site census);
-  A68 119/119 (new fix64 guard: eligibility gating / no latch before AP start cache / single-shot /
-  inertness), A60 PASS, A56 24/24; harness 55/55.
-* Patch 0088: 235,124 B, 5509 lines, 107 hunks, 20 files, +4485/-122; fwd/rev identical
-  (build/audit/a118fix64/).
+  (build/audit/a118fix65/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site census);
+  A68 120/120 (new fix65 guard: R3 one-shot scoping + routing-read passivity + inertness), A60 PASS,
+  A56 24/24; harness 55/55.
+* Patch 0088: 239,594 B, 5610 lines, 107 hunks, 20 files, +4586/-122; fwd/rev identical
+  (build/audit/a118fix65/).
+* build.sh EXPECT_PARAMS updated 120 -> 121 (A118-fix65 MGMT_R3; comment records the reason).
 
-## 3. Pins
+## 4. Pins
 
-new module  e5acef094c74aec8058b27a1a8c932b81a74ca0290e6f654887c6d7389f3714d 2349540 B 120 params
-new deploy  cc967b7837ef4a7381d6ef4e1357d1ecc7da81d181942fe93cc7dbf29d27f687  735568 B
-patch 0088  60c5441aa11f3c577c82d83867c634270e77329bab533090aa645d0fac3f353a 235124 B
-            5509 lines 107 hunks 20 files +4485/-122
-KAT full 28/28 exit 0 (A68 119/119; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
-References: A118 report; fix42 mgmt-delivery classifier; A27 sections 3.1-3.6 [V]; D256/D258/D259/
-D261/D264/D267/D270 approvals; firmware F1b sha bac39a19; box hostapd full/mbedtls sha fef44f3b;
-hostapd 2026.08.07~831364bf.
+new module  7ed2c3ee4a151ec885135181f896cb9cde0449f1e85ab4a6d4912a98820e767a 2353760 B 121 params
+new deploy  38bf888a539407b24dfaf1de872910f972116607963d0c9439285b583687087e  736960 B
+patch 0088  0dee3795bb486320aace7acf3bca9c323002857548874c555295cb178b0a9ae2 239594 B
+            5610 lines 107 hunks 20 files +4586/-122
+KAT full 28/28 exit 0 (A68 120/120; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
+References: A118 report; A27-auth-rsp-tx-decode sections 3.1-3.6 [V]; fix42 mgmt-delivery classifier;
+D256/D258/D259/D261/D264/D267/D270/D283 approvals; firmware F1b sha bac39a19; box hostapd
+full/mbedtls sha fef44f3b; hostapd 2026.08.07~831364bf.

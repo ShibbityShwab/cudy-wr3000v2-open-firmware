@@ -1703,6 +1703,22 @@ int main(void)
 	      mg && strstr(mg, "if (!hi5622_data_tx_ap_ready || !mgmt_state.filter_last_bitmap)") != NULL &&
 	      mg && strstr(mg, "if (mgmt_state.filter_valid && mgmt_state.filter_last_bitmap)") != NULL &&
 	      mg && strstr(mg, "mgmt_state.rearm_done = 1u;") != NULL);
+	/* ---- A118-fix65 guards (R3, default-off): NEW param MGMT_R3 - ONE bounded
+	 * H2D mgmt-family liveness kick after AP start (himg_build_hcc_mgmt_tx +
+	 * frame post, the keepalive family) plus a READ-ONLY A27 routing-state
+	 * sample (perlink+0x115/+0x40, 0x01F3 count); r3_done latch, ap_ready gate,
+	 * deciders r3=attempts/ok/fail/done w=w115/w40; default 0 inert. */
+	check("A118-fix65 MGMT_R3 one-shot liveness kick + read-only A27 state",
+	      mg && strstr(mg, "static uint hi5622_mgmt_r3;") != NULL &&
+	      mg && strstr(mg, "module_param_named(MGMT_R3, hi5622_mgmt_r3, uint, 0644);") != NULL &&
+	      mg && strstr(mg, "A118-fix65 (R3): ONE bounded H2D mgmt-family liveness kick") != NULL &&
+	      mg && strstr(mg, "if (!hi5622_mgmt_r3 || mgmt_state.r3_done)") != NULL &&
+	      mg && strstr(mg, "if (!hi5622_data_tx_ap_ready)") != NULL &&
+	      mg && strstr(mg, "mgmt_state.r3_done = 1u;") != NULL &&
+	      mg && strstr(mg, "hi5622_frame_post(ctx, wire, wire_len, \"mgmt_r3_kick\", NULL)") != NULL &&
+	      mg && strstr(mg, "hi5622_fw_ram_read(ctx, perlink + 0x115u)") != NULL &&
+	      mg && strstr(mg, "hi5622_mgmt_r3_try(ctx);") != NULL &&
+	      mg && strstr(mg, "r3=%u/%u/%u/%u w=0x%02x/0x%08x") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
