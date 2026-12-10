@@ -1,64 +1,75 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round456/fix56; module dcd3a51c, params 117)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (patch 0088, amended for round456/fix57; module 0ab85e55)
 
-STATUS: host-only driver tree, unchanged since fix55 (module **dcd3a51c** 2,343,240 B, params 117;
-deploy **fbfb0c03** 732,816 B; patch 0088 sha **69832f41**).  fix56 is a READ-ONLY static-decode round:
-NO behavior change, NO rebuild, NO writes/loops/new register addresses, NO firmware patch.  Deliverable:
-decode memo build/audit/a118fix56-decode.md sha 4945c090.
+STATUS: host-only driver change (NO firmware/device/box contact; fix57 = V5 route test behind NEW
+default-1 param CLS5_CTL4).  Base tree = A118 (module 6de1b06c...).  Current module **0ab85e55...**
+(2,343,788 B, **params 118**); strip-debug deploy **d8b08c87...** (733,092 B).  params 118 = 117 +
+CLS5_CTL4 (default 1 = fix55 behavior).  ap_mlme=0/1 + WPA2 unchanged.  Patch 0088 (sha **6cd8f124...**,
+223,559 B / 5273 lines / 106 hunks / 20 files, +4256/-122).
 
-## A118-fix56 - decisive route decode: ctl[4] selects the branch; our frames take the WRONG one
+## 0. fix56 decisive decode (recap) and this V5 change
 
-**Round455 V1 evidence (recap):** V1 cadence verified in-vivo (cls5h n=10 nrp=4 nout=6 st=4 rp=1
-ctl=01/00/50 rpctl=01/00/50 dfr=4/4/0 - 4 deferred re-posts, all ctl[7]=0x50, no inline) yet the
-class-5 chain stayed flat (cls5q ctlpre==ctlpost, db/sts=0x0, anchor 0x0015D860, ev=14/14).  V1 and V2
-both negative => the branch is never taken.
+fix56 memo (build/audit/a118fix56-decode.md sha 4945c090) decoded the firmware g0-id6 handler
+CA 0x601FC-0x608B8: **0x602B4-0x602B6 cmp r3,#1 / bne.w 0x60860** - the route selector is **ctl[4]**:
+* ctl[4] != 1 -> **CA 0x60860 FALLBACK**: forces ctl[7] class 5, auth-user pre-sync, then queue manager
+  **CA 0xBFE54** (0x60896: bl 0xBFE54) -> class-5 enqueue (band+0xD78) -> drain CA 0xB889E -> publish
+  CA 0xB8820 -> submit wrapper CA 0xB8528 (the cls5q-sampled leg; A59b PASS-STEP radiated with
+  parity=0 => ctl[4]=0);
+* ctl[4] == 1 -> class dispatch on ctl[5]: class 0 -> 0x60332, class 1 -> 0x604E8, class 2 -> 0x60774,
+  classes 3/4 -> 0x60860, class 5 -> 0x60332; classes 0/5 share the DIRECT per-class TX-descriptor path
+  staging at [r8+r9*32+0xFC..0x104] - NOT the CA 0xBFE54 class-5 queue manager.
+Our frames carry ctl[4]=0x01 (A27 fill) + ctl[5]=0x00 for the EAPOL data MPDU => class-dispatch
+class 0 => 0x60332 descriptor lane => cls5q ring/doorbell/anchor and 0x01F3 never move (V1/V2 negative
+fully explained).  The host lever is NOT closed: the ctl[4]!=1 fallback is reachable from a host-posted
+g0-id6 frame.
 
-**Decode (A27 sections 3.1-3.4, handler CA 0x601FC-0x608B8):**
-* **0x602B4-0x602B6: cmp r3,#1 / bne.w 0x60860** - the route selector is **ctl[4]**:
-  - **ctl[4] != 1 -> CA 0x60860 FALLBACK**: forces ctl[7] class 5, auth-user pre-sync, then
-    **queue manager CA 0xBFE54** (0x60896: bl 0xBFE54) -> class-5 enqueue (band+0xD78) -> drain
-    CA 0xB889E -> publish CA 0xB8820 -> submit wrapper CA 0xB8528.  This is the leg our cls5q
-    samples, and the A59b PASS-STEP that radiated used exactly this (parity=0 => ctl[4]=0).
-  - **ctl[4] == 1 -> class dispatch** on ctl[5] (frame class): 0x602C6/0x6031C guards, tbh targets
-    class 0 -> 0x60332, class 1 -> 0x604E8, class 2 -> 0x60774, classes 3/4 -> 0x60860, class 5 ->
-    0x60332.  Classes 0/5 share the DIRECT per-class TX-descriptor path (0x60332-0x603F0, stages a
-    TX descriptor at [r8+r9*32+0xFC..0x104]) - **NOT the CA 0xBFE54 class-5 queue manager**.
-* Our A27 fill sets **ctl[4]=0x01** and for the EAPOL data frame (frame[0]=0x08) **ctl[5]=0x00** ->
-  handler takes class-dispatch class 0 -> **0x60332** descriptor lane, so the class-5 ring/doorbell/
-  anchor (and 0x01F3 completion) never move.  V2's ctl[7]=0x50 is irrelevant on this route.
-* **Missing host-side field:** ctl[4]=0x00 on the deliberate L3' class-5 re-post (do not apply the A27
-  type-class fill to that frame).  A host-posted g0-id6 frame CAN reach the class-5 submit - via the
-  ctl[4]!=1 fallback - so the host lever is NOT closed and no firmware patch / alternative lane is
-  required yet.
+## 1. Fix57 - V5 route test (NEW param, DEFAULT 1 = current behavior)
 
-**Read-only distinguishers (existing verified sets):** cls5h ctl[4]/[5]/[7] (post side; expected
-ctl=00/00/00 for V5), cls5q ring ctrl 0x001750C8 + doorbell/status movement, anchor 0x0015D860
-head/tail + cls5 node/st, 0x01F3 ev delta; if the queue moves but no PPDU, the A27 3.5/3.6 stops
-(per-class credit band+class*20+0xDFD; per-link window [perlink+0x115] / staged desc [perlink+0x40])
-are the next read-only targets.
+* **NEW module param `CLS5_CTL4`** (uint 0644, **default 1**; params 118):
+  - **1 (default)** = keep the A27 type-class fill (ctl[4]=0x01) on the deliberate L3' class-5
+    re-post - byte-identical to fix55 behavior;
+  - **0 = V5 active:** on THE DELIBERATE L3' RE-POST ONLY (scoped by `hdtx_cls5_repost_active` and
+    `CLS5_MGMT_CLASS=1`), clear **ctl[4]=0x00** (and ctl[5]=0x00) so the firmware takes the
+    **CA 0x60860 fallback -> class 5 -> queue manager CA 0xBFE54 -> class-5 enqueue/drain/publish**, the
+    A59b PASS-STEP route.  Normal mirror posts and the fix22 mgmt carrier keep ctl[4]=0x01.
+* Bounds unchanged: one bounded frame per committed msg1, existing g0-id6 family only, committed-safe
+  A115 additional bounded transmission, no new register addresses/writes/loops; CLS5_CTL7 stamping
+  kept and still scoped to the re-post.
+* **Defaults (CLS5_CTL4=1 and/or CLS5_MGMT_CLASS=0) are byte-identical to fix55** (KAT clause).
+* cls5h already shows the posted ctl bytes: expect **ctl=00/00/00** on the re-post when V5 is active.
 
-**Recommended next bounded step (owner approval + audit; NOT implemented): V5** - post the L3' class-5
-re-post with **ctl[4]=0x00** (route to CA 0x60860 fallback -> class 5 -> CA 0xBFE54 queue), behind a NEW
-default-off param (e.g. CLS5_CTL4=0, params 118); one bounded frame per committed msg1, existing g0-id6
-family only, committed-safe A115, no new register addresses/writes.  Deciders: cls5h ctl=00/.., then
-cls5q ring/anchor movement + 0x01F3 delta, then cls5 node/st, then A69 eapol_to_client>=1 (0x888e PPDU)
--> client msg1/msg2 -> hostapd msg3 -> 4-way.
+## 2. Expected first-fire reads (round456)
 
-## Tests / pins (unchanged module; memo-only round)
+* **CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + WEDGE_WHEN=1 + CLS5_CTL7=1 + CLS5_CTL4=0:**
+  cls5h `ctl=00/00/00` on the re-post (rpctl likewise); then **cls5q ring ctrl literal 0x001750C8 /
+  doorbell / status movement + 0x01F3 `ev` delta** => the CA 0x60860 fallback was entered; then
+  **cls5 node/st** via the existing sampler; then **A69 `eapol_to_client>=1`** (0x888e PPDU) ->
+  client msg1/msg2 -> hostapd msg3 -> 4-way.
+* If the queue moves but no PPDU appears, the A27 3.5/3.6 stops are next (per-class credit
+  band+class*20+0xDFD; per-link window [perlink+0x115] / staged descriptor [perlink+0x40]) - all
+  existing verified read-only sets, no new addresses.
+* **Defaults:** byte-identical to fix55 (ctl=01/00/xx, no behavior change).
 
-* Module dcd3a51c (params 117), deploy fbfb0c03, patch 0088 69832f41 - NO rebuild this round; last
-  full-KAT result remains 28/28 exit 0 (A68 112/112; A60 PASS; A56 24/24; TrackA-5 87/87; harness
-  55/55, build/audit/a118fix55/fullkat.log).
-* Decode memo: build/audit/a118fix56-decode.md sha
-  4945c090906ec17438ba807ad9fd81da5ad7e99599f7b7467b55a2b016f7240c (102 lines).
+## 3. Tests / pins
 
-## Pins
+* Clean builds byte-identical: CC=64, warnings=0, errors=0, ALL GATES PASS, params=118;
+  module 0ab85e55757e2b7ab63f1748ef5ac1b7e740dc75524acb930e7ee91ac210c3ae 2343788 B,
+  deploy d8b08c877bf3f97393a8493ced447c4429b6652a64d73dfdf9fb2b76c9798fb4 733092 B.
+* FULL run-kat.sh all 28 blocks: exit 0 (FULL_KAT_RC=0), 28/28 KAT: PASS, 0 FAIL
+  (build/audit/a118fix57/fullkat.log); TrackA-5 stock_setmac_once 87/87 PASS (29-call-site census);
+  A68 113/113 (new fix57 guard: V5 scoping + default-1 inertness), A60 PASS, A56 24/24;
+  harness 55/55.
+* Patch 0088: 223,559 B, 5273 lines, 106 hunks, 20 files, +4256/-122; fwd/rev identical
+  (build/audit/a118fix57/).
+* build.sh EXPECT_PARAMS updated 117 -> 118 (A118-fix57 CLS5_CTL4; comment records the reason).
 
-module      dcd3a51c1a75abb63d236226bf5ec4a9a9a546dd83c065695e1efb8a69c608ff 2343240 B 117 params
-deploy      fbfb0c03c7a045c7e7123ab85478d4d96140fd8f295cd597ee306b3b73859a8c  732816 B
-patch 0088  69832f413547ddac2973e870545dc7a7b32c07ef6a560d3aae98dc5abf09d3e9 222020 B
-memo        build/audit/a118fix56-decode.md sha 4945c090906ec17438ba807ad9fd81da5ad7e99599f7b7467b55a2b016f7240c
-KAT         last full run 28/28 exit 0 (A68 112/112; TrackA-5 87/87; harness 55/55) - unchanged by fix56.
-References: A27-auth-rsp-tx-decode (sections 3.1-3.6 [V]); A28-mgmt-ctl-parity; A29-assoc-rsp-decode;
-A59/A60 (class-5 direct PASS-STEP, parity=0); fix43 memo ab0b2808; fix51 decode memo df8b0a6b;
-round455 V1 fire evidence; D256/D258/D259/D261/D264 approvals; firmware F1b sha bac39a19; box hostapd
-full/mbedtls sha fef44f3b; hostapd 2026.08.07~831364bf.
+## 4. Pins
+
+new module  0ab85e55757e2b7ab63f1748ef5ac1b7e740dc75524acb930e7ee91ac210c3ae 2343788 B 118 params
+new deploy  d8b08c877bf3f97393a8493ced447c4429b6652a64d73dfdf9fb2b76c9798fb4  733092 B
+patch 0088  6cd8f1247575d388012ed742d7b56df1d06c5ce0f185ee1334382dbc599b50bf 223559 B
+            5273 lines 106 hunks 20 files +4256/-122
+KAT full 28/28 exit 0 (A68 113/113; A60 PASS; A56 24/24; TrackA-5 87/87); harness 55/55.
+References: A118 report; A27-auth-rsp-tx-decode sections 3.1-3.4 [V]; A28-mgmt-ctl-parity;
+A29-assoc-rsp-decode; A59/A60 (class-5 direct PASS-STEP, parity=0); fix56 memo sha 4945c090;
+D256/D258/D259/D261/D264/D267 owner approvals; firmware F1b sha bac39a19; box hostapd full/mbedtls
+sha fef44f3b; hostapd 2026.08.07~831364bf.

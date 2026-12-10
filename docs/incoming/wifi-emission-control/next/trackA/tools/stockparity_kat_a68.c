@@ -1619,6 +1619,18 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.cls5_rp_follow++;") != NULL &&
 	      dt && strstr(dt, "for (pass = 0u; pass < 2u; pass++)") != NULL &&
 	      dt && strstr(dt, "dfr=%u/%u/%u") != NULL);
+	/* ---- A118-fix57 guards (D267, V5 route test): NEW default-1 param
+	 * CLS5_CTL4 - when 0 the DELIBERATE L3' class-5 re-post clears
+	 * ctl[4]=0x00 so the firmware g0-id6 handler takes the CA 0x60860 fallback
+	 * -> class 5 -> queue manager CA 0xBFE54; normal posts + mgmt carrier keep
+	 * the A27 fill ctl[4]=0x01.  Default 1 (and/or CLS5_MGMT_CLASS=0) is
+	 * byte-identical to fix55. */
+	check("A118-fix57 V5 ctl[4]=0 re-post route (default-1 inert)",
+	      dt && strstr(dt, "int hi5622_cls5_ctl4 = 1;") != NULL &&
+	      dt && strstr(dt, "module_param_named(CLS5_CTL4, hi5622_cls5_ctl4, uint, 0644);") != NULL &&
+	      dt && strstr(dt, "if (hdtx_cls5_repost_active && !hi5622_cls5_ctl4)") != NULL &&
+	      dt && strstr(dt, "ctl0[HIMG_CTL_TYPE_CLASS] = 0x00u;") != NULL &&
+	      dt && strstr(dt, "A118-fix57/D267 V5 route test") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
