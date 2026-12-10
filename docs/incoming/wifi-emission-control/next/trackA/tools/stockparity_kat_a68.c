@@ -1495,6 +1495,20 @@ int main(void)
 	      dt && strstr(dt, "if (!hdtx_cls5_repost_active && is_uni_eapol && hi5622_ap_mlme &&") != NULL &&
 	      dt && strstr(dt, "hdtx_cls5_repost_active = true;") != NULL &&
 	      dt && strstr(dt, "hdtx_cls5_repost_active = false;") != NULL);
+	/* ---- A118-fix46 guards (L2, owner approval D259): NEW default-OFF param
+	 * WEDGE_RECOVER gates ONE bounded one-shot cfg 0x0516 wedge recovery when
+	 * the read-only cls5 sample shows the A112 signature (dfd==2 && rw==0)
+	 * after a committed msg1 + L3' re-post.  Existing 0x0516 family only, one
+	 * attempt per boot (latch), committed-safe A115, no new register addresses;
+	 * deciders wedge=armed/ran/ok/fail + dfdb/dfda on the cls5p line. */
+	check("A118-fix46 L2 one-shot WEDGE_RECOVER (default-off, latch, signature-gated)",
+	      dt && strstr(dt, "module_param_named(WEDGE_RECOVER, hi5622_l2_wedge_recover, int, 0644);") != NULL &&
+	      dt && strstr(dt, "A118-fix46 (L2, OWNER-APPROVED D259)") != NULL &&
+	      dt && strstr(dt, "if (!hi5622_l2_wedge_recover || hdtx_mirror.l2_done)") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.l2_done = 1u;") != NULL &&
+	      dt && strstr(dt, "if (hdtx_mirror.g2_dfd == 2u && hdtx_mirror.d5_rw == 0u)") != NULL &&
+	      dt && strstr(dt, "h2d_build_cfg_0516(pf, 0u, 0u, 0u, &herr)") != NULL &&
+	      dt && strstr(dt, "wedge=%u/%u/%u/%u dfdb=%u dfda=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
