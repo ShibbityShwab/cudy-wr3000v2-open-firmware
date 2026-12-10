@@ -1,33 +1,32 @@
-A118-fix (amended for round424/fix32) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round425/fix33) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix32, round424 pins)
-  module 8c21dbf5ec2c6f02937717c426e1d15a3d6052ee8770c6e8994055ac4353dced 2298180 B 111 params
-  deploy 365b68d7ce58fa762634a2043784e058da8486ae4c444e4b09f169056ad94792  715036 B
-  builds /tmp/a118fix32/build2|build3 -> evidence build/audit/a118fix32/build{1,2}.log
+NEW (A118-fix33, round425 pins)
+  module f7f0a70f987c7fe7a397dad44ae9467b28272064200c532f4d99be30ee8dd691 2300084 B 111 params
+  deploy 3ad8be787a02554475f478836c04808e8b8346f4cf5ace3a360a7877d7df1e75  715568 B
+  builds /tmp/a118fix33/build2|build3 -> evidence build/audit/a118fix33/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 0179408e4d9fdaaefe2ce653f8115d29fe513d42fffdb9300d2acee48762b975
-         144546 B, 3487 lines, 96 hunks, 20 files, +2560/-119 lines
-  forward/reverse: build/audit/a118fix32/fwd-rev-check.txt
+  sha256 f67b59e0228ea4c84534471703e4f9d3b0e852cf2485eb3964cea5150ec98e47
+         147763 B, 3568 lines, 96 hunks, 20 files, +2641/-119 lines
+  forward/reverse: build/audit/a118fix33/fwd-rev-check.txt
 
-FIX32: (1) EAPOL msg1/msg3 data-class bounded re-post budget 6 -> 12 per fire (still 3/frame, 20/50 ms
-  spacing, committed-safe, no unbounded loop) to cover the hostapd msg1 burst; (2) new DATA-class
-  TX-state deciders sampled at each direct post: direct-eapol row e2e{ring=%u/%u done=%u ev=%u}
-  (bound-user DP MSDU ring rptr/wptr, TX-done count, D2H 0x01F3 count) for radiating-vs-silent
-  separation.  Everything else unchanged (fix21-31; params 111; arm via hi5622_frame_post_phase keeps
-  the 29-call-site census).
+FIX33 (READ-ONLY emission-gate instrumentation): hi5622_scan_gate_sample() resolves the runtime mctx
+  (module-table slot0+base -> hi5622_beacon5g_mctx_ca) and reads u32[mctx+0x0C] (A2 gate word),
+  u8[mctx+0x0E] (G12), bandobj=u32[mctx+0x4B8], u8[bandobj+0x14D0+1] (ARM marker, 2=armed),
+  u8[+4] (VAP idx), u32[+0x64] (start counter) - sampled ONCE per committed direct post (no writes,
+  no polling) and exposed as the direct-eapol row suffix "mac{arm=%u g12=%u gate=0x%08x cnt=%u}"
+  next to the existing "e2e{ring=%u/%u done=%u ev=%u}".  Everything else unchanged (fix21-32).
 
-ROUND423 EVIDENCE: client completed SAE auth + association (assoc_req STA=14:ac:60:46:83:9d
-  capab_info=0x1431 seq_ctrl=0x40), hostapd sent EAPOL Message 1/4 PMKID from SAE x4, but A69
-  eapol_to_client=0 (silent class-5 direct carrier); fire 3 ap_ready=1 ap_beacons=194, silent carrier,
-  auth_to_client=4 vs auth_from_client=65; radiating round416 attempt2: eapol_to_client=2,
-  fromds_client=2 min=max=155, post_ok=5 post_committed=11 fallback_reposts=6.
+EVIDENCE TABLE (radiating vs silent): 423 fire1 client SAE+assoc complete, hostapd msg1 x4,
+  eapol_to_client=0; 424 attempt2 A33 PARTIAL-TX eapol_posts=3 eapol_tx=0 msg1=0,
+  post_ok=4 post_committed=10 fallback_reposts=6 e2e{ring=0/2 done=0 ev=15}; radiating 416
+  attempt2 eapol_to_client=2 fromds_client=2 min=max=155 post_ok=5 post_committed=11
+  fallback_reposts=6.  Post-level deciders identical -> compare the mac{...}/e2e{...} suffixes.
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS; A68 82/82; A60 PASS; A56 24/24; harness 55/55; fwd/rev identical.
+  stock_setmac_once 87/87 PASS; A68 83/83; A60 PASS; A56 24/24; harness 55/55; fwd/rev identical.
 
-FIRE-READ: fallback_reposts up to 12 during the msg1 burst; e2e{ring/done/ev} values compared between
-  radiating and silent boots; A69 eapol_to_client>=1 (153-B FromDS) on a radiating boot -> client
-  msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
-  Repeat fires allowed (radiation remains boot-dependent; the 12/fire budget is the delivery lever).
+FIRE-READ: direct-eapol mac{arm,g12,gate,cnt} + e2e{ring,done,ev} on a radiating vs silent boot; if
+  identical, the gate is upstream in MAC TXQ/DDM (next decode); on a radiating boot the EAPOL msg1 ->
+  msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / CTRL-EVENT-CONNECTED chain.

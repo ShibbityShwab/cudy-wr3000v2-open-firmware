@@ -34,11 +34,11 @@
  					      &mct, &mcf, &mpn, &mkid, &muser, mhdr, &ucnt, &uuser, &unouser, &mcprot, &luser, &lprot, &lulen, &lufc, lup, &lvalid);
  		pos += scnprintf(buf + pos, PAGE_SIZE - pos,
 -				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
-+				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s post_retries=%u post_committed=%u prio_waits=%u prio_wait_ms=%u prio_skips=%u txdone_posts=%u txdone_total=%u txdone_base=%u txdone_after=%u txdone_seen=%u txdone_ms=%u fallback_reposts=%u txframe_cookie=%u txframe_events=%u txframe_match=%u txframe_lastid=%08x txframe_users=%u txframe_ms=%u txframe_lastcookie=%u txframe_lastuser=%u txframe_uid=%u txframe_fc=0x%02x txframe_nomatch=%u ctlfill_posts=%u ctlfill_initial=%u ctlfill_fallback=%u ctlfill_body_bad=%u repost_later=%u post_state{inflight=0x%x pending=0x%x out0=0x%08x ready_ms=%u ap_ms=%u} ring=%08x,%08x,%08x,%08x e2e{ring=%u/%u done=%u ev=%u} last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
++				 "tx-witness direct-eapol: state=%s mirrored=%u prot=%u non_eapol=%u ccmp=%u fail=%u pn=0x%08x keyid=%u user=%u mic=8 uni_prot=%u uni_user=%u uni_nouser=%u mcast_prot=%u last_uni_user=%u last_uni_prot=%u last_uni_fc=0x%04x last_uni_len=%u last_uni_hdr=%*ph last_len=%u last_et=0x%04x last_dst=%pM reason=%u last_hdr=%*ph (gate=data_tx_notify_mode==2 && mgmt_ctl_parity=0; A69 CCMP-128 MIC 8 on the mirror when data_tx_ccmp=1) mirror_fifo_max=%u dropped_mirror_full=%u enq_uni=%u enq_mcast=%u enq_unprot=%u post_ok=%u build_fail=%u post_fail=%u fail_rc=%d fail_stage=%s post_retries=%u post_committed=%u prio_waits=%u prio_wait_ms=%u prio_skips=%u txdone_posts=%u txdone_total=%u txdone_base=%u txdone_after=%u txdone_seen=%u txdone_ms=%u fallback_reposts=%u txframe_cookie=%u txframe_events=%u txframe_match=%u txframe_lastid=%08x txframe_users=%u txframe_ms=%u txframe_lastcookie=%u txframe_lastuser=%u txframe_uid=%u txframe_fc=0x%02x txframe_nomatch=%u ctlfill_posts=%u ctlfill_initial=%u ctlfill_fallback=%u ctlfill_body_bad=%u repost_later=%u post_state{inflight=0x%x pending=0x%x out0=0x%08x ready_ms=%u ap_ms=%u} ring=%08x,%08x,%08x,%08x e2e{ring=%u/%u done=%u ev=%u} mac{arm=%u g12=%u gate=0x%08x cnt=%u} last_enq_user=%u last_enq_prot=%u last_enq_len=%u last_enq_hdr=%*ph\n",
  				 mstate == 1u ? "mirrored" :
  				 mstate == 2u ? "skipped" : "none",
  				 mcount, mprot, mnon, mct, mcf, mpn, mkid, muser, ucnt, uuser,
-@@ -2000,7 +1986,30 @@
+@@ -2000,7 +1986,32 @@
  				 met, mdst, mreason, 40, mhdr, fmax, dfull,
  				 mdiag.enq_uni_prot, mdiag.enq_mcast_prot, mdiag.enq_unprot,
  				 mdiag.post_ok, mdiag.build_fail, mdiag.frame_post_fail,
@@ -66,6 +66,8 @@
 +				 mdiag.post_ring[2], mdiag.post_ring[3],
 +				 mdiag.post_ring_rptr, mdiag.post_ring_wptr,
 +				 mdiag.post_done, mdiag.post_ev,
++				 mdiag.gate_arm, mdiag.gate_g12,
++				 mdiag.gate_c, mdiag.gate_cnt,
 +				 mdiag.last_enq_user,
  				 mdiag.last_enq_prot, mdiag.last_enq_len,
  				 40, mdiag.last_enq_hdr);
@@ -1182,7 +1184,7 @@
  	dev_info(&ctx->pdev->dev,
 --- a/hi5622_data_tx.c
 +++ b/hi5622_data_tx.c
-@@ -70,8 +70,21 @@
+@@ -70,8 +70,25 @@
  #include "hi5622_ba.h"
  /* A55h: in-window witness capture (read-only; h2d_send.c). */
  extern void hi5622_h2d_witness_capture(struct hi5622_pci *ctx);
@@ -1196,6 +1198,10 @@
 +/* A118-fix26: bounded start_ap G18 retry deciders (hi5622_scan.c). */
 +extern u32 hi5622_scan_g18_retries_get(void);
 +extern int hi5622_scan_g18_last_rc_get(void);
++/* A118-fix33: read-only MAC DATA-class emission-gate sample. */
++struct hi5622_scan_gate;
++extern void hi5622_scan_gate_sample(struct hi5622_pci *ctx,
++				    struct hi5622_scan_gate *out);
 +/* A118-fix28: CLASS A green_ap MAC-arm deciders. */
 +extern u32 hi5622_scan_green_ap_posts_get(void);
 +extern int hi5622_scan_green_ap_rc_get(void);
@@ -1204,7 +1210,7 @@
  #include "hi5622_data_tx_logic.h"
  #include "h2d_frames.h"
  #include "hi5622_driver.h"
-@@ -81,6 +94,32 @@
+@@ -81,6 +98,32 @@
  #define HDTX_RX_EARLY_MS	500u
  /* A74b: mirror ring depth 16 (one slot reserved => usable 8+; 8-frame bursts safe). */
  #define HDTX_MIRROR_FIFO_DEPTH	16u
@@ -1237,7 +1243,7 @@
  
  /* A112 (decode build/audit/a112-dp-fetch-stall-decode.md): witness-gated DP
   * enable - one 64-B plaintext MSDU through the DP lane uid1/TID0 before any
-@@ -283,9 +322,15 @@
+@@ -283,9 +326,15 @@
   * path, cleared on stop_ap; read by hdtx_send() only when data_tx_ap_gate=1. */
  bool hi5622_data_tx_ap_ready;
  
@@ -1253,7 +1259,7 @@
  }
  
  /* A34 (data_tx_user=1): one completion bucket per TX ring key the lane uses
-@@ -422,6 +467,16 @@
+@@ -422,6 +471,16 @@
  	u32	eapol_posts;		/* A32 P4: EAPOL frames posted (before completion) */
  	u32	eapol_tx;
  	u32	eapol_msg1;
@@ -1270,7 +1276,7 @@
  	u32	eapol_msg3;
  	u32	eapol_4_4_like;
  	u32	protected_tx;
-@@ -939,6 +994,54 @@
+@@ -939,6 +998,58 @@
  	u32 frame_post_fail;
  	int fail_first_rc;
  	u8 fail_stage;
@@ -1319,13 +1325,17 @@
 +	u32 post_ring_wptr;
 +	u32 post_done;
 +	u32 post_ev;
++	u32 gate_c;
++	u32 gate_g12;
++	u32 gate_arm;
++	u32 gate_cnt;
 +	u32 post_ring[HDTX_MIRROR_EV_RING];
 +	u32 post_ring_n;
 +	u32 post_seq;
  	u16 last_enq_user;
  	u8 last_enq_prot;
  	u16 last_enq_len;
-@@ -988,21 +1091,6 @@
+@@ -988,21 +1099,6 @@
  }
  
  /* A75: single-signature mirror diag API (witness only). */
@@ -1347,7 +1357,7 @@
  void hi5622_data_tx_mirror_diag(struct hdtx_mirror_diag *out);
  
  void hi5622_data_tx_mirror_extras(u32 *fifo_max, u32 *dropped_full);
-@@ -1020,6 +1108,58 @@
+@@ -1020,6 +1116,62 @@
  	out->frame_post_fail = hdtx_mirror.frame_post_fail;
  	out->fail_first_rc = hdtx_mirror.fail_first_rc;
  	out->fail_stage = hdtx_mirror.fail_stage;
@@ -1397,6 +1407,10 @@
 +		out->post_ring_wptr = hdtx_mirror.post_ring_wptr;
 +		out->post_done = hdtx_mirror.post_done;
 +		out->post_ev = hdtx_mirror.post_ev;
++		out->gate_c = hdtx_mirror.gate_c;
++		out->gate_g12 = hdtx_mirror.gate_g12;
++		out->gate_arm = hdtx_mirror.gate_arm;
++		out->gate_cnt = hdtx_mirror.gate_cnt;
 +		memcpy(out->post_ring, hdtx_mirror.post_ring,
 +		       sizeof(out->post_ring));
 +		out->txframe_ms = hdtx_mirror.txdone_posts ?
@@ -1406,7 +1420,7 @@
  	out->last_enq_user = hdtx_mirror.last_enq_user;
  	out->last_enq_prot = hdtx_mirror.last_enq_prot;
  	out->last_enq_len = hdtx_mirror.last_enq_len;
-@@ -1115,6 +1255,37 @@
+@@ -1115,6 +1267,37 @@
  	return 0;
  }
  
@@ -1444,7 +1458,7 @@
  static void hdtx_mirror_post_one(struct hi5622_data_tx *d)
  {
  	struct hi5622_pci *ctx;
-@@ -1125,19 +1296,39 @@
+@@ -1125,19 +1308,39 @@
  	u32 hash;
  	u16 len;
  	u8 snap[40];
@@ -1491,7 +1505,7 @@
  	}
  	len = d->eapol_mirror_len;
  	if (!len || len > sizeof(d->eapol_mirror_mpdu)) {
-@@ -1176,6 +1367,30 @@
+@@ -1176,6 +1379,30 @@
  	 * never reads freed memory (ccmp=1 path frees cframe after the post). */
  	memset(snap, 0, sizeof(snap));
  	memcpy(snap, frame, len < sizeof(snap) ? len : sizeof(snap));
@@ -1522,7 +1536,7 @@
  	wire = kmalloc(HI5622_HCC_FRAME_MAX_TOTAL, GFP_KERNEL);
  	if (!wire) {
  		if (frame != d->eapol_mirror_mpdu)
-@@ -1198,12 +1413,228 @@
+@@ -1198,12 +1425,239 @@
  	 * the SMAC keeps the Protected bit and transmits the bytes as-is;
  	 * multicast keeps 0 (0x0FFF, no user). */
  	p.user_id = d->eapol_mirror_user;
@@ -1597,6 +1611,17 @@
 +			hdtx_mirror.post_ring_wptr = d->ub[1].last_wptr;
 +			hdtx_mirror.post_done = d->completed;
 +			hdtx_mirror.post_ev = hi5622_mgmt_tx_status_count();
++			/* A118-fix33: read-only MAC emission-gate snapshot. */
++			{
++				struct hi5622_scan_gate g;
++
++				memset(&g, 0, sizeof(g));
++				hi5622_scan_gate_sample(ctx, &g);
++				hdtx_mirror.gate_c = g.gate_c;
++				hdtx_mirror.gate_g12 = g.g12;
++				hdtx_mirror.gate_arm = g.arm;
++				hdtx_mirror.gate_cnt = g.counter;
++			}
 +			if (is_uni_eapol) {
 +				/* A118-fix12: the direct class-5 DATA EAPOL post has
 +				 * no demonstrated per-frame 0x01F3 completion (round403:
@@ -1753,7 +1778,7 @@
  		frame_rc = rc;
  	}
  	kfree(wire);
-@@ -1582,6 +2013,18 @@
+@@ -1582,6 +2036,18 @@
  				memcpy(e->mpdu, mpdu, mpdu_len);
  				e->len = (u16)mpdu_len;
  				e->protected = dec.protect ? 1u : 0u;
@@ -1772,7 +1797,7 @@
  				e->user = (hi5622_data_tx_user && d->peer_bound &&
  					   dec.protect &&
  					   !is_multicast_ether_addr(mpdu + 4u)) ?
-@@ -1758,6 +2201,14 @@
+@@ -1758,6 +2224,14 @@
  	d->last_fc = slot->fc;
  	d->last_seq = seq;
  	d->last_eapol_msg = slot->eapol_msg;
@@ -1787,7 +1812,7 @@
  	/* A53 W1: keep the first 64 posted MPDU bytes for the read-only witness
  	 * (pure host-memory copy; the posted buffer/wire is untouched). */
  	d->last_mpdu_snap = mpdu_len > (size_t)HDTX_LAST_MPDU_SNAP ?
-@@ -1770,8 +2221,13 @@
+@@ -1770,8 +2244,13 @@
  	spin_unlock_irqrestore(&d->lock, flags);
  	if (rc)
  		return rc;
@@ -1802,7 +1827,7 @@
  	queue_delayed_work(system_wq, &d->poll,
  			   msecs_to_jiffies(HDTX_POLL_MS));
  	return 0;
-@@ -3120,9 +3576,10 @@
+@@ -3120,9 +3599,10 @@
  				       d->c->ctx->prio_skipped_mirror : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1815,7 +1840,7 @@
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
  			       "data-tx last: mpdu=%u B fc=0x%04x seq=%u da=%pM eapol_msg=%u rptr=0x%04x wptr=0x%04x last_err=%d\n",
-@@ -3146,7 +3603,7 @@
+@@ -3146,7 +3626,7 @@
  			       d->rate_probe_reported ? 1u : 0u);
  	if (n < (int)len)
  		n += scnprintf(buf + n, len - (size_t)n,
@@ -1824,7 +1849,7 @@
  			       hi5622_data_tx_user, d->peer_user,
  			       d->peer_bound ? 1u : 0u, d->peer_binds,
  			       d->peer_busy, d->dropped_user_unbound,
-@@ -3157,6 +3614,8 @@
+@@ -3157,6 +3637,8 @@
  			       d->kick_frames, d->kick_notifies,
  			       d->notify_pending, d->kick_starved,
  			       d->kick_retries, d->kick_err,
@@ -1833,7 +1858,7 @@
  			       d->peer_gate_find_ok, d->peer_gate_find_fail,
  			       d->peer_gate_unauth, d->peer_gate_aid_last,
  			       d->peer_gate_bound_last, d->peer_gate_user_last,
-@@ -3490,6 +3949,23 @@
+@@ -3490,6 +3972,23 @@
  				       d->r_pl6c6_after);
  	}
  	spin_unlock_irqrestore(&d->lock, flags);
@@ -1859,7 +1884,7 @@
  
 --- a/hi5622_data_tx.h
 +++ b/hi5622_data_tx.h
-@@ -83,4 +83,89 @@
+@@ -83,4 +83,95 @@
  struct hi5622_cfg80211;
  void hi5622_data_tx_rx_early_start(struct hi5622_cfg80211 *c);
  
@@ -1941,6 +1966,12 @@
 +	u32 post_ring_wptr;
 +	u32 post_done;
 +	u32 post_ev;
++	/* A118-fix33: read-only MAC DATA-class emission-gate sample at the last
++	 * direct post (u32[mctx+0x0C], G12 byte, ARM state, start counter). */
++	u32 gate_c;
++	u32 gate_g12;
++	u32 gate_arm;
++	u32 gate_cnt;
 +	u32 post_ring[HDTX_MIRROR_EV_RING];	/* packed last-N outcomes:
 +						 * seq<<24 | committed<<16 |
 +						 * fill<<8 | 0x01F3 events */
@@ -2911,10 +2942,45 @@
  }
  
  /* The vendor's synchronous per-message wait (wal_check_and_release_msg_resp):
-@@ -3590,6 +3613,127 @@
+@@ -3590,6 +3613,162 @@
   * failure or a band+0xDB8 miss refuses before the 0x0065.  The frame is
   * posted at most once per boot (the G15c repair and the regular step share
   * it). */
++/* A118-fix33: READ-ONLY MAC DATA-class emission-gate sample.  Resolves the
++ * runtime mctx exactly like hi5622_band_start_read_state (module table slot0 +
++ * base -> hi5622_beacon5g_mctx_ca) and reads the already-decoded gate words:
++ * mctx+0x0C (A2 word), mctx+0x0E (G12 byte), bandobj = u32[mctx+0x4B8] and
++ * bandobj+0x14D0 state[1]/state[4]/counter.  One snapshot per direct post, no
++ * writes, no polling. */
++void hi5622_scan_gate_sample(struct hi5622_pci *ctx,
++			     struct hi5622_scan_gate *out)
++{
++	u32 slot0, base, mctx, bandobj, state;
++
++	if (!out)
++		return;
++	memset(out, 0, sizeof(*out));
++	if (!ctx)
++		return;
++	slot0 = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_SLOT0_CPU);
++	base = hi5622_fw_ram_read(ctx, HI5622_STAB_MODULE_TABLE_BASE_CPU);
++	mctx = hi5622_beacon5g_mctx_ca(slot0, base);
++	if (!mctx)
++		return;
++	out->gate_c = hi5622_fw_ram_read(ctx, mctx + 0x0cu);
++	out->g12 = (u8)hi5622_fw_ram_read(ctx, mctx + 0x0eu);
++	bandobj = hi5622_fw_ram_read(ctx, mctx +
++			HI5622_BEACON5G_MCTX_BAND_OBJ_OFF);
++	if (!bandobj)
++		return;
++	out->bandobj_ok = 1u;
++	state = bandobj + HI5622_BAND_START_STATE_OFF;
++	out->arm = (u8)hi5622_fw_ram_read(ctx, state + 1u);
++	out->vapidx = (u8)hi5622_fw_ram_read(ctx, state + 4u);
++	out->counter = hi5622_fw_ram_read(ctx,
++			state + HI5622_BAND_START_STATE_COUNTER_OFF);
++}
++
 +/* A118-fix28 (round419 CLASS A): the boot-time band-0 green_ap MAC arm
 + * (stock key 0x0242 -> CA 0x4AF0C) is normally posted by the beaconvar2g
 + * module; when that host step does not run the MAC is never armed (B5/+0x64
@@ -3039,7 +3105,7 @@
  static int hi5622_scan_post_bcn_interval(struct hi5622_pci *ctx,
  					 struct device *dev, u8 *wire,
  					 const struct hi5622_ap_start_params *p)
-@@ -5653,8 +5797,51 @@
+@@ -5653,8 +5832,51 @@
  		 * it, when the repair consumed it the step is already done). */
  		if (vgp.post) {
  			bool bcn_restaged = false;
@@ -3092,7 +3158,7 @@
  			rc = hi5622_scan_g15c_gate(c->ctx, wdev_dev, wire, p,
  						   &bcn_restaged);
  			if (rc) {
-@@ -5670,6 +5857,16 @@
+@@ -5670,6 +5892,16 @@
  				}
  			}
  		}
@@ -3111,13 +3177,28 @@
  		 * re-stage and the key-0x0065.  The original create-first order
 --- a/hi5622_scan.h
 +++ b/hi5622_scan.h
-@@ -107,4 +107,14 @@
+@@ -107,4 +107,29 @@
  /* Read-only status (sysfs): provider, post gate and scan model. */
  int  hi5622_scan_status(struct hi5622_cfg80211 *c, char *buf, size_t len);
  
 +/* A118-fix26: bounded start_ap G18 retry deciders (read-only). */
 +u32 hi5622_scan_g18_retries_get(void);
 +int hi5622_scan_g18_last_rc_get(void);
++
++/* A118-fix33: READ-ONLY MAC DATA-class emission-gate sample (the WPA3 lane's
++ * boot-class blocker: posted DATA-class frames are suppressed on most boots
++ * while MGMT frames radiate).  Sampled at the direct EAPOL post from the
++ * already-decoded firmware VAP/band objects; no writes, no polling. */
++struct hi5622_scan_gate {
++	u32 gate_c;	/* u32[mctx+0x0C] (A2 word, e.g. 0x05020000) */
++	u8  g12;	/* u8[mctx+0x0E] (G12: 1 = the 0x0242 may arm) */
++	u8  arm;	/* u8[bandobj+0x14D0+1]: 2 = MAC started/armed */
++	u8  vapidx;	/* u8[bandobj+0x14D0+4]: 0xFF = no bound VAP */
++	u8  bandobj_ok;	/* u32[mctx+0x4B8] non-zero = band object bound */
++	u32 counter;	/* u32[bandobj+0x14D0+0x64]: start counter */
++};
++void hi5622_scan_gate_sample(struct hi5622_pci *ctx,
++			     struct hi5622_scan_gate *out);
 +
 +/* A118-fix28: CLASS A green_ap MAC-arm deciders (read-only). */
 +u32 hi5622_scan_green_ap_posts_get(void);

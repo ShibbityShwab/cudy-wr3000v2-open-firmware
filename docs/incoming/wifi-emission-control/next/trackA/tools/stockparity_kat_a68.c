@@ -1265,6 +1265,18 @@ int main(void)
 	      dt && strstr(dt, "hdtx_mirror.post_done = d->completed;") != NULL &&
 	      dth && strstr(dth, "post_ring_rptr") != NULL &&
 	      hd && strstr(hd, "e2e{ring=%u/%u done=%u ev=%u}") != NULL);
+	/* ---- A118-fix33 guards: READ-ONLY MAC DATA-class emission-gate sample
+	 * (boot-class blocker instrumentation) - mctx+0x0C gate word, G12 byte,
+	 * bandobj+0x14D0 ARM state/counter sampled at the direct post and exposed
+	 * in the direct-eapol row mac{...}; no writes, no polling. */
+	check("A118-fix33 read-only MAC emission-gate sample at the direct post",
+	      sc && strstr(sc, "A118-fix33: READ-ONLY MAC DATA-class emission-gate sample") != NULL &&
+	      sc && strstr(sc, "hi5622_scan_gate_sample") != NULL &&
+	      sc && strstr(sc, "out->gate_c = hi5622_fw_ram_read(ctx, mctx + 0x0cu);") != NULL &&
+	      dt && strstr(dt, "A118-fix33: read-only MAC emission-gate snapshot") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.gate_arm = g.arm;") != NULL &&
+	      dth && strstr(dth, "gate_c") != NULL &&
+	      hd && strstr(hd, "mac{arm=%u g12=%u gate=0x%08x cnt=%u}") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
