@@ -1,12 +1,23 @@
 A118-fix (amended for round465/fix68) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix68, round465 pins) - params 121 UNCHANGED (fix67b B1 read-only confirm instrumentation)
-  module ec102abdeffb63e66b0bb526c8a758026ba78e8244b4486bb987501de6059468 2354524 B 121 params
-  deploy d02cb5a82208d44478fcd5ab3b5a1c7a579843fbccde66446d99e4dc8d60bf7b  737288 B
-  patch 0088 d0a8e17c48844bd28beffd2e7a1597e9579d135cce886031b3f2e2f002f2216f 241487 B
-  builds /tmp/a118fix68/build2|build3 -> evidence build/audit/a118fix68/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121; FULL KAT 28/28 EXIT 0 (A68 121/121;
-  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix68/).
+NEW (A118-fix70, round467 pins) - params 121 UNCHANGED (fix69 SPLIT-route read-only confirm)
+  module fd46c6d39c8e7380779c2d2a14f3a0cae5ddce34b4335acf47136a473ff4416a 2356088 B 121 params
+  deploy fbade5002c5fb0cdb22c43fec0f3affac0f1605fdfcd373474864a9b7863776d  737984 B
+  patch 0088 c9c92c272a119aeedaf6266c042a92a15d1b9c9d372117352ffb9ed539daad49 244524 B
+  builds /tmp/a118fix70/build2 -> evidence build/audit/a118fix70/build1.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121; FULL KAT 28/28 EXIT 0 (A68 122/122;
+  TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix70/).
+
+FIX70 (fix69 SPLIT-route confirm, READ-ONLY): new line 'data-tx split_confirm: chip501=0x%02x
+  la=0x%08x/0x%08x/0x%08x vlist=%u cc=0x%02x/0x%02x/0x%02x/0x%02x g1=NA/NA n=%u', once per status
+  read.  Provenance: chip501=CA 0x00171329 (authgate mirror, A14 audit; expect 0x02); la=band+0x1AC4/
+  +0x1AC8/+0x1ACC (band0 lastauth ts/seq/SA; band=u32[mctx+0x4B8], A12/A14; expect 0 on no-auth);
+  vlist=u8[0x0015CA1A] (A14 EV-456); cc=band+0xCC5/+0xCCC/+0xCCD/+0xCCE (A27/A14).  g1 item[20]/[21]
+  (item_array+0x148/+0x158 in the fix69 spec) FLAGGED [U] - item-array base not in a verified read
+  set, NOT read, shown as NA.  Strictly read-only, one bounded sample per status read; params 121;
+  defaults byte-identical.  EXPECTED: no-auth boot chip501=0x02, la=0/vlist/cc show decode; decisive
+  g1 delta unavailable until the base is audited => SPLIT cannot be closed yet; if la non-zero the
+  auth block DID run (contradicts baseline -> re-open forwarder analysis).
 
 DECODE MEMO (round464, READ-ONLY; corrected round464 fix66b audit B1 - TEXT ONLY):
   build/audit/a118fix66-decode.md sha256

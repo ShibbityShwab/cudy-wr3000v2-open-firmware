@@ -1,7 +1,7 @@
-# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round465/fix68; module ec102abd, params 121)
+# A118-fix - WPA3-SAE bring-up in ap_mlme=2 HOST USERS-SPACE AP-SME mode (amended for round467/fix70; module fd46c6d3, params 121)
 
-STATUS: host-only tree at fix68 (module **ec102abd** 2,354,524 B, params 121; deploy **d02cb5a8**
-737,288 B; patch 0088 sha **d0a8e17c**).  fix66 = READ-ONLY decode (R4 no-op, host filter lane
+STATUS: host-only tree at fix70 (module **fd46c6d3** 2,356,088 B, params 121; deploy **fbade500**
+737,984 B; patch 0088 sha **c9c92c27**).  fix66 = READ-ONLY decode (R4 no-op, host filter lane
 closed); fix67 = READ-ONLY firmware decode + FIRMWARE-PATCH PROPOSAL (CA 0x906C8 FC 0xB0 forward-flag
 store; owner approval required, NOT applied); fix67b/fix68 = audit corrections + bounded READ-ONLY
 class-object confirm instrumentation (`data-tx mgmt_cls:`, params 121).
@@ -52,9 +52,10 @@ stay 121; defaults 0 remain fix65 behavior; no driver change in this round.
 
 ## Pins
 
-module      ec102abdeffb63e66b0bb526c8a758026ba78e8244b4486bb987501de6059468 2354524 B 121 params
-deploy      d02cb5a82208d44478fcd5ab3b5a1c7a579843fbccde66446d99e4dc8d60bf7b  737288 B
-patch 0088  d0a8e17c48844bd28beffd2e7a1597e9579d135cce886031b3f2e2f002f2216f 241487 B
+module      fd46c6d39c8e7380779c2d2a14f3a0cae5ddce34b4335acf47136a473ff4416a 2356088 B 121 params
+deploy      fbade5002c5fb0cdb22c43fec0f3affac0f1605fdfcd373474864a9b7863776d  737984 B
+patch 0088  c9c92c272a119aeedaf6266c042a92a15d1b9c9d372117352ffb9ed539daad49 244524 B
+split_confirm memo  build/audit/a118fix69-proposal2.md sha 6ab3b5964610fdb770aa727b51ca9af2dbde8a8172bb65d0770a9469c644091f
 memo        build/audit/a118fix66-decode.md sha 7da436b0f3dce0dea626c552d591bd611589b82ccaeef06f807f2a2ac3410d87
 KAT         last full run 28/28 exit 0 (A68 120/120; TrackA-5 87/87; harness 55/55) - unchanged by fix66.
 References: A27-auth-rsp-tx-decode [V]; hi5622_mgmt_op_update_regs + himg_build_mgmt_filter;
@@ -98,6 +99,35 @@ authored bytes must still be applied to F1b and re-verified/hash-pinned before a
 
 No firmware patch applied; no flash writes; module unchanged at the fix67 round (7ed2c3ee, params
 121, patch 0088 0dee3795) at that time.
+
+## A118-fix70 - bounded READ-ONLY SPLIT-route confirm instrumentation (round467)
+
+* Follow-through of fix69 memo (sha 6ab3b596): NO firmware patch; bounded read-only confirm first.
+  New compact READ-ONLY line emitted once per status read at the same instrumentation point as
+  mgmt_cls:
+
+      data-tx split_confirm: chip501=0x%02x la=0x%08x/0x%08x/0x%08x vlist=%u cc=0x%02x/0x%02x/0x%02x/0x%02x g1=NA/NA n=%u
+
+  Address provenance (all from verified decode/read sets; g1 item array NOT read - base [U]):
+  chip501 = CA 0x00171329 (authgate mirror; A14 audit section 11.1; expect 0x02);
+  la = band+0x1AC4/+0x1AC8/+0x1ACC (band0 lastauth ts/seq/SA; band = u32[mctx+0x4B8], A12/A14;
+  expect 0 on a no-auth boot); vlist = u8[0x0015CA1A] (band-VAP list count, A14 EV-456);
+  cc = band+0xCC5/+0xCCC/+0xCCD/+0xCCE (band decode/forward counters, A27/A14).
+  g1 item[20]/[21] (item_array+0x148/+0x158 in the fix69 spec): **FLAGGED [U]** - the item-array base
+  is not in a verified read set, so it is NOT read; the line shows `g1=NA/NA` so a fire cannot
+  mistake zeros for real counters.  Strictly read-only, one bounded sample per status read, no
+  writes/loops/new addresses beyond the verified ones; params 121 unchanged; defaults byte-identical.
+* Expected first-fire reads (NO-AUTH boot): `chip501=0x02`; `la=0x00000000/...` (no auth-block entry);
+  `vlist`/`cc` showing the band decoded the burst; **the decisive field is the g1 item delta, which is
+  NOT yet available** - until the item-array base is audited, the SPLIT hypothesis cannot be closed:
+  delta>0 on item20/21 during the auth burst (once instrumented) => SPLIT confirmed; delta=0 (or no
+  local-report activity) => pre-class/log-free drop => NOT addressable read-only => STOP.
+  If `la` is non-zero on the no-auth boot, the auth block DID run (contradicts the fires' baseline) -
+  re-open the forwarder analysis.
+* Build pins: module fd46c6d3 (2,356,088 B, params 121), deploy fbade500 (737,984 B), patch 0088
+  c9c92c27 (244,524 B / 5711 lines / 107 hunks / 20 files); two clean byte-identical builds (CC=64,
+  warnings=0, ALL GATES PASS); FULL KAT 28/28 exit 0 (A68 122/122; TrackA-5 87/87; harness 55/55);
+  fwd/rev identical (build/audit/a118fix70/).
 
 ## A118-fix68 - bounded READ-ONLY class-object confirm instrumentation (round465 fix67b/68)
 

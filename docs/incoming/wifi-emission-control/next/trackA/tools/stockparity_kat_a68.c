@@ -1729,6 +1729,19 @@ int main(void)
 	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, mctx + 0x0Eu)") != NULL &&
 	      dt && strstr(dt, "hdtx_mgmt_cls_sample(c->ctx);") != NULL &&
 	      dt && strstr(dt, "data-tx mgmt_cls: p=0x%08x w04=0x%08x w0e=0x%08x n=%u") != NULL);
+	/* ---- A118-fix70 guards (fix69 SPLIT-route confirm, READ-ONLY): compact
+	 * split_confirm line - chip+0x501 authgate mirror CA 0x171329, band0
+	 * lastauth band+0x1AC4.., band-VAP list u8[0x15CA1A], band counts
+	 * band+0xCC5/+0xCCC/+0xCCD/+0xCCE; g1 item[20]/[21] NOT read (item-array
+	 * base [U]) and shown as NA; sampled once per status read; params 121. */
+	check("A118-fix70 SPLIT-route confirm line (read-only, verified sets)",
+	      dt && strstr(dt, "A118-fix70 (READ-ONLY): bounded SPLIT-route confirm sampler") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x00171329u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, band + 0x1AC4u)") != NULL &&
+	      dt && strstr(dt, "hi5622_fw_ram_read(ctx, 0x0015CA1Au)") != NULL &&
+	      dt && strstr(dt, "hdtx_split_confirm_sample(c->ctx);") != NULL &&
+	      dt && strstr(dt, "data-tx split_confirm: chip501=0x%02x la=0x%08x/0x%08x/0x%08x vlist=%u") != NULL &&
+	      dt && strstr(dt, "g1=NA/NA n=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);
