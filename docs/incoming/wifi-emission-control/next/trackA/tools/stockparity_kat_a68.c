@@ -1644,6 +1644,20 @@ int main(void)
 	      dt && strstr(dt, "hdtx_cls5qd_sample(ctx, 0u);") != NULL &&
 	      dt && strstr(dt, "hdtx_cls5qd_sample(ctx, 1u);") != NULL &&
 	      dt && strstr(dt, "data-tx cls5qd: n=%u band=0x%08x q=0x%08x/0x%08x/0x%08x/0x%08x") != NULL);
+	/* ---- A118-fix60 guards (D270 Option A): NEW default-0 CLS5_LANE selector -
+	 * when 1 (and CLS5_MGMT_CLASS=1) the committed msg1 is re-posted through the
+	 * PROVEN fix37c publish-first mgmt-class carrier (round437 radiation path),
+	 * one bounded additional frame per committed msg1, existing carrier call
+	 * only, committed-safe A115; cls5h tags the lane (ln=0 mirror / 1 carrier).
+	 * Default 0 stays byte-identical to fix59. */
+	check("A118-fix60 Option-A carrier lane (default-off, scoped)",
+	      dt && strstr(dt, "int hi5622_cls5_lane;") != NULL &&
+	      dt && strstr(dt, "module_param_named(CLS5_LANE, hi5622_cls5_lane, uint, 0644);") != NULL &&
+	      dt && strstr(dt, "A118-fix60 (D270 Option A): OPTION A carrier lane") != NULL &&
+	      dt && strstr(dt, "if (hi5622_cls5_lane) {") != NULL &&
+	      dt && strstr(dt, "hi5622_mgmt_tx_eapol_host_sme(ctx, mpdu, len, 0u);") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.cls5_lane_posts++;") != NULL &&
+	      dt && strstr(dt, "ln=%u") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

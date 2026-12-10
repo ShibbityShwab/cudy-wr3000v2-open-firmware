@@ -1,33 +1,32 @@
-A118-fix (amended for round457/fix59) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round458/fix60) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix59, round457 pins) - params 118 unchanged (READ-ONLY cls5qd instrumentation)
-  module 6e1a4b457ec64fb6ca19087054b6a0c21289a097e621c34fd2cb0764978c1cd7 2346704 B 118 params
-  deploy 6b731590c93000aa1cfd5382fdff81da27de05c384af8ece9390aa31641568b2  734176 B
-  builds /tmp/a118fix59/build2|build3 -> evidence build/audit/a118fix59/build{1,2}.log
-  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=118.
+NEW (A118-fix60, round458 pins) - params 119 (118 + CLS5_LANE default 0; D270 Option A approval)
+  module 3c95e7938c56845321cbd5df318108fed1dc91a82686080bad522e8fce7d39c9 2347512 B 119 params
+  deploy 8dfc318752df438ff21256a50ee75498c7483d389eff48f36e0c68a75369de2f  734520 B
+  builds /tmp/a118fix60/build2|build3 -> evidence build/audit/a118fix60/build{1,2}.log
+  gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=119 (build.sh EXPECT_PARAMS updated).
 
 PATCH 0088
-  sha256 5a3b0bc98357c4b4e261f677d5a33cd28362783184867eddff47bceb4f8b2cf9
-         227705 B, 5365 lines, 106 hunks, 20 files, +4348/-122 lines
-  forward/reverse: build/audit/a118fix59/fwd-rev-check.txt
+  sha256 88b9aaa4a4b89de5e50eb812a52fe6a45ed4347e2994b9f4721d35e4bd1f52b9
+         229840 B, 5407 lines, 106 hunks, 20 files, +4390/-122 lines
+  forward/reverse: build/audit/a118fix60/fwd-rev-check.txt
 
-FIX59 (fix58 memo follow-through): cls5q reads fixed literals 0x001750C8/0x0015D860 (A59 mgmt-class
-  direct descriptor structures), NOT the queue-manager per-class queue at [band+0xD78] that the
-  CA 0x60860 fallback -> CA 0xBFE54 class-5 enqueue actually writes (drain CA 0xB889E, publish
-  CA 0xB8820; credit gate band+class*20+0xDFD = band+0xE61 for class 5; A27 3.5/3.6 stops = per-link
-  window perlink+0x115 / staged desc perlink+0x40).  NEW READ-ONLY paired sampler cls5qd (pre/post
-  the L3' re-post): band=u32[mctx+0x4B8]; q=bandobj+0xD78/0xD7C/0xD80/0xD84 pre -> post;
-  cred=bandobj+0xE61 pre/post; win=perlink+0x115 pre/post; desc=perlink+0x40 pre/post; ev=0x01F3
-  pre/post.  Line: 'data-tx cls5qd: n=%u band=0x%08x q=0x%08x/0x%08x/0x%08x/0x%08x ->
-  0x%08x/0x%08x/0x%08x/0x%08x cred=0x%02x/0x%02x win=0x%02x/0x%02x desc=0x%08x/0x%08x ev=%u/%u'.
-  Read-only, one bounded set per call, no writes/loops/new addresses, no behavior change; params 118.
+FIX60 (D270 Option A): round457 cls5qd proved the g0-id6 mirror/post fallback is NOT taken (queue
+  words band+0xD78.. unchanged, credit/window zero, ev flat) => host emission lane exhausted.  NEW param
+  CLS5_LANE (uint 0644, default 0): when 1 AND CLS5_MGMT_CLASS=1, the deliberate per-committed-msg1
+  emission uses the PROVEN fix37c publish-first mgmt-class carrier path (round437 radiation path:
+  hi5622_mgmt_tx_eapol_host_sme with fix37b ordering) to post ONE bounded additional frame carrying
+  the SAME committed msg1 MPDU (EAPOL-Key 0x888e shape, FromDS f=0x08/0x02, AP/client addresses from
+  msg1), committed-safe A115, existing carrier functions only, no new register addresses/writes/loops.
+  Counters cls5_lane_posts/ok/fail; cls5h tags the lane with ln=%u (0=mirror, 1=carrier); cls5q/cls5qd
+  sampling unchanged; cls5p/cls5_rp unchanged.  Defaults 0 => byte-identical to fix59 (KAT).
 
 TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29-call-site census); A68 114/114; A60 PASS; A56 24/24; harness 55/55;
+  stock_setmac_once 87/87 PASS (29-call-site census); A68 115/115; A60 PASS; A56 24/24; harness 55/55;
   fwd/rev identical.
 
-FIRE-READ (V5 fire + cls5qd): q unchanged pre==post => fallback NOT taken (handler missed / host lane
-  exhausted -> firmware-patch decision or alternative mgmt-class carrier lane); q MOVED => fallback
-  ENTERED into [band+0xD78] (then cred<=1 => drain gated per-class credit, win!=0/stale desc => SMAC
-  window stop A27 3.5/3.6 -> host keep-alive lever remains); q unchanged but ev advances => structure
-  mismatch confirmed.  cls5q pre/post + cls5h rpctl=00/00/50 run alongside for the side-by-side.
+FIRE-READ: CLS5_MGMT_CLASS=1 + WEDGE_RECOVER=1 + CLS5_LANE=1 => cls5h ln=1 + cls5_lane_posts/ok >=1
+  (one bounded carrier frame per committed msg1, posted fc/ctl on cls5h); then A69
+  eapol_to_client>=1 (0x888e on air, 155-B FromDS expected as round437) + hostapd RSN Message 1/4 =>
+  carrier lane emits; then client msg1/msg2 -> hostapd msg3 -> 4-way.  If no air: cls5q/cls5qd show
+  which route the carrier frame takes.  Defaults 0 => byte-identical to fix59 (ln=0).
