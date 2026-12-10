@@ -1009,7 +1009,9 @@ int main(void)
 	      dt && strstr(dt, "A118-fix17: the direct class-5 EAPOL radiation is boot-dependent") != NULL &&
 	      dt && strstr(dt, "HDTX_MIRROR_REPOST_PER_FRAME	3u") != NULL &&
 	      dt && strstr(dt, "HDTX_MIRROR_REPOST_LATER_MS	50u") != NULL &&
-	      dt && strstr(dt, "HDTX_MIRROR_FALLBACK_MAX	6u") != NULL &&
+	      /* A118-fix32 raised the per-fire bounded extra-transmission cap to
+	       * 12 (the msg1 burst coverage); fix17's schedule/loop is unchanged. */
+	      dt && strstr(dt, "HDTX_MIRROR_FALLBACK_MAX	12u") != NULL &&
 	      dt && strstr(dt, "hd tx_mirror.repost_later++") == NULL &&
 	      dt && strstr(dt, "hdtx_mirror.repost_later++;") != NULL &&
 	      dt && strstr(dt, "hi5622_frame_post_state_snapshot(&fst)") != NULL &&
@@ -1252,6 +1254,17 @@ int main(void)
 	      sc && strstr(sc, "A118-fix28/30: CLASS A MAC-arm detection") != NULL &&
 	      dt && strstr(dt, "gapa=%u") != NULL &&
 	      dt && strstr(dt, "hi5622_scan_green_ap_attempts_get()") != NULL);
+	/* ---- A118-fix32 guards: the EAPOL msg1/msg3 data-class carrier radiates
+	 * boot-dependently although the post deciders are identical; the bounded
+	 * extra-transmission budget is 12/fire and the direct post now samples the
+	 * DATA-class TX state (bound-user DP ring rptr/wptr, TX-done, 0x01F3) into
+	 * the direct-eapol row (e2e{...}) for radiating-vs-silent separation. */
+	check("A118-fix32 12/fire bounded EAPOL re-post budget + e2e DATA-class TX-state deciders",
+	      dt && strstr(dt, "A118-fix32: the EAPOL msg1/msg3 data-class carrier") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.post_ring_rptr = d->ub[1].last_rptr;") != NULL &&
+	      dt && strstr(dt, "hdtx_mirror.post_done = d->completed;") != NULL &&
+	      dth && strstr(dth, "post_ring_rptr") != NULL &&
+	      hd && strstr(hd, "e2e{ring=%u/%u done=%u ev=%u}") != NULL);
 	check("no writes", strstr(dt, "hi5622_fw_ram_write(") == NULL &&
 	      strstr(ky, "hi5622_fw_ram_write(") == NULL);
 	free(dt); free(ky);

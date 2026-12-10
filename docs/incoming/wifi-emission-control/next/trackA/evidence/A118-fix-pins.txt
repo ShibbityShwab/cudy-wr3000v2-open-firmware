@@ -1,30 +1,33 @@
-A118-fix (amended for round422/fix30) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
+A118-fix (amended for round424/fix32) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
-NEW (A118-fix30, round422 pins)
-  module acb4b799c9c757178fba43b33dd52c0b4e5839d9aaa5f4511127861d4b78e60b 2297724 B 111 params
-  deploy c3c66d83425567ab3a32fae66908ffd4d3b03444d77a8a1448695e3ad016628e  714892 B
-  builds /tmp/a118fix30/build2|build3 -> evidence build/audit/a118fix30/build{1,2}.log
+NEW (A118-fix32, round424 pins)
+  module 8c21dbf5ec2c6f02937717c426e1d15a3d6052ee8770c6e8994055ac4353dced 2298180 B 111 params
+  deploy 365b68d7ce58fa762634a2043784e058da8486ae4c444e4b09f169056ad94792  715036 B
+  builds /tmp/a118fix32/build2|build3 -> evidence build/audit/a118fix32/build{1,2}.log
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=111.
 
 PATCH 0088
-  sha256 30184cdea812d71b3c25ef68764c9da955f38c408af8382fc1e7ac7afb5c77e2
-         143213 B, 3460 lines, 96 hunks, 20 files, +2533/-119 lines
-  forward/reverse: build/audit/a118fix30/fwd-rev-check.txt
+  sha256 0179408e4d9fdaaefe2ce653f8115d29fe513d42fffdb9300d2acee48762b975
+         144546 B, 3487 lines, 96 hunks, 20 files, +2560/-119 lines
+  forward/reverse: build/audit/a118fix32/fwd-rev-check.txt
 
-FIX30: bounded CLASS A green_ap arm retry - the arm gate can refuse early with -EAGAIN/-ENODATA
-  (band object/VAP not valid yet), so the driver now attempts the bounded 0x0242 arm TWICE per
-  start_ap: (1) right after the fix26 G18 retry block (before the G15c gate can abort), (2) at the
-  settled point after the band-start/G18/G15c block, only if the first did not post/verify.  Max 2
-  attempts total (counter-guarded, no unbounded loop), each a single bounded 0x0242 primary frame via
-  hi5622_frame_post_phase (29-call-site census preserved), fail-closed, 20 ms post-arm re-read
-  (VERIFIED when state[1]==2 or counter!=0).  Gate refusals now record -EAGAIN (no stale -ENODATA) and
-  log the attempt.  Deciders green_ap_posts/attempts/rc/verified in txclass
-  "gap=%u gaprc=%d gapv=%u gapa=%u" + rate-limited dmesg.
+FIX32: (1) EAPOL msg1/msg3 data-class bounded re-post budget 6 -> 12 per fire (still 3/frame, 20/50 ms
+  spacing, committed-safe, no unbounded loop) to cover the hostapd msg1 burst; (2) new DATA-class
+  TX-state deciders sampled at each direct post: direct-eapol row e2e{ring=%u/%u done=%u ev=%u}
+  (bound-user DP MSDU ring rptr/wptr, TX-done count, D2H 0x01F3 count) for radiating-vs-silent
+  separation.  Everything else unchanged (fix21-31; params 111; arm via hi5622_frame_post_phase keeps
+  the 29-call-site census).
 
-FULL KAT: run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
-  stock_setmac_once 87/87 PASS (29 frame-post call sites); A68 81/81; A60 PASS; A56 24/24; harness 55/55.
+ROUND423 EVIDENCE: client completed SAE auth + association (assoc_req STA=14:ac:60:46:83:9d
+  capab_info=0x1431 seq_ctrl=0x40), hostapd sent EAPOL Message 1/4 PMKID from SAE x4, but A69
+  eapol_to_client=0 (silent class-5 direct carrier); fire 3 ap_ready=1 ap_beacons=194, silent carrier,
+  auth_to_client=4 vs auth_from_client=65; radiating round416 attempt2: eapol_to_client=2,
+  fromds_client=2 min=max=155, post_ok=5 post_committed=11 fallback_reposts=6.
 
-FIRE-READ: gapa>=1 + "green_ap CLASS A arm attempt N" lines on dud-class boots; VERIFIED line and
-  gap=1 gaprc=0 gapv=1 on a successfully armed boot; A33 ap_ready=1 preattach=0; then the
-  association/EAPOL chain on a radiating boot.  Round420 (healthy, gaprc=-61) is consistent: the arm
-  is only needed/attempted when the MAC is not already armed.
+TESTS: FULL run-kat.sh all 28 blocks EXIT 0, 28/28 KAT: PASS, 0 FAIL (fullkat.log); TrackA-5
+  stock_setmac_once 87/87 PASS; A68 82/82; A60 PASS; A56 24/24; harness 55/55; fwd/rev identical.
+
+FIRE-READ: fallback_reposts up to 12 during the msg1 burst; e2e{ring/done/ev} values compared between
+  radiating and silent boots; A69 eapol_to_client>=1 (153-B FromDS) on a radiating boot -> client
+  msg1/msg2 -> hostapd msg3 -> AP-STA-CONNECTED / AUTHORIZED found=1 / client CTRL-EVENT-CONNECTED.
+  Repeat fires allowed (radiation remains boot-dependent; the 12/fire budget is the delivery lever).
