@@ -142,6 +142,20 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   build/audit/a118fix72/sandbox-test-fix72c.log sha a5c2efa7... (stub wrapper echoed
   STUB_W=build/linux-kbuild/waves/round385-a111 + STUB_GATE=PASS; success path + fast-fail-before-stage
   + dry-run tested; live A118 untouched).  Stage/restore scripts unchanged (053eab50... / b5d7fb04...).
+* fix73: W4 instrument fix + re-baselined wave build/linux-kbuild/waves/round467-a111-rebaseline
+  (copy of round385-a111 + instrument diffs only; preserved wave untouched; module/deploy/patch pins
+  unchanged).  The first real A111 baseline fire was INVALID (D1)/(D-PKG) only because the wrapper's
+  W4 looked for a logstore witness row in a28/h2d_status.txt that the late live capture no longer
+  emitted; the value survived in the rung's A43 BANDSTAGE line in box-out.log.  Wrapper now has a
+  fail-closed chain (h2d_status.txt -> a51-pre snapshot -> a43 snapshot -> box-out/fire/log
+  head+tail+chunk line; OK only on a real row or head+tail+chunk values, new 'A53 W4 SOURCE' row) and
+  A55_LSSTATE uses the same chain; the A28 collector pulls the rung's A43 snapshot into the capture
+  dir; the rung saves /root/a43-h2d_status.txt after the A43 dump.  Package shas: wrapper 8553b12d...
+  (180,632 B), rung e4b91e2d... (47,221 B), launcher 70f4c352..., WAVE-DIFF-fix73.txt 49345fc4...,
+  STAGE-MANIFEST.md c826f658...; selftests a55-checks 53/0, witness-rows 12/0, duration 6/0,
+  beacon-gate 9/0.  W4 fallback demo against the preserved attempt box-out.log (no device):
+  KIND=boxout OK=1 with head/tail/chunk values.  Orchestration default W_TARGET now the rebaseline
+  wave (sha d9240437...); stub sandbox test passed.  Live A118 untouched; host-only.
 
 ## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
 

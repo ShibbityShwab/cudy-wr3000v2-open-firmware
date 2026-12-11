@@ -55,6 +55,39 @@ FIX72c (round470, HOST-ONLY orchestration W/PROOF_ENV fix):
   backup dirs, canonical tree = A118 tree.  Memo build/audit/a118fix72-baseline.md section 9; no fire,
   no bench contact, no flash.
 
+FIX73 (round471, HOST-ONLY W4 instrument fix + re-baselined wave; NO fire):
+  package build/linux-kbuild/waves/round467-a111-rebaseline (copy of preserved round385-a111 +
+  instrument fixes only; preserved wave untouched; module 20be382a/2,202,536/110, deploy
+  da61e79f/673,912/110, patch 0082 a3c58ddf, A111 report fbbb4a87 ALL UNCHANGED).
+  first real A111 baseline fire (fire-attempt-25691211T115130Z) was INVALID (D1)/(D-PKG) only because
+  W4 found no logstore witness row in a28/h2d_status.txt (late live capture no longer emitted it); the
+  value survived in the rung A43 BANDSTAGE line in box-out.log ('logstore head 0x407D01B4=0x001181b4
+  tail 0x407D01B8=0x001181b4 chunk 0x407D01BC=0x00000000').
+  WRAPPER DIFFS (assoc-final-fire-lineA.sh): (1) A33 W case list+text accept round467-a111-rebaseline;
+  (2) new a53_logstore_row() chain h2d_status.txt -> a51-pre-h2d_status.txt -> h2d_status.a43.txt ->
+  box-out/fire/log A43 'logstore head/tail/chunk' line; (3) W4 uses chain, A53_W4_OK=1 only on a real
+  witness row or boxout head+tail+chunk VALUES (new 'A53 W4 SOURCE: src/kind/raw' row); (4)
+  A55_LSSTATE same chain (LS-STATE row prints src=); (5) A28 collector pulls /root/a43-h2d_status.txt
+  to h2d_status.a43.txt and promotes it to h2d_status.txt if the live capture lacks logstore.
+  RUNG DIFF (lineA-box.sh): after the A43 BANDSTAGE echo, save /root/a43-h2d_status.txt + echo
+  '== A43 H2D SNAPSHOT: N lines logstore=K'.  NEW launcher launch-a111-rebaseline.sh (reference).
+  PACKAGE SHAS: assoc-final-fire-lineA.sh 8553b12dba7f032161bdab8b15cbce15d350fe7709da0865b35e5f3af7ef16d0
+  180632 B; lineA-box.sh e4b91e2d182c307d5bbf5e55b9002e578e940969c70a11c7064d1e3aeb9842ff 47221 B;
+  launch-a111-rebaseline.sh 70f4c3523dcb0a016bcacdf50329d432213773fd4076757f1ea70e95923981df 1226 B;
+  WAVE-DIFF-fix73.txt 49345fc4c5a8cb92fb67d596fbfeb51f45d3ffedd68af40d67e7e73b0ca74a39 (116 lines);
+  STAGE-MANIFEST.md c826f658806264e7df2445f1355277b553ef9de8438aa3371ccfd03f8a822aae 11886 B.
+  SELFTESTS (W=rebaseline): a55-checks 53/0; witness-rows 12/0; duration 6/0; beacon-gate 9/0.
+  W4 FALLBACK DEMO (host-only, no device): exact shipped resolver on the preserved attempt box-out.log
+  -> A53_W4_SRC=.../box-out.log KIND=boxout OK=1; RAW=logstore head 0x407D01B4=0x001181b4 tail
+  0x407D01B8=0x001181b4 chunk 0x407D01BC=0x00000000; A55_LSSTATE=logstore(boxout): ... => the last
+  attempt would have graded with a PRESENT W4 witness (its air/client evidence unchanged).
+  ORCHESTRATION: stage-fire-restore-a111.sh sha
+  d924043727fb1b965932f3d38a15356d194ee360b7ebf8a719bd36decce3675d (default W_TARGET=rebaseline;
+  prefire W gate compares W_REL) - stub sandbox test PASS (success STUB_W=rebaseline + gates + restore
+  OK; W_TARGET fast-fail; dry-run 0).  Evidence sandbox-test-fix73.log sha
+  6e37cc4b1a72e6b932fe152e13eef9652077ba8c26552b4d75d9a12d2829f839.  LIVE A118 canonical state
+  untouched (module bffe25d5/121, deploy 9fe0d0bd/121, no backup dirs); no fire/flash/device contact.
+
 FIX72b (round469, HOST-ONLY audit hardening of the A111 baseline tooling):
   memo build/audit/a118fix72-baseline.md sha
   fb21a3a65a38e256bc6abb39ac41df03ae03a69737aef67c39932679ab2a1dbf.
