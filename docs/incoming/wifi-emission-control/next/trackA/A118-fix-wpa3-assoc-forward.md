@@ -198,7 +198,20 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
-  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix78b (re-freeze v11): audit B1 - the VAP-CHAIN A3/A4 rows now consume the A2 chainbase values:
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix78c (re-freeze v12): first v11 classification fire showed A3 idx=/verdict= empty (v11 had
+  dropped the IDX computation and _chainv definition) and band1 pairA=0x00000605/0x04030205
+  unclassified.  Fixed: IDX from A1 h2 + 0..15 bounds guard (A1b row; out-of-range fail-closed);
+  _chainv restored before use; A3 prints idx=<h2> and per-band verdict=NETDEV_OK|STALE_FACTORY|ZERO|
+  OTHER with raw pairs; STALE_FACTORY matches word0=0x00000605 with any second word (covers 0x04030205
+  and 0x04030201); ZERO only when both words zero; OTHER otherwise; NETDEV_OK only for
+  0x00000200/0x68693501 both pairs.  A2b numeric guard (non-numeric/unavailable CB0/CB1 =>
+  FAIL-CLOSED, no PA computed, numeric check printed before CB_OK); A2b-note prints perlink1 and
+  treats a mismatch vs 0x00174BF0 as a witness, not a pack failure.  v12 shas: wrapper ba1ab41f...
+  unchanged (184,603 B), rung 97585438... (60,086 B), WAVE-DIFF 81602517... (34,584 B); staged log
+  sandbox-test-fix78c.log sha 8d4aca70... (band0 NETDEV_OK + band1 STALE_FACTORY, both NETDEV_OK, both
+  ZERO, OTHER, idx out-of-range fail-closed, chainbase unavailable fail-closed); selftests 53/0 12/0
+  6/0 9/0.  Pins/A28/A33/guards/launcher unchanged; preserved round385-a111/live A118 untouched; no
+  fire.* fix78b (re-freeze v11): audit B1 - the VAP-CHAIN A3/A4 rows now consume the A2 chainbase values:
   CB0_PA=CB0+0x3B8000, CB1_PA=CB1+0x3B8000 (region-3 IO device CA -> PA = CA + 0x3B8000; 0x40042000 ->
   0x403FA000, 0x40062000 -> 0x4041A000, printed in the new A2b row).  If the A2 chainbase words are not
   the expected CAs the pack FAILS CLOSED: A3 row 'CHAINBASE_MISMATCH (... expected

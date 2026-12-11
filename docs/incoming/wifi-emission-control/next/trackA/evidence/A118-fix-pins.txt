@@ -1,3 +1,22 @@
+FIX78c (round482, HOST-ONLY re-freeze v12: VAP-CHAIN A3 idx/verdict fix + fail-closed guards):
+  Fire-attempt-25691211T135839Z: A3 idx=/verdict= EMPTY (v11 had removed IDX computation and _chainv
+  definition); band1 pairA=0x00000605/0x04030205 unclassified; A2 perlink1=0x00000100.
+  FIX: IDX from A1 h2 + explicit 0<=IDX<=15 bounds guard (A1b row; out-of-range => chain rows
+  SKIPPED/fail-closed); _chainv restored BEFORE use so A3 prints idx=<h2> and per-band
+  verdict=NETDEV_OK|STALE_FACTORY|ZERO|OTHER with raw pairs.  STALE_FACTORY = word0 0x00000605 with ANY
+  second word (covers 0x04030205 and 0x04030201); ZERO only when both words of a pair are zero; OTHER
+  otherwise; NETDEV_OK only both pairs 0x00000200/0x68693501.  A2b numeric guard: non-numeric/
+'unavailable' CB0/CB1 => FAIL-CLOSED row, no PA computed; numeric check printed before CB_OK.
+  A2b-note: perlink1 printed; mismatch vs 0x00174BF0 is a WITNESS, not a pack failure (chainbase1
+  authoritative).
+  v12 SHAS: lineA-box.sh 97585438d0d2532d72633991696c2fb78014b6555e4552829c70ae559ea955f3 60086 B;
+  assoc-final-fire-lineA.sh ba1ab41f... 184603 B (unchanged); WAVE-DIFF-fix73.txt
+  816025179d10671bff9dde403f0054dfe8351f176e61c06af869fd41f3e3f6cf 34584 B; staged v12 sandbox log
+  build/audit/a118fix72/sandbox-test-fix78c.log sha
+  8d4aca708f8306b8cd142aa779f72e3bc79c50ab3925b9b55e8f007ff8694524 (band0 NETDEV_OK + band1
+  STALE_FACTORY; both NETDEV_OK; both ZERO; OTHER; idx out-of-range fail-closed; chainbase unavailable
+  fail-closed); orchestration/launcher unchanged (75241bf3/9173ca0d); pins unchanged.
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  Preserved round385-a111/live A118 untouched; no fire/device/flash.
 FIX78b (round481, HOST-ONLY re-freeze v11: VAP-CHAIN A3/A4 consume A2 chainbase + fail-closed):
   Audit B1: A2 chainbase words 0x40042000/0x40062000 were only printed; A3/A4 used literal
   0x403FA000/0x4041A000.  FIX: CB0_PA=CB0+0x3B8000, CB1_PA=CB1+0x3B8000 (region-3 IO device CA ->
