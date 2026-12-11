@@ -198,7 +198,18 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
-  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix77 (re-freeze v7): read-only IN-WINDOW AC0 submission sampler added to the rung (bounded <=90 s
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix77b (re-freeze v8): audit B1 dfd fix + sampler placement.  Both the in-window sampler and the
+  end-of-fire DP-DECIDERS row now read w at containing word CA 0x0015D804, print dfdW=(w>>8)&0xff,
+  dfdB=w&0xff (word-only reader: low byte of the containing word IS the byte at CA 0x0015D805) and an
+  explicit dfdM=OK|dfdMISMATCH flag.  Sampler now runs in the BACKGROUND from the AP-up boundary
+  (trigger=AP-up; after AP_START evidence, before A52 pre-fire/A37 poll) and is joined with
+  'wait $A28IW_PID' before the end-of-fire deciders - covers AP-up -> client 4-way/A96/A53 window;
+  bounded <=90 s, ~2 Hz, transition-only, cap 200, SUMMARY kept; end-of-fire rows remain.  v8 shas:
+  wrapper 9d3445d3... unchanged (183,619 B), rung 862c74b8... (55,057 B), WAVE-DIFF 690ef57e...
+  (28,418 B); selftests 53/0 12/0 6/0 9/0; sandbox dfd no-mismatch -> dfdW=5 dfdB=5 dfdM=OK,
+  mismatch -> dfdW=5 dfdB=6 dfdM=dfdMISMATCH, shortened background sampler -> BEGIN + 2 transition
+  rows + SUMMARY(rows=2 cap=200) + END.  Pins/A28/A33/guards/launcher unchanged; preserved
+  round385-a111 and live A118 untouched; no fire.* fix77 (re-freeze v7): read-only IN-WINDOW AC0 submission sampler added to the rung (bounded <=90 s
   at ~2 Hz, transition-only compact rows, hard cap 200, 'A28 DP-INWINDOW BEGIN/row/SUMMARY/END'):
   AC0 ctrl CA 0x00175000 words, doorbell 0x40044064, status 0x4004C024, anchor CA
   0x0015D7FC/0x0015D800 (fw head/tail), dfd from CA 0x0015D805>>8, and fix76-mapped SMAC deciders

@@ -1,3 +1,21 @@
+FIX77b (round478, HOST-ONLY re-freeze v8: dfd word/byte fix + sampler placement):
+  Audit B1: v7 read a WORD at the byte CA 0x0015D805 (unaligned) and shifted it; containing word is
+  CA 0x0015D804 (band0+0xDFC), byte CA 0x0015D805 (band0+0xDFD).  FIX both in-window _iwrow and the
+  end-of-fire DP-DECIDERS dfd row: w=word@CA 0x0015D804; dfdW=(w>>8)&0xff; dfdB=w&0xff (word-only
+  reader: the containing word's low byte IS the byte at 0x0015D805 - stated in the row); print BOTH
+  with explicit dfdM=OK|dfdMISMATCH.
+  PLACEMENT: sampler now BACKGROUND from the AP-up boundary (trigger=AP-up; after AP_START evidence,
+  before A52 pre-fire/A37 poll), joined by 'wait $A28IW_PID' before end-of-fire deciders; covers
+  AP-up -> client 4-way/A96/A53 window; bounded <=90 s, ~2 Hz, transition-only, cap 200, SUMMARY kept;
+  end-of-fire rows remain.
+  v8 SHAS: lineA-box.sh 862c74b8ac3ae89bf11bee2bf0e785d3a0d4b6a292e660007f2c05a326ea12cd 55057 B;
+  assoc-final-fire-lineA.sh 9d3445d3... 183619 B (unchanged); WAVE-DIFF-fix73.txt
+  690ef57e6b5d982d01639cd9c216762742c76501e0b3e51e772bb9900bc914cc 28418 B; orchestration/launcher
+  unchanged (75241bf3/9173ca0d); pins unchanged.
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  SANDBOX: dfd word 0x00060505 -> dfdW=5 dfdB=5 dfdM=OK;
+  0x00060506 -> dfdW=5 dfdB=6 dfdM=dfdMISMATCH; shortened background sampler stall -> BEGIN, row=0/1
+  (db 1->2, anchor move), SUMMARY rows=2 cap=200, END.  Preserved round385-a111/live A118 untouched;
+  no fire/device/flash.
 FIX77 (round477, HOST-ONLY re-freeze v7: IN-WINDOW AC0 submission sampler):
   REPORT 664/D322 end-of-fire rows suggested post-builder stall but capture-instant was inconsistent.
   RUNG: read-only 'A28 DP-INWINDOW BEGIN/row/SUMMARY/END' sampler - bounded <=90 s, ~2 Hz (sleep 0.5
