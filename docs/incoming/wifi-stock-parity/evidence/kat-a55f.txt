@@ -1,0 +1,1 @@
+A55f rate-vector-cfg KAT: 24 passed, 0 failed

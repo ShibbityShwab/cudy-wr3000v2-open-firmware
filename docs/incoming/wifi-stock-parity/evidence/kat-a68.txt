@@ -1,0 +1,1 @@
+A68 CCMP-TX KAT: 122 passed, 0 failed

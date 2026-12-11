@@ -1,0 +1,1 @@
+A57 desc/mgmt witness KAT: 14 passed, 0 failed

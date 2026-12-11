@@ -1,0 +1,1 @@
+A67 protected-data-mirror KAT: 9 passed, 0 failed

@@ -1,0 +1,1 @@
+A65 EAPOL-version1 KAT: 10 passed, 0 failed

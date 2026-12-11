@@ -1,0 +1,1 @@
+A64 rx-window-on-apmlme-start KAT: 7 passed, 0 failed

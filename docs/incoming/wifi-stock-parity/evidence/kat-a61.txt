@@ -1,0 +1,1 @@
+A61 rx-eth/early-drain KAT: 15 passed, 0 failed

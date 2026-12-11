@@ -1,0 +1,1 @@
+A63 rx-window-from-ap-start KAT: 10 passed, 0 failed

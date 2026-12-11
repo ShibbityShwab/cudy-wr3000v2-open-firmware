@@ -1,0 +1,1 @@
+A66 data-plane KAT: 16 passed, 0 failed

@@ -1,0 +1,1 @@
+A51 user-rate-ie mode KAT: 65 passed, 0 failed

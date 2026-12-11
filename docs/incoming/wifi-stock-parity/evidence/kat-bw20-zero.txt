@@ -1,0 +1,1 @@
+A52 stock_bw20_zero KAT: 47 passed, 0 failed
