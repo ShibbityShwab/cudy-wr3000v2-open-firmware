@@ -1,5 +1,7 @@
 # PR-1 posting checklist and plan - HiSilicon luofu target + Cudy WR3000 v2
 
+> **STATUS: PARKED / DEFERRED (owner directive, 2026-12-11):** do NOT submit anything upstream (OpenWrt or kernel) until we have our own COMPLETELY WORKING local firmware on the unit. This package is frozen as prepared evidence (sha 9be638e8) and will be refreshed only after the local-firmware completeness gate passes. See DECISIONS D297 and the LOCAL-FIRMWARE-COMPLETENESS plan.
+
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 
 **Status:** host-side verification + posting plan (docs-only; nothing was posted, pushed, or
@@ -314,7 +316,6 @@ python3 tools/gen-series.py                 # v1 form + 01-commit-messages.md
 python3 tools/gen-series.py --v2            # v2 form + series/v2/01-commit-messages.md
 # then the a119-style inventory refresh:
 
-> **STATUS: PARKED / DEFERRED (owner directive, 2026-12-11):** do NOT submit anything upstream (OpenWrt or kernel) until we have our own COMPLETELY WORKING local firmware on the unit. This package is frozen as prepared evidence (sha 9be638e8) and will be refreshed only after the local-firmware completeness gate passes. See DECISIONS D297 and the LOCAL-FIRMWARE-COMPLETENESS plan.
 #   validation/sha256sums.txt: recompute all 133 entries
 #   submission/MANIFEST.sha256: regenerate over the package tree (242 entries)
 # re-run: tools/run-validation.sh (v1), run-validation.sh --series series/v2,
