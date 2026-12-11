@@ -1,3 +1,20 @@
+FIX77 (round477, HOST-ONLY re-freeze v7: IN-WINDOW AC0 submission sampler):
+  REPORT 664/D322 end-of-fire rows suggested post-builder stall but capture-instant was inconsistent.
+  RUNG: read-only 'A28 DP-INWINDOW BEGIN/row/SUMMARY/END' sampler - bounded <=90 s, ~2 Hz (sleep 0.5
+  else usleep else 1 s), transition-only compact rows, hard cap 200.  Fields: AC0 ctrl CA 0x00175000
+  +0/4/8/C/10/14; doorbell 0x40044064; status 0x4004C024; anchor CA 0x0015D7FC/0x0015D800; fw
+  head/tail; dfd = (CA 0x0015D805 word >> 8)&0xff; SMAC rows with fix76 mapping PA=0x401D0000+
+  (CA-0x410000): macblk 0x00411994, framectl 0x00411AC0, slot5 0x00414334, desccls 0x004119BC,
+  builder_ran 0x00411BAC, staged 0x004119AC, submitted 0x00411C08; MAC 0x4004C008 and 0x4004C920;
+  f3=NA (no verified g1 id499 CA; A28 0x01F3 witness kept at end-of-fire).  Existing end-of-fire
+  decider rows, A28 witness logic and A33 env 0/2 unchanged.
+  v7 SHAS: lineA-box.sh 70bd04d1adc609c14730e173facd8b97ef6b20cb49ae6e73d261b296b016afb5 54175 B;
+  assoc-final-fire-lineA.sh 9d3445d3... 183619 B (unchanged); WAVE-DIFF-fix73.txt
+  053fbccf7d022c04c8f41d62118d3a7f8f01851e47d12c90342e1b92bd843ca2 27099 B; orchestration/launcher
+  unchanged (75241bf3/9173ca0d); pins unchanged.
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  SANDBOX: STALL (db 1->2, st=1, anchor head moves, builder=1
+  staged=0201ce48 submitted=0) -> 2 transition rows + summary; CONSISTENT (constant) -> 1 row +
+  summary; cap/summary verified.  Preserved round385-a111/live A118 untouched; no fire/device/flash.
 A118-fix (amended for round465/fix68) - WPA3-SAE in ap_mlme=2 host userspace AP-SME
 =================================================================================
 NEW (A118-fix71b, round468 pins) - params 121 UNCHANGED (fix71 + audit-B1/B2 range validation)

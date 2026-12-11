@@ -198,7 +198,16 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
-  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix76 (re-freeze v6): SMAC decider CA->PA mapping corrected per REPORT 662 (v5 +0x406B8000 is the
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix77 (re-freeze v7): read-only IN-WINDOW AC0 submission sampler added to the rung (bounded <=90 s
+  at ~2 Hz, transition-only compact rows, hard cap 200, 'A28 DP-INWINDOW BEGIN/row/SUMMARY/END'):
+  AC0 ctrl CA 0x00175000 words, doorbell 0x40044064, status 0x4004C024, anchor CA
+  0x0015D7FC/0x0015D800 (fw head/tail), dfd from CA 0x0015D805>>8, and fix76-mapped SMAC deciders
+  (macblk/framectl/slot5/desccls/builder_ran/staged/submitted) + MAC 0x4004C008/0x4004C920; f3=NA
+  (no verified g1 id499 CA) with the A28 0x01F3 witness kept at end-of-fire.  End-of-fire decider rows
+  and A28 witness/A33 env unchanged.  v7 shas: wrapper 9d3445d3... unchanged (183,619 B), rung
+  70bd04d1... (54,175 B), WAVE-DIFF 053fbccf... (27,099 B); selftests 53/0 12/0 6/0 9/0; sandbox STALL
+  -> 2 transition rows + summary (db 1->2, anchor move), CONSISTENT -> 1 row + summary.  Pins/guards
+  unchanged; preserved round385-a111 and live A118 untouched; no fire.* fix76 (re-freeze v6): SMAC decider CA->PA mapping corrected per REPORT 662 (v5 +0x406B8000 is the
   CPU0 fw-RAM rule, not the SMAC window).  Verified mapping (build/audit/a118fix74-smacreq-decode.md
   line 4 + transport.c region 1): SMAC DTCM local 0x10000 = CA 0x410000, window BAR0 0x1D0000 ->
   phys 0x401D0000, so PA = 0x401D0000 + (CA - 0x410000).  Rung rows use _smac() and print primary +
