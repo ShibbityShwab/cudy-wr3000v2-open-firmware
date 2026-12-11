@@ -55,6 +55,38 @@ FIX72c (round470, HOST-ONLY orchestration W/PROOF_ENV fix):
   backup dirs, canonical tree = A118 tree.  Memo build/audit/a118fix72-baseline.md section 9; no fire,
   no bench contact, no flash.
 
+FIX75 (round475, HOST-ONLY re-freeze v5: A28 witness fix + DP AC0 deciders + DP recovery proposal):
+  A28 WITNESS (fix): legacy 'mgmt TX completion' witness was 0 in the preserved proof-era attempt7 too
+  (prior-dud/fire-attempt7-VALID-TXPLANE.log tx_completions=0, auth_posts=48, assoc_rsp_tx=2; attempt7
+  a28_valid=0) - historical/stale, not a regression.  Wrapper now: A28_DIRECT = max count of
+  'data_eapol_direct' in a28/dmesg.txt, a28-early/window-all.txt, box-out.log, fire.log; witness order
+  mgmt -> direct -> assoc_rsp -> auth_posts; new printed row 'A28 TXCOMP SRC: src=... count=...
+  (mgmt/direct/assoc_rsp/auth_posts) note: legacy mgmt witness was 0 in preserved attempt7'; A28_VALID
+  requires A28_WITNESS>=1 (all other conditions unchanged; no witness => invalid).  A33 PROOF_ENV
+  unchanged (proven 0/2).
+  DP DECIDERS (READ-ONLY rung rows): ac0 ctrl CA 0x00175000 +0/4/8/C/10/14; doorbell CA 0x40044064;
+  status CA 0x4004C024; anchor CA 0x0015D7FC/0x0015D800; dfd CA 0x0015D805; SMAC CA 0x00411994
+  (expect 0x4004C000), 0x00411AC0, 0x00414334 (expect local 0x1651C), 0x004119BC (class), 0x00411BAC
+  (builder-ran), 0x004119AC (staged), 0x00411C08 (submitted); MAC reg 0x4004C008 (format) and
+  0x4004C920 bit0 (no-queue).  PA = CA+0x406B8000 (fw-RAM; A14 authgate verification CA 0x171329 =>
+  PA 0x40829329) / CA+0x3B8000 (region-3 IO).  No writes.
+  DP RECOVERY PROPOSAL (PREPARED, NOT ENABLED): default-0 driver param RECOVER_DP (would be params 111)
+  - on the A112 wedge signature (dfd>=2, doorbell==producer, status==producer-2, node+0x33 nibble 0, no
+  0x01F3 delta after bounded wait) ONE bounded AC0 re-arm: free the two stuck nodes via CA 0x91BB4
+  reaper, rebuild+re-post the two data nodes through the existing publish/push chain, re-ding doorbell
+  0x40044064 once; refused on ambiguity; risks (duplicate PPDUs, index desync, MAC-owned doorbell)
+  documented; one-shot per boot, param-gated, decider-row audited.  NOT implemented/fired.
+  v5 SHAS: assoc-final-fire-lineA.sh 9d3445d38676d1fed00e46ef64114758093651a5e79bc2173b81e459fd0d4f14
+  183619 B; lineA-box.sh df7bb6d1382a65d595e2571d68412beab18a6c2906217088fea7c6fa9857738d 50430 B;
+  WAVE-DIFF-fix73.txt c39db2d4b79ebee2d32d4085796db0781644bb1abdecab2cb02ba55671075bed 23354 B;
+  STAGE-MANIFEST.md v5 ac23d5f2a49e4750331ab17a9514f1bb0ddc2874bbf0ec19243e144c24114de2 25905 B;
+  orchestration/launcher unchanged (75241bf3/9173ca0d); pins unchanged (20be382a/2,202,536/110,
+  da61e79f/673,912/110, patch 0082 a3c58ddf, F1b).
+  SELFTESTS: a55-checks 53/0; witness-rows 12/0; duration 6/0; beacon-gate 9/0.
+  A28 SANDBOX: mgmt-only -> src=mgmt count=1 valid=1; proven-direct -> src=direct count=47 valid=1;
+  assoc-only -> src=assoc count=2 valid=1; auth-only -> src=auth count=55 valid=1; no-witness ->
+  src=none count=0 valid=0.  Preserved round385-a111 untouched (726c711f/2d95b14f); live A118
+  untouched (bffe25d5/121, 9fe0d0bd/121, no backup dirs); no fire/device/flash; no secrets.
 FIX74 (round474, HOST-ONLY PROOF_ENV correction to the PROVEN A111 pairing 0/2):
   Evidence: decoder15 memo build/audit/a118fix74-txpath-decode.md sha bba34bb6... (205 lines) - every
   proven Dec-9 A111 fire/smoke ran MGMT_CTL_PARITY=0 / DATA_TX_NOTIFY_MODE=2 (attempt7 PASS-FULL,

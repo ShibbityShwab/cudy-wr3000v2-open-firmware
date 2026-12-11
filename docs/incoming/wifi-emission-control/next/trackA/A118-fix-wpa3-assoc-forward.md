@@ -199,6 +199,27 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
   sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.
+* fix75 (re-freeze v5): A28 validity witness fix (non-weakening) + DP AC0 read-only decider rows +
+  prepared DP recovery proposal.  A28: the legacy 'mgmt TX completion' witness was ALREADY 0 in the
+  preserved proof-era attempt7 (prior-dud/fire-attempt7-VALID-TXPLANE.log tx_completions=0 with
+  auth_posts=48 assoc_rsp_tx=2) - historical/stale, not a regression; attempt7 did not satisfy A28.
+  Wrapper now counts carrier posts (data_eapol_direct across a28 dmesg/early/box-out/fire, max) and
+  selects the first witness mgmt -> direct -> assoc_rsp -> auth_posts, printing 'A28 TXCOMP SRC:'
+  (src/count + component counts + the attempt7-0 note); A28_VALID requires the witness >=1 (other
+  conditions unchanged; no witness => invalid).  A33 PROOF_ENV stays proven 0/2.
+  B: new read-only rung 'A28 DP-DECIDERS:' rows - ac0 ctrl CA 0x00175000 words, doorbell CA
+  0x40044064 / status CA 0x4004C024, anchors CA 0x0015D7FC/0x0015D800, dfd CA 0x0015D805, SMAC
+  deciders CA 0x00411994 (expect 0x4004C000), 0x00411AC0, 0x00414334 (expect local 0x1651C),
+  0x004119BC (class), 0x00411BAC (builder-ran), 0x004119AC (staged), 0x00411C08 (submitted), MAC
+  format word CA 0x4004C008 and no-queue bit CA 0x4004C920; PA = CA + 0x406B8000 (fw-RAM; verified
+  via A14 authgate) / CA + 0x3B8000 (region-3 IO).  C: RECOVER_DP default-0 proposal PREPARED ONLY
+  (one bounded AC0 re-arm on the A112 wedge signature; reaper free + re-post same descriptors + one
+  doorbell re-ding; risks/gating documented; NOT implemented).  v5 shas: wrapper 9d3445d3...
+  (183,619 B), rung df7bb6d1... (50,430 B), WAVE-DIFF c39db2d4... (23,354 B), manifest ac23d5f2...
+  (25,905 B); orchestration/launcher unchanged (75241bf3/9173ca0d); pins unchanged; selftests
+  53/0 12/0 6/0 9/0; A28 witness sandbox: mgmt-only valid=1/mgmt, proven-direct valid=1/direct
+  (count 47), assoc-only valid=1/assoc, auth-only valid=1/auth, no-witness valid=0/none.  Preserved
+  round385-a111 untouched; live A118 untouched; no fire/device/flash.
 
 ## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
 
