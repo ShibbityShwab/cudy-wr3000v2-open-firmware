@@ -1,3 +1,20 @@
+FIX77c (round479, HOST-ONLY re-freeze v9: dfd byte label/derivation corrected, audit NO-GO #2):
+  Little-endian word at CA 0x0015D804: byte[0x15D804] = low byte; byte[0x15D805] = bits 8-15.  dfdW=
+  (word>>8)&0xff IS the dfd; the low byte is the NEIGHBOURING byte at CA 0x0015D804.  FIX both in-window
+  _iwrow and end-of-fire DP-DECIDERS: keep dfdW as THE dfd, relabel low byte as b804=(word&0xff)
+  '(byte at CA 0x0015D804, NEIGHBOUR)', REMOVE all dfdM mismatch semantics (word-only reader; no
+  independent byte read at 0x0015D805 claimed).  In-window row: '... dfdW=$dfdW
+  b804=$b804(neighbour_byte@CA15D804) ...'; end row states dfd = bits 8-15 of the word at CA
+  0x0015D804 = byte at 0x0015D805, b804 = low byte NEIGHBOURING.  Everything else unchanged
+  (background sampler at AP-up + wait, <=90 s ~2 Hz transition-only cap 200 SUMMARY; SMAC fix76
+  mapping; A28 witness; A33 0/2; guards/pins/launcher).
+  v9 SHAS: lineA-box.sh 695e10c26edd8089c5563d78a9f64c0e56a5161ea592a1ce394a5412aee7cc08 55142 B;
+  assoc-final-fire-lineA.sh 9d3445d3... 183619 B unchanged; WAVE-DIFF-fix73.txt
+  68bcf1ed16a422ab56a542c7fe377ca4917e2f449d9bfebd99184509be3b70d9 28503 B; orchestration/launcher
+  unchanged (75241bf3/9173ca0d); pins unchanged.
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  SANDBOX: word 0x00060505 -> dfdW=5 b804=5(neighbour_byte@CA15D804);
+  word 0x00060506 -> dfdW=5 b804=6(neighbour_byte@CA15D804) labelled, NOT a mismatch.  Preserved
+  round385-a111/live A118 untouched; no fire/device/flash.
 FIX77b (round478, HOST-ONLY re-freeze v8: dfd word/byte fix + sampler placement):
   Audit B1: v7 read a WORD at the byte CA 0x0015D805 (unaligned) and shifted it; containing word is
   CA 0x0015D804 (band0+0xDFC), byte CA 0x0015D805 (band0+0xDFD).  FIX both in-window _iwrow and the

@@ -14,3 +14,5 @@
 | 3 | 2026-12-11 21:05 CE (proven-env repeat #1) | no | 1 | eapol_posts=4 eapol_tx=4 | msg1=4 | 0 | 0 | eapol_mon=0 msg1_131=0 fromds=0 | n/a | n/a | n/a | no-air; client_authed=0 (A28 tx_completions=7; boot activity beacons 79/mon 152) |
 | 4 | 2026-12-11 21:25 CE (proven-env repeat #2, v6 wave) | no | 1 | eapol_posts=4 eapol_tx=4 | msg1=4 | 0 | 0 | eapol_mon=0 msg1_131=0 fromds=0 | n/a | n/a | n/a | no-air; client ASSOCIATED (A37 assoc=1 after 2s) but no 4-way; AC0 stop classified POST-BUILDER (builder_ran=1 submitted=0 db=2/st=1 head!=tail) |
 | 5 | 2026-12-11 21:45 CE (proven-env repeat #3, pending) | | | | | | | | | | | |
+
+| 6 | 2026-12-11 22:50 CE (v9 in-window fire) | no | 1 | eapol_posts=0 eapol_tx=0 | msg1=0 | 0 | 0 | eapol_mon=0 msg1_131=0 fromds=0 | n/a | n/a | n/a | in-window sampler WORKS (8 rows/90s, BEGIN trigger=AP-up, SUMMARY, END); boot class = CLIENT-ASSOC DUD (A37 assoc=0 after 90s); AC0 idle; no DP window exercised; proven-env rate now 1/4 air+connected |

@@ -198,7 +198,16 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
-  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix77b (re-freeze v8): audit B1 dfd fix + sampler placement.  Both the in-window sampler and the
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix77c (re-freeze v9): audit NO-GO #2 dfd fix.  A little-endian word at CA 0x0015D804 has
+  byte[0x15D804] in the low byte and byte[0x15D805] in bits 8-15: dfdW=(word>>8)&0xff is THE dfd; the
+  low byte is now labelled b804=(word&0xff) '(byte at CA 0x0015D804, NEIGHBOUR)' and ALL dfdM
+  mismatch semantics are removed (word-only reader, no independent byte read claimed).  In-window row:
+  'dfdW=$dfdW b804=$b804(neighbour_byte@CA15D804)'; end row states 'dfd = bits 8-15 of the
+  little-endian word at CA 0x0015D804 = byte at CA 0x0015D805; b804 = low byte ... NEIGHBOURING'.  v9
+  shas: wrapper 9d3445d3... unchanged, rung 695e10c2... (55,142 B), WAVE-DIFF 68bcf1ed... (28,503 B);
+  selftests 53/0 12/0 6/0 9/0; sandbox word 0x00060505 -> dfdW=5 b804=5(neighbour), 0x00060506 ->
+  dfdW=5 b804=6(neighbour) labelled NOT a mismatch.  Background sampler/stall cases unchanged; pins/
+  A28/A33/guards/launcher unchanged; preserved round385-a111 and live A118 untouched; no fire.* fix77b (re-freeze v8): audit B1 dfd fix + sampler placement.  Both the in-window sampler and the
   end-of-fire DP-DECIDERS row now read w at containing word CA 0x0015D804, print dfdW=(w>>8)&0xff,
   dfdB=w&0xff (word-only reader: low byte of the containing word IS the byte at CA 0x0015D805) and an
   explicit dfdM=OK|dfdMISMATCH flag.  Sampler now runs in the BACKGROUND from the AP-up boundary
