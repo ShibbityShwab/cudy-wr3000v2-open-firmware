@@ -198,7 +198,23 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
-  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix77c (re-freeze v9): audit NO-GO #2 dfd fix.  A little-endian word at CA 0x0015D804 has
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix78 (re-freeze v10): decisive per-VAP MAC address-chain read pack + client-dud classifier.  v9's
+  fire was a CLIENT-ASSOC DUD (client Authentication timed out; AP sees no 0x0B frames; assoc=0;
+  eapol_posts=0) = the original 0x0B pre-class drop host-observable.  b1 decode (memo
+  a118fix74-admission-decode.md sha 53671aa7): admission = per-VAP MAC block band0 CA 0x40042000 /
+  band1 CA 0x40062000, 16 slots stride 0x80, pair A +0xEC/+0xF0, pair B +0xF4/+0xF8; dud = slot holds
+  FACTORY 06:05:04:03:02:01 or zeros instead of 02:00:68:69:35:01.  New read-only rung rows
+  'A28 VAP-CHAIN' A1-A5: helper word 0x407D1C04/object 0x401D8000+(v-0x01000000)+h0..h3; perlink0
+  0x407D1C08 expect 0x00174BF0, chainbase0 0x4082CE90 expect 0x40042000, band1 perlink 0x4082DA18,
+  chainbase1 0x4082DCB8 expect 0x40062000; chain pairs 0x403FA000/0x4041A000+0x80*idx+0xEC/0xF0/
+  0xF4/0xF8 with NETDEV_OK/STALE_FACTORY/ZERO/OTHER verdict; band-bind byte 0x4082CBF1 + modes; driver
+  vap_set_mac witness or NOT_PRESENT.  New wrapper row 'A28 CLIENT CLASS': CLIENT_AUTH_TIMEOUT /
+  ASSOC_NO_4WAY / GOOD / UNKNOWN + counts.  Cleanup: stale dfdMISMATCH leftovers removed; v9 dfd
+  sandbox log staged (sandbox-test-fix77c.log sha 69783e27...).  v10 shas: wrapper ba1ab41f...
+  (184,603 B), rung f91cccdb... (57,895 B), WAVE-DIFF e1c24417... (32,367 B); selftests 53/0 12/0 6/0
+  9/0; sandbox chain NETDEV_OK/STALE_FACTORY/ZERO/OTHER correct, classifier CLIENT_AUTH_TIMEOUT/
+  ASSOC_NO_4WAY/GOOD correct.  Pins/A28/A33/guards/launcher unchanged; preserved round385-a111 and
+  live A118 untouched; no fire.* fix77c (re-freeze v9): audit NO-GO #2 dfd fix.  A little-endian word at CA 0x0015D804 has
   byte[0x15D804] in the low byte and byte[0x15D805] in bits 8-15: dfdW=(word>>8)&0xff is THE dfd; the
   low byte is now labelled b804=(word&0xff) '(byte at CA 0x0015D804, NEIGHBOUR)' and ALL dfdM
   mismatch semantics are removed (word-only reader, no independent byte read claimed).  In-window row:

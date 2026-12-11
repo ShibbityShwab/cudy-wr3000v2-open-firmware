@@ -1,3 +1,27 @@
+FIX78 (round480, HOST-ONLY re-freeze v10: per-VAP MAC chain read pack + client-dud classifier):
+  v9 fire = CLIENT-ASSOC DUD (client Authentication timed out; AP never sees the 0x0B frames; A37
+  assoc=0; eapol_posts=0) = original 0x0B pre-class drop host-observable.  b1 decode
+  (build/audit/a118fix74-admission-decode.md sha 53671aa7): admission = per-VAP MAC block band0 CA
+  0x40042000 / band1 CA 0x40062000, 16 slots stride 0x80, pair A +0xEC/+0xF0 (writer CA 0xBD038),
+  pair B +0xF4/+0xF8 (writer CA 0xBC830); dud = FACTORY 06:05:04:03:02:01 or zeros instead of
+  02:00:68:69:35:01.
+  ROWS: read-only 'A28 VAP-CHAIN' A1-A5 (helper word 0x407D1C04 expect 0x010067A8, helper object
+  0x401D8000+(v-0x01000000) h0..h3; perlink0 0x407D1C08 expect 0x00174BF0, chainbase0 0x4082CE90
+  expect 0x40042000, band1 perlink 0x4082DA18, chainbase1 0x4082DCB8 expect 0x40062000; chain pairs
+  0x403FA000/0x4041A000+0x80*idx+0xEC/0xF0/0xF4/0xF8 with NETDEV_OK/STALE_FACTORY/ZERO/OTHER verdict;
+  band-bind 0x4082CBF1 expect 0 + mode words 0x403FA050/54,0x4041A050/54; driver vap_set_mac witness
+  or NOT_PRESENT).  WRAPPER row 'A28 CLIENT CLASS': CLIENT_AUTH_TIMEOUT (timeouts>0,no associated) /
+  ASSOC_NO_4WAY / GOOD / UNKNOWN + counts.
+  CLEANUP: stale dfdMISMATCH leftovers removed; v9 dfd sandbox log staged at
+  build/audit/a118fix72/sandbox-test-fix77c.log sha
+  69783e2773a10b13d547a302aa069ecdc2fee95944182d6c949fefb9bea55b56.
+  v10 SHAS: assoc-final-fire-lineA.sh ba1ab41ff54752bf6d1acdc8648e5a5449e5cd37287a5967f35921adad2e2012
+  184603 B; lineA-box.sh f91cccdb1080d112ac04ca6910f061029cb4c13a3fde2ad140e7fcff3af445d7 57895 B;
+  WAVE-DIFF-fix73.txt e1c2441745510cfd171339f15860fe8fc0a51a9015d138b466da39ae6b68a218 32367 B;
+  orchestration/launcher/pins unchanged (75241bf3/9173ca0d).
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  SANDBOX: chain NETDEV_OK/STALE_FACTORY/ZERO/OTHER all correct;
+  classifier CLIENT_AUTH_TIMEOUT/ASSOC_NO_4WAY/GOOD all correct.  Preserved round385-a111/live A118
+  untouched; no fire/device/flash.
 FIX77c (round479, HOST-ONLY re-freeze v9: dfd byte label/derivation corrected, audit NO-GO #2):
   Little-endian word at CA 0x0015D804: byte[0x15D804] = low byte; byte[0x15D805] = bits 8-15.  dfdW=
   (word>>8)&0xff IS the dfd; the low byte is the NEIGHBOURING byte at CA 0x0015D804.  FIX both in-window
