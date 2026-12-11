@@ -8,6 +8,25 @@ NEW (A118-fix71b, round468 pins) - params 121 UNCHANGED (fix71 + audit-B1/B2 ran
   gates: CC=64 warnings=0 errors=0, ALL GATES PASS, params=121; FULL KAT 28/28 EXIT 0 (A68 122/122;
   TrackA-5 87/87; harness 55/55); fwd/rev identical (build/audit/a118fix71b/).
 
+FIX72 BASELINE (round469, HOST-ONLY - KNOWN-GOOD WPA2 A111 reproduced byte-identically):
+  memo build/audit/a118fix72-baseline.md sha
+  1f2ee9e406c4c1199fd421532e13944e44d4aac84e688957fb1dea1b2140f9a9.
+  Corrected fact: A111 module has 110 params (NOT 111; wave STAGE-MANIFEST + A51/A28 gates + provenance
+  log all pin 110).  Exact source = state after patch 0082 (patches/0082 sha a3c58ddf...), reconstructed
+  by reverse-applying 0088..0083 (rc=0), snapshot build/audit/a118fix72/tree-0082 (14 MB;
+  hi5622_data_tx.c sha 62f112ee...).
+  REPRODUCED EXACTLY, twice, byte-identical: module
+  20be382a7450cdf9e6fa541b84d336097f69bbbbfd7f34d6a690705f4a4c31b4 2,202,536 B 110 params; deploy
+  da61e79f27af4ed4cebdb61da7785a7183bea492a55edcf7dc1703c809b20b43 673,912 B 110 params; patch 0082
+  a3c58ddf...; A111 report fbbb4a87... => the preserved wave round385-a111 pins ALL match.
+  PATH-SENSITIVE: must build at the canonical tree path /home/shibbityshwab/stockparity/tree (the .ko
+  embeds comp_dir; a /tmp build gives 5f8663df.../e70c15e5...).  build script copy
+  /tmp/build-a111.sh sha 745dc667...; build logs build/audit/a118fix72/build-canon{1,2}.log.
+  Preserved wave needs NO edits; stage/restore helpers build/audit/a118fix72/stage-baseline-a111.sh
+  sha 9222b762... and restore-baseline-a118.sh sha 9fbdafe3... (syntax-checked, not executed).
+  A118 current deploy untouched (module bffe25d5..., params 121); canonical tree restored; no
+  bench/fire/flash this round.
+
 FIX71b (audit B1/B2): g1 item counter reads now validate the FULL accessed span and fail closed.
   B1: gbase must be in the driver's fw-RAM CA window INCLUDING the +0x10 word span:
   'gbase >= 0x00100000u && gbase <= 0x0217FFECu' (0x02180000 - 0x14) before reading gbase+0x10.

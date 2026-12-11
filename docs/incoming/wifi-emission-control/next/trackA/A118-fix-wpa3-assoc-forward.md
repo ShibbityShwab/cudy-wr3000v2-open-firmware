@@ -101,6 +101,29 @@ authored bytes must still be applied to F1b and re-verified/hash-pinned before a
 No firmware patch applied; no flash writes; module unchanged at the fix67 round (7ed2c3ee, params
 121, patch 0088 0dee3795) at that time.
 
+## A118-fix72 - KNOWN-GOOD WPA2 baseline (A111) reproduced byte-identically (round469, HOST-ONLY)
+
+* D297/D299: the proven WPA2 configuration is the A111 era (wave round385-a111).  Memo:
+  build/audit/a118fix72-baseline.md (reasoning, recipe, staging).
+* CORRECTED FACT: the A111 module has **110 params** (not 111) - wave STAGE-MANIFEST, the wrapper's
+  A51/A28 gates (110) and the provenance log all pin 110.
+* EXACT SOURCE: state after patch 0082 (patches/0082-a111-ring-deciders.patch sha a3c58ddf...)
+  reconstructed by reverse-applying 0088..0083 to the current tree (all rc=0); snapshot preserved at
+  build/audit/a118fix72/tree-0082.
+* REPRODUCTION (byte-identical, twice): building that source at the CANONICAL tree path
+  (TREE=/home/shibbityshwab/stockparity/tree; .ko embeds comp_dir - a /tmp build gives 5f8663df...)
+  reproduces exactly:
+  module 20be382a7450cdf9e6fa541b84d336097f69bbbbfd7f34d6a690705f4a4c31b4 2,202,536 B 110 params;
+  deploy da61e79f27af4ed4cebdb61da7785a7183bea492a55edcf7dc1703c809b20b43 673,912 B 110 params;
+  patch 0082 a3c58ddf...; A111 report fbbb4a87... = the wave A111 pins (all match).
+  A118 current deploy artifact untouched (module bffe25d5... still in place; canonical tree restored).
+* Preserved wave needs NO edits (its pins are now reproducible/valid); stage/restore helpers:
+  build/audit/a118fix72/stage-baseline-a111.sh sha 9222b762..., restore-baseline-a118.sh sha 9fbdafe3....
+  Proof-era fire flags unchanged (wrapper lines 39-40: fix=1 ctl=1 aid=0 dtg=1 dtr=1 nl=1 dtm=2000
+  gap=20 keepalive=1000/0 stock_parity=1 vap_two_cycle=0 set_mac_twice=0 F1b CLIENT=1 CLIENT_EARLY=1
+  D2H_KICK_S=2 AP_MLME=1 AUTHGATE=0 DATA_TX_USER=1 ... AP_MLME_USER_RATE_IE=5 stock_bw20_zero=1).
+  Host-only: no bench contact/fire/flash in this round.
+
 ## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
 
 * Static decode (A12 sections 2/4-5, A13 G2/I1, A14 section 5.2): the group1 HCC item array is
