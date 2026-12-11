@@ -133,6 +133,15 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   sha 9cfdeca8... (stage/restore/idempotent/abort/rollback/fail-safe/dry-run/gates/timeout all
   exercised; live A118 canonical state untouched).  Manifest erratum: lineA-box.sh is 47,011 B
   (was listed 47,010; sha 2d95b14f... unchanged) - table corrected + ERRATA note appended.
+* fix72c: the LEAD-RUN orchestration wrapper now exports W as the RELATIVE literal
+  'build/linux-kbuild/waves/round385-a111' (the preserved A33 gate rejects absolute paths; the old
+  wrapper inherited W=$REPO/... and failed exit 16 before any capture/deploy/rung), bundles the full
+  PROOF_ENV block (incl. RATE_PROBE=2 + RATE_VECTOR_CFG=1, which the gate also requires and which
+  attempt 2 omitted), and runs a pre-fire gate re-implementation BEFORE staging so any mismatch aborts
+  with the A118 state untouched.  New sha stage-fire-restore-a111.sh cf15242e...; sandbox evidence
+  build/audit/a118fix72/sandbox-test-fix72c.log sha a5c2efa7... (stub wrapper echoed
+  STUB_W=build/linux-kbuild/waves/round385-a111 + STUB_GATE=PASS; success path + fast-fail-before-stage
+  + dry-run tested; live A118 untouched).  Stage/restore scripts unchanged (053eab50... / b5d7fb04...).
 
 ## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
 

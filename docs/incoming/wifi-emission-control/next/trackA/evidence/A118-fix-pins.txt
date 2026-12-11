@@ -27,6 +27,34 @@ FIX72 BASELINE (round469, HOST-ONLY - KNOWN-GOOD WPA2 A111 reproduced byte-ident
   A118 current deploy untouched (module bffe25d5..., params 121); canonical tree restored; no
   bench/fire/flash this round.
 
+FIX72c (round470, HOST-ONLY orchestration W/PROOF_ENV fix):
+  orchestration stage-fire-restore-a111.sh sha
+  cf15242ea89c582be9fa057ccfeb70cb266c05e10fd1ef05c91bbc6dd03fd608 (stage/restore unchanged:
+  053eab50... / b5d7fb04...).
+  ROOT CAUSE: the preserved A33 gate (wrapper lines 43-46) requires W as the RELATIVE literal
+  'build/linux-kbuild/waves/round385-a111'; the old wrapper exported W=$REPO/... (absolute) -> child
+  gate exit 16 before capture/deploy/rung (both lead attempts aborted safely, A118 restored).
+  SECOND REQUIREMENT found in the gate (lines 32-41): RATE_PROBE=2 + RATE_VECTOR_CFG=1 (A55f-rate-
+  vector) - missing from the attempt-2 list.
+  FIX: W_REL exported as W (relative literal); WABS=$REPO/$W_REL for own checks/attempt preservation;
+  PROOF_ENV block exported unconditionally (AP_MLME_ASSOC_FIX=1 MGMT_CTL_PARITY=1 ASSOC_TX_AID=0
+  DATA_TX_AP_GATE=1 DATA_TX_RECOVER=1 AP_MLME_NOTIFY_LATE=1 DATA_TX_TIMEOUT_MS=2000 FRAME_GAP_MS=20
+  KEEPALIVE_MS=1000 KEEPALIVE_SHAPE=0 STOCK_PARITY=1 VAP_TWO_CYCLE=0 SET_MAC_TWICE=0
+  FW_ARG=FIRMWARE.F1b.bin CLIENT=1 CLIENT_EARLY=1 D2H_KICK_S=2 EMISSION=1 MGMT_FILTER=1
+  ALLOW_FRAMES=4096 AP_MLME=1 PAIRB=0 AUTHGATE=0 STOCK_SETMAC_ONCE=0 DATA_TX_USER=1
+  AP_MLME_USER_CFG=1 DATA_TX_KICK=1 DATA_TX_NOTIFY_MODE=1 AP_MLME_STA_VAP_INFO=2 AP_MLME_BAND_CTX=1
+  AP_MLME_USER_RATE_IE=5 STOCK_BW20_ZERO=1 RATE_PROBE=2 RATE_VECTOR_CFG=1 W=build/linux-kbuild/
+  waves/round385-a111); prefire_gate() replicates the wrapper A33 conditions + W case-match BEFORE
+  staging (fail = nothing touched); traps/restore semantics unchanged; attempt dir preserved.
+  SANDBOX (stub wrapper, no bench): sandbox-test-fix72c.log sha
+  a5c2efa76d14e11835c252addd29b7d2aed87dbd0c4350ec70044be6ef6fed69 - TEST A success: child echoed
+  STUB_W=build/linux-kbuild/waves/round385-a111, STUB_GATE=PASS RATE_PROBE=2 RATE_VECTOR_CFG=1,
+  fire exit 0, attempt preserved, RESTORE OK, orch exit 0; TEST B deliberate RATE_PROBE=1 -> pre-fire
+  gate fail exit 1 BEFORE staging (no backups, A118 untouched); TEST C dry-run exit 0.
+  LIVE A118 untouched: module bffe25d5 (2,356,664 B, 121 params), deploy 9fe0d0bd (738,200 B), no
+  backup dirs, canonical tree = A118 tree.  Memo build/audit/a118fix72-baseline.md section 9; no fire,
+  no bench contact, no flash.
+
 FIX72b (round469, HOST-ONLY audit hardening of the A111 baseline tooling):
   memo build/audit/a118fix72-baseline.md sha
   fb21a3a65a38e256bc6abb39ac41df03ae03a69737aef67c39932679ab2a1dbf.
