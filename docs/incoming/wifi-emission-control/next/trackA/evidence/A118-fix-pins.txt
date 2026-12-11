@@ -1,3 +1,17 @@
+FIX79b (round484, HOST-ONLY re-freeze v14: DP-COMPL audit NO-GO fixes):
+  B1: REMOVED '/root/a28-dpc-class.txt' write (classification printed as 'A28 DP-COMPL CLASS:' row only;
+  box strictly read-only).  B2: DPC_PID="" initialized at the W6 state init; sampler started only in
+  the success branch; join guarded '[ -n "${DPC_PID:-}" ] && wait "$DPC_PID"' (SKIPPED-NOIF path no
+  longer waits on unrelated jobs).  B3: fail-closed parser - missing/non-numeric posts/completed
+  start/end => CLASS=DATA_UNAVAILABLE; end<start => CLASS=COUNTER_RESET; else NO_SUBMIT /
+  SUBMITTED_NO_COMPLETION / COMPLETION_OK + DROPS_FULL; raw start/end counters always printed.
+  Everything else identical (sampler phase/placement, AC0/SMAC rows, AP-up sampler/end deciders,
+  A28 witness, A33 0/2, SMAC mapping, filter/classifier, VAP-CHAIN, guards/pins/launcher).
+  v14 SHAS: lineA-box.sh 99b77a923e84fe6c5f6d0026ae9fb5396e18491265bf7a0184499815b411fc4b 64511 B; assoc-final-fire-lineA.sh ba1ab41f... 184603 B (unchanged);
+  WAVE-DIFF-fix73.txt 995fd67c086898af0b03c11bde7dc525cebdff66e1ff32ffb7b11bc3bdd97545 40433 B; staged v14 sandbox log
+  build/audit/a118fix72/sandbox-test-fix79b.log sha 184171468656b7210e1e80687f8610bd85c79a7558b78d84322ab3a10dca65f5;
+  orchestration/launcher unchanged (75241bf3/9173ca0d).
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  Preserved round385-a111/live A118 untouched; no fire/device/flash.
 FIX79 (round483, HOST-ONLY re-freeze v13: DP-COMPLETION in-window sampler + classification):
   REPORT 672/D330 GOOD boot: WPA2 4-way complete + msg1 on air, but A96 PING 2/0, A93 3/0, A53 W7
   client_to_ap=0 ap_to_client=0, driver 'data-tx tx: posts=16 completed=0 ... dropped(full=27 ...)'.

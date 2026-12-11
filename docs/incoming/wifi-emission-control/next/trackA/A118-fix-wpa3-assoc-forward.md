@@ -198,7 +198,17 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
-  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix79 (re-freeze v13): DP-COMPLETION sampler + classification for the GOOD-boot data-plane stall.
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix79b (re-freeze v14): DP-COMPL audit NO-GO fixes.  B1: removed the /root/a28-dpc-class.txt write
+  (classification is the printed 'A28 DP-COMPL CLASS:' row only; box strictly read-only).  B2:
+  DPC_PID initialized empty, sampler started only in the success branch, join guarded
+  '[ -n "${DPC_PID:-}" ] && wait "$DPC_PID"' (SKIPPED-NOIF no longer waits on unrelated background
+  jobs).  B3: parser fails closed - missing/non-numeric required counters => DATA_UNAVAILABLE;
+  end<start for posts/completed => COUNTER_RESET; else NO_SUBMIT / SUBMITTED_NO_COMPLETION /
+  COMPLETION_OK + DROPS_FULL; raw start/end counters always printed.  v14 shas: wrapper ba1ab41f...
+  unchanged (184,603 B), rung 99b77a923e84fe6c5f6d0026ae9fb5396e18491265bf7a0184499815b411fc4b (64,511 B), WAVE-DIFF 995fd67c086898af0b03c11bde7dc525cebdff66e1ff32ffb7b11bc3bdd97545 (40,433 B); staged sandbox log
+  sandbox-test-fix79b.log sha 184171468656b7210e1e80687f8610bd85c79a7558b78d84322ab3a10dca65f5 (normal + DATA_UNAVAILABLE + COUNTER_RESET); selftests 53/0 12/0
+  6/0 9/0.  Pins/A28/A33/guards/launcher unchanged; preserved round385-a111/live A118 untouched; no
+  fire.* fix79 (re-freeze v13): DP-COMPLETION sampler + classification for the GOOD-boot data-plane stall.
   REPORT 672/D330: GOOD boot completes WPA2 (msg1 on air, connected=1, A52 VALID-AP=1, A28 TXCOMP
   src=direct 6) but A96 PING 2/0, A93 3/0, A53 W7 client_to_ap=0 ap_to_client=0 and driver
   'data-tx tx: posts=16 completed=0 ... dropped(full=27 ...)' - submissions happen, completions never
