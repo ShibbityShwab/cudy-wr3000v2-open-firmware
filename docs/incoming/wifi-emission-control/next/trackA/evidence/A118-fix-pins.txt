@@ -87,6 +87,23 @@ FIX75 (round475, HOST-ONLY re-freeze v5: A28 witness fix + DP AC0 deciders + DP 
   assoc-only -> src=assoc count=2 valid=1; auth-only -> src=auth count=55 valid=1; no-witness ->
   src=none count=0 valid=0.  Preserved round385-a111 untouched (726c711f/2d95b14f); live A118
   untouched (bffe25d5/121, 9fe0d0bd/121, no backup dirs); no fire/device/flash; no secrets.
+FIX76 (round476, HOST-ONLY re-freeze v6: SMAC decider CA->PA mapping corrected):
+  REPORT 662: v5 SMAC rows read 0xffffffff; +0x406B8000 is CPU0 fw-RAM, not the SMAC window.  Verified
+  mapping: SMAC DTCM local 0x10000 = CA 0x410000; window BAR0 0x1D0000 -> phys 0x401D0000
+  (build/audit/a118fix74-smacreq-decode.md line 4; transport.c region 1).  PA = 0x401D0000 +
+  (CA - 0x410000): 0x00411994->0x401D1994 (expect 0x4004C000), 0x00414334->0x401D4334 (expect local
+  0x0001651C), 0x00411AC0->0x401D1AC0, 0x004119BC->0x401D19BC, 0x00411BAC->0x401D1BAC,
+  0x004119AC->0x401D19AC, 0x00411C08->0x401D1C08.
+  RUNG: _smac() for every SMAC row; primary + legacy values with MAPPED/UNMAPPED verdicts; mapping
+  self-test row; macblk/slot5 PASS/CHECK/UNMAPPED.  READ-ONLY; no other change; pins/A33/A28/guards/
+  launcher unchanged.
+  v6 SHAS: lineA-box.sh 099fec7d532b36e66eadfe7faf9e4f09aafb721eccb9d8780c442bf3c446295a 51867 B;
+  assoc-final-fire-lineA.sh 9d3445d3... 183619 B (unchanged); WAVE-DIFF-fix73.txt
+  a3dbe1fd56a44e0a873d10b2cfc60d82911288c2ddb6dbdb2e3f1acac9dfcf6c 24776 B; orchestration/launcher
+  unchanged (75241bf3/9173ca0d).
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  SANDBOX: mapped -> macblk PASS 0x4004c000 / legacy UNMAPPED; slot5
+  PASS 0x0001651c / legacy UNMAPPED; unmapped -> all rows UNMAPPED flagged.  Preserved round385-a111/
+  live A118 untouched; no fire/device/flash.
 FIX74 (round474, HOST-ONLY PROOF_ENV correction to the PROVEN A111 pairing 0/2):
   Evidence: decoder15 memo build/audit/a118fix74-txpath-decode.md sha bba34bb6... (205 lines) - every
   proven Dec-9 A111 fire/smoke ran MGMT_CTL_PARITY=0 / DATA_TX_NOTIFY_MODE=2 (attempt7 PASS-FULL,
