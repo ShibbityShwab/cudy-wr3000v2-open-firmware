@@ -27,6 +27,34 @@ FIX72 BASELINE (round469, HOST-ONLY - KNOWN-GOOD WPA2 A111 reproduced byte-ident
   A118 current deploy untouched (module bffe25d5..., params 121); canonical tree restored; no
   bench/fire/flash this round.
 
+FIX72b (round469, HOST-ONLY audit hardening of the A111 baseline tooling):
+  memo build/audit/a118fix72-baseline.md sha
+  fb21a3a65a38e256bc6abb39ac41df03ae03a69737aef67c39932679ab2a1dbf.
+  stage-baseline-a111.sh 053eab50bc4fc73806c62896636afc9d236fc74ebc158cfd9905e657d4a02873
+  restore-baseline-a118.sh b5d7fb0400c0eafd7ce866c9fb8a079dc8a84cd7fb915d4fb061b36a6edddd98
+  stage-fire-restore-a111.sh(LEAD-RUN, not executed) 38f782476314d0b26e030e3f757a62d04c23aefdae541e3f7fbc1bc8b1f3af78
+  sandbox-test-fix72b.log 9cfdeca8865d73c7711d3ade801344f492a13f9b668713f2564595ef21438ce4
+  Corrections: (1) A118 artifact backups FATAL + sha256-verified BEFORE the tree move; (2) stage trap
+  EXIT/INT/TERM auto-restore + post-stage pin verification before STAGED OK; (3) restore validates
+  backups (sha/size/121 params/>=40 .c/marker) BEFORE deleting anything, idempotent; (4) orchestration
+  wrapper: stage -> pin verify -> preserved wave round385-a111 UNCHANGED with timeout 600 -> restore on
+  EVERY exit path, CONFIRM_FIRE=YES + RECOVERY_DOOR_ARMED=YES + bench-link gates, attempt dir preserved;
+  (5) manifest erratum: lineA-box.sh actual 47,011 B (listed 47,010; sha 2d95b14f... unchanged) - table
+  corrected + ERRATA appended to wave STAGE-MANIFEST.md (sha 571e46ad...).  Sandbox tests (sb1..sb5):
+  stage success / restore success / idempotent restore / abort-before-move / rollback-after-move /
+  restore fail-safe (missing backup refuses, staged tree intact) / orchestration --dry-run exit 0 /
+  operator+recovery gate aborts / timeout-wrapped run - all as expected.  LIVE A118 canonical state
+  NOT touched: artifacts module bffe25d5 (2,356,664 B, 121 params) / deploy 9fe0d0bd (738,200 B), no
+  tree-a118-current or artifacts-a118-current present, canonical tree = A118 tree (CLS5 marker).
+
+FIX72 baseline (round469, HOST-ONLY): A111 reproduced byte-identically - memo
+  build/audit/a118fix72-baseline.md sha fb21a3a6...; module
+  20be382a7450cdf9e6fa541b84d336097f69bbbbfd7f34d6a690705f4a4c31b4 2,202,536 B 110 params; deploy
+  da61e79f27af4ed4cebdb61da7785a7183bea492a55edcf7dc1703c809b20b43 673,912 B 110 params; patch 0082
+  a3c58ddf...; A111 report fbbb4a87...; canonical-path build recipe (comp_dir-sensitive; /tmp build
+  5f8663df/e70c15e5); build script /tmp/build-a111.sh sha 745dc667...; tree snapshot
+  build/audit/a118fix72/tree-0082; preserved wave round385-a111 pins satisfied.
+
 FIX71b (audit B1/B2): g1 item counter reads now validate the FULL accessed span and fail closed.
   B1: gbase must be in the driver's fw-RAM CA window INCLUDING the +0x10 word span:
   'gbase >= 0x00100000u && gbase <= 0x0217FFECu' (0x02180000 - 0x14) before reading gbase+0x10.

@@ -123,6 +123,16 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   gap=20 keepalive=1000/0 stock_parity=1 vap_two_cycle=0 set_mac_twice=0 F1b CLIENT=1 CLIENT_EARLY=1
   D2H_KICK_S=2 AP_MLME=1 AUTHGATE=0 DATA_TX_USER=1 ... AP_MLME_USER_RATE_IE=5 stock_bw20_zero=1).
   Host-only: no bench contact/fire/flash in this round.
+* fix72b (audit hardening): stage/restore/orchestration scripts rewritten abort-safe - fatal
+  sha256-verified A118 backups BEFORE the tree move, EXIT/INT/TERM auto-restore, post-stage pin
+  verification before STAGED OK, restore validates backups before deleting anything (idempotent),
+  and a LEAD-RUN orchestration wrapper (stage -> verify -> preserved wave with timeout 600 -> restore
+  on every exit; CONFIRM_FIRE + RECOVERY_DOOR_ARMED + bench-link gates; attempt dir preserved).
+  Shas: stage-baseline-a111.sh 053eab50..., restore-baseline-a118.sh b5d7fb04...,
+  stage-fire-restore-a111.sh 38f78247...; sandbox evidence build/audit/a118fix72/sandbox-test-fix72b.log
+  sha 9cfdeca8... (stage/restore/idempotent/abort/rollback/fail-safe/dry-run/gates/timeout all
+  exercised; live A118 canonical state untouched).  Manifest erratum: lineA-box.sh is 47,011 B
+  (was listed 47,010; sha 2d95b14f... unchanged) - table corrected + ERRATA note appended.
 
 ## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
 
