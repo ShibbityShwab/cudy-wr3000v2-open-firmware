@@ -8,3 +8,5 @@
 | # | time (CE) | AP dud? | ap_ready | eapol_posts/tx | msg1 | client_rx | connected | A69 eapol_to_client / fromds / prot_data | ping c->AP | ping AP->c | wedge/cls5 | verdict |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | 2026-12-11 18:14 CE | no (attempt1, no retry) | 1 | eapol_posts=4 eapol_tx=4 | msg1=4 | 1 | 0 | eapol_to_client=0 fromds=0 prot_data=1 | n/a (rung has no A96 ping step) | n/a | wedge=0/0/0/0 dfdb=0 dfda=0 | AP gate PASS; msg1 posted but NOT on air; client not connected - NOT the WPA2 working configuration |
+
+| 2 | 2026-12-11 20:00 CE (proven-env A111 baseline fire, fix74) | no dud | 1 | eapol_posts=3 eapol_tx=3 | msg1=1 | 1 | **CONNECTED=1** | **eapol_mon=2 msg1_131=1; fromds=2 to_client=2 prot_data=19** | 2/0 (0%) | 0/3 (0%) | n/a (A111 era) | **EAPOL msg1 radiant + WPA2 4-way complete (MSG1 ON AIR, 131 B FromDS); ping/data plane still failing; run label INVALID via A28 validity (a28_valid=0) only** |
