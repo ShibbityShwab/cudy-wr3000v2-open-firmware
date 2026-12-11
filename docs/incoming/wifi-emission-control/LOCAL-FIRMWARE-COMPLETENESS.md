@@ -57,3 +57,9 @@ Every measured boot follows the existing audited fire discipline:
 ## 6. Non-goals (unchanged)
 
 No upstream submission; no WiFi-firmware patch without explicit owner approval; no blind flash writes; no secrets/vendor blobs in tracked text; UART stays read-only; every fire attempt preserved; independent audit before every fire.
+
+## 7. OWNER DECISIONS (2026-12-11) - RESOLVED
+
+* **Scope:** A - WPA2 4-way + EAPOL on air + client connected + reboot/recovery reliability on stock firmware. Bidirectional data and WPA3 are **documented firmware-side blockers**, not stock-firmware gate items (D332).
+* **Firmware-side path:** AUTHORIZED as a bounded, owner-approved investigation/patch lane (audited, recovery-gated, inactive pair B, no blind writes) (D333). Targets: DP TX rptr/consumer stall; pre-class 0x0B admission drop. Any changed firmware image requires a written patch plan + independent audit + recovery-gated fire first.
+* **Implication for the gate:** A1-A7 are the scope-A bars (boot reliability, AP start, WPA2 4-way/air/connected, recovery); A4's bidirectional ping becomes a firmware-lane target tracked separately; WPA3 remains out of the stock-firmware gate.

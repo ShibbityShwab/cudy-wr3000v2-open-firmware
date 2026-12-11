@@ -1,3 +1,21 @@
+FIX79 (round483, HOST-ONLY re-freeze v13: DP-COMPLETION in-window sampler + classification):
+  REPORT 672/D330 GOOD boot: WPA2 4-way complete + msg1 on air, but A96 PING 2/0, A93 3/0, A53 W7
+  client_to_ap=0 ap_to_client=0, driver 'data-tx tx: posts=16 completed=0 ... dropped(full=27 ...)'.
+  Added read-only background sampler 'A28 DP-COMPL BEGIN/row/SUMMARY/END' at the A96/A53 data/ping
+  phase (W6 pickup): <=45 s ~2 Hz transition-only cap 200 SUMMARY; samples data-tx counters
+  posts/completed/protected/unprotected/dropped/full/timeouts (same data_tx_status source as A96/A53),
+  AC0 ctrl CA 0x00175000 words, doorbell 0x40044064, status 0x4004C024, anchors CA
+  0x0015D7FC/0x0015D800, dfdW=(word@0x0015D804>>8)&0xff, fix76-mapped SMAC rows (macblk/framectl/
+  slot5/desccls/builder_ran/staged/submitted), MAC 0x4004C008 + 0x4004C920; joined by 'wait' before
+  DTX_B/DTX_A.  One-line classification 'A28 DP-COMPL CLASS': NO_SUBMIT (posts_end==posts_start) |
+  SUBMITTED_NO_COMPLETION (posts>0 and completed_end==completed_start) | COMPLETION_OK
+  (completed_end>completed_start) + DROPS_FULL when dropped/full increments; raw start/end counters.
+  Existing AC0 AP-up sampler and end-of-fire deciders unchanged; A28 witness/A33 0/2/SMAC mapping/
+  classifier/VAP-CHAIN/guards/launcher unchanged.
+  v13 SHAS: lineA-box.sh debed4cad1282c7efe5fb0fa6980175cae2adc286f1f409c504f69d7b3b3f39b 64086 B; assoc-final-fire-lineA.sh ba1ab41f... 184603 B
+  (unchanged); WAVE-DIFF-fix73.txt a0c4da58c0cb8d7a01cf41bad1fb35dfad8fe8335875bfa9325e51a02c19d6eb 39312 B; staged sandbox log
+  build/audit/a118fix72/sandbox-test-fix79.log sha d73eaaa84f37ec912b041bcf0f62ed6bda1e33ebe2bdcfa26675e3a8516f83f5.
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  Preserved round385-a111/live A118 untouched; no fire/device/flash.
 FIX78c (round482, HOST-ONLY re-freeze v12: VAP-CHAIN A3 idx/verdict fix + fail-closed guards):
   Fire-attempt-25691211T135839Z: A3 idx=/verdict= EMPTY (v11 had removed IDX computation and _chainv
   definition); band1 pairA=0x00000605/0x04030205 unclassified; A2 perlink1=0x00000100.

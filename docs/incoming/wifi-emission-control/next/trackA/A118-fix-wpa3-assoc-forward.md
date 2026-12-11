@@ -198,7 +198,21 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
-  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix78c (re-freeze v12): first v11 classification fire showed A3 idx=/verdict= empty (v11 had
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix79 (re-freeze v13): DP-COMPLETION sampler + classification for the GOOD-boot data-plane stall.
+  REPORT 672/D330: GOOD boot completes WPA2 (msg1 on air, connected=1, A52 VALID-AP=1, A28 TXCOMP
+  src=direct 6) but A96 PING 2/0, A93 3/0, A53 W7 client_to_ap=0 ap_to_client=0 and driver
+  'data-tx tx: posts=16 completed=0 ... dropped(full=27 ...)' - submissions happen, completions never
+  arrive.  New read-only background sampler 'A28 DP-COMPL BEGIN/row/SUMMARY/END' at the A96/A53
+  data/ping phase: <=45 s ~2 Hz transition-only cap 200 SUMMARY; samples data-tx counters
+  (posts/completed/protected/unprotected/dropped/full/timeouts from the same data_tx_status source),
+  AC0 ctrl words, doorbell 0x40044064, status 0x4004C024, anchors 0x0015D7FC/0x0015D800, dfdW, the
+  fix76-mapped SMAC rows and MAC 0x4004C008/0x4004C920; joined by 'wait' before DTX_B/DTX_A.  New
+  one-line 'A28 DP-COMPL CLASS': NO_SUBMIT / SUBMITTED_NO_COMPLETION / COMPLETION_OK + DROPS_FULL
+  flag with raw start/end counters.  Staged sandbox log sandbox-test-fix79.log covers NO_SUBMIT,
+  SUBMITTED_NO_COMPLETION+DROPS_FULL (observed case: posts=0->16 completed=0->0 dropped=0->13
+  full=0->27), COMPLETION_OK (completed 0->8 and 0->12).  v13 shas: rung debed4cad1282c7efe5fb0fa6980175cae2adc286f1f409c504f69d7b3b3f39b, WAVE-DIFF a0c4da58c0cb8d7a01cf41bad1fb35dfad8fe8335875bfa9325e51a02c19d6eb; wrapper ba1ab41f...
+  unchanged; selftests 53/0 12/0 6/0 9/0.  Pins/A28/A33/guards/launcher unchanged; preserved
+  round385-a111/live A118 untouched; no fire.* fix78c (re-freeze v12): first v11 classification fire showed A3 idx=/verdict= empty (v11 had
   dropped the IDX computation and _chainv definition) and band1 pairA=0x00000605/0x04030205
   unclassified.  Fixed: IDX from A1 h2 + 0..15 bounds guard (A1b row; out-of-range fail-closed);
   _chainv restored before use; A3 prints idx=<h2> and per-band verdict=NETDEV_OK|STALE_FACTORY|ZERO|
