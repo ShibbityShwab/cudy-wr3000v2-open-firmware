@@ -55,6 +55,40 @@ FIX72c (round470, HOST-ONLY orchestration W/PROOF_ENV fix):
   backup dirs, canonical tree = A118 tree.  Memo build/audit/a118fix72-baseline.md section 9; no fire,
   no bench contact, no flash.
 
+FIX73b (round472, HOST-ONLY re-freeze v2: audit residual guards 1-3 + 4/5 in the A111 package):
+  package amended in place (never fired; preserved round385-a111 untouched; pins 20be382a/2,202,536/110,
+  da61e79f/673,912/110, patch 0082 a3c58ddf unchanged).
+  GUARD 1: a53_logstore_row accepts a witness row only when non-empty and NOT *SKIPPED*; SKIPPED/empty
+  rows are skipped and the chain continues (live -> a51-pre -> marker-gated a43 -> box-out A43 line).
+  GUARD 2: A43 snapshot/box-out fallback only when the CURRENT attempt's box-out.log has the rung
+  marker '== A43 BANDSTAGE:' (box-out truncated per run); rung deletes /root/a43-h2d_status.txt at
+  start and rewrites it with 'A43_H2D_SNAPSHOT ts=' token after the A43 dump; wrapper promotion
+  requires the marker; orchestration pre-clears the box file before the rung.
+  GUARD 3: prefire_gate validates W_REL against the wrapper's allowed list (round385-a111 |
+  round467-a111-rebaseline) and W==W_REL -> bad W_TARGET fast-fails BEFORE staging.
+  GUARD 4: stage checks canonical $S/tree/hi5622_wifi.ko bffe25d5/2,356,664/121 before the tree move;
+  restore verifies the tree-backup module; cleanup trap installed BEFORE the backup step (orphan
+  artifacts-a118-current removed; standalone INT->130 / TERM->143 traps); bench-link gate is now a
+  HARD requirement.  GUARD 5: orchestration records 'A53 W4 SOURCE' from the run fire.log into
+  fire-attempt-<ts>/a53-w4-source.txt.
+  RE-FROZEN SHAS: assoc-final-fire-lineA.sh
+  b77bfa0e5c4106c3c5ac975d742302ae6c26a7680101c5efab92978688ef7ba8 181563 B; lineA-box.sh
+  5f8e8838346d7704554a32c935d7414e55b32a4be254e2e802ae4cbbd1860432 47475 B; launch unchanged
+  70f4c352...; WAVE-DIFF-fix73.txt 2715764f1d28f0b76b30a8bd2605da7bda32d38e288e6cd73ef97d32b58dccc5
+  (142 lines, 7 hunks); STAGE-MANIFEST.md (v2) 6d238a76d56a24a7dbf2a51108a3cdd43da577676f0c40d163a10cc8d7b6b9ae
+  16659 B.  Orchestration stage-fire-restore-a111.sh sha
+  0b6f5073a877281e75ffb72c0245a88b58e73019f5b660eb58a165f4dce69984; stage-baseline-a111.sh
+  9a597559fcab8ac974a690ec537aa2be3c66d47628e90ec282683fde388cae8d; restore-baseline-a118.sh
+  fd6fed0205a3158073081e3f2ad6e0a7b2eb7273cacbc762b42505411d3b739a.
+  SELFTESTS: a55-checks 53/0; witness-rows 12/0; duration 6/0; beacon-gate 9/0.
+  SANDBOX DEMOS (no bench): (a) SKIPPED witness row skipped -> box-out grades W4 OK=1; fresh A43
+  snapshot witness used (OK=1); (b) stale a43 snapshot + stale box-out without current-run marker ->
+  OK=0 (cannot grade); (c) bad W_TARGET bogus/allowed-but-missing/existing-bogus -> pre-fire fast-fail,
+  exit 1, no staging; (d) success stub path with bench-link gate PASS, STAGED OK, fire 0, attempt dir
+  w4-source written, RESTORE OK, exit 0.  Evidence sandbox-test-fix73b.log sha
+  814b79950a02a572d8130fd8c5ec691cd52e4d8d6f17aa41db7dc9852ddaeb19.  Live A118 untouched
+  (bffe25d5/121, 9fe0d0bd/121, no backup dirs); no fire/device/flash; no secrets.
+
 FIX73 (round471, HOST-ONLY W4 instrument fix + re-baselined wave; NO fire):
   package build/linux-kbuild/waves/round467-a111-rebaseline (copy of preserved round385-a111 +
   instrument fixes only; preserved wave untouched; module 20be382a/2,202,536/110, deploy

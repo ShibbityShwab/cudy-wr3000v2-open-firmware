@@ -156,6 +156,21 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   beacon-gate 9/0.  W4 fallback demo against the preserved attempt box-out.log (no device):
   KIND=boxout OK=1 with head/tail/chunk values.  Orchestration default W_TARGET now the rebaseline
   wave (sha d9240437...); stub sandbox test passed.  Live A118 untouched; host-only.
+* fix73b (re-freeze v2): audit residual guards 1-3 (+4/5) implemented in the amended package -
+  (1) a53_logstore_row skips empty/SKIPPED witness rows and CONTINUES the chain; (2) freshness: the
+  A43 snapshot/box-out fallback is consumed only with the current-run '== A43 BANDSTAGE:' marker, the
+  rung pre-deletes /root/a43-h2d_status.txt and rewrites it with an A43_H2D_SNAPSHOT ts token, the
+  wrapper promotion requires the marker, and the orchestration pre-clears the box file; (3) prefire_gate
+  validates W_REL against the wrapper's allowed list (round385-a111 | round467-a111-rebaseline) and
+  W==W_REL (bad W_TARGET fast-fails before staging); (4) stage validates the canonical tree module
+  bffe25d5/121 before the tree move, restore verifies the tree-backup module, cleanup trap installed
+  before the backup (orphan artifacts-a118-current removed; INT->130/TERM->143), bench-link gate is now
+  mandatory; (5) attempt dir records A53 W4 SOURCE.  Re-frozen: wrapper b77bfa0e... (181,563 B), rung
+  5f8e8838... (47,475 B), WAVE-DIFF 2715764f... (142 lines/7 hunks), manifest 6d238a76... (16,659 B);
+  orchestration 0b6f5073..., stage 9a597559..., restore fd6fed02....  Selftests 53/0, 12/0, 6/0, 9/0;
+  sandbox demos a-d pass (SKIPPED fall-through, stale-evidence refusal, bad-W_TARGET fast-fail,
+  success stub path); evidence sandbox-test-fix73b.log sha 814b7995....  Preserved round385-a111
+  untouched; live A118 untouched; no fire/device/flash.
 
 ## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
 
