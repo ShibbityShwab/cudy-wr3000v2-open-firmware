@@ -1,3 +1,18 @@
+FIX78b (round481, HOST-ONLY re-freeze v11: VAP-CHAIN A3/A4 consume A2 chainbase + fail-closed):
+  Audit B1: A2 chainbase words 0x40042000/0x40062000 were only printed; A3/A4 used literal
+  0x403FA000/0x4041A000.  FIX: CB0_PA=CB0+0x3B8000, CB1_PA=CB1+0x3B8000 (region-3 IO device CA ->
+  PA = CA + 0x3B8000; chainbase 0x40042000 -> 0x403FA000, 0x40062000 -> 0x4041A000, printed in the
+  A2b row); A3 chain pairs and A4 mode words use the derived PAs.  Chainbase mismatch => fail-closed:
+  A3 'CHAINBASE_MISMATCH (... expected 0x40042000/0x40062000) - SKIPPED, no NETDEV/STALE/ZERO/OTHER
+  verdict claimed'; A4 'SKIPPED (CHAINBASE_MISMATCH ... no hard-coded-block verdict)'.
+  Audit B2: real v10 sandbox log staged at build/audit/a118fix72/sandbox-test-fix78.log
+  sha 6a7233bfe85d76eae6fc37d4c62a6170dc73732cb27899691cd0ea52e2c1b9bc (chain verdicts +
+  fail-closed + classifier cases); earlier 69783e27 file = v9 dfd-only log.
+  v11 SHAS: lineA-box.sh 64cd810dfe3c0961557630fefa67ef316a66c3f676b68fe3c27310ff36a4bd2b 58494 B;
+  assoc-final-fire-lineA.sh ba1ab41f... 184603 B (unchanged); WAVE-DIFF-fix73.txt
+  e5a599b2ce9356b149db8efab5c0a6a42869b8027a3a67f2209145ec9fb350f1 32973 B; orchestration/launcher
+  unchanged (75241bf3/9173ca0d); pins unchanged.
+  SELFTESTS 53/0, 12/0, 6/0, 9/0.  Preserved round385-a111/live A118 untouched; no fire/device/flash.
 FIX78 (round480, HOST-ONLY re-freeze v10: per-VAP MAC chain read pack + client-dud classifier):
   v9 fire = CLIENT-ASSOC DUD (client Authentication timed out; AP never sees the 0x0B frames; A37
   assoc=0; eapol_posts=0) = original 0x0B pre-class drop host-observable.  b1 decode

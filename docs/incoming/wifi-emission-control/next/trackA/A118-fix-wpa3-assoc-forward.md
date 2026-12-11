@@ -198,7 +198,18 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
   unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
   STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
-  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix78 (re-freeze v10): decisive per-VAP MAC address-chain read pack + client-dud classifier.  v9's
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.* fix78b (re-freeze v11): audit B1 - the VAP-CHAIN A3/A4 rows now consume the A2 chainbase values:
+  CB0_PA=CB0+0x3B8000, CB1_PA=CB1+0x3B8000 (region-3 IO device CA -> PA = CA + 0x3B8000; 0x40042000 ->
+  0x403FA000, 0x40062000 -> 0x4041A000, printed in the new A2b row).  If the A2 chainbase words are not
+  the expected CAs the pack FAILS CLOSED: A3 row 'CHAINBASE_MISMATCH (... expected
+  0x40042000/0x40062000) - SKIPPED, no NETDEV/STALE/ZERO/OTHER verdict claimed'; A4 row 'SKIPPED
+  (CHAINBASE_MISMATCH ... fail-closed, no hard-coded-block verdict)'.  Audit B2: a real v10 sandbox
+  log is staged at build/audit/a118fix72/sandbox-test-fix78.log (chain NETDEV_OK/STALE_FACTORY/ZERO/
+  OTHER, chainbase-mismatch CHAINBASE_MISMATCH/SKIPPED, classifier CLIENT_AUTH_TIMEOUT/ASSOC_NO_4WAY/
+  GOOD/UNKNOWN); the earlier 69783e27 file is the v9 dfd-only log.  v11 shas: wrapper ba1ab41f...
+  unchanged (184,603 B), rung 64cd810d... (58,494 B), WAVE-DIFF e5a599b2... (32,973 B); selftests
+  53/0 12/0 6/0 9/0.  Pins/A28/A33/guards/launcher unchanged; preserved round385-a111 and live A118
+  untouched; no fire.* fix78 (re-freeze v10): decisive per-VAP MAC address-chain read pack + client-dud classifier.  v9's
   fire was a CLIENT-ASSOC DUD (client Authentication timed out; AP sees no 0x0B frames; assoc=0;
   eapol_posts=0) = the original 0x0B pre-class drop host-observable.  b1 decode (memo
   a118fix74-admission-decode.md sha 53671aa7): admission = per-VAP MAC block band0 CA 0x40042000 /
