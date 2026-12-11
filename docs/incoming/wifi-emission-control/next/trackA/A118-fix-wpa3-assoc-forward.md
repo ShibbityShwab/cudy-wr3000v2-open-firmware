@@ -171,6 +171,20 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   sandbox demos a-d pass (SKIPPED fall-through, stale-evidence refusal, bad-W_TARGET fast-fail,
   success stub path); evidence sandbox-test-fix73b.log sha 814b7995....  Preserved round385-a111
   untouched; live A118 untouched; no fire/device/flash.
+* fix73c (re-freeze v3): wave-name plumbing audit + A43 no-association dump fix.  Complete
+  enumeration: the ONLY wave-name allowlist is the A33 gate case list (lines 44/45), already
+  containing round467-a111-rebaseline; no other wave-name check in wrapper/rung (non-comment lines
+  wrapper 2, rung 0); orchestration prefire list already has both; A28 validity has NO wave-name/path
+  condition (formula evaluated verbatim: tx_completions=7 -> valid=1, =0 -> valid=0).  TRUE
+  second-fire cause: A28_TXCOMP=0 (zero 'mgmt TX completion' lines; first fire had 7) - a real
+  device/boot witness, gate NOT weakened (refire needs a boot that logs completions).  A43 fix: the
+  rung's else (no-association) branch now runs the same read-only A43 BANDSTAGE/logstore dump under
+  the AP_START=OK condition and writes /root/a43-h2d_status.txt with the ts token (normal assoc-path
+  dump preserved).  v3 shas: wrapper b77bfa0e... unchanged (181,563 B), rung 6ee48982... (48,393 B),
+  WAVE-DIFF d8300d3e... (157 lines/7 hunks), manifest b9892944... (19,805 B); selftests 53/0, 12/0,
+  6/0, 9/0; static/sandbox demos pass (A33 accept/reject 12 tokens; A28 formula 1/0 by TXCOMP; A43
+  else-block executes with stubs, marker_state=else_branch, snapshot written).  Pins unchanged;
+  preserved round385-a111 untouched; live A118 untouched; no fire/device/flash.
 
 ## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
 

@@ -55,6 +55,30 @@ FIX72c (round470, HOST-ONLY orchestration W/PROOF_ENV fix):
   backup dirs, canonical tree = A118 tree.  Memo build/audit/a118fix72-baseline.md section 9; no fire,
   no bench contact, no flash.
 
+FIX73c (round473, HOST-ONLY re-freeze v3: wave-name audit + A43 no-association dump):
+  WAVE-NAME CHECKS (complete): only the A33 gate case list (wrapper lines 44/45) enumerates waves and
+  it already includes round467-a111-rebaseline; no other wave-name allowlist/validator in wrapper or
+  rung (non-comment wave-name lines: wrapper 2, rung 0); orchestration prefire list already has both;
+  A28 validity has NO wave-name/path condition (extract-verbatim formula: tx_completions=7 ->
+  A28_VALID=1; =0 -> 0).  SECOND-FIRE TRUE CAUSE: A28_TXCOMP=0 (zero 'mgmt TX completion' dmesg
+  lines; first A111 fire had 7) - real device/boot witness, gate NOT weakened; flagged to lead.
+  A43 FIX: rung else branch (no client association) now runs the same read-only A43 BANDSTAGE/
+  logstore dump under the AP_START=OK condition and writes /root/a43-h2d_status.txt with the
+  A43_H2D_SNAPSHOT ts token; normal assoc-path dump preserved.
+  v3 SHAS: assoc-final-fire-lineA.sh b77bfa0e... 181563 B (unchanged); lineA-box.sh
+  6ee489829c9d44651a72385a9950db2444851616bb72ca7469610c3cccddd30b 48393 B; WAVE-DIFF-fix73.txt
+  d8300d3e99fa464a3f20a821f277dfb6c053e217eb50865e7413515ce11c8d4b (157 lines/7 hunks);
+  STAGE-MANIFEST.md (v3) b989294464e9d2be95bfaa14207a5597cef127dca5570514740282f1c7ff80b6 19805 B.
+  Pins unchanged (20be382a/2,202,536/110; da61e79f/673,912/110).  SELFTESTS: a55-checks 53/0;
+  witness-rows 12/0; duration 6/0; beacon-gate 9/0.  STATIC/SANDBOX DEMOS (host-only): A33 pattern
+  accept/reject (12 tokens: rebaseline+round385 ACCEPT; research/bogus REJECT); A28 formula on the
+  rebaseline path 1/0 by TXCOMP witness; extracted A43 else-block executes with stubbed sysfs/dmesg
+  (BANDSTAGE + H2D SNAPSHOT lines, snapshot written, marker_state=else_branch, assoc path present).
+  Evidence sandbox-test-fix73c.log sha
+  cc7f178a93f168278d1dcb6e1339eb105cb7c32a1cf5900e7fab3b3bf0651317.  Preserved round385-a111
+  untouched (726c711f/2d95b14f); live A118 untouched (bffe25d5/121, 9fe0d0bd/121); no fire/device/
+  flash; no secrets.
+
 FIX73b (round472, HOST-ONLY re-freeze v2: audit residual guards 1-3 + 4/5 in the A111 package):
   package amended in place (never fired; preserved round385-a111 untouched; pins 20be382a/2,202,536/110,
   da61e79f/673,912/110, patch 0082 a3c58ddf unchanged).
