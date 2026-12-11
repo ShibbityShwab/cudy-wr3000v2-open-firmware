@@ -185,6 +185,20 @@ No firmware patch applied; no flash writes; module unchanged at the fix67 round 
   6/0, 9/0; static/sandbox demos pass (A33 accept/reject 12 tokens; A28 formula 1/0 by TXCOMP; A43
   else-block executes with stubs, marker_state=else_branch, snapshot written).  Pins unchanged;
   preserved round385-a111 untouched; live A118 untouched; no fire/device/flash.
+* fix74: PROOF_ENV corrected to the PROVEN A111 pairing MGMT_CTL_PARITY=0 / DATA_TX_NOTIFY_MODE=2
+  (decoder15 memo sha bba34bb6: the 0/2 pair is the host gate of the A60 data_eapol_direct g0-id6
+  class-5 mirror, the only A111-era carrier proven to put EAPOL msg1 on air; every proven Dec-9 fire
+  ran 0/2, all Dec-11 re-fires ran 1/1).  Citations: memo fire table; preserved wrapper line 111
+  (MGMT_CTL_PARITY default 0 = accepted line); prior-dud/fire-attempt7-VALID-TXPLANE.log line 6 and
+  prior-smoke/fire-smoke-PROV-PASS.log line 6 (ctl=0 ntm=2) + line 49 (A28_GATE=PASS ctl=0/ntm=2);
+  Dec-11 identity.txt showed 1/1.  Orchestration PROOF_ENV + prefire gate now require exactly 0/2
+  (wrong values fast-fail before staging); launcher reference updated.  New shas: orchestration
+  75241bf3a6d0f68a390e05a7a51e963a703508bdbeac5693ff75ee0a681c0390 (was 0b6f5073...), launcher
+  9173ca0d5a16b767d29185441cf4971d6bc9620e9b17f00a7f5b442f2d58caae (was 70f4c352...), v4 manifest
+  4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.  Wrapper/rung unchanged; pins
+  unchanged; selftests 53/0, 12/0, 6/0, 9/0; sandbox stub child received STUB_CTL=0 STUB_NTM=2 +
+  STUB_GATE=PASS (fire exit 0, restore OK) and wrong ctl=1/ntm=1 fast-fail before staging.  Evidence
+  sandbox-test-fix74.log sha a31ee068...; no fire/device/flash; no secrets.
 
 ## A118-fix71 - g1 item[20]/[21] decode + READ-ONLY instrumentation (round468)
 

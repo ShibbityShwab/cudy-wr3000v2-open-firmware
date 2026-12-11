@@ -55,6 +55,32 @@ FIX72c (round470, HOST-ONLY orchestration W/PROOF_ENV fix):
   backup dirs, canonical tree = A118 tree.  Memo build/audit/a118fix72-baseline.md section 9; no fire,
   no bench contact, no flash.
 
+FIX74 (round474, HOST-ONLY PROOF_ENV correction to the PROVEN A111 pairing 0/2):
+  Evidence: decoder15 memo build/audit/a118fix74-txpath-decode.md sha bba34bb6... (205 lines) - every
+  proven Dec-9 A111 fire/smoke ran MGMT_CTL_PARITY=0 / DATA_TX_NOTIFY_MODE=2 (attempt7 PASS-FULL,
+  attempt10/11, proven smoke) while all Dec-11 re-fires ran 1/1; the 0/2 pair is the host gate of the
+  A60 data_eapol_direct g0-id6 class-5 mirror (tree-0082 hi5622_data_tx.c:808-809, gate :1435), the
+  only A111-era carrier proven to put EAPOL msg1 on air.  Citations: preserved wrapper line 111
+  (MGMT_CTL_PARITY default 0 = accepted line); prior-dud/fire-attempt7-VALID-TXPLANE.log line 6 and
+  prior-smoke/fire-smoke-PROV-PASS.log line 6 ('== emission=... ctl=0 ... ntm=2 ...'), both line 49
+  'A28_GATE=PASS ... ctl=0 (expect 0) ... ntm=2/2'; Dec-11 attempts a28/identity.txt read
+  mgmt_ctl_parity=1 / data_tx_notify_mode=1.
+  CHANGES: orchestration stage-fire-restore-a111.sh PROOF_ENV MGMT_CTL_PARITY=0 + DATA_TX_NOTIFY_MODE=2,
+  prefire_gate requires exactly 0/2 (wrong values fast-fail BEFORE staging); launcher
+  launch-a111-rebaseline.sh updated to 0/2.  Wrapper/rung UNCHANGED (b77bfa0e/6ee48982); A33 gate
+  still allows ctl 0/1 and ntm 1/2 (proven values pass); pins unchanged (20be382a/2,202,536/110,
+  da61e79f/673,912/110, patch 0082 a3c58ddf, F1b).
+  NEW SHAS: orchestration 75241bf3a6d0f68a390e05a7a51e963a703508bdbeac5693ff75ee0a681c0390;
+  launcher 9173ca0d5a16b767d29185441cf4971d6bc9620e9b17f00a7f5b442f2d58caae; v4 manifest
+  4a704b745039e5d60d1a342af3e7b605af4eaa10ce46ad66de5aa0696f4cf1b4.
+  SELFTESTS: a55-checks 53/0; witness-rows 12/0; duration 6/0; beacon-gate 9/0.
+  SANDBOX (stub wrapper, host-only): success path child received STUB_CTL=0 STUB_NTM=2 and
+  STUB_GATE=PASS (stub gate replicates ctl 0/1 + ntm 1/2), fire exit 0, RESTORE OK, orch exit 0;
+  wrong ctl=1 -> 'PRE-FIRE GATE FAIL: MGMT_CTL_PARITY=1 (proven A111 value is 0)' exit 1 before
+  staging; wrong ntm=1 -> '... DATA_TX_NOTIFY_MODE=1 (proven A111 value is 2)' exit 1 before staging.
+  Evidence sandbox-test-fix74.log sha a31ee068611cb3449af7439235b9e85f99f604674be26900c084d7c839656ee4.
+  Preserved round385-a111 untouched (726c711f/2d95b14f); live A118 untouched (bffe25d5/121,
+  9fe0d0bd/121, no backup dirs); no fire/device/flash; no secrets.
 FIX73c (round473, HOST-ONLY re-freeze v3: wave-name audit + A43 no-association dump):
   WAVE-NAME CHECKS (complete): only the A33 gate case list (wrapper lines 44/45) enumerates waves and
   it already includes round467-a111-rebaseline; no other wave-name allowlist/validator in wrapper or
