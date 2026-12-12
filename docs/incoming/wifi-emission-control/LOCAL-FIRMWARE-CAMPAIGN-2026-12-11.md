@@ -62,3 +62,5 @@ Per attempt: client PCI reset + PS off (verified) -> box warm reboot -> fresh ch
 | R1-b3 | 2026-12-12 21:09 CE | PASS-STEP (beacons=165 ap=138) | PCI reset+PS off | 8/0 | msg1=1 msg3=0 client_rx=1 | 1 | 0 | 0 | n/a | counted FAIL (msg2 not received) |
 
 | R1-b5 | 2026-12-12 21:34 CE | PASS-STEP (beacons=171 ap=135) | PCI reset+PS off | 8/0 | msg1=1 msg3=0 client_rx=1 | 1 | 0 | 0 | n/a | counted FAIL (msg2 not received) |
+
+| EH2-E1 | 2026-12-12 21:44 CE | FAIL/LOW (beacons=165 ap=111) | PCI reset+PS off | 0/0 | eapol_posts=0 client_rx=0 | 0 | 0 | 0 | n/a | EH2 FAIL oracle captured (C1/C3/C4/C5-mac/C7/C8; C8-OAM frames=0 expected) |
