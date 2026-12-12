@@ -60,3 +60,5 @@ Per attempt: client PCI reset + PS off (verified) -> box warm reboot -> fresh ch
 
 | R1-b2 | 2026-12-12 20:57 CE | PASS-STEP/PARTIAL-TX (beacons=174 ap=146) | PCI reset+PS off | 8/0 | msg1 incomplete (posts=5 completed=0) | 1 | 0 | 0 | n/a | counted FAIL |
 | R1-b3 | 2026-12-12 21:09 CE | PASS-STEP (beacons=165 ap=138) | PCI reset+PS off | 8/0 | msg1=1 msg3=0 client_rx=1 | 1 | 0 | 0 | n/a | counted FAIL (msg2 not received) |
+
+| R1-b5 | 2026-12-12 21:34 CE | PASS-STEP (beacons=171 ap=135) | PCI reset+PS off | 8/0 | msg1=1 msg3=0 client_rx=1 | 1 | 0 | 0 | n/a | counted FAIL (msg2 not received) |
