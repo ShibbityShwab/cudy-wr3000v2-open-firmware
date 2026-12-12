@@ -36,3 +36,5 @@ Per attempt: record cycle=warm|cold, A50 beacons/ap_beacons, A49 band_ctx, A33 c
 | M1-A3cr | 2026-12-12 15:32 CE (COLD) | DUD (beacons=111 ap=9) | no | 0/0 | eapol=0 | 0 | 0 | 0 | n/a | cold retry DUD => attempt 3 FAIL |
 
 | M1-A4s | 2026-12-12 15:45 CE (settle ~200s) | AP-START DUD (ap_ready=0, beacons=101 ap=21) | no | 0/0 | eapol=0 preattach=6 | 0 | 0 | 0 | n/a | settle did NOT help => attempt 4 FAIL; quiet boots = low AP beacon emission (firmware/MAC emission lottery) |
+
+| M1-A5 | 2026-12-12 15:47 CE | DUD (beacons=92 ap=9) | no | 0/0 | eapol=0 | 0 | 0 | 0 | n/a | DUD; fifth consecutive low-emission boot => persistent degraded state; rest hypothesis; retry pending |
