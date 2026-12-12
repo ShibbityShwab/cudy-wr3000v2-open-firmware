@@ -49,3 +49,5 @@ Per attempt: record cycle=warm|cold, A50 beacons/ap_beacons, A49 band_ctx, A33 c
 
 | M1-A7 | 2026-12-12 19:29 CE | PASS-STEP (beacons=173 ap=134) | PCI reset only (PS reverted on) | 12/0 | msg1=1 msg3=0 client_rx=1 | 0 | 0 | 1 | client_to_ap=0 | FAIL (PS on) |
 | M1-A8 | 2026-12-12 19:40 CE | HIGH (beacons=1100 ap=486) | PCI reset + PS OFF (verified) | 3/1 | msg1=1 msg3=1 client_rx=1 | 1 | CONNECTED=1 | eapol_mon=2 msg1_131=1 | client_to_ap=0 | PASS-FULL (protocol v2b) |
+
+| M1-A9 | 2026-12-12 20:00 CE | LOW (beacons=98 ap=21) | PCI reset + PS off (verified) | 7/1 | msg1=4 client_rx=0 | 1 | 0 | 0 | n/a | FAIL - box-side low-emission class persists |
