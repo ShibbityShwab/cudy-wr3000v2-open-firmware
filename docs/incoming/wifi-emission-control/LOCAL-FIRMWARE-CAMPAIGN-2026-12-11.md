@@ -18,3 +18,6 @@
 | 6 | 2026-12-11 22:50 CE (v9 in-window fire) | no | 1 | eapol_posts=0 eapol_tx=0 | msg1=0 | 0 | 0 | eapol_mon=0 msg1_131=0 fromds=0 | n/a | n/a | n/a | in-window sampler WORKS (8 rows/90s, BEGIN trigger=AP-up, SUMMARY, END); boot class = CLIENT-ASSOC DUD (A37 assoc=0 after 90s); AC0 idle; no DP window exercised; proven-env rate now 1/4 air+connected |
 
 | 7 | 2026-12-11 23:50 CE (v12 classification fire) | no | 1 | eapol_posts=3 eapol_tx=0 | msg1=0 (A50 msg1_131=1) | 1 | **CONNECTED=1** | eapol_mon=2 msg1_131=1 fromds=5 to_client=2 prot_data=10 prot_to_client=0 | 2/0 | 0/3 | n/a | GOOD boot: msg1 on air, 4-way complete, connected; AP TX protected posts=16 completed=0 full=27; ping fails => DP TX completion/MAC-consumer stall is the remaining blocker |
+
+| M1-A1 | 2026-12-12 14:22 CE | QUIET (beacons=81 ap=27) | no | 6/2 | msg1=4 client_rx=0 | 0 | 0 | 0 | n/a | quiet boot -> documented retry |
+| M1-A1r | 2026-12-12 14:32 CE | ACTIVE (beacons=939 ap=476) | no | 4/0 | msg3=1 client_rx=1 | 1 | CONNECTED=1 | eapol_mon=2 msg1_131=1 | 2/0 | PASS-FULL (scope-A) |
