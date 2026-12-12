@@ -34,3 +34,5 @@ Per attempt: record cycle=warm|cold, A50 beacons/ap_beacons, A49 band_ctx, A33 c
 | M1-A3c | 2026-12-12 15:17 CE (COLD) | QUIET (beacons=180 ap=143) | no | 8/0 | msg1=2 client_rx=1 | 0 | 0 | 0 | n/a | cold boot: PASS-STEP-NO-4WAY => documented cold retry |
 
 | M1-A3cr | 2026-12-12 15:32 CE (COLD) | DUD (beacons=111 ap=9) | no | 0/0 | eapol=0 | 0 | 0 | 0 | n/a | cold retry DUD => attempt 3 FAIL |
+
+| M1-A4s | 2026-12-12 15:45 CE (settle ~200s) | AP-START DUD (ap_ready=0, beacons=101 ap=21) | no | 0/0 | eapol=0 preattach=6 | 0 | 0 | 0 | n/a | settle did NOT help => attempt 4 FAIL; quiet boots = low AP beacon emission (firmware/MAC emission lottery) |
