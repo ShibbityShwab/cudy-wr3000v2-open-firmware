@@ -66,3 +66,5 @@ Per attempt: client PCI reset + PS off (verified) -> box warm reboot -> fresh ch
 | EH2-E1 | 2026-12-12 21:44 CE | FAIL/LOW (beacons=165 ap=111) | PCI reset+PS off | 0/0 | eapol_posts=0 client_rx=0 | 0 | 0 | 0 | n/a | EH2 FAIL oracle captured (C1/C3/C4/C5-mac/C7/C8; C8-OAM frames=0 expected) |
 
 | EH2-E2 | 2026-12-12 22:03 CE | PASS-FULL/HIGH (beacons=998 ap=426) | PCI reset+PS off | 4/0 | msg1=1 msg3=1 client_rx=1 | 1 | CONNECTED=1 | eapol_mon=4 msg1_131=1 | n/a | EH2 PASS oracle (state60=0x19 state68=0x34; bandctx FC=0x0201d088 10C=0x01000100 2FC=0x1 EC=0; AC0 list live; C8-OAM 0) |
+
+| EH2-E3 | 2026-12-12 22:14 CE | PASS-STEP (beacons=184 ap=146) | PCI reset+PS off | 8/0 | msg1=1 msg3=0 client_rx=1 | 1 | 0 | 0 | n/a | EH2 PASS-STEP sample (bandctx pattern matches PASS; AC0 live; counters activity-scaled) |
