@@ -44,3 +44,5 @@ Per attempt: record cycle=warm|cold, A50 beacons/ap_beacons, A49 band_ctx, A33 c
 | M1-A6 | 2026-12-12 16:18 CE | ACTIVE (beacons=1201 ap=483) | no | 4/0 | msg3=2 client_rx=1 | 1 | CONNECTED=1 | eapol_mon=2 msg1_131=1 | 2/0 | **PASS-FULL with PCI-level client reset (MT7922 new ifindex 669) => dominant variable = client-adapter state** |
 
 | EC-B1 | 2026-12-12 19:07 CE | HIGH (beacons=991 ap=428) | PCI reset | 4/0 | msg3=1 client_rx=1 | 1 | CONNECTED=1 | eapol_mon=3 msg1_131=1 | client_to_ap=3 ap_to_client=0 | HIGH class captured (PASS-FULL) |
+
+| EC-B2 | 2026-12-12 19:18 CE | LOW (beacons=165 ap=134) | module-only reload (degraded) | 8/0 | msg1=1 msg3=0 client_rx=1 | 0 | 0 | 0 | client_to_ap=0 | LOW class captured (PASS-STEP); EH snapshot byte-identical to HIGH; msg2/msg3 = client TX state |
