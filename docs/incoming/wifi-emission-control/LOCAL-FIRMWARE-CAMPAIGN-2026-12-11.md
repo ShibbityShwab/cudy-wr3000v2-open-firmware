@@ -21,3 +21,6 @@
 
 | M1-A1 | 2026-12-12 14:22 CE | QUIET (beacons=81 ap=27) | no | 6/2 | msg1=4 client_rx=0 | 0 | 0 | 0 | n/a | quiet boot -> documented retry |
 | M1-A1r | 2026-12-12 14:32 CE | ACTIVE (beacons=939 ap=476) | no | 4/0 | msg3=1 client_rx=1 | 1 | CONNECTED=1 | eapol_mon=2 msg1_131=1 | 2/0 | PASS-FULL (scope-A) |
+
+| M1-A2 | 2026-12-12 14:42 CE | DUD (band_ctx=0/0) | no | 0/0 | eapol=0 | 0 | 0 | 0 | n/a | DUD boot -> documented retry |
+| M1-A2r | 2026-12-12 14:52 CE | DUD/QUIET (beacons=82 ap=12) | no | 0/0 | eapol=0 auth=0 | 0 | 0 | 0 | n/a | retry also DUD => attempt 2 FAIL |
