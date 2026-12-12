@@ -46,3 +46,6 @@ Per attempt: record cycle=warm|cold, A50 beacons/ap_beacons, A49 band_ctx, A33 c
 | EC-B1 | 2026-12-12 19:07 CE | HIGH (beacons=991 ap=428) | PCI reset | 4/0 | msg3=1 client_rx=1 | 1 | CONNECTED=1 | eapol_mon=3 msg1_131=1 | client_to_ap=3 ap_to_client=0 | HIGH class captured (PASS-FULL) |
 
 | EC-B2 | 2026-12-12 19:18 CE | LOW (beacons=165 ap=134) | module-only reload (degraded) | 8/0 | msg1=1 msg3=0 client_rx=1 | 0 | 0 | 0 | client_to_ap=0 | LOW class captured (PASS-STEP); EH snapshot byte-identical to HIGH; msg2/msg3 = client TX state |
+
+| M1-A7 | 2026-12-12 19:29 CE | PASS-STEP (beacons=173 ap=134) | PCI reset only (PS reverted on) | 12/0 | msg1=1 msg3=0 client_rx=1 | 0 | 0 | 1 | client_to_ap=0 | FAIL (PS on) |
+| M1-A8 | 2026-12-12 19:40 CE | HIGH (beacons=1100 ap=486) | PCI reset + PS OFF (verified) | 3/1 | msg1=1 msg3=1 client_rx=1 | 1 | CONNECTED=1 | eapol_mon=2 msg1_131=1 | client_to_ap=0 | PASS-FULL (protocol v2b) |
