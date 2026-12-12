@@ -57,3 +57,6 @@ Per attempt: record cycle=warm|cold, A50 beacons/ap_beacons, A49 band_ctx, A33 c
 ## M1 retry protocol v3 (owner-approved 2026-12-12 20:50, D353)
 
 Per attempt: client PCI reset + PS off (verified) -> box warm reboot -> fresh check (uptime<120, module 0) -> audited orchestration -> classify HIGH (PASS-FULL + high AP activity) / PASS-STEP / LOW (ap_beacons<=50 or no client activity) / AMBIGUOUS. LOW/DUD boot = DISCARDED attempt (preserved+logged, not counted) and reboot-retry, cap 6 boots per counted attempt. Only HIGH-activity boots count as scope-A attempts with their PASS/FAIL outcome. Every boot row records class + discarded/counted. No hiding; recovery armed; live A118 pair restored each boot.
+
+| R1-b2 | 2026-12-12 20:57 CE | PASS-STEP/PARTIAL-TX (beacons=174 ap=146) | PCI reset+PS off | 8/0 | msg1 incomplete (posts=5 completed=0) | 1 | 0 | 0 | n/a | counted FAIL |
+| R1-b3 | 2026-12-12 21:09 CE | PASS-STEP (beacons=165 ap=138) | PCI reset+PS off | 8/0 | msg1=1 msg3=0 client_rx=1 | 1 | 0 | 0 | n/a | counted FAIL (msg2 not received) |
