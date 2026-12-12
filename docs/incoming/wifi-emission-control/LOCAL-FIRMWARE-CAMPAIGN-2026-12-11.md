@@ -30,3 +30,5 @@
 Rationale: PASS-FULL boots correlate with high AP emission (beacons ~900-1050, ap_beacons ~470-490); failing/quiet boots show beacons ~80-180 even though AP_START=OK. Test whether a COLD power-cycle (operator unplugs power 10 s, replugs; host verifies uptime<120 and module-not-loaded) changes the quiet-boot frequency versus a warm reboot (sync; reboot -f).
 
 Per attempt: record cycle=warm|cold, A50 beacons/ap_beacons, A49 band_ctx, A33 class, A52 VALID-AP, DP counters, ping, verdict. One documented fresh-boot retry allowed on QUIET/DUD (same as protocol v1). Compare quiet-boot rate warm vs cold before adopting one.
+
+| M1-A3c | 2026-12-12 15:17 CE (COLD) | QUIET (beacons=180 ap=143) | no | 8/0 | msg1=2 client_rx=1 | 0 | 0 | 0 | n/a | cold boot: PASS-STEP-NO-4WAY => documented cold retry |
