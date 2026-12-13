@@ -96,3 +96,14 @@ or, for a production-style boot,
 
 Bench policy keeps `autoload=0` so the fire lane still sees `module=0` on a fresh boot.
 
+## Post-flash 6.18.67 data-plane lane (prepared, not fired)
+
+* `build/linux-kbuild/waves/round480-d374b-6718` - round479 copy with `/lib/modules/6.18.67`
+  paths, module `452bb1d3`/2,361,112 and deploy `29262615`/743,804 pins, A33 allowlist entry.
+* `build/audit/a118fix99/stage-fire-restore-d374b-6718.sh` + `stage-baseline-d374b-6718.sh`.
+* `build/audit/a118fix99/dp-d374b-6718-driver.sh` - fails closed unless the box runs 6.18.67.
+* Caveat: the image rootfs carries the OpenWrt-stripped module (`706,648 B`, sha `cb72c124`);
+  the fire scp replaces it with the deploy (`743,804 B`, sha `29262615`) before the ladder, which
+  is what the wave pins expect. The packaged module is loadable (`.symtab` retained).
+
+
