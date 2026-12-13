@@ -83,7 +83,7 @@ if [ "$MODE" = prebuilt ]; then
 	KO_VERMAGIC=$(modinfo -F vermagic "$DRIVER_KO" 2>/dev/null || true)
 	KO_DEPENDS=$(modinfo -F depends "$DRIVER_KO" 2>/dev/null || true)
 	KO_NAME=$(modinfo -F name "$DRIVER_KO" 2>/dev/null || true)
-	case "$KO_VERMAGIC" in *6.18.60*) ;; *) die "prebuilt module vermagic '$KO_VERMAGIC' is not 6.18.60" ;; esac
+	case "$KO_VERMAGIC" in *6.18.60*|*6.18.67*) ;; *) die "prebuilt module vermagic '$KO_VERMAGIC' is not a live 6.18 target (6.18.60/6.18.67)" ;; esac
 	case "$KO_DEPENDS" in *cfg80211*) ;; *) die "prebuilt module does not depend on cfg80211 (depends='$KO_DEPENDS')" ;; esac
 	[ "$KO_NAME" = "hi5622_wifi" ] || die "prebuilt module name is '$KO_NAME', expected hi5622_wifi"
 	KO_SHA=$(sha256sum "$DRIVER_KO" | cut -d' ' -f1)

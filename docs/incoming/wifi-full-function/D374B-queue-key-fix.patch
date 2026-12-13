@@ -1,0 +1,57 @@
+--- a/tree/hi5622_data_tx.c	2026-12-13 23:09:42.467552841 +0700
++++ b/tree/hi5622_data_tx.c	2026-12-13 22:11:52.229588639 +0700
+@@ -2428,10 +2428,20 @@
+ 	 * MLME work item at association; if it is not bound we fall back to user
+ 	 * 0 and count it (never a ring write on a guess).  Multicast and unknown
+ 	 * peers stay on user 0, the vendor us_multi_user_idx analogue. */
+-	if (hi5622_data_tx_user && !is_mcast && peer_found && csta &&
+-	    csta->aid != 0u) {
+-		if (d->peer_bound && d->peer_user == csta->aid) {
+-			tx_user = csta->aid;
++	/* D374b (2026-12-13): the A34 queue-key selection.  The station-table
++	 * AID is authoritative when present; when hostapd's remove/re-add churn
++	 * has left it at 0 but the AP MLME has bound the peer (peer_bound +
++	 * peer_user), use the bound firmware user.  Without this fallback the
++	 * protected-data path silently posts on user 0 (no per-STA key context)
++	 * and the class-5/DP frames never radiate (D374 attempt 2 witness:
++	 * uni_user=0, u0t0=6 while ap-mlme aid=1 and peer_bound=1). */
++	if (hi5622_data_tx_user && !is_mcast && peer_found && csta) {
++		u16 aid = csta->aid;
++
++		if (!aid && d->peer_bound)
++			aid = d->peer_user;
++		if (aid && d->peer_bound && d->peer_user == aid) {
++			tx_user = aid;
+ 			tx_bucket = 1u;
+ 		} else {
+ 			d->dropped_user_unbound++;
+@@ -2498,10 +2508,12 @@
+ 				 * with user 0 -> 0x0fff, the class-5 direct shape that
+ 				 * radiated in rounds 405/407/409).  The deciders keep
+ 				 * reporting the user so the fire can confirm 0. */
+-				e->user = (hi5622_data_tx_user && d->peer_bound &&
+-					   dec.protect &&
++				/* D374b: tie the mirror user to the SAME queue-key decision as
++				 * the DP post (tx_bucket==1 means the station firmware user was
++				 * selected); user 0 stays for multicast/unknown/EAPOL. */
++				e->user = (tx_bucket == 1u && dec.protect &&
+ 					   !is_multicast_ether_addr(mpdu + 4u)) ?
+-					  d->peer_user : 0u;
++					  tx_user : 0u;
+ 				d->eapol_mirror_head = next;
+ 				qlen = (u32)((d->eapol_mirror_head + HDTX_MIRROR_FIFO_DEPTH -
+ 					      d->eapol_mirror_tail) &
+--- a/tree/hi5622_sta_ops.c	2026-12-09 22:51:53.938024826 +0700
++++ b/tree/hi5622_sta_ops.c	2026-12-13 22:11:52.241588708 +0700
+@@ -398,7 +398,10 @@
+ 		} else {
+ 			c->sta_table.stats.dup_updates++;
+ 			sta_ops_sme_add_dup++;
+-			if (st->aid != params->aid)
++			/* D374b: never clobber a known AID with 0 (hostapd's
++			 * remove/re-add churn and flag updates can carry aid 0; a zero
++			 * here silently routes protected data to firmware user 0). */
++			if (params->aid && st->aid != params->aid)
+ 				st->aid = params->aid;
+ 		}
+ 		st = hsop_sta_find(&c->sta_table, mac);
