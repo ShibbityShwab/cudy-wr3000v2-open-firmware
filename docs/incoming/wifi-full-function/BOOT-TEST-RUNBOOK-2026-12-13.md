@@ -24,6 +24,12 @@ recovery door armed, and the stock pair-A image kept intact. No agent fires this
 4. `tools/check-init-shadow.sh` PASS; the host A118 pair restored (no leftovers).
 5. Owner at the bench with the power/RESET recovery in reach.
 
+## Pre-check already done (2026-12-13, read-only)
+
+`sysupgrade -T` on the running pair B accepted this container (RC=0; `image check passed`,
+structural only). The checker states the A/B install path writes the **inactive** pair; from
+pair B that would be pair A (the stock fallback), so the stock-telnet path below is preferred.
+
 ## Install path
 
 Use the proven stock-telnet transport from a stock pair-A boot

@@ -106,4 +106,15 @@ Bench policy keeps `autoload=0` so the fire lane still sees `module=0` on a fres
   the fire scp replaces it with the deploy (`743,804 B`, sha `29262615`) before the ladder, which
   is what the wave pins expect. The packaged module is loadable (`.symtab` retained).
 
+## Verification (2026-12-13, host + read-only device)
+
+* **Byte-reproducible:** `make package/base-files/clean && make -j$(nproc) world` produced the
+  identical container sha256 `fc4369ba...` (7,076,160 B).
+* **Device sysupgrade check:** `sysupgrade -T` on the running pair B accepted the container
+  (RC=0, `hisilicon/luofu: image check passed (structural only; the A/B install path writes the
+  inactive pair, never the active one)`). This is not a flash; the stock-telnet path (stock pair A
+  -> kernelb/rootfsb) remains the prescribed install because it keeps pair A stock. A standard
+  sysupgrade from pair B would write the inactive pair A, overwriting the stock fallback.
+
+
 
