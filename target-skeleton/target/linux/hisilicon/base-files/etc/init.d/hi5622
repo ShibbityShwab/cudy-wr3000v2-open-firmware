@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# /etc/init.d/hi5622 - boot-time loader honouring /etc/config/hi5622.
+# autoload=0 (bench default) makes this a no-op; autoload=1 loads the driver
+# and starts the AP when ap.enabled=1.
+. /lib/functions.sh
+
+config_load hi5622
+config_get_bool autoload main autoload 0
+
+case "$1" in
+	start) [ "$autoload" = 1 ] && exec /usr/sbin/hi5622-load start ; exit 0 ;;
+	stop) exec /usr/sbin/hi5622-load stop ;;
+	status) exec /usr/sbin/hi5622-load status ;;
+	*) echo "usage: $0 start|stop|status"; exit 2 ;;
+esac

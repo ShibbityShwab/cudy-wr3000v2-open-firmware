@@ -67,3 +67,32 @@ vermagic `6.18.67 SMP mod_unload ARMv7 p2v8`, 125 module params, `depends=cfg802
     cp target-skeleton/tools/{pad-dtb,fip-slice,luofu-image}.py $L/scripts/
     # add CONFIG_ARCH_FORCE_MAX_ORDER=10 to luofu/config-6.18
     make defconfig && make -j$(nproc) world
+
+## Device Wi-Fi integration added (image sha `fc4369ba...`)
+
+The second build of the same tree adds the device Wi-Fi policy to the target base-files
+(both the lab tree and `target-skeleton/`):
+
+| path | purpose |
+| --- | --- |
+| `/etc/config/hi5622` | policy: `main.autoload=0` bench default, `ap.enabled=0`, firmware paths |
+| `/etc/modprobe.d/hi5622.conf` | the proven 2026-12-13 bench module option line (125 params) |
+| `/usr/sbin/hi5622-load` | checked loader: firmware present -> `modprobe` -> wait for `wlan0` -> optional hostapd |
+| `/etc/init.d/hi5622` + `/etc/rc.d/S96hi5622` | boot loader honouring `main.autoload` (no-op at 0) |
+| `/etc/hi5622/hostapd-wpa2.conf` | WPA2 AP fixture (test SSID/PSK, channel 6, HT20) |
+
+New container: **7,076,160 B sha256 `fc4369ba22124d0e638f729a304cdf71319200e63daee9821fb9bce4c8e9d557`**
+(supersedes the pre-integration `04aa96af...`). Extracted rootfs verified: all six paths present,
+`S96hi5622 -> ../init.d/hi5622`, module vermagic `6.18.67`, 125 params.
+
+Bench use after flashing: push the local-only firmware (`FIRMWARE.F1b.bin`, `wifi_block.bin`) to
+`/lib/firmware/hi_wifi/`, then either
+
+    /usr/sbin/hi5622-load start        # load + AP if hi5622.ap.enabled=1
+
+or, for a production-style boot,
+
+    uci set hi5622.main.autoload=1; uci set hi5622.ap.enabled=1; uci commit hi5622
+
+Bench policy keeps `autoload=0` so the fire lane still sees `module=0` on a fresh boot.
+

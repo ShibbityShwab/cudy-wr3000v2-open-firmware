@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# hi5622-load - load/stop the clean-room Hi5622V100 Wi-Fi driver.
+#
+# The module is NOT autoloaded by the kernel.  This helper runs modprobe with
+# the options in /etc/modprobe.d/hi5622.conf and (if ap.enabled=1) starts the
+# WPA2 hostapd fixture.  The firmware files are vendor-derived and local-only:
+# push FIRMWARE.F1b.bin + wifi_block.bin to /lib/firmware/hi_wifi/ first.
+
+FW=/lib/firmware/hi_wifi/FIRMWARE.F1b.bin
+BLK=/lib/firmware/hi_wifi/wifi_block.bin
+CONF=/etc/hi5622/hostapd-wpa2.conf
+PID=/var/run/hi5622-hostapd.pid
+
+log() { logger -t hi5622 "$*" 2>/dev/null; echo "hi5622: $*"; }
+
+start() {
+	[ -f "$FW" ] || { log "firmware $FW missing (local-only; push it first)"; return 1; }
+	[ -f "$BLK" ] || log "warning: wifi_block $BLK missing"
+	modprobe cfg80211 2>/dev/null
+	modprobe hi5622_wifi || { log "modprobe hi5622_wifi failed"; return 1; }
+	i=0
+	while [ "$i" -lt 30 ]; do
+		[ -d /sys/class/net/wlan0 ] && break
+		sleep 1; i=$((i + 1))
+	done
+	[ -d /sys/class/net/wlan0 ] || { log "wlan0 did not appear after 30 s"; return 1; }
+	log "driver loaded (wlan0 up)"
+	AP=$(uci -q get hi5622.ap.enabled 2>/dev/null || echo 0)
+	if [ "$AP" = 1 ]; then
+		[ -f "$CONF" ] || { log "hostapd config missing"; return 1; }
+		hostapd -B -t -P "$PID" "$CONF" && log "AP started ($CONF)" || { log "hostapd failed"; return 1; }
+	fi
+	return 0
+}
+
+stop() {
+	[ -f "$PID" ] && { kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; }
+	modprobe -r hi5622_wifi 2>/dev/null
+	return 0
+}
+
+case "${1:-start}" in
+	start) start ;;
+	stop) stop ;;
+	status) lsmod | grep -q '^hi5622_wifi' && echo "hi5622: running" || echo "hi5622: stopped" ;;
+	*) echo "usage: $0 start|stop|status"; exit 2 ;;
+esac

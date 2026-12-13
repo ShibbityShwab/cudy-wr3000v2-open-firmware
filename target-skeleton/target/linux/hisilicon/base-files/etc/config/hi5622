@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0
+# /etc/config/hi5622 - clean-room Hi5622V100 Wi-Fi image policy.
+#
+# Bench policy: main.autoload=0 by default (nothing loads at boot; the fire lane
+# requires module=0 on a fresh boot).  For a production-style boot set
+#   uci set hi5622.main.autoload=1 && uci commit hi5622
+# with the vendor-derived firmware pushed to /lib/firmware/hi_wifi/ (local-only,
+# never packaged) and ap.enabled=1 to start the WPA2 AP after the load.
+#
+# The driver module options live in /etc/modprobe.d/hi5622.conf (the proven
+# 2026-12-13 bench line); this file only carries the image policy.
+
+config driver 'main'
+	option autoload '0'
+	option fw_path 'hi_wifi/FIRMWARE.F1b.bin'
+	option wifi_block_path 'hi_wifi/wifi_block.bin'
+
+config ap 'ap'
+	option enabled '0'
+	option ifname 'wlan0'
+	option config '/etc/hi5622/hostapd-wpa2.conf'
