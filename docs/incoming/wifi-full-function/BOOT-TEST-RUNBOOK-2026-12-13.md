@@ -1,70 +1,54 @@
-# Boot-test runbook - latest integrated image fc4369ba... (recovery-gated)
+# Boot-test runbook - fixed 6.18.67 images (recovery-gated)
 
-**Status:** prepared, NOT executed. This is a high-blast-radius device action: owner-attended,
-recovery door armed. The image is already staged on the box at /tmp/sysupgrade-test.bin
-(sha verified fc4369ba...), and the standard A/B upgrade path is fail-closed: it writes the
-inactive pair and moves the selector only after read-back.
+**Status:** the first boot of fc4369ba FAILED (early-memory hang). Two FIXED images are built with
+the validated CONFIG_ARCH_FORCE_MAX_ORDER=11 and the per-pair kernel cmdline. The box is still hung
+on the failed pair A and needs a physical power-cycle before any install.
 
-## Artefact
+## Images (both 7,076,160 B, kmod-hi5622-wifi 6.18.67-r1, same Wi-Fi policy)
 
-| item | value |
-| --- | --- |
-| sysupgrade container | fc4369ba22124d0e638f729a304cdf71319200e63daee9821fb9bce4c8e9d557, 7,076,160 B |
-| kernel | Linux 6.18.67 (Image Name: Linux-6.18.67, load/entry 0x80608000) |
-| driver | kmod-hi5622-wifi 6.18.67-r1 (D374b fix, 125 params, vermagic 6.18.67) |
-| integration | /etc/config/hi5622, /etc/modprobe.d/hi5622.conf, /usr/sbin/hi5622-load, /etc/init.d/hi5622, /etc/rc.d/S96hi5622, /etc/hi5622/hostapd-wpa2.conf |
+| image | sha256 | cmdline | use |
+| --- | --- | --- | --- |
+| pair-A fixed | 2f4fd25ad6873d8eb53a2aeeef85b0208938cdb0e50371efbc0ac88976432a19 | ubi.mtd=rootfsa | standard A/B sysupgrade from pair B (writes pair A) |
+| pair-B fixed | bdf88806f127bf1b4ad87ec0fe2286de834f22bb73a51a0d6b4c10788ad73c58 | ubi.mtd=rootfsb | stock-telnet path (writes pair B) |
 
-## Preconditions (all must be true)
+Why two: the kernel bakes CONFIG_CMDLINE with CMDLINE_FORCE=y, so the image must match the slot it
+is written to. The failed first test used the pair-B image on pair A.
 
-1. tools/bench-link.sh PASS; tools/recovery-card.sh READY (UDP 69, recovery.bin md5
-   bc40580943e8a9865bb8288d3294f687).
-2. UART read-only capture running to an absolute path; never transmit on the tty.
-3. Pair B (the current working image) is intact - it is the on-flash fallback; the install
-   writes the inactive pair A.
-4. tools/check-init-shadow.sh PASS; the host A118 pair restored.
-5. Owner at the bench with the power/RESET recovery in reach.
+## Step 0 - recover the box (owner, physical)
 
-## Prescribed path: standard sysupgrade from pair B (inactive pair A)
+1. Power-cycle (unplug ~10 s). A read-only UART capture is armed. If the old pair B (6.18.60)
+   boots, continue to Step 1 via the standard A/B path.
+2. If the failed pair A repeats: power off, hold RESET through the counter, power on; the loader
+   requests recovery.bin from 192.168.1.88 and the stock LAN returns at 192.168.10.1. Then use the
+   stock-telnet path with the pair-B fixed image.
+3. UART is read-only: never type into it.
 
-Verified 2026-12-13: the running system resolves the active pair from the boot-selector
-current_pair (b) and the booted rootfs slot (they agree), selects the inactive pair (a), writes
-the kernel (mtd write kernela) and the rootfs UBI (ubiformat rootfsa), reads both back, and only
-then writes the selector next_pair=a. On any failure the selector still names pair B, which
-remains intact. The upgrade tools are present (/sbin/mtd, /usr/sbin/ubiformat, md5sum, head);
-sysupgrade -T accepted the container (RC=0).
+## Step 1 - standard A/B path (preferred if pair B boots)
 
-    sha256sum /tmp/sysupgrade-test.bin    # fc4369ba...
-    sysupgrade -n /tmp/sysupgrade-test.bin
+    scp build/audit/a118fix99/images/pair-A-6.18.67-fixed-2f4fd25a.bin root@192.168.1.1:/tmp/
+    sha256sum /tmp/pair-A-6.18.67-fixed-2f4fd25a.bin   # 2f4fd25a...
+    sysupgrade -n /tmp/pair-A-6.18.67-fixed-2f4fd25a.bin
 
--n is deliberate: the bench image starts from a clean config (the overlay is not preserved).
-The system writes the inactive pair, moves the selector, and reboots into pair A.
+The fail-closed platform path writes the inactive pair A, reads it back, moves the selector, and
+reboots. The pair-A cmdline mounts rootfsa. Pair B (working) stays intact.
 
-**Trade-off:** the stock pair A on flash is overwritten. The stock/vendor image remains available
-as recovery.bin through the TFTP recovery door. Keeping stock pair A (the older stock-telnet path)
-requires booting stock first, which the running image cannot do (no fw_setenv); it is not the
-practical path from the current state.
+## Step 2 - stock-telnet path (if the box was recovered to stock)
+
+Use tools/stock-telnet-install.sh with the pair-B fixed image; it writes kernelb/rootfsb and keeps
+stock pair A. The pair-B cmdline matches rootfsb.
 
 ## Post-boot verification
 
-1. uname -r -> 6.18.67; ubus call system board -> revision r0-afb0e472, target hisilicon/luofu,
-   profile cudy,wr3000-v2; overlay mounts; SSH works.
-2. Ethernet/switch: bench link eth2 up, 192.168.1.1 reachable; the first-boot board.d and
-   uci-defaults generate /etc/config/network (LAN bridge + WAN).
-3. Push the local-only firmware: FIRMWARE.F1b.bin + wifi_block.bin -> /lib/firmware/hi_wifi/
-   (never packaged; the new rootfs starts without it).
-4. uci set hi5622.ap.enabled=1; uci commit hi5622; /usr/sbin/hi5622-load start; wait for wlan0;
-   verify hostapd AP-ENABLED, a real client 4-way/connected, then the data-plane ping both ways.
+1. uname -r = 6.18.67; ubus call system board = r0-afb0e472 / hisilicon/luofu / cudy,wr3000-v2.
+   The kernel must get past early memory init (the failed image did not).
+2. Ethernet/switch: 192.168.1.1 reachable; overlay; SSH.
+3. Push the local-only firmware to /lib/firmware/hi_wifi/, then hi5622-load start (and
+   uci set hi5622.ap.enabled=1 if the AP should start); verify hostapd AP-ENABLED, WPA2 client,
+   data ping.
+4. Then the 6.18.67 data-plane lane (round480-d374b-6718, dp-d374b-6718-driver.sh).
 
-## Known caveat: the fire wave is pinned to 6.18.60
+## Recovery
 
-The round479-d374b wave/rung hardcodes /lib/modules/6.18.60/... . The post-flash 6.18.67 lane
-(round480-d374b-6718, module 452bb1d3, deploy 29262615, dp-d374b-6718-driver.sh) is prepared and
-fails closed unless the box runs 6.18.67.
-
-## Rollback
-
-* Pair B (the previous working image) is intact on flash. After a successful pair-A boot, the
-  selector can be moved back with the same next_pair mechanism or via the bootloader.
-* If pair A does not boot: power off + RESET held through the counter + TFTP recovery.bin
-  (tools/recovery-card.sh); the stock LAN returns at 192.168.10.1.
-* Keep the previous pair-B rootfs UBI and recovery.bin as the two rollback layers.
+* Pair B (previous working image) is intact on flash; after a successful pair-A boot the selector
+  can be moved back.
+* If pair A does not boot: RESET+TFTP recovery.bin (tools/recovery-card.sh); stock LAN 192.168.10.1.
