@@ -1,0 +1,99 @@
+--- a/dp_rings.h
++++ b/dp_rings.h
+@@ -119,6 +119,7 @@
+ #define DP_MSDU_TABLE_USER_STRIDE 8u    /* index = tid + user*8 */
+ #define DP_MSDU_TABLE_MAX_USER    0x91u
+ #define DP_MSDU_TABLE_MAX_TID     7u
++#define DP_MSDU_TABLE_USERS       8u    /* user slots the vendor table populates (user*8+tid) */
+ #define DP_MSDU_TABLE_ACP_DELTA   0x01000000u  /* PKTRAM CA -> ACP alias [V*] */
+ #define DP_MSDU_TABLE_ENTRY_DWORDS 3u   /* {ring_devva, 0, 0} */
+ 
+--- a/hi5622_dp.c
++++ b/hi5622_dp.c
+@@ -436,43 +436,52 @@
+ {
+     struct hi5622_dp *dp = ctx->dp;
+     struct device *dev = &ctx->pdev->dev;
+-    unsigned int tid;
++    unsigned int user, tid;
+ 
+-    for (tid = 0; tid < DP_TX_MSDU_RINGS; tid++) {
+-        u8 entry[DP_MSDU_TABLE_ENTRY_BYTES];
+-        u32 ca = 0, acp = 0, bar0, ring_devva;
+-        u32 rb[DP_MSDU_TABLE_ENTRY_DWORDS];
+-        unsigned int i;
+-        int rc;
++    /* A118-fix: the vendor writes the per-(user,tid) 12-byte entries for
++     * ALL user slots (index tid + user*8), not just user 0.  The D374b
++     * post uses the associated station's firmware user (aid), so user 1
++     * needs its MSDU ring entry or the firmware never consumes that
++     * user's data frames (data_tx_status cons stayed 0).  The host rings
++     * are one per TID (shared across user slots). */
++    for (user = 0; user < DP_MSDU_TABLE_USERS; user++) {
++        for (tid = 0; tid < DP_TX_MSDU_RINGS; tid++) {
++            u8 entry[DP_MSDU_TABLE_ENTRY_BYTES];
++            u32 ca = 0, acp = 0, bar0, ring_devva;
++            u32 rb[DP_MSDU_TABLE_ENTRY_DWORDS];
++            unsigned int i;
++            int rc;
+ 
+-        rc = dp_msdu_table_entry_ca(dp->msdu_table_ca, 0u, tid, &ca, &acp);
+-        if (rc) {
+-            dev_err(dev, "DP: MSDU table entry (user 0, tid %u) CA refused (%d)\n",
+-                    tid, rc);
+-            return -EINVAL;
++            rc = dp_msdu_table_entry_ca(dp->msdu_table_ca, user, tid,
++                                        &ca, &acp);
++            if (rc) {
++                dev_err(dev, "DP: MSDU table entry (user %u, tid %u) CA refused (%d)\n",
++                        user, tid, rc);
++                return -EINVAL;
++            }
++            ring_devva = dp_tx_ring_devva((u32)dp->tx_msdu_rings_dma, tid);
++            if (ring_devva < DP_HOST_DMA_LO || ring_devva > DP_HOST_DMA_HI) {
++                dev_err(dev, "DP: user %u TID %u ring devVA 0x%08x outside the host DMA window - no write\n",
++                        user, tid, ring_devva);
++                return -ERANGE;
++            }
++            dp_msdu_table_entry_encode(entry, ring_devva);
++            bar0 = dp_ca_bar0(ctx, acp);
++            if (!bar0)
++                return -EFAULT;
++            for (i = 0; i < DP_MSDU_TABLE_ENTRY_DWORDS; i++)
++                writel(dp_le32(entry + 4u * i), ctx->bar0 + bar0 + 4u * i);
++            wmb();
++            for (i = 0; i < DP_MSDU_TABLE_ENTRY_DWORDS; i++)
++                rb[i] = readl(ctx->bar0 + bar0 + 4u * i);
++            if (rb[0] != ring_devva || rb[1] != 0u || rb[2] != 0u) {
++                dev_err(dev,
++                        "DP: MSDU table entry user %u tid %u read-back 0x%08x/0x%08x/0x%08x != 0x%08x/0/0 - stop, no retry\n",
++                        user, tid, rb[0], rb[1], rb[2], ring_devva);
++                return -EIO;
++            }
++            dp->table_entries_written++;
+         }
+-        ring_devva = dp_tx_ring_devva((u32)dp->tx_msdu_rings_dma, tid);
+-        if (ring_devva < DP_HOST_DMA_LO || ring_devva > DP_HOST_DMA_HI) {
+-            dev_err(dev, "DP: TID %u ring devVA 0x%08x outside the host DMA window - no write\n",
+-                    tid, ring_devva);
+-            return -ERANGE;
+-        }
+-        dp_msdu_table_entry_encode(entry, ring_devva);
+-        bar0 = dp_ca_bar0(ctx, acp);
+-        if (!bar0)
+-            return -EFAULT;
+-        for (i = 0; i < DP_MSDU_TABLE_ENTRY_DWORDS; i++)
+-            writel(dp_le32(entry + 4u * i), ctx->bar0 + bar0 + 4u * i);
+-        wmb();
+-        for (i = 0; i < DP_MSDU_TABLE_ENTRY_DWORDS; i++)
+-            rb[i] = readl(ctx->bar0 + bar0 + 4u * i);
+-        if (rb[0] != ring_devva || rb[1] != 0u || rb[2] != 0u) {
+-            dev_err(dev,
+-                    "DP: MSDU table entry tid %u read-back 0x%08x/0x%08x/0x%08x != 0x%08x/0/0 - stop, no retry\n",
+-                    tid, rb[0], rb[1], rb[2], ring_devva);
+-            return -EIO;
+-        }
+-        dp->table_entries_written++;
+     }
+     return 0;
+ }
