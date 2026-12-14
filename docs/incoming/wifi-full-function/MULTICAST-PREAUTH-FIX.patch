@@ -1,0 +1,46 @@
+--- a/hi5622_data_tx_logic.c
++++ b/hi5622_data_tx_logic.c
+@@ -228,6 +228,19 @@
+ 		protect = 0;
+ 
+ 	if (is_multicast) {
++		/* A118-fix: group-key multicast is allowed only after at least
++		 * one station is authorized (the GTK was delivered in its 4-way).
++		 * Before that the AP's own IPv6/ARP/mDNS/SSDP frames were posted
++		 * on user 0, stalled the completion and wedged the user-keyed
++		 * data_tx lane, so the hostapd's EAPOL M3 could not post.
++		 * peer_authorized carries "any authorized station" for multicast
++		 * (the kernel glue sets it). */
++		if (!peer_authorized) {
++			out->allowed = 0;
++			out->reason = HDTX_EUNAUTH;
++			out->protect = 0;
++			return HDTX_OK;
++		}
+ 		if (protect_mode == HDTX_PROTECT_AUTO)
+ 			protect = group_keys ? 1 : 0;
+ 		out->allowed = 1;
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -2331,6 +2331,21 @@
+ 		csta = hsop_sta_find_const(&c->sta_table, eth.da);
+ 		peer_found = csta != NULL;
+ 		peer_authorized = peer_found && csta->authorized != 0;
++	} else {
++		u32 i;
++
++		/* A118-fix: multicast is allowed only once some station is
++		 * authorized (the GTK is delivered in that station's 4-way);
++		 * before it, drop the AP's own IPv6/ARP/mDNS/SSDP frames here
++		 * instead of posting them on user 0 and wedging the data_tx
++		 * lane before the hostapd's EAPOL M3 can post. */
++		for (i = 0; i < HSOP_MAX_STA; i++) {
++			if (c->sta_table.sta[i].used &&
++			    c->sta_table.sta[i].authorized) {
++				peer_authorized = 1;
++				break;
++			}
++		}
+ 	}
+ 	memset(&eapol, 0, sizeof(eapol));
+ 	rc = hdtx_classify_eapol(&eth, &eapol);
