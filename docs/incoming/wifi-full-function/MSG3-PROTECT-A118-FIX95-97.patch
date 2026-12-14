@@ -1,0 +1,72 @@
+--- a/hi5622_data_tx.c
++++ b/hi5622_data_tx.c
+@@ -2382,2 +2382,11 @@
+ 	if (is_probe)
+ 		dec.protect = 0u;
++	/* A118-fix: the EAPOL-Key msg3 carries the ACK+MIC and must be
++	 * CCMP-protected with the pairwise (PTK) key; msg1 (ACK, no MIC)
++	 * stays plaintext because the client has no key yet.  The peer is
++	 * unauthenticated during the 4-way, so hdtx_decide_tx leaves
++	 * protect=0; force the protection for the msg3 class. */
++	if (is_eapol && eapol.msg == HDTX_EAPOL_MSG_3)
++		dec.protect = 1u;
+ 	if (!dec.allowed) {
+--- a/d2h.c
++++ b/d2h.c
+@@ -319,2 +319,12 @@
+ 	tag = (u16)(p[10] | ((u16)p[11] << 8));
++	/* A118-fix95: the firmware's TX-mgmt deposit (g1 id13) can leave the
++	 * 12-byte header's total/tag zero while the node length is valid; the
++	 * delivered-frame decoders (mgmt/ap_mlme/rx_parse) then refuse a real
++	 * client frame, stalling the WPA2 4-way.  Reconstruct both from the
++	 * node length so the envelope is coherent (the frame bytes themselves
++	 * are untouched). */
++	if ((!total || !tag) && node_len >= HI5622_HCC_HDR_LEN) {
++		total = (u16)node_len;
++		tag = (u16)HI5622_HCC_TAG;
++	}
+ 
+ 	rd->frames++;
+--- a/hcc.c
++++ b/hcc.c
+@@ -99,5 +99,24 @@
+ 		       u32 wire_len)
+ {
++	u8 local_hdr[HI5622_HCC_HDR_LEN];
++
+ 	if (!ctx->hcc)
+ 		return -ENODEV;
++	/* A118-fix96: the delivered-frame envelope for the g1/id13 mgmt class
++	 * can reach the hooks with total/tag zero (the firmware's mgmt deposit
++	 * leaves them cleared); the mgmt/ap_mlme/rx_parse decoders then refuse
++	 * a real client frame (the WPA2 4-way stall).  Rebuild the envelope
++	 * from the wire length at this single delivery point. */
++	if (hdr) {
++		memcpy(local_hdr, hdr, sizeof(local_hdr));
++		if ((local_hdr[0] & 0x0fu) == 1u &&
++		    (((u16)local_hdr[6] | ((u16)local_hdr[7] << 8)) == 13u) &&
++		    (!(local_hdr[4] | local_hdr[5]) ||
++		     !(local_hdr[10] | local_hdr[11]))) {
++			if (!(local_hdr[4] | local_hdr[5]))
++				put_unaligned_le16((u16)wire_len, local_hdr + 4);
++			if (!(local_hdr[10] | local_hdr[11]))
++				put_unaligned_le16((u16)HI5622_HCC_TAG,
++						   local_hdr + 10);
++			hdr = local_hdr;
++		}
++	}
+ 	/* lane wifi-emission-control PHASE2 (2026-12-02): the g1-id13 RX-size
+--- a/hi5622_sta_ops.c
++++ b/hi5622_sta_ops.c
+@@ -892,3 +892,11 @@
+ 	kind = hsop_rx_eth_classify(eth, len, s && s->authorized);
+-	if (!s || kind == 0) {
++	if (!s && kind == 1 && et == 0x888eu) {
++		/* A118-fix97: the pre-auth EAPOL-Key path must not require a host
++		 * station-table entry (hostapd tears the station down between
++		 * 4-way retries while the firmware keeps the user record).  The
++		 * authenticator owns the pre-auth handshake. */
++		c->sta_ops_rx_eapol++;
++	} else if (!s || kind == 0) {
+ 		c->sta_ops_rx_bad++;
+ 		mutex_unlock(&c->lock);
